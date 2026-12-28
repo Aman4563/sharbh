@@ -308,3 +308,80 @@ fn migrates_v11_to_v12_and_roundtrips_roam_tables() -> Result<(), Box<dyn std::e
     let _ = std::fs::remove_dir_all(&tmp);
     Ok(())
 }
+
+#[test]
+fn search_escapes_like_wildcards_rejects_empty_and_move_rejects_archived_target()
+-> Result<(), Box<dyn std::error::Error>> {
+    let tmp = std::env::temp_dir().join(format!(
+        "srx-roam-v12-like-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&tmp)?;
+    let db_path = tmp.join("kernel.sqlite");
+    let store = KernelStore::open_at(&db_path, 1_000)?;
+
+    store.upsert_roam_place(
+        &RoamPlaceDto {
+            place_id: "global".to_owned(),
+            parent_id: None,
+            kind: RoamPlaceKind::Global,
+            title: "Global".to_owned(),
+            private_flag: false,
+            inherit_things: true,
+            pinned: true,
+            archived: false,
+            updated_ns: 10,
+        },
+        10,
+    )?;
+    store.upsert_roam_place(
+        &RoamPlaceDto {
+            place_id: "p-arch".to_owned(),
+            parent_id: Some("global".to_owned()),
+            kind: RoamPlaceKind::Project,
+            title: "Archived Target".to_owned(),
+            private_flag: false,
+            inherit_things: true,
+            pinned: false,
+            archived: false,
+            updated_ns: 10,
+        },
+        10,
+    )?;
+    store.upsert_roam_place(
+        &RoamPlaceDto {
+            place_id: "p-mv".to_owned(),
+            parent_id: Some("global".to_owned()),
+            kind: RoamPlaceKind::Project,
+            title: "Mover".to_owned(),
+            private_flag: false,
+            inherit_things: true,
+            pinned: false,
+            archived: false,
+            updated_ns: 10,
+        },
+        10,
+    )?;
+    store.archive_roam_place_subtree("p-arch", false, 20)?;
+    assert!(store.move_roam_place("p-mv", "p-arch", false, 30).is_err());
+
+    store.index_roam_message("m-plain", "s1", "global", "u1", "ordinary alpha note", 1)?;
+    store.index_roam_message("m-lit", "s1", "global", "u1", "status 100%_ok done", 2)?;
+
+    assert!(store.search_roam_messages("   ", None, 10)?.is_empty());
+    let pct_hits = store.search_roam_messages("%", None, 10)?;
+    assert_eq!(pct_hits.len(), 1);
+    assert_eq!(pct_hits[0].msg_id, "m-lit");
+    let under_hits = store.search_roam_messages("_", None, 10)?;
+    assert_eq!(under_hits.len(), 1);
+    assert_eq!(under_hits[0].msg_id, "m-lit");
+    let exact_hits = store.search_roam_messages("100%_ok", None, 10)?;
+    assert_eq!(exact_hits.len(), 1);
+    assert_eq!(exact_hits[0].msg_id, "m-lit");
+
+    drop(store);
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(())
+}

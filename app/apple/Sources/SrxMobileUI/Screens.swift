@@ -3130,6 +3130,7 @@ public struct RoamSheetView: View {
     @State private var selectedChip: String = "Chat"
     @State private var canvasNote: String = ""
     @State private var searchQuery: String = ""
+    @State private var searchCurrentPlaceOnly: Bool = false
     @State private var inboxTitle: String = ""
     @State private var redeemPrincipal: String = "mobile-user"
     @State private var handoffSummary: String = ""
@@ -3221,8 +3222,13 @@ public struct RoamSheetView: View {
                 Section("Message Search") {
                     HStack {
                         TextField("Query", text: $searchQuery)
+                        Button(searchCurrentPlaceOnly ? "This Place" : "All Places") {
+                            searchCurrentPlaceOnly.toggle()
+                        }
+                        .buttonStyle(.bordered)
                         Button("Search") {
-                            Task { await store.searchRoamMessages(query: searchQuery) }
+                            let scope = searchCurrentPlaceOnly ? store.selectedRoamPlaceId : nil
+                            Task { await store.searchRoamMessages(query: searchQuery, placeId: scope) }
                         }
                     }
                     ForEach(store.roamSearchHits) { hit in
@@ -3246,8 +3252,8 @@ public struct RoamSheetView: View {
                                 Button("Move") {
                                     Task { await store.moveRoamPlace(placeId: place.placeId, targetParentId: "global", dryRun: false) }
                                 }
-                                Button("Archive") {
-                                    Task { await store.archiveRoamPlace(placeId: place.placeId) }
+                                Button(place.archived ? "Restore" : "Archive") {
+                                    Task { await store.archiveRoamPlace(placeId: place.placeId, restore: place.archived) }
                                 }
                             }
                         }
@@ -3346,6 +3352,12 @@ public struct RoamSheetView: View {
                     Button("Plugins Guide") {
                         Task { await store.loadRoamDoc(doc: "roam.plugins", outline: false) }
                     }
+                    Button("Apps Guide") {
+                        Task { await store.loadRoamDoc(doc: "roam.apps", outline: false) }
+                    }
+                    Button("Places Guide") {
+                        Task { await store.loadRoamDoc(doc: "roam.places", outline: false) }
+                    }
                     if !store.client.tvKiosk {
                         Button("Apply Plugins") {
                             Task { await store.applyRoamPlugins() }
@@ -3398,6 +3410,55 @@ public struct RoamSheetView: View {
                         Text(String(doc.body.prefix(400))).font(.caption2)
                     }
                 }
+            }
+            Section("Roam Settings") {
+                HStack(spacing: 8) {
+                    Text("Start:").font(.caption)
+                    ForEach(["home", "coding"], id: \.self) { target in
+                        Button(target.capitalized + (store.antigravitySettings.roamStartApp == target ? " *" : "")) {
+                            Task { await store.updateRoamSettings { $0.roamStartApp = target } }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(store.client.tvKiosk)
+                    }
+                }
+                Toggle("Show All Things", isOn: Binding(
+                    get: { store.antigravitySettings.roamShowAllThings },
+                    set: { val in Task { await store.updateRoamSettings { $0.roamShowAllThings = val } } }
+                ))
+                .disabled(store.client.tvKiosk)
+                HStack(spacing: 6) {
+                    Text("Detail:").font(.caption)
+                    ForEach(1...4, id: \.self) { lvl in
+                        Button("\(lvl)" + (store.antigravitySettings.roamTranscriptDetailLevel == lvl ? "*" : "")) {
+                            Task { await store.updateRoamSettings { $0.roamTranscriptDetailLevel = lvl } }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(store.client.tvKiosk)
+                    }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Text("Zoom:").font(.caption)
+                        ForEach([75, 100, 125, 150, 175], id: \.self) { pct in
+                            Button("\(pct)%" + (store.antigravitySettings.roamTextZoomPct == pct ? "*" : "")) {
+                                Task { await store.updateRoamSettings { $0.roamTextZoomPct = pct } }
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(store.client.tvKiosk)
+                        }
+                    }
+                }
+                Toggle("Place Inherit Default", isOn: Binding(
+                    get: { store.antigravitySettings.roamPlaceInheritDefault },
+                    set: { val in Task { await store.updateRoamSettings { $0.roamPlaceInheritDefault = val } } }
+                ))
+                .disabled(store.client.tvKiosk)
+                Toggle("Canvas Follow", isOn: Binding(
+                    get: { store.antigravitySettings.roamCanvasFollowEnabled },
+                    set: { val in Task { await store.updateRoamSettings { $0.roamCanvasFollowEnabled = val } } }
+                ))
+                .disabled(store.client.tvKiosk)
             }
             Section("Craft Your Sharbh (12 Steps)") {
                 let step = Int(store.roamOnboarding?.currentStep ?? 0) + 1

@@ -2724,19 +2724,7 @@ impl SharbhDesktopView {
         }
         if let Ok(resp) = bridge.roam_presence_sync(&srx_proto::RoamPresenceSyncReq {
             session_id: "default".to_owned(),
-            member: if self.shell.is_kiosk_tv() {
-                None
-            } else {
-                Some(srx_proto::RoamPresenceDto {
-                    principal_id: "desktop-operator".to_owned(),
-                    display_name: "Desktop".to_owned(),
-                    is_agent: false,
-                    role: srx_proto::RoamRole::Admin,
-                    cursor_x: None,
-                    cursor_y: None,
-                    last_seen_ns: 0,
-                })
-            },
+            member: None,
         }) {
             self.roam.workspace.presence = resp.members;
         }

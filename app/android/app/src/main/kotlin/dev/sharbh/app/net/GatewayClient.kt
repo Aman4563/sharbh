@@ -1849,10 +1849,13 @@ class GatewayClient(
         return postRaw("/api/v1/roam/canvas", body)
     }
 
-    fun searchRoamMessages(query: String): String {
+    fun searchRoamMessages(query: String, placeId: String? = null): String {
         val body = JSONObject()
             .put("query", query)
             .put("limit", 20)
+        if (!placeId.isNullOrBlank()) {
+            body.put("place_id", placeId)
+        }
         return postRaw("/api/v1/roam/search", body)
     }
 

@@ -5138,11 +5138,13 @@ pub fn dispatch_submitted_line(
                         },
                         "/docs" => {
                             let doc = parts.next().map(str::to_owned);
-                            let second = parts.next();
-                            let outline = second == Some("outline");
-                            let section = match second {
-                                Some("outline") | None => None,
-                                Some(s) => Some(s.to_owned()),
+                            let rest = parts.collect::<Vec<_>>().join(" ");
+                            let rest_trimmed = rest.trim();
+                            let outline = rest_trimmed == "outline";
+                            let section = if outline || rest_trimmed.is_empty() {
+                                None
+                            } else {
+                                Some(rest_trimmed.to_owned())
                             };
                             match b.roam_docs_read(&srx_proto::RoamDocsReq {
                                 doc,
@@ -5192,7 +5194,14 @@ pub fn dispatch_submitted_line(
                         "/place" => match parts.next() {
                             Some("create") => {
                                 if let Some(title) = parts.next() {
-                                    let parent = parts.next().unwrap_or("global");
+                                    let arg2 = parts.next();
+                                    let arg3 = parts.next();
+                                    let (parent, isolated) = match (arg2, arg3) {
+                                        (Some("isolated"), _) => ("global", true),
+                                        (Some(p), Some("isolated")) => (p, true),
+                                        (Some(p), _) => (p, false),
+                                        (None, _) => ("global", false),
+                                    };
                                     let place_id = format!(
                                         "place-{}",
                                         title
@@ -5207,29 +5216,32 @@ pub fn dispatch_submitted_line(
                                         kind: srx_proto::RoamPlaceKind::Project,
                                         title: title.to_owned(),
                                         private_flag: false,
-                                        inherit_things: true,
+                                        inherit_things: !isolated,
                                         pinned: false,
                                         archived: false,
                                         updated_ns: 0,
                                     }) {
                                         Ok(p) => app.push_chat_line(&format!(
-                                            "[roam] created place {} ({})",
-                                            p.place_id, p.title
+                                            "[roam] created place {} ({}, inherit={})",
+                                            p.place_id, p.title, p.inherit_things
                                         )),
                                         Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                                     }
                                 } else {
                                     app.push_chat_line(
-                                        "[roam] usage: /place create <title> [parent]",
+                                        "[roam] usage: /place create <title> [parent] [isolated]",
                                     );
                                 }
                             }
                             Some("move") => {
                                 if let (Some(pid), Some(target)) = (parts.next(), parts.next()) {
+                                    let dry_run = parts
+                                        .next()
+                                        .is_some_and(|s| s == "dry-run" || s == "--dry-run");
                                     match b.roam_place_move(&srx_proto::RoamPlaceMoveReq {
                                         place_id: pid.to_owned(),
                                         target_parent_id: target.to_owned(),
-                                        dry_run: false,
+                                        dry_run,
                                         is_tv_kiosk: false,
                                     }) {
                                         Ok(resp) => app.push_chat_line(&format!(
@@ -5242,7 +5254,9 @@ pub fn dispatch_submitted_line(
                                         Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                                     }
                                 } else {
-                                    app.push_chat_line("[roam] usage: /place move <id> <target>");
+                                    app.push_chat_line(
+                                        "[roam] usage: /place move <id> <target> [dry-run]",
+                                    );
                                 }
                             }
                             Some(act @ ("archive" | "restore")) => {
@@ -5301,7 +5315,7 @@ pub fn dispatch_submitted_line(
                                         match b.roam_role_set(&srx_proto::RoamRoleSetReq {
                                             place_id: pid.to_owned(),
                                             principal_id: principal.to_owned(),
-                                            principal_kind: "User".to_owned(),
+                                            principal_kind: "person".to_owned(),
                                             role,
                                             approval_receipt_id: receipt,
                                             is_tv_kiosk: false,
@@ -5521,90 +5535,100 @@ pub fn dispatch_submitted_line(
                                 app.settings_model.roam_chat_mode_default
                             )),
                         },
-                        "/canvas" => match parts.next() {
-                            Some("add") => {
-                                let rest: Vec<&str> = parts.collect();
-                                let (tool, text) = if rest.len() >= 2 {
-                                    let maybe_tool = match rest[0].to_ascii_lowercase().as_str() {
-                                        "pen" => Some(srx_proto::RoamCanvasTool::Pen),
-                                        "box" => Some(srx_proto::RoamCanvasTool::Box),
-                                        "ellipse" => Some(srx_proto::RoamCanvasTool::Ellipse),
-                                        "line" => Some(srx_proto::RoamCanvasTool::Line),
-                                        "arrow" => Some(srx_proto::RoamCanvasTool::Arrow),
-                                        "text" => Some(srx_proto::RoamCanvasTool::Text),
-                                        "eraser" => Some(srx_proto::RoamCanvasTool::Eraser),
-                                        _ => None,
-                                    };
-                                    if let Some(t) = maybe_tool {
-                                        (t, rest[1..].join(" "))
+                        "/canvas" => {
+                            let first = parts.next();
+                            let (place_id, op_tok) = match first {
+                                Some(tok) if tok.starts_with("place:") => {
+                                    let pid = tok.trim_start_matches("place:");
+                                    (if pid.is_empty() { "global" } else { pid }, parts.next())
+                                }
+                                other => ("global", other),
+                            };
+                            match op_tok {
+                                Some("add") => {
+                                    let rest: Vec<&str> = parts.collect();
+                                    let (tool, text) = if rest.len() >= 2 {
+                                        let maybe_tool = match rest[0].to_ascii_lowercase().as_str() {
+                                            "pen" => Some(srx_proto::RoamCanvasTool::Pen),
+                                            "box" => Some(srx_proto::RoamCanvasTool::Box),
+                                            "ellipse" => Some(srx_proto::RoamCanvasTool::Ellipse),
+                                            "line" => Some(srx_proto::RoamCanvasTool::Line),
+                                            "arrow" => Some(srx_proto::RoamCanvasTool::Arrow),
+                                            "text" => Some(srx_proto::RoamCanvasTool::Text),
+                                            "eraser" => Some(srx_proto::RoamCanvasTool::Eraser),
+                                            _ => None,
+                                        };
+                                        if let Some(t) = maybe_tool {
+                                            (t, rest[1..].join(" "))
+                                        } else {
+                                            (srx_proto::RoamCanvasTool::Text, rest.join(" "))
+                                        }
                                     } else {
                                         (srx_proto::RoamCanvasTool::Text, rest.join(" "))
-                                    }
-                                } else {
-                                    (srx_proto::RoamCanvasTool::Text, rest.join(" "))
-                                };
-                                if text.is_empty() {
-                                    app.push_chat_line(
-                                        "[roam] usage: /canvas add [pen|box|ellipse|line|arrow|text|eraser] <text>",
-                                    );
-                                } else {
-                                    let payload_json =
-                                        serde_json::json!({ "text": text }).to_string();
-                                    match b.roam_canvas_op(&srx_proto::RoamCanvasOpReq {
-                                        place_id: "global".to_owned(),
-                                        author_id: "tui-operator".to_owned(),
-                                        action: "append".to_owned(),
-                                        tool,
-                                        payload_json,
-                                        is_tv_kiosk: false,
-                                    }) {
-                                        Ok(ops) => app.push_chat_line(&format!(
-                                            "[roam] canvas added (tool={tool:?}, active ops={})",
-                                            ops.len()
-                                        )),
-                                        Err(e) => {
-                                            app.push_chat_line(&format!("[roam] error: {e}"))
+                                    };
+                                    if text.is_empty() {
+                                        app.push_chat_line(
+                                            "[roam] usage: /canvas [place:<id>] add [pen|box|ellipse|line|arrow|text|eraser] <text>",
+                                        );
+                                    } else {
+                                        let payload_json =
+                                            serde_json::json!({ "text": text }).to_string();
+                                        match b.roam_canvas_op(&srx_proto::RoamCanvasOpReq {
+                                            place_id: place_id.to_owned(),
+                                            author_id: "tui-operator".to_owned(),
+                                            action: "append".to_owned(),
+                                            tool,
+                                            payload_json,
+                                            is_tv_kiosk: false,
+                                        }) {
+                                            Ok(ops) => app.push_chat_line(&format!(
+                                                "[roam] canvas added (place={place_id}, tool={tool:?}, active ops={})",
+                                                ops.len()
+                                            )),
+                                            Err(e) => {
+                                                app.push_chat_line(&format!("[roam] error: {e}"))
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            Some("undo") => match b.roam_canvas_op(&srx_proto::RoamCanvasOpReq {
-                                place_id: "global".to_owned(),
-                                author_id: "tui-operator".to_owned(),
-                                action: "undo".to_owned(),
-                                tool: srx_proto::RoamCanvasTool::Text,
-                                payload_json: String::new(),
-                                is_tv_kiosk: false,
-                            }) {
-                                Ok(ops) => app.push_chat_line(&format!(
-                                    "[roam] canvas undo (active ops={})",
-                                    ops.len()
-                                )),
-                                Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
-                            },
-                            _ => match b.roam_canvas_op(&srx_proto::RoamCanvasOpReq {
-                                place_id: "global".to_owned(),
-                                author_id: "tui-operator".to_owned(),
-                                action: "list".to_owned(),
-                                tool: srx_proto::RoamCanvasTool::Text,
-                                payload_json: String::new(),
-                                is_tv_kiosk: false,
-                            }) {
-                                Ok(ops) => {
-                                    app.push_chat_line(&format!(
-                                        "[roam] canvas ops={}",
+                                Some("undo") => match b.roam_canvas_op(&srx_proto::RoamCanvasOpReq {
+                                    place_id: place_id.to_owned(),
+                                    author_id: "tui-operator".to_owned(),
+                                    action: "undo".to_owned(),
+                                    tool: srx_proto::RoamCanvasTool::Text,
+                                    payload_json: String::new(),
+                                    is_tv_kiosk: false,
+                                }) {
+                                    Ok(ops) => app.push_chat_line(&format!(
+                                        "[roam] canvas undo (place={place_id}, active ops={})",
                                         ops.len()
-                                    ));
-                                    for op in ops.iter().take(8) {
+                                    )),
+                                    Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                },
+                                _ => match b.roam_canvas_op(&srx_proto::RoamCanvasOpReq {
+                                    place_id: place_id.to_owned(),
+                                    author_id: "tui-operator".to_owned(),
+                                    action: "list".to_owned(),
+                                    tool: srx_proto::RoamCanvasTool::Text,
+                                    payload_json: String::new(),
+                                    is_tv_kiosk: false,
+                                }) {
+                                    Ok(ops) => {
                                         app.push_chat_line(&format!(
-                                            "  {} ({:?}): {}",
-                                            op.op_id, op.tool, op.payload_json
+                                            "[roam] canvas place={place_id} ops={}",
+                                            ops.len()
                                         ));
+                                        for op in ops.iter().take(8) {
+                                            app.push_chat_line(&format!(
+                                                "  {} ({:?}): {}",
+                                                op.op_id, op.tool, op.payload_json
+                                            ));
+                                        }
                                     }
-                                }
-                                Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
-                            },
-                        },
+                                    Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                },
+                            }
+                        }
                         "/invite" => match parts.next() {
                             Some("create") => {
                                 let role = match parts.next() {
@@ -5633,7 +5657,7 @@ pub fn dispatch_submitted_line(
                                 {
                                     match b.roam_role_set(&srx_proto::RoamRoleSetReq {
                                         principal_id: principal.to_owned(),
-                                        principal_kind: "User".to_owned(),
+                                        principal_kind: "person".to_owned(),
                                         invite_slug: Some(slug.to_owned()),
                                         ..srx_proto::RoamRoleSetReq::default()
                                     }) {
@@ -5932,13 +5956,28 @@ pub fn dispatch_submitted_line(
                             }
                         }
                         "/search-msg" => {
-                            let query = parts.collect::<Vec<_>>().join(" ");
+                            let tokens: Vec<&str> = parts.collect();
+                            let (place_id, q_slice) = match tokens.first().copied() {
+                                Some(tok) if tok.starts_with("place:") => {
+                                    let pid = tok.trim_start_matches("place:");
+                                    let opt = if pid.is_empty() {
+                                        None
+                                    } else {
+                                        Some(pid.to_owned())
+                                    };
+                                    (opt, &tokens[1..])
+                                }
+                                _ => (None, &tokens[..]),
+                            };
+                            let query = q_slice.join(" ");
                             if query.is_empty() {
-                                app.push_chat_line("[roam] usage: /search-msg <query>");
+                                app.push_chat_line(
+                                    "[roam] usage: /search-msg [place:<id>] <query>",
+                                );
                             } else {
                                 match b.roam_search_messages(&srx_proto::RoamSearchMessagesReq {
                                     query: query.clone(),
-                                    place_id: None,
+                                    place_id,
                                     limit: 20,
                                 }) {
                                     Ok(resp) => app.push_chat_line(&format!(

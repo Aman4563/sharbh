@@ -5036,6 +5036,7 @@ fun RoamParitySheetScreen(client: GatewayClient) {
     var canvasOps by remember { mutableStateOf<List<RoamCanvasOpDto>>(emptyList()) }
     var canvasNote by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
+    var searchCurrentPlaceOnly by remember { mutableStateOf(false) }
     var searchHits by remember { mutableStateOf<List<RoamMessageHitDto>>(emptyList()) }
     var presence by remember { mutableStateOf<List<RoamPresenceDto>>(emptyList()) }
     var docPreview by remember { mutableStateOf<RoamDocsRespDto?>(null) }
@@ -5181,11 +5182,15 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                     label = { Text("Search messages") },
                     modifier = Modifier.weight(1f),
                 )
+                OutlinedButton(onClick = { searchCurrentPlaceOnly = !searchCurrentPlaceOnly }) {
+                    Text(if (searchCurrentPlaceOnly) "This Place" else "All Places")
+                }
                 OutlinedButton(onClick = {
                     val q = searchQuery
+                    val scopePlace = if (searchCurrentPlaceOnly) selectedPlaceId else null
                     scope.launch(Dispatchers.IO) {
                         runCatching {
-                            val sObj = JSONObject(client.searchRoamMessages(q))
+                            val sObj = JSONObject(client.searchRoamMessages(q, scopePlace))
                             val sArr = sObj.optJSONArray("hits") ?: JSONArray()
                             searchHits = (0 until sArr.length()).mapNotNull { sArr.optJSONObject(it)?.let(RoamMessageHitDto::fromJson) }
                         }.onFailure { notice = it.message }
@@ -5329,14 +5334,14 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                             }) { Text("Move") }
                             OutlinedButton(onClick = {
                                 scope.launch(Dispatchers.IO) {
-                                    runCatching { client.archiveRoamPlace(p.placeId) }
+                                    runCatching { client.archiveRoamPlace(p.placeId, p.archived) }
                                         .onSuccess {
-                                            notice = "Archived ${p.placeId}"
+                                            notice = if (p.archived) "Restored ${p.placeId}" else "Archived ${p.placeId}"
                                             refreshTick++
                                         }
                                         .onFailure { notice = it.message }
                                 }
-                            }) { Text("Archive") }
+                            }) { Text(if (p.archived) "Restore" else "Archive") }
                         }
                     }
                 }
@@ -5460,17 +5465,41 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("Plugins (${plugins.size})", style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick = {
-                    scope.launch(Dispatchers.IO) {
-                        runCatching { client.fetchRoamDocs("roam.plugins", false) }
-                            .onSuccess {
-                                docTitle = "roam.plugins"
-                                docOutline = false
-                                docPreview = it
-                            }
-                            .onFailure { notice = it.message }
-                    }
-                }) { Text("Plugins Guide") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { client.fetchRoamDocs("roam.plugins", false) }
+                                .onSuccess {
+                                    docTitle = "roam.plugins"
+                                    docOutline = false
+                                    docPreview = it
+                                }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text("Plugins Guide") }
+                    OutlinedButton(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { client.fetchRoamDocs("roam.apps", false) }
+                                .onSuccess {
+                                    docTitle = "roam.apps"
+                                    docOutline = false
+                                    docPreview = it
+                                }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text("Apps Guide") }
+                    OutlinedButton(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { client.fetchRoamDocs("roam.places", false) }
+                                .onSuccess {
+                                    docTitle = "roam.places"
+                                    docOutline = false
+                                    docPreview = it
+                                }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text("Places Guide") }
+                }
             }
             plugins.forEach { plugin ->
                 Row(
@@ -5543,6 +5572,71 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                     }) { Text(heading) }
                 }
                 Text(doc.body.take(400), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (!client.tvKiosk) {
+            Text("Roam Settings", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Start:", style = MaterialTheme.typography.bodySmall)
+                listOf("home", "coding").forEach { target ->
+                    OutlinedButton(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { agSettings = client.updateAntigravitySettings(agSettings.copy(roamStartApp = target)) }
+                                .onSuccess { notice = "Start app: $target" }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text(target.replaceFirstChar { it.uppercase() } + if (agSettings.roamStartApp == target) " *" else "") }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { agSettings = client.updateAntigravitySettings(agSettings.copy(roamShowAllThings = !agSettings.roamShowAllThings)) }
+                            .onSuccess { notice = "Show all things: ${agSettings.roamShowAllThings}" }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text(if (agSettings.roamShowAllThings) "All Things *" else "Content First") }
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { agSettings = client.updateAntigravitySettings(agSettings.copy(roamPlaceInheritDefault = !agSettings.roamPlaceInheritDefault)) }
+                            .onSuccess { notice = "Place inherit: ${agSettings.roamPlaceInheritDefault}" }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("Inherit: ${if (agSettings.roamPlaceInheritDefault) "On" else "Off"}") }
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { agSettings = client.updateAntigravitySettings(agSettings.copy(roamCanvasFollowEnabled = !agSettings.roamCanvasFollowEnabled)) }
+                            .onSuccess { notice = "Canvas follow: ${agSettings.roamCanvasFollowEnabled}" }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("Follow: ${if (agSettings.roamCanvasFollowEnabled) "On" else "Off"}") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Detail:", style = MaterialTheme.typography.bodySmall)
+                (1..4).forEach { lvl ->
+                    OutlinedButton(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { agSettings = client.updateAntigravitySettings(agSettings.copy(roamTranscriptDetailLevel = lvl)) }
+                                .onSuccess { notice = "Detail level: $lvl" }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text("$lvl" + if (agSettings.roamTranscriptDetailLevel == lvl) "*" else "") }
+                }
+            }
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("Zoom:", style = MaterialTheme.typography.bodySmall)
+                listOf(75, 100, 125, 150, 175).forEach { pct ->
+                    OutlinedButton(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { agSettings = client.updateAntigravitySettings(agSettings.copy(roamTextZoomPct = pct)) }
+                                .onSuccess { notice = "Zoom: $pct%" }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text("$pct%" + if (agSettings.roamTextZoomPct == pct) "*" else "") }
+                }
             }
         }
         val stepNum = ((onboarding?.currentStep ?: 0) + 1).coerceAtMost(12)

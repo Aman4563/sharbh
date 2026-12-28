@@ -660,17 +660,28 @@ impl KernelStore {
         place_id: Option<&str>,
         limit: usize,
     ) -> Result<Vec<RoamMessageHitDto>, KernelError> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut escaped = String::with_capacity(trimmed.len());
+        for ch in trimmed.chars() {
+            if matches!(ch, '\\' | '%' | '_') {
+                escaped.push('\\');
+            }
+            escaped.push(ch);
+        }
         let conn = self
             .conn
             .lock()
             .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let lim = limit.clamp(1, 200) as i64;
-        let pat = format!("%{}%", query.trim());
+        let pat = format!("%{escaped}%");
         let (sql, use_place) = if place_id.is_some() {
             (
                 "SELECT msg_id, session_id, place_id, sender_label, substr(body_scrubbed, 1, 240), committed_ns
                  FROM roam_message_search
-                 WHERE place_id = ?2 AND body_scrubbed LIKE ?1
+                 WHERE place_id = ?2 AND body_scrubbed LIKE ?1 ESCAPE '\\'
                  ORDER BY committed_ns DESC LIMIT ?3",
                 true,
             )
@@ -678,7 +689,7 @@ impl KernelStore {
             (
                 "SELECT msg_id, session_id, place_id, sender_label, substr(body_scrubbed, 1, 240), committed_ns
                  FROM roam_message_search
-                 WHERE body_scrubbed LIKE ?1
+                 WHERE body_scrubbed LIKE ?1 ESCAPE '\\'
                  ORDER BY committed_ns DESC LIMIT ?2",
                 false,
             )
@@ -848,31 +859,39 @@ impl KernelStore {
         let tx = conn
             .transaction()
             .map_err(|e| KernelError::Storage(format!("move_roam_place tx: {e}")))?;
-        let all_edges: Vec<(String, Option<String>)> = {
+        let all_edges: Vec<(String, Option<String>, i64)> = {
             let mut stmt = tx
-                .prepare("SELECT place_id, parent_id FROM roam_places")
+                .prepare("SELECT place_id, parent_id, archived FROM roam_places")
                 .map_err(|e| KernelError::Storage(format!("move_roam_place scan: {e}")))?;
-            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                 .map_err(|e| KernelError::Storage(format!("move_roam_place query: {e}")))?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| KernelError::Storage(format!("move_roam_place row: {e}")))?
         };
         let old_parent_id = all_edges
             .iter()
-            .find(|(id, _)| id == place_id)
+            .find(|(id, _, _)| id == place_id)
             .ok_or_else(|| KernelError::Storage(format!("Unknown place: {place_id}")))?
             .1
             .clone();
-        if !all_edges.iter().any(|(id, _)| id == target_parent_id) {
+        let Some((_, _, target_archived)) = all_edges
+            .iter()
+            .find(|(id, _, _)| id == target_parent_id)
+        else {
             return Err(KernelError::Storage(format!(
                 "Unknown target parent place: {target_parent_id}"
             )));
+        };
+        if *target_archived != 0 {
+            return Err(KernelError::Storage(
+                "Cannot move a Place under an archived parent".to_owned(),
+            ));
         }
         let mut subtree = BTreeSet::new();
         subtree.insert(place_id.to_owned());
         loop {
             let before = subtree.len();
-            for (id, parent) in &all_edges {
+            for (id, parent, _) in &all_edges {
                 if let Some(p) = parent
                     && subtree.contains(p)
                 {

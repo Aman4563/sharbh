@@ -1731,9 +1731,21 @@ public final class SharbhStore: ObservableObject {
         }
     }
 
-    public func searchRoamMessages(query: String) async {
+    public func updateRoamSettings(_ transform: (inout AntigravitySettings) -> Void) async {
+        guard !client.tvKiosk else { return }
+        var updated = antigravitySettings
+        transform(&updated)
         do {
-            roamSearchHits = try await client.searchRoamMessages(query: query)
+            antigravitySettings = try await client.updateAntigravitySettings(updated)
+            orcaNotice = "Saved Roam settings."
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func searchRoamMessages(query: String, placeId: String? = nil) async {
+        do {
+            roamSearchHits = try await client.searchRoamMessages(query: query, placeId: placeId)
         } catch {
             lastErrorMessage = error.localizedDescription
         }

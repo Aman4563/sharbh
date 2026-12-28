@@ -2249,14 +2249,15 @@ public final class GatewayClient: @unchecked Sendable {
     }
 
     /// Searches scrubbed committed Roam messages (`POST /api/v1/roam/search`).
-    public func searchRoamMessages(query: String) async throws -> [RoamMessageHitDto] {
-        let data = try await postData(
-            "/api/v1/roam/search",
-            body: [
-                "query": query,
-                "limit": 20,
-            ]
-        )
+    public func searchRoamMessages(query: String, placeId: String? = nil) async throws -> [RoamMessageHitDto] {
+        var body: [String: Any] = [
+            "query": query,
+            "limit": 20,
+        ]
+        if let placeId = placeId, !placeId.isEmpty {
+            body["place_id"] = placeId
+        }
+        let data = try await postData("/api/v1/roam/search", body: body)
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let arr = obj["hits"],
            let raw = try? JSONSerialization.data(withJSONObject: arr) {

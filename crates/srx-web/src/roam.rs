@@ -701,7 +701,9 @@ pub fn render_roam_docs_live(resp: &srx_proto::RoamDocsResp, selected: &str) -> 
     page_shell(
         "Docs",
         &format!(
-            "<h1>Roam Docs</h1><p>Active document: <code>{}</code></p>{view_toggle}\
+            "<h1>Roam Docs</h1>\
+<p><a href=\"/roam/docs\">All Docs</a> | <a href=\"/roam/docs?doc=roam.plugins\">Plugins Guide</a> | <a href=\"/roam/docs?doc=roam.apps\">Apps Guide</a> | <a href=\"/roam/docs?doc=roam.places\">Places Guide</a></p>\
+<p>Active document: <code>{}</code></p>{view_toggle}\
 <section><h2>Index ({})</h2><ul>{index}</ul></section>{heading_block}{body_block}",
             esc(selected),
             resp.docs.len()

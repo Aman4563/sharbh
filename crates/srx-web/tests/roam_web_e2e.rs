@@ -662,6 +662,26 @@ mod unix_roam_web_e2e {
             "/roam/docs?doc=roam.plugins&section=Discovery%20%26%20Precedence",
         );
         assert!(guide_sec.body.contains("Discovery &amp; Precedence"));
+        let apps_guide = call(
+            &server,
+            addr,
+            "GET",
+            "/roam/docs?doc=roam.apps",
+            &auth_hdr,
+            "",
+        );
+        assert_zero_js(&apps_guide, "/roam/docs?doc=roam.apps");
+        assert!(apps_guide.body.contains("Sharbh Roam Apps"));
+        let places_guide = call(
+            &server,
+            addr,
+            "GET",
+            "/roam/docs?doc=roam.places",
+            &auth_hdr,
+            "",
+        );
+        assert_zero_js(&places_guide, "/roam/docs?doc=roam.places");
+        assert!(places_guide.body.contains("Sharbh Roam Places"));
 
         // 8. Handoff scrubs fake secret and /search finds marker without the secret.
         let ho = call(

@@ -709,6 +709,92 @@ pub fn render_live_daemon_plugins_section(
                             }))
                             .child("Plugins Guide"),
                     )
+                    .child(
+                        div()
+                            .id("roam-apps-guide-btn")
+                            .px_2()
+                            .py(gpui::px(2.0))
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.accent_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(dir) = this.shell.daemon_state_dir() {
+                                    let req = srx_proto::RoamDocsReq {
+                                        doc: Some("roam.apps".to_owned()),
+                                        outline: false,
+                                        section: None,
+                                    };
+                                    spawn_plugin_rpc(
+                                        cx,
+                                        move || {
+                                            crate::daemon::DesktopDaemonClient::new(dir)
+                                                .roam_docs_read(&req)
+                                        },
+                                        |this, res| match res {
+                                            Ok(resp) => {
+                                                this.roam.active_doc_id =
+                                                    Some("roam.apps".to_owned());
+                                                this.roam.active_doc_outline = false;
+                                                this.roam.active_doc_section = None;
+                                                this.roam.active_doc_resp = Some(resp);
+                                            }
+                                            Err(e) => {
+                                                this.status_message =
+                                                    format!("Roam apps guide failed: {e}");
+                                            }
+                                        },
+                                    );
+                                }
+                            }))
+                            .child("Apps Guide"),
+                    )
+                    .child(
+                        div()
+                            .id("roam-places-guide-btn")
+                            .px_2()
+                            .py(gpui::px(2.0))
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.accent_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(dir) = this.shell.daemon_state_dir() {
+                                    let req = srx_proto::RoamDocsReq {
+                                        doc: Some("roam.places".to_owned()),
+                                        outline: false,
+                                        section: None,
+                                    };
+                                    spawn_plugin_rpc(
+                                        cx,
+                                        move || {
+                                            crate::daemon::DesktopDaemonClient::new(dir)
+                                                .roam_docs_read(&req)
+                                        },
+                                        |this, res| match res {
+                                            Ok(resp) => {
+                                                this.roam.active_doc_id =
+                                                    Some("roam.places".to_owned());
+                                                this.roam.active_doc_outline = false;
+                                                this.roam.active_doc_section = None;
+                                                this.roam.active_doc_resp = Some(resp);
+                                            }
+                                            Err(e) => {
+                                                this.status_message =
+                                                    format!("Roam places guide failed: {e}");
+                                            }
+                                        },
+                                    );
+                                }
+                            }))
+                            .child("Places Guide"),
+                    )
                     .when(!kiosk, |el| {
                         el.child(
                             div()
@@ -1784,10 +1870,13 @@ pub fn render_live_daemon_plugins_section(
                                 },
                                 |this, res| {
                                     this.status_message = match res {
-                                        Ok(inv) => format!(
-                                            "Created invite /r/{} ({})",
-                                            inv.slug, inv.scope_place_id
-                                        ),
+                                        Ok(inv) => {
+                                            this.refresh_roam_from_daemon();
+                                            format!(
+                                                "Created invite /r/{} ({})",
+                                                inv.slug, inv.scope_place_id
+                                            )
+                                        }
                                         Err(e) => format!("Create invite failed: {e}"),
                                     };
                                 },
@@ -1945,52 +2034,107 @@ pub fn render_live_daemon_plugins_section(
                         }
                     )),
             )
-            .when(!kiosk && !view.roam.workspace.presence.is_empty(), |el| {
+            .when(!kiosk, |el| {
                 el.child(
                     div()
-                        .id("roam-presence-leave-btn")
-                        .px_2()
-                        .py(gpui::px(1.0))
-                        .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_recessed))
-                        .border_1()
-                        .border_color(rgba8(border))
-                        .text_xs()
-                        .text_color(rgba8(chrome.fg_secondary))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(dir) = this.shell.daemon_state_dir() {
-                                let req = srx_proto::RoamPresenceSyncReq {
-                                    session_id: "default".to_owned(),
-                                    member: Some(srx_proto::RoamPresenceDto {
-                                        principal_id: "desktop-operator".to_owned(),
-                                        display_name: String::new(),
-                                        is_agent: false,
-                                        role: srx_proto::RoamRole::Admin,
-                                        cursor_x: None,
-                                        cursor_y: None,
-                                        last_seen_ns: -1,
-                                    }),
-                                };
-                                spawn_plugin_rpc(
-                                    cx,
-                                    move || {
-                                        crate::daemon::DesktopDaemonClient::new(dir)
-                                            .roam_presence_sync(&req)
-                                    },
-                                    |this, res| {
-                                        this.status_message = match res {
-                                            Ok(_) => {
-                                                this.refresh_roam_from_daemon();
-                                                "Checked out of presence.".to_owned()
-                                            }
-                                            Err(e) => format!("Check out failed: {e}"),
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("roam-presence-join-btn")
+                                .px_2()
+                                .py(gpui::px(1.0))
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(dir) = this.shell.daemon_state_dir() {
+                                        let req = srx_proto::RoamPresenceSyncReq {
+                                            session_id: "default".to_owned(),
+                                            member: Some(srx_proto::RoamPresenceDto {
+                                                principal_id: "desktop-operator".to_owned(),
+                                                display_name: "Desktop".to_owned(),
+                                                is_agent: false,
+                                                role: srx_proto::RoamRole::Admin,
+                                                cursor_x: None,
+                                                cursor_y: None,
+                                                last_seen_ns: 0,
+                                            }),
                                         };
-                                    },
-                                );
-                            }
-                        }))
-                        .child("Check Out"),
+                                        spawn_plugin_rpc(
+                                            cx,
+                                            move || {
+                                                crate::daemon::DesktopDaemonClient::new(dir)
+                                                    .roam_presence_sync(&req)
+                                            },
+                                            |this, res| {
+                                                this.status_message = match res {
+                                                    Ok(resp) => {
+                                                        this.roam.workspace.presence = resp.members;
+                                                        "Checked in to presence.".to_owned()
+                                                    }
+                                                    Err(e) => format!("Check in failed: {e}"),
+                                                };
+                                            },
+                                        );
+                                    }
+                                }))
+                                .child("Check In"),
+                        )
+                        .when(!view.roam.workspace.presence.is_empty(), |el| {
+                            el.child(
+                                div()
+                                    .id("roam-presence-leave-btn")
+                                    .px_2()
+                                    .py(gpui::px(1.0))
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_recessed))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_secondary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(dir) = this.shell.daemon_state_dir() {
+                                            let req = srx_proto::RoamPresenceSyncReq {
+                                                session_id: "default".to_owned(),
+                                                member: Some(srx_proto::RoamPresenceDto {
+                                                    principal_id: "desktop-operator".to_owned(),
+                                                    display_name: String::new(),
+                                                    is_agent: false,
+                                                    role: srx_proto::RoamRole::Admin,
+                                                    cursor_x: None,
+                                                    cursor_y: None,
+                                                    last_seen_ns: -1,
+                                                }),
+                                            };
+                                            spawn_plugin_rpc(
+                                                cx,
+                                                move || {
+                                                    crate::daemon::DesktopDaemonClient::new(dir)
+                                                        .roam_presence_sync(&req)
+                                                },
+                                                |this, res| {
+                                                    this.status_message = match res {
+                                                        Ok(resp) => {
+                                                            this.roam.workspace.presence =
+                                                                resp.members;
+                                                            "Checked out of presence.".to_owned()
+                                                        }
+                                                        Err(e) => format!("Check out failed: {e}"),
+                                                    };
+                                                },
+                                            );
+                                        }
+                                    }))
+                                    .child("Check Out"),
+                            )
+                        }),
                 )
             }),
     );
@@ -2218,7 +2362,7 @@ pub fn render_live_daemon_plugins_section(
                                         if let Some(dir) = this.shell.daemon_state_dir() {
                                             let req = srx_proto::RoamRoleSetReq {
                                                 principal_id: "desktop-user".to_owned(),
-                                                principal_kind: "User".to_owned(),
+                                                principal_kind: "person".to_owned(),
                                                 invite_slug: Some(inv_slug.clone()),
                                                 ..srx_proto::RoamRoleSetReq::default()
                                             };
