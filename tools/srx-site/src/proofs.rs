@@ -769,6 +769,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Wires multi-cursor clipboard, paste history, in-file Find & Replace, and Goto Symbol/Line (70af76ce0), adds Roam presence TTL and read marks (a1a4b2159), ships Cyber Invade with Kata 19 (9af62fdea), and reaches 1,029 clean-room dossiers (db6d21620).",
         local_cmd: "cargo test -p srx-tui --lib",
     },
+    Act1ProofAnchor {
+        title: "v0.1.0 Single-Authority Desktop Workbench, Live Chat Stream & Confined ACP",
+        commit_ref: "c6ae5a3fd",
+        anchor_rel: "crates/srx-ui/src/lib.rs",
+        boundary: "Freezes workbench chat wire contract (dd81540fc), wires srx-proxy keychain/SSE, confined ACP worker, and srxd chat dispatch (c6ae5a3fd), adds off-thread chat stream, swipe gestures, RopeBuffer composer, and SharbhDesktopView timeline (5cab8c3a2, f9c3984b8, 8e49d8ad2), and publishes ADR-0040 Vyuha v0.1.0 convergence (b1cac96c2).",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
+    Act1ProofAnchor {
+        title: "Offset-Indexed SRXMBX2 <40 MiB Burst Relay, Reftable & HTTP/3/Sigstore Hardening",
+        commit_ref: "158acd60b",
+        anchor_rel: "crates/srx-relay/src/lib.rs",
+        boundary: "Streams offset-indexed SRXMBX2 segments verified under 40 MiB burst RSS per ADR-0036 (158acd60b), hardens HTTP/3 SETTINGS and WebTransport bounds (7714dc919), hardens Git 3.0 reftable invariants (bc27a1c3d), and enforces blind-holdout, CRL, and Sigstore digest revocation (83426790d, c87698bce).",
+        local_cmd: "cargo test -p srx-relay --lib",
+    },
+    Act1ProofAnchor {
+        title: "Prangri srx-kit TUI/SSR Presenters, Multi-File LSP & Cross-Surface Terminal V2",
+        commit_ref: "ba54a1ba2",
+        anchor_rel: "crates/srx-tui/src/lib.rs",
+        boundary: "Wires Prangri srx-kit widget presenters into srx-tui (ba54a1ba2) and zero-JS SSR srx-web (0abc54d3d), wires CMD_LSP_WORKSPACE_SYMBOLS and multi-file LSP edits (6bf3c598f, 7ea56ed29), and aligns CMD_SESSION_READ_V2 and TerminalCursorTracker across GPUI, SSR/WASM, and Mobile C-ABI (42ae07025, 7492e4d9b, 8067e18dc).",
+        local_cmd: "cargo test -p srx-tui --lib",
+    },
+    Act1ProofAnchor {
+        title: "Wave 100 Milestone 1,045 Dossiers, PBR v5 Rigs & Team Spaces/SRX-RK1 Hardening",
+        commit_ref: "cd8395c80",
+        anchor_rel: "crates/srx-web/src/lib.rs",
+        boundary: "Reaches Wave 100 milestone 1,045 clean-room dossiers (cd8395c80), adds PBR v5 hero rigs, grounded decks/shadows, and refractive FX for Tank/Hop/Invade (71e563a37), hardens Team Spaces space_id and cross-space edit binding (8c7518002), and enforces case-insensitive SRX-RK1- redaction and fd-safe srx-sys I/O (ede3d7472, 02fdcab78).",
+        local_cmd: "cargo test -p srx-web --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -815,7 +843,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 108);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 112);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -930,6 +958,10 @@ mod tests {
             "OpticalFrontierSurfaceView",
             "codemode-runner@2.0.0",
             "1,029 clean-room dossiers",
+            "ADR-0040",
+            "SRXMBX2",
+            "srx-kit widget presenters",
+            "1,045 clean-room dossiers",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
