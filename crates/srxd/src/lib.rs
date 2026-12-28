@@ -13,6 +13,7 @@ pub mod delta;
 pub mod frontier;
 pub mod identity;
 mod index_worker;
+pub mod mandrh_viewport;
 pub mod market;
 pub mod mcp_diag;
 pub mod mesh;

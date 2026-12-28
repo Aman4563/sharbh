@@ -43,16 +43,15 @@
 
 ## Exit Trigger
 
-`Tantrh/mandrh` commit `7610d73` satisfied the first trigger. It ships the pure-Rust `virtio-vsock` dirty-rect viewport server, `EXT_TAG_MANDRH_ATTEST` admission gate, and SSRF-denying egress filter (`mn viewport-check`).
+`Tantrh/mandrh` commits `7610d73` and `4145c36` satisfied the first trigger. They ship the pure-Rust `virtio-vsock` dirty-rect viewport server, `EXT_TAG_MANDRH_ATTEST` admission gate, SSRF-denying egress filter, and live `mn viewport-serve`/`mn viewport-call` `AF_UNIX` commands. `srxd` now forwards `Tier B` calls over `AF_UNIX` with zero Cargo dependency on `./mandrh/`.
 
 Revisit this ADR again when:
 
-* Live `srxd`-to-`mn` `AF_UNIX` `Tier B` transport bridging lands.
 * macOS `bhyve` or Windows WHP reaches `Tier1MicroVm` parity with Linux Firecracker.
 
 ## Implementation Status
 
-Track A is complete on `origin/main` across five commits: `8d9521400` (core `ADR-0037` contract, `inv-19a`/`inv-19b`, `v2` receipt custody, and `cdp.rs`), `8b5643f86` (live `srxd` viewport RPCs `0x0DA0..=0x0DA5`), `884ae2350` (live Tier A `--remote-debugging-pipe` CDP transport and `srxd` delegation), `19ce399d5` (`0 B JS` `GET /browser` and `POST /browser/*`), and `d899f3413` (`OrchCommands::Viewport` `clap` fix). `Tantrh/mandrh` commit `7610d73` landed the pure-Rust `Tier B` `virtio-vsock` viewport server (`mn-abi` `ViewportRpcOp` `0x0DA0..=0x0DA5`, `mn-vmm::viewport_vsock`, `mn-cli` `ViewportRpcRouter`, and `mn viewport-check --json`). Track A keeps zero Cargo dependency on `./mandrh/`. Live `srxd`-to-`mn` `AF_UNIX` bridging and non-Linux `Tier1MicroVm` parity remain open.
+Track A is complete on `origin/main` across five commits: `8d9521400` (core `ADR-0037` contract, `inv-19a`/`inv-19b`, `v2` receipt custody, and `cdp.rs`), `8b5643f86` (live `srxd` viewport RPCs `0x0DA0..=0x0DA5`), `884ae2350` (live Tier A `--remote-debugging-pipe` CDP transport and `srxd` delegation), `19ce399d5` (`0 B JS` `GET /browser` and `POST /browser/*`), and `d899f3413` (`OrchCommands::Viewport` `clap` fix). `Tantrh/mandrh` commits `7610d73` and `4145c36` landed the pure-Rust `Tier B` `virtio-vsock` viewport server (`mn-abi` `ViewportRpcOp` `0x0DA0..=0x0DA5`, `mn-vmm::viewport_vsock`, `mn-cli` `ViewportRpcRouter`, and `mn viewport-serve`/`viewport-call`/`viewport-check`). `srxd` forwards all six `VIEWPORT_RANGE` opcodes over `AF_UNIX` (`mandrh_viewport.rs`) with verified `mandrh_tier_b_e2e` cross-process tests. Track A keeps zero Cargo dependency on `./mandrh/`. Non-Linux `Tier1MicroVm` parity remains open.
 
 ## Research Evidence Base
 

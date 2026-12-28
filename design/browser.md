@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Implemented (v0.4 Track A Complete; Tier B Mandrh Server Landed)
+* **Status:** Implemented (v0.4 Track A Complete; Live Tier B Mandrh AF_UNIX Bridge Landed)
 * **Date:** `2026-12-28`
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Bots Phase 0/1](./bots.md) | [Team Spaces (`v0.3`)](./spaces.md) | [Frontier Brief](./frontier.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0037](../adr/0037-browser.md)
@@ -293,7 +293,7 @@ All `v0.4` Track A deliverables landed on `origin/main` with zero new root crate
 | `884ae2350` | Tier A CDP pipe (`srx-webview`, `srxd`) | Pure-Rust `--remote-debugging-pipe` `CdpPipeTransport`, `TierACdpChildSession`, `cdp-mock`, `srxd` delegation, `cdp_pipe_e2e`, and 3-process `viewport_daemon_e2e`. |
 | `19ce399d5` | Web supervision (`srx-web`) | `0 B JS` `GET /browser` and `POST /browser/*` takeover view and 4-process `browser_takeover_web_e2e`. |
 
-`Tantrh/mandrh` commit `7610d73` (tracked via `./mandrh`) ships the pure-Rust `Tier B` `virtio-vsock` dirty-rect viewport server (`VSOCK_PORT_VIEWPORT = 9403`). It enforces `EXT_TAG_MANDRH_ATTEST` admission, SSRF and vault-domain egress checks, `ViewportRpcRouter` (`0x0DA0..=0x0DA5`), and `mn viewport-check --json`. Track A keeps zero Cargo dependency on `./mandrh/`. Live `srxd`-to-`mn` `AF_UNIX` transport wiring and macOS `bhyve` or Windows WHP parity remain open per [ADR-0037](../adr/0037-browser.md).
+`Tantrh/mandrh` commits `7610d73` and `4145c36` (tracked via `./mandrh`) ship the pure-Rust `Tier B` `virtio-vsock` dirty-rect viewport server (`VSOCK_PORT_VIEWPORT = 9403`), `EXT_TAG_MANDRH_ATTEST` admission, SSRF and vault-domain egress checks, `ViewportRpcRouter` (`0x0DA0..=0x0DA5`), and live `mn viewport-serve`/`viewport-call`/`viewport-check` commands. `srxd` forwards all six `VIEWPORT_RANGE` opcodes over `AF_UNIX` (`crates/srxd/src/mandrh_viewport.rs`), verified by cross-process test `mandrh_tier_b_e2e`. Track A keeps zero Cargo dependency on `./mandrh/`. Only macOS `bhyve` and Windows WHP `Tier1MicroVm` parity remain open per [ADR-0037](../adr/0037-browser.md).
 
 ---
 

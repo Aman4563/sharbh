@@ -10,12 +10,15 @@ use srx_policy::{
     PolicyRequest, PolicyVerdict, SandboxTier, TrustRank,
 };
 use srx_proto::{
+    CMD_VIEWPORT_FRAME_PULL, CMD_VIEWPORT_INPUT_SEND, CMD_VIEWPORT_SESSION_CLOSE,
+    CMD_VIEWPORT_SESSION_OPEN, CMD_VIEWPORT_TAKEOVER_REQUEST, CMD_VIEWPORT_TAKEOVER_RESUME,
     MAX_VIEWPORT_INPUT_PAYLOAD_BYTES, SessionId, SurfaceKind, ViewportFramePullReq,
     ViewportFramePullResp, ViewportInputSendReq, ViewportInputSendResp, ViewportSessionCloseReq,
     ViewportSessionCloseResp, ViewportSessionDto, ViewportSessionOpenReq, ViewportTakeoverReq,
     ViewportTakeoverResumeReq, ViewportTakeoverStateDto, ViewportTierDto,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 /// Maximum concurrent Tier A Chromium sessions per host (`ADR-0037`).
@@ -115,12 +118,30 @@ struct ViewportSessionEntry {
 }
 
 /// Daemon-side registry managing Tier A allowlist, `Mandrh` Tier B readiness, and active sessions.
-#[derive(Default)]
 pub struct ViewportSessionRegistry {
     sessions: BTreeMap<String, ViewportSessionEntry>,
     tier_a_allowlist: BTreeSet<String>,
     mandrh_available: bool,
     mandrh_attested: bool,
+    mandrh_viewport_socket: Option<PathBuf>,
+    mandrh_attest_tlv: Option<[u8; crate::mandrh_viewport::MANDRH_ATTEST_TLV_BYTES]>,
+    next_mandrh_guest_port: u32,
+    next_mandrh_seq: u32,
+}
+
+impl Default for ViewportSessionRegistry {
+    fn default() -> Self {
+        Self {
+            sessions: BTreeMap::new(),
+            tier_a_allowlist: BTreeSet::new(),
+            mandrh_available: false,
+            mandrh_attested: false,
+            mandrh_viewport_socket: None,
+            mandrh_attest_tlv: None,
+            next_mandrh_guest_port: 54_000,
+            next_mandrh_seq: 1,
+        }
+    }
 }
 
 impl ViewportSessionRegistry {
@@ -134,6 +155,22 @@ impl ViewportSessionRegistry {
                 }
                 if let Ok(norm) = normalize_origin_and_check_vault(trimmed) {
                     reg.tier_a_allowlist.insert(norm);
+                }
+            }
+        }
+        if let Ok(sock_raw) = std::env::var("SRX_MANDRH_VIEWPORT_SOCK") {
+            let trimmed = sock_raw.trim();
+            if !trimmed.is_empty() {
+                let sock_path = PathBuf::from(trimmed);
+                if crate::mandrh_viewport::validate_mandrh_socket_path(&sock_path).is_ok() {
+                    reg.mandrh_viewport_socket = Some(sock_path);
+                    reg.mandrh_available = true;
+                    if let Ok(tlv_hex) = std::env::var("SRX_MANDRH_ATTEST_TLV_HEX")
+                        && let Ok(tlv) = crate::mandrh_viewport::parse_attest_tlv_hex(&tlv_hex)
+                    {
+                        reg.mandrh_attest_tlv = Some(tlv);
+                        reg.mandrh_attested = true;
+                    }
                 }
             }
         }
@@ -152,6 +189,18 @@ impl ViewportSessionRegistry {
     pub fn set_mandrh_tier_b_status(&mut self, available: bool, attested: bool) {
         self.mandrh_available = available;
         self.mandrh_attested = attested;
+    }
+
+    fn alloc_mandrh_seq(&mut self) -> u32 {
+        let seq = self.next_mandrh_seq;
+        self.next_mandrh_seq = self.next_mandrh_seq.wrapping_add(1).max(1);
+        seq
+    }
+
+    fn alloc_mandrh_guest_port(&mut self) -> u32 {
+        let port = self.next_mandrh_guest_port;
+        self.next_mandrh_guest_port = self.next_mandrh_guest_port.wrapping_add(1).max(54_000);
+        port
     }
 
     fn reap_idle(&mut self, ts: i64) {
@@ -184,6 +233,29 @@ impl DaemonRuntime {
         if let Ok(mut reg) = self.viewport_sessions.lock() {
             reg.set_mandrh_tier_b_status(available, attested);
         }
+    }
+
+    /// Configures a live `mn viewport-serve` `AF_UNIX` endpoint and validated `EXT_TAG_MANDRH_ATTEST` TLV.
+    pub fn configure_browser_mandrh_viewport_endpoint(
+        &self,
+        socket: Option<PathBuf>,
+        attest_tlv: Option<[u8; crate::mandrh_viewport::MANDRH_ATTEST_TLV_BYTES]>,
+    ) -> Result<(), DaemonError> {
+        if let Some(ref sock) = socket {
+            crate::mandrh_viewport::validate_mandrh_socket_path(sock)?;
+        }
+        if let Some(ref tlv) = attest_tlv {
+            crate::mandrh_viewport::validate_mandrh_attest_tlv(tlv)?;
+        }
+        let mut reg = self
+            .viewport_sessions
+            .lock()
+            .map_err(|_| DaemonError::Io("viewport_sessions lock poisoned".to_owned()))?;
+        reg.mandrh_available = socket.is_some();
+        reg.mandrh_attested = socket.is_some() && attest_tlv.is_some();
+        reg.mandrh_viewport_socket = socket;
+        reg.mandrh_attest_tlv = attest_tlv;
+        Ok(())
     }
 
     fn enforce_viewport_policy(
@@ -349,7 +421,7 @@ impl DaemonRuntime {
             frame_seq: 0,
             state: ViewportTakeoverStateDto::AgentActive,
         };
-        let prev_entry = {
+        let (prev_entry, mandrh_open) = {
             let mut reg = self
                 .viewport_sessions
                 .lock()
@@ -365,13 +437,27 @@ impl DaemonRuntime {
                     tier.as_cedar_str()
                 )));
             }
-            reg.sessions.insert(
+            let prev = reg.sessions.insert(
                 sid.clone(),
                 ViewportSessionEntry {
                     dto: dto.clone(),
                     last_activity_ns: ts,
                 },
-            )
+            );
+            let mandrh = if tier == ViewportTierDto::TierB {
+                match (reg.mandrh_viewport_socket.clone(), reg.mandrh_attest_tlv) {
+                    (Some(sock), Some(tlv)) => Some((
+                        sock,
+                        reg.alloc_mandrh_seq(),
+                        reg.alloc_mandrh_guest_port(),
+                        tlv,
+                    )),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            (prev, mandrh)
         };
         if tier == ViewportTierDto::TierA {
             let ipc = serde_json::json!({
@@ -382,6 +468,35 @@ impl DaemonRuntime {
                 "height": height,
             });
             if let Err(err) = self.forward_webview_json(&ipc) {
+                if let Ok(mut reg) = self.viewport_sessions.lock() {
+                    if let Some(prev) = prev_entry {
+                        reg.sessions.insert(sid, prev);
+                    } else {
+                        reg.sessions.remove(&sid);
+                    }
+                }
+                return Err(err);
+            }
+        } else if let Some((sock, seq, guest_port, tlv)) = mandrh_open {
+            let open_res = crate::mandrh_viewport::encode_open_payload(
+                &sid,
+                guest_port,
+                &req.url,
+                width.min(u16::MAX as u32) as u16,
+                height.min(u16::MAX as u32) as u16,
+                15,
+                ts.max(0) as u64,
+                &tlv,
+            )
+            .and_then(|payload| {
+                crate::mandrh_viewport::call_mandrh_viewport_unix(
+                    &sock,
+                    seq,
+                    CMD_VIEWPORT_SESSION_OPEN,
+                    &payload,
+                )
+            });
+            if let Err(err) = open_res {
                 if let Ok(mut reg) = self.viewport_sessions.lock() {
                     if let Some(prev) = prev_entry {
                         reg.sessions.insert(sid, prev);
@@ -402,19 +517,29 @@ impl DaemonRuntime {
     ) -> Result<ViewportFramePullResp, DaemonError> {
         let sid = validate_session_id(&req.session_id)?;
         let ts = now_ns();
-        let (tier, takeover_active) = {
+        let (tier, takeover_active, mandrh_call) = {
             let mut reg = self
                 .viewport_sessions
                 .lock()
                 .map_err(|_| DaemonError::Io("viewport_sessions lock poisoned".to_owned()))?;
             reg.reap_idle(ts);
-            let entry = reg.sessions.get(&sid).ok_or_else(|| {
-                DaemonError::BadRequest(format!("viewport session '{sid}' not found"))
-            })?;
-            (
-                entry.dto.tier,
-                entry.dto.state == ViewportTakeoverStateDto::HumanTakeoverActive,
-            )
+            let (t, ta) = {
+                let entry = reg.sessions.get(&sid).ok_or_else(|| {
+                    DaemonError::BadRequest(format!("viewport session '{sid}' not found"))
+                })?;
+                (
+                    entry.dto.tier,
+                    entry.dto.state == ViewportTakeoverStateDto::HumanTakeoverActive,
+                )
+            };
+            let mc = if t == ViewportTierDto::TierB {
+                reg.mandrh_viewport_socket
+                    .clone()
+                    .map(|sock| (sock, reg.alloc_mandrh_seq()))
+            } else {
+                None
+            };
+            (t, ta, mc)
         };
         self.enforce_viewport_policy(
             tier,
@@ -440,6 +565,16 @@ impl DaemonRuntime {
                 ),
                 None => (0, 0),
             }
+        } else if let Some((sock, seq)) = mandrh_call {
+            let payload = crate::mandrh_viewport::encode_pull_payload(&sid, ts.max(0) as u64)?;
+            let reply = crate::mandrh_viewport::call_mandrh_viewport_unix(
+                &sock,
+                seq,
+                CMD_VIEWPORT_FRAME_PULL,
+                &payload,
+            )?;
+            let summary = crate::mandrh_viewport::decode_pull_reply(&reply)?;
+            (summary.dirty_rect_count, summary.total_bytes)
         } else {
             (0, 0)
         };
@@ -467,7 +602,7 @@ impl DaemonRuntime {
         let kind_norm = req.kind.trim().to_ascii_lowercase();
         if !matches!(
             kind_norm.as_str(),
-            "click" | "type" | "key" | "scroll" | "pinch"
+            "click" | "move" | "type" | "text" | "key" | "scroll" | "pinch"
         ) {
             return Err(DaemonError::BadRequest(format!(
                 "unsupported viewport input kind '{}'",
@@ -485,19 +620,29 @@ impl DaemonRuntime {
             ));
         }
         let ts = now_ns();
-        let (tier, takeover_active) = {
+        let (tier, takeover_active, mandrh_call) = {
             let mut reg = self
                 .viewport_sessions
                 .lock()
                 .map_err(|_| DaemonError::Io("viewport_sessions lock poisoned".to_owned()))?;
             reg.reap_idle(ts);
-            let entry = reg.sessions.get(&sid).ok_or_else(|| {
-                DaemonError::BadRequest(format!("viewport session '{sid}' not found"))
-            })?;
-            (
-                entry.dto.tier,
-                entry.dto.state == ViewportTakeoverStateDto::HumanTakeoverActive,
-            )
+            let (t, ta) = {
+                let entry = reg.sessions.get(&sid).ok_or_else(|| {
+                    DaemonError::BadRequest(format!("viewport session '{sid}' not found"))
+                })?;
+                (
+                    entry.dto.tier,
+                    entry.dto.state == ViewportTakeoverStateDto::HumanTakeoverActive,
+                )
+            };
+            let mc = if t == ViewportTierDto::TierB {
+                reg.mandrh_viewport_socket
+                    .clone()
+                    .map(|sock| (sock, reg.alloc_mandrh_seq()))
+            } else {
+                None
+            };
+            (t, ta, mc)
         };
         self.enforce_viewport_policy(
             tier,
@@ -515,6 +660,20 @@ impl DaemonRuntime {
                 "payload_json": req.payload_json,
             });
             let _ = self.forward_webview_json(&ipc)?;
+        } else if let Some((sock, seq)) = mandrh_call {
+            let payload = crate::mandrh_viewport::encode_input_payload(
+                &sid,
+                takeover_active,
+                &kind_norm,
+                &req.payload_json,
+                ts.max(0) as u64,
+            )?;
+            let _ = crate::mandrh_viewport::call_mandrh_viewport_unix(
+                &sock,
+                seq,
+                CMD_VIEWPORT_INPUT_SEND,
+                &payload,
+            )?;
         }
         let mut reg = self
             .viewport_sessions
@@ -536,19 +695,28 @@ impl DaemonRuntime {
     ) -> Result<ViewportSessionDto, DaemonError> {
         let sid = validate_session_id(&req.session_id)?;
         let ts = now_ns();
-        let tier = {
+        let (tier, mandrh_call) = {
             let mut reg = self
                 .viewport_sessions
                 .lock()
                 .map_err(|_| DaemonError::Io("viewport_sessions lock poisoned".to_owned()))?;
             reg.reap_idle(ts);
-            reg.sessions
+            let t = reg
+                .sessions
                 .get(&sid)
                 .ok_or_else(|| {
                     DaemonError::BadRequest(format!("viewport session '{sid}' not found"))
                 })?
                 .dto
-                .tier
+                .tier;
+            let mc = if t == ViewportTierDto::TierB {
+                reg.mandrh_viewport_socket
+                    .clone()
+                    .map(|sock| (sock, reg.alloc_mandrh_seq()))
+            } else {
+                None
+            };
+            (t, mc)
         };
         self.enforce_viewport_policy(
             tier,
@@ -558,6 +726,19 @@ impl DaemonRuntime {
             req.surface_kind,
             true,
         )?;
+        if let Some((sock, seq)) = mandrh_call {
+            let payload = crate::mandrh_viewport::encode_takeover_payload(
+                &sid,
+                req.accept,
+                ts.max(0) as u64,
+            )?;
+            let _ = crate::mandrh_viewport::call_mandrh_viewport_unix(
+                &sock,
+                seq,
+                CMD_VIEWPORT_TAKEOVER_REQUEST,
+                &payload,
+            )?;
+        }
         let dto = {
             let mut reg = self
                 .viewport_sessions
@@ -615,19 +796,28 @@ impl DaemonRuntime {
     ) -> Result<ViewportSessionDto, DaemonError> {
         let sid = validate_session_id(&req.session_id)?;
         let ts = now_ns();
-        let tier = {
+        let (tier, mandrh_call) = {
             let mut reg = self
                 .viewport_sessions
                 .lock()
                 .map_err(|_| DaemonError::Io("viewport_sessions lock poisoned".to_owned()))?;
             reg.reap_idle(ts);
-            reg.sessions
+            let t = reg
+                .sessions
                 .get(&sid)
                 .ok_or_else(|| {
                     DaemonError::BadRequest(format!("viewport session '{sid}' not found"))
                 })?
                 .dto
-                .tier
+                .tier;
+            let mc = if t == ViewportTierDto::TierB {
+                reg.mandrh_viewport_socket
+                    .clone()
+                    .map(|sock| (sock, reg.alloc_mandrh_seq()))
+            } else {
+                None
+            };
+            (t, mc)
         };
         self.enforce_viewport_policy(
             tier,
@@ -637,6 +827,15 @@ impl DaemonRuntime {
             req.surface_kind,
             true,
         )?;
+        if let Some((sock, seq)) = mandrh_call {
+            let payload = crate::mandrh_viewport::encode_resume_payload(&sid, ts.max(0) as u64)?;
+            let _ = crate::mandrh_viewport::call_mandrh_viewport_unix(
+                &sock,
+                seq,
+                CMD_VIEWPORT_TAKEOVER_RESUME,
+                &payload,
+            )?;
+        }
         let dto = {
             let mut reg = self
                 .viewport_sessions
@@ -668,12 +867,20 @@ impl DaemonRuntime {
         req: &ViewportSessionCloseReq,
     ) -> Result<ViewportSessionCloseResp, DaemonError> {
         let sid = validate_session_id(&req.session_id)?;
-        let removed = {
+        let (removed, mandrh_call) = {
             let mut reg = self
                 .viewport_sessions
                 .lock()
                 .map_err(|_| DaemonError::Io("viewport_sessions lock poisoned".to_owned()))?;
-            reg.sessions.remove(&sid)
+            let rem = reg.sessions.remove(&sid);
+            let mc = if rem.as_ref().is_some_and(|e| e.dto.tier == ViewportTierDto::TierB) {
+                reg.mandrh_viewport_socket
+                    .clone()
+                    .map(|sock| (sock, reg.alloc_mandrh_seq()))
+            } else {
+                None
+            };
+            (rem, mc)
         };
         if let Some(entry) = &removed {
             if entry.dto.tier == ViewportTierDto::TierA {
@@ -682,6 +889,15 @@ impl DaemonRuntime {
                     "session_id": sid,
                 });
                 let _ = self.forward_webview_json(&ipc);
+            } else if let Some((sock, seq)) = mandrh_call {
+                let payload = crate::mandrh_viewport::encode_close_payload(&sid)?;
+                let reply = crate::mandrh_viewport::call_mandrh_viewport_unix(
+                    &sock,
+                    seq,
+                    CMD_VIEWPORT_SESSION_CLOSE,
+                    &payload,
+                )?;
+                let _receipt = crate::mandrh_viewport::decode_close_reply(&reply)?;
             }
             self.append_browser_audit("viewport_close", &sid, entry.dto.tier);
         }
