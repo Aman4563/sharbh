@@ -1691,6 +1691,46 @@ impl MobileMarketplaceCatalog {
             shard_ids: self.shard_ids.clone(),
         })
     }
+
+    /// Projects verified marketplace rows onto a [`crate::widgets::MobileDataTableView`].
+    #[must_use]
+    pub fn data_table_widget(
+        &self,
+        max_rows: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileDataTableView {
+        let cols = vec![
+            srx_kit::TableColumn::new(1, "ID", 24),
+            srx_kit::TableColumn::new(2, "Class", 14),
+            srx_kit::TableColumn::new(3, "Trust", 16),
+            srx_kit::TableColumn::new(4, "Version", 12),
+            srx_kit::TableColumn::new(5, "License", 14),
+        ];
+        let rows: Vec<srx_kit::TableRow> = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(idx, row)| {
+                srx_kit::TableRow::new(
+                    idx as u64 + 1,
+                    vec![
+                        row.id.clone(),
+                        row.class.clone(),
+                        row.trust_tier.clone(),
+                        row.version.clone(),
+                        row.license_spdx.clone(),
+                    ],
+                )
+            })
+            .collect();
+        let table = srx_kit::DataTableModel::new(1, "Marketplace", cols, rows);
+        crate::widgets::MobileDataTableView::from_model(
+            "marketplace-catalog",
+            &table,
+            max_rows,
+            form,
+        )
+    }
 }
 
 /// Hard upper bound for cross-surface pinned sessions stored on mobile.
@@ -1802,6 +1842,40 @@ impl MobileSettingsProfile {
     /// Clamps configurable compaction buffer to a safe `5..=50%` range.
     pub fn set_compaction_buffer_pct(&mut self, pct: u8) {
         self.compaction_buffer_pct = pct.clamp(5, 50);
+    }
+
+    /// Projects boolean settings onto [`crate::widgets::MobileToggleView`] snapshots.
+    #[must_use]
+    pub fn toggle_widgets(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> Vec<crate::widgets::MobileToggleView> {
+        vec![
+            crate::widgets::MobileToggleView::from_model(
+                "settings-cvd-safe",
+                &srx_kit::ToggleModel::checkbox(1, "CVD Safe", self.cvd_safe),
+                form,
+            ),
+            crate::widgets::MobileToggleView::from_model(
+                "settings-biometric-tier3",
+                &srx_kit::ToggleModel::checkbox(
+                    2,
+                    "Biometric Tier 3",
+                    self.require_biometric_tier3,
+                ),
+                form,
+            ),
+            crate::widgets::MobileToggleView::from_model(
+                "settings-push-alerts",
+                &srx_kit::ToggleModel::checkbox(3, "Push Alerts", self.push_alerts_enabled),
+                form,
+            ),
+            crate::widgets::MobileToggleView::from_model(
+                "settings-voice-safety",
+                &srx_kit::ToggleModel::checkbox(4, "Voice Safety Gate", self.voice_safety_gate),
+                form,
+            ),
+        ]
     }
 }
 
@@ -2609,6 +2683,41 @@ impl MobileThreadHubState {
             .filter(|t| self.provider_filter == "all" || t.provider == self.provider_filter)
             .collect()
     }
+
+    /// Projects filtered threads onto a [`crate::widgets::MobileDataTableView`].
+    #[must_use]
+    pub fn data_table_widget(
+        &self,
+        max_rows: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileDataTableView {
+        let cols = vec![
+            srx_kit::TableColumn::new(1, "Title", 24),
+            srx_kit::TableColumn::new(2, "Provider", 14),
+            srx_kit::TableColumn::new(3, "Model", 20),
+            srx_kit::TableColumn::new(4, "Turns", 8),
+            srx_kit::TableColumn::new(5, "Queued", 8),
+        ];
+        let rows: Vec<srx_kit::TableRow> = self
+            .filtered_threads()
+            .into_iter()
+            .enumerate()
+            .map(|(idx, t)| {
+                srx_kit::TableRow::new(
+                    idx as u64 + 1,
+                    vec![
+                        t.title.clone(),
+                        t.provider.clone(),
+                        t.model.clone(),
+                        t.turn_count.to_string(),
+                        t.queued_count.to_string(),
+                    ],
+                )
+            })
+            .collect();
+        let table = srx_kit::DataTableModel::new(1, "Threads", cols, rows);
+        crate::widgets::MobileDataTableView::from_model("thread-hub", &table, max_rows, form)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2984,6 +3093,32 @@ impl MobileDiffTriageState {
         }
         decoded.sections.sort_by_key(MobileDiffSection::risk);
         Ok(decoded)
+    }
+
+    /// Projects risk-sorted diff sections onto a [`crate::widgets::MobileAccordionView`].
+    #[must_use]
+    pub fn accordion_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileAccordionView {
+        let sections: Vec<srx_kit::AccordionSection> = self
+            .sections
+            .iter()
+            .enumerate()
+            .map(|(idx, sec)| {
+                let title = format!("[{}] {}", sec.risk_label, sec.path);
+                let body = sec
+                    .lines
+                    .iter()
+                    .take(12)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                srx_kit::AccordionSection::new(idx as u64 + 1, title, body, !sec.folded)
+            })
+            .collect();
+        let model = srx_kit::AccordionGroupModel::new(1, "Diff Triage", sections, true);
+        crate::widgets::MobileAccordionView::from_model("diff-triage", &model, form)
     }
 }
 
@@ -5966,5 +6101,85 @@ mod sse_and_escape_tests {
         assert!(!tablet_list.items[1].selected);
         assert_eq!(tablet_list.min_target_pt, 44);
         assert!(!tablet_list.read_only);
+    }
+
+    #[test]
+    fn companion_catalog_threads_diff_and_settings_project_widget_snapshots() {
+        let mut catalog = MobileMarketplaceCatalog::default();
+        catalog.rows.push(crate::types::MobileMarketplaceRow {
+            coordinate: "hub/lint@1.0.0".to_owned(),
+            id: "lint".to_owned(),
+            class: "plugin".to_owned(),
+            version: "1.0.0".to_owned(),
+            summary: "Linter".to_owned(),
+            license_spdx: "MIT".to_owned(),
+            trust_tier: "signed".to_owned(),
+            status: "active".to_owned(),
+            byte_size: 42,
+            sha256: "abc".to_owned(),
+            install_command: None,
+        });
+        let market_tbl = catalog.data_table_widget(10, crate::widgets::MobileSurfaceForm::Tv10ft);
+        assert_eq!(market_tbl.headers.len(), 5);
+        assert_eq!(market_tbl.rows.len(), 1);
+        assert!(market_tbl.read_only);
+
+        let mut hub = MobileThreadHubState::default();
+        hub.threads.push(MobileThreadSummary {
+            id: "t1".to_owned(),
+            title: "Fix widgets".to_owned(),
+            provider: "claude".to_owned(),
+            model: "sonnet".to_owned(),
+            env_mode: "worktree".to_owned(),
+            turn_count: 3,
+            queued_count: 1,
+        });
+        let thread_tbl = hub.data_table_widget(10, crate::widgets::MobileSurfaceForm::Phone);
+        assert_eq!(thread_tbl.rows.len(), 1);
+        assert!(!thread_tbl.read_only);
+
+        let diff = MobileDiffTriageState {
+            sections: vec![
+                MobileDiffSection {
+                    path: "src/main.rs".to_owned(),
+                    risk_label: "HIGH".to_owned(),
+                    folded: false,
+                    lines: vec!["+let x = 1;".to_owned()],
+                },
+                MobileDiffSection {
+                    path: "Cargo.lock".to_owned(),
+                    risk_label: "LOW".to_owned(),
+                    folded: true,
+                    lines: vec!["+version = 2".to_owned()],
+                },
+            ],
+            truncated: false,
+        };
+        let acc = diff.accordion_widget(crate::widgets::MobileSurfaceForm::Tablet);
+        assert_eq!(acc.sections.len(), 2);
+        assert!(acc.sections[0].expanded);
+        assert!(!acc.sections[0].body.is_empty());
+        assert!(!acc.sections[1].expanded);
+        assert!(acc.sections[1].body.is_empty());
+
+        let settings = MobileSettingsProfile::default();
+        let phone_toggles = settings.toggle_widgets(crate::widgets::MobileSurfaceForm::Phone);
+        let tv_toggles = settings.toggle_widgets(crate::widgets::MobileSurfaceForm::Tv10ft);
+        assert_eq!(phone_toggles.len(), 4);
+        assert_eq!(phone_toggles[0].min_target_pt, 44);
+        assert_eq!(tv_toggles[0].min_target_pt, 64);
+        assert!(tv_toggles[0].read_only);
+
+        for res in [
+            serde_json::to_string(&market_tbl),
+            serde_json::to_string(&thread_tbl),
+            serde_json::to_string(&acc),
+            serde_json::to_string(&phone_toggles),
+        ] {
+            match res {
+                Ok(json) => assert!(!json.is_empty()),
+                Err(e) => panic!("serialization failed: {e}"),
+            }
+        }
     }
 }
