@@ -5552,4 +5552,344 @@ done\n",
         let _ = fs::remove_dir_all(&state_dir);
         let _ = fs::remove_dir_all(&work_dir);
     }
+
+    #[test]
+    fn orca_live_daemon_zero_js_forms_and_api_roundtrip() {
+        let srxd_bin = find_srxd();
+        let state_dir = temp_dir("orca-state");
+        let work_dir = temp_dir("orca-work");
+
+        let status = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&work_dir)
+            .status()
+            .unwrap_or_else(|e| panic!("git init: {e}"));
+        assert!(status.success());
+        for (k, v) in [
+            ("user.name", "Sharbh Test"),
+            ("user.email", "test@sharbh.dev"),
+        ] {
+            let st = Command::new("git")
+                .args(["config", k, v])
+                .current_dir(&work_dir)
+                .status()
+                .unwrap_or_else(|e| panic!("git config {k}: {e}"));
+            assert!(st.success());
+        }
+        fs::write(
+            work_dir.join("orca.yaml"),
+            "theme: sharbh-dark\nfont_size: 14\nhooks: blocked\n",
+        )
+        .unwrap_or_else(|e| panic!("write orca.yaml: {e}"));
+        let add_st = Command::new("git")
+            .args(["add", "orca.yaml"])
+            .current_dir(&work_dir)
+            .status()
+            .unwrap_or_else(|e| panic!("git add: {e}"));
+        assert!(add_st.success());
+        let commit_st = Command::new("git")
+            .args(["commit", "-q", "-m", "seed orca.yaml"])
+            .current_dir(&work_dir)
+            .status()
+            .unwrap_or_else(|e| panic!("git commit: {e}"));
+        assert!(commit_st.success());
+
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args([
+                    "--state-dir",
+                    &state_dir.to_string_lossy(),
+                    "--workspace",
+                    &work_dir.to_string_lossy(),
+                ])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+        let sock_path = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !sock_path.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(sock_path.exists(), "srxd client.sock did not appear");
+
+        let server = Arc::new(
+            WebServer::bind(WebSecurityConfig {
+                bind: "127.0.0.1:0".to_owned(),
+                root_dir: None,
+                workspace_dir: Some(work_dir.clone()),
+                state_dir: Some(state_dir.clone()),
+                relay_urls: Vec::new(),
+                egress: EgressTier::AirgapLocal,
+                allow_remote: false,
+                surface_config_path: None,
+            })
+            .unwrap_or_else(|e| panic!("bind web server: {e}")),
+        );
+        let addr = server.local_addr();
+
+        // Mint + claim Operator token.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let mint = send_http(
+            addr,
+            "POST",
+            "/api/v1/pair/mint",
+            &[("Content-Type", "application/json")],
+            r#"{"role":"Operator"}"#,
+        );
+        let _ = h.join();
+        assert_eq!(mint.status, 200, "{}", mint.body);
+        let mv: Value = serde_json::from_str(&mint.body).unwrap_or_default();
+        let op_handoff = mv["handoff_path"].as_str().unwrap_or("").to_owned();
+        let h = spawn_one_shot(Arc::clone(&server));
+        let op_page = send_http(addr, "POST", &op_handoff, &[], "");
+        let _ = h.join();
+        assert_eq!(op_page.status, 200);
+        let op_tok = extract_form_token(&op_page.body);
+        let op_bearer = format!("Bearer {op_tok}");
+
+        // Mint + claim KioskViewer token.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let inv = send_http(
+            addr,
+            "POST",
+            "/api/v1/workspace/invite",
+            &[
+                ("Content-Type", "application/json"),
+                ("Authorization", &op_bearer),
+            ],
+            r#"{"role":"KioskViewer","ttl_secs":60}"#,
+        );
+        let _ = h.join();
+        assert_eq!(inv.status, 200, "{}", inv.body);
+        let iv: Value = serde_json::from_str(&inv.body).unwrap_or_default();
+        let k_handoff = iv["handoff_path"].as_str().unwrap_or("").to_owned();
+        let h = spawn_one_shot(Arc::clone(&server));
+        let k_page = send_http(addr, "POST", &k_handoff, &[], "");
+        let _ = h.join();
+        assert_eq!(k_page.status, 200);
+        let kiosk_tok = extract_form_token(&k_page.body);
+
+        let form_hdr = [("Content-Type", "application/x-www-form-urlencoded")];
+
+        // 1. Create run via zero-JS form and read run_id from snapshot API.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let r_create = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/run/create",
+            &form_hdr,
+            &format!("session_token={op_tok}&name=orca-e2e"),
+        );
+        let _ = h.join();
+        assert_eq!(r_create.status, 200, "run/create: {}", r_create.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let snap = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/snapshot",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(snap.status, 200, "snapshot: {}", snap.body);
+        let snap_json: Value = serde_json::from_str(&snap.body).unwrap_or_default();
+        let run_id = snap_json["runs"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|r| r["name"] == "orca-e2e"))
+            .and_then(|r| r["id"].as_str())
+            .unwrap_or_else(|| panic!("missing orca-e2e run in snapshot: {}", snap.body))
+            .to_owned();
+
+        // 2. Create task via zero-JS form and read task_id from tasks API.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let t_create = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/task/create",
+            &form_hdr,
+            &format!("session_token={op_tok}&run_id={run_id}&title=verify-e2e&spec=check"),
+        );
+        let _ = h.join();
+        assert_eq!(t_create.status, 200, "task/create: {}", t_create.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let tasks = send_http(
+            addr,
+            "GET",
+            &format!("/api/v1/daemon/tasks?run_id={run_id}"),
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(tasks.status, 200, "tasks: {}", tasks.body);
+        let tasks_json: Value = serde_json::from_str(&tasks.body).unwrap_or_default();
+        let task_id = tasks_json
+            .as_array()
+            .and_then(|arr| arr.iter().find(|t| t["title"] == "verify-e2e"))
+            .and_then(|t| t["id"].as_str())
+            .unwrap_or_else(|| panic!("missing verify-e2e task: {}", tasks.body))
+            .to_owned();
+
+        // 3. Start worker via zero-JS form and parse dispatch_id from notice HTML.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let w_start = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/worker/start",
+            &form_hdr,
+            &format!(
+                "session_token={op_tok}&run_id={run_id}&task_id={task_id}&agent=claude&target_server=local&inject_prompt=run+tests"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(w_start.status, 200, "worker/start: {}", w_start.body);
+        let disp_marker = "Worker dispatch &#39;";
+        let d_start = w_start
+            .body
+            .find(disp_marker)
+            .map(|i| i + disp_marker.len())
+            .unwrap_or_else(|| panic!("missing dispatch_id notice in worker/start HTML"));
+        let d_end = w_start.body[d_start..]
+            .find("&#39; started.")
+            .map(|i| d_start + i)
+            .unwrap_or_else(|| panic!("unterminated dispatch_id notice in worker/start HTML"));
+        let dispatch_id = w_start.body[d_start..d_end].to_owned();
+
+        // 4. Send mailbox message containing FAKE_SECRET.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let m_send = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/inbox/send",
+            &form_hdr,
+            &format!(
+                "session_token={op_tok}&run_id={run_id}&recipient=%40all&body=check+{FAKE_SECRET}"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(m_send.status, 200, "inbox/send: {}", m_send.body);
+
+        // 5. KioskViewer cannot mark_read=1 (403 SRX-WEB-E05), read-only check redacts secret.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let k_mark = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/inbox/check",
+            &form_hdr,
+            &format!("session_token={kiosk_tok}&run_id={run_id}&recipient=%40all&mark_read=1"),
+        );
+        let _ = h.join();
+        assert_eq!(k_mark.status, 403, "kiosk mark_read: {}", k_mark.body);
+        assert!(
+            k_mark.body.contains("SRX-WEB-FORBIDDEN"),
+            "unexpected 403 body: {}",
+            k_mark.body
+        );
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let k_read = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/inbox/check",
+            &form_hdr,
+            &format!("session_token={kiosk_tok}&run_id={run_id}&recipient=%40all&mark_read=0"),
+        );
+        let _ = h.join();
+        assert_eq!(k_read.status, 200, "kiosk inbox read: {}", k_read.body);
+        assert!(k_read.body.contains("Inbox"), "{}", k_read.body);
+        assert!(!k_read.body.contains(FAKE_SECRET), "secret leaked in inbox");
+
+        // 6. Create and resolve decision gate via zero-JS forms.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let g_create = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/gate/create",
+            &form_hdr,
+            &format!(
+                "session_token={op_tok}&run_id={run_id}&task_id={task_id}&question=ship%3F&options=approve,reject"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(g_create.status, 200, "gate/create: {}", g_create.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let snap2 = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/snapshot",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(snap2.status, 200);
+        let snap2_json: Value = serde_json::from_str(&snap2.body).unwrap_or_default();
+        let gate_id = snap2_json["gates"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|g| g["question"] == "ship?"))
+            .and_then(|g| g["id"].as_str())
+            .unwrap_or_else(|| panic!("missing gate in snapshot: {}", snap2.body))
+            .to_owned();
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let g_resolve = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/gate/resolve",
+            &form_hdr,
+            &format!("session_token={op_tok}&gate_id={gate_id}&decision=approve"),
+        );
+        let _ = h.join();
+        assert_eq!(g_resolve.status, 200, "gate/resolve: {}", g_resolve.body);
+
+        // 7. Settle worker via zero-JS form and verify task status == completed.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let w_done = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/worker/done",
+            &form_hdr,
+            &format!(
+                "session_token={op_tok}&task_id={task_id}&dispatch_id={dispatch_id}&outcome=completed&summary=green"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(w_done.status, 200, "worker/done: {}", w_done.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let tasks2 = send_http(
+            addr,
+            "GET",
+            &format!("/api/v1/daemon/tasks?run_id={run_id}"),
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(tasks2.status, 200);
+        let tasks2_json: Value = serde_json::from_str(&tasks2.body).unwrap_or_default();
+        let task_status = tasks2_json
+            .as_array()
+            .and_then(|arr| arr.iter().find(|t| t["id"] == task_id.as_str()))
+            .and_then(|t| t["status"].as_str());
+        assert_eq!(task_status, Some("completed"), "{}", tasks2.body);
+
+        // 8. Passive orca.yaml preview works for KioskViewer with auto_run_denied=true.
+        let h = spawn_one_shot(Arc::clone(&server));
+        let preview = send_http(
+            addr,
+            "POST",
+            "/workspace/orca/preview",
+            &form_hdr,
+            &format!("session_token={kiosk_tok}"),
+        );
+        let _ = h.join();
+        assert_eq!(preview.status, 200, "orca preview: {}", preview.body);
+        assert!(preview.body.contains("theme=sharbh-dark"));
+        assert!(preview.body.contains("auto_run_denied=true"));
+
+        drop(_srxd);
+        let _ = fs::remove_dir_all(&state_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+    }
 }

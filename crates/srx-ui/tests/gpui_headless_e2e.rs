@@ -1974,6 +1974,135 @@ fn wave8_inspector_add_diff_comment_composer_and_kiosk_guard_headless_e2e() {
 }
 
 #[test]
+fn orca_wave13_rail_cow_and_inspector_preview_mailbox_headless_e2e() {
+    let dir = make_temp_workspace("orca-w13");
+    let write_ok = std::fs::write(
+        dir.join("orca.yaml"),
+        "theme: sharbh-dark\nfont_size: 16\nhooks: blocked-by-sharbh\n",
+    )
+    .is_ok();
+    assert!(write_ok, "failed writing orca.yaml");
+
+    let make_live = || srx_ui::daemon::DesktopLiveState {
+        runs: vec![srx_proto::RunRecord {
+            id: "run-1".to_owned(),
+            name: "orca-e2e".to_owned(),
+            worktree_id: None,
+            max_depth: 1,
+            status: "active".to_owned(),
+            created_ns: 1,
+        }],
+        ..srx_ui::daemon::DesktopLiveState::default()
+    };
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, Some(dir.clone()));
+    view.update(vcx, |v, cx| {
+        v.sidebar_collapsed = false;
+        v.inspector_open = true;
+        v.active_drawer_tool = srx_kit::ToolId::BackgroundTasks;
+        let _ = v.shell.apply_live_state_snapshot(make_live());
+        v.last_orca_mailbox.push(srx_proto::MailboxMessage {
+            id: "msg-1".to_owned(),
+            run_id: "run-1".to_owned(),
+            sender: "worker-a".to_owned(),
+            recipient: "@all".to_owned(),
+            body: "ready for review".to_owned(),
+            read: false,
+            created_ns: 2,
+        });
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+
+    assert_non_zero_bounds(
+        must_some(vcx.debug_bounds("rail-new-wt-cow"), "rail-new-wt-cow"),
+        "rail-new-wt-cow",
+    );
+    let preview_btn = must_some(
+        vcx.debug_bounds("insp-preview-orca-yaml"),
+        "insp-preview-orca-yaml",
+    );
+    assert_non_zero_bounds(preview_btn, "insp-preview-orca-yaml");
+    assert_non_zero_bounds(
+        must_some(
+            vcx.debug_bounds("insp-run-inbox-run-1"),
+            "insp-run-inbox-run-1",
+        ),
+        "insp-run-inbox-run-1",
+    );
+    assert_non_zero_bounds(
+        must_some(vcx.debug_bounds("insp-orca-mailbox"), "insp-orca-mailbox"),
+        "insp-orca-mailbox",
+    );
+    assert!(vcx.debug_bounds("insp-orca-import-preview").is_none());
+
+    vcx.simulate_click(bounds_center(preview_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert_non_zero_bounds(
+        must_some(
+            vcx.debug_bounds("insp-orca-import-preview"),
+            "insp-orca-import-preview",
+        ),
+        "insp-orca-import-preview",
+    );
+    view.read_with(vcx, |v, _| {
+        let preview = must_some(
+            v.shell.last_orca_import_preview(),
+            "cached orca import preview",
+        );
+        assert!(preview.auto_run_denied);
+        assert_eq!(preview.theme_name.as_deref(), Some("sharbh-dark"));
+        assert_eq!(preview.font_size, Some(16));
+        assert!(preview.ignored_unsafe_keys.iter().any(|k| k == "hooks"));
+    });
+
+    // TV kiosk hides mutating CoW + preview buttons but retains read-only inbox check.
+    let mut kcx = TestAppContext::single();
+    let (kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace(
+            None,
+            Some(dir.clone()),
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        v.set_focus_handle(handle.clone());
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kview.update(kvcx, |v, cx| {
+        v.sidebar_collapsed = false;
+        v.inspector_open = true;
+        v.active_drawer_tool = srx_kit::ToolId::BackgroundTasks;
+        let _ = v.shell.apply_live_state_snapshot(make_live());
+        cx.notify();
+    });
+    kvcx.run_until_parked();
+    let _ = kvcx.refresh();
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    assert!(kvcx.debug_bounds("rail-new-wt-cow").is_none());
+    assert!(kvcx.debug_bounds("insp-preview-orca-yaml").is_none());
+    assert!(kvcx.debug_bounds("insp-run-inbox-run-1").is_none());
+    kview.update(kvcx, |v, _| {
+        assert_eq!(
+            v.create_quick_worktree_cow(),
+            Err(srx_kit::SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            v.send_orca_mailbox("run-1".to_owned(), "@all".to_owned(), "hi".to_owned()),
+            Err(srx_kit::SurfaceError::TvKioskReadOnly)
+        );
+    });
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn kiosk_tv_hides_mutating_code_tab_and_proposal_controls() {
     let mut kcx = TestAppContext::single();
     let (_kview, kvcx) = kcx.add_window_view(|window, cx| {

@@ -839,6 +839,7 @@ pub fn render_rail(
                                     .child(
                                         div()
                                             .id("rail-new-wt-cow")
+                                            .debug_selector(|| "rail-new-wt-cow".to_owned())
                                             .px_1()
                                             .py(px(1.0))
                                             .rounded(px(chip_r))

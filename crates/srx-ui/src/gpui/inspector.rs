@@ -1561,6 +1561,7 @@ fn render_agents_body(
                 .child(
                     div()
                         .id("insp-preview-orca-yaml")
+                        .debug_selector(|| "insp-preview-orca-yaml".to_owned())
                         .px_2()
                         .py_1()
                         .rounded(px(chip_r))
@@ -1581,6 +1582,7 @@ fn render_agents_body(
     for run in &live.runs {
         let rid = run.id.clone();
         let rid_inbox = run.id.clone();
+        let inbox_sel = format!("insp-run-inbox-{}", run.id);
         col = col.child(
             div()
                 .flex()
@@ -1606,6 +1608,7 @@ fn render_agents_body(
                         .child(
                             div()
                                 .id(SharedString::from(format!("insp-run-inbox-{}", run.id)))
+                                .debug_selector(move || inbox_sel.clone())
                                 .px_1()
                                 .rounded(px(chip_r))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
@@ -1654,6 +1657,7 @@ fn render_agents_body(
         col = col.child(
             div()
                 .id("insp-orca-import-preview")
+                .debug_selector(|| "insp-orca-import-preview".to_owned())
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -1679,6 +1683,7 @@ fn render_agents_body(
     if !view.last_orca_mailbox.is_empty() {
         let mut mailbox = div()
             .id("insp-orca-mailbox")
+            .debug_selector(|| "insp-orca-mailbox".to_owned())
             .flex()
             .flex_col()
             .gap_1()

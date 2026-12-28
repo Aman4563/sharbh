@@ -259,6 +259,7 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(html.contains("action=\"/workspace/daemon/inbox/check\""));
     assert!(html.contains("name=\"mark_read\""));
     assert!(html.contains("action=\"/workspace/daemon/gate/create\""));
+    assert!(html.contains("action=\"/workspace/orca/preview\""));
     assert!(!html.to_ascii_lowercase().contains("<script"));
 
     // KioskViewer SSR HTML omits mutating Orca orchestration forms.
@@ -297,4 +298,141 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(kiosk_html.contains("action=\"/workspace/daemon/inbox/check\""));
     assert!(!kiosk_html.contains("name=\"mark_read\""));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/gate/create\""));
+    assert!(kiosk_html.contains("action=\"/workspace/orca/preview\""));
+    assert!(!kiosk_html.to_ascii_lowercase().contains("<script"));
+}
+
+#[test]
+fn orca_web_passive_yaml_preview_reads_workspace_and_rejects_symlinks() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let ws_dir = std::env::temp_dir().join(format!(
+        "srx-web-orca-preview-{}-{nanos}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&ws_dir);
+    std::fs::create_dir_all(&ws_dir).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+
+    let cfg = WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        workspace_dir: Some(ws_dir.clone()),
+        egress: EgressTier::AirgapLocal,
+        ..WebSecurityConfig::default()
+    };
+    let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind: {e}")));
+
+    // Unauthenticated preview fails closed with 401.
+    let (st, _) = call_once(&server, "POST", "/workspace/orca/preview", "", None);
+    assert_eq!(st, 401);
+
+    // Mint + claim Operator token and KioskViewer token.
+    let (mint_st, mint_body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/pair/mint",
+        "{\"role\":\"Operator\"}",
+        None,
+    );
+    assert_eq!(mint_st, 200, "mint body: {mint_body}");
+    let mint_json: serde_json::Value =
+        serde_json::from_str(&mint_body).unwrap_or_else(|e| panic!("mint json: {e}"));
+    let op_handoff = mint_json["handoff_path"]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing handoff_path: {mint_body}"));
+    let (claim_st, claim_html) = call_once(&server, "POST", op_handoff, "", None);
+    assert_eq!(claim_st, 200, "claim status: {claim_st}");
+    let marker = "name=\"session_token\" value=\"";
+    let op_start = claim_html
+        .find(marker)
+        .unwrap_or_else(|| panic!("missing session_token in operator HTML"))
+        + marker.len();
+    let op_end = claim_html[op_start..]
+        .find('"')
+        .unwrap_or_else(|| panic!("unterminated session_token in operator HTML"))
+        + op_start;
+    let op_tok = &claim_html[op_start..op_end];
+
+    let (inv_st, inv_body) = call_once(
+        &server,
+        "POST",
+        "/api/v1/workspace/invite",
+        "{\"role\":\"KioskViewer\",\"ttl_secs\":60}",
+        Some(op_tok),
+    );
+    assert_eq!(inv_st, 200, "kiosk invite body: {inv_body}");
+    let inv_json: serde_json::Value =
+        serde_json::from_str(&inv_body).unwrap_or_else(|e| panic!("kiosk invite json: {e}"));
+    let handoff = inv_json["handoff_path"]
+        .as_str()
+        .unwrap_or_else(|| panic!("missing handoff_path: {inv_body}"));
+    let (k_claim_st, k_claim_html) = call_once(&server, "POST", handoff, "", None);
+    assert_eq!(k_claim_st, 200, "kiosk claim status: {k_claim_st}");
+    let k_start = k_claim_html
+        .find(marker)
+        .unwrap_or_else(|| panic!("missing session_token in kiosk HTML"))
+        + marker.len();
+    let k_end = k_claim_html[k_start..]
+        .find('"')
+        .unwrap_or_else(|| panic!("unterminated session_token in kiosk HTML"))
+        + k_start;
+    let kiosk_tok = &k_claim_html[k_start..k_end];
+
+    // Missing orca.yaml returns friendly notice with zero JS.
+    let (st, html) = call_once(
+        &server,
+        "POST",
+        "/workspace/orca/preview",
+        &format!("session_token={kiosk_tok}"),
+        None,
+    );
+    assert_eq!(st, 200, "missing preview: {html}");
+    assert!(html.contains("No orca.yaml found in workspace root."));
+    assert!(!html.to_ascii_lowercase().contains("<script"));
+
+    // Valid orca.yaml renders passive preview and strips unsafe keys.
+    let orca_path = ws_dir.join("orca.yaml");
+    std::fs::write(
+        &orca_path,
+        "theme: sharbh-dark\nfont_size: 15\nhooks: echo pwned\ncommand: id\n",
+    )
+    .unwrap_or_else(|e| panic!("write orca.yaml: {e}"));
+    let (st, html) = call_once(
+        &server,
+        "POST",
+        "/workspace/orca/preview",
+        &format!("session_token={kiosk_tok}"),
+        None,
+    );
+    assert_eq!(st, 200, "valid preview: {html}");
+    assert!(html.contains("theme=sharbh-dark"));
+    assert!(html.contains("font_size=15"));
+    assert!(html.contains("hooks"));
+    assert!(html.contains("command"));
+    assert!(html.contains("auto_run_denied=true"));
+    assert!(!html.to_ascii_lowercase().contains("<script"));
+
+    // Symlink orca.yaml is rejected on Unix.
+    #[cfg(unix)]
+    {
+        let secret_target = ws_dir.join("secret.yaml");
+        std::fs::write(&secret_target, "theme: secret-theme\n")
+            .unwrap_or_else(|e| panic!("write secret: {e}"));
+        std::fs::remove_file(&orca_path).unwrap_or_else(|e| panic!("rm orca.yaml: {e}"));
+        std::os::unix::fs::symlink(&secret_target, &orca_path)
+            .unwrap_or_else(|e| panic!("symlink: {e}"));
+        let (st, html) = call_once(
+            &server,
+            "POST",
+            "/workspace/orca/preview",
+            &format!("session_token={kiosk_tok}"),
+            None,
+        );
+        assert_eq!(st, 200, "symlink preview: {html}");
+        assert!(html.contains("Refusing symlink"), "got: {html}");
+        assert!(!html.contains("secret-theme"));
+    }
+
+    let _ = std::fs::remove_dir_all(&ws_dir);
 }

@@ -6248,6 +6248,108 @@ fn dispatch(
                 Some((notice_res.0, &notice_res.1)),
             )
         }
+        ("POST", "/workspace/orca/preview") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or logged out.".to_owned()),
+                );
+            };
+            let dir = form.get("dir").map(String::as_str).unwrap_or("");
+            let entries = load_dir_entries(cfg, dir).unwrap_or_default();
+            let probe = PolicyProbeInput::default();
+            let notice_res = match &cfg.workspace_dir {
+                None => (
+                    "alert-warn",
+                    "No workspace directory configured to preview orca.yaml.".to_owned(),
+                ),
+                Some(root) => match read_confined_workspace_utf8(root, &["orca.yaml"], 65_536) {
+                    Ok(None) => (
+                        "alert-warn",
+                        "No orca.yaml found in workspace root.".to_owned(),
+                    ),
+                    Err(e) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "orca_yaml_preview",
+                            &session.role,
+                            "orca.yaml",
+                            "DENY",
+                        );
+                        ("alert-bad", e.to_string())
+                    }
+                    Ok(Some(raw)) => {
+                        match srx_kit::import_terminal_config(
+                            srx_kit::TerminalImportFormat::OrcaYaml,
+                            &raw,
+                        ) {
+                            Ok(parsed) => {
+                                let theme = parsed.theme_name.as_deref().unwrap_or("default");
+                                let font_size = parsed
+                                    .font_size
+                                    .map_or_else(|| "default".to_owned(), |s| s.to_string());
+                                let ignored = if parsed.ignored_unsafe_keys.is_empty() {
+                                    "none".to_owned()
+                                } else {
+                                    parsed.ignored_unsafe_keys.join(", ")
+                                };
+                                let summary = format!(
+                                    "Passive orca.yaml preview: theme={theme} font_size={font_size} ignored_unsafe=[{ignored}] auto_run_denied=true"
+                                );
+                                let clean = LinearSecretMatcher::new().redact(&summary).0;
+                                record_audit(
+                                    auth,
+                                    now_ns,
+                                    "orca_yaml_preview",
+                                    &session.role,
+                                    "orca.yaml",
+                                    "OK",
+                                );
+                                ("alert-ok", clean)
+                            }
+                            Err(e) => {
+                                record_audit(
+                                    auth,
+                                    now_ns,
+                                    "orca_yaml_preview",
+                                    &session.role,
+                                    "orca.yaml",
+                                    "DENY",
+                                );
+                                ("alert-bad", format!("Invalid orca.yaml: {e}"))
+                            }
+                        }
+                    }
+                },
+            };
+            render_ws_html(
+                cfg,
+                auth,
+                now_ns,
+                &session,
+                dir,
+                &entries,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "",
+                false,
+                &[],
+                &probe,
+                None,
+                None,
+                Some((notice_res.0, &notice_res.1)),
+            )
+        }
         ("POST", "/workspace/daemon/gate/create") => {
             let form = parse_form(&req.body);
             let token = form.get("session_token").map(String::as_str).unwrap_or("");

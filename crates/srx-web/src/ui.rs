@@ -3342,7 +3342,11 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <input class=\"input\" type=\"text\" name=\"run_id\" placeholder=\"run_id\" required>\
 <input class=\"input\" type=\"text\" name=\"recipient\" value=\"@all\" placeholder=\"@all, @idle, @worktree:id\" required>\
 {mark_read_checkbox}\
-<button class=\"btn\" type=\"submit\">Check Inbox</button></form></details>"
+<button class=\"btn\" type=\"submit\">Check Inbox</button></form>\
+<form class=\"btn-row card-spacer\" method=\"post\" action=\"/workspace/orca/preview\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<button class=\"btn\" type=\"submit\">Preview orca.yaml (passive)</button></form></details>"
     );
     let mut gate_rows = String::new();
     for gate in &view.daemon.gates {
