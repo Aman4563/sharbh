@@ -9,6 +9,7 @@ pub mod cache;
 pub mod fsm;
 pub mod k8s;
 pub mod spiffe;
+pub mod sync;
 pub mod types;
 
 pub use bus::FencedEventBus;
@@ -21,4 +22,8 @@ pub use k8s::{
 };
 pub use spiffe::{MAX_SPIFFE_ID_BYTES, SpiffeId, SpiffePinRegistry, SpiffePrincipal};
 pub use srx_telemetry::TelemetrySink;
+pub use sync::{
+    ApprovalNonce, InMemoryStateSyncAdapter, SpendLeaseGrant, SpendLeaseRequest, StateSyncAdapter,
+    StateSyncError, SyncFact,
+};
 pub use types::{BusEnvelope, ClusterEventBus, HOLD_EXIT_CODE, HoldReason, Principal, PrincipalId};
