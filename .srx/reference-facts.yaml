@@ -214,6 +214,8 @@ cmd: srx|inbox ask|srx-inbox-ask|shipped|--from,--json,--no-wait,--run,--state-d
 cmd: srx|inbox check|srx-inbox-check|shipped|--as,--json,--mark-read,--run,--state-dir|Read pending mailbox messages for a recipient
 cmd: srx|inbox send|srx-inbox-send|shipped|--from,--json,--run,--state-dir,--to|Send a FIFO mailbox message (`@all`, `@idle`, or direct recipient)
 cmd: srx|index|srx-index|shipped||Inspect the out-of-process srx-index worker via srxd
+cmd: srx|index lsp-serve|srx-index-lsp-serve|shipped||Serve the pure-Rust LSP 3.18 server over stdin/stdout via srx-index
+cmd: srx|index scip-inspect|srx-index-scip-inspect|shipped|--file,--json|Inspect a binary .scip index file via srx-index
 cmd: srx|index status|srx-index-status|shipped|--json,--state-dir|Query status of the out-of-process srx-index worker via srxd
 cmd: srx|init|srx-init|shipped|--cloud,--dry-run,--force,--json,--offline,--path,--profile,--save-default|Initialize fail-closed .srx/policy.cedar and .srx/config.toml baseline offline
 cmd: srx|journal|srx-journal|shipped||Open or append to the daily File Graph journal (`journals/YYYY_MM_DD.md`)
@@ -369,7 +371,7 @@ cmd: srx|plugin validate|srx-plugin-validate|shipped|--json|Validate plugin.toml
 cmd: srx|plugin verify-hub-wasi|srx-plugin-verify-hub-wasi|shipped|--bin-dir,--json,--require-sigstore|Verify a Hub `WasiPlugin` spec out-of-process via sibling `srx-wasm` (`FF-172`)
 cmd: srx|plugin verify-lock|srx-plugin-verify-lock|shipped|--json|Verify a plugin bundle against its pinned plugins.lock entry (FF-167)
 cmd: srx|plugin verify-repo|srx-plugin-verify-repo|shipped|--json,--reconcile,--require-committed-head,--state-dir|Validate repository .srx/plugins.toml pins against approvals and revocations
-cmd: srx|plugin verify-sigstore|srx-plugin-verify-sigstore|shipped|--artifact-sha256,--bundle,--json,--trusted-root|Verify an offline Sigstore/Rekor bundle against a pinned TrustedRoot (`FF-172`)
+cmd: srx|plugin verify-sigstore|srx-plugin-verify-sigstore|shipped|--artifact-sha256,--bundle,--json,--now-utc-secs,--revocation,--trusted-root|Verify an offline Sigstore/Rekor bundle against a pinned TrustedRoot (`FF-172`)
 cmd: srx|plugin verify-wasi|srx-plugin-verify-wasi|shipped|--json|Validate a `WasiCapabilityProof` JSON file against `sharbh:core@2.0.0` (`FF-172`)
 cmd: srx|policy|srx-policy|shipped||Evaluate Cedar policy rules and show remediation cards
 cmd: srx|policy explain|srx-policy-explain|shipped|--json|Emit a three-line BlockExplainCard for one action
@@ -378,6 +380,13 @@ cmd: srx|policy keygen|srx-policy-keygen|shipped|--force,--json,--out,--verifyin
 cmd: srx|policy sign|srx-policy-sign|shipped|--json,--org-mdm,--out,--signing-key|Sign a validated OrgMdm JSON policy with a local Ed25519 key (sharbh-org-mdm-v1)
 cmd: srx|policy test|srx-policy-test|shipped|--autonomy,--egress,--json,--principal,--protected-path,--sandbox,--tainted|Test one Cedar policy evaluation request
 cmd: srx|policy validate|srx-policy-validate|shipped|--cedar,--json,--org-mdm,--org-mdm-sig,--verifying-key-hex|Validate a custom Cedar policy file or OrgMdm JSON policy offline
+cmd: srx|protocols|srx-protocols|shipped||Inspect and run out-of-process protocol workers (A2A, AG-UI, DAP, H3, MCP UI)
+cmd: srx|protocols a2a-serve|srx-protocols-a2a-serve|shipped||Serve A2A v1.0 JSON-RPC tasks over stdin/stdout via srx-agent
+cmd: srx|protocols ag-ui-check|srx-protocols-ag-ui-check|shipped|--json|Verify AG-UI SSE framing and secret scrubbing via srx-agent
+cmd: srx|protocols dap-check|srx-protocols-dap-check|shipped|--json|Verify DAP framing and eval guards via srx-debug-worker
+cmd: srx|protocols h3-check|srx-protocols-h3-check|shipped|--json|Verify HTTP/3 and WebTransport framing via srx-relay
+cmd: srx|protocols mcp-ui-check|srx-protocols-mcp-ui-check|shipped||Verify MCP Apps ui:// HTML frame and bridge checks via srx-webview
+cmd: srx|protocols status|srx-protocols-status|shipped|--json|Probe installed out-of-process protocol helper binaries
 cmd: srx|proximity|srx-proximity|shipped||Manage default-off foreground BLE 5 proximity mesh sessions
 cmd: srx|proximity disable|srx-proximity-disable|shipped|--json,--state-dir|Stop the active proximity session and clear active state
 cmd: srx|proximity enable|srx-proximity-enable|shipped|--egress,--json,--state-dir,--ttl|Enable a session-TTL `PairedTeamDtn` proximity window
@@ -393,6 +402,7 @@ cmd: srx|ptc resume|srx-ptc-resume|shipped|--approval-nonce,--checkpoint-id,--de
 cmd: srx|ptc rollback|srx-ptc-rollback|shipped|--handle-json,--json,--state-dir|Roll back workspace edits recorded in a TurnRollbackHandle JSON payload or `@file`
 cmd: srx|ptc status|srx-ptc-status|shipped|--exec-id,--json,--state-dir|Query live PTC worker count and resource meters via srxd
 cmd: srx|relay|srx-relay|shipped||Inspect and probe the out-of-process srx-relay worker via srxd
+cmd: srx|relay h3-check|srx-relay-h3-check|shipped|--json|Verify HTTP/3 and WebTransport framing via srx-relay
 cmd: srx|relay probe|srx-relay-probe|shipped|--json,--state-dir|Probe the out-of-process srx-relay bridge via srxd
 cmd: srx|relay status|srx-relay-status|shipped|--json,--state-dir|Query status of the out-of-process srx-relay worker via srxd
 cmd: srx|report|srx-report|shipped||Draft, validate, redact, and file bug or feature reports
@@ -402,7 +412,7 @@ cmd: srx|report validate|srx-report-validate|shipped|--body,--body-file,--bug,--
 cmd: srx|research|srx-research|shipped||Run Sharbh academic research sweeps, catalog checks, and citation audits inside the repository
 cmd: srx|roam|srx-roam|shipped||Pi Roam multiplayer workspace DX commands (`list`, `paths`, `place`, `invite`, `inbox`, `search-msg`, `handoff`, `onboard`, `config-check`, `apply`)
 cmd: srx|roam apply|srx-roam-apply|shipped|--json,--state-dir|Hot-reload report placeholder (verifies daemon ping)
-cmd: srx|roam canvas|srx-roam-canvas|shipped|--json,--place,--state-dir,--text|List, add, or undo collaborative Canvas operations
+cmd: srx|roam canvas|srx-roam-canvas|shipped|--json,--place,--state-dir,--text,--tool|List, add, or undo collaborative Canvas operations
 cmd: srx|roam config-check|srx-roam-config-check|shipped|--json,--public-host|Validate config files and optional `--public-host` DNS-rebinding entries
 cmd: srx|roam docs|srx-roam-docs|shipped|--doc,--json,--outline,--section,--state-dir|List or read built-in and installed plugin documentation
 cmd: srx|roam handoff|srx-roam-handoff|shipped|--json,--state-dir|Create a transcript-preserving secret-scrubbed Handoff summary
@@ -506,6 +516,7 @@ cmd: srx|verify self-test|srx-verify-self-test|shipped|--json,--state-dir|Run th
 cmd: srx|verify status|srx-verify-status|shipped|--json,--state-dir|Query status of the out-of-process srx-verify worker via srxd
 cmd: srx|viewport|srx-viewport|shipped||Manage split-tier interactive browser viewports via `srxd` (`ADR-0037`)
 cmd: srx|viewport close|srx-viewport-close|shipped|--id,--json,--state-dir|Close an active interactive viewport session
+cmd: srx|viewport input|srx-viewport-input|shipped|--id,--json,--kind,--payload,--state-dir|Send one bounded input event (`click/move/type/text/key/scroll/pinch`) to an active session
 cmd: srx|viewport open|srx-viewport-open|shipped|--height,--id,--json,--state-dir,--url,--width|Open an interactive split-tier viewport session via `srxd`
 cmd: srx|viewport pull|srx-viewport-pull|shipped|--id,--json,--state-dir|Pull one bounded dirty-rect frame descriptor from `srxd`
 cmd: srx|viewport resume|srx-viewport-resume|shipped|--id,--json,--state-dir|Resume agent control after human takeover completes
