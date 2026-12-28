@@ -713,3 +713,31 @@ fn checkpoint_ledger_and_steer_handle_enforce_path_and_queue_bounds()
     assert_eq!(drained[0].len(), max_bytes);
     Ok(())
 }
+
+#[test]
+fn os_command_runner_rejects_canonical_invisible_program_chars() {
+    use srx_agent::{CommandRunner, OsCommandRunner};
+    use srx_proto::{EgressTier, SandboxTier};
+
+    let runner = OsCommandRunner;
+    let cwd = std::env::temp_dir();
+    for ch in [
+        '\u{00AD}', '\u{034F}', '\u{061C}', '\u{180E}', '\u{3164}', '\u{FFA0}', '\u{FFF9}',
+    ] {
+        let program = format!("echo{ch}");
+        let res = runner.run(
+            &program,
+            &[],
+            &cwd,
+            SandboxTier::Tier2OsSandbox,
+            EgressTier::AirgapLocal,
+            1024,
+            std::time::Duration::from_secs(1),
+        );
+        assert!(
+            res.is_err(),
+            "expected OsCommandRunner rejection for U+{:04X}",
+            ch as u32
+        );
+    }
+}

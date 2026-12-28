@@ -721,3 +721,24 @@ fn hardening_unicode_tasks_t3_plugin_mdm_config_sync_and_report() {
         );
     }
 }
+
+#[test]
+fn mcp_env_key_and_skill_frontmatter_reject_canonical_invisible_scalars() {
+    for ch in ['\u{2065}', '\u{206A}', '\u{FFF9}'] {
+        let key = format!("SAFE{ch}KEY");
+        assert!(
+            srx_kernel::is_blocked_mcp_env_key(&key),
+            "expected blocked MCP env key for U+{:04X}",
+            ch as u32
+        );
+    }
+
+    for ch in ['\u{034F}', '\u{180E}', '\u{3164}', '\u{FFA0}', '\u{FFF9}'] {
+        let raw = format!("---\nname: demo{ch}skill\ndescription: ok\n---\nbody\n");
+        assert!(
+            srx_kernel::plugin::parse_skill_frontmatter(&raw).is_err(),
+            "expected skill frontmatter rejection for U+{:04X}",
+            ch as u32
+        );
+    }
+}

@@ -179,12 +179,7 @@ fn check_ext_limits(ext: &BTreeMap<String, toml::Value>) -> Result<(), KernelErr
 const MAX_EXTERNAL_REF_FIELD_BYTES: usize = 128;
 const MAX_EXTERNAL_REF_URL_BYTES: usize = 512;
 
-const fn is_bidi_override(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
+use srx_proto::{is_invisible_format, is_invisible_or_control};
 
 fn validate_external_ref(v: &toml::Value) -> Result<(), KernelError> {
     let table = v
@@ -198,7 +193,7 @@ fn validate_external_ref(v: &toml::Value) -> Result<(), KernelError> {
                 })?;
                 if s.trim().is_empty()
                     || s.len() > MAX_EXTERNAL_REF_FIELD_BYTES
-                    || s.chars().any(|c| c.is_control() || is_bidi_override(c))
+                    || s.chars().any(is_invisible_or_control)
                 {
                     return Err(KernelError::PlanInvalid(format!(
                         "external_ref.{k} must be 1..={MAX_EXTERNAL_REF_FIELD_BYTES} non-control bytes"
@@ -213,7 +208,7 @@ fn validate_external_ref(v: &toml::Value) -> Result<(), KernelError> {
                     || url.len() > MAX_EXTERNAL_REF_URL_BYTES
                     || !url.is_ascii()
                     || url.bytes().any(|b| b <= 0x20 || b == 0x7F)
-                    || url.chars().any(is_bidi_override)
+                    || url.chars().any(is_invisible_format)
                 {
                     return Err(KernelError::PlanInvalid(
                         "external_ref.url must be a clean https:// URL <= 512 bytes".into(),
@@ -495,10 +490,8 @@ fn sanitize_mermaid_label(raw: &str) -> String {
             }
             continue;
         }
-        if matches!(
-            ch,
-            '"' | '`' | '<' | '>' | '#' | '&' | '\r' | '\n' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
-        ) || ch.is_control()
+        if matches!(ch, '"' | '`' | '<' | '>' | '#' | '&' | '\r' | '\n')
+            || is_invisible_or_control(ch)
         {
             cleaned.push(' ');
         } else {
@@ -1951,5 +1944,39 @@ mod plan_edit_tests {
         assert!(!globs_overlap("crates/a/**", "crates/b/**"));
         assert!(!globs_overlap("src/*test*.rs", "src/main.rs"));
         assert!(!globs_overlap("src/a/b.rs", "src/a/b/c.rs"));
+    }
+
+    #[test]
+    fn external_ref_and_mermaid_label_guard_canonical_invisible_scalars() {
+        for ch in ['\u{00AD}', '\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            let mut tbl = toml::map::Map::new();
+            tbl.insert(
+                "provider".to_owned(),
+                toml::Value::String(format!("gh{ch}ub")),
+            );
+            assert!(
+                validate_external_ref(&toml::Value::Table(tbl)).is_err(),
+                "expected provider rejection for U+{:04X}",
+                ch as u32
+            );
+
+            let mut tbl = toml::map::Map::new();
+            tbl.insert("id".to_owned(), toml::Value::String(format!("id{ch}1")));
+            assert!(
+                validate_external_ref(&toml::Value::Table(tbl)).is_err(),
+                "expected id rejection for U+{:04X}",
+                ch as u32
+            );
+        }
+
+        for ch in ['\u{061C}', '\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            let cleaned = sanitize_mermaid_label(&format!("node{ch}label"));
+            assert!(
+                !cleaned.contains(ch),
+                "expected mermaid label to strip U+{:04X}",
+                ch as u32
+            );
+            assert_eq!(cleaned, "node label");
+        }
     }
 }

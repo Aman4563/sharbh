@@ -70,9 +70,7 @@ const MAX_ROTATION_PROVIDERS: usize = 64;
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const RECOVERY_KIT_BASE32_LEN: usize = 58;
 
-fn is_unsafe_identity_char(c: char) -> bool {
-    c.is_control() || crate::is_invisible_format(c)
-}
+use srx_proto::is_invisible_or_control as is_unsafe_identity_char;
 
 fn contains_recovery_kit_prefix(value: &str) -> bool {
     value.to_ascii_lowercase().contains("srx-rk1-")

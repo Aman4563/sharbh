@@ -89,17 +89,7 @@ pub struct SubagentDelegation {
     pub status: &'static str,
 }
 
-const fn is_webfetch_invisible_char(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
+use srx_proto::is_invisible_format as is_webfetch_invisible_char;
 
 fn is_non_public_ipv4(ip: std::net::Ipv4Addr) -> bool {
     let o = ip.octets();
@@ -1506,18 +1496,7 @@ fn builtin_dts_stubs(mode: AgentMode, egress: EgressTier, query_lower: &str) -> 
         .collect()
 }
 
-fn is_unsafe_exec_char(c: char) -> bool {
-    c == '\0'
-        || c.is_control()
-        || matches!(
-            c,
-            '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FEFF}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
+use srx_proto::is_invisible_or_control as is_unsafe_exec_char;
 
 fn drain_pipe_capped<R: std::io::Read>(mut reader: R, cap: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(cap.min(64 * 1024));
@@ -4497,5 +4476,25 @@ mod batch_ag_tests {
         assert_eq!(env.taint_rank, TrustRank::UntrustedExternal);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn webfetch_url_rejects_all_canonical_invisible_format_scalars() {
+        for ch in [
+            '\u{034F}',
+            '\u{180E}',
+            '\u{2060}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            let url = format!("https://example.com/{ch}path");
+            assert!(
+                validate_webfetch_url(&url).is_err(),
+                "expected webfetch URL rejection for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }

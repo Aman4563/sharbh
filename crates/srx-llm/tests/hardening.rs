@@ -1497,3 +1497,15 @@ async fn invisible_chars_http_uds_ipc_gateway_quota_cas_and_lease_hardening() {
     assert!(ledger.reserve("overflow", "req", "tgt", 0, 1_500).is_err());
     drop(held);
 }
+
+#[test]
+fn open_verified_regular_readonly_rejects_canonical_invisible_scalars() {
+    for ch in ['\u{034F}', '\u{180E}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+        let p = PathBuf::from(format!("/tmp/srx-llm-bad{ch}model.gguf"));
+        assert!(
+            srx_llm::fit::open_verified_regular_readonly(&p, "model").is_err(),
+            "expected path rejection for U+{:04X}",
+            ch as u32
+        );
+    }
+}

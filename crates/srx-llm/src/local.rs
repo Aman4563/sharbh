@@ -22,9 +22,7 @@ use srx_proto::rpc_kind::{
     CMD_WORKER_CANCEL, CMD_WORKER_HEADROOM, CMD_WORKER_INFER, CMD_WORKER_LEASE_REVOKE,
     CMD_WORKER_LOAD,
 };
-use srx_proto::{
-    LlmDiagLevel, LlmDiagSink, StreamSeqTracker, is_bidi_override, is_invisible_format,
-};
+use srx_proto::{LlmDiagLevel, LlmDiagSink, StreamSeqTracker, is_invisible_or_control};
 use srx_sandbox::MappedWeightFile;
 use std::collections::HashMap;
 use std::fs;
@@ -51,7 +49,7 @@ fn validate_model_path(raw: &str) -> Result<&Path, String> {
             "model_path exceeds {MAX_MODEL_PATH_BYTES} byte limit"
         ));
     }
-    if raw.chars().any(|c| c.is_control() || is_bidi_override(c)) {
+    if raw.chars().any(is_invisible_or_control) {
         return Err("model_path contains control or bidi override characters".to_owned());
     }
     let path = Path::new(raw);
@@ -225,7 +223,7 @@ where
             s.strip_prefix("--kv-quant=").map(ToOwned::to_owned)
         };
         if let Some(raw) = raw_opt {
-            if raw.chars().any(|c| c.is_control() || is_bidi_override(c)) {
+            if raw.chars().any(is_invisible_or_control) {
                 return Err(
                     "invalid --kv-quant value: contains control or bidi override characters"
                         .to_owned(),
@@ -254,7 +252,7 @@ impl LlmDiagSink for StderrDiagSink {
     fn emit(&self, level: LlmDiagLevel, component: &'static str, message: &str) {
         let mut clean = String::with_capacity(message.len());
         for ch in message.chars() {
-            if ch.is_control() || is_bidi_override(ch) || is_invisible_format(ch) {
+            if is_invisible_or_control(ch) {
                 clean.push(' ');
             } else {
                 clean.push(ch);
@@ -1006,6 +1004,14 @@ mod tests {
         assert!(parse_cli_kv_quant(["--kv-quant=fp8"]).is_err());
         assert!(parse_cli_kv_quant(["--kv-quant=q8_0\n"]).is_err());
         assert!(parse_cli_kv_quant(["--kv-quant=\u{202E}q8_0"]).is_err());
+        for ch in ['\u{00AD}', '\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            let arg = format!("--kv-quant={ch}q8_0");
+            assert!(
+                parse_cli_kv_quant([arg.as_str()]).is_err(),
+                "expected --kv-quant rejection for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 
     #[test]
@@ -1015,6 +1021,14 @@ mod tests {
         assert!(validate_model_path("../weights/model.gguf").is_err());
         assert!(validate_model_path("/models/bad\nname.gguf").is_err());
         assert!(validate_model_path("/models/bad\u{202E}name.gguf").is_err());
+        for ch in ['\u{00AD}', '\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            let path = format!("/models/bad{ch}name.gguf");
+            assert!(
+                validate_model_path(&path).is_err(),
+                "expected model path rejection for U+{:04X}",
+                ch as u32
+            );
+        }
         assert!(validate_model_path("/models/qwen2.5-coder-3b-instruct-q4_k_m.gguf").is_ok());
     }
 

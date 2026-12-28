@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 #![deny(rust_2018_idioms)]
 
-use srx_proto::EgressTier;
+use srx_proto::{EgressTier, is_invisible_or_control};
 use srx_sandbox::{LoopbackPreviewProxy, PreviewProxy, PreviewRoute};
 use srx_webview::{
     BrowserProfileId, FrameContext, FrameElementSpec, HumanGestureToken, IsolatedWebviewEngine,
@@ -13,30 +13,10 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-const fn is_invisible_cli_char(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{FFF9}'..='\u{FFFB}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
-
 fn sanitize_cli_arg(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
-        .filter(|c| !c.is_control() && !is_invisible_cli_char(*c))
+        .filter(|c| !is_invisible_or_control(*c))
         .collect();
     if cleaned.len() <= 128 {
         return cleaned;
@@ -296,9 +276,7 @@ fn parse_serve_args(args: &[String]) -> Result<ServeOptions, String> {
         || Path::new(sock_path)
             .components()
             .any(|c| matches!(c, std::path::Component::ParentDir))
-        || sock_path
-            .chars()
-            .any(|c| c.is_control() || is_invisible_cli_char(c))
+        || sock_path.chars().any(is_invisible_or_control)
     {
         return Err(
             "invalid --sock path: empty, traversal, control, or invisible character".to_owned(),
@@ -547,11 +525,19 @@ mod tests {
             "/tmp/a\\b.sock",
             " /tmp/wv.sock",
             "/tmp/a\u{FFF9}b.sock",
+            "/tmp/a\u{00AD}b.sock",
+            "/tmp/a\u{034F}b.sock",
+            "/tmp/a\u{3164}b.sock",
+            "/tmp/a\u{E0001}b.sock",
         ] {
             assert!(
                 parse_cli_args(&args(&["serve", "--sock", bad_sock])).is_err(),
                 "expected rejection for --sock {bad_sock:?}"
             );
         }
+        assert_eq!(
+            sanitize_cli_arg("a\u{00AD}\u{034F}\u{3164}\u{E0001}b"),
+            "ab"
+        );
     }
 }

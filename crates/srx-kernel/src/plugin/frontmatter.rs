@@ -113,19 +113,7 @@ pub fn validate_skill_id(id: &str) -> Result<(), SkillFrontmatterError> {
 /// Rejects Unicode Bidi Trojan-Source, zero-width, C1, tag-smuggling, and ANSI control characters.
 fn contains_dangerous_control(text: &str) -> bool {
     text.chars().any(|c| {
-        (c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
-            || matches!(
-                c,
-                '\u{0080}'..='\u{009F}'
-                    | '\u{00AD}'
-                    | '\u{061C}'
-                    | '\u{200B}'..='\u{200F}'
-                    | '\u{2028}'..='\u{202E}'
-                    | '\u{2060}'
-                    | '\u{2066}'..='\u{2069}'
-                    | '\u{FEFF}'
-                    | '\u{E0000}'..='\u{E007F}'
-            )
+        (c.is_control() && !matches!(c, '\t' | '\n' | '\r')) || srx_proto::is_invisible_format(c)
     })
 }
 

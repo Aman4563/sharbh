@@ -361,25 +361,7 @@ pub fn estimate_tokens(text: &str) -> usize {
 }
 
 /// Checks for Unicode BiDi override and invisible format characters used in MCP/plugin guards.
-pub(crate) const fn is_bidi_or_invisible_control(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
+pub(crate) use srx_proto::is_invisible_format as is_bidi_or_invisible_control;
 
 /// Returns `true` when an environment variable key can hijack execution or expose credentials.
 pub fn is_blocked_mcp_env_key(key: &str) -> bool {
@@ -389,6 +371,7 @@ pub fn is_blocked_mcp_env_key(key: &str) -> bool {
         || key
             .bytes()
             .any(|b| b == b'=' || b == 0 || b.is_ascii_whitespace() || b.is_ascii_control())
+        || key.chars().any(is_bidi_or_invisible_control)
     {
         return true;
     }
