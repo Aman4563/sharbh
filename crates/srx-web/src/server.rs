@@ -10467,18 +10467,22 @@ fn dispatch(
                             &info.session_id,
                             "OK",
                         );
-                        let sr = read_daemon_session(
+                        let sr = read_daemon_session_v2(
                             sd,
-                            &SessionReadReq {
+                            &srx_proto::SessionReadV2Req {
                                 session_id: info.session_id.clone(),
                                 after_seq: 0,
+                                expected_generation: None,
                                 max_bytes: Some(16_384),
                             },
                         )
                         .ok()
-                        .map(|mut r| {
-                            r.data_utf8 = sanitize_terminal_output(&r.data_utf8);
-                            r
+                        .map(|r| SessionReadResp {
+                            session_id: r.session_id,
+                            next_seq: r.next_seq,
+                            data_utf8: sanitize_terminal_output(&r.data_utf8),
+                            alive: r.alive,
+                            exit_code: r.exit_code,
                         });
                         (
                             sr,
@@ -10547,16 +10551,23 @@ fn dispatch(
                 .unwrap_or("")
                 .to_owned();
             let (read_resp, notice_res) = match &cfg.state_dir {
-                Some(sd) => match read_daemon_session(
+                Some(sd) => match read_daemon_session_v2(
                     sd,
-                    &SessionReadReq {
+                    &srx_proto::SessionReadV2Req {
                         session_id: session_id.clone(),
                         after_seq: 0,
+                        expected_generation: None,
                         max_bytes: Some(16_384),
                     },
                 ) {
-                    Ok(mut sr) => {
-                        sr.data_utf8 = sanitize_terminal_output(&sr.data_utf8);
+                    Ok(v2) => {
+                        let sr = SessionReadResp {
+                            session_id: v2.session_id,
+                            next_seq: v2.next_seq,
+                            data_utf8: sanitize_terminal_output(&v2.data_utf8),
+                            alive: v2.alive,
+                            exit_code: v2.exit_code,
+                        };
                         record_audit(
                             auth,
                             now_ns,
@@ -10565,7 +10576,16 @@ fn dispatch(
                             &sr.session_id,
                             "OK",
                         );
-                        (Some(sr), None)
+                        let notice = if v2.truncated {
+                            Some((
+                                "alert-warn",
+                                "Terminal buffer truncated; showing latest retained output."
+                                    .to_owned(),
+                            ))
+                        } else {
+                            None
+                        };
+                        (Some(sr), notice)
                     }
                     Err(e) => {
                         record_audit(auth, now_ns, "pty_read", &session.role, &session_id, "DENY");
@@ -10674,18 +10694,22 @@ fn dispatch(
                                 "OK",
                             );
                             thread::sleep(Duration::from_millis(80));
-                            let sr = read_daemon_session(
+                            let sr = read_daemon_session_v2(
                                 sd,
-                                &SessionReadReq {
+                                &srx_proto::SessionReadV2Req {
                                     session_id: session_id.clone(),
                                     after_seq: 0,
+                                    expected_generation: None,
                                     max_bytes: Some(16_384),
                                 },
                             )
                             .ok()
-                            .map(|mut r| {
-                                r.data_utf8 = sanitize_terminal_output(&r.data_utf8);
-                                r
+                            .map(|r| SessionReadResp {
+                                session_id: r.session_id,
+                                next_seq: r.next_seq,
+                                data_utf8: sanitize_terminal_output(&r.data_utf8),
+                                alive: r.alive,
+                                exit_code: r.exit_code,
                             });
                             (
                                 sr,

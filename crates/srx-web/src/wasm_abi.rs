@@ -1079,6 +1079,64 @@ pub extern "C" fn srx_web_editor_read_text() -> u32 {
     })
 }
 
+/// Applies a JSON-encoded `SessionReadV2Resp` from `in_buf[..json_len]` to [`WebClientRuntime`].
+// SAFETY: Exports a flat scalar-only C ABI symbol reading only from owned `HOST.in_buf`.
+#[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
+pub extern "C" fn srx_web_editor_apply_terminal_read_v2(json_len: u32) -> u32 {
+    #[derive(Serialize)]
+    struct TerminalReadV2ResultJson {
+        update: String,
+        generation: Option<u64>,
+        next_seq: u64,
+        cols: u16,
+        rows: u16,
+        cursor_col: u16,
+        cursor_row: u16,
+    }
+
+    with_host(RC_UNINIT, |host| {
+        if host.runtime.is_none() {
+            return RC_UNINIT;
+        }
+        let raw = match slice_checked_utf8(&host.in_buf, 0, json_len) {
+            Ok(s) => s,
+            Err(rc) => return rc,
+        };
+        let resp: srx_proto::SessionReadV2Resp = match serde_json::from_str(raw) {
+            Ok(v) => v,
+            Err(err) => {
+                write_error_out(host, err.to_string());
+                return RC_EDIT_FAILED;
+            }
+        };
+        let Some(runtime) = host.runtime.as_mut() else {
+            return RC_UNINIT;
+        };
+        let update = runtime.apply_terminal_read_v2(&resp);
+        let summary = TerminalReadV2ResultJson {
+            update: format!("{update:?}"),
+            generation: runtime.terminal_cursor.expected_generation(),
+            next_seq: runtime.terminal_cursor.after_seq(),
+            cols: runtime.grid.cols(),
+            rows: runtime.grid.rows(),
+            cursor_col: runtime.grid.cursor_col(),
+            cursor_row: runtime.grid.cursor_row(),
+        };
+        match serde_json::to_vec(&summary) {
+            Ok(json) => {
+                host.last_count = u32::try_from(json.len()).unwrap_or(u32::MAX);
+                host.out_buf = json;
+                RC_OK
+            }
+            Err(err) => {
+                write_error_out(host, err.to_string());
+                RC_SERIALIZE_ERROR
+            }
+        }
+    })
+}
+
 /// Returns the 6-bit host status mask (`0` when uninitialized or poisoned).
 // SAFETY: Exports a flat scalar-only C ABI symbol with zero pointer arguments.
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
@@ -1680,6 +1738,73 @@ mod tests {
         let copied = String::from_utf8(wasm_abi_read_output()).unwrap_or_default();
         assert_eq!(copied, "    alpha\n    beta\n");
 
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn apply_terminal_read_v2_wasm_abi_handles_uninit_bad_json_append_and_reset() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        assert_eq!(srx_web_editor_abi_version(), 1);
+
+        // Uninitialized runtime returns RC_UNINIT.
+        assert_eq!(wasm_abi_write_input(b"{}"), RC_OK);
+        assert_eq!(srx_web_editor_apply_terminal_read_v2(2), RC_UNINIT);
+
+        assert_eq!(srx_web_editor_init_runtime(800, 320, 0, 0), RC_OK);
+
+        // Malformed JSON returns RC_EDIT_FAILED.
+        assert_eq!(wasm_abi_write_input(b"{bad"), RC_OK);
+        assert_eq!(srx_web_editor_apply_terminal_read_v2(4), RC_EDIT_FAILED);
+
+        // Valid v2 append advances cursor and grid column.
+        let r1 = serde_json::to_vec(&srx_proto::SessionReadV2Resp {
+            session_id: "s1".to_owned(),
+            generation: 7,
+            next_seq: 4,
+            oldest_available_seq: 0,
+            truncated: false,
+            data_utf8: "hi".to_owned(),
+            alive: true,
+            exit_code: None,
+        })
+        .unwrap_or_default();
+        assert_eq!(wasm_abi_write_input(&r1), RC_OK);
+        assert_eq!(
+            srx_web_editor_apply_terminal_read_v2(r1.len() as u32),
+            RC_OK
+        );
+        let s1: serde_json::Value =
+            serde_json::from_slice(&wasm_abi_read_output()).unwrap_or_default();
+        assert_eq!(s1["update"], "Append");
+        assert_eq!(s1["generation"], 7);
+        assert_eq!(s1["next_seq"], 4);
+        assert_eq!(s1["cursor_col"], 2);
+
+        // Generation change resets grid and cursor cleanly.
+        let r2 = serde_json::to_vec(&srx_proto::SessionReadV2Resp {
+            session_id: "s1".to_owned(),
+            generation: 8,
+            next_seq: 1,
+            oldest_available_seq: 0,
+            truncated: false,
+            data_utf8: String::new(),
+            alive: true,
+            exit_code: None,
+        })
+        .unwrap_or_default();
+        assert_eq!(wasm_abi_write_input(&r2), RC_OK);
+        assert_eq!(
+            srx_web_editor_apply_terminal_read_v2(r2.len() as u32),
+            RC_OK
+        );
+        let s2: serde_json::Value =
+            serde_json::from_slice(&wasm_abi_read_output()).unwrap_or_default();
+        assert_eq!(s2["update"], "Reset(GenerationChanged)");
+        assert_eq!(s2["generation"], 8);
+        assert_eq!(s2["next_seq"], 1);
+        assert_eq!(s2["cursor_col"], 0);
+        assert_eq!(s2["cursor_row"], 0);
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

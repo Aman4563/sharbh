@@ -223,6 +223,14 @@ impl GlyphGrid {
         self.rows
     }
 
+    pub const fn cursor_col(&self) -> u16 {
+        self.cursor_col
+    }
+
+    pub const fn cursor_row(&self) -> u16 {
+        self.cursor_row
+    }
+
     pub fn dirty_row_count(&self) -> usize {
         self.dirty_rows.iter().filter(|d| **d).count()
     }
