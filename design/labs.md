@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-28
 * **Version:** `0.0.1`
-* **Status:** Active Design (Lean 0.0.1 Scope)
+* **Status:** Implemented (Stage 1 & Stage 2 Live; 25 SharbhLabs Snapshots; Tantrh Cleanup Pending delete_repo)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Sovereignty Defense](./sovereignty.md) | [P-01 Clean-Room](../principles/cleanroom.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0023](../adr/0023-benchmarks.md) | [ADR-0033](../adr/0033-mandrh.md) | [Dossier Catalog](../dossiers/README.md) | [Workspace Rules](../AGENTS.md)
 
@@ -22,7 +22,7 @@ This design defines the Room A reference corpus in the `SharbhLabs` GitHub organ
 | ID | Scope | Locked Choice (`0.0.1` Lean Scope) |
 | :--- | :--- | :--- |
 | `D1` | Hosting topology | Existing `SharbhLabs` organization with zero-commit public forks, Actions disabled, and no remote tag pushes. |
-| `D2` | `Tantrh` cleanup | Exclude all `11` first-party `Tantrh` repos; replace third-party rival forks with fresh upstream forks and delete old forks. |
+| `D2` | `Tantrh` cleanup | Exclude all `12` first-party `Tantrh` repos; replace third-party rival forks with fresh upstream forks and delete old forks. |
 | `D3` | Sync and isolation | Standalone `SharbhLabs/corpus` (`manifest.yaml` + 3-command `labs-sync`), ephemeral `SRX_ROOM_A_DIR`, and `deny.toml` `allow-git = []` check. |
 | `D4` | Zone 2 reconciliation | Zero code reuse from Room A; keep `ADR-0019` Zone 2 open strictly to audited `crates.io` or canonical permissive patches. |
 | `D5` | Corpus taxonomy | Curate `15` to `25` active Tracks `1` to `4` tools (`permissive` or `copyleft` tier; `quarantined` status on license drift). |
@@ -43,7 +43,7 @@ This design defines the Room A reference corpus in the `SharbhLabs` GitHub organ
 Sharbh tracks external tools in [dossiers/README.md](../dossiers/README.md). Architectural study and black-box benchmarks require pinned snapshots of major open-source peers (`opencode`, `rscode`, `zed`, and `orca`). Four defects block safe snapshot management:
 
 1. **Rivals inside `Tantrh/sharbh` violate `ADR-0019` and `P-01`:** [ADR-0019](../adr/0019-licensing.md) evicted `zed`, `rscode`, `opencode`, and `orca` from `.gitmodules`. It locked `ALLOWED_SUBMODULES` in `tools/srx-xtask/src/validate.rs` to six `Tantrh` HTTPS repositories (`shulni`, `prangri`, `mandrh`, `gateway`, `hub`, `catalog`). Third-party forks inside `Tantrh` also break `Tantrh/.github` `org-parity-audit.yml` (sole `Apache-2.0` policy).
-2. **`Tantrh` holds mixed repositories:** `Tantrh` is the primary first-party GitHub organization. It holds all `11` first-party public repositories (`sharbh`, `shulni`, `prangri`, `mandrh`, `gateway`, `hub`, `catalog`, `cagebench`, `.github`, `homebrew-tap`, `scoop-bucket`) alongside legacy third-party rival forks. Bulk transfers into `SharbhLabs` risk misclassifying first-party repositories, create permanent cross-organization redirects, and leak legacy webhooks, deploy keys, secrets, collaborators, and extra branches.
+2. **`Tantrh` holds mixed repositories:** `Tantrh` is the primary first-party GitHub organization. It holds all `12` first-party public repositories (`sharbh`, `shulni`, `prangri`, `mandrh`, `gateway`, `hub`, `catalog`, `cagebench`, `.github`, `homebrew-tap`, `scoop-bucket`, `tantrh`) alongside legacy third-party rival forks. Bulk transfers into `SharbhLabs` risk misclassifying first-party repositories, create permanent cross-organization redirects, and leak legacy webhooks, deploy keys, secrets, collaborators, and extra branches.
 3. **Submodules bloat disks and expose Room B sessions:** Git submodules for `15` to `25` monorepos add `15` to `40 GiB` of disk usage. They break `--depth 1` fetches on active branches and pull untrusted nested submodules. Persistent rival trees beside `~/Knowledge/sharbh` expose Room B agents to rival source.
 4. **Fork drift, stale documents, and Zone 2 overlap:** Upstream repositories can flip licenses (`MIT` to `BSL`/`FSL`) or force-push default branches. `dossiers/README.md` and `tools/srx-docgen/src/render.rs` still cite `Checked-Out Workspace Repositories` and `3 workspace audits`. Meanwhile, `REUSE.toml` and `NOTICE` carry `ADR-0019` Zone 2 attributions that overlap `rscode` and `zed` (`gpui` only) and require a clear boundary.
 
@@ -52,7 +52,7 @@ Sharbh tracks external tools in [dossiers/README.md](../dossiers/README.md). Arc
 ## Goals
 
 * Keep `Tantrh/sharbh` decoupled from `SharbhLabs` with zero impact on contributor clones or `Tantrh` CI.
-* Exclude all `11` first-party `Tantrh` repositories from `SharbhLabs`, and replace only third-party `Tantrh` rival forks with clean fresh forks in `SharbhLabs`.
+* Exclude all `12` first-party `Tantrh` repositories from `SharbhLabs`, and replace only third-party `Tantrh` rival forks with clean fresh forks in `SharbhLabs`.
 * Lock down `SharbhLabs` organization defaults (`Actions` and `Dependabot` disabled) before any fork lands.
 * Track `15` to `25` active Tracks `1` to `4` tools in `SharbhLabs/corpus/manifest.yaml` (zero `.gitmodules`) with a 3-command pure-Rust `labs-sync` CLI.
 * Halt sync before `merge-upstream` on any upstream force-push or multi-file license digest change.
@@ -64,7 +64,7 @@ Sharbh tracks external tools in [dossiers/README.md](../dossiers/README.md). Arc
 * Do not add rival repositories or `SharbhLabs` URLs to `Tantrh/sharbh/.gitmodules`, `Cargo.toml`, or `Tantrh/.github` `org-parity-audit.yml`.
 * Do not push commits, patches, or synthetic tags to any `SharbhLabs` rival fork.
 * Do not copy code, prompts, templates, or verbatim schemas from `SharbhLabs` or `SRX_ROOM_A_DIR` into `Tantrh/sharbh`.
-* Do not move any of the `11` first-party `Tantrh` repositories into `SharbhLabs`.
+* Do not move any of the `12` first-party `Tantrh` repositories into `SharbhLabs`.
 * Do not mint a dedicated `labs` ADR or rewrite 6-runtime `srx-flow` stdin hooks at `VERSION 0.0.1` (Layer 1 unmount plus workspace rules cover `0.0.1`).
 * Do not point `dossiers/*/README.md` or `features/ledger.yaml` upstream fields at `SharbhLabs` forks (`srx-track` polls upstream releases and issues).
 * Do not claim legal clean-room immunity for single-operator workflows, and do not require external contributors to mount Room A.
@@ -73,8 +73,8 @@ Sharbh tracks external tools in [dossiers/README.md](../dossiers/README.md). Arc
 
 ## Open Questions
 
-* **`OQ-L1` (`Tantrh` inventory review):** Run `gh api /orgs/Tantrh/repos` before cleanup to classify every repository as `first-party-exclude` (all `11` first-party `Tantrh` repos), `disposable-refork` (public active upstream rival fork), or `archive-and-delete` (rival fork with `ahead_by > 0` or vanished upstream).
-* **`OQ-L2` (Corpus expansion past initial four slugs):** Seed `manifest.yaml` with `opencode`, `rscode`, `zed`, and `orca` first, then add `11` to `21` active Tracks `1` to `4` peers via manifest commits (cap `25`).
+* **`OQ-L1` (Closed — `Tantrh` inventory review):** Audited via `gh api /orgs/Tantrh/repos` on `2026-12-28` (`24` repos total): `12` first-party repos (`first-party-exclude`, including `tantrh`) and `12` third-party forks (`disposable-refork`, all `ahead_by == 0`, zero archived). Snapshot saved to `$SRX_ROOM_A_DIR/tantrh-inventory-2026-12-28.json`.
+* **`OQ-L2` (Closed — Corpus expansion):** Seeded `SharbhLabs/corpus/manifest.yaml` with `25` active Track `1` to `4` snapshots (`opencode`, `rscode`, `zed`, `orca`, `12` fresh UI/toolkit mirrors from `Tantrh`, and `9` expansion peers: `ghostty`, `alacritty`, `wezterm`, `helix`, `lapce`, `continue`, `cline`, `codex`, `gemini-cli`).
 
 ---
 
@@ -112,7 +112,7 @@ Sharbh tracks external tools in [dossiers/README.md](../dossiers/README.md). Arc
 flowchart TD
     Up["Upstream OSS Repos (Tracks 1 to 4)"] --> Labs["SharbhLabs Org (Zero-Commit Public Forks)"]
     Tantrh["Tantrh Org Inventory (Runbook)"] --> Filter["Three-Way Classifier"]
-    Filter -- "First-Party (11 Tantrh Repos)" --> FirstParty["Tantrh First-Party Repos (Excluded from Labs)"]
+    Filter -- "First-Party (12 Tantrh Repos)" --> FirstParty["Tantrh First-Party Repos (Excluded from Labs)"]
     Filter -- "Active Rival (ahead_by == 0)" --> DeleteOld["Fork Fresh from Upstream and Delete Old"]
     Filter -- "Dirty or Orphaned Rival" --> ArchiveDel["Local .bundle Archive and Delete Old"]
     DeleteOld --> Labs
@@ -139,8 +139,10 @@ Apply organization controls in `SharbhLabs` before any fork creation:
   * Send `PUT /repos/SharbhLabs/{repo}/topics` with `["read-only-upstream-snapshot", "zero-patches", "not-used-by-tantrh"]`.
   * Call `DELETE /repos/SharbhLabs/{repo}/vulnerability-alerts` and `DELETE /repos/SharbhLabs/{repo}/automated-security-fixes`.
 * **Zero-commit protection without remote tag mutation:**
-  * Protect `refs/heads/*` (`deletion`, `non_fast_forward`, `pull_request`) via per-repository rulesets on public forks (works on GitHub Free; optionally use an Organization Ruleset on GitHub Team). Never push synthetic `refs/tags/pin/*` tags onto forks; non-fast-forward `refs/heads/*` keeps prior audited SHAs reachable without mutating fork refs.
-  * Protect `SharbhLabs/corpus` `main` via a repository ruleset (`deletion`, `non_fast_forward`, `required_linear_history`, `required_signatures`).
+  * Protect `refs/heads/*` with two active per-repository rulesets on public forks (supported on GitHub Free):
+    * `zero-commit-read-only-snapshot`: enforce `deletion` and `non_fast_forward` with empty `bypass_actors`.
+    * `pr-only-admin-sync`: enforce `pull_request` (`1` approving review) with `RepositoryRole` `5` (Admin) bypass so `labs-sync` can execute fast-forward `POST /merge-upstream`. Upstream commits that edit `.github/workflows/*` require `gh auth refresh -s workflow`.
+  * Protect `SharbhLabs/corpus` `main` via active ruleset `protect-main` (`deletion`, `non_fast_forward`, `required_linear_history`, `required_signatures`, empty `bypass_actors`).
   * Set `git config remote.origin.pushurl no_push` and detached `HEAD` on every local checkout.
   * Assert `ahead_by == 0` via `GET /repos/{upstream_owner}/{upstream_repo}/compare/{upstream_branch}...SharbhLabs:{fork_branch}` and verify `branches.len() == 1`.
 
@@ -148,10 +150,10 @@ Apply organization controls in `SharbhLabs` before any fork creation:
 
 Do not call `POST /repos/Tantrh/{repo}/transfer` for third-party rival forks. Zero-commit forks hold zero unique Git state, whereas transfers create permanent cross-organization redirects and carry over legacy secrets, deploy keys, webhooks, outside collaborators, and extra branches.
 
-1. **First-party exclusion:** Exclude all `11` first-party `Tantrh` repositories (`sharbh`, `shulni`, `prangri`, `mandrh`, `gateway`, `hub`, `catalog`, `cagebench`, `.github`, `homebrew-tap`, `scoop-bucket`) from `SharbhLabs` work.
+1. **First-party exclusion:** Exclude all `12` first-party `Tantrh` repositories (`sharbh`, `shulni`, `prangri`, `mandrh`, `gateway`, `hub`, `catalog`, `cagebench`, `.github`, `homebrew-tap`, `scoop-bucket`, `tantrh`) from `SharbhLabs` work.
 2. **Inventory `Tantrh`:** Run `gh api /orgs/Tantrh/repos --paginate` and save a local JSON snapshot (`name`, `fork`, `parent.full_name`, `private`, `default_branch`, `ahead_by`).
 3. **Classify and replace:**
-   * `first-party-exclude`: Skip all `11` first-party `Tantrh` repositories.
+   * `first-party-exclude`: Skip all `12` first-party `Tantrh` repositories.
    * `disposable-refork`: Verify upstream returns `200 OK` and `ahead_by == 0`, run `gh repo fork <upstream> --org SharbhLabs --default-branch-only --clone=false`, run per-fork lockdown, verify SHA parity, and delete the old third-party rival fork `Tantrh/{repo}`.
    * `archive-and-delete`: For any third-party `Tantrh` rival fork with `ahead_by > 0`, `fork == false`, or a vanished upstream, export a local unshallowed `git bundle` onto cold backup storage, fork clean from canonical upstream if alive, and delete `Tantrh/{repo}`.
 4. **Seed remaining peers:** Fork any remaining curated Tracks `1` to `4` repositories into `SharbhLabs` with `--default-branch-only --clone=false` and `>= 1.5 s` pacing between mutating calls to avoid GitHub secondary rate limits.
@@ -231,7 +233,7 @@ Local directory layout under `SRX_ROOM_A_DIR`:
 | GitHub `HTTP 422` during per-fork hardening | Hardening runbook aborts mid-loop | Keep `allow_squash_merge = true` while disabling the other merge methods and blocking PRs via rulesets. |
 | Fork-network DMCA takedown disables `SharbhLabs/{repo}` | Loss of remote GitHub snapshot | Optional manual offline unshallowed `git bundle` + `SWHID` archival for critical targets (`Future Improvements`). |
 | Accidental `git =` or parent `path = "../"` in `sharbh/Cargo.toml` | Room A or rival code linked into `sharbh` | `validate.rs` enforces `deny.toml` `allow-git = []` and rejects parent-escaping `Cargo.toml` paths. |
-| Misrouted first-party `Tantrh` repo into `SharbhLabs` | First-party `Apache-2.0` repo quarantined | Hardcoded `first-party-exclude` list of all `11` first-party `Tantrh` repos in the `Tantrh` inventory runbook. |
+| Misrouted first-party `Tantrh` repo into `SharbhLabs` | First-party `Apache-2.0` repo quarantined | Hardcoded `first-party-exclude` list of all `12` first-party `Tantrh` repos in the `Tantrh` inventory runbook. |
 
 ---
 
@@ -333,6 +335,18 @@ Execution runs in two stages: Stage `1` locks down `SharbhLabs`, builds `SharbhL
   * Unit tests: `cargo test --manifest-path tools/srx-xtask/Cargo.toml validate` and `cargo test --manifest-path tools/srx-docgen/Cargo.toml`.
   * Agent rules parity: `cargo xtask flow agents render` followed by `cargo xtask flow agents check`.
   * Workspace and documentation gates: `cargo xtask validate`, `cargo run --manifest-path tools/srx-docgen/Cargo.toml -- sync`, `cargo run --manifest-path tools/srx-docgen/Cargo.toml -- check`, `cargo xtask docs check`, and `cargo xtask design check --strict`.
+
+---
+
+## Delivery Ledger
+
+* **Stage 2 (`Tantrh/sharbh` guardrails and docs):** Landed in commits `c7208b619` (`design/labs.md`, `design/README.md`) and `500c07bf6` (`deny.toml` `allow-git = []`, `check_deny_sources_no_git`, `check_manifest_path_containment`, `.agents/rules/sharbh.md`, rendered rules, `design/sovereignty.md`, `adr/README.md`, `dossiers/`, `tools/srx-docgen/src/render.rs`).
+* **Stage 1 (`SharbhLabs` org and `SharbhLabs/corpus`):**
+  * Disabled GitHub Actions org-wide (`enabled_repositories = "none"`) and Dependabot defaults (`false`).
+  * Initialized `SharbhLabs/corpus` (`8944dc6`, protected `main` ruleset `30719540`) with zero-dependency pure-Rust `labs-sync` (`7/7` tests, `clippy -D warnings`, `open`/`close` smoke test on `opencode`).
+  * Expanded and verified `25/25` Track `1` to `4` snapshot forks (`0e4c373`): `opencode`, `rscode`, `zed`, `orca`, `gpui`, `rune`, `xilem`, `iced`, `floem`, `makepad`, `vizia`, `ribir`, `freya`, `dioxus`, `blitz`, `waterui`, `ghostty`, `alacritty`, `wezterm`, `helix`, `lapce`, `continue`, `cline`, `codex`, `gemini-cli`.
+  * Live `labs-sync sync --all --verify --json` exited `0` (`"ok":true,"count":25`, zero drift, `ahead_by=0`, `branches=1`, `actions_enabled=false`, `has_issues=false`).
+* **Pending operator token scopes (`gh auth refresh -s workflow,delete_repo`):** Fast-forward `orca`, `gpui`, and `floem` (upstream commits edit `.github/workflows/*`), and delete the `12` verified `ahead_by == 0` old third-party forks in `Tantrh` (`gpui`, `rune`, `xilem`, `iced`, `floem`, `makepad`, `vizia`, `Ribir`, `freya`, `dioxus`, `blitz`, `waterui`). All `12` first-party `Tantrh` repos stay untouched.
 
 ---
 
