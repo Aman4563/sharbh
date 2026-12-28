@@ -1451,7 +1451,9 @@ fn print_usage() {
     println!("  verify-repro --left <path> --right <path> [--json]");
     println!("  smoke --archive <path> [--desktop]");
     println!("  publish [--out <dir>] [--draft] [--dry-run]");
-    println!("  publish-taps --repo <sharbh|shulni|prangri|mandrh> --tag <v...> [--dry-run]");
+    println!(
+        "  publish-taps --repo <sharbh|shulni|prangri|mandrh|gateway|hub|cagebench> --tag <v...> [--dry-run]"
+    );
     println!("  readiness [--version <semver>] [--skip-tests]");
     println!("  notes [--version <semver>]");
     println!("Bumps: alpha, beta, rc, graduate, patch, minor, major");

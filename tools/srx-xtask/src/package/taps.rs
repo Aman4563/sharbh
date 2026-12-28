@@ -20,6 +20,9 @@ pub enum TrinityRepo {
     Shulni,
     Prangri,
     Mandrh,
+    Gateway,
+    Hub,
+    Cagebench,
 }
 
 impl TrinityRepo {
@@ -29,8 +32,11 @@ impl TrinityRepo {
             "shulni" => Ok(Self::Shulni),
             "prangri" => Ok(Self::Prangri),
             "mandrh" => Ok(Self::Mandrh),
+            "gateway" => Ok(Self::Gateway),
+            "hub" => Ok(Self::Hub),
+            "cagebench" => Ok(Self::Cagebench),
             other => Err(format!(
-                "Unsupported repo '{other}'. Expected sharbh, shulni, prangri, or mandrh."
+                "Unsupported repo '{other}'. Expected sharbh, shulni, prangri, mandrh, gateway, hub, or cagebench."
             )),
         }
     }
@@ -41,6 +47,9 @@ impl TrinityRepo {
             Self::Shulni => "shulni",
             Self::Prangri => "prangri",
             Self::Mandrh => "mandrh",
+            Self::Gateway => "gateway",
+            Self::Hub => "hub",
+            Self::Cagebench => "cagebench",
         }
     }
 
@@ -50,6 +59,9 @@ impl TrinityRepo {
             Self::Shulni => "sarvex@shulni",
             Self::Prangri => "sarvex@prangri",
             Self::Mandrh => "sarvex@mandrh",
+            Self::Gateway => "sarvex@gateway",
+            Self::Hub => "sarvex@hub",
+            Self::Cagebench => "sarvex@cagebench",
         }
     }
 
@@ -59,6 +71,9 @@ impl TrinityRepo {
             Self::Shulni => "Tantrh/shulni",
             Self::Prangri => "Tantrh/prangri",
             Self::Mandrh => "Tantrh/mandrh",
+            Self::Gateway => "Tantrh/gateway",
+            Self::Hub => "Tantrh/hub",
+            Self::Cagebench => "Tantrh/cagebench",
         }
     }
 
@@ -68,6 +83,9 @@ impl TrinityRepo {
             Self::Shulni => "Shulni",
             Self::Prangri => "Prangri",
             Self::Mandrh => "Mandrh",
+            Self::Gateway => "SrxGateway",
+            Self::Hub => "SrxHub",
+            Self::Cagebench => "Cagebench",
         }
     }
 }
@@ -569,6 +587,319 @@ fn render_mandrh_scoop(
     ))
 }
 
+fn render_gateway_formula(
+    class_name: &str,
+    version: &str,
+    tag: &str,
+    sums: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let base = format!("https://github.com/Tantrh/gateway/releases/download/{tag}");
+    let mac_arm = format!("gateway-v{version}-aarch64-apple-darwin.tar.gz");
+    let mac_x64 = format!("gateway-v{version}-x86_64-apple-darwin.tar.gz");
+    let lin_arm = format!("gateway-v{version}-aarch64-unknown-linux-gnu.tar.gz");
+    let lin_x64 = format!("gateway-v{version}-x86_64-unknown-linux-gnu.tar.gz");
+
+    Ok(format!(
+        r##"class {class_name} < Formula
+  desc "Pure-Rust blind-streaming inference router for Sharbh"
+  homepage "https://sharbh.dev"
+  version "{version}"
+  license "Apache-2.0"
+
+  on_macos do
+    on_arm do
+      url "{base}/{mac_arm}"
+      sha256 "{mac_arm_sha}"
+    end
+    on_intel do
+      url "{base}/{mac_x64}"
+      sha256 "{mac_x64_sha}"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "{base}/{lin_arm}"
+      sha256 "{lin_arm_sha}"
+    end
+    on_intel do
+      url "{base}/{lin_x64}"
+      sha256 "{lin_x64_sha}"
+    end
+  end
+
+  def install
+    bin.install "bin/srx-gateway"
+    doc.install "LICENSE", "NOTICE", "README.md"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{{bin}}/srx-gateway --version")
+    system bin/"srx-gateway", "--help"
+  end
+end
+"##,
+        mac_arm_sha = require_hash(sums, &mac_arm)?,
+        mac_x64_sha = require_hash(sums, &mac_x64)?,
+        lin_arm_sha = require_hash(sums, &lin_arm)?,
+        lin_x64_sha = require_hash(sums, &lin_x64)?,
+    ))
+}
+
+fn render_gateway_scoop(
+    version: &str,
+    tag: &str,
+    sums: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let base = format!("https://github.com/Tantrh/gateway/releases/download/{tag}");
+    let x64_zip = format!("gateway-v{version}-x86_64-pc-windows-msvc.zip");
+    let arm64_zip = format!("gateway-v{version}-aarch64-pc-windows-msvc.zip");
+
+    Ok(format!(
+        r#"{{
+  "version": "{version}",
+  "description": "Pure-Rust blind-streaming inference router for Sharbh",
+  "homepage": "https://sharbh.dev",
+  "license": "Apache-2.0",
+  "architecture": {{
+    "64bit": {{
+      "url": "{base}/{x64_zip}",
+      "hash": "{x64_sha}"
+    }},
+    "arm64": {{
+      "url": "{base}/{arm64_zip}",
+      "hash": "{arm64_sha}"
+    }}
+  }},
+  "bin": [
+    "bin/srx-gateway.exe"
+  ],
+  "autoupdate": {{
+    "architecture": {{
+      "64bit": {{
+        "url": "https://github.com/Tantrh/gateway/releases/download/v$version/gateway-v$version-x86_64-pc-windows-msvc.zip"
+      }},
+      "arm64": {{
+        "url": "https://github.com/Tantrh/gateway/releases/download/v$version/gateway-v$version-aarch64-pc-windows-msvc.zip"
+      }}
+    }}
+  }}
+}}
+"#,
+        x64_sha = require_hash(sums, &x64_zip)?,
+        arm64_sha = require_hash(sums, &arm64_zip)?,
+    ))
+}
+
+fn render_hub_formula(
+    class_name: &str,
+    version: &str,
+    tag: &str,
+    sums: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let base = format!("https://github.com/Tantrh/hub/releases/download/{tag}");
+    let mac_arm = format!("hub-v{version}-aarch64-apple-darwin.tar.gz");
+    let mac_x64 = format!("hub-v{version}-x86_64-apple-darwin.tar.gz");
+    let lin_arm = format!("hub-v{version}-aarch64-unknown-linux-gnu.tar.gz");
+    let lin_x64 = format!("hub-v{version}-x86_64-unknown-linux-gnu.tar.gz");
+
+    Ok(format!(
+        r##"class {class_name} < Formula
+  desc "Static TUF and DSSE signed catalog tool for Sharbh Hub"
+  homepage "https://hub.sharbh.dev"
+  version "{version}"
+  license "Apache-2.0"
+
+  on_macos do
+    on_arm do
+      url "{base}/{mac_arm}"
+      sha256 "{mac_arm_sha}"
+    end
+    on_intel do
+      url "{base}/{mac_x64}"
+      sha256 "{mac_x64_sha}"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "{base}/{lin_arm}"
+      sha256 "{lin_arm_sha}"
+    end
+    on_intel do
+      url "{base}/{lin_x64}"
+      sha256 "{lin_x64_sha}"
+    end
+  end
+
+  def install
+    bin.install "bin/srx-hub"
+    doc.install "LICENSE", "NOTICE", "README.md"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{{bin}}/srx-hub --version")
+    system bin/"srx-hub", "--help"
+  end
+end
+"##,
+        mac_arm_sha = require_hash(sums, &mac_arm)?,
+        mac_x64_sha = require_hash(sums, &mac_x64)?,
+        lin_arm_sha = require_hash(sums, &lin_arm)?,
+        lin_x64_sha = require_hash(sums, &lin_x64)?,
+    ))
+}
+
+fn render_hub_scoop(
+    version: &str,
+    tag: &str,
+    sums: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let base = format!("https://github.com/Tantrh/hub/releases/download/{tag}");
+    let x64_zip = format!("hub-v{version}-x86_64-pc-windows-msvc.zip");
+    let arm64_zip = format!("hub-v{version}-aarch64-pc-windows-msvc.zip");
+
+    Ok(format!(
+        r#"{{
+  "version": "{version}",
+  "description": "Static TUF and DSSE signed catalog tool for Sharbh Hub",
+  "homepage": "https://hub.sharbh.dev",
+  "license": "Apache-2.0",
+  "architecture": {{
+    "64bit": {{
+      "url": "{base}/{x64_zip}",
+      "hash": "{x64_sha}"
+    }},
+    "arm64": {{
+      "url": "{base}/{arm64_zip}",
+      "hash": "{arm64_sha}"
+    }}
+  }},
+  "bin": [
+    "bin/srx-hub.exe"
+  ],
+  "autoupdate": {{
+    "architecture": {{
+      "64bit": {{
+        "url": "https://github.com/Tantrh/hub/releases/download/v$version/hub-v$version-x86_64-pc-windows-msvc.zip"
+      }},
+      "arm64": {{
+        "url": "https://github.com/Tantrh/hub/releases/download/v$version/hub-v$version-aarch64-pc-windows-msvc.zip"
+      }}
+    }}
+  }}
+}}
+"#,
+        x64_sha = require_hash(sums, &x64_zip)?,
+        arm64_sha = require_hash(sums, &arm64_zip)?,
+    ))
+}
+
+fn render_cagebench_formula(
+    class_name: &str,
+    version: &str,
+    tag: &str,
+    sums: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let base = format!("https://github.com/Tantrh/cagebench/releases/download/{tag}");
+    let mac_arm = format!("cagebench-v{version}-aarch64-apple-darwin.tar.gz");
+    let mac_x64 = format!("cagebench-v{version}-x86_64-apple-darwin.tar.gz");
+    let lin_arm = format!("cagebench-v{version}-aarch64-unknown-linux-gnu.tar.gz");
+    let lin_x64 = format!("cagebench-v{version}-x86_64-unknown-linux-gnu.tar.gz");
+
+    Ok(format!(
+        r##"class {class_name} < Formula
+  desc "Open-source ADE default confinement and MCP boundary benchmark"
+  homepage "https://tantrh.com"
+  version "{version}"
+  license "Apache-2.0"
+
+  on_macos do
+    on_arm do
+      url "{base}/{mac_arm}"
+      sha256 "{mac_arm_sha}"
+    end
+    on_intel do
+      url "{base}/{mac_x64}"
+      sha256 "{mac_x64_sha}"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "{base}/{lin_arm}"
+      sha256 "{lin_arm_sha}"
+    end
+    on_intel do
+      url "{base}/{lin_x64}"
+      sha256 "{lin_x64_sha}"
+    end
+  end
+
+  def install
+    bin.install "bin/cagebench"
+    (share/"cagebench").install "adapters", "tasks", "disputes", "paper"
+    doc.install "LICENSE", "LICENSE-CODE", "LICENSE-DATA", "NOTICE", "README.md"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{{bin}}/cagebench --version")
+    system bin/"cagebench", "self-test", "--json"
+  end
+end
+"##,
+        mac_arm_sha = require_hash(sums, &mac_arm)?,
+        mac_x64_sha = require_hash(sums, &mac_x64)?,
+        lin_arm_sha = require_hash(sums, &lin_arm)?,
+        lin_x64_sha = require_hash(sums, &lin_x64)?,
+    ))
+}
+
+fn render_cagebench_scoop(
+    version: &str,
+    tag: &str,
+    sums: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let base = format!("https://github.com/Tantrh/cagebench/releases/download/{tag}");
+    let x64_zip = format!("cagebench-v{version}-x86_64-pc-windows-msvc.zip");
+    let arm64_zip = format!("cagebench-v{version}-aarch64-pc-windows-msvc.zip");
+
+    Ok(format!(
+        r#"{{
+  "version": "{version}",
+  "description": "Open-source ADE default confinement and MCP boundary benchmark",
+  "homepage": "https://tantrh.com",
+  "license": "Apache-2.0",
+  "architecture": {{
+    "64bit": {{
+      "url": "{base}/{x64_zip}",
+      "hash": "{x64_sha}"
+    }},
+    "arm64": {{
+      "url": "{base}/{arm64_zip}",
+      "hash": "{arm64_sha}"
+    }}
+  }},
+  "bin": [
+    "bin/cagebench.exe"
+  ],
+  "autoupdate": {{
+    "architecture": {{
+      "64bit": {{
+        "url": "https://github.com/Tantrh/cagebench/releases/download/v$version/cagebench-v$version-x86_64-pc-windows-msvc.zip"
+      }},
+      "arm64": {{
+        "url": "https://github.com/Tantrh/cagebench/releases/download/v$version/cagebench-v$version-aarch64-pc-windows-msvc.zip"
+      }}
+    }}
+  }}
+}}
+"#,
+        x64_sha = require_hash(sums, &x64_zip)?,
+        arm64_sha = require_hash(sums, &arm64_zip)?,
+    ))
+}
+
 fn validate_rendered(repo: TrinityRepo, tag: &str, rendered: &RenderedTaps) -> Result<(), String> {
     let url_prefix = format!(
         "https://github.com/{}/releases/download/{tag}/",
@@ -691,6 +1022,57 @@ pub fn render_trinity_manifests(
                 scoop.insert(format!("bucket/{token}.json"), scoop_json);
             }
         }
+        TrinityRepo::Gateway => {
+            homebrew.insert(
+                "Formula/srx-gateway.rb".to_owned(),
+                render_gateway_formula(repo.base_class(), v, tag, sums)?,
+            );
+            let scoop_json = render_gateway_scoop(v, tag, sums)?;
+            scoop.insert("bucket/srx-gateway.json".to_owned(), scoop_json.clone());
+            if ch != "stable" {
+                let class_name = format!("{}{}", repo.base_class(), channel_class_suffix(ch));
+                let token = format!("srx-gateway-{ch}");
+                homebrew.insert(
+                    format!("Formula/{token}.rb"),
+                    render_gateway_formula(&class_name, v, tag, sums)?,
+                );
+                scoop.insert(format!("bucket/{token}.json"), scoop_json);
+            }
+        }
+        TrinityRepo::Hub => {
+            homebrew.insert(
+                "Formula/srx-hub.rb".to_owned(),
+                render_hub_formula(repo.base_class(), v, tag, sums)?,
+            );
+            let scoop_json = render_hub_scoop(v, tag, sums)?;
+            scoop.insert("bucket/srx-hub.json".to_owned(), scoop_json.clone());
+            if ch != "stable" {
+                let class_name = format!("{}{}", repo.base_class(), channel_class_suffix(ch));
+                let token = format!("srx-hub-{ch}");
+                homebrew.insert(
+                    format!("Formula/{token}.rb"),
+                    render_hub_formula(&class_name, v, tag, sums)?,
+                );
+                scoop.insert(format!("bucket/{token}.json"), scoop_json);
+            }
+        }
+        TrinityRepo::Cagebench => {
+            homebrew.insert(
+                "Formula/cagebench.rb".to_owned(),
+                render_cagebench_formula(repo.base_class(), v, tag, sums)?,
+            );
+            let scoop_json = render_cagebench_scoop(v, tag, sums)?;
+            scoop.insert("bucket/cagebench.json".to_owned(), scoop_json.clone());
+            if ch != "stable" {
+                let class_name = format!("{}{}", repo.base_class(), channel_class_suffix(ch));
+                let token = format!("cagebench-{ch}");
+                homebrew.insert(
+                    format!("Formula/{token}.rb"),
+                    render_cagebench_formula(&class_name, v, tag, sums)?,
+                );
+                scoop.insert(format!("bucket/{token}.json"), scoop_json);
+            }
+        }
     }
 
     let rendered = RenderedTaps { homebrew, scoop };
@@ -737,7 +1119,7 @@ fn next_val<'a>(args: &'a [String], idx: &mut usize, flag: &str) -> Result<&'a s
 
 fn print_usage() {
     println!(
-        "Usage: cargo xtask release publish-taps --repo <sharbh|shulni|prangri|mandrh> --tag <v...> [options]"
+        "Usage: cargo xtask release publish-taps --repo <sharbh|shulni|prangri|mandrh|gateway|hub|cagebench> --tag <v...> [options]"
     );
     println!("Options:");
     println!("  --dry-run                  Download, verify, and print rendered manifest digests");
@@ -1170,6 +1552,24 @@ mod tests {
             "mandrh-v0.0.1-x86_64-unknown-linux-gnu.tar.gz",
             "mandrh-v0.0.1-x86_64-pc-windows-msvc.zip",
             "mandrh-v0.0.1-aarch64-pc-windows-msvc.zip",
+            "gateway-v0.0.1-aarch64-apple-darwin.tar.gz",
+            "gateway-v0.0.1-x86_64-apple-darwin.tar.gz",
+            "gateway-v0.0.1-aarch64-unknown-linux-gnu.tar.gz",
+            "gateway-v0.0.1-x86_64-unknown-linux-gnu.tar.gz",
+            "gateway-v0.0.1-x86_64-pc-windows-msvc.zip",
+            "gateway-v0.0.1-aarch64-pc-windows-msvc.zip",
+            "hub-v0.0.1-aarch64-apple-darwin.tar.gz",
+            "hub-v0.0.1-x86_64-apple-darwin.tar.gz",
+            "hub-v0.0.1-aarch64-unknown-linux-gnu.tar.gz",
+            "hub-v0.0.1-x86_64-unknown-linux-gnu.tar.gz",
+            "hub-v0.0.1-x86_64-pc-windows-msvc.zip",
+            "hub-v0.0.1-aarch64-pc-windows-msvc.zip",
+            "cagebench-v0.0.3-aarch64-apple-darwin.tar.gz",
+            "cagebench-v0.0.3-x86_64-apple-darwin.tar.gz",
+            "cagebench-v0.0.3-aarch64-unknown-linux-gnu.tar.gz",
+            "cagebench-v0.0.3-x86_64-unknown-linux-gnu.tar.gz",
+            "cagebench-v0.0.3-x86_64-pc-windows-msvc.zip",
+            "cagebench-v0.0.3-aarch64-pc-windows-msvc.zip",
         ] {
             sums.insert(name.to_owned(), fake_hex('1'));
         }
@@ -1219,6 +1619,22 @@ mod tests {
                 .contains_key("Formula/mandrh-alpha.rb")
         );
         assert!(mandrh_alpha.scoop.contains_key("bucket/mandrh-alpha.json"));
+
+        let gw = render_trinity_manifests(TrinityRepo::Gateway, &stable_tag, &sums)
+            .unwrap_or_else(|e| panic!("gateway manifests: {e}"));
+        assert!(gw.homebrew["Formula/srx-gateway.rb"].contains("bin.install \"bin/srx-gateway\""));
+        assert!(gw.scoop["bucket/srx-gateway.json"].contains("\"bin/srx-gateway.exe\""));
+
+        let hub = render_trinity_manifests(TrinityRepo::Hub, &stable_tag, &sums)
+            .unwrap_or_else(|e| panic!("hub manifests: {e}"));
+        assert!(hub.homebrew["Formula/srx-hub.rb"].contains("bin.install \"bin/srx-hub\""));
+        assert!(hub.scoop["bucket/srx-hub.json"].contains("\"bin/srx-hub.exe\""));
+
+        let cb_tag = parse_trinity_tag("v0.0.3").unwrap_or_else(|e| panic!("cb tag: {e}"));
+        let cb = render_trinity_manifests(TrinityRepo::Cagebench, &cb_tag, &sums)
+            .unwrap_or_else(|e| panic!("cagebench manifests: {e}"));
+        assert!(cb.homebrew["Formula/cagebench.rb"].contains("bin.install \"bin/cagebench\""));
+        assert!(cb.scoop["bucket/cagebench.json"].contains("\"bin/cagebench.exe\""));
 
         assert!(
             render_trinity_manifests(TrinityRepo::Shulni, &stable_tag, &BTreeMap::new()).is_err()
