@@ -40,6 +40,9 @@ namespace Srx {
         botProfileSlug: String,
         targetBotProfileSlug: String,
         botCrossProfileReceipt: Bool,
+        spaceId: String,
+        spaceMemberRole: String,
+        spaceMutation: Bool,
     };
 
     entity User;

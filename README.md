@@ -64,7 +64,7 @@
 
 <!-- srx:sync:start:readme_status -->
 > [!NOTE]
-> **Release status (`VERSION 0.0.1`):** This repository holds architecture specs, 15 core principles, 36 ADRs (33 accepted, 3 proposed), and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [1004-tool audit](./dossiers/README.md), [452 papers](./research/README.md), and [10 crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** a 3-OS Desktop, TUI, Mobile/Relay, Verify/Index, and full pure-Rust RSCode IDE ADE (`38` crates; `9` CLI binaries, `16` desktop binaries, `srx-mobile`, and `srx-relay`).
+> **Release status (`VERSION 0.0.1`):** This repository holds architecture specs, 15 core principles, 36 ADRs (34 accepted, 2 proposed), and a release roadmap. **Available today:** the [Cross-ADE feature matrix](./features/matrix.md), the [1004-tool audit](./dossiers/README.md), [452 papers](./research/README.md), and [10 crate specs](./specs/README.md). **Next milestone (`v0.1.0`):** a 3-OS Desktop, TUI, Mobile/Relay, Verify/Index, and full pure-Rust RSCode IDE ADE (`38` crates; `9` CLI binaries, `16` desktop binaries, `srx-mobile`, and `srx-relay`).
 <!-- srx:sync:end:readme_status -->
 
 ---
@@ -294,7 +294,7 @@ Full budget details live in [design/architecture.md](./design/architecture.md).
 
 <!-- srx:sync:start:readme_adr_drawer -->
 <details>
-<summary><strong>Architecture Decisions (36 ADRs: 33 Accepted, 3 Proposed)</strong></summary>
+<summary><strong>Architecture Decisions (36 ADRs: 34 Accepted, 2 Proposed)</strong></summary>
 
 Each external library sits behind a first-party Sharbh trait in [adr/README.md](./adr/README.md):
 
@@ -335,7 +335,7 @@ Each external library sits behind a first-party Sharbh trait in [adr/README.md](
 | [ADR-0033](./adr/0033-mandrh.md) | Mandrh Agentic Operating System Substrate and Sharbh Vyuha Boundary | One-way `mandrh -> sharbh` consumption, `./mandrh` submodule isolation, Two-Ring ABI, two-tier `fork_world()`, hardened zero-SSH Linux `UKI`, `Sharbh Vyuha` Zone-2 taxonomy, `Padmaraga` + `Sphatika` (`345°`) brand anchor, and reserved `srx-proto` wire hooks (`MN-0`–`MN-3`). |
 | [ADR-0034](./adr/0034-rings.md) | Five-Layer Monotonic Architecture and Lean v0.1.0 Reslice | Five-layer monotonic crate topology (`L0`–`L4`), lean `v0.1.0` `21`-crate core (`CUJ 1`), `#![no_std]` Unicode guard unification in `srx-proto`, `srx-sys` Unix flag exports, `cargo xtask arch check` ratchet, and global `deny.toml` bans for `biscuit-auth`, `difftastic`, and `aya-ebpf`. |
 | [ADR-0035](./adr/0035-protocols.md) | Live Multi-Protocol Runtime, Crate Walls, and Wave Staging | `CapFlags::PROTOCOL_WAVE1_V1` (`1 << 39`), `CapFlags::PROTOCOL_WAVE2_V1` (`1 << 40`), disjoint `rpc_kind` protocol ranges, `SandboxProvider::spawn_piped`, clean-room `srx-mcp` (retiring `rmcp`), `srx-proxy` sole TLS/OAuth/OTLP egress wall, unified `srx-llm` `WireProtocol`, pure-Rust OTLP/HTTP JSON, `agent-client-protocol-schema` and `lsp-types` gated on `cargo deny check`, and Wave 0/1A/1B/2A/2B staging under `ADR-0034`. |
-| [ADR-0036](./adr/0036-spaces.md) | Multi-Principal Team Spaces, Cross-Device Supervision, and Zero-SQLite BlindMailbox | Separate multi-principal `SpaceMembershipDag` (`srx-kernel` `L0` re-exported by `srx-collab` `L2`), per-Space `0600` `srx-spaces.db` with `DbCustodyLock`, atomic `RemoveMemberAndRotate` with fresh DEK, two-level `O(N)` `X-Wing` wrap (`identity-pqc`), `PeerRole` mapping with `Cedar` `inv-18a`/`inv-18b`, frozen `SRX_MOBILE_ABI_VERSION = 1` via `ApprovalReceipt` digest folding and `ExtTlvEntry`, `0 B JS` `srx-web` risk-split edit-confirm with `form-action 'self'`, zero-SQLite time-rotated `0600` `srx-relay` `14 d` segments with `peek`/`ack`, candidate `CapFlags::TEAM_SPACES_V1` (`1 << 45`), and candidate `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`). |
+| [ADR-0036](./adr/0036-spaces.md) | Multi-Principal Team Spaces, Cross-Device Supervision, and Zero-SQLite BlindMailbox | Separate multi-principal `SpaceMembershipDag` (`srx-kernel` `L0` re-exported by `srx-collab` `L2`), per-Space `0600` `srx-spaces.db` with `DbCustodyLock`, atomic `RemoveMemberAndRotate` with fresh DEK, two-level `O(N)` `X-Wing` wrap (`identity-pqc`), `PeerRole` mapping with `Cedar` `inv-18a`/`inv-18b`, frozen `SRX_MOBILE_ABI_VERSION = 1` via `ApprovalReceipt` digest folding and `ExtTlvEntry`, `0 B JS` `srx-web` risk-split edit-confirm with `form-action 'self'`, zero-SQLite time-rotated `0600` `srx-relay` `14 d` segments with `peek`/`ack`, `CapFlags::TEAM_SPACES_V1` (`1 << 46`), and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`). |
 
 </details>
 <!-- srx:sync:end:readme_adr_drawer -->
@@ -475,7 +475,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 | [specs/README.md](./specs/README.md) | 10 normative Rust crate specifications, workspace DAG, and config map. |
 | [design/architecture.md](./design/architecture.md) | Master system architecture, CUJs, alternatives, NFRs, and file-by-file plan. |
 | [features/matrix.md](./features/matrix.md) | Cross-ADE feature matrix, token-overhead matrix, and auth-rotation matrix. |
-| [adr/README.md](./adr/README.md) | 36 Architecture Decision Records (33 accepted, 3 proposed) and exit triggers. |
+| [adr/README.md](./adr/README.md) | 36 Architecture Decision Records (34 accepted, 2 proposed) and exit triggers. |
 | [AGENTS.md](./AGENTS.md) | Clean-room rules, license allowlist, Mermaid standard, and ASD-STE100 rules. |
 <!-- srx:sync:end:readme_docs_table -->
 

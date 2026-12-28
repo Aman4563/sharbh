@@ -32,7 +32,8 @@ pub use engine::{
     CedarPolicyEngine, IdentityPolicyContext, MAX_CEDAR_POLICY_SOURCE_BYTES,
     MAX_COMBINED_OVERLAY_BYTES, MeshPolicyContext, ParsedCedarPolicyMeta, PluginEntityAttrs,
     PolicyContext, PolicyDecision, PolicyEngine, PolicyError, PolicyRequest, PolicyVerdict,
-    inspect_cedar_policies, verify_declassification_receipt, verify_session_tier_override,
+    SpacePolicyContext, inspect_cedar_policies, verify_declassification_receipt,
+    verify_session_tier_override,
 };
 pub use gate::{
     AgentPolicyGate, AgentToolPolicyInput, ExpectedWebviewApproval, LiveEmbedKind,

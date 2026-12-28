@@ -16,7 +16,7 @@ This document defines the `v0.4` design for interactive browser takeover, `Mandr
 Three decisions anchor this RFC:
 
 * **Split-Tier Browser Execution:** Static rasterizers remain the default in `srx-webview`. Tier A uses opt-in out-of-process Chromium `Interop` with a strict per-method CDP allowlist. Tier B escalates unverified or hostile origins to `Mandrh` `Tier1MicroVm` (`Firecracker`).
-* **Disjoint Viewport Opcodes:** Keep [ADR-0033](../adr/0033-mandrh.md) `MANDRH_RANGE` (`0x0D90..=0x0D9F`) unchanged. Propose candidate range `0x0DA0..=0x0DAF` (`VIEWPORT_RANGE`) under candidate `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 46`).
+* **Disjoint Viewport Opcodes:** Keep [ADR-0033](../adr/0033-mandrh.md) `MANDRH_RANGE` (`0x0D90..=0x0D9F`) unchanged. Propose candidate range `0x0DA0..=0x0DAF` (`VIEWPORT_RANGE`) under candidate `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`).
 * **Non-Browser YAGNI Appendix:** Defer OpenAPI AOT compilation behind a `>= 3`-workflow trigger and keep native IMAP, SMTP, and JMAP clients out of scope.
 
 ---
@@ -37,7 +37,7 @@ Three decisions anchor this RFC:
 | `SHM_VIEWPORT_V1` | Existing `CapFlags` bit `1 << 1` in `crates/srx-proto/src/version.rs` for host-owned shared-memory viewports. |
 | `MANDRH_RANGE` | Reserved host substrate RPC range `0x0D90..=0x0D9F` in [ADR-0033](../adr/0033-mandrh.md). |
 | `VIEWPORT_RANGE` | Proposed candidate disjoint opcode range `0x0DA0..=0x0DAF` below `DRIVE_RANGE_START = 0x0E00`. |
-| `CapFlags::BROWSER_VIEWPORT_V1` | Proposed candidate `CapFlags` bit `1 << 46` (after `TEAM_SPACES_V1` `1 << 45`). |
+| `CapFlags::BROWSER_VIEWPORT_V1` | Proposed candidate `CapFlags` bit `1 << 47` (after `TEAM_SPACES_V1` `1 << 46`). |
 | `OpenAPI AOT` | Offline code generation from pinned SHA-256 OpenAPI 3.1 specs into typed tool schemas. |
 
 ---
@@ -162,7 +162,7 @@ Enforce an explicit state machine inside the mediator and `srxd`:
 
 ### 3. Tier B `Mandrh` Viewport Protocol and `./mandrh/` Boundary
 
-* **One-way `ADR-0033` endpoint:** Keep `MANDRH_RANGE` (`0x0D90..=0x0D9F`) unchanged and keep zero Track A dependency on `./mandrh/`. Connect to an optional operator-configured `Mandrh` endpoint only after verifying `CapFlags::MANDRH_HOST_V1` (`1 << 37`), `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 46`), and `EXT_TAG_MANDRH_ATTEST` (`0x0007`). When `Mandrh` or Linux KVM is absent, fail closed (never downgrade silently to Tier A).
+* **One-way `ADR-0033` endpoint:** Keep `MANDRH_RANGE` (`0x0D90..=0x0D9F`) unchanged and keep zero Track A dependency on `./mandrh/`. Connect to an optional operator-configured `Mandrh` endpoint only after verifying `CapFlags::MANDRH_HOST_V1` (`1 << 37`), `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`), and `EXT_TAG_MANDRH_ATTEST` (`0x0007`). When `Mandrh` or Linux KVM is absent, fail closed (never downgrade silently to Tier A).
 * **Bounded `virtio-vsock` pixel stream:** Firecracker isolates guest memory with no `virtio-gpu`, so raw POSIX SHM cannot cross the hypervisor boundary. Stream bounded dirty-rect frames over `virtio-vsock` (max `4096×4096`, max `64` rects/frame, max `30 FPS`, max `32 MiB/s`), validate headers, treat bytes as `TrustRank::UntrustedExternal` (`0`), and copy pixels into a **host-owned** `SHM_VIEWPORT_V1` ring buffer.
 * **Guest egress isolation:** Route Tier B egress strictly over `virtio-vsock` to host `srx-proxy` with SSRF deny rules, byte/request quotas, and zero direct guest LAN or internet interface.
 * **Cedar invariants:** Add `inv-19a` (Tier A requires signed origin allowlist; unverified origins route to Tier B or fail closed) and `inv-19b` (deny `TvKiosk` takeover, resume, and submit).
@@ -208,7 +208,7 @@ Enforce an explicit state machine inside the mediator and `srxd`:
 
 * **Pros:** Keeps all `Mandrh` opcodes inside one contiguous block.
 * **Cons:** Collides with host-attestation and `UKI` opcodes (`0x0D90..=0x0D96`).
-* **Rationale:** Propose disjoint `VIEWPORT_RANGE` (`0x0DA0..=0x0DAF`) under `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 46`).
+* **Rationale:** Propose disjoint `VIEWPORT_RANGE` (`0x0DA0..=0x0DAF`) under `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`).
 
 ### Automate CAPTCHA Solving or Inherit Host Cookies
 
@@ -237,7 +237,7 @@ Enforce an explicit state machine inside the mediator and `srxd`:
 * **Concurrency and RSS budgets:** Max `2` active Tier A Chromium sessions/host (`<= 1 GiB` RSS cap each); max `2` active Tier B microVMs/host; idle reap to `0 B` RSS after `120 s`.
 * **Disk and takeover TTL:** Ephemeral `0700` Tier A profile capped at `256 MiB` and removed on exit/crash; `HumanTakeoverRequested` expires after `300 s`.
 * **Viewport stream caps:** Max `4096×4096` pixels, `64` dirty rects/frame, `30 FPS`, and `32 MiB/s` over `virtio-vsock`.
-* **Wire isolation:** Candidate `VIEWPORT_RANGE` (`0x0DA0..=0x0DAF`) and `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 46`) do not overlap `0x0D90..=0x0D9F`, `0x0DC0..=0x0DCF`, or `0x0E00..=0x0EFF`.
+* **Wire isolation:** Candidate `VIEWPORT_RANGE` (`0x0DA0..=0x0DAF`) and `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`) do not overlap `0x0D90..=0x0D9F`, `0x0DC0..=0x0DCF`, or `0x0E00..=0x0EFF`.
 * **License and submodule walls:** Zero `MPL-2.0`, `LGPL`, or `GPL` dependencies and zero Track A dependency on `./mandrh/`.
 
 ---
@@ -261,7 +261,7 @@ Enforce an explicit state machine inside the mediator and `srxd`:
 
 1. **`crates/srx-webview/src/profile.rs`** and **`crates/srx-policy/src/gate.rs`** (`Modify`, Phase 0 prerequisite — core guards implemented): Wire `webview_action_digest_v2` to real form/upload bytes and persist consumed approval nonces across restarts.
 2. **`adr/NNNN-browser.md`** (`Create`, future `v0.4` ADR): Accept `VIEWPORT_RANGE`, `CapFlags::BROWSER_VIEWPORT_V1`, Tier A allowlist, and `Mandrh` endpoint rules.
-3. **`crates/srx-proto/src/version.rs`** (`Modify`): Reserve `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 46`) and `VIEWPORT_RANGE` (`0x0DA0..=0x0DAF`).
+3. **`crates/srx-proto/src/version.rs`** (`Modify`): Reserve `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`) and `VIEWPORT_RANGE` (`0x0DA0..=0x0DAF`).
 4. **`crates/srx-webview/src/types.rs`** and **`crates/srx-webview/src/cdp.rs`** (`Modify`/`Create`): Implement the takeover state machine, `L4` `--remote-debugging-pipe` mediator, default-deny per-method CDP allowlist, and `SIGKILL`-safe `ConfinedDir` cleanup.
 5. **`crates/srx-policy/policies/baseline.cedar`** (`Modify`): Add `inv-19a` (allowlisted Tier A / default Tier B) and `inv-19b` (`TvKiosk` denial).
 6. **`./mandrh/`** (`Tantrh/mandrh` repo, separate PR): Implement the `virtio-vsock` dirty-rect viewport server, SSRF-denying guest egress tunnel, and disposable rootfs launcher.

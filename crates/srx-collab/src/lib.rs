@@ -26,6 +26,7 @@ pub mod mesh;
 pub mod os_leaf;
 pub mod plan;
 pub mod soak;
+pub mod spaces;
 pub mod store;
 pub mod swarm;
 #[cfg(feature = "collab-live")]
@@ -106,6 +107,12 @@ pub use plan::{
     PlanShardIndex,
 };
 pub use soak::{CollabSoakStats, MAX_COLLAB_SOAK_CYCLES, run_collab_soak_cycles};
+pub use spaces::{
+    DetachedEpochHeader, MAX_MEMBER_STANZA_BYTES, MAX_SPACE_DAG_NODES, MAX_SPACE_DAG_PARENTS,
+    MAX_SPACE_ID_BYTES, MAX_SPACE_SEATS, MemberDekStanza, MergedSpaceState, SPACE_DAG_SIGN_DOMAIN,
+    SpaceDagNode, SpaceDagOp, SpaceError, check_write_epoch, compute_space_node_hash,
+    merge_space_dag, sign_space_dag_node, verify_space_dag_node,
+};
 pub use store::{
     BlobManifestFileRow, CollabDb, KernelOfflineSyncReplay, MAX_COLLAB_SNAPSHOT_BYTES,
 };

@@ -185,6 +185,45 @@ pub struct BotProfilePolicyContext {
     pub has_transfer_receipt: bool,
 }
 
+/// Sidecar multi-principal team Space attributes (`ADR-0036`, `inv-18a`/`inv-18b`).
+///
+/// Kept outside [`PolicyContext`] so existing callers and struct literals remain unchanged.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpacePolicyContext {
+    pub space_id: Option<String>,
+    pub member_role: Option<String>,
+    #[serde(default)]
+    pub is_mutation: bool,
+}
+
+fn validate_space_policy_attrs(space: &SpacePolicyContext) -> Result<(&str, &str), PolicyError> {
+    let space_id = match space.space_id.as_deref() {
+        None => "",
+        Some(id) => {
+            if id.is_empty()
+                || id.len() > 64
+                || id
+                    .chars()
+                    .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+            {
+                return Err(PolicyError::EntityParse(format!("invalid space id '{id}'")));
+            }
+            id
+        }
+    };
+    let role = match space.member_role.as_deref() {
+        None | Some("") => "",
+        Some(r @ ("Operator" | "Collaborator" | "Observer" | "KioskViewer" | "ClusterNode")) => r,
+        Some(other) => {
+            return Err(PolicyError::EntityParse(format!(
+                "invalid space member role '{other}'"
+            )));
+        }
+    };
+    Ok((space_id, role))
+}
+
 fn validate_bot_profile_slug_attr(raw: Option<&str>) -> Result<&str, PolicyError> {
     let Some(slug) = raw else {
         return Ok("");
@@ -845,11 +884,13 @@ impl CedarPolicyEngine {
         airgap_attrs: AirgapEvalAttrs,
         mesh: &MeshPolicyContext,
         bot_profile: &BotProfilePolicyContext,
+        space: &SpacePolicyContext,
     ) -> Result<Context, PolicyError> {
         let active_slug =
             validate_bot_profile_slug_attr(bot_profile.active_profile_slug.as_deref())?;
         let target_slug =
             validate_bot_profile_slug_attr(bot_profile.target_profile_slug.as_deref())?;
+        let (space_id, space_role) = validate_space_policy_attrs(space)?;
         let protected_path = if matches!(req.resource_type.as_str(), "File" | "Repo")
             && matches!(
                 req.action.as_str(),
@@ -1015,6 +1056,18 @@ impl CedarPolicyEngine {
                 "botCrossProfileReceipt".to_owned(),
                 RestrictedExpression::new_bool(bot_profile.has_transfer_receipt),
             ),
+            (
+                "spaceId".to_owned(),
+                RestrictedExpression::new_string(space_id.to_owned()),
+            ),
+            (
+                "spaceMemberRole".to_owned(),
+                RestrictedExpression::new_string(space_role.to_owned()),
+            ),
+            (
+                "spaceMutation".to_owned(),
+                RestrictedExpression::new_bool(space.is_mutation),
+            ),
         ]);
 
         Context::from_pairs(ctx_map).map_err(|e| PolicyError::EntityParse(e.to_string()))
@@ -1039,6 +1092,7 @@ impl CedarPolicyEngine {
             &MeshPolicyContext::default(),
             None,
             &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
             now_ns,
         )
     }
@@ -1059,6 +1113,7 @@ impl CedarPolicyEngine {
             &MeshPolicyContext::default(),
             None,
             &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
             now_ns,
         )
     }
@@ -1079,6 +1134,7 @@ impl CedarPolicyEngine {
             &MeshPolicyContext::default(),
             None,
             &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
             now_ns,
         )
     }
@@ -1102,6 +1158,7 @@ impl CedarPolicyEngine {
             &MeshPolicyContext::default(),
             None,
             &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
             now_ns,
         )
     }
@@ -1122,6 +1179,7 @@ impl CedarPolicyEngine {
             mesh,
             None,
             &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
             now_ns,
         )
     }
@@ -1142,6 +1200,7 @@ impl CedarPolicyEngine {
             &MeshPolicyContext::default(),
             Some(identity),
             &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
             now_ns,
         )
     }
@@ -1162,6 +1221,28 @@ impl CedarPolicyEngine {
             &MeshPolicyContext::default(),
             None,
             bot_profile,
+            &SpacePolicyContext::default(),
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with sidecar multi-principal team Space attributes (`ADR-0036`).
+    pub fn evaluate_with_space_attrs(
+        &self,
+        request: &PolicyRequest,
+        space: &SpacePolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            None,
+            &BotProfilePolicyContext::default(),
+            space,
             now_ns,
         )
     }
@@ -1177,6 +1258,7 @@ impl CedarPolicyEngine {
         mesh: &MeshPolicyContext,
         identity: Option<&IdentityPolicyContext>,
         bot_profile: &BotProfilePolicyContext,
+        space: &SpacePolicyContext,
         now_ns: i64,
     ) -> Result<PolicyDecision, PolicyError> {
         validate_mesh_context(mesh)?;
@@ -1212,6 +1294,7 @@ impl CedarPolicyEngine {
             airgap_attrs,
             mesh,
             bot_profile,
+            space,
         )?;
 
         let cedar_req = Request::new(p_uid, a_uid, r_uid, context, Some(&self.schema))

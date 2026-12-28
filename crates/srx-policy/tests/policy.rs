@@ -903,7 +903,10 @@ fn pilot_kit_cedar_addon_validates_strictly_and_enforces_forbid_rules() {
             "donorSandboxTier": "Tier1MicroVm",
             "botProfileSlug": "",
             "targetBotProfileSlug": "",
-            "botCrossProfileReceipt": false
+            "botCrossProfileReceipt": false,
+            "spaceId": "",
+            "spaceMemberRole": "",
+            "spaceMutation": false
         });
         Context::from_json_value(json, None).unwrap_or_else(|e| panic!("Context parse failed: {e}"))
     };

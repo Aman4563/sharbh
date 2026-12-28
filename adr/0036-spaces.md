@@ -2,11 +2,11 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Proposed
+* **Status:** Accepted
 * **Standard:** ASD-STE100 Issue 9
 * **Date:** `2026-12-28`
 * **Amends:** [ADR-0025](./0025-identity.md), [ADR-0031](./0031-federation.md), [ADR-0034](./0034-rings.md)
-* **Scope:** Separate multi-principal `SpaceMembershipDag` (`srx-kernel` `L0` re-exported by `srx-collab` `L2`), per-Space `0600` `srx-spaces.db` with `DbCustodyLock`, atomic `RemoveMemberAndRotate` with fresh DEK, two-level `O(N)` `X-Wing` wrap (`identity-pqc`), `PeerRole` mapping with `Cedar` `inv-18a`/`inv-18b`, frozen `SRX_MOBILE_ABI_VERSION = 1` via `ApprovalReceipt` digest folding and `ExtTlvEntry`, `0 B JS` `srx-web` risk-split edit-confirm with `form-action 'self'`, zero-SQLite time-rotated `0600` `srx-relay` `14 d` segments with `peek`/`ack`, candidate `CapFlags::TEAM_SPACES_V1` (`1 << 45`), and candidate `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`).
+* **Scope:** Separate multi-principal `SpaceMembershipDag` (`srx-kernel` `L0` re-exported by `srx-collab` `L2`), per-Space `0600` `srx-spaces.db` with `DbCustodyLock`, atomic `RemoveMemberAndRotate` with fresh DEK, two-level `O(N)` `X-Wing` wrap (`identity-pqc`), `PeerRole` mapping with `Cedar` `inv-18a`/`inv-18b`, frozen `SRX_MOBILE_ABI_VERSION = 1` via `ApprovalReceipt` digest folding and `ExtTlvEntry`, `0 B JS` `srx-web` risk-split edit-confirm with `form-action 'self'`, zero-SQLite time-rotated `0600` `srx-relay` `14 d` segments with `peek`/`ack`, `CapFlags::TEAM_SPACES_V1` (`1 << 46`), and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`).
 
 ## Context
 
@@ -26,7 +26,7 @@ Seven EGM Goldfish reviewers audited `design/spaces.md` and flagged `L0 -> L2` l
 4. **Reuse `PeerRole` and `Cedar` `inv-18a`/`inv-18b`:** Map Space roles onto existing `PeerRole` (`Operator` = Space admin, `Collaborator` = routine operator, `Observer` = read-only). Add `Cedar` invariants `inv-18a` (role enforcement) and `inv-18b` (deny `KioskViewer`/`TvKiosk` both membership writes and sensitive Space reads).
 5. **Freeze `SRX_MOBILE_ABI_VERSION = 1` and risk-split `srx-web`:** Keep `MobileApprovalCard` and `BiometricAssertion` unchanged. Fold `(action_digest, edited_patch_sha256, approval_nonce)` into `action_digest` under `b"srx.assert.edit.v1"` (`b"srx.assert.v1"` when unedited) on existing `ApprovalReceipt`, verified authoritatively by `srxd` with persistent atomic nonce consumption. Carry optional metadata in `ExtTlvEntry` (`EXT_TLV_MUST_UNDERSTAND`). On `0 B JS` `srx-web`, extend `POST /workspace/daemon/approval` (`step=preview|confirm`, `MAX_BODY_BYTES = 65_536`, `<= 64` pending slots, `<= 120 s` TTL, `LinearSecretMatcher` `HTTP 422` zero-echo, `srx-proto::unicode` checks, `form-action 'self'`, and atomic `request_id` CAS). Confirm low-risk reversible edits via CSRF and nonce; require out-of-band signed `ApprovalReceipt` step-up for `ActionRisk::ExternalMutation`.
 6. **Zero-SQLite `14 d` `srx-relay` segments and `peek`/`ack`:** Replace RAM-only `BlindMailbox` queues with append-only, time-rotated `0600` encrypted segment files (`O(1)` unlink, `O_NOFOLLOW`, CRC/AEAD tail recovery, zero `rusqlite`, `512 MiB` global cap, `HTTP 429` + `Retry-After`). Raise `MAX_MAILBOX_TTL_SECS` in `gateway.rs` from `86_400` to `1_209_600`. Cap chunks at `60 KiB` net payload inside `MAILBOX_PAD_LARGE_BYTES` (`65,536 B`, `4 B` LE prefix), yielding `960 KiB` max over `<= 16` chunks bound by `manifest_sha256` (reusing `sha2`). Set `MAX_MAILBOX_PER_RECIPIENT = 256` buckets (`16 MiB` exact) and `300 s` incomplete-chunk TTL (`<= 2` active sets). Require per-recipient ingress capability tokens before quota checks. Document `srx-relay` as trusted-for-arrival-time and untrusted-for-storage-confidentiality, sealing raw payloads and provider headers verbatim under recipient public keys for local HMAC verification in `srx-bots` (`GitHub` dedupes solely via `X-GitHub-Delivery`). Replace destructive `fetch_and_drain` with two-phase `peek(cursor)` and `ack(envelope_ids)` after `srx-bots.db` commit. Add an explicit zero-SQLite ban scoped to `srx-relay` in `tools/srx-xtask/src/arch.rs`.
-7. **Candidate wire reservations and ADR sequencing:** Propose candidate `CapFlags::TEAM_SPACES_V1 = 1 << 45` and disjoint `TEAM_SPACES_RANGE = 0x0DC0..=0x0DCF` (`0x0DC0..=0x0DC7`, `SocketPlane::Client | Admin`) with zero code edits before `v0.1.0` `ADEMark` receipts and formal acceptance. Advance `design/frontier.md` draft ADR staging from `ADR-0036..ADR-0039` to `ADR-0037..ADR-0040`.
+7. **Wire reservations and ADR sequencing:** Allocate `CapFlags::TEAM_SPACES_V1 = 1 << 46` (leaving `1 << 41..=44` open for `design/frontier.md` and preserving `1 << 45` for `CapFlags::PTY_CURSOR_V1`) and disjoint `TEAM_SPACES_RANGE = 0x0DC0..=0x0DCF` (`0x0DC0..=0x0DC7`, `SocketPlane::Client | Admin`). Advance `design/frontier.md` draft ADR staging from `ADR-0036..ADR-0039` to `ADR-0037..ADR-0040`.
 
 ## Consequences
 
@@ -53,7 +53,6 @@ Seven EGM Goldfish reviewers audited `design/spaces.md` and flagged `L0 -> L2` l
 
 Revisit this ADR when:
 
-* `v0.1.0` ships signed `ADEMark` receipts and `ADR-0036` moves from `Proposed` to `Accepted`.
 * An ordered Delivery Service RFC lands to unlock `RFC 9420` MLS beyond `64` seats.
 * `srx-relay` `0600` segment benchmarks exceed the `< 40 MiB` RSS target under burst load.
 

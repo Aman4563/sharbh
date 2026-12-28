@@ -695,6 +695,31 @@ forbid (
     !context.scrubbedClean
 };
 
+// Invariant 18a (ADR-0036): Restrict Space mutations to Operator and Collaborator roles.
+@id("inv-18a-space-role-guard")
+forbid (
+    principal,
+    action,
+    resource
+) when {
+    context.spaceId != "" &&
+    context.spaceMutation &&
+    context.spaceMemberRole != "Operator" &&
+    context.spaceMemberRole != "Collaborator"
+};
+
+// Invariant 18b (ADR-0036): Deny KioskViewer and TvKiosk access to Space mutations and reads.
+@id("inv-18b-space-kiosk-deny")
+forbid (
+    principal,
+    action,
+    resource
+) when {
+    context.spaceId != "" &&
+    ((principal is Srx::Peer && principal.surfaceKind == "TvKiosk") ||
+     context.spaceMemberRole == "KioskViewer")
+};
+
 // Baseline permit allowing safe operations unless a forbid invariant fires.
 @id("base-permit-safe-defaults")
 permit (

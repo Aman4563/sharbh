@@ -220,6 +220,7 @@ bitflags! {
         const PROTOCOL_WAVE1_V1     = 1 << 39;
         const PROTOCOL_WAVE2_V1     = 1 << 40;
         const PTY_CURSOR_V1         = 1 << 45;
+        const TEAM_SPACES_V1        = 1 << 46;
     }
 }
 
@@ -536,6 +537,17 @@ pub mod rpc_kind {
     pub const CMD_MN_UKI_STATUS: u16 = 0x0D95;
     pub const CMD_MN_UKI_BLESS: u16 = 0x0D96;
     pub const MANDRH_RANGE_END: u16 = 0x0D9F;
+    // Multi-principal team Spaces RPCs (`ADR-0036`, `CapFlags::TEAM_SPACES_V1 = 1 << 46`, `0x0DC0..=0x0DCF`).
+    pub const TEAM_SPACES_RANGE_START: u16 = 0x0DC0;
+    pub const CMD_SPACE_CREATE: u16 = 0x0DC0;
+    pub const CMD_SPACE_LIST: u16 = 0x0DC1;
+    pub const CMD_SPACE_DAG_APPEND: u16 = 0x0DC2;
+    pub const CMD_SPACE_DAG_SYNC: u16 = 0x0DC3;
+    pub const CMD_SPACE_ROTATE_EPOCH: u16 = 0x0DC4;
+    pub const CMD_SPACE_ROLE_GRANT: u16 = 0x0DC5;
+    pub const CMD_SPACE_MEMBER_REMOVE: u16 = 0x0DC6;
+    pub const CMD_SPACE_APPROVAL_EDIT_CONFIRM: u16 = 0x0DC7;
+    pub const TEAM_SPACES_RANGE_END: u16 = 0x0DCF;
     pub const DRIVE_RANGE_START: u16 = 0x0E00;
     pub const DRIVE_RANGE_END: u16 = 0x0EFF;
     // Unified plugin ecosystem (`ADR-0015`, `FF-169`, `0x0F00..=0x0FFF`).
@@ -611,5 +623,36 @@ mod mandrh_reservation_tests {
             assert!(rpc_kind::TELEMETRY_RANGE_START > rpc_kind::CMD_VERIFY_STATUS);
             assert!(rpc_kind::TELEMETRY_RANGE_END < rpc_kind::COLLAB_START);
         };
+    }
+
+    #[test]
+    fn team_spaces_wire_constants_are_disjoint() {
+        assert_eq!(CapFlags::TEAM_SPACES_V1.bits(), 1 << 46);
+        assert!(!CapFlags::TEAM_SPACES_V1.intersects(CapFlags::PTY_CURSOR_V1));
+        assert!((CapFlags::TEAM_SPACES_V1.bits() & (0b1111u64 << 41)) == 0);
+        assert_eq!(rpc_kind::TEAM_SPACES_RANGE_START, 0x0DC0);
+        assert_eq!(rpc_kind::TEAM_SPACES_RANGE_END, 0x0DCF);
+        const {
+            assert!(rpc_kind::TEAM_SPACES_RANGE_START > rpc_kind::MANDRH_RANGE_END);
+            assert!(rpc_kind::TEAM_SPACES_RANGE_END < rpc_kind::DRIVE_RANGE_START);
+        };
+        let ops = [
+            rpc_kind::CMD_SPACE_CREATE,
+            rpc_kind::CMD_SPACE_LIST,
+            rpc_kind::CMD_SPACE_DAG_APPEND,
+            rpc_kind::CMD_SPACE_DAG_SYNC,
+            rpc_kind::CMD_SPACE_ROTATE_EPOCH,
+            rpc_kind::CMD_SPACE_ROLE_GRANT,
+            rpc_kind::CMD_SPACE_MEMBER_REMOVE,
+            rpc_kind::CMD_SPACE_APPROVAL_EDIT_CONFIRM,
+        ];
+        for (i, &op) in ops.iter().enumerate() {
+            assert!(
+                (rpc_kind::TEAM_SPACES_RANGE_START..=rpc_kind::TEAM_SPACES_RANGE_END).contains(&op)
+            );
+            for &other in &ops[i + 1..] {
+                assert_ne!(op, other);
+            }
+        }
     }
 }

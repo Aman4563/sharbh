@@ -5,6 +5,7 @@
 pub mod bencode;
 pub mod crl;
 pub mod identity;
+pub mod spaces;
 pub mod swarm;
 pub mod x25519;
 
@@ -46,6 +47,12 @@ pub use identity::{
 pub use identity::{
     XWingKeypair, derive_recovery_xwing_keypair, open_vault_snapshot_v2_xwing,
     seal_vault_snapshot_v2_xwing,
+};
+pub use spaces::{
+    DetachedEpochHeader, MAX_MEMBER_STANZA_BYTES, MAX_SPACE_DAG_NODES, MAX_SPACE_DAG_PARENTS,
+    MAX_SPACE_ID_BYTES, MAX_SPACE_SEATS, MemberDekStanza, MergedSpaceState, SPACE_DAG_SIGN_DOMAIN,
+    SpaceDagNode, SpaceDagOp, SpaceError, check_write_epoch, compute_space_node_hash,
+    merge_space_dag, sign_space_dag_node, verify_space_dag_node,
 };
 pub use swarm::{
     DEFAULT_PIECE_LENGTH, DiscoveryPolicy, LocalBlobSwarm, MAX_MAGNET_URI_BYTES, MAX_PIECE_LENGTH,

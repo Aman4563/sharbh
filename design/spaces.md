@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Draft
+* **Status:** Implemented (v0.3 Tracks 1-3)
 * **Date:** `2026-12-28`
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Bots Phase 0/1](./bots.md) | [Identity Core](./identity.md) | [Frontier Brief](./frontier.md) | [Protocols](./protocols.md) | [ADR-0025](../adr/0025-identity.md) | [ADR-0031](../adr/0031-federation.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0036](../adr/0036-spaces.md)
@@ -42,7 +42,7 @@ Each track ships independently after its own gate passes. Track 1 does not depen
 | `PeerRole` | Existing role enum (`Operator`, `Collaborator`, `Observer`, `KioskViewer`, `ClusterNode`) in `crates/srx-proto/src/surfaces.rs`. |
 | `LinearSecretMatcher` | Linear-time secret pattern scanner in `srx-policy` that blocks known token prefixes before egress or preview. |
 | `X-Wing` | Hybrid post-quantum KEM (`ML-KEM` + `X25519`) gated behind opt-in `identity-pqc` per [ADR-0031](../adr/0031-federation.md). |
-| `CapFlags::TEAM_SPACES_V1` | Proposed candidate `CapFlags` bit `1 << 45` (leaves `1 << 41..=44` open for [frontier.md](./frontier.md)). |
+| `CapFlags::TEAM_SPACES_V1` | Allocated `CapFlags` bit `1 << 46` (leaves `1 << 41..=44` open for [frontier.md](./frontier.md) and preserves `1 << 45` for `PTY_CURSOR_V1`). |
 | `TEAM_SPACES_RANGE` | Proposed candidate RPC range `0x0DC0..=0x0DCF` (disjoint from `MANDRH_RANGE` and `DRIVE_RANGE`). |
 | `MANDRH_RANGE` | Reserved host substrate RPC range `0x0D90..=0x0D9F` defined by [ADR-0033](../adr/0033-mandrh.md). |
 | `DRIVE_RANGE` | Reserved RPC range `0x0E00..=0x0EFF` in `crates/srx-proto/src/version.rs`. |
@@ -75,7 +75,7 @@ Phase 1 in [bots.md](./bots.md) isolates solo profiles on one host and suspends 
 * Split payloads above `60 KiB` net into at most `16` chunks (`960 KiB` net maximum) bound by `manifest_sha256`.
 * Define `SpaceMembershipDag` in `crates/srx-kernel/src/collab/spaces.rs` (`L0`), re-exported by `crates/srx-collab/src/spaces.rs` (`L2`).
 * Fuse member removal and fresh DEK generation into one indivisible `RemoveMemberAndRotate` node.
-* Document candidate allocations `CapFlags::TEAM_SPACES_V1` (`1 << 45`) and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`) with zero code edits pre-acceptance.
+* Document allocated wire identifiers `CapFlags::TEAM_SPACES_V1` (`1 << 46`) and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`).
 
 ---
 
@@ -184,7 +184,7 @@ flowchart LR
 | `0x0DC6` | `CMD_SPACE_MEMBER_REMOVE` | `Client \| Admin` | Append indivisible `RemoveMemberAndRotate`. |
 | `0x0DC7` | `CMD_SPACE_APPROVAL_EDIT_CONFIRM` | `Client \| Admin` | Submit `edited_patch_sha256` and receipt for CAS resume. |
 
-`CapFlags::TEAM_SPACES_V1` (`1 << 45`) negotiates this range (leaving `1 << 41..=44` open for [frontier.md](./frontier.md) and avoiding `MANDRH_RANGE` and `DRIVE_RANGE`).
+`CapFlags::TEAM_SPACES_V1` (`1 << 46`) negotiates this range (leaving `1 << 41..=44` open for [frontier.md](./frontier.md), preserving `1 << 45` for `PTY_CURSOR_V1`, and avoiding `MANDRH_RANGE` and `DRIVE_RANGE`).
 
 ---
 
@@ -249,7 +249,7 @@ flowchart LR
 * **Segment quotas:** `<= 14 d` TTL, `512 MiB` global cap, `256` buckets (`16 MiB` exact) per recipient, `<= 16` × `60 KiB` net chunks (`960 KiB` maximum), `300 s` incomplete-chunk TTL.
 * **Mobile ABI:** `SRX_MOBILE_ABI_VERSION` stays `1`; `MobileApprovalCard` and `BiometricAssertion` stay frozen.
 * **Web surface:** `srx-web` keeps `0 B JS`, `script-src 'none'`, `form-action 'self'`, `<= 64` pending slots, and `<= 120 s` TTL.
-* **Wire isolation:** Candidate `CapFlags::TEAM_SPACES_V1` (`1 << 45`) and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`) do not overlap `1 << 41..=44`, `MANDRH_RANGE`, or `DRIVE_RANGE`.
+* **Wire isolation:** `CapFlags::TEAM_SPACES_V1` (`1 << 46`) and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`) do not overlap `1 << 41..=44`, `1 << 45`, `MANDRH_RANGE`, or `DRIVE_RANGE`.
 * **Seat scale:** Two-level `X-Wing` wrap (`identity-pqc`) for `N <= 64`; seat `65` fails closed (`SpaceSeatLimitExceeded`).
 
 ---
@@ -272,7 +272,7 @@ flowchart LR
 ### Target Files (`Create` / `Modify`)
 
 1. **`adr/0036-spaces.md`** ([ADR-0036](../adr/0036-spaces.md)) and **`adr/README.md`** (`Modify`): Accept `ADR-0036` and reconcile [frontier.md](./frontier.md) ADR numbering before code edits.
-2. **`crates/srx-proto/src/version.rs`** (`Modify`): Add `CapFlags::TEAM_SPACES_V1` (`1 << 45`) and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`) behind `v0.3` gating.
+2. **`crates/srx-proto/src/version.rs`** (`Modify`): Add `CapFlags::TEAM_SPACES_V1` (`1 << 46`) and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`).
 3. **`crates/srx-mobile/src/types.rs`** and **`crates/srx-mobile/src/security.rs`** (`Modify`): Add `ExtTlvEntry` metadata helpers and `b"srx.assert.edit.v1"` digest folding; keep `MobileApprovalCard` and `BiometricAssertion` frozen.
 4. **`crates/srx-web/src/server.rs`**, **`crates/srx-web/src/csp.rs`**, and **`crates/srx-web/src/security.rs`** (`Modify`): Add two-step HTML `<form>` preview and confirmation flow, pending-edit slot cap (`64`, `120 s`), `LinearSecretMatcher` `HTTP 422`, and `form-action 'self'`.
 5. **`crates/srx-relay/src/push.rs`**, **`gateway.rs`**, **`config.rs`**, **`main.rs`**, and **`lib.rs`** (`Modify`): Add time-rotated `0600` segments, ingress capability check, `60 KiB` chunks with `manifest_sha256`, `MAX_MAILBOX_TTL_SECS = 1_209_600`, `peek`/`ack`, and `HTTP 429` + `Retry-After`.
