@@ -2414,15 +2414,7 @@ fn read_cas_ckpt_blob(cas_dir: &Path, digest: &[u8; 32]) -> Result<Vec<u8>, Daem
 }
 
 fn is_unsafe_path_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FEFF}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 fn validate_mutation_rel_path(rel_path: &str) -> Result<(), String> {
@@ -2952,5 +2944,28 @@ mod ptc_checkpoint_hardening_tests {
         assert!(read_cas_ckpt_blob(&cas, &dig_big).is_err());
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn adr0034_ptc_path_guard_rejects_fillers_and_tag_chars() {
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{061C}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                is_unsafe_path_char(ch),
+                "ptc path guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_unsafe_path_char('a'));
+        assert!(validate_mutation_rel_path("src/\u{3164}lib.rs").is_err());
     }
 }

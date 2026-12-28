@@ -27,25 +27,7 @@ pub const PROXIMITY_MAX_QUEUED_PAYLOADS: usize = 1_024;
 pub const PROXIMITY_MAX_QUEUED_BYTES: u64 = 16 * 1024 * 1024;
 
 fn is_invisible_format(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{17B4}'
-                | '\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF9}'..='\u{FFFB}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 fn validate_clean_path(path: &Path, label: &str) -> Result<(), String> {
@@ -900,5 +882,24 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn adr0034_proximity_guard_rejects_tag_chars_and_fillers() {
+        for ch in [
+            '\u{E0001}',
+            '\u{E007F}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{202E}',
+            '\x07',
+        ] {
+            assert!(
+                is_invisible_format(ch),
+                "proximity guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_invisible_format('a'));
     }
 }

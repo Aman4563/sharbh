@@ -12,17 +12,10 @@ use tokio::sync::Notify;
 
 const MAX_CLI_PATH_BYTES: usize = 4_096;
 
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
-
 fn is_safe_cli_path(raw: &str) -> bool {
     !raw.is_empty()
         && raw.len() <= MAX_CLI_PATH_BYTES
-        && !raw.chars().any(|c| c.is_control() || is_bidi_override(c))
+        && !raw.chars().any(srx_proto::is_invisible_or_control)
 }
 
 fn main() -> ExitCode {
@@ -192,4 +185,23 @@ fn default_state_dir() -> PathBuf {
         return PathBuf::from(home).join(".local/state/srx/daemon");
     }
     std::env::temp_dir().join("srx-daemon")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_safe_cli_path;
+
+    #[test]
+    fn adr0034_cli_path_guard_rejects_fillers_and_tag_chars() {
+        for bad in [
+            "/tmp/a\u{3164}b",
+            "/tmp/a\u{FFA0}b",
+            "/tmp/a\u{202E}b",
+            "/tmp/a\u{E0001}b",
+            "/tmp/a\x00b",
+        ] {
+            assert!(!is_safe_cli_path(bad), "expected reject for {bad:?}");
+        }
+        assert!(is_safe_cli_path("/var/run/srxd/state"));
+    }
 }

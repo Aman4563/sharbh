@@ -420,18 +420,31 @@ fn scrub_and_cap_err(raw: &str) -> String {
 }
 
 fn is_control_or_bidi(ch: char) -> bool {
-    ch.is_control()
-        || matches!(
-            ch,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FFA0}'
-                | '\u{FEFF}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    srx_proto::is_invisible_or_control(ch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_control_or_bidi;
+
+    #[test]
+    fn adr0034_ptc_mcp_guard_rejects_fillers_separators_and_tag_chars() {
+        for ch in [
+            '\u{115F}',
+            '\u{17B4}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                is_control_or_bidi(ch),
+                "ptc_mcp guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_control_or_bidi('a'));
+    }
 }

@@ -132,26 +132,7 @@ pub fn probe_donor_health() -> DonorHostHealth {
 }
 
 fn is_invisible_or_control(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{17B4}'
-                | '\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF9}'..='\u{FFFB}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 fn validate_clean_abs_or_rel_path(path: &Path, label: &str) -> Result<(), String> {
@@ -2031,5 +2012,17 @@ mod mesh_decouple_tests {
         assert!(limiter.check_probe("peer-a", 1_000).is_ok());
         assert!(limiter.check_probe("peer-a", 1_000).is_err());
         assert!(limiter.check_probe("peer-a", 1_500).is_ok());
+    }
+
+    #[test]
+    fn adr0034_mesh_unicode_guard_matches_canonical_predicate() {
+        for ch in ['\u{180E}', '\u{3164}', '\u{FFA0}', '\u{202E}', '\u{E0001}'] {
+            assert!(
+                is_invisible_or_control(ch),
+                "mesh guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_invisible_or_control('a'));
     }
 }

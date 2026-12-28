@@ -35,27 +35,13 @@ pub const HUB_TAPS_SUBDIR: &str = "taps";
 /// Subdirectory under `<state_dir>/hub` holding cached display shard JSON files.
 pub const HUB_SHARDS_SUBDIR: &str = "shards";
 
-const fn is_invisible_or_bidi(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{2029}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
-
 fn has_control_or_bidi(raw: &str) -> bool {
-    raw.chars()
-        .any(|c| c.is_control() || is_invisible_or_bidi(c))
+    raw.chars().any(srx_proto::is_invisible_or_control)
 }
 
 fn sanitize_text(raw: &str) -> String {
     raw.chars()
-        .filter(|&c| !c.is_control() && !is_invisible_or_bidi(c))
+        .filter(|&c| !srx_proto::is_invisible_or_control(c))
         .collect()
 }
 
@@ -584,4 +570,32 @@ pub fn handle_market_search(
         shards,
         source: "verified_snapshot".to_owned(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{has_control_or_bidi, sanitize_text};
+
+    #[test]
+    fn adr0034_market_unicode_guards_cover_fillers_and_tag_chars() {
+        for ch in [
+            '\u{034F}',
+            '\u{180E}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                has_control_or_bidi(&format!("q{ch}x")),
+                "market guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!has_control_or_bidi("rust-lint"));
+        assert_eq!(
+            sanitize_text("ok\u{3164}\u{FFA0}\u{E0061}\u{202E}txt"),
+            "oktxt"
+        );
+    }
 }

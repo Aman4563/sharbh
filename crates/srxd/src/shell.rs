@@ -26,11 +26,7 @@ const MAX_DIFF_SUMMARY_FILES: usize = 256;
 const MAX_DIFF_HUNKS_PER_FILE: usize = 128;
 
 fn is_bidi_or_control(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 fn is_sensitive_segment(seg: &str) -> bool {
@@ -1288,5 +1284,26 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&base);
         Ok(())
+    }
+
+    #[test]
+    fn adr0034_shell_guard_rejects_fillers_and_tag_chars() {
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                is_bidi_or_control(ch),
+                "shell guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_bidi_or_control('a'));
     }
 }

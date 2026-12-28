@@ -76,13 +76,7 @@ const MAX_EXTRA_TRUSTED_BLOB_KEYS: usize = 64;
 const BLOB_SIGNING_KEY_FILENAME: &str = "blob_signing.key";
 
 fn has_control_or_bidi_blob(s: &str) -> bool {
-    s.chars().any(|c| {
-        c.is_control()
-            || matches!(
-                c,
-                '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-            )
-    })
+    s.chars().any(srx_proto::is_invisible_or_control)
 }
 
 fn count_stripped_hints(
@@ -4560,5 +4554,28 @@ mod tests {
         // Path traversal torrent_meta_blake3 must be rejected before touching filesystem.
         let traversal = make_manifest(16_384, 32_768, Some("../../etc/passwd".to_owned()));
         assert!(build_webseed_file_plan(&traversal, None, None, &cas_dir).is_none());
+    }
+
+    #[test]
+    fn adr0034_blob_unicode_guard_rejects_fillers_and_tag_chars() {
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                has_control_or_bidi_blob(&format!("https://t.example/{ch}a")),
+                "blob guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!has_control_or_bidi_blob(
+            "https://tracker.example/announce"
+        ));
     }
 }

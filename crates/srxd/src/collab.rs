@@ -7,7 +7,7 @@
 use crate::DaemonError;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use srx_policy::{is_invisible_format, validate_relay_authority};
+use srx_policy::validate_relay_authority;
 use srx_proto::rpc_kind::{
     CMD_COLLAB_FOLLOW, CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS, CMD_COLLAB_VOICE_STATE,
     CMD_COLLAB_WORKER_ADD_PEER, CMD_COLLAB_WORKER_CURSOR_UPSERT, CMD_COLLAB_WORKER_ERROR,
@@ -127,9 +127,7 @@ const MAX_CURSOR_DOC_ID_BYTES: usize = 256;
 fn validate_clean_text(field: &str, raw: &str, max_bytes: usize) -> Result<(), DaemonError> {
     if raw.trim().is_empty()
         || raw.len() > max_bytes
-        || raw.chars().any(|c| {
-            c.is_control() || is_invisible_format(c) || matches!(c, '\u{E0000}'..='\u{E007F}')
-        })
+        || raw.chars().any(srx_proto::is_invisible_or_control)
     {
         return Err(DaemonError::BadRequest(format!(
             "invalid {field} (length 1..={max_bytes}, no control or BiDi chars)"
@@ -379,13 +377,7 @@ impl CollabDaemonState {
         }
         let canonical_relay = match relay_url {
             Some(url) => {
-                if url.trim() != url
-                    || url.chars().any(|c| {
-                        c.is_control()
-                            || is_invisible_format(c)
-                            || matches!(c, '\u{E0000}'..='\u{E007F}')
-                    })
-                {
+                if url.trim() != url || url.chars().any(srx_proto::is_invisible_or_control) {
                     self.stop_worker();
                     self.worker_unavailable_reason =
                         Some("invalid relay_url characters or whitespace".to_owned());
@@ -592,13 +584,7 @@ impl CollabDaemonState {
         validate_collab_id("thread_id", &req.thread_id)?;
         let validated_relay = match req.relay_url.as_deref() {
             Some(url) => {
-                if url.trim() != url
-                    || url.chars().any(|c| {
-                        c.is_control()
-                            || is_invisible_format(c)
-                            || matches!(c, '\u{E0000}'..='\u{E007F}')
-                    })
-                {
+                if url.trim() != url || url.chars().any(srx_proto::is_invisible_or_control) {
                     return Err(DaemonError::BadRequest(
                         "invalid relay_url characters or whitespace".to_owned(),
                     ));
@@ -886,5 +872,17 @@ mod tests {
         assert!(state.worker_spec.is_none());
         assert!(state.active_worker_pid().is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn adr0034_collab_validate_clean_text_rejects_fillers_and_tag_chars() {
+        for ch in ['\u{180E}', '\u{3164}', '\u{FFA0}', '\u{202E}', '\u{E0001}'] {
+            assert!(
+                validate_clean_text("field", &format!("ok{ch}id"), 64).is_err(),
+                "collab guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(validate_clean_text("field", "clean-id", 64).is_ok());
     }
 }

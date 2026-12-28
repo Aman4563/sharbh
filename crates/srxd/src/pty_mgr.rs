@@ -42,13 +42,6 @@ pub const MAX_PTY_TOTAL_ARG_BYTES: usize = 64 * 1024;
 /// Maximum byte length accepted per `CMD_SESSION_WRITE` call (`1 MiB`).
 pub const MAX_PTY_WRITE_BYTES: usize = 1024 * 1024;
 
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
-
 #[cfg_attr(not(unix), allow(dead_code))]
 struct SessionBuffer {
     chunks: VecDeque<(u64, String)>,
@@ -279,18 +272,14 @@ impl LivePtyManager {
             .unwrap_or_else(|| std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_owned()));
         if program.trim().is_empty()
             || program.len() > MAX_PTY_PROGRAM_BYTES
-            || program
-                .chars()
-                .any(|c| c.is_control() || is_bidi_override(c))
+            || program.chars().any(srx_proto::is_invisible_or_control)
         {
             return Err(DaemonError::BadRequest(
                 "program must be non-empty, <= 4096 bytes, and free of control/BiDi characters"
                     .to_owned(),
             ));
         }
-        if cwd.len() > MAX_PTY_CWD_BYTES
-            || cwd.chars().any(|c| c.is_control() || is_bidi_override(c))
-        {
+        if cwd.len() > MAX_PTY_CWD_BYTES || cwd.chars().any(srx_proto::is_invisible_or_control) {
             return Err(DaemonError::BadRequest(
                 "cwd must be <= 4096 bytes and free of control/BiDi characters".to_owned(),
             ));
@@ -689,5 +678,38 @@ mod tests {
             resp.next_seq < 4,
             "must stop before exceeding 48 KiB JSON page"
         );
+    }
+
+    #[test]
+    fn adr0034_pty_mgr_rejects_invisible_fillers_and_tag_chars() {
+        let mgr = LivePtyManager::new();
+        for bad in ["/bin/\u{3164}sh", "/bin/\u{E0001}sh"] {
+            let req = SessionSpawnReq {
+                worktree_id: None,
+                cwd: Some("/tmp".to_owned()),
+                program: Some(bad.to_owned()),
+                args: Vec::new(),
+                cols: None,
+                rows: None,
+            };
+            assert!(
+                matches!(mgr.spawn(&req, "/tmp"), Err(DaemonError::BadRequest(_))),
+                "expected BadRequest for program {bad:?}"
+            );
+        }
+        for bad_cwd in ["/tmp/\u{3164}dir", "/tmp/\u{E0001}dir"] {
+            let req = SessionSpawnReq {
+                worktree_id: None,
+                cwd: Some(bad_cwd.to_owned()),
+                program: Some("/bin/sh".to_owned()),
+                args: Vec::new(),
+                cols: None,
+                rows: None,
+            };
+            assert!(
+                matches!(mgr.spawn(&req, "/tmp"), Err(DaemonError::BadRequest(_))),
+                "expected BadRequest for cwd {bad_cwd:?}"
+            );
+        }
     }
 }
