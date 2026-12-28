@@ -42,3 +42,5 @@ kata: 20-blast-ray-occlusion|developer|beginner|rustc_test|main.rs|stops_blast_r
 hint: 20-blast-ray-occlusion|Break before adding a pillar cell; increment and then break after adding a crate cell.
 kata: 21-toroidal-wrap-bounds|developer|beginner|rustc_test|main.rs|wraps_coordinates_into_symmetric_toroid|Wrap Coordinates Into Symmetric Toroid|Map finite coordinates into [-limit, limit) and return 0.0 for invalid or non-finite inputs.
 hint: 21-toroidal-wrap-bounds|Use (pos + limit).rem_euclid(2.0 * limit) - limit after checking pos.is_finite() and limit > 0.0.
+kata: 22-blast-intercept-radius|developer|beginner|rustc_test|main.rs|checks_blast_intercept_radius_fail_closed|Check Blast Intercept Radius|Compare i64 squared distances against radius squared and return false when radius < 0.
+hint: 22-blast-intercept-radius|Return false if radius < 0, else lx * lx + ly * ly <= lr * lr using i64::from.

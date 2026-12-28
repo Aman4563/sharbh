@@ -3,8 +3,8 @@
 use crate::core::sim::{
     BomberMutator, BowlMutator, BreakerMutator, CrossMutator, CycleMutator, DriftMutator,
     GolfMutator, HockeyMutator, HopMutator, InvadeMutator, Match3Mutator, MazeMutator,
-    MeteorMutator, PinballMutator, PoolMutator, RollMutator, RunnerMutator, StackMutator,
-    StarMutator, TankMutator, TowerMutator, WorldPack,
+    MeteorMutator, MissileMutator, PinballMutator, PoolMutator, RollMutator, RunnerMutator,
+    StackMutator, StarMutator, TankMutator, TowerMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -96,6 +96,10 @@ impl WorldPack for SharbhWorld {
         "CYBER METEOR"
     }
 
+    fn missile_title(self) -> &'static str {
+        "CYBER MISSILE"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -178,6 +182,10 @@ impl WorldPack for SharbhWorld {
 
     fn meteor_mutator(self) -> MeteorMutator {
         MeteorMutator::CedarPulse
+    }
+
+    fn missile_mutator(self) -> MissileMutator {
+        MissileMutator::CedarDome
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -333,6 +341,10 @@ impl WorldPack for SharbhWorld {
 
     fn meteor_caption_start(self) -> &'static str {
         "A/D rotate, W/Up thrust, Space/click fires plasma, B triggers Cedar Pulse."
+    }
+
+    fn missile_caption_start(self) -> &'static str {
+        "Mouse or WASD/Arrows aim reticle, Space/click launches interceptor, B activates Cedar Dome."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

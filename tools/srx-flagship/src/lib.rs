@@ -1205,4 +1205,33 @@ mod tests {
         assert!(!frame.instances.is_empty());
         assert!(emit_boot_js().contains("gid===21"));
     }
+
+    #[test]
+    fn cyber_missile_initializes_fires_mutates_and_renders() {
+        use crate::core::missile::MissileGame;
+        use crate::core::protocol::{GAME_ID_MISSILE, IN_BOARD, IN_SWAP};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_MISSILE, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("missile init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok_and(|n| n > 1_000));
+
+        let mut g = MissileGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_SWAP | IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.active_bolts() >= 1);
+        assert!(g.mutator_active());
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(emit_boot_js().contains("gid===22"));
+    }
 }
