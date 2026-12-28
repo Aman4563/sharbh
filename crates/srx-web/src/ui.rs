@@ -19,10 +19,9 @@ use srx_kit::tv::{TV_OVERSCAN_PERCENT, TvFocusProfile, TvSanitizedView, canonica
 use srx_kit::{
     AirgapSurfaceView, CANONICAL_SURFACE_DEFAULTS, DiffHunkRisk, FidelityProfile,
     IdentityDetailView, IdentityStatusView, MeshBannerState, OpticalFrontierSurfaceView,
-    ProximitySurfaceView, UiDensity,
-    classify_hunk_risk, density_metrics, format_ambient_usage_badge, morph_badge_radius_px,
-    morph_card_radius_px, morph_control_radius_px, morph_inner_radius_px, morph_pill_radius_px,
-    pill_padding_metrics,
+    ProximitySurfaceView, UiDensity, classify_hunk_risk, density_metrics,
+    format_ambient_usage_badge, morph_badge_radius_px, morph_card_radius_px,
+    morph_control_radius_px, morph_inner_radius_px, morph_pill_radius_px, pill_padding_metrics,
 };
 use srx_policy::PolicyDecision;
 use srx_proto::{
@@ -8951,7 +8950,10 @@ fn pool_exhaustion_summary(
             req_empty || tok_empty
         });
 
-        if matches!(acct.status.as_str(), "active" | "healthy") && !acct.draining && !any_window_empty {
+        if matches!(acct.status.as_str(), "active" | "healthy")
+            && !acct.draining
+            && !any_window_empty
+        {
             return None;
         }
         match acct.status.as_str() {
@@ -9118,7 +9120,9 @@ fn render_quota_pool_card(
         } else {
             ("drain", "Drain")
         };
-        let reset_btn_lbl = if !matches!(acct.status.as_str(), "active" | "healthy") || acct.consecutive_faults > 0 {
+        let reset_btn_lbl = if !matches!(acct.status.as_str(), "active" | "healthy")
+            || acct.consecutive_faults > 0
+        {
             "Test &amp; Restore"
         } else {
             "Reset"

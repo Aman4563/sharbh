@@ -2,21 +2,13 @@
 //!
 //! Emits zero `<script>`, zero inline `style=`, zero cookies, and zero Web Storage.
 
-fn is_bidi_or_invisible(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
-
 fn esc(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
-        if (ch.is_control() && ch != '\n') || is_bidi_or_invisible(ch) {
+        if (ch.is_control() && ch != '\n')
+            || srx_proto::is_invisible_format(ch)
+            || srx_proto::is_bidi_override(ch)
+        {
             continue;
         }
         match ch {
@@ -165,7 +157,7 @@ mod tests {
             "exec_mode": "stub_replayed"
         })];
         let entries = vec![serde_json::json!({
-            "tool_name": "gh<script>alert(1)</script>\u{202E}",
+            "tool_name": "gh<script>alert(1)</script>\u{202E}\u{E0041}\u{00AD}",
             "state": "trapped",
             "mcp_read_only_hint_ignored": true
         })];
@@ -188,6 +180,8 @@ mod tests {
         assert!(!lower.contains("<script"));
         assert!(!lower.contains("style="));
         assert!(!html.contains('\u{202E}'));
+        assert!(!html.contains('\u{E0041}'));
+        assert!(!html.contains('\u{00AD}'));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(html.contains("stub_replayed"));
         assert!(html.contains("trapped"));

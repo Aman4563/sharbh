@@ -6041,26 +6041,36 @@ fn dispatch(
             }
         }
         ("GET", "/frontier") => {
-            let session_hex = req
-                .query
-                .get("session")
-                .map(|s| s.trim())
-                .filter(|s| s.len() <= 64)
-                .unwrap_or("");
-            let branch_hex = req
-                .query
-                .get("branch")
-                .map(|s| s.trim())
-                .filter(|s| s.len() <= 64)
-                .unwrap_or("");
+            let mut err_live: Option<String> = None;
+            let raw_session = req.query.get("session").map(|s| s.trim()).unwrap_or("");
+            let (session_id, session_hex) = if raw_session.is_empty() {
+                (None, String::new())
+            } else {
+                match parse_frontier_hex_16(raw_session) {
+                    Ok(sid) => (Some(sid), encode_frontier_hex_16(&sid)),
+                    Err(_) => {
+                        err_live = Some("Invalid session_id or branch_id.".to_owned());
+                        (None, String::new())
+                    }
+                }
+            };
+            let raw_branch = req.query.get("branch").map(|s| s.trim()).unwrap_or("");
+            let (branch_id, branch_hex) = if raw_branch.is_empty() {
+                (None, String::new())
+            } else {
+                match parse_frontier_hex_16(raw_branch) {
+                    Ok(bid) => (Some(bid), encode_frontier_hex_16(&bid)),
+                    Err(_) => {
+                        err_live = Some("Invalid session_id or branch_id.".to_owned());
+                        (None, String::new())
+                    }
+                }
+            };
             let msg = req
                 .query
                 .get("msg")
-                .map(|s| s.chars().take(128).collect::<String>());
-            let mut err_live = req
-                .query
-                .get("err")
-                .map(|s| s.chars().take(256).collect::<String>());
+                .map(|s| s.trim())
+                .and_then(map_frontier_status_code);
             let mut replay_turns: Vec<serde_json::Value> = Vec::new();
             let mut outbox_entries: Vec<serde_json::Value> = Vec::new();
             let mut local_rules: Vec<serde_json::Value> = Vec::new();
@@ -6078,14 +6088,12 @@ fn dispatch(
                     Err(e) if err_live.is_none() => err_live = Some(e.to_string()),
                     Err(_) => {}
                 }
-                if !session_hex.is_empty() {
-                    match parse_frontier_hex_16(session_hex).and_then(|sid| {
-                        frontier_daemon_call_json(
-                            sd,
-                            srx_proto::rpc_kind::CMD_REPLAY_TAPE_INSPECT,
-                            &serde_json::json!({ "session_id": sid, "limit": 50 }),
-                        )
-                    }) {
+                if let Some(sid) = session_id {
+                    match frontier_daemon_call_json(
+                        sd,
+                        srx_proto::rpc_kind::CMD_REPLAY_TAPE_INSPECT,
+                        &serde_json::json!({ "session_id": sid, "limit": 50 }),
+                    ) {
                         Ok(v) => {
                             if let Some(arr) = v["turns"].as_array() {
                                 replay_turns = arr.clone();
@@ -6095,18 +6103,16 @@ fn dispatch(
                         Err(_) => {}
                     }
                 }
-                if !branch_hex.is_empty() {
-                    match parse_frontier_hex_16(branch_hex).and_then(|bid| {
-                        frontier_daemon_call_json(
-                            sd,
-                            srx_proto::rpc_kind::CMD_OUTBOX_LIST,
-                            &serde_json::json!({
-                                "branch_id": bid,
-                                "state": serde_json::Value::Null,
-                                "limit": 50
-                            }),
-                        )
-                    }) {
+                if let Some(bid) = branch_id {
+                    match frontier_daemon_call_json(
+                        sd,
+                        srx_proto::rpc_kind::CMD_OUTBOX_LIST,
+                        &serde_json::json!({
+                            "branch_id": bid,
+                            "state": serde_json::Value::Null,
+                            "limit": 50
+                        }),
+                    ) {
                         Ok(v) => {
                             if let Some(arr) = v["entries"].as_array() {
                                 outbox_entries = arr.clone();
@@ -6118,12 +6124,12 @@ fn dispatch(
                 }
             }
             let html = crate::frontier::render_frontier_page(&crate::frontier::FrontierViewModel {
-                session_hex,
-                branch_hex,
+                session_hex: &session_hex,
+                branch_hex: &branch_hex,
                 replay_turns: &replay_turns,
                 outbox_entries: &outbox_entries,
                 local_rules: &local_rules,
-                status_message: msg.as_deref(),
+                status_message: msg,
                 error_message: err_live.as_deref(),
                 daemon_connected: cfg.state_dir.is_some(),
             });
@@ -6188,8 +6194,8 @@ fn dispatch(
                             .map(|_| {
                                 format!(
                                     "/frontier?session={}&branch={}&msg=discarded",
-                                    s_raw.trim(),
-                                    b_raw.trim()
+                                    encode_frontier_hex_16(&sid),
+                                    encode_frontier_hex_16(&bid)
                                 )
                             })
                         })
@@ -6197,12 +6203,7 @@ fn dispatch(
                 }
                 "/frontier/rules/promote" => {
                     let rule_id = form.get("rule_id").map(|s| s.trim()).unwrap_or("");
-                    if rule_id.is_empty()
-                        || rule_id.len() > 128
-                        || rule_id
-                            .chars()
-                            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
-                    {
+                    if !is_valid_frontier_rule_id(rule_id) {
                         Err(WebError::BadRequest("invalid rule_id.".to_owned()))
                     } else {
                         let clean_ok = matches!(
@@ -6228,12 +6229,7 @@ fn dispatch(
                 }
                 "/frontier/rules/quarantine" => {
                     let rule_id = form.get("rule_id").map(|s| s.trim()).unwrap_or("");
-                    if rule_id.is_empty()
-                        || rule_id.len() > 128
-                        || rule_id
-                            .chars()
-                            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
-                    {
+                    if !is_valid_frontier_rule_id(rule_id) {
                         Err(WebError::BadRequest("invalid rule_id.".to_owned()))
                     } else {
                         frontier_daemon_call_json(
@@ -24983,4 +24979,76 @@ mod editor_web_tests {
         assert!(validate_space_json_payload("{\"a\":\u{202E}1}", "req", true).is_err());
         assert!(validate_space_json_payload("{\"a\":1}", "req", true).is_ok());
     }
+
+    #[test]
+    fn frontier_helpers_enforce_allowlist_rule_id_and_hex() {
+        assert_eq!(
+            map_frontier_status_code("discarded"),
+            Some("Sibling shadow outboxes discarded.")
+        );
+        assert_eq!(
+            map_frontier_status_code("promoted"),
+            Some("Local AST rule promoted.")
+        );
+        assert_eq!(
+            map_frontier_status_code("quarantined"),
+            Some("Local AST rule quarantined.")
+        );
+        assert_eq!(map_frontier_status_code("<script>alert(1)</script>"), None);
+        assert_eq!(map_frontier_status_code("ok"), None);
+
+        assert!(is_valid_frontier_rule_id("srx:no-unwrap_v1.2"));
+        for bad in [
+            "",
+            "has space",
+            "../escape",
+            "a/b",
+            "a\\b",
+            "bad<tag>",
+            "bad\u{202E}id",
+        ] {
+            assert!(
+                !is_valid_frontier_rule_id(bad),
+                "expected reject for {bad:?}"
+            );
+        }
+        assert!(!is_valid_frontier_rule_id(&"a".repeat(129)));
+
+        let bytes = [
+            0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd,
+            0xee, 0xff,
+        ];
+        assert_eq!(
+            encode_frontier_hex_16(&bytes),
+            "00112233445566778899aabbccddeeff"
+        );
+    }
+}
+
+fn map_frontier_status_code(raw: &str) -> Option<&'static str> {
+    match raw {
+        "discarded" => Some("Sibling shadow outboxes discarded."),
+        "promoted" => Some("Local AST rule promoted."),
+        "quarantined" => Some("Local AST rule quarantined."),
+        _ => None,
+    }
+}
+
+fn is_valid_frontier_rule_id(rule_id: &str) -> bool {
+    !rule_id.is_empty()
+        && rule_id.len() <= 128
+        && !rule_id.contains("..")
+        && rule_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+}
+
+fn encode_frontier_hex_16(bytes: &[u8; 16]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(32);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
 }
