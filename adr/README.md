@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Records:** 39 (36 Accepted, 3 Proposed) | **Version:** `0.0.1`
+* **Records:** 40 (37 Accepted, 3 Proposed) | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -52,6 +52,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0037](./0037-browser.md) | Split-Tier Browser Takeover and Mandrh Viewport Protocol | **Accepted** | Split-tier browser execution (`Static` default, opt-in `Tier A` out-of-process Chromium `Interop` with strict per-method CDP allowlist, hostile-default `Tier B` `Mandrh` `Tier1MicroVm` dirty-rect viewport stream), `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`), disjoint `VIEWPORT_RANGE` (`0x0DA0..=0x0DAF`), `Cedar` invariants `inv-19a`/`inv-19b`, `webview_action_digest_v2` payload/file binding, and persistent `0600` consumed-nonce custody in `srx-webview`. |
 | [ADR-0038](./0038-frontier.md) | Verified Execution, Hybrid Context Engine, and Local Zero-Gradient Rules | **Proposed** | `v0.2.0` Track A RFC for `B1 + B4 + Lean B2`, `CapFlags` `1 << 41..=44`, `FRONTIER_RANGE` (`0x0DB0..=0x0DBF`), `KERNEL_V14_DDL` (`replay_turns_v2`, `shadow_outbox`), `srx-proto` DTOs, `srxd/src/rpc_lanes.rs` lanes, `PtcVmCheckpoint` v2, and `Tier 1` `tests/*.rs` contracts. |
 | [ADR-0039](./0039-grok.md) | Grok Build Development Runtime Projection | **Accepted** | Native Grok CLI and Grok Build project files for Sharbh development, Core 7 `srx-flow` agent projection, and `hook-guard --runtime grok`. |
+| [ADR-0040](./0040-convergence.md) | Sharbh Vyuha v0.1.0 Convergence Architecture | **Accepted** | `44`-crate `v0.1.0` convergence (`21 + 8 + 5 + 10 = 44`) over lazy `L2`–`L4` workers, zero-dependency `StateSyncAdapter` seam in `L4` `srx-cluster`, opt-in post-`v0.1.0` Windows `nvx` with accurate `probe_capabilities()`, `LocalCrdtStore` reconciliation, negotiated `Mandrh` `0x0D90..=0x0D98` RPC, pure-Rust plus linear-memory MVP `.wasm` evals, `KERNEL_V15_DDL` `ReviewUnit`, `6` SDLC providers, and `features/ledger.yaml` receipts. |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -147,6 +148,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0036](./0036-spaces.md) | `ExternalMutation` web step-up; `64`-seat cap pre-MLS; opt-in `identity-pqc` | `RemoveMemberAndRotate` fresh DEK, `peek`/`ack` `0600` segments, `DbCustodyLock`, `inv-18a`/`inv-18b` | `srx-kernel::collab::spaces`, `srx-collab` re-export, zero-SQLite `srx-relay` | Ordered Delivery Service for `RFC 9420` MLS above `64` seats |
 | [ADR-0037](./0037-browser.md) | Non-Linux hosts refuse `Tier B` without attested `Mandrh` endpoint | `--remote-debugging-pipe` CDP allowlist, persistent `0600` nonce custody, zero cookie copy | `srx-webview` static default, opt-in Chromium `Interop`, `Mandrh` `Tier1MicroVm` | macOS `bhyve` and Windows WHP `Tier1MicroVm` parity |
 | [ADR-0038](./0038-frontier.md) | `PtcVmCheckpoint` v2 rejects v1 checkpoints; marginal cache writes denied | `KERNEL_V14_DDL` `.pre-v14.bak`, `SpendReservationGuard` cap, `Degraded` LIFO gate | `srx-store`, `srx-kernel`, `srx-oracle`, `srx-verify`, `srx-wasm`, `srx-llm`, `srx-agent`, `srx-policy` | `v0.3.0` `B3` coordination and live apps RFC |
+| [ADR-0040](./0040-convergence.md) | `L2`–`L4` bugs now affect `v0.1.0` GA; Windows `nvx` deferred post-`v0.1.0` | Lazy `L2`–`L4` workers, zero-dep `StateSyncAdapter`, `LocalCrdtStore`, `HOST_RPC_FLAG_EXT_TLV`, `KERNEL_V15_DDL` | `srx-proto`, `srx-store`, `srx-sandbox`, `srxd`, `srx-bots`, `srx-cluster`, `srx-collab`, `srx-dream`, `srx-wasm` | `v0.1.0` converged `44`-crate workspace and `features/ledger.yaml` receipts |
 
 ## Dependency Map to Normative Specs
 
@@ -190,6 +192,7 @@ flowchart LR
     ADR36["ADR-0036: Team Spaces & BlindMailbox (Proposed)"] --> S36["SpaceMembershipDag + 14 d Segments + ABI v1"]
     ADR37["ADR-0037: Split-Tier Browser Takeover"] --> S37["Tier A CDP + Tier B Mandrh + 0x0DA0..0x0DAF"]
     ADR38["ADR-0038: Verified Exec & Context (Proposed)"] --> S38["KERNEL_V14 + Outbox + ContextIR + 0x0DB0..0x0DBF"]
+    ADR40["ADR-0040: Vyuha v0.1.0 Convergence"] --> S40["44 Crates + Lazy Workers + KERNEL_V15 + StateSyncAdapter"]
 ```
 
 ## Cross-References

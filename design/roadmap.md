@@ -3,9 +3,11 @@
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-28
 * **Version:** `0.0.1`
-* **Status:** Approved (ADR-0034 lean `v0.1.0` `CUJ 1` cut; ADE capability plan added)
+* **Status:** Approved (`ADR-0034` amended by [ADR-0040](../adr/0040-convergence.md))
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **Cross-References:** [architecture.md](./architecture.md) | [sharbh.md](./sharbh.md) | [rings.md](./rings.md) | [ADR-0034](../adr/0034-rings.md) | [INDEX.md](../dossiers/README.md) | [features/freeze.md](../features/freeze.md) | [features/plan.md](../features/plan.md) | [specs/README.md](../specs/README.md) | [adr/README.md](../adr/README.md) | [AGENTS.md](../AGENTS.md)
+* **Cross-References:** [architecture.md](./architecture.md) | [sharbh.md](./sharbh.md) | [rings.md](./rings.md) | [convergence.md](./convergence.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0040](../adr/0040-convergence.md) | [INDEX.md](../dossiers/README.md) | [features/freeze.md](../features/freeze.md) | [features/plan.md](../features/plan.md) | [specs/README.md](../specs/README.md) | [adr/README.md](../adr/README.md) | [AGENTS.md](../AGENTS.md)
+
+> **Amendment Notice (`2026-12-29`):** [ADR-0040](../adr/0040-convergence.md) promotes all `44` crates (`21 + 8 + 5 + 10 = 44`) into `v0.1.0` through lazy `L2`–`L4` workers (`srxd <50 MiB` idle RSS). The four architectural layer groups in Section 3 (`L0+L1 = 21`, `L2 = 8`, `L3 = 5`, `L4 = 10`) stay intact.
 
 ---
 

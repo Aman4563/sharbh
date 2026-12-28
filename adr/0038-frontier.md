@@ -10,7 +10,7 @@
 
 ## Context
 
-Live `origin/main` ships `44` pure-Rust Track A crates with `0` upward edges, `KERNEL_V13_USER_VERSION = 13` (`78` tables), and frozen `srx-audit.db` v1.
+Live `origin/main` ships `44` pure-Rust Track A crates with `0` upward edges, `KERNEL_V14_USER_VERSION = 14` (`80` tables), and frozen `srx-audit.db` v1.
 Phase 0 hardening landed in commits `b8fc81d77` and `445bde463`.
 Those commits unified `DbCustodyLock` and `srx_sys` Unix open flags, gated `is_stub_gguf_path` behind `--stub-engine`, deleted dead `L1` features, and banned heavy `srxd` dependencies.
 [design/spaces.md](../design/spaces.md) accepted `ADR-0036` (`TEAM_SPACES_V1 = 1 << 46`, `0x0DC0..=0x0DCF`).

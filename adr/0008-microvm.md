@@ -5,7 +5,10 @@
 * **Status:** Accepted
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Date:** 2026-12-20
+* **Amended by:** [ADR-0040](./0040-convergence.md)
 * **Scope:** Optional out-of-process `Tier1MicroVm` `SandboxProvider` using `microsoft/nvx` (`MIT`, `Interop`) on Windows WHP and Linux KVM.
+
+> **Amendment Notice (`2026-12-29`):** [ADR-0040](./0040-convergence.md) moves Windows `microsoft/nvx` `Tier1MicroVm` to opt-in post-`v0.1.0`, requires `provider.rs::probe_capabilities()` to match live executable drivers, and routes optional Linux `Mandrh` Firecracker `Interop` over `0x0D90..=0x0D98` RPC. Windows `v0.1.0` reports `BestEffort` Job Objects plus AppContainer.
 
 ## Context
 
@@ -18,7 +21,7 @@ The 22-source harvest surfaced `microsoft/nvx` (`MIT`, Rust, built on `OpenVMM`)
 Sharbh approves `microsoft/nvx` as an optional out-of-process **`Interop`** backend behind the existing `SandboxProvider` trait inside `srx-sandbox`:
 
 1. **Out-of-process execution only:** `srxd` and `srx-sandbox` never link `nvx` or `OpenVMM` crates directly. This keeps `srxd` under `50 MB` idle RSS and prevents alpha-stage dependency churn inside `Cargo.lock`.
-2. **External guest kernel boundary:** `nvx` boots a Linux guest kernel and root filesystem image. Sharbh never bundles `GPL-2.0` Linux guest kernels or OS images inside `MIT` release archives. `srx doctor` discovers or verifies user-provisioned images by SHA-256 and offline `sigstore` manifest.
+2. **External guest kernel boundary:** `nvx` boots a Linux guest kernel and root filesystem image. Sharbh never bundles `GPL-2.0` Linux guest kernels or OS images inside `Apache-2.0` release archives. `srx doctor` discovers or verifies user-provisioned images by SHA-256 and offline `sigstore` manifest.
 3. **CoW diff writeback barrier:** Under `Tier1MicroVm`, `srx-sandbox` applies `FsMode::IsolatedCopyWithDiffWriteback`. Guest edits stay inside the VM upper layer until sanitized diff extraction and `VerifyLane::Lane0` checks pass.
 4. **Windows AppContainer fallback stays explicit:** Hosts without `WHP` enabled keep `Tier2OsSandbox` (`EgressEnforcement::BestEffort`) and never downgrade silently from requested `Strict` airgap.
 5. **Zero new workspace crates:** Integration lives inside existing `srx-sandbox` with zero changes to the `44`-crate roadmap.
@@ -28,7 +31,7 @@ Sharbh approves `microsoft/nvx` as an optional out-of-process **`Interop`** back
 ### Positive
 
 * Closes the Windows `Tier1MicroVm` `Strict` isolation gap without requiring Docker Desktop or WSL2 daemon setup.
-* Preserves `MIT` clean-room licensing inside Sharbh core crates while isolating `GPL-2.0` guest kernels outside release archives.
+* Preserves `Apache-2.0` clean-room licensing inside Sharbh core crates while isolating `GPL-2.0` guest kernels outside release archives.
 * Reuses existing `SandboxProvider` trait, `EgressEnforcement` reporting, and `srx doctor` probing across all three OS families.
 
 ### Trade-offs and Mitigations
@@ -50,7 +53,7 @@ If `nvx` stalls or breaks CLI stability, Sharbh invokes `Firecracker` (Linux), `
 ## Alternatives Rejected
 
 * **Link `OpenVMM` inside `srxd`:** Breaks the `<50 MB` idle RSS ceiling and imports a large alpha dependency graph.
-* **Bundle Linux guest kernels in Sharbh installers:** Violates `AGENTS.md` clean-room `MIT` distribution rules (`GPL-2.0` guest kernel).
+* **Bundle Linux guest kernels in Sharbh installers:** Violates `AGENTS.md` clean-room `Apache-2.0` distribution rules (`GPL-2.0` guest kernel).
 * **Require Docker Desktop on Windows:** Violates Sharbh's zero-Docker local-first design rule.
 * **Use Windows Filtering Platform (`WFP`) kernel drivers:** Requires admin privileges and breaks unprivileged startup.
 
