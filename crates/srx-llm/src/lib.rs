@@ -61,8 +61,8 @@ pub use gateway::{
 };
 #[cfg(feature = "local-infer")]
 pub use gqa::{
-    ArchSpec, GqaModel, GqaSpecVerifierSession, GqaStage, GqaStageSession, RopeScaling,
-    StageWireOutput, gguf_tokenizer_sha256, validate_stage_plan,
+    ArchSpec, GqaModel, GqaSpecVerifierSession, GqaStage, GqaStageSession, MoeGatingFunc,
+    RopeScaling, StageWireOutput, gguf_tokenizer_sha256, validate_stage_plan,
 };
 #[cfg(all(feature = "local-infer", unix))]
 pub use gqa::{

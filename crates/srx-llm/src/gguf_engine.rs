@@ -58,6 +58,8 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "olmoe"
             | "smollm3"
             | "mistral3"
+            | "glm4"
+            | "glm4moe"
     )
 }
 
@@ -244,6 +246,7 @@ impl QuantizedModel {
 enum ChatTemplateStyle {
     ChatMl,
     Llama3,
+    Glm4,
     Phi3,
     Gemma,
     Granite,
@@ -1098,7 +1101,7 @@ fn collect_stop_tokens(
     (stops, eot)
 }
 
-/// Detects `ChatML`, `Llama-3`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Mistral`, or raw prompt style from embedded tokenizer special tokens.
+/// Detects `ChatML`, `Llama-3`, `Glm4`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Mistral`, or raw prompt style from embedded tokenizer special tokens.
 fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateStyle, bool) {
     let has_tok = |t: &str| tokenizer.token_to_id(t).is_some_and(|id| id < vocab_u32);
     let has_think = has_tok("<think>") && has_tok("</think>");
@@ -1109,6 +1112,12 @@ fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateS
         && has_tok("<|eot_id|>")
     {
         (ChatTemplateStyle::Llama3, has_think)
+    } else if has_tok("[gMASK]")
+        && has_tok("<sop>")
+        && has_tok("<|user|>")
+        && has_tok("<|assistant|>")
+    {
+        (ChatTemplateStyle::Glm4, has_think)
     } else if has_tok("<|user|>") && has_tok("<|assistant|>") && has_tok("<|end|>") {
         (ChatTemplateStyle::Phi3, has_think)
     } else if has_tok("<|user|>") && has_tok("<|assistant|>") && has_tok("<|endoftext|>") {
@@ -1199,6 +1208,17 @@ fn format_instruct_prompt<'a>(
                 std::borrow::Cow::Borrowed(prompt)
             } else {
                 std::borrow::Cow::Owned(format!("[INST] {prompt} [/INST]"))
+            }
+        }
+        ChatTemplateStyle::Glm4 => {
+            if prompt.contains("[gMASK]") || prompt.contains("<|user|>") {
+                std::borrow::Cow::Borrowed(prompt)
+            } else if has_think_tags && !matches!(grammar, GrammarConstraint::None) {
+                std::borrow::Cow::Owned(format!(
+                    "[gMASK]<sop><|user|>\n{prompt}<|assistant|>\n<think>\n\n</think>\n"
+                ))
+            } else {
+                std::borrow::Cow::Owned(format!("[gMASK]<sop><|user|>\n{prompt}<|assistant|>\n"))
             }
         }
     }
@@ -1432,6 +1452,8 @@ fn load_weights_on_device(
         "olmoe" => Some("olmoe"),
         "smollm3" => Some("smollm3"),
         "mistral3" => Some("mistral3"),
+        "glm4" => Some("glm4"),
+        "glm4moe" => Some("glm4moe"),
         _ => None,
     };
     let n_expert = prefix
@@ -1452,6 +1474,8 @@ fn load_weights_on_device(
                     | "olmoe"
                     | "smollm3"
                     | "mistral3"
+                    | "glm4"
+                    | "glm4moe"
             )
             || n_expert > 1)
     {
@@ -1967,6 +1991,20 @@ mod tests {
             (ChatTemplateStyle::Mistral, false)
         );
 
+        let mut glm4_vocab = Vocab::default();
+        glm4_vocab.insert("[gMASK]".to_owned(), 0u32);
+        glm4_vocab.insert("<sop>".to_owned(), 1u32);
+        glm4_vocab.insert("<|user|>".to_owned(), 2u32);
+        glm4_vocab.insert("<|assistant|>".to_owned(), 3u32);
+        glm4_vocab.insert("<|endoftext|>".to_owned(), 4u32);
+        glm4_vocab.insert("<think>".to_owned(), 5u32);
+        glm4_vocab.insert("</think>".to_owned(), 6u32);
+        let glm4_tok = Tokenizer::new(BPE::new(glm4_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&glm4_tok, 7),
+            (ChatTemplateStyle::Glm4, true)
+        );
+
         let mut raw_vocab = Vocab::default();
         raw_vocab.insert("hi".to_owned(), 0u32);
         let raw_tok = Tokenizer::new(BPE::new(raw_vocab, Vec::new()));
@@ -2215,6 +2253,49 @@ mod tests {
                 &wrapped_mistral
             ),
             wrapped_mistral
+        );
+
+        // Glm4 wrapping, EditPredict raw preservation, grammar <think> suppression, and idempotency.
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Glm4,
+                true,
+                ModelIntent::EditPredict,
+                &json_g,
+                "fn main() {}"
+            ),
+            "fn main() {}"
+        );
+        let wrapped_glm4_g = format_instruct_prompt(
+            ChatTemplateStyle::Glm4,
+            true,
+            ModelIntent::Quick,
+            &json_g,
+            "hi",
+        );
+        assert_eq!(
+            wrapped_glm4_g,
+            "[gMASK]<sop><|user|>\nhi<|assistant|>\n<think>\n\n</think>\n"
+        );
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Glm4,
+                true,
+                ModelIntent::Quick,
+                &GrammarConstraint::None,
+                "hi"
+            ),
+            "[gMASK]<sop><|user|>\nhi<|assistant|>\n"
+        );
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Glm4,
+                true,
+                ModelIntent::Quick,
+                &json_g,
+                &wrapped_glm4_g
+            ),
+            wrapped_glm4_g
         );
     }
 

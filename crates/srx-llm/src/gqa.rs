@@ -55,6 +55,13 @@ pub enum RopeScaling {
 }
 
 /// Architecture hyperparameters extracted from GGUF metadata.
+/// MoE router gating function supported by [`GqaModel`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoeGatingFunc {
+    Softmax,
+    Sigmoid,
+}
+
 #[derive(Clone, Debug)]
 pub struct ArchSpec {
     pub arch: String,
@@ -80,6 +87,9 @@ pub struct ArchSpec {
     pub expert_count: usize,
     pub expert_used_count: usize,
     pub norm_topk_prob: bool,
+    pub expert_gating_func: MoeGatingFunc,
+    pub expert_weights_scale: f32,
+    pub leading_dense_block_count: usize,
     pub qk_norm_full_proj: bool,
     pub no_rope_layer_step: Option<usize>,
     pub attn_temp_scale: Option<(f32, usize)>,
@@ -100,12 +110,14 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "olmoe" => Some("olmoe"),
         "smollm3" => Some("smollm3"),
         "mistral3" => Some("mistral3"),
+        "glm4" => Some("glm4"),
+        "glm4moe" => Some("glm4moe"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -113,8 +125,8 @@ impl ArchSpec {
 
         let raw_expert_count =
             meta_u32(ct, &format!("{prefix}.expert_count")).unwrap_or(0) as usize;
-        if arch == "olmoe" && raw_expert_count <= 1 {
-            candle_core::bail!("olmoe requires expert_count > 1, got {raw_expert_count}");
+        if matches!(arch, "olmoe" | "glm4moe") && raw_expert_count <= 1 {
+            candle_core::bail!("{arch} requires expert_count > 1, got {raw_expert_count}");
         }
         if raw_expert_count > MAX_GQA_EXPERTS {
             candle_core::bail!("invalid expert_count={raw_expert_count} (0..={MAX_GQA_EXPERTS})");
@@ -237,10 +249,59 @@ impl ArchSpec {
             None
         };
         let rope_scaling = parse_rope_scaling(ct, prefix, context_length)?;
+        if let Some(gguf_file::Value::Array(sections)) = ct
+            .metadata
+            .get(&format!("{prefix}.rope.dimension_sections"))
+            && sections.iter().any(|v| match v {
+                gguf_file::Value::U8(n) => *n > 0,
+                gguf_file::Value::I8(n) => *n > 0,
+                gguf_file::Value::U16(n) => *n > 0,
+                gguf_file::Value::I16(n) => *n > 0,
+                gguf_file::Value::U32(n) => *n > 0,
+                gguf_file::Value::I32(n) => *n > 0,
+                gguf_file::Value::U64(n) => *n > 0,
+                gguf_file::Value::I64(n) => *n > 0,
+                _ => false,
+            })
+        {
+            candle_core::bail!("multimodal M-RoPE rope.dimension_sections unsupported");
+        }
         let rope_is_neox = matches!(
             arch,
-            "qwen2" | "qwen3" | "qwen2moe" | "qwen3moe" | "phi3" | "gemma3" | "olmo2" | "olmoe"
+            "qwen2"
+                | "qwen3"
+                | "qwen2moe"
+                | "qwen3moe"
+                | "phi3"
+                | "gemma3"
+                | "olmo2"
+                | "olmoe"
+                | "glm4moe"
         );
+        let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
+            None | Some(0) => {
+                if arch == "glm4moe" {
+                    MoeGatingFunc::Sigmoid
+                } else {
+                    MoeGatingFunc::Softmax
+                }
+            }
+            Some(1) => MoeGatingFunc::Softmax,
+            Some(2) => MoeGatingFunc::Sigmoid,
+            Some(other) => candle_core::bail!("unsupported expert_gating_func={other}"),
+        };
+        let expert_weights_scale =
+            meta_f32(ct, &format!("{prefix}.expert_weights_scale")).unwrap_or(1.0);
+        if !expert_weights_scale.is_finite() || expert_weights_scale <= 0.0 {
+            candle_core::bail!("invalid expert_weights_scale={expert_weights_scale}");
+        }
+        let leading_dense_block_count =
+            meta_u32(ct, &format!("{prefix}.leading_dense_block_count")).unwrap_or(0) as usize;
+        if leading_dense_block_count > block_count {
+            candle_core::bail!(
+                "invalid leading_dense_block_count={leading_dense_block_count} > block_count={block_count}"
+            );
+        }
         let qk_norm_full_proj = matches!(arch, "olmo2" | "olmoe");
         let sliding_window_pattern = if matches!(arch, "gemma3" | "olmo2") {
             let raw_pat = meta_u32(ct, &format!("{prefix}.attention.sliding_window_pattern"))
@@ -367,6 +428,9 @@ impl ArchSpec {
             expert_count,
             expert_used_count,
             norm_topk_prob,
+            expert_gating_func,
+            expert_weights_scale,
+            leading_dense_block_count,
             qk_norm_full_proj,
             no_rope_layer_step,
             attn_temp_scale,
@@ -500,29 +564,44 @@ struct MoeFfn {
     experts_down: Vec<QMatMul>,
     top_k: usize,
     norm_topk_prob: bool,
+    gating_func: MoeGatingFunc,
+    exp_probs_b: Option<Vec<f32>>,
+    weights_scale: f32,
     shared_expert: Option<SharedExpertFfn>,
 }
 
 impl MoeFfn {
     fn select_topk(&self, row: &[f32]) -> candle_core::Result<Vec<(usize, f32)>> {
-        let mut indexed: Vec<(usize, f32)> = Vec::with_capacity(row.len());
+        let mut indexed: Vec<(usize, f32, f32)> = Vec::with_capacity(row.len());
         for (idx, &prob) in row.iter().enumerate() {
-            if !prob.is_finite() {
+            let score = match self.exp_probs_b.as_ref() {
+                Some(b) => prob + b[idx],
+                None => prob,
+            };
+            if !prob.is_finite() || !score.is_finite() {
                 candle_core::bail!("non-finite MoE router probability at expert {idx}");
             }
-            indexed.push((idx, prob));
+            indexed.push((idx, score, prob));
         }
         indexed.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         indexed.truncate(self.top_k);
+        let mut selected: Vec<(usize, f32)> = indexed
+            .into_iter()
+            .map(|(idx, _, prob)| (idx, prob))
+            .collect();
         if self.norm_topk_prob {
-            let sum: f32 = indexed.iter().map(|(_, w)| *w).sum();
-            if sum > 0.0 {
-                for (_, w) in &mut indexed {
-                    *w /= sum;
-                }
+            let sum: f32 = selected.iter().map(|(_, w)| *w).sum();
+            let denom = sum.max(1.0_f32 / 16_384.0);
+            for (_, w) in &mut selected {
+                *w /= denom;
             }
         }
-        Ok(indexed)
+        if self.weights_scale != 1.0 {
+            for (_, w) in &mut selected {
+                *w *= self.weights_scale;
+            }
+        }
+        Ok(selected)
     }
 
     fn run_expert(&self, idx: usize, x: &Tensor) -> candle_core::Result<Tensor> {
@@ -547,7 +626,10 @@ impl MoeFfn {
                 "MoE router logits shape mismatch: expected ({seq_len}, {n_expert}), got ({logit_rows}, {logit_cols})"
             );
         }
-        let probs = candle_nn::ops::softmax_last_dim(&logits)?;
+        let probs = match self.gating_func {
+            MoeGatingFunc::Softmax => candle_nn::ops::softmax_last_dim(&logits)?,
+            MoeGatingFunc::Sigmoid => candle_nn::ops::sigmoid(&logits)?,
+        };
         let probs_vec = probs.to_vec2::<f32>()?;
 
         let mut out_2d = if seq_len == 1 {
@@ -808,7 +890,7 @@ struct GqaLayer {
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, and Mistral3.
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, and GLM-4-MoE.
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -2444,6 +2526,17 @@ fn load_gqa_layers<R: Read + Seek>(
                     device,
                 )?,
             )
+        } else if spec.arch == "glm4moe" {
+            (
+                Some(RmsNorm::from_qtensor(
+                    ct.tensor(reader, &format!("{pfx}.attn_norm.weight"), device)?,
+                    spec.rms_norm_eps,
+                )?),
+                Some(RmsNorm::from_qtensor(
+                    ct.tensor(reader, &format!("{pfx}.post_attention_norm.weight"), device)?,
+                    spec.rms_norm_eps,
+                )?),
+            )
         } else {
             (
                 Some(RmsNorm::from_qtensor(
@@ -2457,16 +2550,39 @@ fn load_gqa_layers<R: Read + Seek>(
             )
         };
 
-        let ffn = if spec.expert_count > 1
-            && ct
-                .tensor_infos
-                .contains_key(&format!("{pfx}.ffn_gate_inp.weight"))
-        {
+        let is_moe_layer = spec.expert_count > 1
+            && layer_idx >= spec.leading_dense_block_count
+            && (spec.arch == "glm4moe"
+                || ct
+                    .tensor_infos
+                    .contains_key(&format!("{pfx}.ffn_gate_inp.weight")));
+        let ffn = if is_moe_layer {
             let router = QMatMul::from_qtensor(ct.tensor(
                 reader,
                 &format!("{pfx}.ffn_gate_inp.weight"),
                 device,
             )?)?;
+            let exp_probs_b_name = format!("{pfx}.exp_probs_b.bias");
+            let exp_probs_b = if ct.tensor_infos.contains_key(&exp_probs_b_name) {
+                let b_t = ct
+                    .tensor(reader, &exp_probs_b_name, &Device::Cpu)?
+                    .dequantize(&Device::Cpu)?
+                    .to_dtype(DType::F32)?;
+                if b_t.dims() != [spec.expert_count] {
+                    candle_core::bail!(
+                        "{exp_probs_b_name} shape mismatch: expected [{}], got {:?}",
+                        spec.expert_count,
+                        b_t.dims()
+                    );
+                }
+                let vals = b_t.to_vec1::<f32>()?;
+                if vals.iter().any(|v| !v.is_finite()) {
+                    candle_core::bail!("{exp_probs_b_name} contains non-finite value");
+                }
+                Some(vals)
+            } else {
+                None
+            };
             let (experts_gate, experts_up, experts_down) = if ct
                 .tensor_infos
                 .contains_key(&format!("{pfx}.ffn_gate_exps.weight"))
@@ -2559,6 +2675,9 @@ fn load_gqa_layers<R: Read + Seek>(
                 experts_down,
                 top_k: spec.expert_used_count,
                 norm_topk_prob: spec.norm_topk_prob,
+                gating_func: spec.expert_gating_func,
+                exp_probs_b,
+                weights_scale: spec.expert_weights_scale,
                 shared_expert,
             })
         } else {
@@ -2608,7 +2727,7 @@ fn load_gqa_layers<R: Read + Seek>(
             })
         };
 
-        let (post_attn_norm, post_ffn_norm) = if spec.arch == "olmo2" {
+        let (post_attn_norm, post_ffn_norm) = if matches!(spec.arch.as_str(), "olmo2" | "glm4") {
             (
                 Some(RmsNorm::from_qtensor(
                     ct.tensor(reader, &format!("{pfx}.post_attention_norm.weight"), device)?,
@@ -2619,6 +2738,9 @@ fn load_gqa_layers<R: Read + Seek>(
                     spec.rms_norm_eps,
                 )?),
             )
+        } else if spec.arch == "glm4moe" {
+            // glm4moe reuses post_attention_norm as the pre-FFN norm (already loaded in ffn_norm).
+            (None, None)
         } else {
             (
                 load_opt_rms_norm(
