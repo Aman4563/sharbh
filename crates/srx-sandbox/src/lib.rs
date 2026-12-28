@@ -20,6 +20,7 @@ mod provider;
 pub mod proxy_server;
 mod scrub;
 mod ssrf;
+pub mod tier1;
 mod types;
 pub mod updater;
 
@@ -77,6 +78,10 @@ pub use ssrf::{
     check_ip_allowed, check_ip_with_policy, check_redirect, check_redirect_with_targets,
     check_thunderbolt_mesh_peer_ip, match_pinned_allowlist, parse_and_check_host_ip,
     parse_and_check_host_with_policy, strip_anti_spoof_headers,
+};
+pub use tier1::{
+    AppleContainerSandboxConfig, MAX_PINNED_TIER1_BINARY_BYTES, MandrhRpcSandboxConfig,
+    Tier1DispatchRouter, validate_cow_writeback_paths,
 };
 pub use types::*;
 pub use updater::{

@@ -197,6 +197,8 @@ fn manager_on_disk_binary_verification_blocks_zero_digest_symlink_and_fifo() {
                 max_latency_class: LatencyClass::SubMillisecond,
                 can_enforce_airgap_alone: true,
                 same_uid_ptrace_isolated: true,
+                memory_fork_verified: false,
+                backend_kind: srx_sandbox::SandboxBackendKind::LocalOs,
             }
         }
         fn spawn(&self, _spec: &SandboxSpec) -> Result<SandboxHandle, SandboxError> {

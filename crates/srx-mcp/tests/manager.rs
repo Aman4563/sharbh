@@ -75,6 +75,8 @@ impl SandboxProvider for MockSandbox {
             max_latency_class: LatencyClass::SubMillisecond,
             can_enforce_airgap_alone: true,
             same_uid_ptrace_isolated: true,
+            memory_fork_verified: false,
+            backend_kind: srx_sandbox::SandboxBackendKind::LocalOs,
         }
     }
 

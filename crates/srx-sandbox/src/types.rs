@@ -65,6 +65,29 @@ pub enum ProxyMode {
     OptInLocalCaMitm = 1,
 }
 
+/// Concrete backend classification reported inside [`SandboxCapabilities`] (`ADR-0040`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SandboxBackendKind {
+    #[default]
+    LocalOs,
+    WorktreeOnly,
+    MandrhFirecracker,
+    AppleContainerization,
+    WindowsNvx,
+}
+
+/// Release certification maturity badge surfaced in `srx doctor --json` (`ADR-0040`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CertificationBadge {
+    #[default]
+    SoftwareOracle,
+    HardwareCertified,
+}
+
+fn default_sync_mode() -> srx_proto::SyncModeKind {
+    srx_proto::SyncModeKind::LocalSolo
+}
+
 /// Capabilities reported by one `SandboxProvider` implementation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +101,10 @@ pub struct SandboxCapabilities {
     pub max_latency_class: LatencyClass,
     pub can_enforce_airgap_alone: bool,
     pub same_uid_ptrace_isolated: bool,
+    #[serde(default)]
+    pub memory_fork_verified: bool,
+    #[serde(default)]
+    pub backend_kind: SandboxBackendKind,
 }
 
 /// Specification for one confined process launch.
@@ -239,6 +266,16 @@ pub struct DoctorReport {
     pub ptc_self_test_ok: bool,
     #[serde(default)]
     pub ptc_jail_plan_ok: bool,
+    #[serde(default)]
+    pub sandbox: String,
+    #[serde(default)]
+    pub secrets_vault: String,
+    #[serde(default)]
+    pub ui_renderer: String,
+    #[serde(default = "default_sync_mode")]
+    pub sync_mode: srx_proto::SyncModeKind,
+    #[serde(default)]
+    pub certification: CertificationBadge,
     pub notes: Vec<String>,
 }
 

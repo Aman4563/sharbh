@@ -137,6 +137,10 @@ pub struct HostSandboxProbe {
     pub has_apple_container: bool,
     pub windows_job_objects: bool,
     pub windows_restricted_tokens: bool,
+    #[serde(default)]
+    pub has_whp: bool,
+    #[serde(default)]
+    pub has_nvx: bool,
     pub can_enforce_airgap_alone: bool,
     pub same_uid_ptrace_isolated: bool,
     pub notes: Vec<String>,
@@ -172,6 +176,8 @@ pub fn probe_host_sandbox() -> HostSandboxProbe {
             has_apple_container: false,
             windows_job_objects: false,
             windows_restricted_tokens: false,
+            has_whp: false,
+            has_nvx: false,
             can_enforce_airgap_alone: false,
             same_uid_ptrace_isolated: false,
             notes: vec!["Unsupported OS target; confinement stays worktree-only.".to_owned()],
@@ -359,6 +365,8 @@ fn probe_linux() -> HostSandboxProbe {
         has_apple_container: false,
         windows_job_objects: false,
         windows_restricted_tokens: false,
+        has_whp: false,
+        has_nvx: false,
         can_enforce_airgap_alone,
         same_uid_ptrace_isolated,
         notes,
@@ -424,6 +432,8 @@ fn probe_macos() -> HostSandboxProbe {
         has_apple_container,
         windows_job_objects: false,
         windows_restricted_tokens: false,
+        has_whp: false,
+        has_nvx: false,
         can_enforce_airgap_alone: has_apple_container,
         same_uid_ptrace_isolated: false,
         notes,
@@ -433,8 +443,24 @@ fn probe_macos() -> HostSandboxProbe {
 #[cfg(target_os = "windows")]
 fn probe_windows() -> HostSandboxProbe {
     let windows_job_objects = probe_windows_job_object();
+    let has_whp = std::env::var_os("SystemRoot")
+        .map(|root| {
+            std::path::PathBuf::from(root)
+                .join("System32")
+                .join("WinHvPlatform.dll")
+        })
+        .is_some_and(|p| {
+            std::fs::symlink_metadata(&p)
+                .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+        });
+    let has_nvx = std::env::var_os("ProgramFiles")
+        .map(|root| std::path::PathBuf::from(root).join("nvx").join("nvx.exe"))
+        .is_some_and(|p| {
+            std::fs::symlink_metadata(&p)
+                .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+        });
     let notes = vec![
-        "Windows Job Objects provide BestEffort confinement; strict airgap uses Tier1MicroVm."
+        "Windows Job Objects provide BestEffort confinement; nvx Tier1MicroVm is opt-in post-v0.1.0."
             .to_owned(),
     ];
     HostSandboxProbe {
@@ -451,6 +477,8 @@ fn probe_windows() -> HostSandboxProbe {
         has_apple_container: false,
         windows_job_objects,
         windows_restricted_tokens: windows_job_objects,
+        has_whp,
+        has_nvx,
         can_enforce_airgap_alone: false,
         same_uid_ptrace_isolated: false,
         notes,

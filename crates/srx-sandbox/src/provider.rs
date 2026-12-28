@@ -108,6 +108,10 @@ impl LocalSandboxProvider {
         } else if !ptc_self_test_ok {
             notes.push("srx-wasm --self-test failed".to_owned());
         }
+        let sandbox = format!(
+            "{} ({:?}, {:?})",
+            caps.backend_id, caps.tier, caps.egress_enforcement
+        );
         DoctorReport {
             os: self.probe.os.clone(),
             arch: self.probe.arch.clone(),
@@ -128,6 +132,11 @@ impl LocalSandboxProvider {
             ptc_wasm_available,
             ptc_self_test_ok,
             ptc_jail_plan_ok,
+            sandbox,
+            secrets_vault: "host-proxy-injected (zero ambient secrets)".to_owned(),
+            ui_renderer: "gpui-0.3 (native desktop)".to_owned(),
+            sync_mode: srx_proto::SyncModeKind::LocalSolo,
+            certification: crate::CertificationBadge::SoftwareOracle,
             notes,
         }
     }
@@ -193,6 +202,11 @@ impl SandboxProvider for LocalSandboxProvider {
                 )
             };
 
+        let backend_kind = if tier == SandboxTier::Tier3WorktreeOnly {
+            crate::SandboxBackendKind::WorktreeOnly
+        } else {
+            crate::SandboxBackendKind::LocalOs
+        };
         SandboxCapabilities {
             backend_id,
             tier,
@@ -203,6 +217,8 @@ impl SandboxProvider for LocalSandboxProvider {
             max_latency_class,
             can_enforce_airgap_alone: self.probe.can_enforce_airgap_alone,
             same_uid_ptrace_isolated: self.probe.same_uid_ptrace_isolated,
+            memory_fork_verified: false,
+            backend_kind,
         }
     }
 

@@ -25,6 +25,8 @@ fn mock_probe(can_enforce_airgap_alone: bool, has_seatbelt: bool) -> HostSandbox
         has_apple_container: false,
         windows_job_objects: false,
         windows_restricted_tokens: false,
+        has_whp: false,
+        has_nvx: false,
         can_enforce_airgap_alone,
         same_uid_ptrace_isolated: false,
         notes: Vec::new(),
