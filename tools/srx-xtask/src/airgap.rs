@@ -788,7 +788,8 @@ mod tests {
         let leaked = "[workspace]\nmembers = [\n  \"crates/srx\",\n  \"crates/srx-pqc-sys\",\n]\n";
         assert!(check_root_workspace_excludes_pqc(leaked).is_err());
 
-        let leaked_tools = "[workspace]\nmembers = [\n  \"crates/srx\",\n  \"tools/srx-pqc-sys\",\n]\n";
+        let leaked_tools =
+            "[workspace]\nmembers = [\n  \"crates/srx\",\n  \"tools/srx-pqc-sys\",\n]\n";
         assert!(check_root_workspace_excludes_pqc(leaked_tools).is_err());
 
         let excluded_comment = "[workspace]\nmembers = [\"crates/srx\"]\n# tools/srx-pqc-sys\nexclude = [\"tools/srx-pqc-sys\"]\n";

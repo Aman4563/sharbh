@@ -395,3 +395,4 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 39 — 76 Act-1 Anchors, 56-Game Light-Cycles Quartet, and Vyuha Wave Z Sync (Wave Z)
 
 59. [x] Expand `tools/srx-site/src/proofs.rs` to `76` Act-1 build-verified anchors (`574b2ce6f`, `b5e145f47`, `bb0aaeefd`, `b665130d9`), sync the `56`-game `14`-genre 3D Light-Cycles Quartet, Shulni Stage 2 contract parity, and Mandrh `uart_console`/`virtio_blk` across `tantrh.com`, and verify all five live Tantrh domains.
+60. [x] Expand `tools/srx-site/src/proofs.rs` to `80` Act-1 build-verified anchors (`77b48aa3b`, `625309a9f`, `9f9f08a75`, `6896a8abf`), fix `srx-site`/`srx-xtask` `rustfmt` drift, sync `1,004` clean-room dossiers, Shulni `ADR-0009` oracle retirement, Prangri `DisplayOp v2`/`GlyphProvider`/`pn-island`, and Mandrh `acpi_dmar`/`initrd_cpio`/`quote_cache`/`virtio_rng`/native release pipeline across `tantrh.com`, and verify all five live Tantrh domains.

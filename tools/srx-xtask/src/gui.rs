@@ -1013,7 +1013,7 @@ pub fn run_workloads(repo_root: &Path) -> Result<(), String> {
         "workloads",
         "--json",
     ])
-        .current_dir(repo_root);
+    .current_dir(repo_root);
     let output = run_command_bounded(
         &mut cmd,
         SMOKE_RUN_TIMEOUT,

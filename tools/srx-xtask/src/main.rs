@@ -265,12 +265,7 @@ fn run_design(repo_root: &std::path::Path, args: &[String]) -> Result<(), String
         "sync" => {
             let mut refresh_args = vec!["refresh".to_owned(), "--write".to_owned()];
             refresh_args.extend(tail.iter().cloned());
-            dispatch::run_tool(
-                repo_root,
-                "srx-dossier",
-                "tools/srx-dossier",
-                &refresh_args,
-            )?;
+            dispatch::run_tool(repo_root, "srx-dossier", "tools/srx-dossier", &refresh_args)?;
             dispatch::run_tool(
                 repo_root,
                 "srx-docgen",
@@ -397,12 +392,7 @@ fn run_scout(repo_root: &std::path::Path, args: &[String]) -> Result<(), String>
         "sync" => {
             let mut refresh_args = vec!["refresh".to_owned(), "--write".to_owned()];
             refresh_args.extend(tail.iter().cloned());
-            dispatch::run_tool(
-                repo_root,
-                "srx-dossier",
-                "tools/srx-dossier",
-                &refresh_args,
-            )?;
+            dispatch::run_tool(repo_root, "srx-dossier", "tools/srx-dossier", &refresh_args)?;
             dispatch::run_tool(
                 repo_root,
                 "srx-docgen",

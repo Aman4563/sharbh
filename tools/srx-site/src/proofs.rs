@@ -545,6 +545,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Resolves all workspace clippy lints under -D warnings (b665130d9) and converges workspace rustfmt formatting across all core crates (adf69832b).",
         local_cmd: "cargo test -p srx-mobile --test abi_parity",
     },
+    Act1ProofAnchor {
+        title: "Phase 1 Multi-Profile Isolation, Durable Routines & Lane::Routine",
+        commit_ref: "77b48aa3b",
+        anchor_rel: "crates/srx/tests/bots_cli.rs",
+        boundary: "Adds Phase 1 multi-profile isolation and durable routines (9d5ab570c), then wires Lane::Routine, lazy proxy, bots CLI, and specs (77b48aa3b).",
+        local_cmd: "cargo test -p srx --test bots_cli",
+    },
+    Act1ProofAnchor {
+        title: "Hardened CoW/WorktreeInclude, Hub WASI Bursts, PDF Bounds & Inbox Validation",
+        commit_ref: "625309a9f",
+        anchor_rel: "crates/srxd/src/orchestration.rs",
+        boundary: "Hardens worktreeinclude and CoW seeding against TOCTOU symlinks, FIFOs, credential files, and BiDi-split secrets (625309a9f), caps Hub WASI bursts (60046dc2c), bounds hayro PDF MediaBox/pixel budgets (e863d7fa7), and validates daemon inbox checks (1efddbbf9).",
+        local_cmd: "cargo test -p srxd --lib",
+    },
+    Act1ProofAnchor {
+        title: "Cedar-Gated Outliner get-page/run-query via Hub WASI CLI & Mandrh Taps",
+        commit_ref: "9f9f08a75",
+        anchor_rel: "crates/srx-wasm/src/hub.rs",
+        boundary: "Wires outliner get-page and run-query through the Cedar gate and Hub WASI CLI (9f9f08a75) and adds mandrh support to release publish-taps and allowed_signers (2d5f7ec85).",
+        local_cmd: "cargo test -p srx-wasm --test wasm_host",
+    },
+    Act1ProofAnchor {
+        title: "1,004 Audited Clean-Room Dossiers Milestone & UI Pill/Polarity Propagation",
+        commit_ref: "6896a8abf",
+        anchor_rel: "dossiers/README.md",
+        boundary: "Crosses 1,004 registered clean-room tool dossiers (6896a8abf) and propagates pill radius, pill padding metrics, and System polarity default (53545029f).",
+        local_cmd: "cargo xtask docs check",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -591,7 +619,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 76);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 80);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -674,6 +702,10 @@ mod tests {
             "SRX-RK1-",
             "Hub WASI tool-host",
             "-D warnings",
+            "Lane::Routine",
+            "TOCTOU symlinks",
+            "get-page and run-query",
+            "1,004 registered",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

@@ -461,7 +461,6 @@ fn audit_fips(repo_root: &Path) -> FipsAudit {
     }
     crate_dirs.sort_by_key(|e| e.file_name());
     if !crate_dirs.is_empty() {
-
         for entry in crate_dirs {
             let name = entry.file_name().to_string_lossy().into_owned();
             let cargo_path = entry.path().join("Cargo.toml");

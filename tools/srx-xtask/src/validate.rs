@@ -248,13 +248,7 @@ const K_INV_15_AMBIENT_KEYS: &[&str] = &[
 
 fn k_inv_15_package_banned(pkg: &str) -> &'static [&'static str] {
     match pkg {
-        "srxd" => &[
-            "rustls",
-            "iroh",
-            "webpki-roots",
-            "landlock",
-            "seccompiler",
-        ],
+        "srxd" => &["rustls", "iroh", "webpki-roots", "landlock", "seccompiler"],
         "srx-sandbox" | "srx-ui" => &[
             "rustls",
             "iroh",
@@ -4726,7 +4720,13 @@ mod validate_hardening_tests {
             "srxd v0.0.1\n├── rustls v0.23.0\n├── iroh v1.0.0\n├── webpki-roots v0.26.11\n├── landlock v0.4.0\n└── seccompiler v0.5.0\n",
             &mut errs,
         );
-        for banned in ["'rustls'", "'iroh'", "'webpki-roots'", "'landlock'", "'seccompiler'"] {
+        for banned in [
+            "'rustls'",
+            "'iroh'",
+            "'webpki-roots'",
+            "'landlock'",
+            "'seccompiler'",
+        ] {
             assert!(
                 errs.iter().any(|m| m.contains(banned)),
                 "srxd must still ban {banned}: {errs:?}"
@@ -4918,7 +4918,8 @@ mod validate_hardening_tests {
         let mut errs = Vec::new();
         super::check_submodule_file_parity(&dir, true, &mut errs);
         assert!(
-            errs.iter().any(|m| m.contains("Uninitialized submodule 'mandrh'")),
+            errs.iter()
+                .any(|m| m.contains("Uninitialized submodule 'mandrh'")),
             "expected uninitialized mandrh error: {errs:?}"
         );
 
@@ -4928,7 +4929,10 @@ mod validate_hardening_tests {
         fs::create_dir_all(&mandrh_themes)?;
         fs::write(dir.join("mandrh/Cargo.toml"), "[package]\nname = \"mn\"\n")?;
         fs::write(canon_dir.join("mandrh.toml"), "bg_canvas = \"#181021\"\n")?;
-        fs::write(mandrh_themes.join("mandrh.toml"), "bg_canvas = \"#18101E\"\n")?;
+        fs::write(
+            mandrh_themes.join("mandrh.toml"),
+            "bg_canvas = \"#18101E\"\n",
+        )?;
 
         let mut non_strict_errs = Vec::new();
         super::check_submodule_file_parity(&dir, false, &mut non_strict_errs);
@@ -4948,7 +4952,9 @@ mod validate_hardening_tests {
         let mut strict_errs = Vec::new();
         super::check_submodule_file_parity(&dir, true, &mut strict_errs);
         assert!(
-            strict_errs.iter().any(|m| m.contains("Cross-Vyuha theme drift")),
+            strict_errs
+                .iter()
+                .any(|m| m.contains("Cross-Vyuha theme drift")),
             "strict mode must reject drifted mandrh.toml: {strict_errs:?}"
         );
         assert!(
@@ -4958,8 +4964,14 @@ mod validate_hardening_tests {
             "strict mode must reject uninitialized mandrh: {strict_errs:?}"
         );
 
-        assert_eq!(super::contains_forbidden_shop_prefix("mn hoodie"), Some("mn"));
-        assert_eq!(super::contains_forbidden_shop_prefix("mnx mug"), Some("mnx"));
+        assert_eq!(
+            super::contains_forbidden_shop_prefix("mn hoodie"),
+            Some("mn")
+        );
+        assert_eq!(
+            super::contains_forbidden_shop_prefix("mnx mug"),
+            Some("mnx")
+        );
         let mut sku_errs = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         let mut statuses = std::collections::BTreeMap::new();
