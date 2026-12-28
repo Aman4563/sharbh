@@ -478,6 +478,25 @@ pub struct PendingApprovalEdit {
 pub struct PendingEditStore {
     slots: BTreeMap<(String, String), PendingApprovalEdit>,
     decided_requests: BTreeSet<String>,
+    decided_order: VecDeque<String>,
+}
+
+fn validate_pending_edit_token(raw: &str, field: &str, max_bytes: usize) -> Result<(), WebError> {
+    if raw.is_empty()
+        || raw.trim() != raw
+        || raw.len() > max_bytes
+        || raw.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || srx_proto::is_bidi_override(c)
+                || srx_proto::is_invisible_format(c)
+        })
+    {
+        return Err(WebError::BadRequest(format!(
+            "Invalid {field}: must be non-empty, <= {max_bytes} bytes, and free of whitespace, control, or BiDi characters."
+        )));
+    }
+    Ok(())
 }
 
 fn ct_eq_str(a: &str, b: &str) -> bool {
@@ -502,14 +521,15 @@ impl PendingEditStore {
         requires_step_up: bool,
         now_ns: i64,
     ) -> Result<PendingApprovalEdit, WebError> {
-        if session_id.trim().is_empty() || request_id.trim().is_empty() {
+        validate_pending_edit_token(session_id, "session_id", 256)?;
+        validate_pending_edit_token(request_id, "request_id", 256)?;
+        validate_pending_edit_token(action_digest_hex, "action_digest_hex", 256)?;
+        if edited_patch.is_empty()
+            || edited_patch.trim().is_empty()
+            || edited_patch.len() > 16 * 1024
+        {
             return Err(WebError::BadRequest(
-                "session_id and request_id are required.".to_owned(),
-            ));
-        }
-        if edited_patch.is_empty() || edited_patch.len() > 16 * 1024 {
-            return Err(WebError::BadRequest(
-                "edited_patch must be between 1 and 16384 bytes.".to_owned(),
+                "edited_patch must be non-blank and between 1 and 16384 bytes.".to_owned(),
             ));
         }
         if self.decided_requests.contains(request_id) {
@@ -565,6 +585,22 @@ impl PendingEditStore {
         step_up_receipt_hex: Option<&str>,
         now_ns: i64,
     ) -> Result<PendingApprovalEdit, WebError> {
+        validate_pending_edit_token(session_id, "session_id", 256)?;
+        validate_pending_edit_token(request_id, "request_id", 256)?;
+        let expected_trimmed = expected_digest_hex.trim();
+        validate_pending_edit_token(expected_trimmed, "expected_digest_hex", 256)?;
+        if let Some(raw_receipt) = step_up_receipt_hex
+            && (raw_receipt.len() > 4096
+                || raw_receipt.chars().any(|c| {
+                    c.is_control()
+                        || srx_proto::is_bidi_override(c)
+                        || srx_proto::is_invisible_format(c)
+                }))
+        {
+            return Err(WebError::BadRequest(
+                "Invalid step_up_receipt_hex.".to_owned(),
+            ));
+        }
         self.slots.retain(|_, slot| slot.expires_ns > now_ns);
         if self.decided_requests.contains(request_id) {
             return Err(WebError::Conflict(
@@ -577,7 +613,7 @@ impl PendingEditStore {
                 "Pending approval edit preview is missing or expired.".to_owned(),
             ));
         };
-        if !ct_eq_str(&slot.edited_patch_sha256_hex, expected_digest_hex.trim()) {
+        if !ct_eq_str(&slot.edited_patch_sha256_hex, expected_trimmed) {
             return Err(WebError::Conflict(
                 "Confirmed edited_patch_sha256 does not match preview.".to_owned(),
             ));
@@ -592,12 +628,17 @@ impl PendingEditStore {
             .slots
             .remove(&key)
             .ok_or_else(|| WebError::Conflict("Approval request already consumed.".to_owned()))?;
-        if self.decided_requests.len() >= MAX_DECIDED_APPROVAL_REQUESTS
-            && let Some(oldest) = self.decided_requests.pop_first()
-        {
-            let _ = oldest;
+        self.slots.retain(|(_, req), _| req != request_id);
+        while self.decided_requests.len() >= MAX_DECIDED_APPROVAL_REQUESTS {
+            if let Some(oldest) = self.decided_order.pop_front() {
+                self.decided_requests.remove(&oldest);
+            } else {
+                break;
+            }
         }
-        self.decided_requests.insert(request_id.to_owned());
+        if self.decided_requests.insert(request_id.to_owned()) {
+            self.decided_order.push_back(request_id.to_owned());
+        }
         Ok(confirmed)
     }
 }
@@ -1251,5 +1292,81 @@ mod tests {
             panic!("overflow must fail");
         };
         assert_eq!(overflow.http_status(), 429);
+    }
+
+    #[test]
+    fn pending_edit_store_enforces_fifo_eviction_cross_session_cleanup_and_token_hygiene() {
+        let mut store = PendingEditStore::default();
+        let now = 1_000_000_000i64;
+
+        // Invalid tokens and whitespace-only patch rejected.
+        assert!(
+            store
+                .stage_preview("bad\u{202E}s", "r1", "aa", "ok\n", false, now)
+                .is_err()
+        );
+        assert!(
+            store
+                .stage_preview("s1", "bad\nr", "aa", "ok\n", false, now)
+                .is_err()
+        );
+        assert!(
+            store
+                .stage_preview("s1", "r1", "aa\t", "ok\n", false, now)
+                .is_err()
+        );
+        assert!(
+            store
+                .stage_preview("s1", "r1", "aa", "   \n\t", false, now)
+                .is_err()
+        );
+
+        // Confirming in s1 clears s2's pending slot for the same request_id.
+        let p1 = store
+            .stage_preview("s1", "req-shared", "aa", "ok\n", false, now)
+            .unwrap_or_else(|e| panic!("p1: {e}"));
+        let _p2 = store
+            .stage_preview("s2", "req-shared", "aa", "ok\n", false, now)
+            .unwrap_or_else(|e| panic!("p2: {e}"));
+        assert!(
+            store
+                .confirm_edit(
+                    "s1",
+                    "req-shared",
+                    &p1.edited_patch_sha256_hex,
+                    None,
+                    now + 1
+                )
+                .is_ok()
+        );
+        assert!(
+            store
+                .confirm_edit(
+                    "s2",
+                    "req-shared",
+                    &p1.edited_patch_sha256_hex,
+                    None,
+                    now + 2
+                )
+                .is_err()
+        );
+
+        // FIFO eviction: decide "req-z" first, then fill with lexicographically smaller IDs.
+        let mut fifo = PendingEditStore::default();
+        let first = fifo
+            .stage_preview("s1", "req-z", "aa", "ok\n", false, now)
+            .unwrap_or_else(|e| panic!("stage req-z: {e}"));
+        fifo.confirm_edit("s1", "req-z", &first.edited_patch_sha256_hex, None, now)
+            .unwrap_or_else(|e| panic!("confirm req-z: {e}"));
+        for i in 0..MAX_DECIDED_APPROVAL_REQUESTS {
+            let rid = format!("a-{i:04}");
+            let st = fifo
+                .stage_preview("s1", &rid, "aa", "ok\n", false, now)
+                .unwrap_or_else(|e| panic!("stage {rid}: {e}"));
+            fifo.confirm_edit("s1", &rid, &st.edited_patch_sha256_hex, None, now)
+                .unwrap_or_else(|e| panic!("confirm {rid}: {e}"));
+        }
+        assert!(!fifo.decided_requests.contains("req-z"));
+        assert!(fifo.decided_requests.contains("a-0001"));
     }
 }

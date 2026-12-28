@@ -794,6 +794,9 @@ pub fn encode_space_edit_meta_tlv(
     edited_patch_sha256: &[u8; 32],
     must_understand: bool,
 ) -> Result<Vec<u8>, MobileError> {
+    if space_id == &[0u8; 16] || edited_patch_sha256 == &[0u8; 32] {
+        return Err(MobileError::BlastRadiusMissing);
+    }
     let mut value = Vec::with_capacity(SPACE_EDIT_META_LEN);
     value.extend_from_slice(space_id);
     value.extend_from_slice(edited_patch_sha256);
@@ -813,16 +816,23 @@ pub fn encode_space_edit_meta_tlv(
 pub fn decode_space_edit_meta_tlv(raw: &[u8]) -> Result<([u8; 16], [u8; 32]), MobileError> {
     let entries = decode_ext_tlv(raw, &[EXT_TAG_SPACE_EDIT_META])
         .map_err(|_| MobileError::InvalidSignature)?;
+    let mut found: Option<([u8; 16], [u8; 32])> = None;
     for entry in entries {
-        if entry.tag == EXT_TAG_SPACE_EDIT_META && entry.value.len() == SPACE_EDIT_META_LEN {
+        if entry.tag == EXT_TAG_SPACE_EDIT_META {
+            if entry.value.len() != SPACE_EDIT_META_LEN || found.is_some() {
+                return Err(MobileError::InvalidSignature);
+            }
             let mut space_id = [0u8; 16];
             let mut patch_sha = [0u8; 32];
             space_id.copy_from_slice(&entry.value[..16]);
             patch_sha.copy_from_slice(&entry.value[16..SPACE_EDIT_META_LEN]);
-            return Ok((space_id, patch_sha));
+            if space_id == [0u8; 16] || patch_sha == [0u8; 32] {
+                return Err(MobileError::BlastRadiusMissing);
+            }
+            found = Some((space_id, patch_sha));
         }
     }
-    Err(MobileError::BlastRadiusMissing)
+    found.ok_or(MobileError::BlastRadiusMissing)
 }
 
 /// Verifies an edited [`ApprovalReceipt`] bound to `srx.assert.edit.v1` and consumes its nonce once.
@@ -836,6 +846,9 @@ pub fn verify_edited_approval_receipt(
     edited_patch_sha256: &[u8; 32],
     now_ns: i64,
 ) -> Result<(), MobileError> {
+    if base_action_digest == &[0u8; 32] || edited_patch_sha256 == &[0u8; 32] {
+        return Err(MobileError::BlastRadiusMissing);
+    }
     ApprovalVerifier::validate_card(card)?;
     if receipt.request_id != card.request_id {
         return Err(MobileError::BlastRadiusMissing);
@@ -971,6 +984,97 @@ mod mobile_security_hardening_tests {
                 &base_digest,
                 &[0xFFu8; 32],
                 1_000_000_000,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn edited_approval_rejects_zero_ids_duplicate_and_bad_len_tlv() {
+        assert!(encode_space_edit_meta_tlv(&[0u8; 16], &[1u8; 32], true).is_err());
+        assert!(encode_space_edit_meta_tlv(&[1u8; 16], &[0u8; 32], true).is_err());
+
+        let zero_space_tlv = encode_ext_tlv(&[ExtTlvEntry {
+            tag: EXT_TAG_SPACE_EDIT_META,
+            flags: EXT_TLV_MUST_UNDERSTAND,
+            value: {
+                let mut v = vec![0u8; 16];
+                v.extend_from_slice(&[0xaa; 32]);
+                v
+            },
+        }])
+        .unwrap_or_else(|e| panic!("encode: {e}"));
+        assert!(decode_space_edit_meta_tlv(&zero_space_tlv).is_err());
+
+        let bad_len_tlv = encode_ext_tlv(&[ExtTlvEntry {
+            tag: EXT_TAG_SPACE_EDIT_META,
+            flags: EXT_TLV_MUST_UNDERSTAND,
+            value: vec![0xaa; 10],
+        }])
+        .unwrap_or_else(|e| panic!("encode: {e}"));
+        assert!(decode_space_edit_meta_tlv(&bad_len_tlv).is_err());
+
+        let dup_tlv = encode_ext_tlv(&[
+            ExtTlvEntry {
+                tag: EXT_TAG_SPACE_EDIT_META,
+                flags: 0,
+                value: vec![0x11; SPACE_EDIT_META_LEN],
+            },
+            ExtTlvEntry {
+                tag: EXT_TAG_SPACE_EDIT_META,
+                flags: 0,
+                value: vec![0x22; SPACE_EDIT_META_LEN],
+            },
+        ])
+        .unwrap_or_else(|e| panic!("encode: {e}"));
+        assert!(decode_space_edit_meta_tlv(&dup_tlv).is_err());
+
+        let key = SigningKey::from_bytes(&[0x44u8; 32]);
+        let pk = key.verifying_key().to_bytes();
+        let card = MobileApprovalCard {
+            request_id: [0x55u8; 16],
+            scope_summary: "Check zero digest".to_owned(),
+            impacted_files: 1,
+            impacted_symbols: 1,
+            prompt_options: vec!["Approve".to_owned(), "Deny".to_owned()],
+            risk_badge: "ExternalMutation".to_owned(),
+            reversible: false,
+        };
+        let receipt = ApprovalReceipt {
+            receipt_id: [0x66u8; 16],
+            host_node_id: [0x77u8; 32],
+            device_id: [0x88u8; 16],
+            session_id: SessionId([0x99u8; 16]),
+            request_id: card.request_id,
+            challenge_nonce: [0x33u8; 32],
+            card_display_digest: Sha256Digest([0xAAu8; 32]),
+            action_digest: ContentDigest([0xBBu8; 32]),
+            decision: ApprovalDecision::ApproveOnce,
+            expires_ns: 2_000_000_000,
+            signature: HardwareSig::Ed25519([0u8; 64]),
+        };
+        let mut guard = PairingGuard::default();
+        assert!(
+            verify_edited_approval_receipt(
+                &mut guard,
+                &receipt,
+                &card,
+                &pk,
+                &[0u8; 32],
+                &[1u8; 32],
+                1_000_000_000
+            )
+            .is_err()
+        );
+        assert!(
+            verify_edited_approval_receipt(
+                &mut guard,
+                &receipt,
+                &card,
+                &pk,
+                &[1u8; 32],
+                &[0u8; 32],
+                1_000_000_000
             )
             .is_err()
         );
