@@ -10172,7 +10172,11 @@ impl DaemonRuntime {
                     .map_err(|e| e.to_string())
             },
         };
-        self.ptc.resume_ptc(req, ctx).await
+        let checkpoint_id = req.checkpoint_id;
+        let _ = self.register_routine_worker("default", checkpoint_id, None, 4096);
+        let result = self.ptc.resume_ptc(req, ctx).await;
+        let _ = self.park_routine_worker("default", checkpoint_id);
+        result
     }
 
     /// Applies an explicit LIFO rollback from a completed-run [`srx_proto::TurnRollbackHandle`].

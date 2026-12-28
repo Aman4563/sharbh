@@ -7,7 +7,9 @@ use srx_policy::{
 };
 use srx_store::validate_profile_slug;
 use std::collections::BTreeMap;
-use std::process::Child;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
 
 /// Maximum concurrent lazy proxy sessions per profile.
 pub const MAX_PROXY_SESSIONS_PER_PROFILE: usize = 16;
@@ -15,6 +17,10 @@ pub const MAX_PROXY_SESSIONS_PER_PROFILE: usize = 16;
 pub const MAX_PROXY_SESSIONS_PER_HOST: usize = 128;
 /// Default idle TTL before reaping an idle per-profile `srx-proxy` process (`60 s`).
 pub const BOT_PROXY_IDLE_TTL_NS: i64 = 60 * 1_000_000_000;
+/// Maximum `--broker-stdin-json` payload size accepted for per-profile `srx-proxy` (`64 KiB`).
+pub const MAX_BROKER_STDIN_JSON_BYTES: usize = 64 * 1024;
+/// Baseline estimated RSS attributed to a spawned per-profile `srx-proxy` handle (`16 MiB`).
+const DEFAULT_PROXY_ESTIMATED_RSS_BYTES: u64 = 16 * 1024 * 1024;
 
 struct ManagedProxyHandle {
     child: Option<Child>,
@@ -88,6 +94,99 @@ impl LazyProfileProxyPool {
             },
         );
         Ok(())
+    }
+
+    /// Spawns a confined per-profile `srx-proxy --broker-stdin-json` child using `env_clear()`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_proxy_stdin_json(
+        &mut self,
+        proxy_bin: &Path,
+        receipt_pubkey_hex: &str,
+        config_json_path: &Path,
+        profile_slug: &str,
+        slot_id: &str,
+        broker_stdin_json: &[u8],
+        now_ns: i64,
+    ) -> Result<u32, DaemonError> {
+        let slug = validate_profile_slug(profile_slug)
+            .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+        if slot_id.trim().is_empty() || slot_id.len() > 128 {
+            return Err(DaemonError::BadRequest(
+                "proxy slot_id must be 1..=128 bytes".to_owned(),
+            ));
+        }
+        if broker_stdin_json.len() > MAX_BROKER_STDIN_JSON_BYTES {
+            return Err(DaemonError::BadRequest(format!(
+                "--broker-stdin-json exceeds {MAX_BROKER_STDIN_JSON_BYTES} byte limit"
+            )));
+        }
+        if receipt_pubkey_hex.len() != 64
+            || !receipt_pubkey_hex.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(DaemonError::BadRequest(
+                "receipt_pubkey_hex must be 64 ASCII hex characters".to_owned(),
+            ));
+        }
+        for (path, label) in [
+            (proxy_bin, "proxy_bin"),
+            (config_json_path, "config_json_path"),
+        ] {
+            if path.as_os_str().is_empty() {
+                return Err(DaemonError::BadRequest(format!(
+                    "{label} must not be empty"
+                )));
+            }
+            let meta = std::fs::symlink_metadata(path)
+                .map_err(|e| DaemonError::Io(format!("{label} stat failed: {e}")))?;
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(DaemonError::BadRequest(format!(
+                    "{label} must be a regular non-symlink file"
+                )));
+            }
+        }
+        let key = (slug.clone(), slot_id.to_owned());
+        if !self.handles.contains_key(&key) {
+            if self.handles.len() >= MAX_PROXY_SESSIONS_PER_HOST {
+                return Err(DaemonError::Policy(format!(
+                    "host proxy session cap ({MAX_PROXY_SESSIONS_PER_HOST}) reached"
+                )));
+            }
+            let prof_count = self.handles.keys().filter(|(p, _)| p == &slug).count();
+            if prof_count >= MAX_PROXY_SESSIONS_PER_PROFILE {
+                return Err(DaemonError::Policy(format!(
+                    "profile proxy session cap ({MAX_PROXY_SESSIONS_PER_PROFILE}) reached"
+                )));
+            }
+        }
+        let mut child = Command::new(proxy_bin)
+            .env_clear()
+            .args(["--receipt-pubkey-hex", receipt_pubkey_hex, "--config-json"])
+            .arg(config_json_path)
+            .arg("--broker-stdin-json")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| DaemonError::Io(format!("failed to spawn srx-proxy: {e}")))?;
+        if let Some(mut stdin) = child.stdin.take()
+            && let Err(e) = stdin.write_all(broker_stdin_json)
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(DaemonError::Io(format!(
+                "failed to write --broker-stdin-json payload: {e}"
+            )));
+        }
+        let pid = child.id();
+        self.handles.insert(
+            key,
+            ManagedProxyHandle {
+                child: Some(child),
+                last_activity_ns: now_ns,
+                estimated_rss_bytes: DEFAULT_PROXY_ESTIMATED_RSS_BYTES,
+            },
+        );
+        Ok(pid)
     }
 
     /// Refreshes the last-activity timestamp for a running profile proxy session.
@@ -229,6 +328,128 @@ pub fn mediate_bot_webview_action(
         )));
     }
     Ok(decision)
+}
+
+impl crate::DaemonRuntime {
+    /// Spawns a confined per-profile `srx-proxy --broker-stdin-json` worker under `bot_proxies`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_bot_profile_proxy(
+        &self,
+        proxy_bin: &Path,
+        receipt_pubkey_hex: &str,
+        config_json_path: &Path,
+        profile_slug: &str,
+        slot_id: &str,
+        broker_stdin_json: &[u8],
+        now_ns: i64,
+    ) -> Result<u32, DaemonError> {
+        let mut pool = self
+            .bot_proxies
+            .lock()
+            .map_err(|_| DaemonError::Io("bot_proxies lock poisoned".to_owned()))?;
+        pool.spawn_proxy_stdin_json(
+            proxy_bin,
+            receipt_pubkey_hex,
+            config_json_path,
+            profile_slug,
+            slot_id,
+            broker_stdin_json,
+            now_ns,
+        )
+    }
+
+    /// Registers a managed proxy handle under `(profile_slug, slot_id)`.
+    pub fn register_bot_proxy_handle(
+        &self,
+        profile_slug: &str,
+        slot_id: &str,
+        child: Option<Child>,
+        estimated_rss_bytes: u64,
+        now_ns: i64,
+    ) -> Result<(), DaemonError> {
+        let mut pool = self
+            .bot_proxies
+            .lock()
+            .map_err(|_| DaemonError::Io("bot_proxies lock poisoned".to_owned()))?;
+        pool.register_session(profile_slug, slot_id, child, estimated_rss_bytes, now_ns)
+    }
+
+    /// Reaps every idle bot proxy handle older than `idle_ttl_ns` to `0 B` RSS.
+    pub fn reap_idle_bot_proxies(&self, now_ns: i64, idle_ttl_ns: i64) -> usize {
+        self.bot_proxies
+            .lock()
+            .map(|mut pool| pool.reap_idle(now_ns, idle_ttl_ns))
+            .unwrap_or(0)
+    }
+
+    /// Returns the active bot proxy handle count.
+    pub fn bot_proxy_active_count(&self) -> usize {
+        self.bot_proxies
+            .lock()
+            .map(|pool| pool.active_handles())
+            .unwrap_or(0)
+    }
+
+    /// Returns total estimated RSS bytes held by active bot proxy handles.
+    pub fn bot_proxy_estimated_rss_bytes(&self) -> u64 {
+        self.bot_proxies
+            .lock()
+            .map(|pool| pool.estimated_rss_bytes())
+            .unwrap_or(0)
+    }
+
+    /// Registers an active routine worker under `(profile_slug, run_id)`.
+    pub fn register_routine_worker(
+        &self,
+        profile_slug: &str,
+        run_id: [u8; 16],
+        child: Option<Child>,
+        estimated_rss_bytes: u64,
+    ) -> Result<(), DaemonError> {
+        let mut pool = self
+            .routine_workers
+            .lock()
+            .map_err(|_| DaemonError::Io("routine_workers lock poisoned".to_owned()))?;
+        pool.register_worker(profile_slug, run_id, child, estimated_rss_bytes)
+    }
+
+    /// Stops and removes a paused or completed routine worker so it occupies `0 B` RSS.
+    pub fn park_routine_worker(&self, profile_slug: &str, run_id: [u8; 16]) -> bool {
+        self.routine_workers
+            .lock()
+            .map(|mut pool| pool.park_on_require_approval(profile_slug, run_id))
+            .unwrap_or(false)
+    }
+
+    /// Returns the active routine worker count.
+    pub fn routine_worker_active_count(&self) -> usize {
+        self.routine_workers
+            .lock()
+            .map(|pool| pool.active_workers())
+            .unwrap_or(0)
+    }
+
+    /// Returns total estimated RSS bytes held by active routine workers.
+    pub fn routine_worker_estimated_rss_bytes(&self) -> u64 {
+        self.routine_workers
+            .lock()
+            .map(|pool| pool.estimated_rss_bytes())
+            .unwrap_or(0)
+    }
+
+    /// Mediates a bot-initiated `srx-webview` IPC action through the daemon's active Cedar engine.
+    pub fn mediate_bot_webview_rpc(
+        &self,
+        request: &PolicyRequest,
+        bot_profile: &BotProfilePolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, DaemonError> {
+        let policy = self
+            .policy
+            .read()
+            .map_err(|_| DaemonError::Io("policy lock poisoned".to_owned()))?;
+        mediate_bot_webview_action(&policy, request, bot_profile, now_ns)
+    }
 }
 
 #[cfg(test)]
