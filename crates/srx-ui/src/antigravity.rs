@@ -495,12 +495,12 @@ impl AntigravityDeskState {
         }
         if trimmed == "/help" {
             self.push_chat(
-                "[help] /plan /fast /agent /btw <q> /ask <q>|<o1>|<o2> /attach <path> /compact /clear /new /schedule /usage /browser",
+                "[help] /plan /fast /agent /btw <q> /ask <q>|<o1>|<o2> /attach <path> /media <path> /design <cmd> /compact /clear /new /schedule /usage /browser",
             );
             let _ = self.push_thread_card(
                 ThreadCardKind::CommandBlock,
                 "Slash Commands",
-                "/plan /fast /agent /btw <q> /ask <q>|<o1>|<o2> /attach <path> /compact /clear /new /schedule /usage /browser",
+                "/plan /fast /agent /btw <q> /ask <q>|<o1>|<o2> /attach <path> /media <path> /design <cmd> /compact /clear /new /schedule /usage /browser",
                 None,
                 Vec::new(),
             );
@@ -547,6 +547,8 @@ impl AntigravityDeskState {
             ("/learn", "Learn Draft", ThreadCardKind::ToolCall),
             ("/schedule", "Schedule Task", ThreadCardKind::CommandBlock),
             ("/browser", "Browser Action", ThreadCardKind::CommandBlock),
+            ("/media", "Media Preview", ThreadCardKind::ToolCall),
+            ("/design", "Design Mode", ThreadCardKind::ToolCall),
             ("/usage", "Models & Usage", ThreadCardKind::ToolCall),
             (
                 "/plugin",
@@ -1411,6 +1413,60 @@ mod gpui_views {
                         )
                         .child(
                             div()
+                                .id("btn-browser-vp-desktop")
+                                .px_2()
+                                .py_1()
+                                .rounded(px(ctrl_r))
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.browser_resize_async(1280, 720);
+                                    cx.notify();
+                                }))
+                                .child("1280×720"),
+                        )
+                        .child(
+                            div()
+                                .id("btn-browser-vp-tablet")
+                                .px_2()
+                                .py_1()
+                                .rounded(px(ctrl_r))
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.browser_resize_async(834, 1194);
+                                    cx.notify();
+                                }))
+                                .child("834×1194"),
+                        )
+                        .child(
+                            div()
+                                .id("btn-browser-vp-mobile")
+                                .px_2()
+                                .py_1()
+                                .rounded(px(ctrl_r))
+                                .bg(rgba8_to_gpui(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8_to_gpui(chrome.border_subtle))
+                                .text_xs()
+                                .text_color(rgba8_to_gpui(chrome.fg_secondary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let _ = this.browser_resize_async(390, 844);
+                                    cx.notify();
+                                }))
+                                .child("390×844"),
+                        )
+                        .child(
+                            div()
                                 .id("btn-design-align")
                                 .px_2()
                                 .py_1()
@@ -2101,6 +2157,11 @@ mod tests {
         state.chat_composer.input = "/clear".to_owned();
         let _ = state.submit_chat_composer();
         assert_eq!(state.chat_messages.len(), 1);
+
+        state.chat_composer.input = "/design overlay A".to_owned();
+        assert_eq!(state.submit_chat_composer(), "Workflow /design queued.");
+        state.chat_composer.input = "/media docs/spec.pdf".to_owned();
+        assert_eq!(state.submit_chat_composer(), "Workflow /media queued.");
     }
 
     #[test]
