@@ -6786,3 +6786,126 @@ fn zed_phase23_ide_lsp_and_dap_keybindings() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase24_lsp_annotations_rev_debug_evaluate_and_remote_machine_sync() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-phase24-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(std::fs::write(dir.join("lib.rs"), "fn demo() {\n    let count = 7;\n}\n").is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("lib.rs").is_ok());
+
+    let rev0 = crate::gpui::code::compute_annotations_rev(&view, "lib.rs");
+    view.shell
+        .ide_mut()
+        .lsp_overlay
+        .set_diagnostics(vec![crate::ide::LspOverlayDiagnostic {
+            path: "lib.rs".to_owned(),
+            line: 1,
+            character: 4,
+            severity: 1,
+            code: Some("E001".to_owned()),
+            message: "sample error".to_owned(),
+        }]);
+    let rev1 = crate::gpui::code::compute_annotations_rev(&view, "lib.rs");
+    assert_ne!(rev0, rev1);
+    view.shell
+        .ide_mut()
+        .lsp_overlay
+        .set_inlay_hints(vec![crate::ide::LspOverlayInlayHint {
+            line: 1,
+            character: 13,
+            label: ": i64".to_owned(),
+        }]);
+    let rev2 = crate::gpui::code::compute_annotations_rev(&view, "lib.rs");
+    assert_ne!(rev1, rev2);
+
+    // Debug evaluate deduplicates watch entries, blocks mutating/sensitive expressions, and rejects kiosk.
+    view.editor_line_buf = "count + 1".to_owned();
+    assert!(view.execute_palette_action("debug: evaluate").is_ok());
+    assert!(view.execute_palette_action("debug: evaluate").is_ok());
+    assert_eq!(view.zed_dap.watch().len(), 1);
+    assert_eq!(
+        view.zed_dap.watch()[0].last_value.as_deref(),
+        Some("(session idle)")
+    );
+    assert!(!view.zed_dap.console().is_empty());
+
+    view.editor_line_buf = "std::fs::remove_file(\"a\")".to_owned();
+    assert!(view.execute_palette_action("debug: evaluate").is_err());
+    view.editor_line_buf = "secret_token".to_owned();
+    assert!(view.execute_palette_action("debug: evaluate").is_err());
+
+    assert!(view.execute_palette_action("debug: refresh stack").is_ok());
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.editor_line_buf = "count".to_owned();
+    assert!(matches!(
+        kiosk.execute_palette_action("debug: evaluate"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    // Remote machine sync maps transports, deduplicates, and preserves connection state.
+    let existing = crate::zed_runtime::RemoteSessionEntry {
+        id: "m-ssh".to_owned(),
+        label: "old-name".to_owned(),
+        kind: crate::zed_runtime::RemoteTargetKind::Ssh,
+        transport: "ssh".to_owned(),
+        trusted: false,
+        connected: false,
+        forwarded_ports: vec![8080],
+    };
+    assert!(view.zed_remote.connect(existing, false).is_ok());
+    let records = vec![
+        srx_proto::MachineRecord {
+            machine_id: "m-ssh".to_owned(),
+            label: "prod-ssh".to_owned(),
+            transport: "ssh".to_owned(),
+            host: "10.0.0.2".to_owned(),
+            user: Some("dev".to_owned()),
+            verified: true,
+        },
+        srx_proto::MachineRecord {
+            machine_id: "m-wsl".to_owned(),
+            label: "ubuntu-wsl".to_owned(),
+            transport: "vsock".to_owned(),
+            host: "vsock://2".to_owned(),
+            user: None,
+            verified: true,
+        },
+        srx_proto::MachineRecord {
+            machine_id: "m-dc".to_owned(),
+            label: "app-devc".to_owned(),
+            transport: "devcontainer".to_owned(),
+            host: "docker://app".to_owned(),
+            user: None,
+            verified: false,
+        },
+    ];
+    let total = view.zed_remote.sync_from_machines(&records);
+    assert_eq!(total, 3);
+    let ssh = view.zed_remote.sessions().iter().find(|s| s.id == "m-ssh");
+    assert!(ssh.is_some_and(|s| s.connected && s.trusted && s.label == "prod-ssh"));
+    let wsl = view.zed_remote.sessions().iter().find(|s| s.id == "m-wsl");
+    assert!(wsl.is_some_and(|s| s.kind == crate::zed_runtime::RemoteTargetKind::Wsl2Vsock));
+    let dc = view.zed_remote.sessions().iter().find(|s| s.id == "m-dc");
+    assert!(dc.is_some_and(|s| s.kind == crate::zed_runtime::RemoteTargetKind::DevContainer));
+    assert!(view.execute_palette_action("remote: list").is_ok());
+    assert!(view.inspector_open);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

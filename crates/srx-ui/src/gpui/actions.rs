@@ -260,6 +260,8 @@ impl SharbhDesktopView {
             ("Debug: Step Out", "Shift+F11", "arrow-left"),
             ("Debug: Stop", "Shift+F5", "x"),
             ("Debug: Toggle Breakpoint", "F9", "alert"),
+            ("Debug: Evaluate Expression", "Eval", "code"),
+            ("Debug: Refresh Stack & Variables", "Refresh", "refresh"),
             ("REPL: Run Active Cell", "REPL", "terminal"),
             ("Remote: List Sessions", "SSH/WSL", "globe"),
             ("Extensions: Manage WASI Plugins", "WASI", "layers"),
@@ -1076,6 +1078,14 @@ impl SharbhDesktopView {
             }
             "Debug: Toggle Breakpoint" => {
                 let res = self.execute_palette_action("debug: toggle breakpoint");
+                self.apply_action_status(res);
+            }
+            "Debug: Evaluate Expression" => {
+                let res = self.execute_palette_action("debug: evaluate");
+                self.apply_action_status(res);
+            }
+            "Debug: Refresh Stack & Variables" => {
+                let res = self.execute_palette_action("debug: refresh stack");
                 self.apply_action_status(res);
             }
             "REPL: Run Active Cell" => {
@@ -1906,6 +1916,144 @@ impl SharbhDesktopView {
                     });
                 }
             }
+            "debug: evaluate" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let raw_buf = self.editor_line_buf.trim().to_owned();
+                let expr = if !raw_buf.is_empty() {
+                    raw_buf
+                } else {
+                    self.workspace
+                        .active_doc
+                        .as_ref()
+                        .map(|d| {
+                            let line_txt =
+                                d.buffer.line_utf8(d.cursor_line as u64).unwrap_or_default();
+                            active_ident_at_cursor(&line_txt, d.cursor_col)
+                        })
+                        .unwrap_or_default()
+                };
+                if expr.is_empty() {
+                    return Err(SurfaceError::Platform(
+                        "no expression to evaluate".to_owned(),
+                    ));
+                }
+                if expr.chars().any(srx_proto::is_invisible_or_control) {
+                    return Err(SurfaceError::Platform(
+                        "expression contains invisible or control characters".to_owned(),
+                    ));
+                }
+                self.zed_dap.add_watch(expr.clone(), kiosk)?;
+                if let Some(dir) = self.shell.daemon_state_dir()
+                    && let Some(sid) = self
+                        .zed_dap
+                        .session_id
+                        .clone()
+                        .filter(|s| s.starts_with("dap-"))
+                {
+                    let frame_id = self.zed_dap.call_stack.first().map(|f| f.id);
+                    let expr_req = expr.clone();
+                    self.status_message = format!("Evaluating '{expr}'...");
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let res =
+                            DesktopDaemonClient::new(dir).dap_evaluate(&srx_proto::DapEvaluateReq {
+                                session_id: sid,
+                                expression: expr_req.clone(),
+                                frame_id,
+                                context: Some("watch".to_owned()),
+                                approval_granted: false,
+                            });
+                        Box::new(move |view| match res {
+                            Ok(resp) => {
+                                view.zed_dap.set_watch_result(&expr_req, &resp.result);
+                                view.zed_dap
+                                    .push_console_line(&format!("eval {expr_req} = {}", resp.result));
+                                view.status_message =
+                                    format!("Watch '{expr_req}' = {}", resp.result);
+                            }
+                            Err(err) => {
+                                view.zed_dap
+                                    .push_console_line(&format!("eval {expr_req} error: {err}"));
+                                view.status_message = format!("DAP evaluate failed: {err}");
+                            }
+                        })
+                    });
+                } else {
+                    self.zed_dap.set_watch_result(&expr, "(session idle)");
+                    self.zed_dap.push_console_line(&format!("watch {expr}"));
+                    self.status_message = format!("Added watch expression '{expr}'.");
+                }
+            }
+            "debug: refresh stack" => {
+                if let Some(dir) = self.shell.daemon_state_dir()
+                    && let Some(sid) = self
+                        .zed_dap
+                        .session_id
+                        .clone()
+                        .filter(|s| s.starts_with("dap-"))
+                {
+                    self.status_message = "Refreshing DAP stack and variables...".to_owned();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let client = DesktopDaemonClient::new(dir);
+                        let st = client.dap_stack_trace(&srx_proto::DapStackTraceReq {
+                            session_id: sid.clone(),
+                            thread_id: None,
+                            start_frame: None,
+                            levels: Some(32),
+                        });
+                        let vars = st.as_ref().ok().and_then(|s| {
+                            let fid = s.frames.first()?.id;
+                            client
+                                .dap_variables(&srx_proto::DapVariablesReq {
+                                    session_id: sid,
+                                    frame_id: fid,
+                                    variables_reference: None,
+                                })
+                                .ok()
+                        });
+                        Box::new(move |view| match st {
+                            Ok(resp) => {
+                                view.zed_dap.call_stack = resp
+                                    .frames
+                                    .into_iter()
+                                    .map(|f| crate::zed_runtime::DapStackFrame {
+                                        id: f.id,
+                                        name: f.name,
+                                        rel_path: f.source_path,
+                                        line_1based: f.line as usize,
+                                    })
+                                    .collect();
+                                if let Some(vresp) = vars {
+                                    view.zed_dap.variables = vresp
+                                        .variables
+                                        .into_iter()
+                                        .map(|v| crate::zed_runtime::DapVariable {
+                                            name: v.name,
+                                            value: v.value,
+                                            ty: v.ty,
+                                        })
+                                        .collect();
+                                }
+                                view.status_message = format!(
+                                    "Refreshed DAP: {} frame(s), {} variable(s).",
+                                    view.zed_dap.call_stack.len(),
+                                    view.zed_dap.variables.len()
+                                );
+                            }
+                            Err(err) => {
+                                view.status_message = format!("DAP refresh failed: {err}");
+                            }
+                        })
+                    });
+                } else {
+                    self.status_message = format!(
+                        "Debug stack: {} frame(s), {} variable(s).",
+                        self.zed_dap.call_stack.len(),
+                        self.zed_dap.variables.len()
+                    );
+                }
+            }
             "repl: run cell" => {
                 if kiosk {
                     return Err(SurfaceError::TvKioskReadOnly);
@@ -1993,18 +2141,42 @@ impl SharbhDesktopView {
                 }
             }
             "remote: list" => {
-                let total = self.zed_remote.sessions().len();
-                let connected = self
-                    .zed_remote
-                    .sessions()
-                    .iter()
-                    .filter(|s| s.connected)
-                    .count();
                 self.inspector_open = true;
                 self.active_drawer_tool = srx_kit::ToolId::BackgroundTasks;
-                self.status_message = format!(
-                    "Remote sessions: {connected}/{total} connected (SSH, WSL 2 vsock, DevContainer)."
-                );
+                if let Some(dir) = self.shell.daemon_state_dir() {
+                    self.status_message = "Syncing remote machines from daemon...".to_owned();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let res = DesktopDaemonClient::new(dir).list_machines();
+                        Box::new(move |view| match res {
+                            Ok(records) => {
+                                let total = view.zed_remote.sync_from_machines(&records);
+                                let connected = view
+                                    .zed_remote
+                                    .sessions()
+                                    .iter()
+                                    .filter(|s| s.connected)
+                                    .count();
+                                view.status_message = format!(
+                                    "Remote sessions: {connected}/{total} connected (synced from daemon)."
+                                );
+                            }
+                            Err(err) => {
+                                view.status_message = format!("Remote machine sync failed: {err}");
+                            }
+                        })
+                    });
+                } else {
+                    let total = self.zed_remote.sessions().len();
+                    let connected = self
+                        .zed_remote
+                        .sessions()
+                        .iter()
+                        .filter(|s| s.connected)
+                        .count();
+                    self.status_message = format!(
+                        "Remote sessions: {connected}/{total} connected (SSH, WSL 2 vsock, DevContainer)."
+                    );
+                }
             }
             "extensions: manage" => {
                 let _ = self.open_tool(srx_kit::ToolId::Plugins);

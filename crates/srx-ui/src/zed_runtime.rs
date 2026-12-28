@@ -205,11 +205,19 @@ impl DapWorkbenchModel {
                 "mutating or sensitive watch expression blocked".to_owned(),
             ));
         }
-        self.watch.push(WatchEntry {
-            expression: expr,
-            last_value: None,
-        });
+        if !self.watch.iter().any(|w| w.expression == expr) {
+            self.watch.push(WatchEntry {
+                expression: expr,
+                last_value: None,
+            });
+        }
         Ok(())
+    }
+
+    pub fn set_watch_result(&mut self, expr: &str, value: &str) {
+        if let Some(entry) = self.watch.iter_mut().find(|w| w.expression == expr) {
+            entry.last_value = Some(sanitize_runtime_output(value, 512));
+        }
     }
 
     pub fn step(&mut self, action: DapStepAction, kiosk_tv: bool) -> Result<(), SurfaceError> {
@@ -422,6 +430,34 @@ pub struct RemoteWorkbenchModel {
 impl RemoteWorkbenchModel {
     pub fn sessions(&self) -> &[RemoteSessionEntry] {
         &self.sessions
+    }
+
+    /// Synchronizes daemon `MachineRecord` entries into remote sessions without losing connection state.
+    pub fn sync_from_machines(&mut self, records: &[srx_proto::MachineRecord]) -> usize {
+        for rec in records {
+            let kind = match rec.transport.to_ascii_lowercase().as_str() {
+                "vsock" | "wsl" | "wsl2" => RemoteTargetKind::Wsl2Vsock,
+                "devcontainer" | "docker" => RemoteTargetKind::DevContainer,
+                _ => RemoteTargetKind::Ssh,
+            };
+            if let Some(existing) = self.sessions.iter_mut().find(|s| s.id == rec.machine_id) {
+                existing.label = rec.label.clone();
+                existing.kind = kind;
+                existing.transport = rec.transport.clone();
+                existing.trusted = rec.verified;
+            } else {
+                self.sessions.push(RemoteSessionEntry {
+                    id: rec.machine_id.clone(),
+                    label: rec.label.clone(),
+                    kind,
+                    transport: rec.transport.clone(),
+                    trusted: rec.verified,
+                    connected: false,
+                    forwarded_ports: Vec::new(),
+                });
+            }
+        }
+        self.sessions.len()
     }
 
     pub fn connect(

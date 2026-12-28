@@ -2198,129 +2198,155 @@ fn render_debug_body(
     let chip_r = morph_chip_radius_px(view.shell.active_effect_intent());
     let kiosk = view.shell.is_kiosk_tv();
     let dbg = &view.shell.subsystems().debug;
+    let dap = &view.zed_dap;
     let mut col = div().flex().flex_col().gap_2();
 
+    let status_label = if dap.active {
+        if dap.paused { "paused" } else { "running" }
+    } else {
+        "idle"
+    };
+    let status_header = match &dap.session_id {
+        Some(sid) => format!("DAP: {status_label} ({sid})"),
+        None => format!("DAP: {status_label} ({:?})", dbg.status),
+    };
     col = col.child(
         div()
             .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
+            .flex_col()
+            .gap_1()
             .text_xs()
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgba8(chrome.fg_primary))
-                    .child(format!("DAP Status: {:?}", dbg.status)),
+                    .child(status_header),
             )
             .when(!kiosk, |el| {
+                let buttons = [
+                    ("insp-debug-start", "Start F4", "debugger: start", true),
+                    ("insp-debug-continue", "Continue F5", "debug: continue", false),
+                    ("insp-debug-pause", "Pause", "debug: pause", false),
+                    ("insp-debug-step-over", "Step Over", "debug: step over", false),
+                    ("insp-debug-step-into", "Step Into", "debug: step into", false),
+                    ("insp-debug-step-out", "Step Out", "debug: step out", false),
+                    ("insp-debug-stop", "Stop", "debug: stop", false),
+                    ("insp-debug-refresh", "Refresh", "debug: refresh stack", false),
+                    ("insp-debug-eval", "Eval", "debug: evaluate", false),
+                    ("insp-debug-add-bp", "+ BP", "debug: toggle breakpoint", true),
+                ];
                 el.child(
                     div()
                         .flex()
                         .flex_row()
+                        .flex_wrap()
                         .items_center()
                         .gap_1()
-                        .child(
+                        .children(buttons.into_iter().map(|(id, label, action, accent)| {
                             div()
-                                .id("insp-debug-step-over")
+                                .id(id)
                                 .px_2()
                                 .py_1()
                                 .rounded(px(chip_r))
                                 .bg(rgba8(chrome.bg_elevated))
                                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                 .text_xs()
-                                .text_color(rgba8(chrome.fg_secondary))
+                                .text_color(rgba8(if accent {
+                                    chrome.accent_primary
+                                } else {
+                                    chrome.fg_secondary
+                                }))
                                 .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.execute_palette_action("debug: step over");
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let res = this.execute_palette_action(action);
                                     this.apply_action_status(res);
                                     cx.notify();
                                 }))
-                                .child("Step Over"),
-                        )
-                        .child(
-                            div()
-                                .id("insp-debug-add-bp")
-                                .px_2()
-                                .py_1()
-                                .rounded(px(chip_r))
-                                .bg(rgba8(chrome.bg_elevated))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_xs()
-                                .text_color(rgba8(chrome.accent_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res =
-                                        this.execute_palette_action("debug: toggle breakpoint");
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("+ Breakpoint"),
-                        ),
+                                .child(label)
+                        })),
                 )
             }),
     );
 
+    let bp_count = if dap.breakpoints().is_empty() {
+        dbg.breakpoints.len()
+    } else {
+        dap.breakpoints().len()
+    };
     col = col.child(
         div()
             .text_xs()
             .text_color(rgba8(chrome.fg_muted))
             .child(format!(
-                "Breakpoints: {}  ·  Variables: {}  ·  Stack: {}",
-                dbg.breakpoints.len(),
-                dbg.variables.len(),
-                dbg.call_stack.len()
+                "Breakpoints: {bp_count}  ·  Frames: {}  ·  Variables: {}  ·  Watch: {}",
+                dap.call_stack.len(),
+                dap.variables.len(),
+                dap.watch().len()
             )),
     );
 
-    for bp in dbg.breakpoints.iter().take(12) {
-        let bp_id = bp.id;
-        let state = if bp.enabled { "ON" } else { "OFF" };
-        col = col.child(
-            div()
-                .id(SharedString::from(format!("insp-bp-{bp_id}")))
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .px_2()
-                .py_1()
-                .rounded(px(chip_r))
-                .bg(rgba8(chrome.bg_elevated))
-                .text_xs()
-                .when(!kiosk, |el| {
-                    el.cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let _ = this.shell.subsystems_mut().debug.toggle_breakpoint(bp_id);
-                            cx.notify();
-                        }))
-                })
-                .child(
-                    div()
-                        .text_color(rgba8(chrome.fg_primary))
-                        .child(format!("{}:{}", bp.path, bp.line)),
-                )
-                .child(
-                    div()
-                        .text_color(rgba8(if bp.enabled {
-                            chrome.status_pass
-                        } else {
-                            chrome.fg_muted
-                        }))
-                        .child(state),
-                ),
-        );
-    }
-
-    if !dbg.console_lines.is_empty() {
+    if !dap.call_stack.is_empty() {
         col = col.child(
             div()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgba8(chrome.fg_secondary))
-                .child("Console (Scrubbed)"),
+                .child("Call Stack"),
         );
-        for line in dbg.console_lines.iter().rev().take(6) {
+        for frame in dap.call_stack.iter().take(12) {
+            let fid = frame.id;
+            let rel_path = frame.rel_path.clone();
+            let line_idx = frame.line_1based.saturating_sub(1);
+            let label = if rel_path.is_empty() {
+                format!("#{fid} {}", frame.name)
+            } else {
+                format!("#{fid} {} ({rel_path}:{})", frame.name, frame.line_1based)
+            };
+            col = col.child(
+                div()
+                    .id(SharedString::from(format!("insp-dap-frame-{fid}")))
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !rel_path.is_empty() {
+                            let same = this
+                                .workspace
+                                .active_doc
+                                .as_ref()
+                                .is_some_and(|d| d.rel_path == rel_path);
+                            if !same {
+                                let _ = this.open_workspace_file(&rel_path);
+                            }
+                        }
+                        let res = this.select_editor_line(line_idx);
+                        this.apply_action_status(res);
+                        cx.notify();
+                    }))
+                    .child(label),
+            );
+        }
+    }
+
+    if !dap.variables.is_empty() {
+        col = col.child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba8(chrome.fg_secondary))
+                .child("Variables"),
+        );
+        for var in dap.variables.iter().take(16) {
+            let text = if var.ty.is_empty() {
+                format!("{} = {}", var.name, var.value)
+            } else {
+                format!("{}: {} = {}", var.name, var.ty, var.value)
+            };
             col = col.child(
                 div()
                     .px_2()
@@ -2329,7 +2355,141 @@ fn render_debug_body(
                     .bg(rgba8(chrome.bg_canvas))
                     .text_xs()
                     .text_color(rgba8(chrome.fg_secondary))
-                    .child(line.clone()),
+                    .child(text),
+            );
+        }
+    }
+
+    if !dap.watch().is_empty() {
+        col = col.child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba8(chrome.fg_secondary))
+                .child("Watch"),
+        );
+        for w in dap.watch().iter().take(8) {
+            let val = w.last_value.as_deref().unwrap_or("pending");
+            col = col.child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_canvas))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .child(format!("{} = {val}", w.expression)),
+            );
+        }
+    }
+
+    if !dap.breakpoints().is_empty() {
+        for bp in dap.breakpoints().iter().take(12) {
+            let bp_id = bp.id;
+            let rel_path = bp.rel_path.clone();
+            let line = bp.line_1based;
+            let state = if bp.enabled { "ON" } else { "OFF" };
+            col = col.child(
+                div()
+                    .id(SharedString::from(format!("insp-dap-bp-{bp_id}")))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .text_xs()
+                    .when(!kiosk, |el| {
+                        el.cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let res =
+                                    this.toggle_breakpoint_at_line(&rel_path, line).map(|_| ());
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                    })
+                    .child(
+                        div()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(format!("{}:{line}", bp.rel_path)),
+                    )
+                    .child(
+                        div()
+                            .text_color(rgba8(if bp.enabled {
+                                chrome.status_pass
+                            } else {
+                                chrome.fg_muted
+                            }))
+                            .child(state),
+                    ),
+            );
+        }
+    } else {
+        for bp in dbg.breakpoints.iter().take(12) {
+            let bp_id = bp.id;
+            let state = if bp.enabled { "ON" } else { "OFF" };
+            col = col.child(
+                div()
+                    .id(SharedString::from(format!("insp-bp-{bp_id}")))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .text_xs()
+                    .when(!kiosk, |el| {
+                        el.cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let _ = this.shell.subsystems_mut().debug.toggle_breakpoint(bp_id);
+                                cx.notify();
+                            }))
+                    })
+                    .child(
+                        div()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(format!("{}:{}", bp.path, bp.line)),
+                    )
+                    .child(
+                        div()
+                            .text_color(rgba8(if bp.enabled {
+                                chrome.status_pass
+                            } else {
+                                chrome.fg_muted
+                            }))
+                            .child(state),
+                    ),
+            );
+        }
+    }
+
+    if !dap.console().is_empty() || !dbg.console_lines.is_empty() {
+        col = col.child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba8(chrome.fg_secondary))
+                .child("Console (Scrubbed)"),
+        );
+        let lines: Vec<String> = if !dap.console().is_empty() {
+            dap.console().iter().rev().take(6).cloned().collect()
+        } else {
+            dbg.console_lines.iter().rev().take(6).cloned().collect()
+        };
+        for line in lines {
+            col = col.child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_canvas))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .child(line),
             );
         }
     }
