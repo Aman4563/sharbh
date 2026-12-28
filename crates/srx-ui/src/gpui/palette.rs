@@ -2117,16 +2117,88 @@ pub fn render_settings(
             }
             SettingsSection::Keybindings => {
                 let kb = &view.shell.ide().keybindings_editor;
-                let mut list = div().flex().flex_col().gap_2().child(
-                    div()
-                        .text_xs()
-                        .text_color(rgba8(chrome.fg_muted))
-                        .child(format!(
-                            "KEYBINDINGS & DX  ·  Active Keymap: {:?}  ·  {} bindings",
-                            view.shell.keymap_mode,
-                            kb.rows().len()
-                        )),
+                let mut filter_field = srx_kit::TextFieldModel::new(
+                    7,
+                    "Keybinding Filter",
+                    "Filter keybindings via Search above...",
+                    256,
                 );
+                if !view.settings_desk.search.is_empty() {
+                    filter_field.set_focused(true);
+                    let _ = filter_field.insert_str(&view.settings_desk.search);
+                }
+                let search_active =
+                    view.active_input == crate::gpui_app::InputTarget::SettingsSearch;
+                filter_field.set_focused(search_active);
+                if search_active && let Some(pre) = &view.ime_state.preedit {
+                    let _ = filter_field.set_preedit(&pre.text, &[]);
+                }
+                let split_preview = srx_kit::SplitTabStripModel::new(
+                    8,
+                    "Keymap Layout",
+                    vec![
+                        srx_kit::SplitTabItem::new(1, "Keymap"),
+                        srx_kit::SplitTabItem::new(2, "Bindings"),
+                    ],
+                    srx_kit::SplitTabOrientation::Row,
+                    (view.split_ratio * 10_000.0).round() as u16,
+                );
+                let mut list = div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .w_full()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child(format!(
+                                "KEYBINDINGS & DX  ·  Active Keymap: {:?}  ·  {} bindings",
+                                view.shell.keymap_mode,
+                                kb.rows().len()
+                            )),
+                    )
+                    .child(
+                        div().text_xs().min_w_0().w_full().child(
+                            crate::gpui::widgets::SrxTextField {
+                                model: &filter_field,
+                                fg: ctrl_style.fg,
+                                muted: ctrl_style.muted,
+                                accent: ctrl_style.accent,
+                                border: ctrl_style.border,
+                                danger: ctrl_style.danger,
+                                radius_px: ctrl_style.radius_px,
+                                high_contrast: ctrl_style.high_contrast,
+                                tv_10ft: ctrl_style.tv_10ft,
+                                focus_modality: ctrl_style.focus_modality,
+                            }
+                            .render(),
+                        ),
+                    )
+                    .child(
+                        div().text_xs().min_w_0().w_full().child(
+                            crate::gpui::widgets::render_split_tab_strip(
+                                "settings-split-preview",
+                                &split_preview,
+                                460,
+                                &ctrl_style,
+                                div()
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_secondary))
+                                    .child(format!("Keymap: {:?}", view.shell.keymap_mode))
+                                    .into_any_element(),
+                                div()
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .child(format!(
+                                        "Split: {}%",
+                                        split_preview.committed_ratio_bp() / 100
+                                    ))
+                                    .into_any_element(),
+                            ),
+                        ),
+                    );
                 for (idx, row) in kb.rows().iter().enumerate().take(18) {
                     let conflicts = kb.detect_conflicts(&row.key_chord, row.when_clause.as_deref());
                     let has_conflict = conflicts.len() > 1;

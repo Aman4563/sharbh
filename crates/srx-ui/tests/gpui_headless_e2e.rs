@@ -2946,3 +2946,33 @@ fn prangri_settings_renders_accordion_select_tree_and_dialog_sheet() {
     assert_bounds_contained(sheet, card, eps, "dialog-sheet:settings-report-sheet");
     assert_bounds_contained(bar, card, eps, "action-list:settings-report-sheet");
 }
+
+#[test]
+fn prangri_keybindings_renders_text_field_and_split_tab_strip() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+    vcx.simulate_resize(size(px(1280.0), px(800.0)));
+
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Keybindings);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card keybindings",
+    );
+    let tf = must_some(vcx.debug_bounds("text-field:7"), "text-field:7");
+    let strip = must_some(
+        vcx.debug_bounds("split-tab-strip:settings-split-preview"),
+        "split-tab-strip:settings-split-preview",
+    );
+    assert_non_zero_bounds(tf, "text-field:7");
+    assert_non_zero_bounds(strip, "split-tab-strip:settings-split-preview");
+    assert_bounds_contained(tf, card, eps, "text-field:7");
+    assert_bounds_contained(strip, card, eps, "split-tab-strip:settings-split-preview");
+}
