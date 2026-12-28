@@ -12,6 +12,7 @@ use srx_webview::{
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use uuid::Uuid;
 
 fn setup_proxy(branch: &str, wt: &str, now_ns: i64) -> (Arc<LoopbackPreviewProxy>, String) {
@@ -131,6 +132,8 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
     let vk = ed25519_verifying_key_from_seed(&seed);
     let session_id = SessionId([0x12u8; 16]);
     let instance_id = [0x34u8; 16];
+    let clock_now = Arc::new(AtomicI64::new(now_ns));
+    let clock_reader = Arc::clone(&clock_now);
     let (proxy, host) = setup_proxy("main", "wt-2", now_ns);
     let engine = IsolatedWebviewEngine::new_with_approval(
         Some(proxy),
@@ -139,7 +142,8 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
         vk,
         session_id,
         instance_id,
-    );
+    )
+    .with_clock(Arc::new(move || clock_reader.load(Ordering::Relaxed)));
     let p = BrowserProfileId::parse("agent-prof").unwrap_or_else(|e| panic!("prof: {e}"));
     engine
         .open_profile_sync(WebviewPolicy {
@@ -172,13 +176,66 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
     assert_eq!(refs[0].frame_epoch, e1);
     assert!(!refs[0].accessible_name.contains("sk-ant-api03"));
 
-    // Cross-origin form submit requires a cryptographic receipt; same-origin does not.
-    let same_submit = serde_json::to_string(&WebviewAction::SubmitForm {
-        target_origin: format!("http://{host}"),
+    // All form submits (same-origin and cross-origin) require a valid single-use receipt.
+    let same_origin = format!("http://{host}");
+    let same_submit_unapproved = serde_json::to_string(&WebviewAction::SubmitForm {
+        target_origin: same_origin.clone(),
         approval_receipt: None,
     })
     .unwrap_or_else(|e| panic!("ser: {e}"));
-    assert!(engine.invoke_ref_sync(&p, &refs[0], &same_submit).is_ok());
+    assert!(matches!(
+        engine.invoke_ref_sync(&p, &refs[0], &same_submit_unapproved),
+        Err(WebviewError::ApprovalRequired(_))
+    ));
+    let same_receipt = sign_webview_approval_receipt_from_seed(
+        &seed,
+        session_id,
+        instance_id,
+        webview_origin_sha256(&same_origin),
+        e1,
+        webview_action_digest("SubmitForm", "@e1", &same_origin, None),
+        [0x66u8; 16],
+        now_ns + 60_000_000_000,
+    )
+    .unwrap_or_else(|e| panic!("sign same submit: {e}"));
+    let same_submit_approved = serde_json::to_string(&WebviewAction::SubmitForm {
+        target_origin: same_origin.clone(),
+        approval_receipt: Some(same_receipt),
+    })
+    .unwrap_or_else(|e| panic!("ser: {e}"));
+    assert!(
+        engine
+            .invoke_ref_sync(&p, &refs[0], &same_submit_approved)
+            .is_ok()
+    );
+    assert!(matches!(
+        engine.invoke_ref_sync(&p, &refs[0], &same_submit_approved),
+        Err(WebviewError::ApprovalRequired(_))
+    ));
+
+    // Expired receipt fails even without re-navigation (clock checked, not stale last_nav_ns).
+    let expiring_receipt = sign_webview_approval_receipt_from_seed(
+        &seed,
+        session_id,
+        instance_id,
+        webview_origin_sha256(&same_origin),
+        e1,
+        webview_action_digest("SubmitForm", "@e1", &same_origin, None),
+        [0x67u8; 16],
+        now_ns + 10_000_000_000,
+    )
+    .unwrap_or_else(|e| panic!("sign expiring submit: {e}"));
+    let expiring_submit = serde_json::to_string(&WebviewAction::SubmitForm {
+        target_origin: same_origin,
+        approval_receipt: Some(expiring_receipt),
+    })
+    .unwrap_or_else(|e| panic!("ser: {e}"));
+    clock_now.store(now_ns + 20_000_000_000, Ordering::Relaxed);
+    assert!(matches!(
+        engine.invoke_ref_sync(&p, &refs[0], &expiring_submit),
+        Err(WebviewError::ApprovalRequired(_))
+    ));
+    clock_now.store(now_ns, Ordering::Relaxed);
 
     let xorig_unapproved = serde_json::to_string(&WebviewAction::SubmitForm {
         target_origin: "https://external.example".to_owned(),

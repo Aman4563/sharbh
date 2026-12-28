@@ -79,6 +79,10 @@ pub const L0_L1_FORBIDDEN_CRATES: &[&str] = &[
     "librqbit",
 ];
 
+/// Crate-scoped forbidden normal dependencies (`(owner_crate, forbidden_dep)`).
+pub const CRATE_FORBIDDEN_DEPS: &[(&str, &str)] =
+    &[("srx-relay", "rusqlite"), ("srx-relay", "libsqlite3-sys")];
+
 /// Legacy upward-edge ratchet — empty since Wave 6 severed all `21` baseline edges.
 ///
 /// Any new upward edge fails `cargo xtask arch check` immediately.
@@ -173,6 +177,8 @@ pub fn evaluate(
     let layers: BTreeMap<&str, u8> = layer_map.iter().copied().collect();
     let ratchet_set: BTreeSet<(&str, &str)> = ratchet.iter().copied().collect();
     let forbidden_set: BTreeSet<&str> = L0_L1_FORBIDDEN_CRATES.iter().copied().collect();
+    let crate_forbidden_set: BTreeSet<(&str, &str)> =
+        CRATE_FORBIDDEN_DEPS.iter().copied().collect();
 
     let mut unmapped_members = Vec::new();
     for name in manifests.keys() {
@@ -198,7 +204,9 @@ pub fn evaluate(
         };
         let deps = parse_normal_deps(src);
         for dep in deps {
-            if from_layer <= 1 && forbidden_set.contains(dep.as_str()) {
+            if (from_layer <= 1 && forbidden_set.contains(dep.as_str()))
+                || crate_forbidden_set.contains(&(crate_name.as_str(), dep.as_str()))
+            {
                 forbidden_deps.push((crate_name.clone(), dep.clone()));
             }
             if !dep.starts_with("srx") {
@@ -606,5 +614,33 @@ srx-cluster = { workspace = true }
         let rep4 = evaluate(&manifests, layers, &[]);
         assert!(!rep4.is_ok(false));
         assert_eq!(rep4.new_violations.len(), 1);
+    }
+
+    #[test]
+    fn evaluate_enforces_crate_scoped_forbidden_deps() {
+        let mut manifests = BTreeMap::new();
+        manifests.insert(
+            "srx-relay".to_owned(),
+            "[dependencies]\nrusqlite.workspace = true\n".to_owned(),
+        );
+        let layers = &[("srx-relay", 3)];
+        let rep = evaluate(&manifests, layers, &[]);
+        assert!(!rep.is_ok(false));
+        assert!(!rep.is_ok(true));
+        assert_eq!(
+            rep.forbidden_deps,
+            vec![("srx-relay".to_owned(), "rusqlite".to_owned())]
+        );
+
+        manifests.insert(
+            "srx-relay".to_owned(),
+            "[dependencies]\nlibsqlite3-sys = \"0.35\"\n".to_owned(),
+        );
+        let rep2 = evaluate(&manifests, layers, &[]);
+        assert!(!rep2.is_ok(false));
+        assert_eq!(
+            rep2.forbidden_deps,
+            vec![("srx-relay".to_owned(), "libsqlite3-sys".to_owned())]
+        );
     }
 }

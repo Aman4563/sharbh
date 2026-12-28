@@ -80,7 +80,7 @@ Linking `MPL-2.0` engines (Gecko or Servo) or `LGPL`/`GPL` libraries into Sharbh
 
 Four gates remain open before `v0.4` implementation starts:
 
-1. **Prerequisite Phase 0 receipt fix:** Fix `crates/srx-webview/src/profile.rs:908-922` (same-origin `SubmitForm` bypass and `last_nav_ns` expiry clock bug) and expand `webview_action_digest` to `v2` before `v0.4`.
+1. **Remaining receipt hardening (`v0.4`):** Unconditional `SubmitForm` verification, wall-clock `now_ns`, CSPRNG `webview_instance_id`, and `webview_action_digest_v2` are implemented in `srx-webview` and `srx-policy`. Full `v2` form/file-body wiring and persistent nonce custody remain open for `v0.4`.
 2. **Release and ADR gates:** Confirm `v0.1.0` `ADEMark` receipts, `v0.3` [spaces.md](./spaces.md) stability, `MN-1` `Mandrh` readiness, and a dedicated `v0.4` ADR accepting `VIEWPORT_RANGE` and `CapFlags::BROWSER_VIEWPORT_V1`.
 3. **macOS/Windows Tier B parity:** Decide whether non-Linux operators connect to a remote attested Linux `Mandrh` host or refuse Tier B locally until `bhyve`/WHP parity passes.
 4. **Tier A browser binary pinning:** Define operator verification rules (path allowlist and signature check) for externally installed Chromium binaries.
@@ -259,7 +259,7 @@ Enforce an explicit state machine inside the mediator and `srxd`:
 
 ### Target Files (`Create` / `Modify`)
 
-1. **`crates/srx-webview/src/profile.rs`** and **`crates/srx-policy/src/gate.rs`** (`Modify`, Phase 0 prerequisite): Require `WebviewApprovalReceipt` on all `SubmitForm` calls, pass wall-clock `now_ns`, use CSPRNG `webview_instance_id`, and upgrade `webview_action_digest` to `v2`.
+1. **`crates/srx-webview/src/profile.rs`** and **`crates/srx-policy/src/gate.rs`** (`Modify`, Phase 0 prerequisite — core guards implemented): Wire `webview_action_digest_v2` to real form/upload bytes and persist consumed approval nonces across restarts.
 2. **`adr/NNNN-browser.md`** (`Create`, future `v0.4` ADR): Accept `VIEWPORT_RANGE`, `CapFlags::BROWSER_VIEWPORT_V1`, Tier A allowlist, and `Mandrh` endpoint rules.
 3. **`crates/srx-proto/src/version.rs`** (`Modify`): Reserve `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 46`) and `VIEWPORT_RANGE` (`0x0DA0..=0x0DAF`).
 4. **`crates/srx-webview/src/types.rs`** and **`crates/srx-webview/src/cdp.rs`** (`Modify`/`Create`): Implement the takeover state machine, `L4` `--remote-debugging-pipe` mediator, default-deny per-method CDP allowlist, and `SIGKILL`-safe `ConfinedDir` cleanup.

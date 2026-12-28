@@ -355,6 +355,12 @@ pub fn webview_origin_sha256(normalized_origin: &str) -> [u8; 32] {
     out
 }
 
+/// Domain separator for v2 [`WebviewApprovalReceipt`] action digests.
+pub const WEBVIEW_ACTION_DIGEST_V2_DOMAIN: &[u8] = b"SRX-WEBVIEW-ACTION-V2\0";
+
+/// Maximum recommended TTL for single-use [`WebviewApprovalReceipt`] approvals (`60 s`).
+pub const MAX_WEBVIEW_APPROVAL_TTL_NS: i64 = 60 * 1_000_000_000;
+
 /// Computes the length-prefixed SHA-256 digest binding a browser action to its target.
 pub fn webview_action_digest(
     kind: &str,
@@ -378,6 +384,39 @@ pub fn webview_action_digest(
             hasher.update(name.as_bytes());
         }
         None => hasher.update([0u8]),
+    }
+    let digest = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
+
+/// Computes the v2 length-prefixed SHA-256 action digest binding profile, method, URL, and payload hashes.
+#[allow(clippy::too_many_arguments)]
+pub fn webview_action_digest_v2(
+    profile_id: &str,
+    kind: &str,
+    handle: &str,
+    method: &str,
+    target_url_sha256: &[u8; 32],
+    form_payload_sha256: Option<&[u8; 32]>,
+    upload_content_sha256: Option<&[u8; 32]>,
+) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(WEBVIEW_ACTION_DIGEST_V2_DOMAIN);
+    for field in [profile_id, kind, handle, method] {
+        hasher.update((field.len() as u64).to_le_bytes());
+        hasher.update(field.as_bytes());
+    }
+    hasher.update(target_url_sha256);
+    for opt in [form_payload_sha256, upload_content_sha256] {
+        match opt {
+            Some(bytes) => {
+                hasher.update([1u8]);
+                hasher.update(bytes);
+            }
+            None => hasher.update([0u8]),
+        }
     }
     let digest = hasher.finalize();
     let mut out = [0u8; 32];
@@ -955,5 +994,110 @@ mod tests {
                 Err(WebviewApprovalError::ScopeMismatch(field))
             );
         }
+    }
+
+    #[test]
+    fn webview_action_digest_v2_changes_on_every_bound_field() {
+        let url_a = [0x11u8; 32];
+        let url_b = [0x12u8; 32];
+        let body_a = [0x21u8; 32];
+        let body_b = [0x22u8; 32];
+        let upload_a = [0x31u8; 32];
+        let upload_b = [0x32u8; 32];
+
+        let base = webview_action_digest_v2(
+            "client-a",
+            "SubmitForm",
+            "@e1",
+            "POST",
+            &url_a,
+            Some(&body_a),
+            Some(&upload_a),
+        );
+        assert_ne!(
+            base,
+            webview_action_digest_v2(
+                "client-b",
+                "SubmitForm",
+                "@e1",
+                "POST",
+                &url_a,
+                Some(&body_a),
+                Some(&upload_a),
+            )
+        );
+        assert_ne!(
+            base,
+            webview_action_digest_v2(
+                "client-a",
+                "SubmitForm",
+                "@e1",
+                "PUT",
+                &url_a,
+                Some(&body_a),
+                Some(&upload_a),
+            )
+        );
+        assert_ne!(
+            base,
+            webview_action_digest_v2(
+                "client-a",
+                "SubmitForm",
+                "@e1",
+                "POST",
+                &url_b,
+                Some(&body_a),
+                Some(&upload_a),
+            )
+        );
+        assert_ne!(
+            base,
+            webview_action_digest_v2(
+                "client-a",
+                "SubmitForm",
+                "@e1",
+                "POST",
+                &url_a,
+                Some(&body_b),
+                Some(&upload_a),
+            )
+        );
+        assert_ne!(
+            base,
+            webview_action_digest_v2(
+                "client-a",
+                "SubmitForm",
+                "@e1",
+                "POST",
+                &url_a,
+                None,
+                Some(&upload_a),
+            )
+        );
+        assert_ne!(
+            base,
+            webview_action_digest_v2(
+                "client-a",
+                "SubmitForm",
+                "@e1",
+                "POST",
+                &url_a,
+                Some(&body_a),
+                Some(&upload_b),
+            )
+        );
+        assert_ne!(
+            base,
+            webview_action_digest_v2(
+                "client-a",
+                "SubmitForm",
+                "@e1",
+                "POST",
+                &url_a,
+                Some(&body_a),
+                None,
+            )
+        );
+        assert_eq!(MAX_WEBVIEW_APPROVAL_TTL_NS, 60 * 1_000_000_000);
     }
 }

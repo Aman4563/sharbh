@@ -224,6 +224,13 @@ struct ProfileState {
 
 static INSTANCE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
+fn current_unix_ns() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
 fn next_webview_instance_id() -> [u8; 16] {
     let seq = INSTANCE_COUNTER.fetch_add(1, Ordering::Relaxed);
     let nanos = SystemTime::now()
@@ -232,6 +239,9 @@ fn next_webview_instance_id() -> [u8; 16] {
         .unwrap_or(0);
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"SRX-WEBVIEW-INSTANCE-V1\0");
+    if let Ok(rand_bytes) = srx_sandbox::generate_forward_uuid() {
+        hasher.update(&rand_bytes);
+    }
     hasher.update(&std::process::id().to_le_bytes());
     hasher.update(&nanos.to_le_bytes());
     hasher.update(&seq.to_le_bytes());
@@ -255,6 +265,7 @@ pub struct IsolatedWebviewEngine {
     session_id: SessionId,
     webview_instance_id: [u8; 16],
     consumed_approval_nonces: Mutex<BTreeMap<[u8; 16], i64>>,
+    clock: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
 impl Default for IsolatedWebviewEngine {
@@ -267,7 +278,7 @@ impl IsolatedWebviewEngine {
     /// Creates a new isolated engine wired to an optional [`LoopbackPreviewProxy`].
     ///
     /// Defaults to fail-closed approval verification (`approval_verifying_key: None`) so
-    /// cross-origin `SubmitForm` and `FileUpload` actions fail unless configured with
+    /// all `SubmitForm` and `FileUpload` actions fail unless configured with
     /// [`Self::new_with_approval`] or [`Self::with_approval_authority`].
     pub fn new(
         preview_proxy: Option<Arc<LoopbackPreviewProxy>>,
@@ -284,7 +295,14 @@ impl IsolatedWebviewEngine {
             session_id: SessionId([0u8; 16]),
             webview_instance_id: next_webview_instance_id(),
             consumed_approval_nonces: Mutex::new(BTreeMap::new()),
+            clock: Arc::new(current_unix_ns),
         }
+    }
+
+    /// Overrides the wall-clock source used for receipt expiry checks (primarily for tests).
+    pub fn with_clock(mut self, clock: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Creates an isolated engine wired with a trusted Ed25519 approval verifying key.
@@ -923,18 +941,21 @@ impl IsolatedWebviewEngine {
                     .active_origin
                     .as_deref()
                     .is_some_and(|active| active.eq_ignore_ascii_case(&normalized_target));
-                if !same_origin {
-                    self.verify_action_approval(
-                        "SubmitForm",
-                        &target.handle,
-                        &normalized_target,
-                        None,
-                        state.frame_epoch,
-                        state.last_nav_ns.unwrap_or(0),
-                        approval_receipt.as_ref(),
-                        &format!("cross-origin form submit to {normalized_target}"),
-                    )?;
-                }
+                let scope_label = if same_origin {
+                    format!("same-origin form submit to {normalized_target}")
+                } else {
+                    format!("cross-origin form submit to {normalized_target}")
+                };
+                self.verify_action_approval(
+                    "SubmitForm",
+                    &target.handle,
+                    &normalized_target,
+                    None,
+                    state.frame_epoch,
+                    (self.clock)(),
+                    approval_receipt.as_ref(),
+                    &scope_label,
+                )?;
                 Ok(format!(
                     "submitted {} to {normalized_target}",
                     target.handle
@@ -975,7 +996,7 @@ impl IsolatedWebviewEngine {
                     &normalized_target,
                     Some(&file_name),
                     state.frame_epoch,
-                    state.last_nav_ns.unwrap_or(0),
+                    (self.clock)(),
                     approval_receipt.as_ref(),
                     &format!("file upload '{file_name}' to {normalized_target}"),
                 )?;

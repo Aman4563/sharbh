@@ -37,11 +37,12 @@ pub use engine::{
 pub use gate::{
     AgentPolicyGate, AgentToolPolicyInput, ExpectedWebviewApproval, LiveEmbedKind,
     LiveEmbedRequest, LiveEmbedVerdict, MAX_ACTIVE_LIVE_EMBEDS, MAX_WEBVIEW_APPROVAL_NONCES,
-    PTC_READ_ONLY_TOOLS, WEBVIEW_ACTION_DIGEST_DOMAIN, WEBVIEW_APPROVAL_RECEIPT_DOMAIN,
-    WebviewApprovalError, WebviewApprovalReceipt, classify_agent_tool,
-    ed25519_verifying_key_from_seed, evaluate_live_embed_policy, is_ptc_readonly_tool,
-    sign_webview_approval_receipt_from_seed, verify_webview_approval_receipt,
-    webview_action_digest, webview_approval_signing_bytes, webview_origin_sha256,
+    MAX_WEBVIEW_APPROVAL_TTL_NS, PTC_READ_ONLY_TOOLS, WEBVIEW_ACTION_DIGEST_DOMAIN,
+    WEBVIEW_ACTION_DIGEST_V2_DOMAIN, WEBVIEW_APPROVAL_RECEIPT_DOMAIN, WebviewApprovalError,
+    WebviewApprovalReceipt, classify_agent_tool, ed25519_verifying_key_from_seed,
+    evaluate_live_embed_policy, is_ptc_readonly_tool, sign_webview_approval_receipt_from_seed,
+    verify_webview_approval_receipt, webview_action_digest, webview_action_digest_v2,
+    webview_approval_signing_bytes, webview_origin_sha256,
 };
 pub use gateway::{
     GatewayAttestationError, MAX_ROUTE_ATTESTATION_HEADER_BYTES, encode_route_attestation_header,

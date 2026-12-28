@@ -1216,7 +1216,7 @@ pub trait WebviewHost: Send + Sync {
 ```
 
 * **Profile and vault isolation:** Partition cookies, cache, and storage per `BrowserProfileId`. Password autofill occurs strictly inside trusted UI chrome on a verified top-frame origin with explicit human gesture and `Zeroizing<String>`. `WebviewHost` exposes zero password-read methods to agent automation. Never harvest foreign browser SQLite cookie or password databases.
-* **`agent-browser` `@eN` protocol:** Bind every element handle `@eN` to a monotonic `frame_epoch`. Reject stale handles (`StaleElementEpoch`). Cross-origin `SubmitForm` and all `FileUpload` actions require a single-use Ed25519 `WebviewApprovalReceipt` verified by `srx-policy` over `(session_id, webview_instance_id, origin_sha256, frame_epoch, action_digest, approval_nonce)`.
+* **`agent-browser` `@eN` protocol:** Bind every element handle `@eN` to a monotonic `frame_epoch`. Reject stale handles (`StaleElementEpoch`). All `SubmitForm` (same-origin and cross-origin) and `FileUpload` actions require a single-use Ed25519 `WebviewApprovalReceipt` verified by `srx-policy` against wall-clock `now_ns` over `(session_id, webview_instance_id, origin_sha256, frame_epoch, action_digest, approval_nonce)`.
 * **SSRF and `EgressTier` guard:** Route loopback previews strictly through `PreviewProxy` (`<branch>-<hash>.localhost`, never wildcard `127.0.0.1`). Pin resolved IPs at dial time, recheck redirects, block metadata/RFC1918 ranges, and enforce `EgressTier::AirgapLocal`.
 
 ### 6.2 `srx-design` Design Mode Overlays (`v0.2.0`)
