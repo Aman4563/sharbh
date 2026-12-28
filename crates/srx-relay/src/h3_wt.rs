@@ -4,7 +4,7 @@
 //! Zero external QUIC crates and zero `unsafe` code. Default policy fails closed under `AirgapLocal`.
 
 use crate::RelayError;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::SocketAddr;
 use tokio::net::UdpSocket;
 
@@ -24,6 +24,7 @@ pub const MAX_WT_DATAGRAM_BYTES: usize = 1_200;
 pub const MAX_WT_CLOSE_REASON_BYTES: usize = 1_024;
 /// Hard ceiling for concurrent sessions held in one [`WebTransportSessionTable`].
 pub const MAX_WT_TABLE_SESSIONS: usize = 1_024;
+const MAX_WT_CLOSED_HISTORY: usize = 4_096;
 const MAX_WT_HANDSHAKE_FIELD_BYTES: usize = 2_048;
 
 /// RFC 9114 HTTP/3 frame types.
@@ -737,6 +738,8 @@ pub struct WebTransportSessionEntry {
 pub struct WebTransportSessionTable {
     max_sessions: usize,
     sessions: BTreeMap<u64, WebTransportSessionEntry>,
+    closed_ids: BTreeSet<u64>,
+    closed_order: VecDeque<u64>,
 }
 
 impl WebTransportSessionTable {
@@ -750,6 +753,8 @@ impl WebTransportSessionTable {
         Ok(Self {
             max_sessions,
             sessions: BTreeMap::new(),
+            closed_ids: BTreeSet::new(),
+            closed_order: VecDeque::new(),
         })
     }
 
@@ -764,6 +769,11 @@ impl WebTransportSessionTable {
         if quarter_stream_id > MAX_WT_QUARTER_STREAM_ID {
             return Err(RelayError::ConfigInvalid {
                 detail: "WebTransport quarter_stream_id exceeds RFC 9297 ceiling".to_owned(),
+            });
+        }
+        if self.closed_ids.contains(&quarter_stream_id) {
+            return Err(RelayError::ConfigInvalid {
+                detail: "closed WebTransport quarter_stream_id cannot be reused".to_owned(),
             });
         }
         let effective_cap = self.max_sessions.min(policy.max_sessions as usize);
@@ -808,11 +818,24 @@ impl WebTransportSessionTable {
                 entry.state = WebTransportSessionState::Draining;
                 Ok(())
             }
-            WebTransportCapsule::CloseSession { .. } => {
+            WebTransportCapsule::CloseSession { reason, .. } => {
+                if reason.len() > MAX_WT_CLOSE_REASON_BYTES || has_unsafe_text(reason) {
+                    return Err(RelayError::ConfigInvalid {
+                        detail: "invalid CLOSE_WEBTRANSPORT_SESSION reason".to_owned(),
+                    });
+                }
                 if self.sessions.remove(&quarter_stream_id).is_none() {
                     return Err(RelayError::ConfigInvalid {
                         detail: format!("unknown WebTransport session {quarter_stream_id}"),
                     });
+                }
+                if self.closed_order.len() >= MAX_WT_CLOSED_HISTORY
+                    && let Some(oldest) = self.closed_order.pop_front()
+                {
+                    self.closed_ids.remove(&oldest);
+                }
+                if self.closed_ids.insert(quarter_stream_id) {
+                    self.closed_order.push_back(quarter_stream_id);
                 }
                 Ok(())
             }
@@ -824,6 +847,16 @@ impl WebTransportSessionTable {
         &self,
         dgram: &WebTransportDatagram,
     ) -> Result<&WebTransportSessionEntry, RelayError> {
+        if dgram.quarter_stream_id > MAX_WT_QUARTER_STREAM_ID {
+            return Err(RelayError::ConfigInvalid {
+                detail: "WebTransport quarter_stream_id exceeds RFC 9297 ceiling".to_owned(),
+            });
+        }
+        if dgram.payload.len() > MAX_WT_DATAGRAM_BYTES {
+            return Err(RelayError::ConfigInvalid {
+                detail: "WebTransport datagram payload exceeds MTU limit".to_owned(),
+            });
+        }
         self.sessions
             .get(&dgram.quarter_stream_id)
             .ok_or_else(|| RelayError::ConfigInvalid {
@@ -872,12 +905,21 @@ impl WebTransportUdpConfig {
             });
         }
         if self.policy.max_sessions == 0
+            || (self.policy.max_sessions as usize) > MAX_WT_TABLE_SESSIONS
             || self.policy.max_datagram_bytes == 0
             || self.policy.max_datagram_bytes > MAX_WT_DATAGRAM_BYTES
         {
             return Err(RelayError::ConfigInvalid {
                 detail: "WebTransport UDP policy limits out of range".to_owned(),
             });
+        }
+        if self.policy.allowed_origins.is_empty() {
+            return Err(RelayError::ConfigInvalid {
+                detail: "WebTransport UDP policy requires at least one allowed origin".to_owned(),
+            });
+        }
+        for origin in &self.policy.allowed_origins {
+            validate_https_origin(origin)?;
         }
         Ok(())
     }
@@ -903,6 +945,12 @@ pub async fn recv_webtransport_udp_datagram(
         .recv_from(&mut buf)
         .await
         .map_err(|e| RelayError::Io(e.to_string()))?;
+    if !peer.ip().is_loopback() || peer.port() == 0 {
+        return Err(RelayError::ConfigInvalid {
+            detail: "WebTransport UDP datagram rejected from non-loopback or port-0 peer"
+                .to_owned(),
+        });
+    }
     let limit = cfg.policy.max_datagram_bytes.min(MAX_WT_DATAGRAM_BYTES);
     if n > limit {
         return Err(RelayError::ConfigInvalid {
@@ -1266,6 +1314,96 @@ mod tests {
                 .await
                 .is_err()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_udp_bad_origins_session_cap_closed_reuse_and_bad_close_reason()
+    -> Result<(), RelayError> {
+        let base_cfg = WebTransportUdpConfig {
+            listen_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            policy: WebTransportPolicy {
+                airgap_local: false,
+                allowed_origins: vec!["https://app.sharbh.dev".to_owned()],
+                max_sessions: 4,
+                max_datagram_bytes: MAX_WT_DATAGRAM_BYTES,
+            },
+        };
+        base_cfg.validate()?;
+
+        let mut empty_origins = base_cfg.clone();
+        empty_origins.policy.allowed_origins.clear();
+        assert!(empty_origins.validate().is_err());
+
+        for bad_origin in ["http://evil.example", "https://user@app.sharbh.dev"] {
+            let mut bad = base_cfg.clone();
+            bad.policy.allowed_origins = vec![bad_origin.to_owned()];
+            assert!(bad.validate().is_err());
+        }
+
+        let mut too_many = base_cfg.clone();
+        too_many.policy.max_sessions = (MAX_WT_TABLE_SESSIONS + 1) as u32;
+        assert!(too_many.validate().is_err());
+
+        let req = WebTransportConnectRequest {
+            alpn: "h3".to_owned(),
+            method: "CONNECT".to_owned(),
+            protocol: "webtransport".to_owned(),
+            scheme: "https".to_owned(),
+            authority: "relay.example:443".to_owned(),
+            path: "/wt".to_owned(),
+            origin: "https://app.sharbh.dev".to_owned(),
+        };
+        let mut table = WebTransportSessionTable::new(4)?;
+        table.open_session(&req, &base_cfg.policy, 11)?;
+
+        // Invalid close reasons fail without removing the session.
+        for bad_reason in [
+            "bad\u{202E}reason".to_owned(),
+            "ctrl\nreason".to_owned(),
+            "x".repeat(MAX_WT_CLOSE_REASON_BYTES + 1),
+        ] {
+            assert!(
+                table
+                    .apply_capsule(
+                        11,
+                        &WebTransportCapsule::CloseSession {
+                            error_code: 1,
+                            reason: bad_reason,
+                        },
+                    )
+                    .is_err()
+            );
+        }
+        assert!(table.get(11).is_some());
+
+        // Direct accept_datagram rejects out-of-range quarter_stream_id and oversized payload.
+        assert!(
+            table
+                .accept_datagram(&WebTransportDatagram {
+                    quarter_stream_id: MAX_WT_QUARTER_STREAM_ID + 1,
+                    payload: b"ok".to_vec(),
+                })
+                .is_err()
+        );
+        assert!(
+            table
+                .accept_datagram(&WebTransportDatagram {
+                    quarter_stream_id: 11,
+                    payload: vec![0u8; MAX_WT_DATAGRAM_BYTES + 1],
+                })
+                .is_err()
+        );
+
+        // Closed quarter_stream_id cannot be reused.
+        table.apply_capsule(
+            11,
+            &WebTransportCapsule::CloseSession {
+                error_code: 0,
+                reason: "done".to_owned(),
+            },
+        )?;
+        assert!(table.open_session(&req, &base_cfg.policy, 11).is_err());
         Ok(())
     }
 }
