@@ -5,8 +5,8 @@
 
 pub mod a2a;
 pub mod acp_client;
-pub mod ag_ui;
 pub mod acp_worker;
+pub mod ag_ui;
 pub mod cas;
 pub mod codemode;
 pub mod contract;
@@ -34,12 +34,12 @@ pub use acp_client::{
     AcpPromptOutcome, AcpPromptUpdate, AcpStreamClient, ExternalAcpExecutor,
     MAX_ACP_DRAINED_UPDATES, MAX_ACP_FRAME_BYTES, SandboxedAcpSession,
 };
-pub use ag_ui::{AgUiEvent, MAX_AG_UI_EVENT_BYTES, decode_ag_ui_sse_frame, encode_ag_ui_sse_frame};
 pub use acp_worker::{
     ACP_IDLE_REAP_SECS, AcpCliKind, AcpConfinementProfile, AcpSubprocessAdapter,
     MAX_ACP_CHILDREN_PER_SESSION, MAX_ACP_JSONRPC_LINE_BYTES, spill_tool_output_if_needed,
     translate_acp_jsonrpc_line,
 };
+pub use ag_ui::{AgUiEvent, MAX_AG_UI_EVENT_BYTES, decode_ag_ui_sse_frame, encode_ag_ui_sse_frame};
 pub use cas::{
     CheckpointLedger, DEFAULT_MAX_CAS_BLOBS, DEFAULT_MAX_CAS_BYTES, FileTurnCheckpoint,
     MAX_CHECKPOINT_ENTRIES, MemoryCasStore, sha256_blob,

@@ -1070,9 +1070,7 @@ impl DaemonRuntime {
     /// Records a cooperative turn interrupt event (`CMD_CHAT_INTERRUPT`).
     pub fn handle_chat_interrupt(&self, req: &ChatSessionIdReq) -> Result<bool, DaemonError> {
         let _ = parse_uuid16(&req.session_id, "session_id")?;
-<<<<<<< HEAD
         self.cuj1_request_cancel(&req.session_id)?;
-=======
         let cancelled = self.chat_workers.cancel_session(&req.session_id);
         let emit_ids = if cancelled.is_empty() {
             vec!["active".to_owned()]
@@ -1091,7 +1089,6 @@ impl DaemonRuntime {
                 let _ = self.publish_daemon_event("chat", json);
             }
         }
->>>>>>> 8e4346030 (feat(sandbox,agent,srxd): wire srx-proxy keychain/SSE, confined ACP worker, and srxd chat dispatch)
         self.append_oc_audit(
             "srxd:chat",
             "chat_interrupt",
