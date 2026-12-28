@@ -12,6 +12,7 @@ proptest! {
         srx_id in any::<[u8; 32]>(),
         vault_epoch in any::<u64>(),
     ) {
+        prop_assume!(srx_id != [0u8; 32] && vault_epoch > 0);
         let ctx = IdentityCtxTlv {
             srx_id,
             vault_epoch,
@@ -31,6 +32,16 @@ proptest! {
                 prop_assert_eq!(parsed, Ok(ctx));
             }
         }
+    }
+
+    #[test]
+    fn identity_ctx_tlv_rejects_zero_epoch(srx_id in any::<[u8; 32]>()) {
+        let bad = IdentityCtxTlv {
+            srx_id,
+            vault_epoch: 0,
+        }
+        .to_tlv_entry();
+        prop_assert!(IdentityCtxTlv::from_tlv_entry(&bad).is_err());
     }
 
     #[test]

@@ -331,9 +331,15 @@ impl IdentityCtxTlv {
         }
         let mut epoch_bytes = [0u8; 8];
         epoch_bytes.copy_from_slice(&entry.value[32..40]);
+        let vault_epoch = u64::from_le_bytes(epoch_bytes);
+        if vault_epoch == 0 {
+            return Err(ProtoError::Codec(
+                "identity context TLV vault_epoch must be non-zero".into(),
+            ));
+        }
         Ok(Self {
             srx_id,
-            vault_epoch: u64::from_le_bytes(epoch_bytes),
+            vault_epoch,
         })
     }
 }
@@ -835,6 +841,13 @@ mod tests {
         .to_tlv_entry();
         nonzero_flags.flags = 1;
         assert!(IdentityCtxTlv::from_tlv_entry(&nonzero_flags).is_err());
+
+        let zero_epoch = IdentityCtxTlv {
+            srx_id: [0xAB; 32],
+            vault_epoch: 0,
+        }
+        .to_tlv_entry();
+        assert!(IdentityCtxTlv::from_tlv_entry(&zero_epoch).is_err());
     }
 
     #[test]
