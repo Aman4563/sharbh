@@ -2355,6 +2355,7 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 .root()
                 .map_err(|e| e.to_string())?
                 .map_or(1, |r| r.min_envelope_ver);
+            drop(store);
             let required_min_ver = policy_min.max(min_envelope_ver.unwrap_or(1));
             if !pqc && required_min_ver >= IDENTITY_ENVELOPE_VER_V2_XWING {
                 return emit_envelope_downgrade_rejected(json, required_min_ver);
