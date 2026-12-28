@@ -3,9 +3,12 @@
 //! A handler holds one permit of its lane while it runs. Lanes do not wait for each other.
 
 use srx_proto::rpc_kind::{
-    ACP_RANGE_END, ACP_RANGE_START, CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST,
-    CMD_LLM_POOL_HYDRATE, CMD_LLM_POOL_SYNC, CMD_POOL_ACTION, CMD_POOL_STATUS, CMD_PRESSURE_UPDATE,
-    CMD_PTC_RESUME, CMD_QUOTA_SUMMARY, DAP_RANGE_END, DAP_RANGE_START, LSP_RANGE_END,
+    ACP_RANGE_END, ACP_RANGE_START, CMD_AUDIT_ENVELOPE, CMD_CACHE_EXPLAIN, CMD_CACHE_LEASE_PIN,
+    CMD_CONTEXT_IR_EXPORT, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_POOL_HYDRATE,
+    CMD_LLM_POOL_SYNC, CMD_OUTBOX_DISCARD, CMD_OUTBOX_LIST, CMD_OUTBOX_PROMOTE, CMD_POOL_ACTION,
+    CMD_POOL_STATUS, CMD_PRESSURE_UPDATE, CMD_PTC_RESUME, CMD_QUOTA_SUMMARY,
+    CMD_REPLAY_BRANCH_FORK, CMD_REPLAY_TAPE_INSPECT, CMD_RULE_INSPECT, CMD_RULE_LIST,
+    CMD_RULE_PROMOTE, CMD_RULE_QUARANTINE, DAP_RANGE_END, DAP_RANGE_START, LSP_RANGE_END,
     LSP_RANGE_START, MCP_EXT_RANGE_END, MCP_EXT_RANGE_START, SCIP_RANGE_END, SCIP_RANGE_START,
     SWARM_LOOP_START, SWARM_WORK_DISPATCH,
 };
@@ -46,7 +49,7 @@ const ROUTINE_LANE_PERMITS: u16 = 2;
 
 /// The lane that admits one RPC kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Lane {
+pub enum Lane {
     /// `CMD_PING` and `CMD_SHUTDOWN`. They read and drain the kernel and audit stores behind
     /// their mutexes, so they run beside the other lanes.
     Control,
@@ -82,7 +85,7 @@ pub(crate) enum Lane {
 }
 
 impl Lane {
-    pub(crate) const fn for_kind(kind: u16) -> Self {
+    pub const fn for_kind(kind: u16) -> Self {
         match kind {
             CMD_PING
             | CMD_SHUTDOWN
@@ -90,9 +93,20 @@ impl Lane {
             | CMD_COLLAB_LEAVE
             | CMD_COLLAB_FOLLOW
             | CMD_COLLAB_VOICE_STATE
-            | CMD_COLLAB_PEER_CURSORS => Self::Control,
+            | CMD_COLLAB_PEER_CURSORS
+            | CMD_REPLAY_TAPE_INSPECT
+            | CMD_OUTBOX_LIST
+            | CMD_CONTEXT_IR_EXPORT
+            | CMD_CACHE_EXPLAIN
+            | CMD_RULE_LIST
+            | CMD_RULE_INSPECT => Self::Control,
             CMD_LEASE_REQUEST | CMD_LEASE_RELEASE | CMD_PRESSURE_UPDATE | CMD_LLM_POOL_SYNC
-            | CMD_LLM_POOL_HYDRATE | CMD_AUDIT_ENVELOPE => Self::Relay,
+            | CMD_LLM_POOL_HYDRATE | CMD_AUDIT_ENVELOPE | CMD_CACHE_LEASE_PIN => Self::Relay,
+            CMD_REPLAY_BRANCH_FORK
+            | CMD_OUTBOX_PROMOTE
+            | CMD_OUTBOX_DISCARD
+            | CMD_RULE_PROMOTE
+            | CMD_RULE_QUARANTINE => Self::Serial,
             CMD_MCP_PROBE | CMD_MCP_CALL | MCP_EXT_RANGE_START..=MCP_EXT_RANGE_END => Self::Mcp,
             LSP_RANGE_START..=LSP_RANGE_END | SCIP_RANGE_START..=SCIP_RANGE_END => Self::Lsp,
             DAP_RANGE_START..=DAP_RANGE_END => Self::Debug,
@@ -125,7 +139,7 @@ impl Lane {
 }
 
 /// One semaphore per [`Lane`].
-pub(crate) struct RpcLanes {
+pub struct RpcLanes {
     control: Arc<Semaphore>,
     serial: Arc<Semaphore>,
     relay: Arc<Semaphore>,
@@ -141,8 +155,14 @@ pub(crate) struct RpcLanes {
     routine: Arc<Semaphore>,
 }
 
+impl Default for RpcLanes {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl RpcLanes {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             control: Arc::new(Semaphore::new(usize::from(CONTROL_LANE_PERMITS))),
             serial: Arc::new(Semaphore::new(1)),
@@ -160,7 +180,7 @@ impl RpcLanes {
         }
     }
 
-    pub(crate) const fn semaphore(&self, lane: Lane) -> &Arc<Semaphore> {
+    pub const fn semaphore(&self, lane: Lane) -> &Arc<Semaphore> {
         match lane {
             Lane::Control => &self.control,
             Lane::Serial => &self.serial,

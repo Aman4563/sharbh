@@ -22,7 +22,7 @@ pub mod ptc_crypto;
 pub mod ptc_mcp;
 pub mod pty_mgr;
 pub mod roam;
-mod rpc_lanes;
+pub mod rpc_lanes;
 pub mod server;
 mod shell;
 pub mod spaces;
@@ -2235,7 +2235,11 @@ impl DaemonRuntime {
             | CapFlags::ROAM_PARITY_V1.bits()
             | CapFlags::PTY_CURSOR_V1.bits()
             | CapFlags::TEAM_SPACES_V1.bits()
-            | CapFlags::BROWSER_VIEWPORT_V1.bits(),
+            | CapFlags::BROWSER_VIEWPORT_V1.bits()
+            | CapFlags::REPLAY_TAPE_V2.bits()
+            | CapFlags::SHADOW_OUTBOX_V1.bits()
+            | CapFlags::CONTEXT_IR_V1.bits()
+            | CapFlags::LOCAL_RULES_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
