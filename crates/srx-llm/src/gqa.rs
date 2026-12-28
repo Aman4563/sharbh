@@ -129,12 +129,14 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "arcee" => Some("arcee"),
         "llama4" => Some("llama4"),
         "nemotron" => Some("nemotron"),
+        "internlm2" => Some("internlm2"),
+        "minicpm" => Some("minicpm"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -168,6 +170,7 @@ impl ArchSpec {
                         | "qwen3moe"
                         | "granitemoe"
                         | "phimoe"
+                        | "minicpm"
                 ));
             (raw_expert_count, used, norm)
         } else {
@@ -381,6 +384,12 @@ impl ArchSpec {
         };
         let embed_scale = if arch == "gemma3" {
             (embedding_length as f32).sqrt()
+        } else if arch == "minicpm" {
+            let es = meta_f32(ct, "minicpm.embedding_scale").unwrap_or(12.0);
+            if !es.is_finite() || es <= 0.0 {
+                candle_core::bail!("invalid embedding_scale={es}");
+            }
+            es
         } else if matches!(arch, "granite" | "granitemoe") {
             let es = meta_f32(ct, &format!("{prefix}.embedding_scale")).unwrap_or(1.0);
             if !es.is_finite() || es <= 0.0 {
@@ -405,7 +414,14 @@ impl ArchSpec {
         };
         let attn_scale_override = if matches!(
             arch,
-            "granite" | "granitemoe" | "smollm3" | "mistral3" | "seed_oss" | "arcee" | "llama4"
+            "granite"
+                | "granitemoe"
+                | "smollm3"
+                | "mistral3"
+                | "seed_oss"
+                | "arcee"
+                | "llama4"
+                | "minicpm"
         ) {
             match meta_f32(ct, &format!("{prefix}.attention.scale")) {
                 Some(s) => {
@@ -469,7 +485,14 @@ impl ArchSpec {
             None
         };
         let use_post_rope_qk_l2_norm = arch == "llama4" && expert_count != 128;
-        let residual_scale = if matches!(arch, "granite" | "granitemoe") {
+        let residual_scale = if arch == "minicpm" {
+            let default_rs = 1.4_f32 / (block_count as f32).sqrt();
+            let rs = meta_f32(ct, "minicpm.residual_scale").unwrap_or(default_rs);
+            if !rs.is_finite() || rs <= 0.0 {
+                candle_core::bail!("invalid residual_scale={rs}");
+            }
+            rs
+        } else if matches!(arch, "granite" | "granitemoe") {
             let rs = meta_f32(ct, &format!("{prefix}.residual_scale")).unwrap_or(1.0);
             if !rs.is_finite() || rs <= 0.0 {
                 candle_core::bail!("invalid residual_scale={rs}");
@@ -478,7 +501,14 @@ impl ArchSpec {
         } else {
             1.0
         };
-        let logit_scale = if matches!(arch, "granite" | "granitemoe" | "command-r" | "cohere2") {
+        let logit_scale = if arch == "minicpm" {
+            let default_ls = (embedding_length as f32) / 256.0;
+            let ls = meta_f32(ct, "minicpm.logit_scale").unwrap_or(default_ls);
+            if !ls.is_finite() || ls <= 0.0 {
+                candle_core::bail!("invalid logit_scale={ls}");
+            }
+            ls
+        } else if matches!(arch, "granite" | "granitemoe" | "command-r" | "cohere2") {
             let ls = meta_f32(ct, &format!("{prefix}.logit_scale")).unwrap_or(1.0);
             if !ls.is_finite() || ls <= 0.0 {
                 candle_core::bail!("invalid logit_scale={ls}");
@@ -717,9 +747,22 @@ impl TokenEmbedding {
 
 #[derive(Debug)]
 enum GateUpProj {
-    Fused { gate_up: QMatMul, inter: usize },
-    Split { gate: QMatMul, up: QMatMul },
-    NonGated { up: QMatMul, up_b: Option<Tensor> },
+    Fused {
+        gate_up: QMatMul,
+        inter: usize,
+        gate_b: Option<Tensor>,
+        up_b: Option<Tensor>,
+    },
+    Split {
+        gate: QMatMul,
+        up: QMatMul,
+        gate_b: Option<Tensor>,
+        up_b: Option<Tensor>,
+    },
+    NonGated {
+        up: QMatMul,
+        up_b: Option<Tensor>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -751,7 +794,12 @@ impl DenseFfn {
     fn forward(&self, x: &Tensor) -> candle_core::Result<Tensor> {
         let seq_len = if x.rank() == 3 { x.dim(1)? } else { 1 };
         let act = match &self.gate_up {
-            GateUpProj::Fused { gate_up, inter } => {
+            GateUpProj::Fused {
+                gate_up,
+                inter,
+                gate_b,
+                up_b,
+            } => {
                 let gu = gate_up.forward(x)?;
                 let is_single_row = matches!(gu.dims(), [1, 1, _] | [1, _]);
                 let gate_raw = gu.narrow(candle_core::D::Minus1, 0, *inter)?;
@@ -761,11 +809,19 @@ impl DenseFfn {
                 } else {
                     (gate_raw.contiguous()?, up_raw.contiguous()?)
                 };
+                let gate = add_bias(gate, gate_b.as_ref(), seq_len)?;
+                let up = add_bias(up, up_b.as_ref(), seq_len)?;
                 (self.activation.apply(&gate)? * up)?
             }
-            GateUpProj::Split { gate, up } => {
-                let g = self.activation.apply(&gate.forward(x)?)?;
-                let u = up.forward(x)?;
+            GateUpProj::Split {
+                gate,
+                up,
+                gate_b,
+                up_b,
+            } => {
+                let g_in = add_bias(gate.forward(x)?, gate_b.as_ref(), seq_len)?;
+                let g = self.activation.apply(&g_in)?;
+                let u = add_bias(up.forward(x)?, up_b.as_ref(), seq_len)?;
                 (g * u)?
             }
             GateUpProj::NonGated { up, up_b } => {
@@ -1201,7 +1257,7 @@ struct GqaLayer {
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, and Nemotron.
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, and MiniCPM.
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -3110,7 +3166,8 @@ fn load_gqa_layers<R: Read + Seek>(
             {
                 let sh_gate_name = format!("{pfx}.ffn_gate_shexp.weight");
                 let sh_up_name = format!("{pfx}.ffn_up_shexp.weight");
-                let sh_gate_up = load_gate_up_proj(ct, reader, &sh_gate_name, &sh_up_name, device)?;
+                let sh_gate_up =
+                    load_gate_up_proj(ct, reader, &sh_gate_name, &sh_up_name, None, None, device)?;
                 let sh_down = QMatMul::from_qtensor(ct.tensor(
                     reader,
                     &format!("{pfx}.ffn_down_shexp.weight"),
@@ -3260,6 +3317,21 @@ fn load_gqa_layers<R: Read + Seek>(
         } else {
             let gate_name = format!("{pfx}.ffn_gate.weight");
             let up_name = format!("{pfx}.ffn_up.weight");
+            let gate_b_name = format!("{pfx}.ffn_gate.bias");
+            let up_b_name = format!("{pfx}.ffn_up.bias");
+            let down_b_name = format!("{pfx}.ffn_down.bias");
+            let gate_b = load_opt_f32_bias(ct, reader, &gate_b_name, device)?;
+            let up_b = load_opt_f32_bias(ct, reader, &up_b_name, device)?;
+            let down_b = load_opt_f32_bias(ct, reader, &down_b_name, device)?;
+            if let Some(ref b) = down_b
+                && b.dims() != [1, 1, spec.embedding_length]
+            {
+                candle_core::bail!(
+                    "{down_b_name} shape mismatch: expected [1, 1, {}], got {:?}",
+                    spec.embedding_length,
+                    b.dims()
+                );
+            }
             let gate_up = if !ct.tensor_infos.contains_key(&gate_name)
                 && let Some(up_info) = ct.tensor_infos.get(&up_name)
             {
@@ -3282,10 +3354,31 @@ fn load_gqa_layers<R: Read + Seek>(
                         "fused {up_name} inter mismatch: metadata {arch_prefix}.feed_forward_length={expected_inter}, tensor inter={inter}"
                     );
                 }
+                if let Some(ref b) = gate_b
+                    && b.dims() != [1, 1, inter]
+                {
+                    candle_core::bail!(
+                        "{gate_b_name} shape mismatch: expected [1, 1, {inter}], got {:?}",
+                        b.dims()
+                    );
+                }
+                if let Some(ref b) = up_b
+                    && b.dims() != [1, 1, inter]
+                {
+                    candle_core::bail!(
+                        "{up_b_name} shape mismatch: expected [1, 1, {inter}], got {:?}",
+                        b.dims()
+                    );
+                }
                 let gate_up = QMatMul::from_qtensor(ct.tensor(reader, &up_name, device)?)?;
-                GateUpProj::Fused { gate_up, inter }
+                GateUpProj::Fused {
+                    gate_up,
+                    inter,
+                    gate_b,
+                    up_b,
+                }
             } else {
-                load_gate_up_proj(ct, reader, &gate_name, &up_name, device)?
+                load_gate_up_proj(ct, reader, &gate_name, &up_name, gate_b, up_b, device)?
             };
             let down = QMatMul::from_qtensor(ct.tensor(
                 reader,
@@ -3300,7 +3393,7 @@ fn load_gqa_layers<R: Read + Seek>(
             LayerFfn::Dense(DenseFfn {
                 gate_up,
                 down,
-                down_b: None,
+                down_b,
                 activation,
             })
         };
@@ -4278,20 +4371,66 @@ fn load_gate_up_proj<R: Read + Seek>(
     reader: &mut R,
     gate_name: &str,
     up_name: &str,
+    gate_b: Option<Tensor>,
+    up_b: Option<Tensor>,
     device: &Device,
 ) -> candle_core::Result<GateUpProj> {
     if let Some((gate_up, row_lens)) =
         try_load_fused_2d_qmatmul(ct, reader, &[gate_name, up_name], device)?
         && row_lens[0] == row_lens[1]
     {
+        let inter = row_lens[0];
+        if let Some(ref b) = gate_b
+            && b.dims() != [1, 1, inter]
+        {
+            candle_core::bail!(
+                "{gate_name} bias shape mismatch: expected [1, 1, {inter}], got {:?}",
+                b.dims()
+            );
+        }
+        if let Some(ref b) = up_b
+            && b.dims() != [1, 1, inter]
+        {
+            candle_core::bail!(
+                "{up_name} bias shape mismatch: expected [1, 1, {inter}], got {:?}",
+                b.dims()
+            );
+        }
         return Ok(GateUpProj::Fused {
             gate_up,
-            inter: row_lens[0],
+            inter,
+            gate_b,
+            up_b,
         });
     }
-    let gate = QMatMul::from_qtensor(ct.tensor(reader, gate_name, device)?)?;
-    let up = QMatMul::from_qtensor(ct.tensor(reader, up_name, device)?)?;
-    Ok(GateUpProj::Split { gate, up })
+    let gate_q = ct.tensor(reader, gate_name, device)?;
+    let gate_inter = gate_q.shape().dims().first().copied().unwrap_or(0);
+    if let Some(ref b) = gate_b
+        && b.dims() != [1, 1, gate_inter]
+    {
+        candle_core::bail!(
+            "{gate_name} bias shape mismatch: expected [1, 1, {gate_inter}], got {:?}",
+            b.dims()
+        );
+    }
+    let up_q = ct.tensor(reader, up_name, device)?;
+    let up_inter = up_q.shape().dims().first().copied().unwrap_or(0);
+    if let Some(ref b) = up_b
+        && b.dims() != [1, 1, up_inter]
+    {
+        candle_core::bail!(
+            "{up_name} bias shape mismatch: expected [1, 1, {up_inter}], got {:?}",
+            b.dims()
+        );
+    }
+    let gate = QMatMul::from_qtensor(gate_q)?;
+    let up = QMatMul::from_qtensor(up_q)?;
+    Ok(GateUpProj::Split {
+        gate,
+        up,
+        gate_b,
+        up_b,
+    })
 }
 
 fn load_opt_output_bias<R: Read + Seek>(

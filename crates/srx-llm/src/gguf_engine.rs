@@ -75,6 +75,8 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "arcee"
             | "llama4"
             | "nemotron"
+            | "internlm2"
+            | "minicpm"
     )
 }
 
@@ -273,6 +275,7 @@ enum ChatTemplateStyle {
     SeedOss,
     CommandR,
     Mistral,
+    MiniCpm,
     Raw,
 }
 
@@ -1122,7 +1125,7 @@ fn collect_stop_tokens(
     (stops, eot)
 }
 
-/// Detects `ChatML`, `Llama-3`, `Llama-4`, `Glm4`, `Harmony`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Exaone`, `SeedOss`, `CommandR`, `Mistral`, or raw prompt style from embedded tokenizer special tokens.
+/// Detects `ChatML`, `Llama-3`, `Llama-4`, `Glm4`, `Harmony`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Exaone`, `SeedOss`, `CommandR`, `Mistral`, `MiniCpm`, or raw prompt style from embedded tokenizer special tokens.
 fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateStyle, bool) {
     let has_tok = |t: &str| tokenizer.token_to_id(t).is_some_and(|id| id < vocab_u32);
     let has_think = has_tok("<think>") && has_tok("</think>");
@@ -1170,6 +1173,8 @@ fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateS
         (ChatTemplateStyle::CommandR, has_think)
     } else if has_tok("[INST]") && has_tok("[/INST]") {
         (ChatTemplateStyle::Mistral, has_think)
+    } else if has_tok("<用户>") && has_tok("<AI>") {
+        (ChatTemplateStyle::MiniCpm, has_think)
     } else {
         (ChatTemplateStyle::Raw, has_think)
     }
@@ -1310,6 +1315,13 @@ fn format_instruct_prompt<'a>(
                 std::borrow::Cow::Owned(format!(
                     "<|START_OF_TURN_TOKEN|><|USER_TOKEN|>{prompt}<|END_OF_TURN_TOKEN|><|START_OF_TURN_TOKEN|><|CHATBOT_TOKEN|>"
                 ))
+            }
+        }
+        ChatTemplateStyle::MiniCpm => {
+            if prompt.contains("<用户>") {
+                std::borrow::Cow::Borrowed(prompt)
+            } else {
+                std::borrow::Cow::Owned(format!("<用户>{prompt}<AI>"))
             }
         }
     }
@@ -1555,6 +1567,8 @@ fn load_weights_on_device(
         "arcee" => Some("arcee"),
         "llama4" => Some("llama4"),
         "nemotron" => Some("nemotron"),
+        "internlm2" => Some("internlm2"),
+        "minicpm" => Some("minicpm"),
         _ => None,
     };
     let n_expert = prefix
@@ -1587,6 +1601,8 @@ fn load_weights_on_device(
                     | "arcee"
                     | "llama4"
                     | "nemotron"
+                    | "internlm2"
+                    | "minicpm"
             )
             || n_expert > 1)
     {
@@ -2188,6 +2204,26 @@ mod tests {
         );
         assert!(super::INSTRUCT_EOT_TOKENS.contains(&"<|END_OF_TURN_TOKEN|>"));
 
+        let mut minicpm_vocab = Vocab::default();
+        minicpm_vocab.insert("<用户>".to_owned(), 0u32);
+        minicpm_vocab.insert("<AI>".to_owned(), 1u32);
+        let minicpm_tok = Tokenizer::new(BPE::new(minicpm_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&minicpm_tok, 2),
+            (ChatTemplateStyle::MiniCpm, false)
+        );
+
+        let mut minicpm_chatml_vocab = Vocab::default();
+        minicpm_chatml_vocab.insert("<|im_start|>".to_owned(), 0u32);
+        minicpm_chatml_vocab.insert("<|im_end|>".to_owned(), 1u32);
+        minicpm_chatml_vocab.insert("<用户>".to_owned(), 2u32);
+        minicpm_chatml_vocab.insert("<AI>".to_owned(), 3u32);
+        let minicpm_chatml_tok = Tokenizer::new(BPE::new(minicpm_chatml_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&minicpm_chatml_tok, 4),
+            (ChatTemplateStyle::ChatMl, false)
+        );
+
         let mut raw_vocab = Vocab::default();
         raw_vocab.insert("hi".to_owned(), 0u32);
         let raw_tok = Tokenizer::new(BPE::new(raw_vocab, Vec::new()));
@@ -2652,6 +2688,36 @@ mod tests {
                 &wrapped_cmdr
             ),
             wrapped_cmdr
+        );
+
+        // MiniCpm wrapping, EditPredict raw preservation, and idempotency.
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::MiniCpm,
+                false,
+                ModelIntent::EditPredict,
+                &json_g,
+                "fn main() {}"
+            ),
+            "fn main() {}"
+        );
+        let wrapped_minicpm = format_instruct_prompt(
+            ChatTemplateStyle::MiniCpm,
+            false,
+            ModelIntent::Quick,
+            &json_g,
+            "hello",
+        );
+        assert_eq!(wrapped_minicpm, "<用户>hello<AI>");
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::MiniCpm,
+                false,
+                ModelIntent::Quick,
+                &json_g,
+                &wrapped_minicpm
+            ),
+            wrapped_minicpm
         );
     }
 
