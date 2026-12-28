@@ -6,6 +6,7 @@ use crate::gpui::tokens::{
     morph_chip_radius_px, morph_chrome_bg_palette, morph_control_radius_px, morph_inner_radius_px,
     morph_pill_radius_px, pill_padding_metrics, rgba8, tv_capsule_palette, zone1_accent_border_ref,
 };
+use crate::gpui::widgets::{OverflowBarEntry, render_overflow_bar};
 use crate::gpui_app::{ReviewSubTab, SettingsSection, SharbhDesktopView, native_backend_label};
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -758,9 +759,11 @@ fn icon_btn(
 /// Renders the calm 24 px bottom status bar with sealed pending-approval signal.
 pub fn render_status_bar(
     view: &SharbhDesktopView,
-    narrow_desktop: bool,
+    viewport_w: u32,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
+    let narrow_desktop = viewport_w < 768;
+    let right_budget_px = viewport_w.saturating_sub(360).max(180);
     let theme_id = view.shell.theme_ref();
     let spec = view.shell.active_palette();
     let spec = &spec;
@@ -937,334 +940,410 @@ pub fn render_status_bar(
                 .text_color(rgba8(chrome.fg_secondary))
                 .child(view.status_message.clone()),
         )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .flex_shrink_0()
-                .min_w_0()
-                .overflow_hidden()
-                .gap(px(dm.item_gap_px as f32))
-                .when(live.plugins_safe_mode, |el| {
-                    el.child(
-                        div()
-                            .id("status-plugins-safe-mode")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .rounded(px(status_chip_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(chrome.status_warn))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba8(chrome.status_warn))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_inspector(Some(srx_kit::ToolId::Plugins));
-                                cx.notify();
-                            }))
-                            .child(icon("package", 11.0, chrome.status_warn))
-                            .child("Plugins: SAFE"),
-                    )
-                })
-                .when(valid_slot_count > 0, |el| {
-                    el.child(
-                        div()
-                            .id("status-plugin-slots")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .rounded(px(status_chip_r))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_inspector(Some(srx_kit::ToolId::Plugins));
-                                cx.notify();
-                            }))
-                            .child(icon("package", 11.0, chrome.accent_primary))
-                            .child(format!("{valid_slot_count} slots")),
-                    )
-                })
-                .when_some(mesh_badge, |el, label| {
-                    el.child(
-                        div()
-                            .id("status-mesh-badge")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .rounded(px(status_chip_r))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_color(rgba8(if mesh_alert {
-                                chrome.status_warn
-                            } else {
-                                chrome.accent_primary
-                            }))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_settings_section(SettingsSection::Diagnostics);
-                                cx.notify();
-                            }))
-                            .child(icon(
-                                "layers",
-                                11.0,
-                                if mesh_alert {
-                                    chrome.status_warn
-                                } else {
-                                    chrome.accent_primary
-                                },
-                            ))
-                            .child(label),
-                    )
-                })
-                .when_some(id_badge, |el, label| {
-                    el.child(
-                        div()
-                            .id("status-identity-badge")
-                            .debug_selector(|| "status-identity-badge".to_owned())
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .rounded(px(status_chip_r))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_color(rgba8(if id_airgap {
-                                chrome.status_warn
-                            } else {
-                                chrome.accent_primary
-                            }))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_identity_popover();
-                                cx.notify();
-                            }))
-                            .child(icon(
-                                "shield",
-                                11.0,
-                                if id_airgap {
-                                    chrome.status_warn
-                                } else {
-                                    chrome.accent_primary
-                                },
-                            ))
-                            .child(label),
-                    )
-                })
-                .when_some(blob_badge, |el, label| {
-                    el.child(
-                        div()
-                            .id("status-blob-badge")
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .rounded(px(status_chip_r))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_color(rgba8(if blob_truncated {
-                                chrome.status_warn
-                            } else {
-                                chrome.accent_primary
-                            }))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_settings_section(SettingsSection::Diagnostics);
-                                cx.notify();
-                            }))
-                            .child(icon(
-                                "package",
-                                11.0,
-                                if blob_truncated {
-                                    chrome.status_warn
-                                } else {
-                                    chrome.accent_primary
-                                },
-                            ))
-                            .child(label),
-                    )
-                })
-                .when_some(alert_slot_label, |el, label| {
-                    el.child(
-                        div()
-                            .id("status-alert-slot")
-                            .debug_selector(|| "status-alert-slot".to_owned())
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .rounded(px(status_chip_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(chrome.status_warn))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba8(chrome.status_warn))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open_settings_section(SettingsSection::Diagnostics);
-                                cx.notify();
-                            }))
-                            .child(icon("shield", 11.0, chrome.status_warn))
-                            .child(label),
-                    )
-                })
-                .when_some(quota_chip.or(usage_chip), |el, (label, alert)| {
-                    el.child(
-                        div()
-                            .id("status-quota-pill")
-                            .debug_selector(|| "status-quota-pill".to_owned())
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .rounded(px(status_chip_r))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_color(rgba8(if alert {
-                                chrome.status_warn
-                            } else {
-                                chrome.fg_muted
-                            }))
-                            .when(alert, |b| b.font_weight(FontWeight::SEMIBOLD))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_quota_popover();
-                                cx.notify();
-                            }))
-                            .child(label),
-                    )
-                })
-                .child(
-                    div()
-                        .id("status-profile-badge")
-                        .px_1()
-                        .rounded(px(status_chip_r))
-                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                        .when(!kiosk, |el| {
-                            el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.execute_palette_action("profile: cycle");
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                        })
-                        .child(active_profile),
-                )
-                .when(
-                    !narrow_desktop && view.workspace.active_doc.is_none(),
-                    |el| el.child(cursor_meta),
-                )
-                .when(!narrow_desktop, |el| {
-                    el.child("UTF-8 · LF · 4").child(locale_tag)
-                })
-                .child(
-                    div()
-                        .id("status-morph-chip")
-                        .debug_selector(|| "status-morph-chip".to_owned())
+        .child({
+            let mut right_entries: Vec<OverflowBarEntry> = Vec::new();
+            if live.plugins_safe_mode {
+                right_entries.push(OverflowBarEntry {
+                    id: "plugins-safe",
+                    min_width_px: 100,
+                    priority: 1,
+                    element: div()
+                        .id("status-plugins-safe-mode")
                         .flex()
                         .flex_row()
                         .items_center()
+                        .gap_1()
                         .px_2()
                         .rounded(px(status_chip_r))
-                        .when(
-                            srx_kit::tier_capabilities(status_intent.profile).has_p3_material,
-                            |el| {
-                                el.bg(rgba8(chrome.accent_primary))
-                                    .text_color(rgba8(chrome.accent_on_primary))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                            },
-                        )
-                        .when(
-                            matches!(status_intent.profile, srx_proto::FidelityProfile::Balanced),
-                            |el| {
-                                el.bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                            },
-                        )
-                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(chrome.status_warn))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.status_warn))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_morph_popover();
+                            this.toggle_inspector(Some(srx_kit::ToolId::Plugins));
                             cx.notify();
                         }))
-                        .child(view.shell.morph_status_chip(narrow_desktop)),
-                )
-                .when_some(view.workspace.active_doc.as_ref(), |el, doc| {
-                    let km = match doc.modal.mode() {
-                        srx_editor::KeymapMode::Cua
-                            if view.keymap_preset == srx_kit::KeymapPreset::Sublime =>
-                        {
-                            "Sublime"
-                        }
-                        srx_editor::KeymapMode::Cua => "Std",
-                        srx_editor::KeymapMode::Vim => "Vim",
-                        srx_editor::KeymapMode::Helix => "Helix",
-                    };
-                    let rec = if doc.is_macro_recording() {
-                        " · [REC]"
-                    } else {
-                        ""
-                    };
-                    el.child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
-                        "Ln {}, Col {} · {km}{rec}",
-                        doc.cursor_line + 1,
-                        doc.cursor_col + 1
-                    )))
-                })
-                .when(!narrow_desktop, |el| {
-                    el.child(
-                        div()
-                            .id("status-zed-agent")
-                            .px_1()
-                            .rounded(px(status_chip_r))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .when(!kiosk, |el| {
-                                el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.execute_palette_action("agent: cycle profile");
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                            })
-                            .child(format!("Agent: {}", view.oc.agent_profile.label())),
+                        .child(icon("package", 11.0, chrome.status_warn))
+                        .child("Plugins: SAFE")
+                        .into_any_element(),
+                });
+            }
+            if valid_slot_count > 0 {
+                right_entries.push(OverflowBarEntry {
+                    id: "plugin-slots",
+                    min_width_px: 68,
+                    priority: 4,
+                    element: div()
+                        .id("status-plugin-slots")
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .rounded(px(status_chip_r))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_inspector(Some(srx_kit::ToolId::Plugins));
+                            cx.notify();
+                        }))
+                        .child(icon("package", 11.0, chrome.accent_primary))
+                        .child(format!("{valid_slot_count} slots"))
+                        .into_any_element(),
+                });
+            }
+            if let Some(label) = mesh_badge {
+                right_entries.push(OverflowBarEntry {
+                    id: "mesh-badge",
+                    min_width_px: 84,
+                    priority: 4,
+                    element: div()
+                        .id("status-mesh-badge")
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .rounded(px(status_chip_r))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_color(rgba8(if mesh_alert {
+                            chrome.status_warn
+                        } else {
+                            chrome.accent_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_settings_section(SettingsSection::Diagnostics);
+                            cx.notify();
+                        }))
+                        .child(icon(
+                            "layers",
+                            11.0,
+                            if mesh_alert {
+                                chrome.status_warn
+                            } else {
+                                chrome.accent_primary
+                            },
+                        ))
+                        .child(label)
+                        .into_any_element(),
+                });
+            }
+            if let Some(label) = id_badge {
+                right_entries.push(OverflowBarEntry {
+                    id: "identity-badge",
+                    min_width_px: 88,
+                    priority: 1,
+                    element: div()
+                        .id("status-identity-badge")
+                        .debug_selector(|| "status-identity-badge".to_owned())
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .rounded(px(status_chip_r))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_color(rgba8(if id_airgap {
+                            chrome.status_warn
+                        } else {
+                            chrome.accent_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_identity_popover();
+                            cx.notify();
+                        }))
+                        .child(icon(
+                            "shield",
+                            11.0,
+                            if id_airgap {
+                                chrome.status_warn
+                            } else {
+                                chrome.accent_primary
+                            },
+                        ))
+                        .child(label)
+                        .into_any_element(),
+                });
+            }
+            if let Some(label) = blob_badge {
+                right_entries.push(OverflowBarEntry {
+                    id: "blob-badge",
+                    min_width_px: 80,
+                    priority: 4,
+                    element: div()
+                        .id("status-blob-badge")
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .rounded(px(status_chip_r))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_color(rgba8(if blob_truncated {
+                            chrome.status_warn
+                        } else {
+                            chrome.accent_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_settings_section(SettingsSection::Diagnostics);
+                            cx.notify();
+                        }))
+                        .child(icon(
+                            "package",
+                            11.0,
+                            if blob_truncated {
+                                chrome.status_warn
+                            } else {
+                                chrome.accent_primary
+                            },
+                        ))
+                        .child(label)
+                        .into_any_element(),
+                });
+            }
+            if let Some(label) = alert_slot_label {
+                right_entries.push(OverflowBarEntry {
+                    id: "alert-slot",
+                    min_width_px: 104,
+                    priority: 1,
+                    element: div()
+                        .id("status-alert-slot")
+                        .debug_selector(|| "status-alert-slot".to_owned())
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .rounded(px(status_chip_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(chrome.status_warn))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.status_warn))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_settings_section(SettingsSection::Diagnostics);
+                            cx.notify();
+                        }))
+                        .child(icon("shield", 11.0, chrome.status_warn))
+                        .child(label)
+                        .into_any_element(),
+                });
+            }
+            if let Some((label, alert)) = quota_chip.or(usage_chip) {
+                right_entries.push(OverflowBarEntry {
+                    id: "quota-pill",
+                    min_width_px: 96,
+                    priority: 2,
+                    element: div()
+                        .id("status-quota-pill")
+                        .debug_selector(|| "status-quota-pill".to_owned())
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .rounded(px(status_chip_r))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_color(rgba8(if alert {
+                            chrome.status_warn
+                        } else {
+                            chrome.fg_muted
+                        }))
+                        .when(alert, |b| b.font_weight(FontWeight::SEMIBOLD))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_quota_popover();
+                            cx.notify();
+                        }))
+                        .child(label)
+                        .into_any_element(),
+                });
+            }
+            right_entries.push(OverflowBarEntry {
+                id: "profile-badge",
+                min_width_px: 64,
+                priority: 3,
+                element: div()
+                    .id("status-profile-badge")
+                    .px_1()
+                    .rounded(px(status_chip_r))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .when(!kiosk, |el| {
+                        el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                            let res = this.execute_palette_action("profile: cycle");
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
+                    })
+                    .child(active_profile)
+                    .into_any_element(),
+            });
+            if view.workspace.active_doc.is_none() {
+                right_entries.push(OverflowBarEntry {
+                    id: "cursor-meta",
+                    min_width_px: 112,
+                    priority: 5,
+                    element: div().child(cursor_meta).into_any_element(),
+                });
+            }
+            right_entries.push(OverflowBarEntry {
+                id: "encoding",
+                min_width_px: 88,
+                priority: 7,
+                element: div().child("UTF-8 · LF · 4").into_any_element(),
+            });
+            right_entries.push(OverflowBarEntry {
+                id: "locale",
+                min_width_px: 40,
+                priority: 7,
+                element: div().child(locale_tag).into_any_element(),
+            });
+            right_entries.push(OverflowBarEntry {
+                id: "morph-chip",
+                min_width_px: if narrow_desktop { 56 } else { 84 },
+                priority: 0,
+                element: div()
+                    .id("status-morph-chip")
+                    .debug_selector(|| "status-morph-chip".to_owned())
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .px_2()
+                    .rounded(px(status_chip_r))
+                    .when(
+                        srx_kit::tier_capabilities(status_intent.profile).has_p3_material,
+                        |el| {
+                            el.bg(rgba8(chrome.accent_primary))
+                                .text_color(rgba8(chrome.accent_on_primary))
+                                .font_weight(FontWeight::SEMIBOLD)
+                        },
                     )
-                    .child(
-                        div()
-                            .id("status-zed-delta")
-                            .px_1()
-                            .rounded(px(status_chip_r))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_color(rgba8(chrome.accent_primary))
-                            .when(!kiosk, |el| {
-                                el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                    let res =
-                                        this.execute_palette_action("zed: toggle layout style");
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                            })
-                            .child(format!(
-                                "Worktree: {} ({} ops)",
-                                view.zed_delta.active_worktree_id,
-                                view.zed_delta.ops().len()
-                            )),
+                    .when(
+                        matches!(status_intent.profile, srx_proto::FidelityProfile::Balanced),
+                        |el| {
+                            el.bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                        },
                     )
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_morph_popover();
+                        cx.notify();
+                    }))
+                    .child(view.shell.morph_status_chip(narrow_desktop))
+                    .into_any_element(),
+            });
+            if let Some(doc) = view.workspace.active_doc.as_ref() {
+                let km = match doc.modal.mode() {
+                    srx_editor::KeymapMode::Cua
+                        if view.keymap_preset == srx_kit::KeymapPreset::Sublime =>
+                    {
+                        "Sublime"
+                    }
+                    srx_editor::KeymapMode::Cua => "Std",
+                    srx_editor::KeymapMode::Vim => "Vim",
+                    srx_editor::KeymapMode::Helix => "Helix",
+                };
+                let rec = if doc.is_macro_recording() {
+                    " · [REC]"
+                } else {
+                    ""
+                };
+                right_entries.push(OverflowBarEntry {
+                    id: "cursor-meta",
+                    min_width_px: 112,
+                    priority: 5,
+                    element: div()
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .child(format!(
+                            "Ln {}, Col {} · {km}{rec}",
+                            doc.cursor_line + 1,
+                            doc.cursor_col + 1
+                        ))
+                        .into_any_element(),
+                });
+            }
+            right_entries.push(OverflowBarEntry {
+                id: "zed-agent",
+                min_width_px: 88,
+                priority: 6,
+                element: div()
+                    .id("status-zed-agent")
+                    .px_1()
+                    .rounded(px(status_chip_r))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .when(!kiosk, |el| {
+                        el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                            let res = this.execute_palette_action("agent: cycle profile");
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
+                    })
+                    .child(format!("Agent: {}", view.oc.agent_profile.label()))
+                    .into_any_element(),
+            });
+            right_entries.push(OverflowBarEntry {
+                id: "zed-delta",
+                min_width_px: 132,
+                priority: 7,
+                element: div()
+                    .id("status-zed-delta")
+                    .px_1()
+                    .rounded(px(status_chip_r))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_color(rgba8(chrome.accent_primary))
+                    .when(!kiosk, |el| {
+                        el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                            let res = this.execute_palette_action("zed: toggle layout style");
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
+                    })
+                    .child(format!(
+                        "Worktree: {} ({} ops)",
+                        view.zed_delta.active_worktree_id,
+                        view.zed_delta.ops().len()
+                    ))
+                    .into_any_element(),
+            });
+            right_entries.push(OverflowBarEntry {
+                id: "theme-slug",
+                min_width_px: 84,
+                priority: 8,
+                element: div()
                     .child(view.shell.theme_ref().slug())
+                    .into_any_element(),
+            });
+            right_entries.push(OverflowBarEntry {
+                id: "shortcut-hint",
+                min_width_px: 104,
+                priority: 9,
+                element: div()
                     .child(if cfg!(target_os = "macos") {
                         "Cmd+K  Cmd+\\"
                     } else {
                         "Ctrl+K  Ctrl+\\"
                     })
-                }),
-        )
+                    .into_any_element(),
+            });
+            render_overflow_bar(
+                "status-right",
+                right_budget_px,
+                dm.item_gap_px.into(),
+                right_entries,
+            )
+            .flex_shrink_0()
+        })
 }
 
 fn canvas_tool_btn(

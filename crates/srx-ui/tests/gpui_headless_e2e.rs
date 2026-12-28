@@ -2358,3 +2358,46 @@ fn focus_stable_panels_and_subview_shell_preserve_geometry() {
 
     let _ = std::fs::remove_dir_all(&ws);
 }
+
+#[test]
+fn status_bar_overflow_bar_drops_low_priority_chips_on_narrow_viewport() {
+    let mut cx = TestAppContext::single();
+    let (_view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+
+    vcx.simulate_resize(size(px(1440.0), px(900.0)));
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let bar_wide = must_some(vcx.debug_bounds("status-bar"), "status-bar 1440");
+    let right_wide = must_some(
+        vcx.debug_bounds("bar:status-right"),
+        "bar:status-right 1440",
+    );
+    let morph_wide = must_some(
+        vcx.debug_bounds("status-morph-chip"),
+        "status-morph-chip 1440",
+    );
+    let hint_wide = must_some(
+        vcx.debug_bounds("bar-item:shortcut-hint"),
+        "bar-item:shortcut-hint 1440",
+    );
+    assert_bounds_contained(right_wide, bar_wide, eps, "bar:status-right 1440");
+    assert_bounds_contained(morph_wide, right_wide, eps, "status-morph-chip 1440");
+    assert_bounds_contained(hint_wide, right_wide, eps, "bar-item:shortcut-hint 1440");
+
+    vcx.simulate_resize(size(px(640.0), px(480.0)));
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let bar_narrow = must_some(vcx.debug_bounds("status-bar"), "status-bar 640");
+    let right_narrow = must_some(vcx.debug_bounds("bar:status-right"), "bar:status-right 640");
+    let morph_narrow = must_some(
+        vcx.debug_bounds("status-morph-chip"),
+        "status-morph-chip 640",
+    );
+    assert_bounds_contained(right_narrow, bar_narrow, eps, "bar:status-right 640");
+    assert_bounds_contained(morph_narrow, right_narrow, eps, "status-morph-chip 640");
+    assert!(
+        vcx.debug_bounds("bar-item:shortcut-hint").is_none(),
+        "low-priority shortcut-hint must drop cleanly at 640 px"
+    );
+}

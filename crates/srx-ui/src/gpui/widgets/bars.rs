@@ -1,6 +1,6 @@
 //! Priority-based overflow bar presenter backed by `srx_kit::pack_overflow_bar`.
 
-use gpui::{AnyElement, InteractiveElement, IntoElement, ParentElement, Styled, div, px};
+use gpui::{AnyElement, Div, InteractiveElement, ParentElement, Styled, div, px};
 use srx_kit::{OverflowBarItem, pack_overflow_bar};
 
 /// One item supplied to [`render_overflow_bar`].
@@ -17,7 +17,7 @@ pub fn render_overflow_bar(
     budget_px: u32,
     gap_px: u32,
     entries: Vec<OverflowBarEntry>,
-) -> impl IntoElement {
+) -> Div {
     let specs: Vec<OverflowBarItem> = entries
         .iter()
         .map(|e| OverflowBarItem {

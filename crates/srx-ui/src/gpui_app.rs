@@ -1197,7 +1197,6 @@ impl Render for SharbhDesktopView {
                 ));
         }
 
-        let narrow_desktop = viewport_w_f32 < 768.0;
         if !self.distraction_free {
             root = root.child(crate::gpui::chrome::render_titlebar(
                 self,
@@ -1210,7 +1209,7 @@ impl Render for SharbhDesktopView {
         if !self.distraction_free {
             root = root.child(crate::gpui::chrome::render_status_bar(
                 self,
-                narrow_desktop,
+                viewport_w_u32,
                 cx,
             ));
         }
