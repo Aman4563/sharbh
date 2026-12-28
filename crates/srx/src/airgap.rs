@@ -2655,6 +2655,7 @@ mod tests {
                 .is_export_receipt_consumed("rcpt-preserve-1")
                 .map_err(|e| e.to_string())?
         );
+        drop(store);
 
         // Oversized manifest rejected by inspect.
         let big = base.join("big");
@@ -2997,6 +2998,7 @@ mod tests {
                 updated_unix_ns: now,
             })
             .map_err(|e| e.to_string())?;
+        drop(store);
         let collide_out = base.join("collide_out");
         assert!(run_bundle_promote(collide_id, &collide_out, &state, true, now).is_err());
         assert!(!collide_out.exists());
@@ -3043,7 +3045,8 @@ mod tests {
             fs::write(&sentinel, b"do-not-delete").map_err(|e| e.to_string())?;
             std::os::unix::fs::symlink(&real_target, state.join("quarantine").join(sym_q_id))
                 .map_err(|e| e.to_string())?;
-            store
+            let sym_store = open_kernel_store(&state)?;
+            sym_store
                 .upsert_quarantine_import(&QuarantineImportRecord {
                     import_id: sym_q_id.to_owned(),
                     bundle_id: "bnd-sym-discard-1".to_owned(),
@@ -3055,6 +3058,7 @@ mod tests {
                     updated_unix_ns: now,
                 })
                 .map_err(|e| e.to_string())?;
+            drop(sym_store);
             assert!(run_bundle_discard(sym_q_id, &state, now).is_err());
             assert_eq!(fs::read(&sentinel).ok(), Some(b"do-not-delete".to_vec()));
         }

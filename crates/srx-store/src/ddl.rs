@@ -62,7 +62,7 @@ impl DbCustodyLock {
                     .write(true)
                     .create(true)
                     .mode(0o600)
-                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
                     .open(&lock_path)
                     .map_err(|e| {
                         KernelError::Storage(format!(
@@ -135,6 +135,12 @@ impl DbCustodyLock {
                 lock_path.display()
             ))),
         }
+    }
+}
+
+impl Drop for DbCustodyLock {
+    fn drop(&mut self) {
+        let _ = self._file.unlock();
     }
 }
 
