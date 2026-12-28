@@ -255,3 +255,64 @@ fn evaluate_experiment_arms_rejects_duplicate_roots_duplicate_ids_and_over_cap()
     let _ = std::fs::remove_dir_all(&r1);
     let _ = std::fs::remove_dir_all(&db_dir);
 }
+
+#[test]
+fn cli_experiment_evaluates_parallel_arms_and_prints_json_winner() {
+    use std::process::Command;
+
+    let (dir_b, _fb, _) = make_tree("cli-b");
+    let (dir_a, _fa, _) = make_tree("cli-a");
+    let db_dir = std::env::temp_dir().join(format!("srx-oracle-exp-cli-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&db_dir);
+    std::fs::create_dir_all(&db_dir).unwrap_or_else(|e| panic!("mkdir db_dir: {e}"));
+    let db_path = db_dir.join("srx-oracle.db");
+    let bin = env!("CARGO_BIN_EXE_srx-oracle");
+
+    let init = Command::new(bin)
+        .args(["init-budget", "--db"])
+        .arg(&db_path)
+        .args(["--suite", "exp-cli", "--max-probes", "3"])
+        .output()
+        .unwrap_or_else(|e| panic!("init-budget: {e}"));
+    assert!(
+        init.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+
+    let out = Command::new(bin)
+        .args(["experiment", "--db"])
+        .arg(&db_path)
+        .args(["--suite", "exp-cli", "--arm"])
+        .arg(format!("arm-b={}", dir_b.display()))
+        .arg("--arm")
+        .arg(format!("arm-a={}", dir_a.display()))
+        .args(["--cmd", bin, "--arg", "--version", "--json"])
+        .output()
+        .unwrap_or_else(|e| panic!("experiment: {e}"));
+    assert!(
+        out.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("parse json: {e}"));
+    assert_eq!(parsed["suite_id"].as_str(), Some("exp-cli"));
+    assert_eq!(parsed["winner_arm_id"].as_str(), Some("arm-a"));
+    let evals = parsed["evaluations"]
+        .as_array()
+        .unwrap_or_else(|| panic!("missing evaluations array"));
+    assert_eq!(evals.len(), 2);
+    assert!(evals.iter().all(|ev| ev["ok"].as_bool() == Some(true)));
+    assert!(
+        evals
+            .iter()
+            .all(|ev| ev["read_only_verified"].as_bool() == Some(true))
+    );
+
+    let _ = std::fs::remove_dir_all(&dir_b);
+    let _ = std::fs::remove_dir_all(&dir_a);
+    let _ = std::fs::remove_dir_all(&db_dir);
+}

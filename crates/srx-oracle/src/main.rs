@@ -7,8 +7,9 @@
 use sha2::{Digest, Sha256};
 use srx_oracle::{
     AuthorView, BoundedCommandProbe, DEFAULT_PROBE_OUTPUT_BYTES, DEFAULT_PROBE_TIMEOUT_MS, EvalUtc,
-    HoldoutProbe, LocalOracleBarrier, MAX_PROBE_ARGS, MAX_RECEIPT_QUERY_LIMIT, OracleBarrier,
-    OracleStore, ProbeLiveness, decode_author_view_json, walk_tree_custody,
+    ExperimentCandidate, HoldoutProbe, LocalOracleBarrier, MAX_PARALLEL_ORACLE_ARMS,
+    MAX_PROBE_ARGS, MAX_RECEIPT_QUERY_LIMIT, OracleBarrier, OracleStore, ProbeLiveness,
+    decode_author_view_json, evaluate_experiment_arms, walk_tree_custody,
 };
 use srx_proto::{Sha256Digest, Sha384Digest, Verdict};
 use std::collections::BTreeSet;
@@ -32,6 +33,9 @@ fn print_help() {
     println!("  srx-oracle status --db <path> --suite <id> [--json]");
     println!(
         "  srx-oracle eval --db <path> --workspace <dir> --suite <id> --task <id> --cmd <prog> [--arg <val>]... [--eval-utc <rfc3339>] [--timeout-ms <ms>] [--max-output-bytes <bytes>] [--json]"
+    );
+    println!(
+        "  srx-oracle experiment --db <path> --suite <id> --arm <arm_id>=<dir>... --cmd <prog> [--arg <val>]... [--eval-utc <rfc3339>] [--timeout-ms <ms>] [--max-output-bytes <bytes>] [--json]"
     );
     println!("  srx-oracle receipts --db <path> [--suite <id>] [--limit <N>] [--json]");
     println!("  srx-oracle ack-receipts --db <path> --receipt-id <hex32>... [--json]");
@@ -494,6 +498,178 @@ fn cmd_eval(args: &[String]) -> Result<ExitCode, String> {
     })
 }
 
+fn cmd_experiment(args: &[String]) -> Result<ExitCode, String> {
+    let mut db_path: Option<PathBuf> = None;
+    let mut suite: Option<String> = None;
+    let mut arms: Vec<(String, PathBuf)> = Vec::new();
+    let mut cmd_prog: Option<String> = None;
+    let mut cmd_args: Vec<String> = Vec::new();
+    let mut eval_utc_arg: Option<String> = None;
+    let mut timeout_ms_arg: Option<u64> = None;
+    let mut max_output_bytes_arg: Option<u64> = None;
+    let mut as_json = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--db" => set_once(
+                &mut db_path,
+                PathBuf::from(next_flag(args, &mut i, "--db")?),
+                "--db",
+            )?,
+            "--suite" => set_once(
+                &mut suite,
+                next_flag(args, &mut i, "--suite")?.to_owned(),
+                "--suite",
+            )?,
+            "--arm" => {
+                if arms.len() >= MAX_PARALLEL_ORACLE_ARMS {
+                    return Err(format!(
+                        "too many --arm entries (max {MAX_PARALLEL_ORACLE_ARMS})"
+                    ));
+                }
+                let raw = next_flag(args, &mut i, "--arm")?;
+                let Some((arm_id, dir_str)) = raw.split_once('=') else {
+                    return Err(format!("invalid --arm '{raw}': expected <arm_id>=<dir>"));
+                };
+                if arm_id.is_empty() || dir_str.is_empty() {
+                    return Err(format!(
+                        "invalid --arm '{raw}': arm_id and dir must be non-empty"
+                    ));
+                }
+                arms.push((arm_id.to_owned(), PathBuf::from(dir_str)));
+            }
+            "--cmd" => set_once(
+                &mut cmd_prog,
+                next_flag(args, &mut i, "--cmd")?.to_owned(),
+                "--cmd",
+            )?,
+            "--arg" => {
+                if cmd_args.len() >= MAX_PROBE_ARGS {
+                    return Err(format!("too many --arg entries (max {MAX_PROBE_ARGS})"));
+                }
+                cmd_args.push(next_flag(args, &mut i, "--arg")?.to_owned());
+            }
+            "--eval-utc" => set_once(
+                &mut eval_utc_arg,
+                next_flag(args, &mut i, "--eval-utc")?.to_owned(),
+                "--eval-utc",
+            )?,
+            "--timeout-ms" => {
+                let raw = next_flag(args, &mut i, "--timeout-ms")?;
+                let parsed = raw
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --timeout-ms value: {raw}"))?;
+                set_once(&mut timeout_ms_arg, parsed, "--timeout-ms")?;
+            }
+            "--max-output-bytes" => {
+                let raw = next_flag(args, &mut i, "--max-output-bytes")?;
+                let parsed = raw
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --max-output-bytes value: {raw}"))?;
+                set_once(&mut max_output_bytes_arg, parsed, "--max-output-bytes")?;
+            }
+            "--json" => as_json = true,
+            other => return Err(format!("unknown experiment option: {other}")),
+        }
+        i += 1;
+    }
+
+    let db = db_path.ok_or_else(|| "missing required --db <path>".to_owned())?;
+    let suite_id = suite.ok_or_else(|| "missing required --suite <id>".to_owned())?;
+    if arms.is_empty() {
+        return Err("missing required --arm <arm_id>=<dir>".to_owned());
+    }
+    let program = cmd_prog.ok_or_else(|| "missing required --cmd <program>".to_owned())?;
+    let timeout_ms = timeout_ms_arg.unwrap_or(DEFAULT_PROBE_TIMEOUT_MS);
+    let max_output_bytes = max_output_bytes_arg.unwrap_or(DEFAULT_PROBE_OUTPUT_BYTES);
+
+    let probe_template = BoundedCommandProbe::new(program, cmd_args)
+        .with_timeout_ms(timeout_ms)
+        .map_err(|e| e.to_string())?
+        .with_max_output_bytes(max_output_bytes)
+        .map_err(|e| e.to_string())?;
+
+    ensure_existing_regular_db(&db)?;
+    let (default_utc, now_ns) = now_utc_and_ns();
+    let eval_utc = eval_utc_arg.unwrap_or(default_utc);
+
+    let mut candidates = Vec::with_capacity(arms.len());
+    for (arm_id, dir) in arms {
+        let (pre_sha, _) = walk_tree_custody(&dir).map_err(|e| e.to_string())?;
+        let mut bundle_sha = [0u8; 32];
+        bundle_sha.copy_from_slice(&pre_sha.0[..32]);
+        candidates.push(ExperimentCandidate {
+            arm_id: arm_id.clone(),
+            target_root: dir,
+            view: AuthorView {
+                run_id: *Uuid::now_v7().as_bytes(),
+                task_id: format!("exp:{arm_id}"),
+                candidate_bundle_sha256: Sha256Digest(bundle_sha),
+                candidate_tree_sha384: pre_sha,
+                eval_utc: EvalUtc(eval_utc.clone()),
+                requested_suite_id: suite_id.clone(),
+            },
+        });
+    }
+
+    let store = Arc::new(OracleStore::open(&db, now_ns).map_err(|e| e.to_string())?);
+    let report = evaluate_experiment_arms(candidates, store, |_| probe_template.clone())
+        .map_err(|e| e.to_string())?;
+
+    if as_json {
+        let evals: Vec<serde_json::Value> = report
+            .evaluations
+            .iter()
+            .map(|ev| match &ev.result {
+                Ok(aud) => serde_json::json!({
+                    "arm_id": ev.arm_id,
+                    "ok": true,
+                    "verdict": format!("{:?}", aud.envelope.verdict),
+                    "read_only_verified": aud.read_only_verified,
+                    "probes_remaining": aud.probes_remaining,
+                    "error": serde_json::Value::Null,
+                }),
+                Err(err) => serde_json::json!({
+                    "arm_id": ev.arm_id,
+                    "ok": false,
+                    "verdict": serde_json::Value::Null,
+                    "read_only_verified": false,
+                    "probes_remaining": serde_json::Value::Null,
+                    "error": err.to_string(),
+                }),
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({
+                "suite_id": suite_id,
+                "winner_arm_id": report.winner_arm_id,
+                "evaluations": evals,
+            })
+        );
+    } else {
+        println!(
+            "srx-oracle experiment: suite={suite_id} winner={}",
+            report.winner_arm_id.as_deref().unwrap_or("none")
+        );
+        for ev in &report.evaluations {
+            match &ev.result {
+                Ok(aud) => println!(
+                    "  arm={} verdict={:?} read_only={} remaining={}",
+                    ev.arm_id, aud.envelope.verdict, aud.read_only_verified, aud.probes_remaining
+                ),
+                Err(err) => println!("  arm={} error={err}", ev.arm_id),
+            }
+        }
+    }
+
+    Ok(if report.winner_arm_id.is_some() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
 fn cmd_receipts(args: &[String]) -> Result<ExitCode, String> {
     let mut db_path: Option<PathBuf> = None;
     let mut suite: Option<String> = None;
@@ -743,6 +919,13 @@ fn main() -> ExitCode {
             }
         },
         ["eval", ..] => match cmd_eval(&args[1..]) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!("ERROR: {}", sanitize_cli_err(&e));
+                ExitCode::FAILURE
+            }
+        },
+        ["experiment", ..] => match cmd_experiment(&args[1..]) {
             Ok(code) => code,
             Err(e) => {
                 eprintln!("ERROR: {}", sanitize_cli_err(&e));
