@@ -685,6 +685,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Adds cross-Trinity golden byte-vector wire parity tests (5570c45e8), 17-byte DTN telemetry binary wire codec on ProximitySurfaceView (5a8919c9d), and 17 offline katas (17-tank-ricochet-cap).",
         local_cmd: "cargo test -p srx-collab --test proximity_dtn",
     },
+    Act1ProofAnchor {
+        title: "OpenCode Transcript Thinking/Search, TUI /tasks & Relay/OAuth Hardening",
+        commit_ref: "db6400291",
+        anchor_rel: "crates/srx-ui/src/gpui/thread.rs",
+        boundary: "Renders OpenCode transcript thinking toggle, timeline find, and session search (db6400291), adds TUI /tasks and --mark-read (ca50e2ce5), and hardens OAuth 2.1 SSRF, Relay Ack binding, and SpacesStore epoch immutability (fb54f0ac9, 0657776ad, 6e54c9366).",
+        local_cmd: "cargo test -p srx-ui --test opencode_desktop",
+    },
+    Act1ProofAnchor {
+        title: "Outliner Template Workflows, Mobile Logseq Queries & Primary+K Chords",
+        commit_ref: "100247cbf",
+        anchor_rel: "crates/srx-ui/src/gpui/outliner.rs",
+        boundary: "Adds GPUI/Web/CLI outliner template workflows and Mobile structured Logseq queries (100247cbf), plus Primary+K chords and Sublime selection, navigation, auto-pair, case, transpose, and sort parity (d67fcb8ae, aaccb7a72).",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
+    Act1ProofAnchor {
+        title: "Grok Build Runtime Projection & Wave 9 UI-Sans Font Hinting",
+        commit_ref: "ba6b9dece",
+        anchor_rel: ".agents/rules/sharbh.md",
+        boundary: "Projects Grok Build as the seventh development runtime (ba6b9dece) and ships Wave 9 Stage 2 Y-only font hinting with wider geometric UI-Sans proportions across sharbh.dev, mandrh.dev, and tantrh.com (a2e90a1dd, b270a5d25).",
+        local_cmd: "cargo xtask flow agents check",
+    },
+    Act1ProofAnchor {
+        title: "Quota Push Wakeup, TuiApp/DesktopShell DTN Wire Codecs & Kata 18",
+        commit_ref: "254720677",
+        anchor_rel: "crates/srx-tui/tests/airgap_tui.rs",
+        boundary: "Wires quota.updated push wakeup in GPUI and reset ETAs in TUI /accounts (7c3b39bf2), adds 17-byte binary DTN telemetry wire methods on TuiApp and DesktopShell (254720677), delegates srx-mobile codec to srx-kit (354abf585), and reaches 18 offline katas (18-pyramid-coord-guard).",
+        local_cmd: "cargo test -p srx-tui --test airgap_tui",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -731,7 +759,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 96);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 100);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -834,6 +862,10 @@ mod tests {
             "BlindMailbox",
             "srx browser",
             "ProximitySurfaceView",
+            "OpenCode transcript",
+            "Logseq queries",
+            "Grok Build",
+            "quota.updated",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
