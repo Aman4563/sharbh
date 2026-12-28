@@ -44,6 +44,16 @@ pub enum TrustRing {
 }
 
 impl TrustRing {
+    /// Returns the canonical wire string for this trust ring.
+    pub const fn wire_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::OrgZdr => "org_zdr",
+            Self::Personal => "personal",
+            Self::Mesh => "mesh",
+        }
+    }
+
     /// Returns `true` when auto-rotation from `self` to `target` preserves trust boundaries.
     pub const fn allows_auto_rotation(self, target: Self, allow_local_downgrade: bool) -> bool {
         match (self, target) {
@@ -126,6 +136,45 @@ impl PoolSyncUpdate {
             QuarantineState::Cooldown { until_ns, .. }
             | QuarantineState::QuotaDepleted { until_ns, .. } => Some(until_ns),
             _ => None,
+        }
+    }
+}
+
+/// Live account metadata snapshot preserved across `CMD_LLM_POOL_SYNC` quota updates.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountSyncMeta {
+    pub auth_kind: AuthKind,
+    pub trust_ring: TrustRing,
+    pub draining: bool,
+    pub weight: u32,
+    pub consecutive_faults: u8,
+    pub retry_wall_ms: u64,
+    pub status: QuarantineState,
+    pub reason_code: Option<String>,
+    pub cooldown_until_ns: Option<i64>,
+}
+
+impl AccountSyncMeta {
+    /// Converts `auth_kind` to its canonical `CMD_LLM_POOL_SYNC` wire string.
+    pub const fn auth_kind_wire(&self) -> &'static str {
+        match self.auth_kind {
+            AuthKind::StaticApiKey => "static_api_key",
+            AuthKind::OAuth => "oauth",
+        }
+    }
+
+    /// Converts `trust_ring` to its canonical `CMD_LLM_POOL_SYNC` wire string.
+    pub const fn trust_ring_wire(&self) -> &'static str {
+        self.trust_ring.wire_str()
+    }
+
+    /// Converts `status` to its canonical `CMD_LLM_POOL_SYNC` wire string.
+    pub const fn status_wire(&self) -> &'static str {
+        match self.status {
+            QuarantineState::Active => "healthy",
+            QuarantineState::Cooldown { .. } | QuarantineState::QuotaDepleted { .. } => "cooldown",
+            QuarantineState::AuthExpired { .. } => "auth_expired",
+            QuarantineState::Quarantined { .. } => "quarantined",
         }
     }
 }
@@ -582,6 +631,102 @@ impl StickyCredentialPool {
             }
         }
         false
+    }
+
+    /// Hydrates one persisted account from `srxd` without emitting a `PoolSyncSink` echo.
+    pub fn hydrate_account(&self, acct: &srx_proto::LlmPoolHydrateAccountDto) {
+        let auth_kind = if acct.auth_kind == "oauth" {
+            AuthKind::OAuth
+        } else {
+            AuthKind::StaticApiKey
+        };
+        let trust_ring = match acct.trust_ring.as_str() {
+            "local" => TrustRing::Local,
+            "org_zdr" => TrustRing::OrgZdr,
+            "mesh" => TrustRing::Mesh,
+            _ => TrustRing::Personal,
+        };
+        let state = match acct.status.as_str() {
+            "quarantined" => QuarantineState::Quarantined {
+                reason_code: acct
+                    .reason_code
+                    .as_deref()
+                    .and_then(|s| s.parse::<u16>().ok())
+                    .unwrap_or(403),
+            },
+            "auth_expired" => QuarantineState::AuthExpired {
+                refresh_in_flight: false,
+            },
+            "cooldown" => QuarantineState::Cooldown {
+                until_ns: acct.cooldown_until_ns.unwrap_or(0),
+                retry_count: acct.consecutive_faults.max(1),
+            },
+            _ => QuarantineState::Active,
+        };
+        let handle = AccountHandle(acct.handle_label.clone());
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        for (existing_provider, slots) in &inner.providers {
+            if existing_provider != &acct.provider && slots.iter().any(|s| s.handle == handle) {
+                return;
+            }
+        }
+        if !inner.providers.contains_key(&acct.provider) && inner.providers.len() >= MAX_PROVIDERS {
+            return;
+        }
+        let slots = inner.providers.entry(acct.provider.clone()).or_default();
+        if let Some(existing) = slots.iter_mut().find(|s| s.handle == handle) {
+            existing.auth_kind = auth_kind;
+            existing.trust_ring = trust_ring;
+            existing.draining = acct.draining;
+            existing.weight = acct.weight.max(1);
+            existing.state = state;
+            existing.consecutive_faults = acct.consecutive_faults;
+            existing.retry_wall_ms = acct.retry_wall_ms;
+            existing.refresh_epoch = acct.token_epoch;
+            return;
+        }
+        if slots.len() >= MAX_ACCOUNTS_PER_PROVIDER {
+            return;
+        }
+        slots.push(AccountSlot {
+            handle,
+            auth_kind,
+            trust_ring,
+            draining: acct.draining,
+            weight: acct.weight.max(1),
+            active_requests: Arc::new(AtomicU32::new(0)),
+            state,
+            consecutive_faults: acct.consecutive_faults,
+            retry_wall_ms: acct.retry_wall_ms,
+            refresh_epoch: acct.token_epoch,
+            refresh_lock: Arc::new(AsyncMutex::new(())),
+        });
+    }
+
+    /// Returns live metadata for `(provider, handle)` so quota syncs do not clobber account state.
+    pub fn account_sync_meta(
+        &self,
+        provider: &str,
+        handle: &AccountHandle,
+    ) -> Option<AccountSyncMeta> {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let slot = inner
+            .providers
+            .get(provider)?
+            .iter()
+            .find(|s| &s.handle == handle)?;
+        let sync = slot.to_sync_update(provider);
+        Some(AccountSyncMeta {
+            auth_kind: sync.auth_kind,
+            trust_ring: slot.trust_ring,
+            draining: slot.draining,
+            weight: sync.weight,
+            consecutive_faults: sync.consecutive_faults,
+            retry_wall_ms: sync.retry_wall_ms,
+            cooldown_until_ns: sync.cooldown_until_ns(),
+            status: sync.status,
+            reason_code: sync.reason_code,
+        })
     }
 
     /// Marks an account as soft-cap `draining` (warm pinned threads finish; new threads fan out).

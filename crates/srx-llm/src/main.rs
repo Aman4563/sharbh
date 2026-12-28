@@ -1323,10 +1323,10 @@ mod serve_impl {
     use async_trait::async_trait;
     use sha2::{Digest, Sha256};
     use srx_llm::{
-        AmberBackpressureController, AuthKind, LeaseRevoke, LeaseRevokeAck, LlmError, PoolSyncSink,
-        PoolSyncUpdate, QuotaPolicy, QuotaSnapshot, QuotaTracker, QuotaWindowKind,
-        RateLimitHeaders, RouteDecision, RouterState, RuntimeClass, SrxdWorkerClient,
-        StickyCredentialPool, TokenRefresher, TrustRing, WeightCasStore, WorkerFrame,
+        AccountSyncMeta, AmberBackpressureController, AuthKind, LeaseRevoke, LeaseRevokeAck,
+        LlmError, PoolSyncSink, PoolSyncUpdate, QuotaPolicy, QuotaSnapshot, QuotaTracker,
+        QuotaWindowKind, RateLimitHeaders, RouteDecision, RouterState, RuntimeClass,
+        SrxdWorkerClient, StickyCredentialPool, TokenRefresher, WeightCasStore, WorkerFrame,
         WorkerInferReq, default_weights_dir, encode_req_id, estimate_model_mib, extract_req_id,
         extract_trace_ctx, parse_limit_kind, quota_key, quota_window_kind_wire, select_route,
         verify_model,
@@ -1555,26 +1555,37 @@ mod serve_impl {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn build_quota_window_sync_payload(
+    fn build_quota_window_sync_payload_with_meta(
         provider: &str,
         handle: &AccountHandle,
         snap: &QuotaSnapshot,
-        auth_kind: &str,
-        trust_ring: &str,
+        meta: Option<&AccountSyncMeta>,
+        default_auth_kind: &str,
+        default_trust_ring: &str,
         billing_class: &str,
-        draining: bool,
+        default_draining: bool,
         pool_epoch: u64,
         now_ns: i64,
     ) -> serde_json::Value {
         let account_id = srx_proto::canonical_account_id(provider, &handle.0);
         let account_fp = srx_proto::account_fingerprint(account_id);
         let handle_label = srx_proto::scrub_handle_label(&handle.0, account_id);
+        let auth_kind = meta.map_or(default_auth_kind, |m| m.auth_kind_wire());
+        let trust_ring = meta.map_or(default_trust_ring, |m| m.trust_ring_wire());
+        let draining = meta.map_or(default_draining, |m| m.draining);
+        let weight = meta.map_or(1u32, |m| m.weight.max(1));
+        let consecutive_faults = meta.map_or(0u8, |m| m.consecutive_faults);
+        let retry_wall_ms = meta.map_or(0u64, |m| m.retry_wall_ms);
         let in_cooldown = snap.retry_after_until_ns.is_some_and(|t| t > now_ns);
-        let status = if in_cooldown { "cooldown" } else { "healthy" };
-        let reason_code = if in_cooldown {
-            Some("rate_limit_header")
-        } else {
-            None
+        let (status, reason_code, cooldown_until_ns) = match meta {
+            Some(m) if matches!(m.status_wire(), "quarantined" | "auth_expired") => {
+                (m.status_wire(), m.reason_code.as_deref(), m.cooldown_until_ns)
+            }
+            _ if in_cooldown => ("cooldown", Some("rate_limit_header"), snap.retry_after_until_ns),
+            Some(m) if m.status_wire() == "cooldown" => {
+                ("cooldown", m.reason_code.as_deref(), m.cooldown_until_ns)
+            }
+            _ => ("healthy", None, snap.retry_after_until_ns),
         };
         let reset_at_ns = [
             snap.retry_after_until_ns,
@@ -1593,10 +1604,10 @@ mod serve_impl {
             "auth_kind": auth_kind,
             "status": status,
             "reason_code": reason_code,
-            "consecutive_faults": 0u8,
-            "retry_wall_ms": 0u64,
-            "cooldown_until_ns": snap.retry_after_until_ns,
-            "weight": 1u32,
+            "consecutive_faults": consecutive_faults,
+            "retry_wall_ms": retry_wall_ms,
+            "cooldown_until_ns": cooldown_until_ns,
+            "weight": weight,
             "trust_ring": trust_ring,
             "draining": draining,
             "quota_window": {
@@ -1618,6 +1629,33 @@ mod serve_impl {
         })
     }
 
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    fn build_quota_window_sync_payload(
+        provider: &str,
+        handle: &AccountHandle,
+        snap: &QuotaSnapshot,
+        auth_kind: &str,
+        trust_ring: &str,
+        billing_class: &str,
+        draining: bool,
+        pool_epoch: u64,
+        now_ns: i64,
+    ) -> serde_json::Value {
+        build_quota_window_sync_payload_with_meta(
+            provider,
+            handle,
+            snap,
+            None,
+            auth_kind,
+            trust_ring,
+            billing_class,
+            draining,
+            pool_epoch,
+            now_ns,
+        )
+    }
+
     async fn sync_harvested_quota(
         state: &ServeState,
         provider: &str,
@@ -1628,7 +1666,8 @@ mod serve_impl {
         let Some(snap) = state.quota.snapshot(quota_key_str) else {
             return;
         };
-        let trust_ring = if provider == "local" {
+        let meta = state.pool.account_sync_meta(provider, handle);
+        let default_trust_ring = if provider == "local" {
             "local"
         } else {
             "personal"
@@ -1642,12 +1681,13 @@ mod serve_impl {
             .pool_epoch
             .load(std::sync::atomic::Ordering::Relaxed)
             .max(1);
-        let payload = build_quota_window_sync_payload(
+        let payload = build_quota_window_sync_payload_with_meta(
             provider,
             handle,
             &snap,
+            meta.as_ref(),
             "static_api_key",
-            trust_ring,
+            default_trust_ring,
             billing_class,
             false,
             pool_epoch,
@@ -1818,9 +1858,6 @@ mod serve_impl {
             .map_err(|e| e.to_string())?;
 
         let pool = Arc::new(StickyCredentialPool::new(Arc::new(NoopRefresher)));
-        pool.set_sync_sink(Arc::new(DaemonPoolSync {
-            client: client.clone(),
-        }));
         let quota = Arc::new(QuotaTracker::new(QuotaPolicy::default()));
         let _ = pool
             .add_account_with_kind(
@@ -1838,27 +1875,7 @@ mod serve_impl {
         {
             hydrated_pool_epoch = hydrated.pool_epoch.max(1);
             for acct in hydrated.accounts {
-                let auth_kind = if acct.auth_kind == "oauth" {
-                    AuthKind::OAuth
-                } else {
-                    AuthKind::StaticApiKey
-                };
-                let ring = match acct.trust_ring.as_str() {
-                    "local" => TrustRing::Local,
-                    "org_zdr" => TrustRing::OrgZdr,
-                    "mesh" => TrustRing::Mesh,
-                    _ => TrustRing::Personal,
-                };
-                let handle = AccountHandle(acct.handle_label.clone());
-                pool.add_account_with_ring(
-                    &acct.provider,
-                    handle.clone(),
-                    acct.weight,
-                    auth_kind,
-                    ring,
-                )
-                .await;
-                let _ = pool.set_account_draining(&handle, acct.draining);
+                pool.hydrate_account(&acct);
             }
             let now_ns = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -1884,6 +1901,10 @@ mod serve_impl {
                 }
             }
         }
+        // Attach the daemon sync sink after hydration so startup restore does not echo writes.
+        pool.set_sync_sink(Arc::new(DaemonPoolSync {
+            client: client.clone(),
+        }));
 
         let state = Arc::new(ServeState {
             client: client.clone(),
@@ -3878,7 +3899,7 @@ mod serve_impl {
                 header_parse_fallbacks: 2,
                 remaining_requests: Some(0),
                 limit_requests: Some(100),
-                ..fallback_snap
+                ..fallback_snap.clone()
             };
             let reconciled_payload = build_quota_window_sync_payload(
                 "openai",
@@ -3903,6 +3924,38 @@ mod serve_impl {
                 reconciled_payload["quota_window"]["reset_at_ns"],
                 now_ns + 30_000_000_000
             );
+
+            let quarantined_meta = AccountSyncMeta {
+                auth_kind: AuthKind::OAuth,
+                trust_ring: srx_llm::TrustRing::OrgZdr,
+                draining: true,
+                weight: 100,
+                consecutive_faults: 3,
+                retry_wall_ms: 500,
+                status: srx_llm::QuarantineState::Quarantined { reason_code: 403 },
+                reason_code: Some("403".to_owned()),
+                cooldown_until_ns: None,
+            };
+            let preserved = build_quota_window_sync_payload_with_meta(
+                "openai",
+                &handle,
+                &fallback_snap,
+                Some(&quarantined_meta),
+                "static_api_key",
+                "personal",
+                "quota_pack",
+                false,
+                5,
+                now_ns,
+            );
+            assert_eq!(preserved["status"], "quarantined");
+            assert_eq!(preserved["reason_code"], "403");
+            assert_eq!(preserved["auth_kind"], "oauth");
+            assert_eq!(preserved["trust_ring"], "org_zdr");
+            assert_eq!(preserved["draining"], true);
+            assert_eq!(preserved["weight"], 100);
+            assert_eq!(preserved["consecutive_faults"], 3);
+            assert_eq!(preserved["retry_wall_ms"], 500);
         }
 
         #[test]

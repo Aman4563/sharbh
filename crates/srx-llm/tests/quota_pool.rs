@@ -983,3 +983,140 @@ async fn record_headers_retains_malformed_only_fallbacks_and_wires_pool_telemetr
     assert_eq!(reconciled.header_parse_fallbacks, 2);
     assert_eq!(reconciled.remaining_requests, Some(80));
 }
+
+#[tokio::test]
+async fn hydrate_account_preserves_quarantine_cooldown_auth_expired_without_sync_and_exposes_sync_meta()
+{
+    struct CountingSink(Arc<std::sync::atomic::AtomicUsize>);
+    impl PoolSyncSink for CountingSink {
+        fn sync_account(&self, _row: PoolSyncUpdate) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let now_ns = 1_760_000_000_000_000_000i64;
+    let pool = StickyCredentialPool::with_clock(
+        Arc::new(NoopRefresher),
+        Arc::new(move || now_ns),
+    );
+    let sync_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    pool.set_sync_sink(Arc::new(CountingSink(Arc::clone(&sync_count))));
+
+    let mk = |label: &str,
+              auth_kind: &str,
+              trust_ring: &str,
+              status: &str,
+              draining: bool,
+              reason_code: Option<&str>,
+              faults: u8,
+              cooldown_until_ns: Option<i64>,
+              token_epoch: u64| {
+        let id = srx_llm::canonical_account_id("openai", label);
+        srx_proto::LlmPoolHydrateAccountDto {
+            account_id: id,
+            account_fp: srx_llm::account_fingerprint(id),
+            provider: "openai".to_owned(),
+            handle_label: label.to_owned(),
+            auth_kind: auth_kind.to_owned(),
+            trust_ring: trust_ring.to_owned(),
+            status: status.to_owned(),
+            draining,
+            reason_code: reason_code.map(str::to_owned),
+            consecutive_faults: faults,
+            retry_wall_ms: 0,
+            cooldown_until_ns,
+            weight: 100,
+            token_epoch,
+            updated_ns: now_ns,
+        }
+    };
+
+    pool.hydrate_account(&mk(
+        "q-seat",
+        "oauth",
+        "org_zdr",
+        "quarantined",
+        false,
+        Some("403"),
+        3,
+        None,
+        1,
+    ));
+    pool.hydrate_account(&mk(
+        "cd-seat",
+        "oauth",
+        "org_zdr",
+        "cooldown",
+        false,
+        Some("rate_limit"),
+        2,
+        Some(now_ns + 60_000_000_000),
+        2,
+    ));
+    pool.hydrate_account(&mk(
+        "exp-seat",
+        "oauth",
+        "org_zdr",
+        "auth_expired",
+        false,
+        Some("401"),
+        1,
+        None,
+        3,
+    ));
+    pool.hydrate_account(&mk(
+        "drain-seat",
+        "oauth",
+        "org_zdr",
+        "healthy",
+        true,
+        None,
+        0,
+        None,
+        7,
+    ));
+    pool.hydrate_account(&mk(
+        "ok-seat",
+        "oauth",
+        "org_zdr",
+        "healthy",
+        false,
+        None,
+        0,
+        None,
+        8,
+    ));
+
+    assert_eq!(sync_count.load(Ordering::SeqCst), 0);
+
+    let drain_meta = pool
+        .account_sync_meta("openai", &AccountHandle("drain-seat".to_owned()))
+        .unwrap_or_else(|| panic!("missing drain-seat meta"));
+    assert_eq!(drain_meta.auth_kind, AuthKind::OAuth);
+    assert_eq!(drain_meta.trust_ring, TrustRing::OrgZdr);
+    assert!(drain_meta.draining);
+    assert_eq!(drain_meta.weight, 100);
+    assert_eq!(drain_meta.status, QuarantineState::Active);
+
+    let q_meta = pool
+        .account_sync_meta("openai", &AccountHandle("q-seat".to_owned()))
+        .unwrap_or_else(|| panic!("missing q-seat meta"));
+    assert_eq!(
+        q_meta.status,
+        QuarantineState::Quarantined { reason_code: 403 }
+    );
+    assert_eq!(q_meta.consecutive_faults, 3);
+
+    let lease = pool
+        .select_for_thread(
+            "openai",
+            "t-1",
+            RotationStrategy::StickyCache,
+            BlobDigest(srx_proto::ContentDigest([0x11; 32])),
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("expected ok-seat selection: {e}"));
+    assert_eq!(lease.handle().0, "ok-seat");
+}
