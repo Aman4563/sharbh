@@ -4455,6 +4455,116 @@ done\n",
         assert_eq!(ag_bin.0, 200);
         assert_eq!(ag_bin.1, vec![0u8; srx_kit::DTN_TELEMETRY_WIRE_BYTES]);
 
+        // Zero-RF optical SyncFrontier QR routes require Bearer auth and work under AirgapLocal.
+        let unauth_enc = {
+            let h = spawn_one_shot(Arc::clone(&airgap_server));
+            let resp = send_http(
+                airgap_addr,
+                "POST",
+                "/api/v1/airgap/frontier/encode",
+                &[("Content-Type", "application/json")],
+                "{}",
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(unauth_enc.status, 401);
+        let unauth_dec = {
+            let h = spawn_one_shot(Arc::clone(&airgap_server));
+            let resp = send_http(
+                airgap_addr,
+                "POST",
+                "/api/v1/airgap/frontier/decode",
+                &[("Content-Type", "application/json")],
+                "{}",
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(unauth_dec.status, 401);
+
+        let g175_sig = "c".repeat(6_810);
+        let enc_req = serde_json::json!({
+            "version": 1,
+            "workspace_id": "ws-airgap-01",
+            "repo_head_oid_hex": "a".repeat(40),
+            "crdt_frontier_blake3_hex": "b".repeat(64),
+            "created_unix_secs": 1_735_689_600u64,
+            "signature_hex": g175_sig,
+        });
+        let enc_resp = {
+            let h = spawn_one_shot(Arc::clone(&airgap_server));
+            let resp = send_http(
+                airgap_addr,
+                "POST",
+                "/api/v1/airgap/frontier/encode",
+                &[
+                    ("Authorization", &airgap_auth),
+                    ("Content-Type", "application/json"),
+                ],
+                &enc_req.to_string(),
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(enc_resp.status, 200, "{}", enc_resp.body);
+        let enc_json: Value = serde_json::from_str(&enc_resp.body).unwrap_or_default();
+        assert_eq!(enc_json["airgap_allowed"], true);
+        assert_eq!(enc_json["airgap_enforced"], true);
+        assert_eq!(enc_json["frame_count"], 3);
+        let mut frames: Vec<String> = enc_json["frames"]
+            .as_array()
+            .unwrap_or(&Vec::new())
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        assert_eq!(frames.len(), 3);
+        for f in &frames {
+            assert!(
+                f.len() <= 4_296,
+                "frame exceeds QR V40-L limit: {}",
+                f.len()
+            );
+        }
+        frames.reverse();
+        let dec_req = serde_json::json!({ "frames": frames });
+        let dec_resp = {
+            let h = spawn_one_shot(Arc::clone(&airgap_server));
+            let resp = send_http(
+                airgap_addr,
+                "POST",
+                "/api/v1/airgap/frontier/decode",
+                &[
+                    ("Authorization", &airgap_auth),
+                    ("Content-Type", "application/json"),
+                ],
+                &dec_req.to_string(),
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(dec_resp.status, 200, "{}", dec_resp.body);
+        let dec_json: Value = serde_json::from_str(&dec_resp.body).unwrap_or_default();
+        assert_eq!(dec_json["waterline"]["workspace_id"], "ws-airgap-01");
+        assert_eq!(dec_json["waterline"]["signature_hex"], g175_sig);
+
+        let bad_dec = {
+            let h = spawn_one_shot(Arc::clone(&airgap_server));
+            let resp = send_http(
+                airgap_addr,
+                "POST",
+                "/api/v1/airgap/frontier/decode",
+                &[
+                    ("Authorization", &airgap_auth),
+                    ("Content-Type", "application/json"),
+                ],
+                r#"{"frames":["SRX-FRONTIER-V1:1/1:ZZZ"]}"#,
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(bad_dec.status, 400);
+
         drop(airgap_daemon);
         let _ = fs::remove_dir_all(&airgap_state);
         let _ = fs::remove_dir_all(&airgap_work);

@@ -133,6 +133,10 @@ const MAX_STATIC_ASSET_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_IDE_IMPORT_FILE_BYTES: u64 = 256 * 1024;
 /// Maximum accepted body size for `/api/v1/daemon/proximity/{enable,disable}` (`4 KiB`).
 const MAX_PROXIMITY_MUTATE_BODY_BYTES: usize = 4 * 1024;
+/// Maximum accepted body size for `/api/v1/airgap/frontier/encode` (`16 KiB`).
+const MAX_OPTICAL_FRONTIER_ENCODE_BODY_BYTES: usize = 16 * 1024;
+/// Maximum accepted body size for `/api/v1/airgap/frontier/decode` (`40 KiB`).
+const MAX_OPTICAL_FRONTIER_DECODE_BODY_BYTES: usize = 40 * 1024;
 /// Maximum accepted body size for `/api/v1/daemon/blobs/{stop,explain}` (`4 KiB`).
 const MAX_BLOB_ACTION_BODY_BYTES: usize = 4 * 1024;
 
@@ -12127,6 +12131,148 @@ fn dispatch(
             {
                 Ok(wire) => HttpResponse::octet_stream(200, wire.to_vec()),
                 Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("POST", "/api/v1/airgap/frontier/encode") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if req.body.len() > MAX_OPTICAL_FRONTIER_ENCODE_BODY_BYTES {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "airgap_frontier_encode",
+                    &session.role,
+                    "api",
+                    "ERR",
+                );
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "Optical SyncFrontier encode payload exceeds 16 KiB cap.".to_owned(),
+                ));
+            }
+            let res = serde_json::from_slice::<srx_sys::SyncFrontierWaterline>(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("Invalid SyncFrontier JSON: {e}")))
+                .and_then(|waterline| {
+                    srx_sys::encode_frontier_optical_frames(&waterline)
+                        .map_err(|e| WebError::BadRequest(e.to_string()))
+                });
+            match res {
+                Ok(frames) => {
+                    let frame_count = frames.len();
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "airgap_frontier_encode",
+                        &session.role,
+                        "api",
+                        "OK",
+                    );
+                    HttpResponse::json(
+                        200,
+                        json!({
+                            "frames": frames,
+                            "frame_count": frame_count,
+                            "airgap_allowed": true,
+                            "airgap_enforced": cfg.egress == EgressTier::AirgapLocal,
+                        }),
+                    )
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "airgap_frontier_encode",
+                        &session.role,
+                        "api",
+                        "ERR",
+                    );
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
+        ("POST", "/api/v1/airgap/frontier/decode") => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct OpticalFrontierDecodeBody {
+                frames: Vec<String>,
+            }
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            if req.body.len() > MAX_OPTICAL_FRONTIER_DECODE_BODY_BYTES {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "airgap_frontier_decode",
+                    &session.role,
+                    "api",
+                    "ERR",
+                );
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "Optical SyncFrontier decode payload exceeds 40 KiB cap.".to_owned(),
+                ));
+            }
+            let res = serde_json::from_slice::<OpticalFrontierDecodeBody>(&req.body)
+                .map_err(|e| WebError::BadRequest(format!("Invalid optical frames JSON: {e}")))
+                .and_then(|body| {
+                    let count = body.frames.len();
+                    srx_sys::decode_frontier_optical_frames(&body.frames)
+                        .map(|waterline| (waterline, count))
+                        .map_err(|e| WebError::BadRequest(e.to_string()))
+                });
+            match res {
+                Ok((waterline, frame_count)) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "airgap_frontier_decode",
+                        &session.role,
+                        "api",
+                        "OK",
+                    );
+                    HttpResponse::json(
+                        200,
+                        json!({
+                            "waterline": waterline,
+                            "frame_count": frame_count,
+                            "airgap_allowed": true,
+                            "airgap_enforced": cfg.egress == EgressTier::AirgapLocal,
+                        }),
+                    )
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "airgap_frontier_decode",
+                        &session.role,
+                        "api",
+                        "ERR",
+                    );
+                    HttpResponse::err_json(&err)
+                }
             }
         }
         ("POST", "/api/v1/daemon/proximity/enable") => {
