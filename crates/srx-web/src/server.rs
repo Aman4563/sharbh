@@ -428,7 +428,7 @@ impl HttpResponse {
             err.http_status(),
             json!({
                 "error_code": err.code(),
-                "message": err.to_string(),
+                "message": sanitize_web_error_message(&err.to_string()),
             }),
         )
     }
@@ -436,7 +436,11 @@ impl HttpResponse {
     fn err_html(egress: EgressTier, err: &WebError) -> Self {
         Self::html(
             err.http_status(),
-            render_error_page(egress, err.code(), &err.to_string()),
+            render_error_page(
+                egress,
+                err.code(),
+                &sanitize_web_error_message(&err.to_string()),
+            ),
         )
     }
 
@@ -458,6 +462,75 @@ impl HttpResponse {
             ],
             body: Vec::new(),
         }
+    }
+}
+
+fn contains_sensitive_identity_marker(raw: &str) -> bool {
+    let check = |text: &str| {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("srx-rk1-")
+            || lower.contains("srx-pqc-sk1:")
+            || lower.contains("srx-pqc-wrap1:")
+    };
+    if check(raw) {
+        return true;
+    }
+    let stripped: String = raw
+        .chars()
+        .filter(|c| !srx_proto::is_invisible_or_control(*c))
+        .collect();
+    check(&stripped)
+}
+
+fn strip_escaped_and_raw_invisible(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' && chars.peek() == Some(&'u') {
+            let mut look = chars.clone();
+            let _ = look.next();
+            if look.next() == Some('{') {
+                let mut hex = String::new();
+                let mut closed = false;
+                for c in look.by_ref() {
+                    if c == '}' {
+                        closed = true;
+                        break;
+                    }
+                    if !c.is_ascii_hexdigit() || hex.len() >= 6 {
+                        break;
+                    }
+                    hex.push(c);
+                }
+                if closed
+                    && !hex.is_empty()
+                    && let Ok(code) = u32::from_str_radix(&hex, 16)
+                    && let Some(decoded) = char::from_u32(code)
+                {
+                    chars = look;
+                    if !srx_proto::is_invisible_or_control(decoded) {
+                        out.push(decoded);
+                    }
+                    continue;
+                }
+            }
+        }
+        if !srx_proto::is_invisible_or_control(ch) {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn sanitize_web_error_message(raw: &str) -> String {
+    let matcher = LinearSecretMatcher::new();
+    let (redacted_raw, _) = matcher.redact(raw);
+    let stripped = strip_escaped_and_raw_invisible(&redacted_raw);
+    let (redacted, _) = matcher.redact(&stripped);
+    if contains_sensitive_identity_marker(&redacted) {
+        "Request rejected (redacted sensitive material).".to_owned()
+    } else {
+        redacted
     }
 }
 
@@ -10343,7 +10416,7 @@ fn dispatch(
                                 "form",
                                 "DENY",
                             );
-                            ("alert-bad", e.to_string())
+                            ("alert-bad", sanitize_web_error_message(&e.to_string()))
                         }
                     },
                     None => (
@@ -10360,7 +10433,7 @@ fn dispatch(
                         "form",
                         "DENY",
                     );
-                    ("alert-bad", e.to_string())
+                    ("alert-bad", sanitize_web_error_message(&e.to_string()))
                 }
             };
             render_ws_html(
@@ -10448,7 +10521,7 @@ fn dispatch(
                                 "form",
                                 "DENY",
                             );
-                            ("alert-bad", e.to_string())
+                            ("alert-bad", sanitize_web_error_message(&e.to_string()))
                         }
                     },
                     None => (
@@ -10465,7 +10538,7 @@ fn dispatch(
                         "form",
                         "DENY",
                     );
-                    ("alert-bad", e.to_string())
+                    ("alert-bad", sanitize_web_error_message(&e.to_string()))
                 }
             };
             render_ws_html(
@@ -10561,7 +10634,7 @@ fn dispatch(
                                 "form",
                                 "DENY",
                             );
-                            ("alert-bad", e.to_string())
+                            ("alert-bad", sanitize_web_error_message(&e.to_string()))
                         }
                     },
                     None => (
@@ -10578,7 +10651,7 @@ fn dispatch(
                         "form",
                         "DENY",
                     );
-                    ("alert-bad", e.to_string())
+                    ("alert-bad", sanitize_web_error_message(&e.to_string()))
                 }
             };
             render_ws_html(
@@ -10672,7 +10745,7 @@ fn dispatch(
                                 "form",
                                 "DENY",
                             );
-                            ("alert-bad", e.to_string())
+                            ("alert-bad", sanitize_web_error_message(&e.to_string()))
                         }
                     },
                     None => (
@@ -10689,7 +10762,7 @@ fn dispatch(
                         "form",
                         "DENY",
                     );
-                    ("alert-bad", e.to_string())
+                    ("alert-bad", sanitize_web_error_message(&e.to_string()))
                 }
             };
             render_ws_html(
@@ -15318,18 +15391,30 @@ fn dispatch(
             }
             let res = serde_json::from_slice::<srx_proto::IdFederationBindReq>(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid federation bind JSON: {e}")))
-                .and_then(|body| {
-                    let _ = validate_identity_label(&body.expected_issuer, "expected_issuer", 256)?;
-                    let _ =
+                .and_then(|mut body| {
+                    body.expected_issuer =
+                        validate_identity_label(&body.expected_issuer, "expected_issuer", 256)?;
+                    body.expected_audience =
                         validate_identity_label(&body.expected_audience, "expected_audience", 256)?;
                     if let Some(ref did) = body.expected_did_web {
-                        let _ = validate_identity_label(did, "expected_did_web", 256)?;
+                        body.expected_did_web =
+                            Some(validate_identity_label(did, "expected_did_web", 256)?);
                     }
-                    if body.jwt.to_ascii_lowercase().contains("srx-rk1-")
-                        || body.jwks_json.to_ascii_lowercase().contains("srx-rk1-")
+                    if body.jwt.trim().is_empty() || body.jwt.len() > 16_384 {
+                        return Err(WebError::BadRequest(
+                            "jwt must be 1..=16384 non-whitespace bytes.".to_owned(),
+                        ));
+                    }
+                    if body.jwks_json.trim().is_empty() || body.jwks_json.len() > 65_536 {
+                        return Err(WebError::BadRequest(
+                            "jwks_json must be 1..=65536 non-whitespace bytes.".to_owned(),
+                        ));
+                    }
+                    if contains_sensitive_identity_marker(&body.jwt)
+                        || contains_sensitive_identity_marker(&body.jwks_json)
                     {
                         return Err(WebError::BadRequest(
-                            "Refusing recovery-kit text in federation payload.".to_owned(),
+                            "Refusing sensitive key material in federation payload.".to_owned(),
                         ));
                     }
                     let sd = cfg.state_dir.as_deref().ok_or_else(|| {

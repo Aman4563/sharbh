@@ -20,7 +20,7 @@ pub trait SecretMatcher: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct LinearSecretMatcher;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 const WASM_SECRET_PREFIXES: &[&[u8]] = &[
     b"AKIA",
     b"ASIA",
@@ -49,13 +49,18 @@ const WASM_SECRET_PREFIXES: &[&[u8]] = &[
     b"whsec_",
     b"sk_live_",
     b"rk_live_",
-    b"SRX-PQC-SK1:",
-    b"SRX-PQC-WRAP1:",
     b"-----BEGIN ",
 ];
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
+const WASM_CASE_INSENSITIVE_SECRET_PREFIXES: &[&[u8]] =
+    &[b"srx-rk1-", b"srx-pqc-sk1:", b"srx-pqc-wrap1:"];
+
+#[cfg(any(target_arch = "wasm32", test))]
 fn wasm_has_left_boundary(bytes: &[u8], start: usize, matched: &[u8]) -> bool {
+    if matched.eq_ignore_ascii_case(b"srx-rk1-") {
+        return true;
+    }
     if start == 0 {
         return true;
     }
@@ -69,12 +74,12 @@ fn wasm_has_left_boundary(bytes: &[u8], start: usize, matched: &[u8]) -> bool {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 fn wasm_is_token_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'/' | b'+' | b'=')
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 fn wasm_find_pem_end(bytes: &[u8], start: usize) -> usize {
     const MARKER: &[u8] = b"-----END ";
     if let Some(rel) = bytes[start..]
@@ -89,7 +94,7 @@ fn wasm_find_pem_end(bytes: &[u8], start: usize) -> usize {
     bytes.len()
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 fn wasm_find_next_secret(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
     let slice = &bytes[start..];
     for offset in 0..slice.len() {
@@ -99,8 +104,80 @@ fn wasm_find_next_secret(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
                 return Some((start + offset, start + offset + prefix.len()));
             }
         }
+        for &prefix in WASM_CASE_INSENSITIVE_SECRET_PREFIXES {
+            if rest.len() >= prefix.len() && rest[..prefix.len()].eq_ignore_ascii_case(prefix) {
+                return Some((start + offset, start + offset + prefix.len()));
+            }
+        }
     }
     None
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn wasm_scan_rule(bytes: &[u8]) -> Option<&'static str> {
+    let mut cursor = 0usize;
+    while cursor < bytes.len() {
+        let Some((abs_start, abs_end)) = wasm_find_next_secret(bytes, cursor) else {
+            break;
+        };
+        let matched = &bytes[abs_start..abs_end];
+        if !wasm_has_left_boundary(bytes, abs_start, matched) {
+            cursor = abs_start + 1;
+            continue;
+        }
+        let rule = if matched.eq_ignore_ascii_case(b"srx-rk1-") {
+            "srx-recovery-kit"
+        } else if matched.eq_ignore_ascii_case(b"srx-pqc-sk1:")
+            || matched.eq_ignore_ascii_case(b"srx-pqc-wrap1:")
+        {
+            "srx-pqc-key"
+        } else {
+            match matched {
+                b"AKIA" | b"ASIA" => "aws-access-key",
+                b"-----BEGIN " => "private-key",
+                p if p.starts_with(b"gh") => "github-token",
+                _ => "api-key",
+            }
+        };
+        return Some(rule);
+    }
+    None
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn wasm_redact(input: &str) -> (String, u32) {
+    const REDACTION_TOKEN: &str = "[REDACTED:SRX]";
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut count: u32 = 0;
+    let mut cursor = 0usize;
+
+    while cursor < bytes.len() {
+        let Some((abs_start, abs_end)) = wasm_find_next_secret(bytes, cursor) else {
+            out.push_str(&input[cursor..]);
+            break;
+        };
+        let matched = &bytes[abs_start..abs_end];
+        if !wasm_has_left_boundary(bytes, abs_start, matched) {
+            out.push_str(&input[cursor..abs_start + 1]);
+            cursor = abs_start + 1;
+            continue;
+        }
+        out.push_str(&input[cursor..abs_start]);
+        out.push_str(REDACTION_TOKEN);
+        count = count.saturating_add(1);
+
+        if matched == b"-----BEGIN " {
+            cursor = wasm_find_pem_end(bytes, abs_end);
+        } else {
+            let mut end = abs_end;
+            while end < bytes.len() && wasm_is_token_byte(bytes[end]) {
+                end += 1;
+            }
+            cursor = end.max(abs_end);
+        }
+    }
+    (out, count)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -113,60 +190,14 @@ impl LinearSecretMatcher {
 #[cfg(target_arch = "wasm32")]
 impl SecretMatcher for LinearSecretMatcher {
     fn scan(&self, bytes: &[u8]) -> ScrubStatus {
-        let mut cursor = 0usize;
-        while cursor < bytes.len() {
-            let Some((abs_start, abs_end)) = wasm_find_next_secret(bytes, cursor) else {
-                break;
-            };
-            let matched = &bytes[abs_start..abs_end];
-            if !wasm_has_left_boundary(bytes, abs_start, matched) {
-                cursor = abs_start + 1;
-                continue;
-            }
-            let rule = match matched {
-                b"AKIA" | b"ASIA" => "aws-access-key",
-                b"-----BEGIN " => "private-key",
-                p if p.starts_with(b"gh") => "github-token",
-                _ => "api-key",
-            };
-            return ScrubStatus::SecretFound { rule };
+        match wasm_scan_rule(bytes) {
+            Some(rule) => ScrubStatus::SecretFound { rule },
+            None => ScrubStatus::Clean,
         }
-        ScrubStatus::Clean
     }
 
     fn redact(&self, input: &str) -> (String, u32) {
-        const REDACTION_TOKEN: &str = "[REDACTED:SRX]";
-        let bytes = input.as_bytes();
-        let mut out = String::with_capacity(input.len());
-        let mut count: u32 = 0;
-        let mut cursor = 0usize;
-
-        while cursor < bytes.len() {
-            let Some((abs_start, abs_end)) = wasm_find_next_secret(bytes, cursor) else {
-                out.push_str(&input[cursor..]);
-                break;
-            };
-            let matched = &bytes[abs_start..abs_end];
-            if !wasm_has_left_boundary(bytes, abs_start, matched) {
-                out.push_str(&input[cursor..abs_start + 1]);
-                cursor = abs_start + 1;
-                continue;
-            }
-            out.push_str(&input[cursor..abs_start]);
-            out.push_str(REDACTION_TOKEN);
-            count = count.saturating_add(1);
-
-            if matched == b"-----BEGIN " {
-                cursor = wasm_find_pem_end(bytes, abs_end);
-            } else {
-                let mut end = abs_end;
-                while end < bytes.len() && wasm_is_token_byte(bytes[end]) {
-                    end += 1;
-                }
-                cursor = end.max(abs_end);
-            }
-        }
-        (out, count)
+        wasm_redact(input)
     }
 }
 
@@ -247,4 +278,64 @@ pub(crate) fn strip_unsafe_before_redact(input: &str) -> String {
         out.push(ch);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wasm_matcher_redacts_case_insensitive_recovery_kits_and_pqc_keys() {
+        let rk_cases = [
+            "SRX-RK1-ABCD1234",
+            "srx-rk1-abcd1234",
+            "Srx-Rk1-AbCd",
+            "fooSRX-RK1-abcd",
+            "foosrx-rk1-abcd",
+        ];
+        for sample in rk_cases {
+            assert_eq!(
+                wasm_scan_rule(sample.as_bytes()),
+                Some("srx-recovery-kit"),
+                "expected recovery-kit detection for {sample}"
+            );
+            let (redacted, count) = wasm_redact(sample);
+            assert_eq!(count, 1, "expected 1 redaction for {sample}");
+            assert!(
+                !redacted.to_ascii_lowercase().contains("srx-rk1-"),
+                "leaked marker in {redacted}"
+            );
+            assert!(
+                redacted.contains("[REDACTED:SRX]"),
+                "missing redaction token in {redacted}"
+            );
+        }
+
+        let pqc_cases = [
+            "SRX-PQC-SK1:DEADBEEF",
+            "srx-pqc-sk1:deadbeef",
+            "SRX-PQC-WRAP1:CAFEBABE",
+            "srx-pqc-wrap1:cafebabe",
+        ];
+        for sample in pqc_cases {
+            assert_eq!(
+                wasm_scan_rule(sample.as_bytes()),
+                Some("srx-pqc-key"),
+                "expected pqc detection for {sample}"
+            );
+            let (redacted, count) = wasm_redact(sample);
+            assert_eq!(count, 1, "expected 1 redaction for {sample}");
+            assert!(
+                !redacted.to_ascii_lowercase().contains("srx-pqc-"),
+                "leaked pqc marker in {redacted}"
+            );
+            assert_eq!(redacted, "[REDACTED:SRX]");
+        }
+
+        let clean = "normal workspace status text";
+        assert_eq!(wasm_scan_rule(clean.as_bytes()), None);
+        let (redacted, count) = wasm_redact(clean);
+        assert_eq!(count, 0);
+        assert_eq!(redacted, clean);
+    }
 }

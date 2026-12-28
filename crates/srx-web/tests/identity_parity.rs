@@ -371,3 +371,109 @@ fn identity_web_validators_and_endpoints_reject_zero_hex_unicode_tags_and_rk_fed
     }
     Ok(())
 }
+
+#[test]
+fn identity_web_redacts_recovery_kit_errors_and_validates_federation_blobs()
+-> Result<(), Box<dyn std::error::Error>> {
+    let srv = Arc::new(WebServer::bind(WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        egress: EgressTier::LanVpnMesh,
+        ..WebSecurityConfig::default()
+    })?);
+    let op_tok = mint_operator_token(&srv)?;
+
+    for (surface_val, leak_needle) in [
+        ("SRX-RK1-SECRET-KIT-1234", "SECRET-KIT-1234"),
+        ("srx-rk1-lower-9999", "lower-9999"),
+        ("S\u{200B}RX-RK1-OBFUS-7777", "OBFUS-7777"),
+    ] {
+        let payload = serde_json::json!({
+            "node_id_hex": "11".repeat(32),
+            "device_label": "tablet-1",
+            "surface_kind": surface_val,
+        })
+        .to_string();
+        let (s, body) = call_once(
+            &srv,
+            "POST",
+            "/api/v1/daemon/identity/device/add",
+            &payload,
+            Some(&op_tok),
+        )?;
+        assert_eq!(s, 400, "expected 400 for malformed surface_kind: {body}");
+        assert!(
+            body.contains("[REDACTED:SRX]"),
+            "expected redaction marker in response: {body}"
+        );
+        let lower = body.to_ascii_lowercase();
+        assert!(!lower.contains("srx-rk1-"), "leaked srx-rk1- in {body}");
+        assert!(
+            !body.contains(leak_needle),
+            "leaked secret suffix {leak_needle} in {body}"
+        );
+    }
+
+    for (payload, forbidden_marker) in [
+        (
+            serde_json::json!({
+                "jwt": "   ",
+                "jwks_json": "{}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+            None,
+        ),
+        (
+            serde_json::json!({
+                "jwt": "a.b.c",
+                "jwks_json": "\t\n ",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+            None,
+        ),
+        (
+            serde_json::json!({
+                "jwt": "srx-pqc-sk1:deadbeef",
+                "jwks_json": "{}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+            Some("srx-pqc-sk1:"),
+        ),
+        (
+            serde_json::json!({
+                "jwt": "a.b.c",
+                "jwks_json": "{\"k\":\"S\u{200B}RX-RK1-HIDDEN\"}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+            Some("srx-rk1-"),
+        ),
+    ] {
+        let (s, body) = call_once(
+            &srv,
+            "POST",
+            "/api/v1/daemon/identity/federation/bind",
+            &payload,
+            Some(&op_tok),
+        )?;
+        assert_eq!(s, 400, "expected 400 for {payload}, got {body}");
+        if let Some(marker) = forbidden_marker {
+            assert!(
+                !body.to_ascii_lowercase().contains(marker),
+                "response leaked marker {marker}: {body}"
+            );
+        }
+    }
+
+    Ok(())
+}

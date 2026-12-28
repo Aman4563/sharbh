@@ -2232,11 +2232,12 @@ mod unix {
     pub fn list_identity_devices(state_dir: &Path) -> Result<super::IdDeviceListResp, WebError> {
         let mut client = connect(state_dir)?;
         let mut resp: super::IdDeviceListResp = call_json(&mut client, CMD_ID_DEVICE_LIST, &[])?;
-        let matcher = LinearSecretMatcher::new();
+        if let Some(ref mut id) = resp.srx_id {
+            *id = super::scrub_identity_field(id, MAX_ID_BYTES);
+        }
         resp.devices.truncate(MAX_DAEMON_ITEMS);
         for dev in &mut resp.devices {
-            let (scrubbed, _) = matcher.redact(&dev.device_label);
-            dev.device_label = sanitize_inline_label(&scrubbed, MAX_ID_BYTES);
+            dev.device_label = super::scrub_identity_field(&dev.device_label, MAX_ID_BYTES);
         }
         Ok(resp)
     }
@@ -2247,15 +2248,15 @@ mod unix {
         let mut client = connect(state_dir)?;
         let mut resp: super::IdFederationListResp =
             call_json(&mut client, CMD_ID_FEDERATION_LIST, &[])?;
-        let matcher = LinearSecretMatcher::new();
         resp.bindings.truncate(MAX_DAEMON_ITEMS);
         for binding in &mut resp.bindings {
-            let (iss, _) = matcher.redact(&binding.issuer);
-            binding.issuer = sanitize_inline_label(&iss, MAX_ID_BYTES);
-            let (sub, _) = matcher.redact(&binding.subject);
-            binding.subject = sanitize_inline_label(&sub, MAX_ID_BYTES);
-            let (aud, _) = matcher.redact(&binding.audience);
-            binding.audience = sanitize_inline_label(&aud, MAX_ID_BYTES);
+            binding.issuer = super::scrub_identity_field(&binding.issuer, MAX_ID_BYTES);
+            binding.subject = super::scrub_identity_field(&binding.subject, MAX_ID_BYTES);
+            binding.audience = super::scrub_identity_field(&binding.audience, MAX_ID_BYTES);
+            binding.jwks_kid = super::scrub_identity_field(&binding.jwks_kid, MAX_ID_BYTES);
+            if let Some(ref mut did) = binding.did_web {
+                *did = super::scrub_identity_field(did, MAX_ID_BYTES);
+            }
         }
         Ok(resp)
     }
@@ -2265,7 +2266,7 @@ mod unix {
         let mut resp: super::IdProfileListResp = call_json(&mut client, CMD_ID_PROFILE_LIST, &[])?;
         resp.profiles.truncate(MAX_DAEMON_ITEMS);
         for profile in &mut resp.profiles {
-            profile.slug = sanitize_inline_label(&profile.slug, MAX_ID_BYTES);
+            profile.slug = super::scrub_identity_field(&profile.slug, MAX_ID_BYTES);
         }
         Ok(resp)
     }
@@ -2316,6 +2317,10 @@ mod unix {
             rec.issuer = super::scrub_identity_field(&rec.issuer, MAX_ID_BYTES);
             rec.subject = super::scrub_identity_field(&rec.subject, MAX_ID_BYTES);
             rec.audience = super::scrub_identity_field(&rec.audience, MAX_ID_BYTES);
+            rec.jwks_kid = super::scrub_identity_field(&rec.jwks_kid, MAX_ID_BYTES);
+            if let Some(ref mut did) = rec.did_web {
+                *did = super::scrub_identity_field(did, MAX_ID_BYTES);
+            }
         }
         Ok(resp)
     }
@@ -4638,7 +4643,20 @@ pub fn list_daemon_identity_profiles(state_dir: &Path) -> Result<IdProfileListRe
 }
 
 fn contains_recovery_kit_marker(raw: &str) -> bool {
-    raw.to_ascii_uppercase().contains("SRX-RK1-")
+    let check = |text: &str| {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("srx-rk1-")
+            || lower.contains("srx-pqc-sk1:")
+            || lower.contains("srx-pqc-wrap1:")
+    };
+    if check(raw) {
+        return true;
+    }
+    let stripped: String = raw
+        .chars()
+        .filter(|c| !srx_proto::is_invisible_or_control(*c))
+        .collect();
+    check(&stripped)
 }
 
 fn scrub_identity_field(raw: &str, max_bytes: usize) -> String {
