@@ -640,9 +640,86 @@ impl SharbhDesktopView {
         }
 
         if shift && !mod_primary && lower_key == "f11" {
+            if self.active_stage_overlay.is_none()
+                && self.active_input != InputTarget::TerminalLive
+                && self.zed_dap.active
+            {
+                let res = self.execute_palette_action("debug: step out");
+                self.apply_action_status(res);
+                return true;
+            }
             let res = self.toggle_distraction_free().map(|_| ());
             self.apply_action_status(res);
             return true;
+        }
+        if self.active_stage_overlay.is_none() && self.active_input != InputTarget::TerminalLive {
+            if !mod_primary && !shift && !alt && lower_key == "f12" {
+                let res = self.execute_palette_action("lsp: goto definition");
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && shift && !alt && lower_key == "f12" {
+                let res = self.execute_palette_action("lsp: references");
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && !platform && !shift && !alt && lower_key == "space" {
+                let res = self.execute_palette_action("lsp: completion");
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && shift && alt && lower_key == "f" {
+                let res = self.execute_palette_action("lsp: format document");
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && !shift && !alt && (lower_key == "." || lower_key == "period") {
+                let res = self.execute_palette_action("lsp: code actions");
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && shift && !alt && lower_key == "o" {
+                let res = self.execute_palette_action("lsp: document symbols");
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && !shift && !alt && lower_key == "f4" {
+                let res = self.execute_palette_action("debugger: start");
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && !shift && !alt && lower_key == "f5" {
+                let res = self.execute_palette_action("debug: continue");
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && shift && !alt && lower_key == "f5" {
+                let res = self.execute_palette_action("debug: stop");
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary
+                && !shift
+                && !alt
+                && lower_key == "f9"
+                && (self.zed_dap.active
+                    || self.keymap_preset != srx_kit::KeymapPreset::Sublime
+                    || self.active_input != InputTarget::EditorCanvas)
+            {
+                let res = self.execute_palette_action("debug: toggle breakpoint");
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && !shift && !alt && lower_key == "f10" {
+                let res = self.execute_palette_action("debug: step over");
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && !shift && !alt && lower_key == "f11" {
+                let res = self.execute_palette_action("debug: step into");
+                self.apply_action_status(res);
+                return true;
+            }
         }
         if mod_primary
             && (lower_key == "`" || lower_key == "backquote" || (!shift && lower_key == "j"))
@@ -697,6 +774,31 @@ impl SharbhDesktopView {
                 self.open_inline_command_prompt();
             }
             return true;
+        }
+        if self.active_stage_overlay.is_none()
+            && self.active_input != InputTarget::TerminalLive
+            && !self.shell.ide().lsp_overlay.completions.is_empty()
+        {
+            if !mod_primary && !alt && lower_key == "down" {
+                self.shell.ide_mut().lsp_overlay.next_completion();
+                return true;
+            }
+            if !mod_primary && !alt && lower_key == "up" {
+                let overlay = &mut self.shell.ide_mut().lsp_overlay;
+                let len = overlay.completions.len();
+                overlay.completion_cursor = (overlay.completion_cursor + len - 1) % len;
+                return true;
+            }
+            if !mod_primary && !shift && !alt && (lower_key == "enter" || lower_key == "tab") {
+                let res = self.execute_palette_action("lsp: accept completion");
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && lower_key == "escape" {
+                self.shell.ide_mut().lsp_overlay.dismiss_popups();
+                self.status_message = "Dismissed LSP popups.".to_owned();
+                return true;
+            }
         }
         if self.active_stage_overlay.is_none()
             && self.active_input != InputTarget::TerminalLive
@@ -1374,6 +1476,7 @@ impl SharbhDesktopView {
                         self.workspace.sync_active_doc_into_map();
                         if res.is_ok() {
                             self.trigger_typing_edit_prediction();
+                            self.notify_lsp_did_change_if_active();
                         }
                         self.refresh_active_code_lenses();
                         self.apply_action_status(res);

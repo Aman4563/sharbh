@@ -123,7 +123,12 @@ impl SharbhDesktopView {
             ("LSP: Start Language Server", "LSP", "cpu"),
             ("LSP: Hover", "K", "eye"),
             ("LSP: Go to Definition", "F12", "arrow-right"),
+            ("LSP: Find References", "Shift+F12", "list"),
+            ("LSP: Rename Symbol", "Rename", "code"),
+            ("LSP: Signature Help", "Sig", "code"),
+            ("LSP: Inlay Hints", "Hints", "eye"),
             ("LSP: Trigger Completion", "Ctrl+Space", "code"),
+            ("LSP: Accept Completion", "Enter", "check"),
             ("LSP: Refresh Diagnostics", "Problems", "alert"),
             ("LSP: Code Actions", "Cmd+.", "check"),
             ("LSP: Document Symbols", "Cmd+Shift+O", "list"),
@@ -568,8 +573,28 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("lsp: goto definition");
                 self.apply_action_status(res);
             }
+            "LSP: Find References" => {
+                let res = self.execute_palette_action("lsp: references");
+                self.apply_action_status(res);
+            }
+            "LSP: Rename Symbol" => {
+                let res = self.execute_palette_action("lsp: rename");
+                self.apply_action_status(res);
+            }
+            "LSP: Signature Help" => {
+                let res = self.execute_palette_action("lsp: signature help");
+                self.apply_action_status(res);
+            }
+            "LSP: Inlay Hints" => {
+                let res = self.execute_palette_action("lsp: inlay hints");
+                self.apply_action_status(res);
+            }
             "LSP: Trigger Completion" => {
                 let res = self.execute_palette_action("lsp: completion");
+                self.apply_action_status(res);
+            }
+            "LSP: Accept Completion" => {
+                let res = self.execute_palette_action("lsp: accept completion");
                 self.apply_action_status(res);
             }
             "LSP: Refresh Diagnostics" => {
@@ -2886,6 +2911,7 @@ impl SharbhDesktopView {
                         text: doc_text,
                     };
                     self.status_message = format!("Starting LSP server '{cmd}' ({lang_id})...");
+                    let opened_rel_path = rel_path.clone();
                     let _ = self.dispatch_bg_ipc(move || {
                         let client = DesktopDaemonClient::new(dir);
                         let res = client
@@ -2893,6 +2919,8 @@ impl SharbhDesktopView {
                             .and_then(|st| client.lsp_did_open(&open_req).map(|_| st));
                         Box::new(move |view| match res {
                             Ok(st) => {
+                                view.active_lsp_languages.insert(st.language_id.clone());
+                                view.lsp_doc_versions.insert(opened_rel_path, 1);
                                 view.status_message = format!(
                                     "LSP '{}' ready (hover={}, def={}, comp={}, diag={}).",
                                     st.language_id,
@@ -2992,11 +3020,31 @@ impl SharbhDesktopView {
                         },
                     };
                     self.status_message = "Resolving LSP definition...".to_owned();
+                    let ws_root_cb = root.clone();
                     let _ = self.dispatch_bg_ipc(move || {
                         let res = DesktopDaemonClient::new(dir).lsp_definition(&req);
                         Box::new(move |view| match res {
                             Ok(resp) => {
                                 if let Some(loc) = resp.locations.first() {
+                                    let Some(target_rel) =
+                                        rel_path_from_workspace_file_uri(&ws_root_cb, &loc.uri)
+                                    else {
+                                        view.status_message =
+                                            "Blocked definition outside workspace root.".to_owned();
+                                        return;
+                                    };
+                                    let same_file = view
+                                        .workspace
+                                        .active_doc
+                                        .as_ref()
+                                        .is_some_and(|d| d.rel_path == target_rel);
+                                    if !same_file
+                                        && let Err(err) = view.open_workspace_file(&target_rel)
+                                    {
+                                        view.status_message =
+                                            format!("Open definition target failed: {err}");
+                                        return;
+                                    }
                                     let target_line = loc.range.start.line as usize;
                                     if let Some(doc) = view.workspace.active_doc.as_mut() {
                                         doc.cursor_line = target_line;
@@ -3004,7 +3052,7 @@ impl SharbhDesktopView {
                                         doc.sync_cursor_state_from_line_col();
                                     }
                                     view.status_message = format!(
-                                        "Jumped to definition at line {}.",
+                                        "Jumped to definition {target_rel}:{}",
                                         target_line + 1
                                     );
                                 } else {
@@ -3286,10 +3334,19 @@ impl SharbhDesktopView {
                         let res = DesktopDaemonClient::new(dir).lsp_format(&req);
                         Box::new(move |view| match res {
                             Ok(resp) => {
-                                view.status_message = format!(
-                                    "LSP returned {} formatting edit(s).",
-                                    resp.edits.len()
-                                );
+                                let applied = view
+                                    .workspace
+                                    .active_doc
+                                    .as_mut()
+                                    .map_or(0, |doc| apply_lsp_text_edits(doc, &resp.edits));
+                                if applied > 0 {
+                                    view.workspace.sync_active_doc_into_map();
+                                    view.notify_lsp_did_change_if_active();
+                                    view.status_message =
+                                        format!("Applied {applied} LSP formatting edit(s).");
+                                } else {
+                                    view.status_message = "Document already formatted.".to_owned();
+                                }
                             }
                             Err(err) => {
                                 view.status_message = format!("LSP format failed: {err}");
@@ -3315,6 +3372,365 @@ impl SharbhDesktopView {
                         self.status_message = "Document already formatted.".to_owned();
                     }
                 }
+            }
+            "lsp: references" => {
+                let Some((rel_path, line, col, ident, full_text)) =
+                    self.workspace.active_doc.as_ref().map(|d| {
+                        let line_txt = d.buffer.line_utf8(d.cursor_line as u64).unwrap_or_default();
+                        let ident = active_ident_at_cursor(&line_txt, d.cursor_col);
+                        let full = d
+                            .buffer
+                            .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                            .unwrap_or_default();
+                        (d.rel_path.clone(), d.cursor_line, d.cursor_col, ident, full)
+                    })
+                else {
+                    return Err(SurfaceError::Platform(
+                        "no active editor document".to_owned(),
+                    ));
+                };
+                if let Some(dir) = self.shell.daemon_state_dir()
+                    && let Some(root) = self.workspace.root.as_ref()
+                {
+                    let (lang_id, _, _) = lsp_lang_and_command(&rel_path);
+                    let req = srx_proto::LspReferencesReq {
+                        language_id: lang_id.to_owned(),
+                        uri: format!("file://{}/{rel_path}", root.display()),
+                        pos: srx_proto::LspPosDto {
+                            line: u32::try_from(line).unwrap_or(u32::MAX),
+                            character: u32::try_from(col).unwrap_or(u32::MAX),
+                        },
+                        include_declaration: true,
+                    };
+                    let ws_root_cb = root.clone();
+                    let sym_name = if ident.is_empty() {
+                        "reference".to_owned()
+                    } else {
+                        ident
+                    };
+                    self.status_message = "Finding LSP references...".to_owned();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let res = DesktopDaemonClient::new(dir).lsp_references(&req);
+                        Box::new(move |view| match res {
+                            Ok(resp) => {
+                                let refs: Vec<crate::ide::LspOverlaySymbol> = resp
+                                    .locations
+                                    .into_iter()
+                                    .filter_map(|loc| {
+                                        let rel = rel_path_from_workspace_file_uri(
+                                            &ws_root_cb,
+                                            &loc.uri,
+                                        )?;
+                                        Some(crate::ide::LspOverlaySymbol {
+                                            name: sym_name.clone(),
+                                            kind: "reference".to_owned(),
+                                            path: rel,
+                                            line: loc.range.start.line,
+                                        })
+                                    })
+                                    .collect();
+                                let count = refs.len();
+                                view.shell.ide_mut().lsp_overlay.doc_symbols = refs;
+                                view.status_message = format!("Found {count} LSP reference(s).");
+                            }
+                            Err(err) => {
+                                view.status_message = format!("LSP references failed: {err}");
+                            }
+                        })
+                    });
+                } else {
+                    let refs = collect_local_references(&rel_path, &full_text, &ident);
+                    let count = refs.len();
+                    self.shell.ide_mut().lsp_overlay.doc_symbols = refs;
+                    self.status_message = format!("Found {count} local reference(s).");
+                }
+            }
+            "lsp: rename" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let Some((rel_path, line, col, ident, full_text)) =
+                    self.workspace.active_doc.as_ref().map(|d| {
+                        let line_txt = d.buffer.line_utf8(d.cursor_line as u64).unwrap_or_default();
+                        let ident = active_ident_at_cursor(&line_txt, d.cursor_col);
+                        let full = d
+                            .buffer
+                            .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                            .unwrap_or_default();
+                        (d.rel_path.clone(), d.cursor_line, d.cursor_col, ident, full)
+                    })
+                else {
+                    return Err(SurfaceError::Platform(
+                        "no active editor document".to_owned(),
+                    ));
+                };
+                if ident.is_empty() {
+                    return Err(SurfaceError::Platform(
+                        "no symbol at cursor to rename".to_owned(),
+                    ));
+                }
+                let candidate = self.editor_line_buf.trim();
+                let new_name = if !candidate.is_empty()
+                    && candidate != ident
+                    && candidate
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                {
+                    candidate.to_owned()
+                } else {
+                    format!("{ident}_renamed")
+                };
+                if let Some(dir) = self.shell.daemon_state_dir()
+                    && let Some(root) = self.workspace.root.as_ref()
+                {
+                    let (lang_id, _, _) = lsp_lang_and_command(&rel_path);
+                    let req = srx_proto::LspRenameReq {
+                        language_id: lang_id.to_owned(),
+                        uri: format!("file://{}/{rel_path}", root.display()),
+                        pos: srx_proto::LspPosDto {
+                            line: u32::try_from(line).unwrap_or(u32::MAX),
+                            character: u32::try_from(col).unwrap_or(u32::MAX),
+                        },
+                        new_name: new_name.clone(),
+                    };
+                    let ws_root_cb = root.clone();
+                    let active_rel = rel_path;
+                    let old_ident = ident;
+                    self.status_message = format!("Renaming '{old_ident}' -> '{new_name}'...");
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let res = DesktopDaemonClient::new(dir).lsp_rename(&req);
+                        Box::new(move |view| match res {
+                            Ok(resp) => {
+                                let mut preview = Vec::new();
+                                let mut active_edits = Vec::new();
+                                for file in resp.files {
+                                    let Some(rel) =
+                                        rel_path_from_workspace_file_uri(&ws_root_cb, &file.uri)
+                                    else {
+                                        continue;
+                                    };
+                                    for edit in &file.edits {
+                                        if preview.len() < crate::ide::MAX_LSP_OVERLAY_ITEMS {
+                                            preview.push(crate::ide::LspRenamePreviewEntry {
+                                                path: rel.clone(),
+                                                line: edit.range.start.line,
+                                                old_text: old_ident.clone(),
+                                                new_text: edit.new_text.clone(),
+                                            });
+                                        }
+                                    }
+                                    if rel == active_rel {
+                                        active_edits.extend(file.edits);
+                                    }
+                                }
+                                let count = preview.len();
+                                view.shell.ide_mut().lsp_overlay.rename_preview = preview;
+                                let applied = if !active_edits.is_empty() {
+                                    view.workspace
+                                        .active_doc
+                                        .as_mut()
+                                        .map_or(0, |doc| apply_lsp_text_edits(doc, &active_edits))
+                                } else {
+                                    0
+                                };
+                                if applied > 0 {
+                                    view.workspace.sync_active_doc_into_map();
+                                    view.notify_lsp_did_change_if_active();
+                                }
+                                view.status_message = format!(
+                                    "Prepared {count} rename edit(s) (applied {applied} in active file)."
+                                );
+                            }
+                            Err(err) => {
+                                view.status_message = format!("LSP rename failed: {err}");
+                            }
+                        })
+                    });
+                } else {
+                    let preview =
+                        collect_local_rename_preview(&rel_path, &full_text, &ident, &new_name);
+                    let count = preview.len();
+                    self.shell.ide_mut().lsp_overlay.rename_preview = preview;
+                    self.status_message =
+                        format!("Prepared {count} rename preview(s) for '{ident}' -> '{new_name}'.");
+                }
+            }
+            "lsp: signature help" => {
+                let Some((rel_path, line, col, full_text)) =
+                    self.workspace.active_doc.as_ref().map(|d| {
+                        let full = d
+                            .buffer
+                            .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                            .unwrap_or_default();
+                        (d.rel_path.clone(), d.cursor_line, d.cursor_col, full)
+                    })
+                else {
+                    return Err(SurfaceError::Platform(
+                        "no active editor document".to_owned(),
+                    ));
+                };
+                if let Some(dir) = self.shell.daemon_state_dir()
+                    && let Some(root) = self.workspace.root.as_ref()
+                {
+                    let (lang_id, _, _) = lsp_lang_and_command(&rel_path);
+                    let req = srx_proto::LspSignatureHelpReq {
+                        language_id: lang_id.to_owned(),
+                        uri: format!("file://{}/{rel_path}", root.display()),
+                        pos: srx_proto::LspPosDto {
+                            line: u32::try_from(line).unwrap_or(u32::MAX),
+                            character: u32::try_from(col).unwrap_or(u32::MAX),
+                        },
+                    };
+                    self.status_message = "Querying LSP signature help...".to_owned();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let res = DesktopDaemonClient::new(dir).lsp_signature_help(&req);
+                        Box::new(move |view| match res {
+                            Ok(resp) => {
+                                let active_idx = resp.active_signature.unwrap_or(0) as usize;
+                                let label = resp
+                                    .signatures
+                                    .get(active_idx)
+                                    .or_else(|| resp.signatures.first())
+                                    .map(|s| s.label.clone());
+                                view.shell.ide_mut().lsp_overlay.signature_help = label.clone();
+                                view.status_message = match label {
+                                    Some(lbl) => format!("Signature: {lbl}"),
+                                    None => "No signature help available.".to_owned(),
+                                };
+                            }
+                            Err(err) => {
+                                view.status_message = format!("LSP signature help failed: {err}");
+                            }
+                        })
+                    });
+                } else {
+                    let sig = infer_local_signature_help(&full_text, line, col);
+                    self.shell.ide_mut().lsp_overlay.signature_help = sig.clone();
+                    self.status_message = match sig {
+                        Some(lbl) => format!("Signature: {lbl}"),
+                        None => "No local signature help available.".to_owned(),
+                    };
+                }
+            }
+            "lsp: inlay hints" => {
+                let Some((rel_path, line_count, full_text)) =
+                    self.workspace.active_doc.as_ref().map(|d| {
+                        let full = d
+                            .buffer
+                            .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                            .unwrap_or_default();
+                        (d.rel_path.clone(), full.lines().count(), full)
+                    })
+                else {
+                    return Err(SurfaceError::Platform(
+                        "no active editor document".to_owned(),
+                    ));
+                };
+                if let Some(dir) = self.shell.daemon_state_dir()
+                    && let Some(root) = self.workspace.root.as_ref()
+                {
+                    let (lang_id, _, _) = lsp_lang_and_command(&rel_path);
+                    let req = srx_proto::LspInlayHintsReq {
+                        language_id: lang_id.to_owned(),
+                        uri: format!("file://{}/{rel_path}", root.display()),
+                        range: srx_proto::LspRangeDto {
+                            start: srx_proto::LspPosDto {
+                                line: 0,
+                                character: 0,
+                            },
+                            end: srx_proto::LspPosDto {
+                                line: u32::try_from(line_count).unwrap_or(u32::MAX),
+                                character: 0,
+                            },
+                        },
+                    };
+                    self.status_message = "Loading LSP inlay hints...".to_owned();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let res = DesktopDaemonClient::new(dir).lsp_inlay_hints(&req);
+                        Box::new(move |view| match res {
+                            Ok(resp) => {
+                                let count = resp.hints.len();
+                                let items = resp
+                                    .hints
+                                    .into_iter()
+                                    .map(|h| crate::ide::LspOverlayInlayHint {
+                                        line: h.position.line,
+                                        character: h.position.character,
+                                        label: h.label,
+                                    })
+                                    .collect();
+                                view.shell.ide_mut().lsp_overlay.set_inlay_hints(items);
+                                view.status_message = format!("Loaded {count} LSP inlay hint(s).");
+                            }
+                            Err(err) => {
+                                view.status_message = format!("LSP inlay hints failed: {err}");
+                            }
+                        })
+                    });
+                } else {
+                    let items = collect_local_inlay_hints(&full_text);
+                    let count = items.len();
+                    self.shell.ide_mut().lsp_overlay.set_inlay_hints(items);
+                    self.status_message = format!("Loaded {count} local inlay hint(s).");
+                }
+            }
+            "lsp: accept completion" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let Some(item) = self.shell.ide_mut().lsp_overlay.accept_completion() else {
+                    self.status_message = "No LSP completion active.".to_owned();
+                    return Ok(());
+                };
+                let label = item.label.clone();
+                if let Some(doc) = self.workspace.active_doc.as_mut() {
+                    let line_idx = doc.cursor_line as u64;
+                    if let Some(line_range) = doc.buffer.line_byte_range(line_idx) {
+                        let line_txt = doc.buffer.slice_utf8(line_range.clone()).unwrap_or_default();
+                        let stripped = line_txt
+                            .strip_suffix("\r\n")
+                            .or_else(|| line_txt.strip_suffix('\n'))
+                            .unwrap_or(&line_txt);
+                        let chars: Vec<(usize, char)> = stripped.char_indices().collect();
+                        let cursor_char = doc.cursor_col.min(chars.len());
+                        let mut start_char = cursor_char;
+                        while start_char > 0 {
+                            let c = chars[start_char - 1].1;
+                            if c.is_ascii_alphanumeric() || c == '_' {
+                                start_char -= 1;
+                            } else {
+                                break;
+                            }
+                        }
+                        let start_rel = chars
+                            .get(start_char)
+                            .map(|(b, _)| *b)
+                            .unwrap_or(stripped.len());
+                        let end_rel = chars
+                            .get(cursor_char)
+                            .map(|(b, _)| *b)
+                            .unwrap_or(stripped.len());
+                        let start_byte = srx_editor::ByteOffset(
+                            line_range.start.0.saturating_add(start_rel as u64),
+                        );
+                        let end_byte = srx_editor::ByteOffset(
+                            line_range.start.0.saturating_add(end_rel as u64),
+                        );
+                        let rev = doc.buffer.rev();
+                        let edit = srx_editor::TextEdit {
+                            range: start_byte..end_byte,
+                            replacement: item.insert_text.clone(),
+                        };
+                        if doc.buffer.apply_batch(rev, &[edit]).is_ok() {
+                            doc.cursor_col = start_char + item.insert_text.chars().count();
+                            doc.sync_cursor_state_from_line_col();
+                            doc.dirty = true;
+                        }
+                    }
+                    self.workspace.sync_active_doc_into_map();
+                    self.notify_lsp_did_change_if_active();
+                }
+                self.status_message = format!("Accepted completion '{label}'.");
             }
             "lsp: dismiss popups" => {
                 self.shell.ide_mut().lsp_overlay.dismiss_popups();
@@ -3961,6 +4377,292 @@ fn trim_trailing_whitespace(text: &str) -> String {
             out.push('\n');
         } else {
             out.push_str(chunk.trim_end_matches([' ', '\t']));
+        }
+    }
+    out
+}
+
+impl SharbhDesktopView {
+    /// Forwards full `textDocument/didChange` over background IPC when a live LSP server is active.
+    pub(crate) fn notify_lsp_did_change_if_active(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            return;
+        };
+        let Some(root) = self.workspace.root.as_ref() else {
+            return;
+        };
+        let Some((rel_path, text)) = self.workspace.active_doc.as_ref().map(|d| {
+            let full = d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .unwrap_or_default();
+            (d.rel_path.clone(), full)
+        }) else {
+            return;
+        };
+        let (lang_id, _, _) = lsp_lang_and_command(&rel_path);
+        if !self.active_lsp_languages.contains(lang_id) {
+            return;
+        }
+        let version = {
+            let entry = self.lsp_doc_versions.entry(rel_path.clone()).or_insert(1);
+            *entry = entry.saturating_add(1);
+            *entry
+        };
+        let req = srx_proto::LspDidChangeReq {
+            language_id: lang_id.to_owned(),
+            uri: format!("file://{}/{rel_path}", root.display()),
+            version,
+            text,
+        };
+        let _ = self.dispatch_bg_ipc(move || {
+            let _ = DesktopDaemonClient::new(dir).lsp_did_change(&req);
+            Box::new(|_| {})
+        });
+    }
+}
+
+fn lsp_pos_to_byte_offset(
+    buffer: &srx_editor::RopeBuffer,
+    pos: srx_proto::LspPosDto,
+) -> srx_editor::ByteOffset {
+    let Some(range) = buffer.line_byte_range(pos.line as u64) else {
+        return buffer.len_bytes();
+    };
+    let line = buffer.slice_utf8(range.clone()).unwrap_or_default();
+    let stripped = line
+        .strip_suffix("\r\n")
+        .or_else(|| line.strip_suffix('\n'))
+        .unwrap_or(&line);
+    let target_u16 = pos.character as usize;
+    let mut seen_u16 = 0usize;
+    let mut byte_rel = stripped.len();
+    for (idx, ch) in stripped.char_indices() {
+        if seen_u16 >= target_u16 {
+            byte_rel = idx;
+            break;
+        }
+        seen_u16 = seen_u16.saturating_add(ch.len_utf16());
+    }
+    srx_editor::ByteOffset(
+        range
+            .start
+            .0
+            .saturating_add(byte_rel as u64)
+            .min(buffer.len_bytes().0),
+    )
+}
+
+/// Applies non-overlapping UTF-16 LSP text edits atomically in reverse byte order.
+pub(crate) fn apply_lsp_text_edits(
+    doc: &mut crate::workspace::EditorDocument,
+    edits: &[srx_proto::LspTextEditDto],
+) -> usize {
+    if edits.is_empty() {
+        return 0;
+    }
+    let mut mapped: Vec<(srx_editor::ByteOffset, srx_editor::ByteOffset, String)> = edits
+        .iter()
+        .map(|e| {
+            let s = lsp_pos_to_byte_offset(&doc.buffer, e.range.start);
+            let en = lsp_pos_to_byte_offset(&doc.buffer, e.range.end);
+            if s.0 <= en.0 {
+                (s, en, e.new_text.clone())
+            } else {
+                (en, s, e.new_text.clone())
+            }
+        })
+        .collect();
+    mapped.sort_by(|a, b| b.0.0.cmp(&a.0.0).then_with(|| b.1.0.cmp(&a.1.0)));
+
+    let mut batch = Vec::with_capacity(mapped.len());
+    let mut min_start = u64::MAX;
+    for (start, end, replacement) in mapped {
+        if end.0 > min_start {
+            continue;
+        }
+        min_start = start.0;
+        batch.push(srx_editor::TextEdit {
+            range: start..end,
+            replacement,
+        });
+    }
+    if batch.is_empty() {
+        return 0;
+    }
+    let rev = doc.buffer.rev();
+    if doc.buffer.apply_batch(rev, &batch).is_ok() {
+        doc.dirty = true;
+        doc.sync_cursor_state_from_line_col();
+        batch.len()
+    } else {
+        0
+    }
+}
+
+/// Converts a `file://` URI into a workspace-relative path, rejecting traversal and BiDi controls.
+pub(crate) fn rel_path_from_workspace_file_uri(root: &std::path::Path, uri: &str) -> Option<String> {
+    let raw_path = uri.strip_prefix("file://")?;
+    if raw_path.trim().is_empty() || raw_path.chars().any(srx_proto::is_invisible_or_control) {
+        return None;
+    }
+    let target = std::path::Path::new(raw_path);
+    if target
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    let rel = target.strip_prefix(root).ok().or_else(|| {
+        let canon = root.canonicalize().ok()?;
+        let _ = canon;
+        None
+    });
+    let rel_owned = match rel {
+        Some(p) => p.to_path_buf(),
+        None => {
+            let canon_root = root.canonicalize().ok()?;
+            target.strip_prefix(&canon_root).ok()?.to_path_buf()
+        }
+    };
+    if rel_owned.as_os_str().is_empty() {
+        return None;
+    }
+    let out = rel_owned.to_string_lossy().replace('\\', "/");
+    if out.is_empty() || out.starts_with('/') {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+fn contains_whole_word(line: &str, ident: &str) -> bool {
+    if ident.is_empty() {
+        return false;
+    }
+    let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut start = 0usize;
+    while let Some(rel) = line[start..].find(ident) {
+        let abs = start + rel;
+        let end = abs + ident.len();
+        let before_ok = line[..abs].chars().next_back().is_none_or(|c| !is_ident(c));
+        let after_ok = line[end..].chars().next().is_none_or(|c| !is_ident(c));
+        if before_ok && after_ok {
+            return true;
+        }
+        start = end;
+    }
+    false
+}
+
+fn collect_local_references(
+    rel_path: &str,
+    text: &str,
+    ident: &str,
+) -> Vec<crate::ide::LspOverlaySymbol> {
+    if ident.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (idx, line) in text.lines().enumerate() {
+        if contains_whole_word(line, ident) {
+            out.push(crate::ide::LspOverlaySymbol {
+                name: ident.to_owned(),
+                kind: "reference".to_owned(),
+                path: rel_path.to_owned(),
+                line: u32::try_from(idx).unwrap_or(u32::MAX),
+            });
+            if out.len() >= 256 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn collect_local_rename_preview(
+    rel_path: &str,
+    text: &str,
+    ident: &str,
+    new_name: &str,
+) -> Vec<crate::ide::LspRenamePreviewEntry> {
+    let mut out = Vec::new();
+    for (idx, line) in text.lines().enumerate() {
+        if contains_whole_word(line, ident) {
+            out.push(crate::ide::LspRenamePreviewEntry {
+                path: rel_path.to_owned(),
+                line: u32::try_from(idx).unwrap_or(u32::MAX),
+                old_text: ident.to_owned(),
+                new_text: new_name.to_owned(),
+            });
+            if out.len() >= 256 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn infer_local_signature_help(text: &str, line: usize, col: usize) -> Option<String> {
+    let cur_line = text.lines().nth(line)?;
+    let prefix: String = cur_line.chars().take(col).collect();
+    let open = prefix.rfind('(')?;
+    let before = prefix[..open].trim_end();
+    let callee: String = before
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    if callee.is_empty() {
+        return None;
+    }
+    for l in text.lines() {
+        let trimmed = l.trim_start();
+        for kw in ["pub async fn ", "async fn ", "pub fn ", "fn ", "def "] {
+            if let Some(rest) = trimmed.strip_prefix(kw)
+                && rest.starts_with(&format!("{callee}("))
+            {
+                return Some(trimmed.trim_end_matches('{').trim().to_owned());
+            }
+        }
+    }
+    Some(format!("{callee}(...)"))
+}
+
+fn collect_local_inlay_hints(text: &str) -> Vec<crate::ide::LspOverlayInlayHint> {
+    let mut out = Vec::new();
+    for (idx, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("let ")
+            && let Some((lhs, rhs)) = rest.split_once('=')
+            && !lhs.contains(':')
+        {
+            let rhs = rhs.trim().trim_end_matches(';');
+            let hint = if rhs.starts_with('"') {
+                ": &str"
+            } else if rhs == "true" || rhs == "false" {
+                ": bool"
+            } else if rhs.parse::<i64>().is_ok() {
+                ": i64"
+            } else {
+                continue;
+            };
+            let eq_pos = line.find('=').unwrap_or(0);
+            let col = line[..eq_pos].trim_end().chars().count();
+            out.push(crate::ide::LspOverlayInlayHint {
+                line: u32::try_from(idx).unwrap_or(u32::MAX),
+                character: u32::try_from(col).unwrap_or(u32::MAX),
+                label: hint.to_owned(),
+            });
+            if out.len() >= 128 {
+                break;
+            }
         }
     }
     out

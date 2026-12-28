@@ -4168,6 +4168,86 @@ impl DesktopDaemonClient {
         ))
     }
 
+    /// Queries `textDocument/references` (`CMD_LSP_REFERENCES`, `0x083B`).
+    #[cfg(unix)]
+    pub fn lsp_references(
+        &self,
+        req: &srx_proto::LspReferencesReq,
+    ) -> Result<srx_proto::LspReferencesResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_REFERENCES, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_references(
+        &self,
+        _req: &srx_proto::LspReferencesReq,
+    ) -> Result<srx_proto::LspReferencesResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `textDocument/rename` (`CMD_LSP_RENAME`, `0x083C`).
+    #[cfg(unix)]
+    pub fn lsp_rename(
+        &self,
+        req: &srx_proto::LspRenameReq,
+    ) -> Result<srx_proto::LspRenameResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_RENAME, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_rename(
+        &self,
+        _req: &srx_proto::LspRenameReq,
+    ) -> Result<srx_proto::LspRenameResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `textDocument/signatureHelp` (`CMD_LSP_SIGNATURE_HELP`, `0x083D`).
+    #[cfg(unix)]
+    pub fn lsp_signature_help(
+        &self,
+        req: &srx_proto::LspSignatureHelpReq,
+    ) -> Result<srx_proto::LspSignatureHelpResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_SIGNATURE_HELP, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_signature_help(
+        &self,
+        _req: &srx_proto::LspSignatureHelpReq,
+    ) -> Result<srx_proto::LspSignatureHelpResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `textDocument/inlayHint` (`CMD_LSP_INLAY_HINTS`, `0x083E`).
+    #[cfg(unix)]
+    pub fn lsp_inlay_hints(
+        &self,
+        req: &srx_proto::LspInlayHintsReq,
+    ) -> Result<srx_proto::LspInlayHintsResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_INLAY_HINTS, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_inlay_hints(
+        &self,
+        _req: &srx_proto::LspInlayHintsReq,
+    ) -> Result<srx_proto::LspInlayHintsResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     #[cfg(not(unix))]
     pub fn auth_provider(
         &self,

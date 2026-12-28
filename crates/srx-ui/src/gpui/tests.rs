@@ -6490,3 +6490,299 @@ fn gpui_sublime_wave5j_chords_navigation_brackets_case_transpose_sort_and_autopa
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase23_apply_lsp_text_edits_and_uri_confinement() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-phase23-edits-{}",
+        std::process::id(),
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(dir.join("src")).is_ok());
+    assert!(std::fs::write(dir.join("src/lib.rs"), "fn alpha() {}\nlet emoji = \"😀!\";\n").is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("src/lib.rs").is_ok());
+
+    // Apply reverse-ordered edits including UTF-16 offset after surrogate-pair emoji (`😀` = 2 UTF-16 units).
+    let edits = [
+        srx_proto::LspTextEditDto {
+            range: srx_proto::LspRangeDto {
+                start: srx_proto::LspPosDto {
+                    line: 0,
+                    character: 3,
+                },
+                end: srx_proto::LspPosDto {
+                    line: 0,
+                    character: 8,
+                },
+            },
+            new_text: "beta".to_owned(),
+        },
+        srx_proto::LspTextEditDto {
+            range: srx_proto::LspRangeDto {
+                start: srx_proto::LspPosDto {
+                    line: 1,
+                    character: 15,
+                },
+                end: srx_proto::LspPosDto {
+                    line: 1,
+                    character: 16,
+                },
+            },
+            new_text: "?".to_owned(),
+        },
+    ];
+    let applied = view
+        .workspace
+        .active_doc
+        .as_mut()
+        .map_or(0, |doc| crate::gpui::actions::apply_lsp_text_edits(doc, &edits));
+    assert_eq!(applied, 2);
+    let updated = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .map(|d| {
+            d.buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
+    assert_eq!(updated, "fn beta() {}\nlet emoji = \"😀?\";\n");
+    assert!(view.workspace.active_doc.as_ref().is_some_and(|d| d.dirty));
+
+    let valid_uri = format!("file://{}/src/lib.rs", dir.display());
+    assert_eq!(
+        crate::gpui::actions::rel_path_from_workspace_file_uri(&dir, &valid_uri),
+        Some("src/lib.rs".to_owned())
+    );
+    assert!(
+        crate::gpui::actions::rel_path_from_workspace_file_uri(&dir, "file:///etc/passwd")
+            .is_none()
+    );
+    assert!(
+        crate::gpui::actions::rel_path_from_workspace_file_uri(
+            &dir,
+            &format!("file://{}/src/../Cargo.toml", dir.display())
+        )
+        .is_none()
+    );
+    assert!(
+        crate::gpui::actions::rel_path_from_workspace_file_uri(
+            &dir,
+            &format!("file://{}/src/\u{202e}lib.rs", dir.display())
+        )
+        .is_none()
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn zed_phase23_lsp_advanced_actions_and_completion_accept() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-phase23-lsp-{}",
+        std::process::id(),
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(
+        std::fs::write(
+            dir.join("main.rs"),
+            "fn compute_hash(seed: u64) -> u64 { seed }\nfn run() {\n    let count = 42;\n    let _ = compute_hash(count);\n    comp\n}\n"
+        )
+        .is_ok()
+    );
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 3;
+        doc.cursor_col = 15;
+        doc.sync_cursor_state_from_line_col();
+    }
+    assert!(view.execute_palette_action("lsp: references").is_ok());
+    assert_eq!(view.shell.ide().lsp_overlay.doc_symbols.len(), 2);
+    assert!(
+        view.shell
+            .ide()
+            .lsp_overlay
+            .doc_symbols
+            .iter()
+            .all(|s| s.kind == "reference")
+    );
+
+    view.editor_line_buf = "compute_fast_hash".to_owned();
+    assert!(view.execute_palette_action("lsp: rename").is_ok());
+    assert_eq!(view.shell.ide().lsp_overlay.rename_preview.len(), 2);
+    assert_eq!(
+        view.shell.ide().lsp_overlay.rename_preview[0].new_text,
+        "compute_fast_hash"
+    );
+
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 3;
+        doc.cursor_col = 27;
+        doc.sync_cursor_state_from_line_col();
+    }
+    assert!(view.execute_palette_action("lsp: signature help").is_ok());
+    assert!(
+        view.shell
+            .ide()
+            .lsp_overlay
+            .signature_help
+            .as_deref()
+            .is_some_and(|s| s.contains("fn compute_hash(seed: u64) -> u64"))
+    );
+
+    assert!(view.execute_palette_action("lsp: inlay hints").is_ok());
+    assert!(
+        view.shell
+            .ide()
+            .lsp_overlay
+            .inlay_hints
+            .iter()
+            .any(|h| h.label == ": i64")
+    );
+
+    // Move to `comp` on line 4, trigger completion, press Down + Enter to accept into buffer.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 4;
+        doc.cursor_col = 8;
+        doc.sync_cursor_state_from_line_col();
+    }
+    assert!(view.execute_palette_action("lsp: completion").is_ok());
+    assert!(view.shell.ide().lsp_overlay.completions.len() >= 2);
+    assert_eq!(view.shell.ide().lsp_overlay.completion_cursor, 0);
+    assert!(view.handle_key_input_full("down", None, false, false, false, false));
+    assert_eq!(view.shell.ide().lsp_overlay.completion_cursor, 1);
+    assert!(view.handle_key_input_full("up", None, false, false, false, false));
+    assert_eq!(view.shell.ide().lsp_overlay.completion_cursor, 0);
+    assert!(view.handle_key_input_full("enter", None, false, false, false, false));
+    assert!(view.shell.ide().lsp_overlay.completions.is_empty());
+    let line4 = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| d.buffer.line_utf8(4))
+        .unwrap_or_default();
+    assert!(
+        line4.contains("compute_hash"),
+        "expected completion inserted into line 4, got {line4:?}"
+    );
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(kiosk.open_workspace_file("main.rs").is_ok());
+    for cmd in ["lsp: rename", "lsp: accept completion"] {
+        assert!(matches!(
+            kiosk.execute_palette_action(cmd),
+            Err(SurfaceError::TvKioskReadOnly)
+        ));
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn zed_phase23_ide_lsp_and_dap_keybindings() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-phase23-keys-{}",
+        std::process::id(),
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(
+        std::fs::write(
+            dir.join("app.rs"),
+            "fn target() {}   \nfn caller() {\n    target();\n}\n"
+        )
+        .is_ok()
+    );
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("app.rs").is_ok());
+    view.active_input = InputTarget::EditorCanvas;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 2;
+        doc.cursor_col = 6;
+        doc.sync_cursor_state_from_line_col();
+    }
+
+    assert!(view.handle_key_input_full("f12", None, false, false, false, false));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(0)
+    );
+    assert!(view.handle_key_input_full("f12", None, false, false, true, false));
+    assert!(
+        view.shell
+            .ide()
+            .lsp_overlay
+            .doc_symbols
+            .iter()
+            .any(|s| s.kind == "reference")
+    );
+    assert!(view.handle_key_input_full("space", None, true, false, false, false));
+    assert!(!view.shell.ide().lsp_overlay.completions.is_empty());
+    assert!(view.handle_key_input_full("escape", None, false, false, false, false));
+    assert!(view.shell.ide().lsp_overlay.completions.is_empty());
+
+    assert!(view.handle_key_input_full("f", None, false, false, true, true));
+    let l0 = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| d.buffer.line_utf8(0))
+        .unwrap_or_default();
+    assert!(!l0.trim_end_matches('\n').ends_with(' '));
+
+    assert!(view.handle_key_input_full(".", None, false, true, false, false));
+    assert!(view.handle_key_input_full("o", None, false, true, true, false));
+
+    // Shift+F11 toggles distraction-free when DAP is inactive.
+    assert!(!view.zed_dap.active);
+    let was_df = view.distraction_free;
+    assert!(view.handle_key_input_full("f11", None, false, false, true, false));
+    assert_ne!(view.distraction_free, was_df);
+
+    // F9 toggles breakpoint outside Sublime keymap; F5/F10/F11/Shift+F11/Shift+F5 drive DAP when active.
+    assert!(view.handle_key_input_full("f9", None, false, false, false, false));
+    assert!(!view.zed_dap.breakpoints().is_empty());
+    view.zed_dap.active = true;
+    assert!(view.handle_key_input_full("f5", None, false, false, false, false));
+    assert!(view.handle_key_input_full("f10", None, false, false, false, false));
+    assert!(view.handle_key_input_full("f11", None, false, false, false, false));
+    let df_before_step_out = view.distraction_free;
+    assert!(view.handle_key_input_full("f11", None, false, false, true, false));
+    assert_eq!(view.distraction_free, df_before_step_out);
+    assert!(view.handle_key_input_full("f5", None, false, false, true, false));
+    assert!(!view.zed_dap.active);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
