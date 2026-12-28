@@ -3,6 +3,7 @@
 
 //! `Cedar` policy engine, receipt verification, protected-path guards, and `K-INV-12` secret matcher.
 
+pub mod context_ir;
 mod engine;
 pub mod gate;
 pub mod gateway;
@@ -30,6 +31,11 @@ pub use srx_proto::{
     SessionTierOverride, Sha256Digest, SurfaceKind, TrustRank,
 };
 
+pub use context_ir::{
+    CONTEXT_IR_DEFAULT_MAX_TOKENS, CONTEXT_IR_HARD_MAX_TOKENS, CONTEXT_IR_SCHEMA_VER,
+    approx_ir_tokens, compile_context_ir_packet, dedup_preserve_order,
+    strip_provider_reasoning_blocks,
+};
 pub use engine::{
     AirgapEvalAttrs, BotProfilePolicyContext, BrowserTakeoverPolicyContext,
     CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine, IdentityPolicyContext,

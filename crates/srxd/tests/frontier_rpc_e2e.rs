@@ -6,12 +6,14 @@ use srx_proto::{
     ReplayExecMode, ReplayTurnRecordV2, RpcEnvelope, SessionId, Sha256Digest, ShadowOutboxEntry,
     ShadowOutboxState, SocketPlane, TrustRank, rpc_kind,
 };
+use srx_store::{AuditExportQuery, AuditTable};
 use srxd::frontier::{
     CacheExplainReq, CacheExplainResp, CacheLeasePinReq, CacheLeasePinResp, ContextIrExportReq,
-    ContextIrExportResp, OutboxDiscardReq, OutboxDiscardResp, OutboxListReq, OutboxListResp,
-    OutboxPromoteReq, OutboxPromoteResp, ReplayBranchForkReq, ReplayBranchForkResp,
-    ReplayTapeInspectReq, ReplayTapeInspectResp, RuleInspectReq, RuleInspectResp, RuleListReq,
-    RuleListResp, RulePromoteReq, RulePromoteResp, RuleQuarantineReq, RuleQuarantineResp,
+    ContextIrExportResp, LOCAL_RULES_DIR_NAME, LOCAL_RULES_FILE_NAME, MAX_LOCAL_RULES_FILE_BYTES,
+    OutboxDiscardReq, OutboxDiscardResp, OutboxListReq, OutboxListResp, OutboxPromoteReq,
+    OutboxPromoteResp, ReplayBranchForkReq, ReplayBranchForkResp, ReplayTapeInspectReq,
+    ReplayTapeInspectResp, RuleInspectReq, RuleInspectResp, RuleListReq, RuleListResp,
+    RulePromoteReq, RulePromoteResp, RuleQuarantineReq, RuleQuarantineResp,
 };
 use srxd::{DAEMON_PROTO_VERSION, DaemonConfig, DaemonRuntime};
 
@@ -358,4 +360,361 @@ fn frontier_range_all_12_rpcs_end_to_end_and_fail_closed() {
     assert_eq!(quarantined.rule.state, LocalRuleState::Quarantined);
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn local_rules_persist_across_restart_and_reject_repo_interior_or_symlink() {
+    let base = std::env::temp_dir().join(format!(
+        "srxd-rules-persist-{}-{}",
+        std::process::id(),
+        uuid::Uuid::now_v7()
+    ));
+    let state_dir = base.join("state");
+    let ws = base.join("ws");
+    std::fs::create_dir_all(&ws).unwrap_or_else(|e| panic!("mkdir ws: {e}"));
+
+    let draft = LocalAstRuleRecord {
+        rule_id: String::from("deny-todo-macro"),
+        state: LocalRuleState::Draft,
+        trust_rank: TrustRank::VerifiedArtifact,
+        source_envelope_ids: vec![[0x42; 16]],
+        ast_pattern: String::from("macro_invocation(todo)"),
+        created_ns: 10_000,
+        updated_ns: 10_000,
+    };
+
+    // 1. Seed draft and promote to Active, then drop daemon.
+    {
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state_dir.clone(), ws.clone()))
+            .unwrap_or_else(|e| panic!("open daemon 1: {e}"));
+        rt.seed_local_rule_draft(true, &[TrustRank::VerifiedArtifact], draft.clone())
+            .unwrap_or_else(|e| panic!("seed draft: {e}"));
+        let promoted: RulePromoteResp = call_rpc(
+            &rt,
+            SocketPlane::Client,
+            rpc_kind::CMD_RULE_PROMOTE,
+            &RulePromoteReq {
+                rule_id: draft.rule_id.clone(),
+                clean_control_ok: true,
+                planted_positive_ok: true,
+                now_ns: Some(20_000),
+            },
+        )
+        .unwrap_or_else(|e| panic!("promote rule: {e}"));
+        assert_eq!(promoted.rule.state, LocalRuleState::Active);
+    }
+
+    let rules_file = state_dir
+        .join(LOCAL_RULES_DIR_NAME)
+        .join(LOCAL_RULES_FILE_NAME);
+    let meta = std::fs::symlink_metadata(&rules_file)
+        .unwrap_or_else(|e| panic!("stat local-rules.json: {e}"));
+    assert!(meta.file_type().is_file() && !meta.file_type().is_symlink());
+    assert!(meta.len() <= MAX_LOCAL_RULES_FILE_BYTES);
+
+    // 2. Restart daemon and verify Active rule reloaded, then quarantine it.
+    {
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state_dir.clone(), ws.clone()))
+            .unwrap_or_else(|e| panic!("open daemon 2: {e}"));
+        let inspected: RuleInspectResp = call_rpc(
+            &rt,
+            SocketPlane::Client,
+            rpc_kind::CMD_RULE_INSPECT,
+            &RuleInspectReq {
+                rule_id: draft.rule_id.clone(),
+            },
+        )
+        .unwrap_or_else(|e| panic!("inspect reloaded rule: {e}"));
+        assert_eq!(inspected.rule.state, LocalRuleState::Active);
+        assert_eq!(inspected.rule.updated_ns, 20_000);
+
+        let quarantined: RuleQuarantineResp = call_rpc(
+            &rt,
+            SocketPlane::Client,
+            rpc_kind::CMD_RULE_QUARANTINE,
+            &RuleQuarantineReq {
+                rule_id: draft.rule_id.clone(),
+                now_ns: Some(30_000),
+            },
+        )
+        .unwrap_or_else(|e| panic!("quarantine reloaded rule: {e}"));
+        assert_eq!(quarantined.rule.state, LocalRuleState::Quarantined);
+    }
+
+    // 3. Restart again and verify Quarantined rule persisted.
+    {
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state_dir.clone(), ws.clone()))
+            .unwrap_or_else(|e| panic!("open daemon 3: {e}"));
+        let list: RuleListResp = call_rpc(
+            &rt,
+            SocketPlane::Client,
+            rpc_kind::CMD_RULE_LIST,
+            &RuleListReq {
+                state: Some(LocalRuleState::Quarantined),
+            },
+        )
+        .unwrap_or_else(|e| panic!("list quarantined: {e}"));
+        assert_eq!(list.rules.len(), 1);
+        assert_eq!(list.rules[0].rule_id, draft.rule_id);
+        assert_eq!(list.rules[0].updated_ns, 30_000);
+    }
+
+    // 4. Reject symlinked local-rules.json on startup.
+    #[cfg(unix)]
+    {
+        let backup = base.join("rules-backup.json");
+        std::fs::rename(&rules_file, &backup).unwrap_or_else(|e| panic!("backup rules: {e}"));
+        std::os::unix::fs::symlink(&backup, &rules_file)
+            .unwrap_or_else(|e| panic!("symlink rules: {e}"));
+        let res = DaemonRuntime::open(DaemonConfig::zero_config(state_dir.clone(), ws.clone()));
+        assert!(res.is_err(), "symlinked local-rules.json must be rejected");
+        let _ = std::fs::remove_file(&rules_file);
+        std::fs::rename(&backup, &rules_file).unwrap_or_else(|e| panic!("restore rules: {e}"));
+    }
+
+    // 5. Reject repo-interior rule storage on both persist and reload.
+    let inner_state = ws.join(".srx-state");
+    {
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(inner_state.clone(), ws.clone()))
+            .unwrap_or_else(|e| panic!("open inner daemon: {e}"));
+        let err = rt.seed_local_rule_draft(true, &[TrustRank::VerifiedArtifact], draft.clone());
+        assert!(
+            matches!(err, Err(srxd::DaemonError::Policy(_))),
+            "repo-interior rule dir must be rejected on persist"
+        );
+        let list: RuleListResp = call_rpc(
+            &rt,
+            SocketPlane::Client,
+            rpc_kind::CMD_RULE_LIST,
+            &RuleListReq { state: None },
+        )
+        .unwrap_or_else(|e| panic!("list inner rules: {e}"));
+        assert!(list.rules.is_empty());
+    }
+    let inner_rules_dir = inner_state.join(LOCAL_RULES_DIR_NAME);
+    assert!(!inner_rules_dir.exists());
+    std::fs::create_dir_all(&inner_rules_dir).unwrap_or_else(|e| panic!("mkdir inner rules: {e}"));
+    std::fs::copy(&rules_file, inner_rules_dir.join(LOCAL_RULES_FILE_NAME))
+        .unwrap_or_else(|e| panic!("copy inner rules: {e}"));
+    let inner_reload = DaemonRuntime::open(DaemonConfig::zero_config(inner_state, ws));
+    assert!(
+        matches!(inner_reload, Err(srxd::DaemonError::Policy(_))),
+        "repo-interior local-rules.json must be rejected on reload"
+    );
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn ordered_commit_appends_ext_jcs_audit_receipts_and_aborts_on_cas_failure() {
+    let (rt, dir) = open_temp_daemon();
+    let session_id = [0x20; 16];
+    let branch_id = [0xC3; 16];
+    let blake3 = [0x66; 32];
+
+    let entry = ShadowOutboxEntry {
+        outbox_id: [0x11; 16],
+        session_id,
+        branch_id,
+        idempotency_key: [0x33; 32],
+        tool_name: String::from("github.comment"),
+        mcp_read_only_hint_ignored: true,
+        payload_cas_digest: [0x44; 32],
+        payload_blake3: blake3,
+        state: ShadowOutboxState::Trapped,
+        approval_receipt_id: None,
+        created_ns: 1_000,
+        updated_ns: 1_000,
+    };
+    rt.enqueue_shadow_outbox_entry(&entry)
+        .unwrap_or_else(|e| panic!("enqueue outbox: {e}"));
+
+    // 1. Short-dwell rejection writes zero CAS blobs and zero audit rows.
+    let approved_at_ns = 50_000_000_000i64;
+    let receipt = ApprovalReceipt {
+        receipt_id: [0xAA; 16],
+        host_node_id: [0x03; 32],
+        device_id: [0x04; 16],
+        session_id: SessionId(session_id),
+        request_id: [0x05; 16],
+        challenge_nonce: [0x06; 32],
+        card_display_digest: Sha256Digest([0x07; 32]),
+        action_digest: ContentDigest(blake3),
+        decision: ApprovalDecision::ApproveOnce,
+        expires_ns: approved_at_ns + 5_000_000_000,
+        signature: HardwareSig::Ed25519([0x08; 64]),
+    };
+    let rejected: Result<OutboxPromoteResp, _> = call_rpc(
+        &rt,
+        SocketPlane::Client,
+        rpc_kind::CMD_OUTBOX_PROMOTE,
+        &OutboxPromoteReq {
+            branch_id,
+            outbox_id: entry.outbox_id,
+            receipt: receipt.clone(),
+            approved_at_ns,
+            now_ns: approved_at_ns + 100_000_000,
+            finalize_state: Some(ShadowOutboxState::Promoted),
+        },
+    );
+    assert!(rejected.is_err());
+    assert!(!dir.join("cas").exists());
+
+    // 2. Successful fork and promote execute CAS -> kernel.db -> audit.db ext_jcs.
+    let _: ReplayBranchForkResp = call_rpc(
+        &rt,
+        SocketPlane::Client,
+        rpc_kind::CMD_REPLAY_BRANCH_FORK,
+        &ReplayBranchForkReq {
+            turn: ReplayTurnRecordV2 {
+                turn_id: [0x91; 16],
+                session_id,
+                parent_turn_id: None,
+                turn_seq: 1,
+                exec_mode: ReplayExecMode::StubReplayed,
+                worktree_oid: [0x92; 32],
+                tape_cas_digest: [0x93; 32],
+                env_canon_sha256: [0x94; 32],
+                created_ns: 60_000_000_000,
+            },
+            keep_branch_id: Some(branch_id),
+        },
+    )
+    .unwrap_or_else(|e| panic!("fork: {e}"));
+
+    let _: OutboxPromoteResp = call_rpc(
+        &rt,
+        SocketPlane::Client,
+        rpc_kind::CMD_OUTBOX_PROMOTE,
+        &OutboxPromoteReq {
+            branch_id,
+            outbox_id: entry.outbox_id,
+            receipt,
+            approved_at_ns,
+            now_ns: approved_at_ns + 600_000_000,
+            finalize_state: Some(ShadowOutboxState::Promoted),
+        },
+    )
+    .unwrap_or_else(|e| panic!("promote: {e}"));
+
+    let audit_arc = rt.audit_store_arc();
+    let report = {
+        let audit = audit_arc
+            .lock()
+            .unwrap_or_else(|_| panic!("audit lock poisoned"));
+        audit
+            .export_verified(&AuditExportQuery {
+                tables: vec![AuditTable::AuditEvents],
+                since_seq: 1,
+                until_seq: None,
+                change_id_hex: None,
+                max_rows: 100,
+            })
+            .unwrap_or_else(|e| panic!("export audit: {e}"))
+    };
+    let frontier_rows: Vec<_> = report
+        .rows
+        .iter()
+        .filter(|row| row.record["actor"] == "srxd.frontier")
+        .collect();
+    assert_eq!(frontier_rows.len(), 2);
+    assert!(frontier_rows[0].seq < frontier_rows[1].seq);
+
+    let expected_order = serde_json::json!([
+        "scrubbed_cas_blob",
+        "kernel_sqlite",
+        "audit_sqlite_ext_jcs"
+    ]);
+    for (row, expected_op) in frontier_rows
+        .iter()
+        .zip(["replay_branch_fork", "outbox_promote"])
+    {
+        let ext_raw = row.record["ext_jcs"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing ext_jcs string"));
+        let ext: serde_json::Value =
+            serde_json::from_str(ext_raw).unwrap_or_else(|e| panic!("parse ext_jcs: {e}"));
+        assert_eq!(ext["adr"], "ADR-0038");
+        assert_eq!(ext["op"], expected_op);
+        assert_eq!(ext["commit_order"], expected_order);
+        let cas_hex = ext["cas_sha256"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing cas_sha256"));
+        let blob_path = dir.join("cas").join(format!("frontier-{cas_hex}.blob"));
+        let blob_meta = std::fs::symlink_metadata(&blob_path)
+            .unwrap_or_else(|e| panic!("stat cas blob: {e}"));
+        assert!(blob_meta.file_type().is_file() && !blob_meta.file_type().is_symlink());
+    }
+
+    // Verify frozen srx-audit.db schema stays at user_version = 1.
+    let conn = rusqlite::Connection::open_with_flags(
+        dir.join("srx-audit.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap_or_else(|e| panic!("open audit db ro: {e}"));
+    let user_ver: u32 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap_or_else(|e| panic!("read user_version: {e}"));
+    assert_eq!(user_ver, 1);
+    drop(conn);
+    drop(audit_arc);
+    drop(rt);
+
+    // 3. Phase 1 CAS failure aborts before kernel.db or audit.db writes.
+    let (rt2, dir2) = open_temp_daemon();
+    std::fs::write(dir2.join("cas"), b"not-a-dir").unwrap_or_else(|e| panic!("poison cas: {e}"));
+    let fail_fork: Result<ReplayBranchForkResp, _> = call_rpc(
+        &rt2,
+        SocketPlane::Client,
+        rpc_kind::CMD_REPLAY_BRANCH_FORK,
+        &ReplayBranchForkReq {
+            turn: ReplayTurnRecordV2 {
+                turn_id: [0x95; 16],
+                session_id,
+                parent_turn_id: None,
+                turn_seq: 1,
+                exec_mode: ReplayExecMode::StubReplayed,
+                worktree_oid: [0x96; 32],
+                tape_cas_digest: [0x97; 32],
+                env_canon_sha256: [0x98; 32],
+                created_ns: 70_000_000_000,
+            },
+            keep_branch_id: None,
+        },
+    );
+    assert!(matches!(fail_fork, Err(srxd::DaemonError::Io(_))));
+    let tape: ReplayTapeInspectResp = call_rpc(
+        &rt2,
+        SocketPlane::Client,
+        rpc_kind::CMD_REPLAY_TAPE_INSPECT,
+        &ReplayTapeInspectReq {
+            session_id,
+            limit: 10,
+        },
+    )
+    .unwrap_or_else(|e| panic!("inspect empty tape: {e}"));
+    assert!(tape.turns.is_empty());
+
+    let report2 = {
+        let arc = rt2.audit_store_arc();
+        let audit = arc.lock().unwrap_or_else(|_| panic!("audit lock poisoned"));
+        audit
+            .export_verified(&AuditExportQuery {
+                tables: vec![AuditTable::AuditEvents],
+                since_seq: 1,
+                until_seq: None,
+                change_id_hex: None,
+                max_rows: 100,
+            })
+            .unwrap_or_else(|e| panic!("export audit 2: {e}"))
+    };
+    assert!(
+        report2
+            .rows
+            .iter()
+            .all(|row| row.record["actor"] != "srxd.frontier")
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&dir2);
 }

@@ -3,24 +3,256 @@
 //! Keeps zero `L0 -> L4` dependency (`srxd` uses only `srx-proto`, `srx-policy`, `srx-kernel`,
 //! and `srx-store`).
 
-use crate::{DaemonError, DaemonRuntime};
+use crate::{DaemonError, DaemonRuntime, hex_lower_bytes};
 use serde::{Deserialize, Serialize};
-use srx_kernel::replay_outbox::{begin_outbox_promotion, finalize_outbox_promotion};
-use srx_policy::{promote_local_rule_two_halves, quarantine_local_rule, validate_local_rule_draft};
+use srx_kernel::replay_outbox::{
+    CommitPhase, ReplayOutboxError, begin_outbox_promotion, execute_ordered_commit,
+    finalize_outbox_promotion,
+};
+use srx_kernel::{AuditCategory, AuditOutboxEntry, OutboxSeq, to_jcs};
+use srx_policy::{
+    CONTEXT_IR_DEFAULT_MAX_TOKENS, CONTEXT_IR_HARD_MAX_TOKENS, compile_context_ir_packet,
+    is_local_rule_storage_isolated, promote_local_rule_two_halves, quarantine_local_rule,
+    sha256_hex_lower, validate_local_rule_draft,
+};
 use srx_proto::{
     ApprovalReceipt, ContextIrPacket, InvariantHeader, KvPrefixLeaseSpec, LocalAstRuleRecord,
     LocalRuleState, ReplayTurnRecordV2, ShadowOutboxEntry, ShadowOutboxState, TrustRank,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use srx_sys::{ConfinedDir, NativeFs};
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::sync::atomic::Ordering;
 
 /// Maximum in-memory prefix leases held by `srxd` (`ADR-0038` §4).
 pub const MAX_FRONTIER_PREFIX_LEASES: usize = 512;
 /// Maximum in-memory local AST rules tracked by `srxd` (`ADR-0038` §5).
 pub const MAX_FRONTIER_LOCAL_RULES: usize = 512;
+/// Subdirectory under `state_dir` for persisted local AST rules.
+pub const LOCAL_RULES_DIR_NAME: &str = "rules";
+/// File name under `<state_dir>/rules/` for persisted local AST rules.
+pub const LOCAL_RULES_FILE_NAME: &str = "local-rules.json";
+/// Maximum accepted byte length for `local-rules.json` (`1 MiB`).
+pub const MAX_LOCAL_RULES_FILE_BYTES: u64 = 1024 * 1024;
 /// Default token ceiling for exported [`ContextIrPacket`].
-pub const FRONTIER_CONTEXT_IR_DEFAULT_MAX_TOKENS: u32 = 4_096;
+pub const FRONTIER_CONTEXT_IR_DEFAULT_MAX_TOKENS: u32 = CONTEXT_IR_DEFAULT_MAX_TOKENS;
 /// Hard token ceiling for exported [`ContextIrPacket`].
-pub const FRONTIER_CONTEXT_IR_HARD_MAX_TOKENS: u32 = 8_192;
+pub const FRONTIER_CONTEXT_IR_HARD_MAX_TOKENS: u32 = CONTEXT_IR_HARD_MAX_TOKENS;
+const LOCAL_RULES_SCHEMA_VER: u32 = 1;
+const FRONTIER_AUDIT_ACTOR: &str = "srxd.frontier";
+const FRONTIER_COMMIT_ORDER: [&str; 3] = [
+    "scrubbed_cas_blob",
+    "kernel_sqlite",
+    "audit_sqlite_ext_jcs",
+];
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocalRulesFile {
+    schema_ver: u32,
+    rules: BTreeMap<String, LocalAstRuleRecord>,
+}
+
+fn ensure_safe_subdir(parent: &Path, name: &str) -> Result<std::path::PathBuf, DaemonError> {
+    let dir = parent.join(name);
+    match std::fs::symlink_metadata(&dir) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
+            return Err(DaemonError::Io(format!(
+                "{name} directory must be a regular non-symlink directory"
+            )));
+        }
+        Ok(_) => return Ok(dir),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(DaemonError::Io(err.to_string())),
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+    }
+    Ok(dir)
+}
+
+fn atomic_write_private(dest: &Path, payload: &[u8]) -> Result<(), DaemonError> {
+    let parent = dest
+        .parent()
+        .ok_or_else(|| DaemonError::Io("destination path has no parent directory".to_owned()))?;
+    match std::fs::symlink_metadata(dest) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(DaemonError::Io(
+                "destination must be a regular non-symlink file".to_owned(),
+            ));
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(DaemonError::Io(err.to_string())),
+    }
+    let tmp_path = parent.join(format!(".frontier.{}.tmp", uuid::Uuid::now_v7()));
+    let res = (|| -> Result<(), DaemonError> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        file.write_all(payload)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        file.sync_all()
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))
+                .map_err(|e| DaemonError::Io(e.to_string()))?;
+        }
+        drop(file);
+        std::fs::rename(&tmp_path, dest).map_err(|e| DaemonError::Io(e.to_string()))?;
+        Ok(())
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    res
+}
+
+fn load_local_rules(
+    state_dir: &Path,
+    workspace_root: &Path,
+) -> Result<BTreeMap<String, LocalAstRuleRecord>, DaemonError> {
+    let rules_dir = state_dir.join(LOCAL_RULES_DIR_NAME);
+    match std::fs::symlink_metadata(&rules_dir) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
+            return Err(DaemonError::Io(
+                "rules directory must be a regular non-symlink directory".to_owned(),
+            ));
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(err) => return Err(DaemonError::Io(err.to_string())),
+    }
+    let path = rules_dir.join(LOCAL_RULES_FILE_NAME);
+    let meta = match std::fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(err) => return Err(DaemonError::Io(err.to_string())),
+    };
+    if !is_local_rule_storage_isolated(&rules_dir, workspace_root) {
+        return Err(DaemonError::Policy(
+            "local rules storage directory must be outside workspace_root".to_owned(),
+        ));
+    }
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(DaemonError::Io(
+            "local-rules.json must be a regular non-symlink file".to_owned(),
+        ));
+    }
+    if meta.len() > MAX_LOCAL_RULES_FILE_BYTES {
+        return Err(DaemonError::Config(format!(
+            "local-rules.json exceeds {MAX_LOCAL_RULES_FILE_BYTES} byte limit"
+        )));
+    }
+    let confined = ConfinedDir::open(&rules_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+    let file = NativeFs
+        .open_read_nofollow_under(&confined, LOCAL_RULES_FILE_NAME)
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+    let mut raw = Vec::new();
+    file.take(MAX_LOCAL_RULES_FILE_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+    if raw.len() as u64 > MAX_LOCAL_RULES_FILE_BYTES {
+        return Err(DaemonError::Config(format!(
+            "local-rules.json exceeds {MAX_LOCAL_RULES_FILE_BYTES} byte limit"
+        )));
+    }
+    let disk: LocalRulesFile =
+        serde_json::from_slice(&raw).map_err(|e| DaemonError::Config(e.to_string()))?;
+    if disk.schema_ver != LOCAL_RULES_SCHEMA_VER {
+        return Err(DaemonError::Config(format!(
+            "unsupported local-rules schema_ver {}",
+            disk.schema_ver
+        )));
+    }
+    if disk.rules.len() > MAX_FRONTIER_LOCAL_RULES {
+        return Err(DaemonError::Config(format!(
+            "local-rules.json exceeds {MAX_FRONTIER_LOCAL_RULES} entries"
+        )));
+    }
+    for (key, rule) in &disk.rules {
+        if key != &rule.rule_id {
+            return Err(DaemonError::Config(format!(
+                "local-rules.json key '{key}' does not match rule_id '{}'",
+                rule.rule_id
+            )));
+        }
+    }
+    Ok(disk.rules)
+}
+
+fn persist_local_rules(
+    state_dir: &Path,
+    workspace_root: &Path,
+    rules: &BTreeMap<String, LocalAstRuleRecord>,
+) -> Result<(), DaemonError> {
+    let rules_dir = state_dir.join(LOCAL_RULES_DIR_NAME);
+    if !is_local_rule_storage_isolated(&rules_dir, workspace_root) {
+        return Err(DaemonError::Policy(
+            "local rules storage directory must be outside workspace_root".to_owned(),
+        ));
+    }
+    if rules.len() > MAX_FRONTIER_LOCAL_RULES {
+        return Err(DaemonError::BadRequest(
+            "local rule registry capacity reached".to_owned(),
+        ));
+    }
+    let payload = serde_json::to_vec(&LocalRulesFile {
+        schema_ver: LOCAL_RULES_SCHEMA_VER,
+        rules: rules.clone(),
+    })
+    .map_err(|e| DaemonError::Config(e.to_string()))?;
+    if payload.len() as u64 > MAX_LOCAL_RULES_FILE_BYTES {
+        return Err(DaemonError::Config(format!(
+            "local-rules.json exceeds {MAX_LOCAL_RULES_FILE_BYTES} byte limit"
+        )));
+    }
+    let safe_dir = ensure_safe_subdir(state_dir, LOCAL_RULES_DIR_NAME)?;
+    atomic_write_private(&safe_dir.join(LOCAL_RULES_FILE_NAME), &payload)
+}
+
+fn write_scrubbed_cas_blob(state_dir: &Path, payload_jcs: &str) -> Result<String, String> {
+    let cas_dir = ensure_safe_subdir(state_dir, "cas").map_err(|e| e.to_string())?;
+    let digest_hex = sha256_hex_lower(payload_jcs.as_bytes());
+    let dest = cas_dir.join(format!("frontier-{digest_hex}.blob"));
+    match std::fs::symlink_metadata(&dest) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err("CAS blob path must be a regular non-symlink file".to_owned());
+        }
+        Ok(_) => return Ok(digest_hex),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.to_string()),
+    }
+    atomic_write_private(&dest, payload_jcs.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(digest_hex)
+}
+
+fn map_ordered_commit_err(err: ReplayOutboxError) -> DaemonError {
+    match err {
+        ReplayOutboxError::CommitStepFailed {
+            phase: CommitPhase::ScrubbedCasBlob,
+            detail,
+        } => DaemonError::Io(detail),
+        ReplayOutboxError::CommitStepFailed {
+            phase: CommitPhase::KernelSqlite,
+            detail,
+        } => DaemonError::BadRequest(detail),
+        ReplayOutboxError::CommitStepFailed {
+            phase: CommitPhase::AuditSqliteExtJcs,
+            detail,
+        } => DaemonError::Store(detail),
+        other => DaemonError::Policy(other.to_string()),
+    }
+}
 
 fn now_ns() -> i64 {
     std::time::SystemTime::now()
@@ -48,6 +280,15 @@ pub struct FrontierState {
 impl FrontierState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Loads persisted local AST rules from `<state_dir>/rules/local-rules.json`.
+    pub fn load(state_dir: &Path, workspace_root: &Path) -> Result<Self, DaemonError> {
+        let local_rules = load_local_rules(state_dir, workspace_root)?;
+        Ok(Self {
+            prefix_leases: BTreeMap::new(),
+            local_rules,
+        })
     }
 
     pub fn pin_prefix_lease(
@@ -113,7 +354,18 @@ impl FrontierState {
         source_trust_ranks: &[TrustRank],
         rule: LocalAstRuleRecord,
     ) -> Result<LocalAstRuleRecord, DaemonError> {
-        validate_local_rule_draft(workspace_trusted, source_trust_ranks, &rule)
+        let next = self.candidate_insert_draft(workspace_trusted, source_trust_ranks, &rule)?;
+        self.local_rules = next;
+        Ok(rule)
+    }
+
+    fn candidate_insert_draft(
+        &self,
+        workspace_trusted: bool,
+        source_trust_ranks: &[TrustRank],
+        rule: &LocalAstRuleRecord,
+    ) -> Result<BTreeMap<String, LocalAstRuleRecord>, DaemonError> {
+        validate_local_rule_draft(workspace_trusted, source_trust_ranks, rule)
             .map_err(|e| DaemonError::Policy(e.to_string()))?;
         if self.local_rules.len() >= MAX_FRONTIER_LOCAL_RULES
             && !self.local_rules.contains_key(&rule.rule_id)
@@ -122,8 +374,9 @@ impl FrontierState {
                 "local rule registry capacity reached".to_owned(),
             ));
         }
-        self.local_rules.insert(rule.rule_id.clone(), rule.clone());
-        Ok(rule)
+        let mut next = self.local_rules.clone();
+        next.insert(rule.rule_id.clone(), rule.clone());
+        Ok(next)
     }
 
     pub fn list_local_rules(&self, state: Option<LocalRuleState>) -> Vec<LocalAstRuleRecord> {
@@ -333,79 +586,127 @@ pub struct RuleQuarantineResp {
     pub rule: LocalAstRuleRecord,
 }
 
-fn dedup_preserve_order(items: Vec<String>) -> Vec<String> {
-    let mut seen = BTreeSet::new();
-    let mut out = Vec::with_capacity(items.len());
-    for item in items {
-        if !item.is_empty() && seen.insert(item.clone()) {
-            out.push(item);
-        }
-    }
-    out
-}
-
-fn strip_xml_block(mut input: String, open_tag: &str, close_tag: &str) -> String {
-    while let Some(start) = input.find(open_tag) {
-        if let Some(rel_end) = input[start..].find(close_tag) {
-            let end = start + rel_end + close_tag.len();
-            input.replace_range(start..end, "");
-        } else {
-            input.truncate(start);
-            break;
-        }
-    }
-    input
-}
-
-fn strip_reasoning(raw: &str) -> String {
-    let no_think = strip_xml_block(raw.to_owned(), "<think>", "</think>");
-    strip_xml_block(no_think, "<reasoning>", "</reasoning>")
-        .trim()
-        .to_owned()
-}
-
-fn approx_ir_tokens(
-    header: &InvariantHeader,
-    goal: &str,
-    touched_files: &[String],
-    open_constraints: &[String],
-) -> u32 {
-    let mut bytes = goal.len();
-    for s in header
-        .active_invariant_ids
-        .iter()
-        .chain(header.failed_check_ids.iter())
-        .chain(header.policy_denial_ids.iter())
-        .chain(touched_files.iter())
-        .chain(open_constraints.iter())
-    {
-        bytes = bytes.saturating_add(s.len()).saturating_add(4);
-    }
-    u32::try_from((bytes as u64).div_ceil(4)).unwrap_or(u32::MAX)
-}
-
 impl DaemonRuntime {
+    fn append_frontier_audit(
+        &self,
+        category: AuditCategory,
+        payload_jcs: String,
+        ext_jcs: &str,
+        created_ns: i64,
+    ) -> Result<(), String> {
+        let seq = self.next_audit_seq.fetch_add(1, Ordering::AcqRel);
+        let entry = AuditOutboxEntry {
+            outbox_seq: OutboxSeq(seq),
+            event_id: uuid::Uuid::now_v7(),
+            category,
+            actor: FRONTIER_AUDIT_ACTOR.to_owned(),
+            payload_jcs,
+            created_ns,
+        };
+        let audit = self
+            .audit_db
+            .lock()
+            .map_err(|_| "audit_db mutex poisoned".to_owned())?;
+        audit
+            .append_event_with_ext(&entry, ext_jcs)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub(crate) fn handle_replay_branch_fork(
         &self,
         req: &ReplayBranchForkReq,
     ) -> Result<ReplayBranchForkResp, DaemonError> {
-        let store = self
-            .kernel_db
-            .lock()
-            .map_err(|_| DaemonError::Io("kernel_db mutex poisoned".to_owned()))?;
-        store
-            .append_replay_turn_v2(&req.turn)
-            .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
-        let discarded_outboxes = if let Some(keep_branch) = req.keep_branch_id {
-            store
-                .discard_sibling_outboxes(&req.turn.session_id, &keep_branch, req.turn.created_ns)
-                .map_err(|e| DaemonError::Io(e.to_string()))?
-        } else {
-            0
-        };
+        let turn_id_hex = hex_lower_bytes(&req.turn.turn_id);
+        let session_id_hex = hex_lower_bytes(&req.turn.session_id);
+        let worktree_oid_hex = hex_lower_bytes(&req.turn.worktree_oid);
+        let tape_cas_hex = hex_lower_bytes(&req.turn.tape_cas_digest);
+        let env_canon_hex = hex_lower_bytes(&req.turn.env_canon_sha256);
+        let keep_branch_hex = req.keep_branch_id.as_ref().map(|b| hex_lower_bytes(b));
+        let cas_payload_jcs = to_jcs(&serde_json::json!({
+            "op": "replay_branch_fork",
+            "turn_id": turn_id_hex,
+            "session_id": session_id_hex,
+            "parent_turn_id": req.turn.parent_turn_id.as_ref().map(|b| hex_lower_bytes(b)),
+            "turn_seq": req.turn.turn_seq,
+            "exec_mode": req.turn.exec_mode.as_str(),
+            "worktree_oid": worktree_oid_hex,
+            "tape_cas_digest": tape_cas_hex,
+            "env_canon_sha256": env_canon_hex,
+            "keep_branch_id": keep_branch_hex,
+            "created_ns": req.turn.created_ns,
+        }))
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+
+        let cas_sha256 = sha256_hex_lower(cas_payload_jcs.as_bytes());
+        let discarded_outboxes = std::cell::Cell::new(0u64);
+        execute_ordered_commit(
+            || {
+                let written = write_scrubbed_cas_blob(&self.config.state_dir, &cas_payload_jcs)?;
+                if written != cas_sha256 {
+                    return Err("CAS digest mismatch".to_owned());
+                }
+                Ok(())
+            },
+            || {
+                let store = self
+                    .kernel_db
+                    .lock()
+                    .map_err(|_| "kernel_db mutex poisoned".to_owned())?;
+                store
+                    .append_replay_turn_v2(&req.turn)
+                    .map_err(|e| e.to_string())?;
+                let discarded = if let Some(keep_branch) = req.keep_branch_id {
+                    store
+                        .discard_sibling_outboxes(
+                            &req.turn.session_id,
+                            &keep_branch,
+                            req.turn.created_ns,
+                        )
+                        .map_err(|e| e.to_string())?
+                } else {
+                    0
+                };
+                discarded_outboxes.set(discarded);
+                Ok(())
+            },
+            || {
+                let discarded = discarded_outboxes.get();
+                let payload_jcs = to_jcs(&serde_json::json!({
+                    "event": "replay_branch_fork",
+                    "turn_id": turn_id_hex,
+                    "session_id": session_id_hex,
+                    "turn_seq": req.turn.turn_seq,
+                    "exec_mode": req.turn.exec_mode.as_str(),
+                    "discarded_outboxes": discarded,
+                }))
+                .map_err(|e| e.to_string())?;
+                let ext_jcs = to_jcs(&serde_json::json!({
+                    "adr": "ADR-0038",
+                    "op": "replay_branch_fork",
+                    "commit_order": FRONTIER_COMMIT_ORDER,
+                    "cas_sha256": cas_sha256,
+                    "turn_id": turn_id_hex,
+                    "session_id": session_id_hex,
+                    "worktree_oid": worktree_oid_hex,
+                    "tape_cas_digest": tape_cas_hex,
+                    "env_canon_sha256": env_canon_hex,
+                    "keep_branch_id": keep_branch_hex,
+                    "discarded_outboxes": discarded,
+                }))
+                .map_err(|e| e.to_string())?;
+                self.append_frontier_audit(
+                    AuditCategory::CheckpointEvent,
+                    payload_jcs,
+                    &ext_jcs,
+                    req.turn.created_ns,
+                )
+            },
+        )
+        .map_err(map_ordered_commit_err)?;
         Ok(ReplayBranchForkResp {
             turn_id: req.turn.turn_id,
-            discarded_outboxes,
+            discarded_outboxes: discarded_outboxes.get(),
         })
     }
 
@@ -441,55 +742,122 @@ impl DaemonRuntime {
         &self,
         req: &OutboxPromoteReq,
     ) -> Result<OutboxPromoteResp, DaemonError> {
-        let store = self
-            .kernel_db
-            .lock()
-            .map_err(|_| DaemonError::Io("kernel_db mutex poisoned".to_owned()))?;
-        let rows = store
-            .list_shadow_outbox(&req.branch_id, None, 1_024)
-            .map_err(|e| DaemonError::Io(e.to_string()))?;
-        let entry = rows
-            .into_iter()
-            .find(|row| row.outbox_id == req.outbox_id)
-            .ok_or_else(|| DaemonError::BadRequest("shadow_outbox entry not found".to_owned()))?;
+        let entry = {
+            let store = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Io("kernel_db mutex poisoned".to_owned()))?;
+            let rows = store
+                .list_shadow_outbox(&req.branch_id, None, 1_024)
+                .map_err(|e| DaemonError::Io(e.to_string()))?;
+            rows.into_iter()
+                .find(|row| row.outbox_id == req.outbox_id)
+                .ok_or_else(|| DaemonError::BadRequest("shadow_outbox entry not found".to_owned()))?
+        };
         let promoting =
             begin_outbox_promotion(&entry, &req.receipt, req.approved_at_ns, req.now_ns)
                 .map_err(|e| DaemonError::Policy(e.to_string()))?;
-        let moved = store
-            .transition_shadow_outbox_state(
-                &req.outbox_id,
-                ShadowOutboxState::Trapped,
-                ShadowOutboxState::Promoting,
-                promoting.approval_receipt_id,
-                req.now_ns,
-            )
-            .map_err(|e| DaemonError::Io(e.to_string()))?;
-        if !moved {
-            return Err(DaemonError::BadRequest(
-                "shadow_outbox entry state changed concurrently".to_owned(),
-            ));
-        }
         let final_entry = if let Some(target) = req.finalize_state {
-            let done = finalize_outbox_promotion(&promoting, target, req.now_ns)
-                .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
-            let finalized = store
-                .transition_shadow_outbox_state(
-                    &req.outbox_id,
-                    ShadowOutboxState::Promoting,
-                    target,
-                    done.approval_receipt_id,
+            finalize_outbox_promotion(&promoting, target, req.now_ns)
+                .map_err(|e| DaemonError::BadRequest(e.to_string()))?
+        } else {
+            promoting.clone()
+        };
+
+        let outbox_id_hex = hex_lower_bytes(&req.outbox_id);
+        let branch_id_hex = hex_lower_bytes(&req.branch_id);
+        let session_id_hex = hex_lower_bytes(&entry.session_id);
+        let receipt_id_hex = hex_lower_bytes(&req.receipt.receipt_id);
+        let payload_cas_hex = hex_lower_bytes(&entry.payload_cas_digest);
+        let payload_blake3_hex = hex_lower_bytes(&entry.payload_blake3);
+        let cas_payload_jcs = to_jcs(&serde_json::json!({
+            "op": "outbox_promote",
+            "outbox_id": outbox_id_hex,
+            "branch_id": branch_id_hex,
+            "session_id": session_id_hex,
+            "approval_receipt_id": receipt_id_hex,
+            "payload_cas_digest": payload_cas_hex,
+            "payload_blake3": payload_blake3_hex,
+            "target_state": final_entry.state.as_str(),
+            "approved_at_ns": req.approved_at_ns,
+            "now_ns": req.now_ns,
+        }))
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+
+        let cas_sha256 = sha256_hex_lower(cas_payload_jcs.as_bytes());
+        execute_ordered_commit(
+            || {
+                let written = write_scrubbed_cas_blob(&self.config.state_dir, &cas_payload_jcs)?;
+                if written != cas_sha256 {
+                    return Err("CAS digest mismatch".to_owned());
+                }
+                Ok(())
+            },
+            || {
+                let store = self
+                    .kernel_db
+                    .lock()
+                    .map_err(|_| "kernel_db mutex poisoned".to_owned())?;
+                let moved = store
+                    .transition_shadow_outbox_state(
+                        &req.outbox_id,
+                        ShadowOutboxState::Trapped,
+                        ShadowOutboxState::Promoting,
+                        promoting.approval_receipt_id,
+                        req.now_ns,
+                    )
+                    .map_err(|e| e.to_string())?;
+                if !moved {
+                    return Err("shadow_outbox entry state changed concurrently".to_owned());
+                }
+                if let Some(target) = req.finalize_state {
+                    let finalized = store
+                        .transition_shadow_outbox_state(
+                            &req.outbox_id,
+                            ShadowOutboxState::Promoting,
+                            target,
+                            final_entry.approval_receipt_id,
+                            req.now_ns,
+                        )
+                        .map_err(|e| e.to_string())?;
+                    if !finalized {
+                        return Err("shadow_outbox finalize transition failed".to_owned());
+                    }
+                }
+                Ok(())
+            },
+            || {
+                let payload_jcs = to_jcs(&serde_json::json!({
+                    "event": "outbox_promote",
+                    "outbox_id": outbox_id_hex,
+                    "branch_id": branch_id_hex,
+                    "session_id": session_id_hex,
+                    "state": final_entry.state.as_str(),
+                }))
+                .map_err(|e| e.to_string())?;
+                let ext_jcs = to_jcs(&serde_json::json!({
+                    "adr": "ADR-0038",
+                    "op": "outbox_promote",
+                    "commit_order": FRONTIER_COMMIT_ORDER,
+                    "cas_sha256": cas_sha256,
+                    "outbox_id": outbox_id_hex,
+                    "branch_id": branch_id_hex,
+                    "session_id": session_id_hex,
+                    "approval_receipt_id": receipt_id_hex,
+                    "payload_cas_digest": payload_cas_hex,
+                    "payload_blake3": payload_blake3_hex,
+                    "state": final_entry.state.as_str(),
+                }))
+                .map_err(|e| e.to_string())?;
+                self.append_frontier_audit(
+                    AuditCategory::PolicyDecision,
+                    payload_jcs,
+                    &ext_jcs,
                     req.now_ns,
                 )
-                .map_err(|e| DaemonError::Io(e.to_string()))?;
-            if !finalized {
-                return Err(DaemonError::BadRequest(
-                    "shadow_outbox finalize transition failed".to_owned(),
-                ));
-            }
-            done
-        } else {
-            promoting
-        };
+            },
+        )
+        .map_err(map_ordered_commit_err)?;
         Ok(OutboxPromoteResp { entry: final_entry })
     }
 
@@ -511,64 +879,14 @@ impl DaemonRuntime {
         &self,
         req: &ContextIrExportReq,
     ) -> Result<ContextIrExportResp, DaemonError> {
-        let cap = req.max_tokens.clamp(
-            FRONTIER_CONTEXT_IR_DEFAULT_MAX_TOKENS,
-            FRONTIER_CONTEXT_IR_HARD_MAX_TOKENS,
+        let packet = compile_context_ir_packet(
+            req.invariant_header.clone(),
+            &req.raw_goal,
+            req.touched_files.clone(),
+            req.open_constraints.clone(),
+            req.max_tokens,
         );
-        let header = InvariantHeader {
-            session_id: req.invariant_header.session_id,
-            epoch: req.invariant_header.epoch,
-            active_invariant_ids: dedup_preserve_order(
-                req.invariant_header.active_invariant_ids.clone(),
-            ),
-            failed_check_ids: dedup_preserve_order(req.invariant_header.failed_check_ids.clone()),
-            policy_denial_ids: dedup_preserve_order(req.invariant_header.policy_denial_ids.clone()),
-            worktree_oid: req.invariant_header.worktree_oid,
-        };
-        let mut active_goal = strip_reasoning(&req.raw_goal);
-        let mut touched_files = dedup_preserve_order(
-            req.touched_files
-                .iter()
-                .map(|s| strip_reasoning(s))
-                .collect(),
-        );
-        let mut open_constraints = dedup_preserve_order(
-            req.open_constraints
-                .iter()
-                .map(|s| strip_reasoning(s))
-                .collect(),
-        );
-        while approx_ir_tokens(&header, &active_goal, &touched_files, &open_constraints) > cap
-            && !open_constraints.is_empty()
-        {
-            open_constraints.pop();
-        }
-        while approx_ir_tokens(&header, &active_goal, &touched_files, &open_constraints) > cap
-            && !touched_files.is_empty()
-        {
-            touched_files.pop();
-        }
-        if approx_ir_tokens(&header, &active_goal, &touched_files, &open_constraints) > cap {
-            let header_tokens = approx_ir_tokens(&header, "", &[], &[]);
-            let avail_bytes = usize::try_from(cap.saturating_sub(header_tokens)).unwrap_or(0) * 4;
-            let mut end = avail_bytes.min(active_goal.len());
-            while end > 0 && !active_goal.is_char_boundary(end) {
-                end -= 1;
-            }
-            active_goal.truncate(end);
-        }
-        let estimated_tokens =
-            approx_ir_tokens(&header, &active_goal, &touched_files, &open_constraints);
-        Ok(ContextIrExportResp {
-            packet: ContextIrPacket {
-                schema_ver: 1,
-                invariant_header: header,
-                active_goal,
-                touched_files,
-                open_constraints,
-                estimated_tokens,
-            },
-        })
+        Ok(ContextIrExportResp { packet })
     }
 
     pub(crate) fn handle_cache_explain(
@@ -644,9 +962,10 @@ impl DaemonRuntime {
             ts,
         )
         .map_err(|e| DaemonError::Policy(e.to_string()))?;
-        state
-            .local_rules
-            .insert(promoted.rule_id.clone(), promoted.clone());
+        let mut next_rules = state.local_rules.clone();
+        next_rules.insert(promoted.rule_id.clone(), promoted.clone());
+        persist_local_rules(&self.config.state_dir, &self.config.workspace_root, &next_rules)?;
+        state.local_rules = next_rules;
         Ok(RulePromoteResp { rule: promoted })
     }
 
@@ -663,13 +982,14 @@ impl DaemonRuntime {
             .get_local_rule(&req.rule_id)
             .ok_or_else(|| DaemonError::BadRequest("local rule not found".to_owned()))?;
         let quarantined = quarantine_local_rule(&current, ts);
-        state
-            .local_rules
-            .insert(quarantined.rule_id.clone(), quarantined.clone());
+        let mut next_rules = state.local_rules.clone();
+        next_rules.insert(quarantined.rule_id.clone(), quarantined.clone());
+        persist_local_rules(&self.config.state_dir, &self.config.workspace_root, &next_rules)?;
+        state.local_rules = next_rules;
         Ok(RuleQuarantineResp { rule: quarantined })
     }
 
-    /// Helper for tests and daemon setup to seed a validated `Draft` local AST guard.
+    /// Helper for tests and daemon setup to seed and persist a validated `Draft` local AST guard.
     pub fn seed_local_rule_draft(
         &self,
         workspace_trusted: bool,
@@ -680,7 +1000,10 @@ impl DaemonRuntime {
             .frontier_state
             .lock()
             .map_err(|_| DaemonError::Io("frontier_state mutex poisoned".to_owned()))?;
-        state.insert_local_rule_draft(workspace_trusted, source_trust_ranks, rule)
+        let next_rules = state.candidate_insert_draft(workspace_trusted, source_trust_ranks, &rule)?;
+        persist_local_rules(&self.config.state_dir, &self.config.workspace_root, &next_rules)?;
+        state.local_rules = next_rules;
+        Ok(rule)
     }
 
     /// Helper for tests and proxy integration to enqueue a trapped `shadow_outbox` entry.

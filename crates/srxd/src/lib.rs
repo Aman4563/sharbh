@@ -1517,6 +1517,7 @@ impl DaemonRuntime {
         let org_quorum_roots = load_org_quorum_roots(&config.state_dir)?;
         let org_quorum_pending = load_org_quorum_pending(&config.state_dir)?;
         let delta_state = delta::DeltaDaemonState::load_or_init(&config.state_dir)?;
+        let frontier_state = frontier::FrontierState::load(&config.state_dir, &config.workspace_root)?;
         let index_db_path = config.state_dir.join("srx-index.db");
         let runtime = Self {
             config,
@@ -1588,7 +1589,7 @@ impl DaemonRuntime {
             index_worker: Mutex::new(index_worker::LazyIndexWorker::new(index_db_path)),
             inline_edit_sessions: Mutex::new(BTreeMap::new()),
             viewport_sessions: Mutex::new(viewport::ViewportSessionRegistry::new()),
-            frontier_state: Mutex::new(frontier::FrontierState::new()),
+            frontier_state: Mutex::new(frontier_state),
             chat_workers: Arc::new(sup::ChatWorkerRegistry::new()),
             worker_pool: Mutex::new(sup::LazyWorkerPool::default_v010()),
             client_telemetry: Mutex::new(BTreeMap::new()),
