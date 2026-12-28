@@ -1,0 +1,240 @@
+use serde_json::json;
+use srx_mcp::{
+    APP_CONTROL_SERVER_ID, AppControlCallContext, AppControlServer, InMemoryAppControlBackend,
+    JsonRpcRequest, McpError, McpMethod, SAFETY_CAPSULE_LOCKED_KEYS,
+    extract_tool_call_structured_content, is_locked_app_setting_key, tool_call_is_error,
+};
+use srx_policy::{PolicyDecision, PolicyEngine, PolicyError, PolicyRequest, PolicyVerdict};
+use srx_proto::{
+    ActionRisk, AgentMode, AutonomyMode, EgressTier, SandboxTier, SessionId, SurfaceKind, TrustRank,
+};
+use std::collections::BTreeSet;
+
+struct PermitAllPolicy;
+
+impl PolicyEngine for PermitAllPolicy {
+    fn evaluate(
+        &self,
+        _request: &PolicyRequest,
+        _now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        Ok(PolicyDecision {
+            verdict: PolicyVerdict::Permit,
+            cedar_allow: true,
+            cedar_forbid: false,
+            advice_tags: BTreeSet::new(),
+            determining_policy_ids: vec!["test-permit".to_owned()],
+            deny_reason: None,
+        })
+    }
+
+    fn reload_bundle(&self, _bundle_digest: [u8; 32]) -> Result<(), PolicyError> {
+        Ok(())
+    }
+}
+
+fn call_ctx(
+    agent_mode: AgentMode,
+    source_trust_rank: TrustRank,
+    tainted_by_untrusted_read: bool,
+    human_approved: bool,
+) -> AppControlCallContext {
+    AppControlCallContext {
+        session_id: SessionId([7u8; 16]),
+        autonomy_mode: AutonomyMode::SupervisedWave,
+        sandbox_tier: SandboxTier::Tier2OsSandbox,
+        egress_tier: EgressTier::AirgapLocal,
+        agent_mode,
+        source_trust_rank,
+        tainted_by_untrusted_read,
+        human_approved,
+        surface_kind: SurfaceKind::DesktopGui,
+        now_ns: 1_700_000_000_000_000_000,
+    }
+}
+
+#[test]
+fn locked_settings_reject_safety_capsule_and_security_prefixes() {
+    assert!(is_locked_app_setting_key("safety.fail_closed"));
+    assert!(is_locked_app_setting_key("sandbox.tier"));
+    assert!(is_locked_app_setting_key("cedar.policy_bundle"));
+    assert!(is_locked_app_setting_key("Security.AllowOverride"));
+    assert!(is_locked_app_setting_key("auth.token"));
+    assert!(is_locked_app_setting_key("signing.key"));
+    assert!(is_locked_app_setting_key("ui.\u{202E}bad"));
+    assert!(is_locked_app_setting_key("  ui.density"));
+    for key in SAFETY_CAPSULE_LOCKED_KEYS {
+        assert!(is_locked_app_setting_key(key), "expected locked: {key}");
+    }
+    assert!(!is_locked_app_setting_key("ui.density"));
+    assert!(!is_locked_app_setting_key("editor.font_size"));
+
+    let server = AppControlServer::new(PermitAllPolicy, InMemoryAppControlBackend::new());
+    let approved = call_ctx(AgentMode::Build, TrustRank::OperatorSigned, false, true);
+
+    assert!(
+        server
+            .call_tool(
+                "srx.settings.set",
+                &json!({"key": "ui.density", "value": "compact"}),
+                &approved,
+            )
+            .is_ok()
+    );
+    for locked in [
+        "safety.fail_closed",
+        "sandbox.tier",
+        SAFETY_CAPSULE_LOCKED_KEYS[0],
+    ] {
+        let err = server.call_tool(
+            "srx.settings.set",
+            &json!({"key": locked, "value": "off"}),
+            &approved,
+        );
+        assert!(matches!(err, Err(McpError::PolicyDenied { .. })));
+    }
+}
+
+#[test]
+fn app_control_enforces_mode_trust_rank_skill_approval_scrubbing_and_receipts() {
+    let server = AppControlServer::new(PermitAllPolicy, InMemoryAppControlBackend::new());
+    let plan = call_ctx(AgentMode::Plan, TrustRank::VerifiedArtifact, false, false);
+    let untrusted = call_ctx(AgentMode::Build, TrustRank::RepoUnverified, false, false);
+    let tainted = call_ctx(AgentMode::Build, TrustRank::VerifiedArtifact, true, false);
+    let build = call_ctx(AgentMode::Build, TrustRank::VerifiedArtifact, false, false);
+    let approved = call_ctx(AgentMode::Build, TrustRank::OperatorSigned, false, true);
+
+    // Read-only works in Plan mode.
+    let list_req = JsonRpcRequest::new(1, McpMethod::ToolsList, json!({}));
+    let list_resp = server.handle_jsonrpc(&list_req, &plan);
+    assert!(list_resp.validate());
+    assert_eq!(
+        list_resp
+            .result
+            .as_ref()
+            .and_then(|v| v.get("tools"))
+            .and_then(|t| t.as_array())
+            .map(Vec::len),
+        Some(9)
+    );
+    let sess_list = server.handle_jsonrpc(
+        &JsonRpcRequest::new(
+            2,
+            McpMethod::ToolsCall,
+            json!({"name": "srx.session.list", "arguments": {}}),
+        ),
+        &plan,
+    );
+    assert!(!tool_call_is_error(&sess_list));
+    assert_eq!(
+        extract_tool_call_structured_content(&sess_list),
+        Some(&json!([]))
+    );
+
+    // Mutations rejected in Plan, untrusted, and tainted contexts.
+    let create_args = json!({"name": "main-session"});
+    assert!(matches!(
+        server.call_tool("srx.session.create", &create_args, &plan),
+        Err(McpError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        server.call_tool("srx.session.create", &create_args, &untrusted),
+        Err(McpError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        server.call_tool("srx.session.create", &create_args, &tainted),
+        Err(McpError::PolicyDenied { .. })
+    ));
+
+    // Trusted build workflow creates session, worktree, commit, and schedule.
+    let created = server
+        .call_tool(
+            "srx.session.create",
+            &json!({"name": "ok token=ghp_1234567890abcdef1234"}),
+            &build,
+        )
+        .unwrap_or_else(|e| panic!("session.create: {e}"));
+    let scrubbed_name = created.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    assert!(!scrubbed_name.contains("ghp_1234567890abcdef1234"));
+
+    let wt = server
+        .call_tool(
+            "srx.worktree.create",
+            &json!({"slug": "feat-ux", "base_ref": "origin/main"}),
+            &build,
+        )
+        .unwrap_or_else(|e| panic!("worktree.create: {e}"));
+    let wt_id = wt
+        .get("worktree_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_owned();
+    assert!(!wt_id.is_empty());
+
+    let commit = server
+        .call_tool(
+            "srx.git.commit",
+            &json!({"worktree_id": wt_id, "message": "feat: add parity"}),
+            &build,
+        )
+        .unwrap_or_else(|e| panic!("git.commit: {e}"));
+    assert!(commit.get("commit_id").is_some());
+
+    let sched = server
+        .call_tool(
+            "srx.schedule.create",
+            &json!({"name": "nightly", "cron_expr": "0 2 * * *", "prompt": "check health"}),
+            &build,
+        )
+        .unwrap_or_else(|e| panic!("schedule.create: {e}"));
+    assert!(sched.get("schedule_id").is_some());
+
+    // Privileged skill install requires human approval and valid skill id / digest.
+    let skill_args = json!({
+        "skill_id": "review-helper",
+        "source_digest_hex": "a".repeat(64)
+    });
+    assert!(matches!(
+        server.call_tool("srx.skill.install", &skill_args, &build),
+        Err(McpError::PolicyDenied { .. })
+    ));
+    let installed = server
+        .call_tool("srx.skill.install", &skill_args, &approved)
+        .unwrap_or_else(|e| panic!("skill.install: {e}"));
+    assert_eq!(
+        installed.get("installed").and_then(|v| v.as_bool()),
+        Some(true)
+    );
+
+    // Path traversal slug rejected.
+    assert!(matches!(
+        server.call_tool(
+            "srx.worktree.create",
+            &json!({"slug": "../escape", "base_ref": "main"}),
+            &build,
+        ),
+        Err(McpError::FrameInvalid { .. })
+    ));
+
+    // Unknown tool fails closed and records receipt.
+    let unknown_resp = server.handle_jsonrpc(
+        &JsonRpcRequest::new(3, McpMethod::ToolsCall, json!({"name": "srx.unknown"})),
+        &build,
+    );
+    assert!(unknown_resp.error.is_some());
+    assert_eq!(APP_CONTROL_SERVER_ID, "srx-app-control");
+
+    let receipts = server
+        .receipts()
+        .unwrap_or_else(|e| panic!("receipts: {e}"));
+    assert!(
+        receipts
+            .iter()
+            .any(|r| r.allowed && r.tool_name == "srx.git.commit")
+    );
+    assert!(
+        receipts
+            .iter()
+            .any(|r| !r.allowed && r.action_risk == ActionRisk::DestructiveOrPrivilege)
+    );
+}
