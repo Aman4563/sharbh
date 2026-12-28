@@ -738,6 +738,7 @@ fn validate_cwasm_cache_dir(dir: &Path) -> Result<(), String> {
 fn load_and_activate_hub_plugin(
     spec_path: &str,
     cwasm_cache_dir: Option<&Path>,
+    require_sigstore: bool,
 ) -> Result<
     (
         SandboxedWasmHost,
@@ -879,6 +880,12 @@ fn load_and_activate_hub_plugin(
                 .map_err(|e| format!("invalid sigstore trusted root: {e}"))?;
             Some((bundle, root))
         }
+        (None, None) if require_sigstore => {
+            return Err(
+                "offline Sigstore verification required: set both sigstore_bundle_path and sigstore_trusted_root_path"
+                    .to_owned(),
+            );
+        }
         (None, None) => None,
         _ => {
             return Err(
@@ -937,9 +944,54 @@ fn load_and_activate_hub_plugin(
     ))
 }
 
-fn run_verify_hub_plugin(spec_path: &str, json_output: bool) -> Result<(), String> {
+struct VerifyHubCliArgs<'a> {
+    spec_path: &'a str,
+    require_sigstore: bool,
+    json_output: bool,
+}
+
+fn parse_verify_hub_plugin_args<'a>(args: &'a [&'a str]) -> Result<VerifyHubCliArgs<'a>, String> {
+    let Some((&spec_path, rest)) = args.split_first() else {
+        return Err("missing <spec.json> path for --verify-hub-plugin".to_owned());
+    };
+    if spec_path.starts_with('-') || is_unsafe_path_str(spec_path) {
+        return Err("invalid <spec.json> path for --verify-hub-plugin".to_owned());
+    }
+    let mut require_sigstore = false;
+    let mut json_output = false;
+    for &flag in rest {
+        match flag {
+            "--require-sigstore" => {
+                if require_sigstore {
+                    return Err("duplicate --require-sigstore flag".to_owned());
+                }
+                require_sigstore = true;
+            }
+            "--json" => {
+                if json_output {
+                    return Err("duplicate --json flag".to_owned());
+                }
+                json_output = true;
+            }
+            other => {
+                return Err(format!("unknown flag '{other}' for --verify-hub-plugin"));
+            }
+        }
+    }
+    Ok(VerifyHubCliArgs {
+        spec_path,
+        require_sigstore,
+        json_output,
+    })
+}
+
+fn run_verify_hub_plugin(
+    spec_path: &str,
+    require_sigstore: bool,
+    json_output: bool,
+) -> Result<(), String> {
     let (host, act, _plugin_manifest, sha256, _seeds) =
-        load_and_activate_hub_plugin(spec_path, None)?;
+        load_and_activate_hub_plugin(spec_path, None, require_sigstore)?;
 
     if json_output {
         let payload = json!({
@@ -958,10 +1010,11 @@ fn run_verify_hub_plugin(spec_path: &str, json_output: bool) -> Result<(), Strin
         println!("{rendered}");
     } else {
         println!(
-            "OK: hub wasi plugin verified id={} world={} sha256={sha256} aot_enabled={}",
-            act.plugin_id,
-            act.world.as_str(),
-            host.aot_enabled()
+            "OK: hub wasi plugin verified id={} world={} sha256={sha256} aot_enabled={} sigstore_verified={}",
+            sanitize_terminal_text(&act.plugin_id),
+            sanitize_terminal_text(act.world.as_str()),
+            host.aot_enabled(),
+            act.sigstore.is_some()
         );
     }
     Ok(())
@@ -972,6 +1025,7 @@ struct InvokeHubCliArgs<'a> {
     export_name: &'a str,
     args_json: Option<&'a str>,
     cwasm_cache_dir: Option<&'a str>,
+    require_sigstore: bool,
     json_output: bool,
 }
 
@@ -985,6 +1039,7 @@ fn parse_invoke_hub_plugin_args<'a>(args: &'a [&'a str]) -> Result<InvokeHubCliA
     let mut export_name: Option<&'a str> = None;
     let mut args_json: Option<&'a str> = None;
     let mut cwasm_cache_dir: Option<&'a str> = None;
+    let mut require_sigstore = false;
     let mut json_output = false;
     let mut idx = 0usize;
     while idx < rest.len() {
@@ -1019,6 +1074,13 @@ fn parse_invoke_hub_plugin_args<'a>(args: &'a [&'a str]) -> Result<InvokeHubCliA
                 cwasm_cache_dir = Some(val);
                 idx += 2;
             }
+            "--require-sigstore" => {
+                if require_sigstore {
+                    return Err("duplicate --require-sigstore flag".to_owned());
+                }
+                require_sigstore = true;
+                idx += 1;
+            }
             "--json" => {
                 if json_output {
                     return Err("duplicate --json flag".to_owned());
@@ -1046,6 +1108,7 @@ fn parse_invoke_hub_plugin_args<'a>(args: &'a [&'a str]) -> Result<InvokeHubCliA
         export_name,
         args_json,
         cwasm_cache_dir,
+        require_sigstore,
         json_output,
     })
 }
@@ -1055,6 +1118,7 @@ fn run_invoke_hub_plugin(
     export_name: &str,
     args_json: Option<&str>,
     cwasm_cache_dir: Option<&str>,
+    require_sigstore: bool,
     json_output: bool,
 ) -> Result<(), String> {
     if export_name.is_empty()
@@ -1098,7 +1162,7 @@ fn run_invoke_hub_plugin(
     let payload = serde_json::to_vec(&i32_args).map_err(|e| e.to_string())?;
 
     let (host, act, plugin_manifest, sha256, seeds) =
-        load_and_activate_hub_plugin(spec_path, cwasm_cache_dir.map(Path::new))?;
+        load_and_activate_hub_plugin(spec_path, cwasm_cache_dir.map(Path::new), require_sigstore)?;
     let mut ctx = srx_wasm::V2InvocationContext::new(act.policy_gate);
     let mut cas_input_handles = Vec::with_capacity(seeds.cas_inputs.len());
     for bytes in seeds.cas_inputs {
@@ -1176,12 +1240,13 @@ fn run_invoke_hub_plugin(
         println!("{rendered}");
     } else {
         println!(
-            "OK: hub wasi plugin invoked id={} export={} values={} fuel_used={} aot_enabled={}",
+            "OK: hub wasi plugin invoked id={} export={} values={} fuel_used={} aot_enabled={} sigstore_verified={}",
             sanitize_terminal_text(&act.plugin_id),
             sanitize_terminal_text(export_name),
             exec_val["values"],
             exec_val["fuel_used"],
-            host.aot_enabled()
+            host.aot_enabled(),
+            act.sigstore.is_some()
         );
     }
     Ok(())
@@ -1772,14 +1837,28 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        ["--verify-hub-plugin", path] => {
-            if let Err(err) = run_verify_hub_plugin(path, false) {
+        ["--json", "--verify-hub-plugin", path] => {
+            if let Err(err) = run_verify_hub_plugin(path, false, true) {
                 eprintln!("ERROR: {err}");
                 std::process::exit(1);
             }
         }
-        ["--verify-hub-plugin", path, "--json"] | ["--json", "--verify-hub-plugin", path] => {
-            if let Err(err) = run_verify_hub_plugin(path, true) {
+        ["--verify-hub-plugin", rest @ ..] => {
+            let parsed = match parse_verify_hub_plugin_args(rest) {
+                Ok(p) => p,
+                Err(err) => {
+                    eprintln!("ERROR: {err}");
+                    eprintln!(
+                        "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--verify-hub-plugin <spec.json> [--require-sigstore] [--json]|--invoke-hub-plugin <spec.json> --export <name> [--args-json <json>] [--cwasm-cache-dir <dir>] [--require-sigstore] [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
+                    );
+                    std::process::exit(2);
+                }
+            };
+            if let Err(err) = run_verify_hub_plugin(
+                parsed.spec_path,
+                parsed.require_sigstore,
+                parsed.json_output,
+            ) {
                 eprintln!("ERROR: {err}");
                 std::process::exit(1);
             }
@@ -1790,7 +1869,7 @@ fn main() {
                 Err(err) => {
                     eprintln!("ERROR: {err}");
                     eprintln!(
-                        "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--verify-hub-plugin <spec.json> [--json]|--invoke-hub-plugin <spec.json> --export <name> [--args-json <json>] [--cwasm-cache-dir <dir>] [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
+                        "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--verify-hub-plugin <spec.json> [--require-sigstore] [--json]|--invoke-hub-plugin <spec.json> --export <name> [--args-json <json>] [--cwasm-cache-dir <dir>] [--require-sigstore] [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
                     );
                     std::process::exit(2);
                 }
@@ -1800,6 +1879,7 @@ fn main() {
                 parsed.export_name,
                 parsed.args_json,
                 parsed.cwasm_cache_dir,
+                parsed.require_sigstore,
                 parsed.json_output,
             ) {
                 eprintln!("ERROR: {err}");
@@ -1826,7 +1906,7 @@ fn main() {
         },
         _ => {
             eprintln!(
-                "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--verify-hub-plugin <spec.json> [--json]|--invoke-hub-plugin <spec.json> --export <name> [--args-json <json>] [--cwasm-cache-dir <dir>] [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
+                "Usage: srx-wasm <--self-test|--wit|--wit-v2|--check-plugin <path> [--json]|--verify-hub-plugin <spec.json> [--require-sigstore] [--json]|--invoke-hub-plugin <spec.json> --export <name> [--args-json <json>] [--cwasm-cache-dir <dir>] [--require-sigstore] [--json]|--worker-ptc [--resume] --worker-fd <fd>>"
             );
             std::process::exit(2);
         }
@@ -1966,15 +2046,52 @@ mod tests {
 
     #[test]
     fn invoke_hub_plugin_args_cache_dir_and_invisible_char_hardening() {
-        use super::{is_unsafe_path_str, parse_invoke_hub_plugin_args, validate_cwasm_cache_dir};
+        use super::{
+            is_unsafe_path_str, parse_invoke_hub_plugin_args, parse_verify_hub_plugin_args,
+            validate_cwasm_cache_dir,
+        };
         for bad in ["/tmp/a\u{2028}b", "/tmp/a\u{3164}b", "/tmp/a\u{FFF9}b"] {
             assert!(is_unsafe_path_str(bad), "expected unsafe: {bad:?}");
         }
+        assert!(parse_verify_hub_plugin_args(&[]).is_err());
+        assert!(parse_verify_hub_plugin_args(&["--evil"]).is_err());
+        assert!(parse_verify_hub_plugin_args(&["spec.json", "--unknown"]).is_err());
+        assert!(
+            parse_verify_hub_plugin_args(&["spec.json", "--require-sigstore", "--require-sigstore"])
+                .is_err()
+        );
+        assert!(parse_verify_hub_plugin_args(&["spec.json", "--json", "--json"]).is_err());
+        let vp = parse_verify_hub_plugin_args(&["spec.json", "--json", "--require-sigstore"])
+            .unwrap_or_else(|e| panic!("valid verify args: {e}"));
+        assert_eq!(vp.spec_path, "spec.json");
+        assert!(vp.require_sigstore);
+        assert!(vp.json_output);
+
         assert!(parse_invoke_hub_plugin_args(&["--evil", "--export", "run"]).is_err());
         assert!(
             parse_invoke_hub_plugin_args(&["spec.json", "--export", "run", "--json", "--json"])
                 .is_err()
         );
+        assert!(
+            parse_invoke_hub_plugin_args(&[
+                "spec.json",
+                "--export",
+                "run",
+                "--require-sigstore",
+                "--require-sigstore",
+            ])
+            .is_err()
+        );
+        let ip = parse_invoke_hub_plugin_args(&[
+            "spec.json",
+            "--export",
+            "run",
+            "--require-sigstore",
+            "--json",
+        ])
+        .unwrap_or_else(|e| panic!("valid invoke args: {e}"));
+        assert!(ip.require_sigstore);
+        assert!(ip.json_output);
         assert!(parse_invoke_hub_plugin_args(&["spec.json", "--export", "bad name"]).is_err());
         assert!(validate_cwasm_cache_dir(Path::new("/tmp/../cache")).is_err());
         assert!(validate_cwasm_cache_dir(Path::new(" /tmp/cache")).is_err());

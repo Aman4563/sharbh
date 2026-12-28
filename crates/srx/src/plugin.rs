@@ -719,6 +719,9 @@ pub enum PluginAction {
         /// Optional directory containing the sibling `srx-wasm` binary.
         #[arg(long)]
         bin_dir: Option<PathBuf>,
+        /// Require a verified offline Sigstore bundle and pinned TrustedRoot.
+        #[arg(long)]
+        require_sigstore: bool,
         /// Emit machine-readable JSON output.
         #[arg(long)]
         json: bool,
@@ -739,6 +742,9 @@ pub enum PluginAction {
         /// Optional directory containing the sibling `srx-wasm` binary.
         #[arg(long)]
         bin_dir: Option<PathBuf>,
+        /// Require a verified offline Sigstore bundle and pinned TrustedRoot.
+        #[arg(long)]
+        require_sigstore: bool,
         /// Emit machine-readable JSON output.
         #[arg(long)]
         json: bool,
@@ -3417,20 +3423,27 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
         PluginAction::VerifyHubWasi {
             spec,
             bin_dir,
+            require_sigstore,
             json,
         } => {
             let _ = crate::hub::read_regular_bounded(&spec, 1024 * 1024, "hub-verify-spec.json")?;
             let spec_str = spec
                 .to_str()
                 .ok_or_else(|| "hub-verify-spec path must be valid UTF-8".to_owned())?;
+            if spec_str.starts_with('-') || spec_str.chars().any(is_unsafe_hub_wasi_char) {
+                return Err("hub-verify-spec path contains forbidden characters".to_owned());
+            }
             let wasm_bin = crate::drill::resolve_sibling_bin("srx-wasm", bin_dir.as_deref())?
                 .ok_or_else(|| {
                     "missing sibling binary 'srx-wasm' (build with: cargo build -p srx-wasm --bin srx-wasm)"
                         .to_owned()
                 })?;
             let mut cmd = Command::new(&wasm_bin);
-            cmd.env_clear()
-                .args(["--verify-hub-plugin", spec_str, "--json"]);
+            cmd.env_clear().args(["--verify-hub-plugin", spec_str]);
+            if require_sigstore {
+                cmd.arg("--require-sigstore");
+            }
+            cmd.arg("--json");
             let out = run_command_bounded(
                 &mut cmd,
                 WASM_VERIFY_TIMEOUT,
@@ -3449,14 +3462,18 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             if parsed["verified"] != serde_json::Value::Bool(true) {
                 return Err("srx-wasm did not confirm verified=true".to_owned());
             }
+            if require_sigstore && parsed["sigstore_verified"] != serde_json::Value::Bool(true) {
+                return Err("srx-wasm did not confirm sigstore_verified=true".to_owned());
+            }
             if json {
                 emit_json(&parsed)?;
             } else {
                 println!(
-                    "OK: verified Hub WASI plugin id={} world={} aot_enabled={}",
-                    parsed["plugin_id"].as_str().unwrap_or(""),
-                    parsed["world"].as_str().unwrap_or(""),
-                    parsed["aot_enabled"].as_bool().unwrap_or(false)
+                    "OK: verified Hub WASI plugin id={} world={} aot_enabled={} sigstore_verified={}",
+                    sanitize_hub_wasi_display(parsed["plugin_id"].as_str().unwrap_or("")),
+                    sanitize_hub_wasi_display(parsed["world"].as_str().unwrap_or("")),
+                    parsed["aot_enabled"].as_bool().unwrap_or(false),
+                    parsed["sigstore_verified"].as_bool().unwrap_or(false)
                 );
             }
             Ok(())
@@ -3467,6 +3484,7 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             args_json,
             cwasm_cache_dir,
             bin_dir,
+            require_sigstore,
             json,
         } => {
             let _ = crate::hub::read_regular_bounded(&spec, 1024 * 1024, "hub-verify-spec.json")?;
@@ -3520,6 +3538,9 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             if let Some(dir) = cache_str {
                 cmd.args(["--cwasm-cache-dir", dir]);
             }
+            if require_sigstore {
+                cmd.arg("--require-sigstore");
+            }
             cmd.arg("--json");
             let out = run_command_bounded(
                 &mut cmd,
@@ -3539,15 +3560,19 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             if parsed["ok"] != serde_json::Value::Bool(true) {
                 return Err("srx-wasm did not confirm ok=true".to_owned());
             }
+            if require_sigstore && parsed["sigstore_verified"] != serde_json::Value::Bool(true) {
+                return Err("srx-wasm did not confirm sigstore_verified=true".to_owned());
+            }
             if json {
                 emit_json(&parsed)?;
             } else {
                 println!(
-                    "OK: invoked Hub WASI plugin id={} export={} values={} fuel_used={}",
+                    "OK: invoked Hub WASI plugin id={} export={} values={} fuel_used={} sigstore_verified={}",
                     sanitize_hub_wasi_display(parsed["plugin_id"].as_str().unwrap_or("")),
                     sanitize_hub_wasi_display(parsed["export"].as_str().unwrap_or("")),
                     parsed["values"],
-                    parsed["fuel_used"]
+                    parsed["fuel_used"],
+                    parsed["sigstore_verified"].as_bool().unwrap_or(false)
                 );
             }
             Ok(())

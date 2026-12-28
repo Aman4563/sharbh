@@ -2662,6 +2662,79 @@ fn srx_wasm_cli_verify_and_invoke_hub_plugin_enforces_offline_sigstore_bundle()
     assert_eq!(invoked["sigstore_verified"], true);
     assert_eq!(invoked["sigstore_signer_id"], subject);
 
+    // 6. --require-sigstore passes with valid bundle + root and fails closed when omitted.
+    let req_verify_ok = Command::new(bin)
+        .args([
+            "--verify-hub-plugin",
+            spec_str,
+            "--require-sigstore",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        req_verify_ok.status.success(),
+        "verify-hub-plugin --require-sigstore failed: {}",
+        String::from_utf8_lossy(&req_verify_ok.stderr)
+    );
+    let req_verified: Value = serde_json::from_slice(&req_verify_ok.stdout)?;
+    assert_eq!(req_verified["sigstore_verified"], true);
+
+    let req_invoke_ok = Command::new(bin)
+        .args([
+            "--invoke-hub-plugin",
+            spec_str,
+            "--export",
+            "add",
+            "--args-json",
+            "[19,23]",
+            "--require-sigstore",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        req_invoke_ok.status.success(),
+        "invoke-hub-plugin --require-sigstore failed: {}",
+        String::from_utf8_lossy(&req_invoke_ok.stderr)
+    );
+    let req_invoked: Value = serde_json::from_slice(&req_invoke_ok.stdout)?;
+    assert_eq!(req_invoked["ok"], true);
+    assert_eq!(req_invoked["values"], json!([42]));
+    assert_eq!(req_invoked["sigstore_verified"], true);
+
+    let unsigned_obj = json!({
+        "hub_manifest_path": hub_path,
+        "plugin_manifest_path": plugin_path,
+        "wasm_path": wasm_path,
+        "cedar_policy_path": cedar_path,
+        "trusted_signers_hex": [pk_hex],
+        "allowed_capabilities": proof_caps,
+        "allow_wasi_plugins": true,
+        "repo_id": "Tantrh/plugins",
+    });
+    std::fs::write(&spec_path, serde_json::to_vec(&unsigned_obj)?)?;
+    let req_verify_missing = Command::new(bin)
+        .args([
+            "--verify-hub-plugin",
+            spec_str,
+            "--require-sigstore",
+            "--json",
+        ])
+        .output()?;
+    assert!(!req_verify_missing.status.success());
+    let req_invoke_missing = Command::new(bin)
+        .args([
+            "--invoke-hub-plugin",
+            spec_str,
+            "--export",
+            "add",
+            "--args-json",
+            "[19,23]",
+            "--require-sigstore",
+            "--json",
+        ])
+        .output()?;
+    assert!(!req_invoke_missing.status.success());
+
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

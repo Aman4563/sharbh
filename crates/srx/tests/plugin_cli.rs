@@ -3583,3 +3583,234 @@ fn plugin_invoke_hub_wasi_runs_signed_export_via_srx_wasm() -> Result<(), Box<dy
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn plugin_hub_wasi_enforces_require_sigstore_end_to_end() -> Result<(), Box<dyn std::error::Error>>
+{
+    use sha2::Digest as _;
+    use srx_policy::{
+        OFFLINE_SIGSTORE_SCHEMA_VERSION, OfflineSigstoreTrustedRoot, TrustedSignerIdentity,
+        ed25519_public_key_hex, sign_offline_sigstore_bundle,
+    };
+
+    let Some(wasm_bin_dir) = find_srx_wasm_bin_dir() else {
+        return Ok(());
+    };
+    let wasm_bin_str = wasm_bin_dir.to_str().ok_or("non-UTF-8 wasm bin dir")?;
+
+    let base = temp_dir("hub-wasi-require-sigstore");
+    std::fs::create_dir_all(&base)?;
+
+    let sk = ed25519_dalek::SigningKey::from_bytes(&[0x7bu8; 32]);
+    let pk_hex = ed25519_public_key_hex(&[0x7bu8; 32])?;
+
+    let wasm_digest: [u8; 32] = sha2::Sha256::digest(ADD_WASM_FIXTURE).into();
+    let wasm_hex = srx_policy::sha256_hex_lower(ADD_WASM_FIXTURE);
+    let world = "sharbh:core/tool-provider@2.0.0";
+    let cedar_src = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"InvokeTool",
+    resource == Srx::Tool::"forbidden.tool"
+);"#;
+    let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
+    let plugin_manifest =
+        build_signed_test_plugin_manifest("cli-hub-req-sigstore", world, wasm_digest, &sk)?;
+
+    let hub_manifest = srx_proto::HubManifest {
+        schema_version: 1,
+        id: "cli-hub-req-sigstore".to_owned(),
+        class: srx_proto::HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: wasm_hex.clone(),
+        byte_size: ADD_WASM_FIXTURE.len() as u64,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![wasm_hex.clone()],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
+            wit_world: world.to_owned(),
+            declared_capabilities: proof_caps.clone(),
+            cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
+            max_fuel_budget: TEST_EXT_FUEL_BUDGET,
+            max_linear_memory_bytes: TEST_EXT_MEM_BYTES,
+            max_wall_timeout_ms: TEST_EXT_WALL_MS,
+            max_table_elements: TEST_EXT_TABLE_ELEMENTS,
+        }),
+    };
+
+    let signer_seed = [0x81u8; 32];
+    let tlog_seed = [0x82u8; 32];
+    let subject = "repo:Tantrh/plugins";
+    let tlog_id = "rekor-local-v1";
+    let tlog_origin = "rekor.sharbh.internal/v1";
+    let integrated_secs = 1_750_000_000_i64;
+    let integrated_ns = integrated_secs * 1_000_000_000;
+
+    let root = OfflineSigstoreTrustedRoot {
+        schema_version: OFFLINE_SIGSTORE_SCHEMA_VERSION,
+        tlog_id: tlog_id.to_owned(),
+        tlog_origin: tlog_origin.to_owned(),
+        tlog_public_key_hex: ed25519_public_key_hex(&tlog_seed)?,
+        signer_identities: vec![TrustedSignerIdentity {
+            id: subject.to_owned(),
+            public_key_hex: ed25519_public_key_hex(&signer_seed)?,
+            valid_from_secs: Some(1_700_000_000),
+            valid_until_secs: Some(2_000_000_000),
+        }],
+    };
+    let bundle = sign_offline_sigstore_bundle(
+        tlog_id,
+        tlog_origin,
+        subject,
+        &wasm_hex,
+        integrated_secs,
+        &signer_seed,
+        &tlog_seed,
+        &[],
+        0,
+    )?;
+    let mut tampered = bundle.clone();
+    tampered.artifact_signature_hex = "00".repeat(64);
+
+    let wasm_path = base.join("add.wasm");
+    let hub_path = base.join("hub.json");
+    let plugin_path = base.join("plugin.json");
+    let cedar_path = base.join("overlay.cedar");
+    let bundle_path = base.join("sigstore-bundle.json");
+    let tampered_path = base.join("sigstore-tampered.json");
+    let root_path = base.join("sigstore-root.json");
+    let spec_path = base.join("spec.json");
+    std::fs::write(&wasm_path, ADD_WASM_FIXTURE)?;
+    std::fs::write(&hub_path, serde_json::to_vec(&hub_manifest)?)?;
+    std::fs::write(&plugin_path, serde_json::to_vec(&plugin_manifest)?)?;
+    std::fs::write(&cedar_path, cedar_src)?;
+    std::fs::write(&bundle_path, serde_json::to_vec(&bundle)?)?;
+    std::fs::write(&tampered_path, serde_json::to_vec(&tampered)?)?;
+    std::fs::write(&root_path, serde_json::to_vec(&root)?)?;
+
+    let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
+    let write_spec = |b_path: Option<&std::path::Path>,
+                      r_path: Option<&std::path::Path>|
+     -> Result<(), Box<dyn std::error::Error>> {
+        let mut obj = serde_json::json!({
+            "hub_manifest_path": hub_path,
+            "plugin_manifest_path": plugin_path,
+            "wasm_path": wasm_path,
+            "cedar_policy_path": cedar_path,
+            "trusted_signers_hex": [pk_hex],
+            "allowed_capabilities": proof_caps,
+            "allow_wasi_plugins": true,
+            "repo_id": "Tantrh/plugins",
+        });
+        if let Some(bp) = b_path {
+            obj["sigstore_bundle_path"] = serde_json::json!(bp);
+        }
+        if let Some(rp) = r_path {
+            obj["sigstore_trusted_root_path"] = serde_json::json!(rp);
+        }
+        std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
+        Ok(())
+    };
+
+    // 1. Unsigned spec fails closed on verify-hub-wasi and invoke-hub-wasi with --require-sigstore.
+    write_spec(None, None)?;
+    let verify_unsigned = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "verify-hub-wasi",
+            spec_str,
+            "--require-sigstore",
+            "--bin-dir",
+            wasm_bin_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(!verify_unsigned.status.success());
+
+    let invoke_unsigned = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "invoke-hub-wasi",
+            spec_str,
+            "--export",
+            "add",
+            "--args-json",
+            "[19,23]",
+            "--require-sigstore",
+            "--bin-dir",
+            wasm_bin_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(!invoke_unsigned.status.success());
+
+    // 2. Tampered bundle fails closed on verify-hub-wasi --require-sigstore.
+    write_spec(Some(&tampered_path), Some(&root_path))?;
+    let verify_tampered = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "verify-hub-wasi",
+            spec_str,
+            "--require-sigstore",
+            "--bin-dir",
+            wasm_bin_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(!verify_tampered.status.success());
+
+    // 3. Valid bundle + pinned root passes verify-hub-wasi and invoke-hub-wasi with --require-sigstore.
+    write_spec(Some(&bundle_path), Some(&root_path))?;
+    let verify_ok = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "verify-hub-wasi",
+            spec_str,
+            "--require-sigstore",
+            "--bin-dir",
+            wasm_bin_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        verify_ok.status.success(),
+        "verify-hub-wasi --require-sigstore failed: {}",
+        String::from_utf8_lossy(&verify_ok.stderr)
+    );
+    let verified: serde_json::Value = serde_json::from_slice(&verify_ok.stdout)?;
+    assert_eq!(verified["verified"], true);
+    assert_eq!(verified["sigstore_verified"], true);
+    assert_eq!(verified["sigstore_signer_id"], subject);
+    assert_eq!(verified["sigstore_rekor_integrated_ns"], integrated_ns);
+
+    let invoke_ok = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "invoke-hub-wasi",
+            spec_str,
+            "--export",
+            "add",
+            "--args-json",
+            "[19,23]",
+            "--require-sigstore",
+            "--bin-dir",
+            wasm_bin_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        invoke_ok.status.success(),
+        "invoke-hub-wasi --require-sigstore failed: {}",
+        String::from_utf8_lossy(&invoke_ok.stderr)
+    );
+    let invoked: serde_json::Value = serde_json::from_slice(&invoke_ok.stdout)?;
+    assert_eq!(invoked["ok"], true);
+    assert_eq!(invoked["sigstore_verified"], true);
+    assert_eq!(invoked["sigstore_signer_id"], subject);
+    assert_eq!(invoked["values"], serde_json::json!([42]));
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
