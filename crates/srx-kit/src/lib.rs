@@ -76,11 +76,13 @@ pub use controls::{
 pub use density::{
     AppearanceResolvedEvent, CANONICAL_SURFACE_DEFAULTS, DENSITY_UNIT_PX, DensityClampReason,
     DensityMetrics, DensityResolution, DensitySource, DensityTransitionRecord,
-    MAX_DENSITY_TRANSITION_RECORDS, MinimalShellState, ShellDrawerIntent, SurfaceDefaults,
-    TuiDensitySpacing, UiDensity, canonical_density_vectors_yaml, density_metrics,
-    effective_touch_target_android_dp, effective_touch_target_pt, effective_tui_density,
-    effective_tui_density_for_layout, morph_badge_radius_px, morph_card_radius_px,
-    morph_control_radius_px, morph_inner_radius_px, resolve_effective_density,
+    MAX_DENSITY_TRANSITION_RECORDS, MinimalShellState, PillPaddingMetrics, ShellDrawerIntent,
+    SurfaceDefaults, ThemePolarityMode, TuiDensitySpacing, UiDensity,
+    canonical_density_vectors_yaml, density_metrics, effective_touch_target_android_dp,
+    effective_touch_target_pt, effective_tui_density, effective_tui_density_for_layout,
+    morph_badge_radius_px, morph_card_radius_px, morph_control_radius_px, morph_inner_radius_px,
+    morph_pill_radius_px, pill_padding_metrics, resolve_effective_density,
+    resolve_sharbh_theme_slug,
 };
 pub use eval::{
     EvalCaseSummary, EvalGateStatus, EvalGateView, MAX_EVAL_CASES, MAX_EVAL_LABEL_BYTES,

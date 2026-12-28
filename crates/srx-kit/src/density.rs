@@ -52,6 +52,138 @@ pub const fn morph_badge_radius_px(profile: FidelityProfile) -> u16 {
     }
 }
 
+/// Returns the full-pill corner radius in logical pixels for one [`FidelityProfile`].
+#[must_use]
+pub const fn morph_pill_radius_px(profile: FidelityProfile) -> u16 {
+    match profile {
+        FidelityProfile::Plain => 0,
+        FidelityProfile::Solid => 4,
+        FidelityProfile::Flat
+        | FidelityProfile::Balanced
+        | FidelityProfile::Layered
+        | FidelityProfile::Optical => 999,
+    }
+}
+
+/// Canonical color-mode preference across all six Sharbh surfaces (`System` by default).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePolarityMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemePolarityMode {
+    /// Returns the canonical snake_case label for this polarity mode.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    /// Cycles polarity (`System -> Light -> Dark -> System`).
+    #[must_use]
+    pub const fn cycle(self) -> Self {
+        match self {
+            Self::System => Self::Light,
+            Self::Light => Self::Dark,
+            Self::Dark => Self::System,
+        }
+    }
+
+    /// Resolves whether a light palette should be active given the OS preference.
+    #[must_use]
+    pub const fn resolve_prefers_light(self, os_prefers_light: bool) -> bool {
+        match self {
+            Self::System => os_prefers_light,
+            Self::Light => true,
+            Self::Dark => false,
+        }
+    }
+}
+
+/// Resolves the default Sharbh theme slug for `mode` and the host OS appearance.
+#[must_use]
+pub const fn resolve_sharbh_theme_slug(
+    mode: ThemePolarityMode,
+    os_prefers_light: bool,
+) -> &'static str {
+    if mode.resolve_prefers_light(os_prefers_light) {
+        "sharbh-light"
+    } else {
+        "sharbh-dark"
+    }
+}
+
+/// Antigravity pill, chip, and button padding metrics scaled by [`UiDensity`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PillPaddingMetrics {
+    pub badge_px: u16,
+    pub badge_py: u16,
+    pub chip_px: u16,
+    pub chip_py: u16,
+    pub btn_px: u16,
+    pub btn_py: u16,
+    pub hero_btn_px: u16,
+    pub hero_btn_py: u16,
+    pub btn_gap_px: u16,
+    pub tab_gap_px: u16,
+}
+
+const COMPACT_PILL_PADDING: PillPaddingMetrics = PillPaddingMetrics {
+    badge_px: 8,
+    badge_py: 2,
+    chip_px: 8,
+    chip_py: 3,
+    btn_px: 10,
+    btn_py: 4,
+    hero_btn_px: 12,
+    hero_btn_py: 5,
+    btn_gap_px: 6,
+    tab_gap_px: 4,
+};
+
+const NORMAL_PILL_PADDING: PillPaddingMetrics = PillPaddingMetrics {
+    badge_px: 10,
+    badge_py: 3,
+    chip_px: 10,
+    chip_py: 4,
+    btn_px: 14,
+    btn_py: 6,
+    hero_btn_px: 16,
+    hero_btn_py: 7,
+    btn_gap_px: 8,
+    tab_gap_px: 6,
+};
+
+const COMFORTABLE_PILL_PADDING: PillPaddingMetrics = PillPaddingMetrics {
+    badge_px: 14,
+    badge_py: 5,
+    chip_px: 14,
+    chip_py: 6,
+    btn_px: 18,
+    btn_py: 9,
+    hero_btn_px: 20,
+    hero_btn_py: 10,
+    btn_gap_px: 12,
+    tab_gap_px: 8,
+};
+
+/// Returns the pre-compiled `.rodata` pill/chip/button padding metrics for `density`.
+#[must_use]
+pub const fn pill_padding_metrics(density: UiDensity) -> PillPaddingMetrics {
+    match density {
+        UiDensity::Compact => COMPACT_PILL_PADDING,
+        UiDensity::Normal => NORMAL_PILL_PADDING,
+        UiDensity::Comfortable => COMFORTABLE_PILL_PADDING,
+    }
+}
+
 /// Single-source canonical UI defaults shared across all six Sharbh surfaces.
 ///
 /// Hardware/accessibility clamps (such as 10-foot TV `Comfortable` density or
@@ -60,6 +192,7 @@ pub const fn morph_badge_radius_px(profile: FidelityProfile) -> u16 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SurfaceDefaults {
     pub theme_slug: &'static str,
+    pub theme_mode: ThemePolarityMode,
     pub density: UiDensity,
     pub morph_auto: bool,
     pub fidelity: FidelityProfile,
@@ -68,6 +201,7 @@ pub struct SurfaceDefaults {
     pub control_radius_px: u16,
     pub inner_radius_px: u16,
     pub badge_radius_px: u16,
+    pub pill_radius_px: u16,
     pub segmented_inset_px: u16,
     pub control_min_height_px: u16,
     pub touch_min_target_px: u16,
@@ -77,6 +211,7 @@ pub struct SurfaceDefaults {
 /// Canonical default appearance, mode, and concentric widget geometry across all 6 surfaces.
 pub const CANONICAL_SURFACE_DEFAULTS: SurfaceDefaults = SurfaceDefaults {
     theme_slug: "sharbh-dark",
+    theme_mode: ThemePolarityMode::System,
     density: UiDensity::Normal,
     morph_auto: true,
     fidelity: FidelityProfile::Balanced,
@@ -85,6 +220,7 @@ pub const CANONICAL_SURFACE_DEFAULTS: SurfaceDefaults = SurfaceDefaults {
     control_radius_px: morph_control_radius_px(FidelityProfile::Balanced),
     inner_radius_px: morph_inner_radius_px(FidelityProfile::Balanced),
     badge_radius_px: morph_badge_radius_px(FidelityProfile::Balanced),
+    pill_radius_px: morph_pill_radius_px(FidelityProfile::Balanced),
     segmented_inset_px: 3,
     control_min_height_px: 34,
     touch_min_target_px: 44,
@@ -499,6 +635,18 @@ pub fn canonical_density_vectors_yaml() -> String {
         out.push_str(&format!("    row_h_px: {}\n", m.row_h_px));
         out.push_str(&format!("    capsule_pad_px: {}\n", m.capsule_pad_px));
         out.push_str(&format!("    capsule_gap_px: {}\n", m.capsule_gap_px));
+        let p = pill_padding_metrics(d);
+        out.push_str("    pill_padding:\n");
+        out.push_str(&format!("      badge_px: {}\n", p.badge_px));
+        out.push_str(&format!("      badge_py: {}\n", p.badge_py));
+        out.push_str(&format!("      chip_px: {}\n", p.chip_px));
+        out.push_str(&format!("      chip_py: {}\n", p.chip_py));
+        out.push_str(&format!("      btn_px: {}\n", p.btn_px));
+        out.push_str(&format!("      btn_py: {}\n", p.btn_py));
+        out.push_str(&format!("      hero_btn_px: {}\n", p.hero_btn_px));
+        out.push_str(&format!("      hero_btn_py: {}\n", p.hero_btn_py));
+        out.push_str(&format!("      btn_gap_px: {}\n", p.btn_gap_px));
+        out.push_str(&format!("      tab_gap_px: {}\n", p.tab_gap_px));
     }
     out
 }
@@ -730,6 +878,10 @@ mod tests {
     #[test]
     fn canonical_surface_defaults_align_all_six_surfaces() {
         assert_eq!(CANONICAL_SURFACE_DEFAULTS.theme_slug, "sharbh-dark");
+        assert_eq!(
+            CANONICAL_SURFACE_DEFAULTS.theme_mode,
+            ThemePolarityMode::System
+        );
         assert_eq!(CANONICAL_SURFACE_DEFAULTS.density, UiDensity::Normal);
         const { assert!(CANONICAL_SURFACE_DEFAULTS.morph_auto) };
         assert_eq!(
@@ -744,6 +896,7 @@ mod tests {
         assert_eq!(CANONICAL_SURFACE_DEFAULTS.control_radius_px, 10);
         assert_eq!(CANONICAL_SURFACE_DEFAULTS.inner_radius_px, 7);
         assert_eq!(CANONICAL_SURFACE_DEFAULTS.badge_radius_px, 6);
+        assert_eq!(CANONICAL_SURFACE_DEFAULTS.pill_radius_px, 999);
         assert_eq!(
             CANONICAL_SURFACE_DEFAULTS.inner_radius_px
                 + CANONICAL_SURFACE_DEFAULTS.segmented_inset_px,
@@ -752,6 +905,54 @@ mod tests {
         assert_eq!(CANONICAL_SURFACE_DEFAULTS.control_min_height_px, 34);
         assert_eq!(CANONICAL_SURFACE_DEFAULTS.touch_min_target_px, 44);
         assert_eq!(CANONICAL_SURFACE_DEFAULTS.tv_min_target_px, 64);
+    }
+
+    #[test]
+    fn pill_metrics_polarity_and_radii_follow_canonical_contract() {
+        assert_eq!(ThemePolarityMode::default(), ThemePolarityMode::System);
+        assert_eq!(ThemePolarityMode::System.as_str(), "system");
+        assert_eq!(ThemePolarityMode::Light.as_str(), "light");
+        assert_eq!(ThemePolarityMode::Dark.as_str(), "dark");
+        assert_eq!(ThemePolarityMode::System.cycle(), ThemePolarityMode::Light);
+        assert_eq!(ThemePolarityMode::Light.cycle(), ThemePolarityMode::Dark);
+        assert_eq!(ThemePolarityMode::Dark.cycle(), ThemePolarityMode::System);
+        assert!(ThemePolarityMode::System.resolve_prefers_light(true));
+        assert!(!ThemePolarityMode::System.resolve_prefers_light(false));
+        assert!(ThemePolarityMode::Light.resolve_prefers_light(false));
+        assert!(!ThemePolarityMode::Dark.resolve_prefers_light(true));
+        assert_eq!(
+            resolve_sharbh_theme_slug(ThemePolarityMode::System, true),
+            "sharbh-light"
+        );
+        assert_eq!(
+            resolve_sharbh_theme_slug(ThemePolarityMode::System, false),
+            "sharbh-dark"
+        );
+
+        assert_eq!(morph_pill_radius_px(FidelityProfile::Plain), 0);
+        assert_eq!(morph_pill_radius_px(FidelityProfile::Solid), 4);
+        for profile in [
+            FidelityProfile::Flat,
+            FidelityProfile::Balanced,
+            FidelityProfile::Layered,
+            FidelityProfile::Optical,
+        ] {
+            assert_eq!(morph_pill_radius_px(profile), 999);
+        }
+
+        let c = pill_padding_metrics(UiDensity::Compact);
+        let n = pill_padding_metrics(UiDensity::Normal);
+        let f = pill_padding_metrics(UiDensity::Comfortable);
+        assert!(c.badge_px < n.badge_px && n.badge_px < f.badge_px);
+        assert!(c.badge_py < n.badge_py && n.badge_py < f.badge_py);
+        assert!(c.chip_px < n.chip_px && n.chip_px < f.chip_px);
+        assert!(c.chip_py < n.chip_py && n.chip_py < f.chip_py);
+        assert!(c.btn_px < n.btn_px && n.btn_px < f.btn_px);
+        assert!(c.btn_py < n.btn_py && n.btn_py < f.btn_py);
+        assert!(c.hero_btn_px < n.hero_btn_px && n.hero_btn_px < f.hero_btn_px);
+        assert!(c.hero_btn_py < n.hero_btn_py && n.hero_btn_py < f.hero_btn_py);
+        assert!(c.btn_gap_px < n.btn_gap_px && n.btn_gap_px < f.btn_gap_px);
+        assert!(c.tab_gap_px < n.tab_gap_px && n.tab_gap_px < f.tab_gap_px);
     }
 
     #[test]

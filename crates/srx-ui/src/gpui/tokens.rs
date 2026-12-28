@@ -8,8 +8,8 @@ use srx_icons::theme::{ChromeTokens, Rgba8, SafetyCapsuleStyle, SyntaxTokens, Th
 #[allow(deprecated)]
 pub use srx_kit::DensityProfile;
 pub use srx_kit::density::{
-    DensityClampReason, DensityMetrics, DensityResolution, DensitySource, UiDensity,
-    density_metrics, resolve_effective_density,
+    DensityClampReason, DensityMetrics, DensityResolution, DensitySource, PillPaddingMetrics,
+    ThemePolarityMode, UiDensity, density_metrics, pill_padding_metrics, resolve_effective_density,
 };
 
 /// Derives terminal viewport `(pad_x, pad_y, inset_w, inset_h)` from [`DensityMetrics`].
@@ -247,6 +247,12 @@ pub const fn morph_chip_radius_px(intent: srx_kit::EffectIntent) -> f32 {
     srx_kit::morph_badge_radius_px(intent.profile) as f32
 }
 
+/// Returns the full-pill corner radius for the active [`srx_kit::EffectIntent`].
+#[must_use]
+pub const fn morph_pill_radius_px(intent: srx_kit::EffectIntent) -> f32 {
+    srx_kit::morph_pill_radius_px(intent.profile) as f32
+}
+
 /// Computes Zone-1 chrome bar background fill with linear-light WCAG scrim clamping.
 ///
 /// Stays strictly opaque outside verified `F4` blur or on high-contrast/OLED themes.
@@ -410,6 +416,36 @@ mod tests {
             morph_chip_radius_px(intent_for(FidelityProfile::Optical, true)),
             6.0
         );
+
+        assert_eq!(
+            morph_pill_radius_px(intent_for(FidelityProfile::Plain, false)),
+            0.0
+        );
+        assert_eq!(
+            morph_pill_radius_px(intent_for(FidelityProfile::Solid, false)),
+            4.0
+        );
+        assert_eq!(
+            morph_pill_radius_px(intent_for(FidelityProfile::Flat, false)),
+            999.0
+        );
+        assert_eq!(
+            morph_pill_radius_px(intent_for(FidelityProfile::Balanced, false)),
+            999.0
+        );
+        assert_eq!(
+            morph_pill_radius_px(intent_for(FidelityProfile::Layered, true)),
+            999.0
+        );
+        assert_eq!(
+            morph_pill_radius_px(intent_for(FidelityProfile::Optical, true)),
+            999.0
+        );
+        let pill_c = pill_padding_metrics(UiDensity::Compact);
+        let pill_n = pill_padding_metrics(UiDensity::Normal);
+        let pill_f = pill_padding_metrics(UiDensity::Comfortable);
+        assert!(pill_c.btn_px < pill_n.btn_px && pill_n.btn_px < pill_f.btn_px);
+        assert!(pill_c.chip_px < pill_n.chip_px && pill_n.chip_px < pill_f.chip_px);
 
         let sharbh = spec_for(ThemeId::SharbhDark, false);
         let hc = spec_for(ThemeId::HcDark, false);

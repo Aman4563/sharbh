@@ -5,8 +5,9 @@ use gpui::{
     prelude::FluentBuilder, px,
 };
 use srx_kit::{
-    ActionListModel, ActionListOrientation, ButtonBarModel, FocusModality, SplitTabOrientation,
-    SplitTabStripModel, should_show_focus_ring,
+    ActionListModel, ActionListOrientation, ButtonBarModel, FocusModality, PillPaddingMetrics,
+    SplitTabOrientation, SplitTabStripModel, UiDensity, pill_padding_metrics,
+    should_show_focus_ring,
 };
 
 /// Shared visual tokens for code-level Prangri GPUI control presenters.
@@ -31,7 +32,23 @@ pub fn render_action_list(
     model: &ActionListModel,
     style: &ControlStyle,
 ) -> AnyElement {
+    render_action_list_with_density(
+        id,
+        model,
+        style,
+        srx_kit::CANONICAL_SURFACE_DEFAULTS.density,
+    )
+}
+
+/// Renders an [`ActionListModel`] using Antigravity pill/button padding for `density`.
+pub fn render_action_list_with_density(
+    id: &'static str,
+    model: &ActionListModel,
+    style: &ControlStyle,
+    density: UiDensity,
+) -> AnyElement {
     let min_target = f32::from(ActionListModel::min_target_px(style.touch, style.tv_10ft));
+    let pill_pad: PillPaddingMetrics = pill_padding_metrics(density);
     let show_ring = should_show_focus_ring(
         style.focus_modality,
         style.high_contrast,
@@ -43,7 +60,7 @@ pub fn render_action_list(
         .debug_selector(move || selector.clone())
         .flex()
         .min_w_0()
-        .gap(px(4.0))
+        .gap(px(f32::from(pill_pad.btn_gap_px)))
         .bg(style.bg)
         .rounded(px(style.radius_px))
         .when(
@@ -87,8 +104,9 @@ pub fn render_action_list(
             .items_center()
             .min_h(px(min_target))
             .min_w(px(min_target))
-            .px(px(10.0))
-            .gap(px(6.0))
+            .px(px(f32::from(pill_pad.btn_px)))
+            .py(px(f32::from(pill_pad.btn_py)))
+            .gap(px(f32::from(pill_pad.tab_gap_px)))
             .rounded(px((style.radius_px - 2.0).max(0.0)))
             .bg(bg)
             .text_color(fg)

@@ -20,7 +20,8 @@ use srx_kit::{
     AirgapSurfaceView, CANONICAL_SURFACE_DEFAULTS, DiffHunkRisk, FidelityProfile,
     IdentityDetailView, IdentityStatusView, MeshBannerState, ProximitySurfaceView, UiDensity,
     classify_hunk_risk, density_metrics, format_ambient_usage_badge, morph_badge_radius_px,
-    morph_card_radius_px, morph_control_radius_px, morph_inner_radius_px,
+    morph_card_radius_px, morph_control_radius_px, morph_inner_radius_px, morph_pill_radius_px,
+    pill_padding_metrics,
 };
 use srx_policy::PolicyDecision;
 use srx_proto::{
@@ -232,11 +233,11 @@ body {
 }
 :root:has(#mode-day:checked) .mode-opt[for="mode-day"],
 :root:has(#mode-auto:checked) .mode-opt[for="mode-auto"],
-:root:has(#mode-night:checked) .mode-opt[for="mode-night"] { background: var(--cta-bg); color: var(--cta-ink); }
+:root:has(#mode-night:checked) .mode-opt[for="mode-night"] { background: var(--accent); color: var(--cta-ink); }
 .fam-bar { display: flex; flex-wrap: wrap; gap: 0.32rem; margin: 0.65rem 0 1rem; align-items: center; }
 .fam-pill {
-  display: inline-flex; align-items: center; gap: 0.32rem; padding: 0.22rem 0.6rem;
-  border-radius: var(--r-ctrl); border: 1px solid var(--border); background: var(--panel);
+  display: inline-flex; align-items: center; gap: 0.32rem; padding: var(--sp-chip-py, 4px) var(--sp-chip-px, 10px);
+  border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--panel);
   color: var(--muted); font-size: 0.72rem; font-weight: 640; cursor: pointer;
   transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
 }
@@ -335,8 +336,8 @@ p { margin: 0 0 0.65rem; color: var(--prose); font-size: 0.9rem; }
 .term-prompt-row input[type="text"]:focus { outline: 2px solid var(--border-hi); outline-offset: -2px; }
 .term-sessions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
 .term-sess-pill {
-  display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.6rem;
-  border-radius: var(--r-sm); border: 1px solid var(--border); background: rgba(255,255,255,0.03);
+  display: inline-flex; align-items: center; gap: 0.45rem; padding: var(--sp-chip-py, 4px) var(--sp-chip-px, 10px);
+  border-radius: var(--r-pill); border: 1px solid var(--border); background: rgba(255,255,255,0.03);
   font-family: var(--font-mono); font-size: 0.74rem; color: var(--prose);
 }
 .term-sess-pill .btn { padding: 0.22rem 0.56rem; font-size: 0.72rem; }
@@ -358,7 +359,7 @@ textarea { min-height: 112px; resize: vertical; }
 .check-row { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0.7rem 0; font-size: 0.82rem; color: var(--prose); }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.36rem;
-  min-height: 34px; padding: var(--sp-row-py, 6px) var(--sp-row-px, 12px); border-radius: var(--r-ctrl); border: 1px solid var(--border);
+  min-height: 34px; padding: var(--sp-btn-py, 6px) var(--sp-btn-px, 14px); border-radius: var(--r-ctrl); border: 1px solid var(--border);
   background: var(--elev); color: var(--ink); font-weight: 600; font-size: 0.84rem; line-height: 1.25; cursor: pointer;
   text-decoration: none; font-family: var(--font-sans); white-space: nowrap;
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 1px 2px rgba(0,0,0,0.08);
@@ -876,8 +877,9 @@ pub fn build_theme_css(theme_ref: srx_icons::community::ThemeRef, cvd: bool) -> 
 
 fn emit_density_vars(out: &mut String, selector: &str, density: UiDensity) {
     let m = density_metrics(density);
+    let p = pill_padding_metrics(density);
     out.push_str(&format!(
-        "{selector} {{ --sp-card-pad: {}px; --sp-section-gap: {}px; --sp-item-gap: {}px; --sp-row-px: {}px; --sp-row-py: {}px; --sp-tab-h: {}px; --sp-row-h: {}px; --sp-capsule-pad: {}px; --sp-capsule-gap: {}px; }}\n",
+        "{selector} {{ --sp-card-pad: {}px; --sp-section-gap: {}px; --sp-item-gap: {}px; --sp-row-px: {}px; --sp-row-py: {}px; --sp-tab-h: {}px; --sp-row-h: {}px; --sp-capsule-pad: {}px; --sp-capsule-gap: {}px; --sp-badge-px: {}px; --sp-badge-py: {}px; --sp-chip-px: {}px; --sp-chip-py: {}px; --sp-btn-px: {}px; --sp-btn-py: {}px; --sp-btn-gap: {}px; --sp-tab-gap: {}px; }}\n",
         m.card_pad_px,
         m.section_gap_px,
         m.item_gap_px,
@@ -887,6 +889,14 @@ fn emit_density_vars(out: &mut String, selector: &str, density: UiDensity) {
         m.row_h_px,
         m.capsule_pad_px,
         m.capsule_gap_px,
+        p.badge_px,
+        p.badge_py,
+        p.chip_px,
+        p.chip_py,
+        p.btn_px,
+        p.btn_py,
+        p.btn_gap_px,
+        p.tab_gap_px,
     ));
 }
 
@@ -895,8 +905,9 @@ fn emit_morph_radius_vars(out: &mut String, selector: &str, profile: FidelityPro
     let inner = morph_inner_radius_px(profile);
     let ctrl = morph_control_radius_px(profile);
     let card = morph_card_radius_px(profile);
+    let pill = morph_pill_radius_px(profile);
     out.push_str(&format!(
-        "{selector} {{ --r-xs: {badge}px; --r-inner: {inner}px; --r-ctrl: {ctrl}px; --r-md: {card}px; --r-lg: {card}px; }}\n"
+        "{selector} {{ --r-xs: {badge}px; --r-inner: {inner}px; --r-ctrl: {ctrl}px; --r-md: {card}px; --r-lg: {card}px; }}\n{selector} {{ --r-pill: {pill}px; }}\n"
     ));
 }
 
@@ -2264,7 +2275,7 @@ fn render_shell(
 <head>\n\
 <meta charset=\"utf-8\">\n\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-<meta name=\"color-scheme\" content=\"dark light\">\n\
+<meta name=\"color-scheme\" content=\"light dark\">\n\
 <meta name=\"theme-color\" media=\"(prefers-color-scheme: dark)\" content=\"#180C10\">\n\
 <meta name=\"theme-color\" media=\"(prefers-color-scheme: light)\" content=\"#FFF3F7\">\n\
 <title>{} — Sharbh Web</title>\n\

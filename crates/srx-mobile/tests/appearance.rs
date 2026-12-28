@@ -110,6 +110,24 @@ fn ffi_appearance_defaults_density_tokens_and_catalog() {
     };
     let canonical = srx_kit::CANONICAL_SURFACE_DEFAULTS;
     assert_eq!(initial.theme_slug, canonical.theme_slug);
+    assert_eq!(canonical.theme_mode, srx_kit::ThemePolarityMode::System);
+    assert_eq!(canonical.pill_radius_px, 999);
+    let mut mobile_state = srx_mobile::companion::MobileAppearanceState::default();
+    assert_eq!(
+        mobile_state.theme_polarity(),
+        srx_kit::ThemePolarityMode::System
+    );
+    assert_eq!(mobile_state.pill_radius_px(), 999);
+    mobile_state.set_theme_polarity(srx_kit::ThemePolarityMode::System, true);
+    assert!(!mobile_state.snapshot().is_dark);
+    assert_eq!(mobile_state.snapshot().theme_slug, "sharbh-light");
+    mobile_state.set_theme_polarity(srx_kit::ThemePolarityMode::System, false);
+    assert!(mobile_state.snapshot().is_dark);
+    assert_eq!(mobile_state.snapshot().theme_slug, "sharbh-dark");
+    assert_eq!(
+        mobile_state.pill_padding_metrics(),
+        srx_kit::pill_padding_metrics(srx_kit::UiDensity::Normal)
+    );
     assert!(initial.is_dark);
     assert!(!initial.cvd_safe);
     assert_eq!(initial.density_u8, canonical.density.to_u8());

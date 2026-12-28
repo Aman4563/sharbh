@@ -2564,11 +2564,20 @@ impl SharbhDesktopView {
 
     fn apply_zed_theme_mode(&mut self, mode: srx_kit::ZedThemeMode) {
         let cvd = self.shell.is_cvd_safe();
-        match mode {
-            srx_kit::ZedThemeMode::Light => self.shell.set_theme(ThemeId::SharbhLight, cvd),
-            srx_kit::ZedThemeMode::Dark => self.shell.set_theme(ThemeId::SharbhDark, cvd),
-            srx_kit::ZedThemeMode::System => {}
-        }
+        let polarity = match mode {
+            srx_kit::ZedThemeMode::Light => srx_kit::ThemePolarityMode::Light,
+            srx_kit::ZedThemeMode::Dark => srx_kit::ThemePolarityMode::Dark,
+            srx_kit::ZedThemeMode::System => srx_kit::CANONICAL_SURFACE_DEFAULTS.theme_mode,
+        };
+        // Resolve `System` without overriding an explicit light/dark preference on headless hosts.
+        let current_is_light = self.shell.active_palette().is_light();
+        let target =
+            if srx_kit::resolve_sharbh_theme_slug(polarity, current_is_light) == "sharbh-light" {
+                ThemeId::SharbhLight
+            } else {
+                ThemeId::SharbhDark
+            };
+        self.shell.set_theme(target, cvd);
     }
 
     fn apply_zed_base_keymap(&mut self, km: srx_kit::ZedBaseKeymap) {

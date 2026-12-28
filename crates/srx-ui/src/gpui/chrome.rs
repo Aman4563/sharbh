@@ -4,7 +4,7 @@ use crate::gpui::assets::{icon, icon_id_styled, resolve_icon_id};
 use crate::gpui::tokens::{
     MACOS_TRAFFIC_LIGHT_INSET, STATUSBAR_H, TITLEBAR_H, cedar_capsule_palette, chrome_border_ref,
     morph_chip_radius_px, morph_chrome_bg_palette, morph_control_radius_px, morph_inner_radius_px,
-    rgba8, tv_capsule_palette, zone1_accent_border_ref,
+    morph_pill_radius_px, pill_padding_metrics, rgba8, tv_capsule_palette, zone1_accent_border_ref,
 };
 use crate::gpui_app::{ReviewSubTab, SettingsSection, SharbhDesktopView, native_backend_label};
 use gpui::{
@@ -38,6 +38,8 @@ pub fn render_titlebar(
     let live = view.shell.live_state();
     let kiosk = view.shell.is_kiosk_tv();
     let dm = view.effective_density_metrics();
+    let pill_badge_r = morph_pill_radius_px(intent);
+    let pill_pad = pill_padding_metrics(view.effective_density().effective);
     let (diff_add, diff_del) = view.diff_line_counts();
     let term_count = live.sessions.len();
     let pending = live
@@ -115,9 +117,9 @@ pub fn render_titlebar(
                             .flex_row()
                             .items_center()
                             .gap_1()
-                            .px_2()
-                            .py_1()
-                            .rounded(px(pill_r))
+                            .px(px(f32::from(pill_pad.badge_px)))
+                            .py(px(f32::from(pill_pad.badge_py)))
+                            .rounded(px(pill_badge_r))
                             .bg(rgba8(chrome.bg_elevated))
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)

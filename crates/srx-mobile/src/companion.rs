@@ -3330,6 +3330,7 @@ const fn theme_display_name(id: srx_icons::theme::ThemeId) -> &'static str {
 pub struct MobileAppearanceState {
     surface_kind: SurfaceKind,
     theme_ref: srx_icons::community::ThemeRef,
+    theme_polarity: srx_kit::ThemePolarityMode,
     cvd_safe: bool,
     density: srx_kit::density::UiDensity,
     fidelity: FidelityProfile,
@@ -3352,6 +3353,7 @@ impl MobileAppearanceState {
             theme_ref: srx_icons::community::ThemeRef::Builtin(
                 srx_icons::theme::ThemeId::SharbhDark,
             ),
+            theme_polarity: srx_kit::CANONICAL_SURFACE_DEFAULTS.theme_mode,
             cvd_safe: false,
             density: if is_tv {
                 srx_kit::density::UiDensity::Comfortable
@@ -3365,6 +3367,47 @@ impl MobileAppearanceState {
             },
             fallback_clamp_reason: None,
         }
+    }
+
+    /// Returns the active [`srx_kit::ThemePolarityMode`] (`System` by default).
+    #[must_use]
+    pub const fn theme_polarity(&self) -> srx_kit::ThemePolarityMode {
+        self.theme_polarity
+    }
+
+    /// Updates [`srx_kit::ThemePolarityMode`] and resolves the matching Sharbh theme polarity.
+    pub fn set_theme_polarity(&mut self, mode: srx_kit::ThemePolarityMode, os_prefers_light: bool) {
+        self.theme_polarity = mode;
+        let id = if mode.resolve_prefers_light(os_prefers_light) {
+            srx_icons::theme::ThemeId::SharbhLight
+        } else {
+            srx_icons::theme::ThemeId::SharbhDark
+        };
+        self.theme_ref = srx_icons::community::ThemeRef::Builtin(id);
+    }
+
+    /// Returns the full-pill radius for the active effective fidelity tier.
+    #[must_use]
+    pub const fn pill_radius_px(&self) -> u16 {
+        let effective_fidelity = if matches!(self.surface_kind, SurfaceKind::TvKiosk) {
+            FidelityProfile::Flat
+        } else {
+            self.fidelity
+        };
+        srx_kit::morph_pill_radius_px(effective_fidelity)
+    }
+
+    /// Returns the Antigravity pill/chip/button padding metrics for the effective density.
+    #[must_use]
+    pub const fn pill_padding_metrics(&self) -> srx_kit::PillPaddingMetrics {
+        let is_tv = matches!(self.surface_kind, SurfaceKind::TvKiosk);
+        let density_res = srx_kit::density::resolve_effective_density(
+            self.density,
+            srx_kit::density::DensitySource::Interactive,
+            is_tv,
+            None,
+        );
+        srx_kit::pill_padding_metrics(density_res.effective)
     }
 
     /// Updates the host surface kind, applying the read-only `Comfortable` + `F2 Flat` lock on TV kiosks.
