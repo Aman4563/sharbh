@@ -78,6 +78,10 @@ fn proximity_lifecycle_ttl_caps_and_privacy_safe_status() -> Result<(), String> 
         serde_json::from_slice(&en.stdout).map_err(|e| format!("invalid enable JSON: {e}"))?;
     assert_eq!(en_json["active"], true);
     assert_eq!(en_json["badge"], "BLE:ACTIVE");
+    assert_eq!(
+        en_json["dtn_telemetry_wire_hex"],
+        "0100000000000000000000000000000000"
+    );
     let disc = en_json["disclosure"].as_str().unwrap_or("");
     assert!(disc.contains("0x2A00"));
     assert!(disc.contains("controller power"));
@@ -207,6 +211,7 @@ fn proximity_lifecycle_ttl_caps_and_privacy_safe_status() -> Result<(), String> 
     let dis_json: serde_json::Value =
         serde_json::from_slice(&dis.stdout).map_err(|e| format!("invalid disable JSON: {e}"))?;
     assert_eq!(dis_json["active"], false);
+    assert_eq!(dis_json["dtn_telemetry_wire_hex"], "00".repeat(17));
 
     let _ = fs::remove_dir_all(&base);
     Ok(())

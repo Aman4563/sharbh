@@ -165,8 +165,38 @@ struct StatusView {
     spool_control: u32,
     spool_bulk: u32,
     spool_tombstones: u32,
+    dtn_telemetry_wire_hex: String,
     badge: Option<String>,
     disclosure: String,
+}
+
+fn encode_status_dtn_telemetry_hex(
+    active: bool,
+    transport_mode: Option<&str>,
+    spool_queued: u32,
+    spool_control: u32,
+    spool_bulk: u32,
+    spool_tombstones: u32,
+) -> String {
+    let view = if active {
+        srx_kit::ProximitySurfaceView::active(1, None).with_dtn_telemetry(
+            transport_mode.map(str::to_owned),
+            spool_queued,
+            spool_control,
+            spool_bulk,
+            spool_tombstones,
+        )
+    } else {
+        srx_kit::ProximitySurfaceView::disabled()
+    };
+    let wire = view
+        .to_dtn_telemetry_wire()
+        .unwrap_or([0u8; srx_kit::DTN_TELEMETRY_WIRE_BYTES]);
+    let mut out = String::with_capacity(srx_kit::DTN_TELEMETRY_WIRE_BYTES * 2);
+    for b in wire {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
 }
 
 /// Parses `<N>h`, `<N>m`, `<N>s`, or bare seconds into `1..=86_400`.
@@ -377,6 +407,14 @@ fn make_view(state: &PersistedProximityState, now: i64) -> StatusView {
         spool_control: 0,
         spool_bulk: 0,
         spool_tombstones: 0,
+        dtn_telemetry_wire_hex: encode_status_dtn_telemetry_hex(
+            active,
+            active.then_some("gatt"),
+            0,
+            0,
+            0,
+            0,
+        ),
         badge: active.then(|| "BLE:ACTIVE".to_owned()),
         disclosure: PROXIMITY_DISCLOSURE.to_owned(),
     }
@@ -452,6 +490,14 @@ struct DaemonPairRespDto {
 
 impl From<DaemonStatusDto> for StatusView {
     fn from(dto: DaemonStatusDto) -> Self {
+        let dtn_telemetry_wire_hex = encode_status_dtn_telemetry_hex(
+            dto.active,
+            dto.transport_mode.as_deref(),
+            dto.spool_queued,
+            dto.spool_control,
+            dto.spool_bulk,
+            dto.spool_tombstones,
+        );
         Self {
             active: dto.active,
             posture: dto.posture,
@@ -465,6 +511,7 @@ impl From<DaemonStatusDto> for StatusView {
             spool_control: dto.spool_control,
             spool_bulk: dto.spool_bulk,
             spool_tombstones: dto.spool_tombstones,
+            dtn_telemetry_wire_hex,
             badge: dto.badge,
             disclosure: dto.disclosure,
         }
@@ -949,6 +996,14 @@ pub fn cmd_proximity(cmd: ProximityCommand) -> ExitCode {
                             spool_control: 0,
                             spool_bulk: 0,
                             spool_tombstones: 0,
+                            dtn_telemetry_wire_hex: encode_status_dtn_telemetry_hex(
+                                resp.paired,
+                                resp.paired.then_some("gatt"),
+                                0,
+                                0,
+                                0,
+                                0,
+                            ),
                             badge: resp.paired.then(|| "BLE:ACTIVE".to_owned()),
                             disclosure: resp.disclosure,
                         },
@@ -1322,12 +1377,14 @@ mod daemon_rpc_tests {
             spool_control: 0,
             spool_bulk: 0,
             spool_tombstones: 0,
+            dtn_telemetry_wire_hex: encode_status_dtn_telemetry_hex(false, None, 0, 0, 0, 0),
             badge: None,
             disclosure: PROXIMITY_DISCLOSURE.to_owned(),
         };
         let off = format_status_summary_line(&inactive);
         assert!(off.starts_with("[BLE:OFF] active=false"));
         assert!(!off.contains("dtn_q="));
+        assert_eq!(inactive.dtn_telemetry_wire_hex, "00".repeat(17));
 
         let active = StatusView {
             active: true,
@@ -1342,10 +1399,69 @@ mod daemon_rpc_tests {
             spool_control: 2,
             spool_bulk: 3,
             spool_tombstones: 1,
+            dtn_telemetry_wire_hex: encode_status_dtn_telemetry_hex(
+                true,
+                Some("l2cap_coc"),
+                5,
+                2,
+                3,
+                1,
+            ),
             badge: Some("BLE:ACTIVE".to_owned()),
             disclosure: PROXIMITY_DISCLOSURE.to_owned(),
         };
         let on = format_status_summary_line(&active);
         assert!(on.contains("transport=l2cap_coc dtn_q=5 ctrl=2 bulk=3 tomb=1"));
+        assert_eq!(
+            active.dtn_telemetry_wire_hex,
+            "0205000000020000000300000001000000"
+        );
+    }
+
+    #[test]
+    fn make_view_and_daemon_dto_serialize_dtn_telemetry_wire_hex_json() -> Result<(), String> {
+        let enabled_state = PersistedProximityState {
+            active: true,
+            session_id: Some("sess-en".to_owned()),
+            started_unix_ns: 1_000_000_000,
+            ttl_secs: 3_600,
+            paired_peers: Vec::new(),
+            queued_items: Vec::new(),
+        };
+        let en_view = make_view(&enabled_state, 2_000_000_000);
+        let en_json = serde_json::to_value(&en_view).map_err(|e| e.to_string())?;
+        assert_eq!(en_json["active"], true);
+        assert_eq!(en_json["badge"], "BLE:ACTIVE");
+        assert_eq!(
+            en_json["dtn_telemetry_wire_hex"],
+            "0100000000000000000000000000000000"
+        );
+
+        let dis_view = make_view(&PersistedProximityState::default(), 2_000_000_000);
+        let dis_json = serde_json::to_value(&dis_view).map_err(|e| e.to_string())?;
+        assert_eq!(dis_json["active"], false);
+        assert_eq!(dis_json["dtn_telemetry_wire_hex"], "00".repeat(17));
+
+        let dto = DaemonStatusDto {
+            active: true,
+            posture: ProximityPosture::PairedTeamDtn,
+            session_id: Some("sess-rpc".to_owned()),
+            remaining_ttl_secs: 600,
+            queued_payloads: 2,
+            queued_bytes: 512,
+            transport_mode: Some("l2cap_coc".to_owned()),
+            spool_queued: 5,
+            spool_control: 2,
+            spool_bulk: 3,
+            spool_tombstones: 1,
+            badge: Some("BLE:ACTIVE".to_owned()),
+            disclosure: PROXIMITY_DISCLOSURE.to_owned(),
+        };
+        let rpc_json = serde_json::to_value(StatusView::from(dto)).map_err(|e| e.to_string())?;
+        assert_eq!(
+            rpc_json["dtn_telemetry_wire_hex"],
+            "0205000000020000000300000001000000"
+        );
+        Ok(())
     }
 }
