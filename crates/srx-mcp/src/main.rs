@@ -12,19 +12,32 @@
 //!   `tools/list`, invokes `tools/call` only when pinned, and writes [`McpWorkerCallResp`]
 //!   JSON on stdout.
 
+//! - `app-control`: runs the first-party policy-gated app-control MCP server over stdio NDJSON.
+
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use srx_kernel::mcp_wire::{
-    MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES, McpWorkerCallReq, McpWorkerCallResp,
-    McpWorkerProbeReq, McpWorkerProbeResp, check_json_depth, compute_schema_digest,
-    compute_tool_fingerprint, scrub_mcp_text,
+    MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES, MCP_PROTOCOL_VERSION_LATEST, McpWorkerCallReq,
+    McpWorkerCallResp, McpWorkerProbeReq, McpWorkerProbeResp, check_json_depth,
+    compute_schema_digest, compute_tool_fingerprint, scrub_mcp_text,
 };
-use srx_mcp::StdioMcpClient;
-use srx_proto::{ActionRisk, ContentDigest};
+use srx_mcp::{
+    APP_CONTROL_SERVER_ID, AppControlCallContext, AppControlServer, InMemoryAppControlBackend,
+    JsonRpcRequest, JsonRpcResponse, StdioMcpClient,
+};
+use srx_policy::CedarPolicyEngine;
+use srx_proto::{
+    ActionRisk, AgentMode, AutonomyMode, ContentDigest, EgressTier, SandboxTier, SessionId,
+    SurfaceKind, TrustRank,
+};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const MAX_APP_CONTROL_FRAMES: usize = 1_024;
+const JSONRPC_ERR_PARSE: i32 = -32700;
+const JSONRPC_ERR_INVALID_REQUEST: i32 = -32600;
 
 const MAX_MCP_TOOL_STUBS: usize = 128;
 const MAX_MCP_NAME_BYTES: usize = 96;
@@ -55,28 +68,33 @@ fn scrub_bounded_stderr(raw: &str, max_bytes: usize) -> String {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(cmd) = args.first().map(String::as_str) else {
-        eprintln!("USAGE: srx-mcp <probe|call>");
+        eprintln!("USAGE: srx-mcp <probe|call|app-control>");
         return ExitCode::FAILURE;
     };
-    if args.len() != 1 {
-        eprintln!("ERROR: srx-mcp accepts exactly one argument");
-        return ExitCode::FAILURE;
-    }
     let res = match cmd {
-        "--version" | "-V" => {
+        "--version" | "-V" if args.len() == 1 => {
             println!("srx-mcp {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        "--help" | "-h" => {
+        "--help" | "-h" if args.len() == 1 => {
             println!(
-                "srx-mcp - Out-of-process MCP stdio worker\nUSAGE: srx-mcp <probe|call>\nReads bounded JSON request from stdin and writes JSON response to stdout."
+                "srx-mcp - Out-of-process MCP stdio worker and app-control server\n\
+                 USAGE:\n\
+                 \x20 srx-mcp probe\n\
+                 \x20 srx-mcp call\n\
+                 \x20 srx-mcp app-control [--mode plan|explore|build] [--egress airgap|lan|internet] [--human-approved]\n\
+                 Reads bounded JSON/NDJSON from stdin and writes JSON/NDJSON to stdout."
             );
             Ok(())
         }
-        "probe" => run_probe(),
-        "call" => run_call(),
+        "probe" if args.len() == 1 => run_probe(),
+        "call" if args.len() == 1 => run_call(),
+        "app-control" => run_app_control(&args[1..]),
+        "probe" | "call" | "--version" | "-V" | "--help" | "-h" => {
+            Err("srx-mcp accepts exactly one argument for this subcommand".to_owned())
+        }
         other => Err(format!(
-            "unknown subcommand '{other}'; expected probe or call"
+            "unknown subcommand '{other}'; expected probe, call, or app-control"
         )),
     };
     match res {
@@ -86,6 +104,203 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn current_unix_ns() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+        .unwrap_or(0)
+}
+
+fn write_ndjson_stdout(resp: &JsonRpcResponse) -> Result<(), String> {
+    let mut bytes =
+        serde_json::to_vec(resp).map_err(|e| format!("failed encoding NDJSON response: {e}"))?;
+    if bytes.len().saturating_add(1) > MAX_JSONRPC_FRAME_BYTES {
+        return Err(format!(
+            "app-control response exceeds {MAX_JSONRPC_FRAME_BYTES} byte limit"
+        ));
+    }
+    bytes.push(b'\n');
+    let mut stdout = io::stdout().lock();
+    stdout
+        .write_all(&bytes)
+        .and_then(|()| stdout.flush())
+        .map_err(|e| format!("failed writing NDJSON stdout: {e}"))
+}
+
+fn parse_app_control_flags(flags: &[String]) -> Result<(AgentMode, EgressTier, bool), String> {
+    let mut mode: Option<AgentMode> = None;
+    let mut egress: Option<EgressTier> = None;
+    let mut human_approved = false;
+    let mut i = 0usize;
+    while i < flags.len() {
+        match flags[i].as_str() {
+            "--mode" => {
+                if mode.is_some() {
+                    return Err("duplicate flag --mode".to_owned());
+                }
+                i += 1;
+                let Some(raw) = flags.get(i).map(String::as_str) else {
+                    return Err("missing value for --mode".to_owned());
+                };
+                mode = Some(match raw {
+                    "plan" => AgentMode::Plan,
+                    "explore" => AgentMode::Explore,
+                    "build" => AgentMode::Build,
+                    other => {
+                        return Err(format!(
+                            "invalid --mode '{other}'; expected plan, explore, or build"
+                        ));
+                    }
+                });
+            }
+            "--egress" => {
+                if egress.is_some() {
+                    return Err("duplicate flag --egress".to_owned());
+                }
+                i += 1;
+                let Some(raw) = flags.get(i).map(String::as_str) else {
+                    return Err("missing value for --egress".to_owned());
+                };
+                egress = Some(match raw {
+                    "airgap" => EgressTier::AirgapLocal,
+                    "lan" => EgressTier::LanVpnMesh,
+                    "internet" => EgressTier::InternetRelay,
+                    other => {
+                        return Err(format!(
+                            "invalid --egress '{other}'; expected airgap, lan, or internet"
+                        ));
+                    }
+                });
+            }
+            "--human-approved" => {
+                human_approved = true;
+            }
+            other => return Err(format!("unknown app-control option: {other}")),
+        }
+        i += 1;
+    }
+    Ok((
+        mode.unwrap_or(AgentMode::Plan),
+        egress.unwrap_or(EgressTier::AirgapLocal),
+        human_approved,
+    ))
+}
+
+fn read_bounded_line<R: BufRead>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<Option<Vec<u8>>, String> {
+    let mut buf = Vec::new();
+    let limit = u64::try_from(max_bytes)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    let n = reader
+        .take(limit)
+        .read_until(b'\n', &mut buf)
+        .map_err(|e| format!("failed reading NDJSON line: {e}"))?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if buf.len() > max_bytes {
+        return Err(format!("NDJSON line exceeds {max_bytes} byte limit"));
+    }
+    Ok(Some(buf))
+}
+
+fn run_app_control(flags: &[String]) -> Result<(), String> {
+    let (agent_mode, egress_tier, human_approved) = parse_app_control_flags(flags)?;
+    let policy = CedarPolicyEngine::new([0u8; 32]).map_err(|e| e.to_string())?;
+    let server = AppControlServer::new(policy, InMemoryAppControlBackend::new());
+    let source_trust_rank = if human_approved {
+        TrustRank::OperatorSigned
+    } else {
+        TrustRank::VerifiedArtifact
+    };
+    let mut ctx = AppControlCallContext {
+        session_id: SessionId([1u8; 16]),
+        autonomy_mode: AutonomyMode::SupervisedWave,
+        sandbox_tier: SandboxTier::Tier2OsSandbox,
+        egress_tier,
+        agent_mode,
+        source_trust_rank,
+        tainted_by_untrusted_read: false,
+        human_approved,
+        surface_kind: SurfaceKind::Cli,
+        now_ns: current_unix_ns(),
+    };
+
+    let mut stdin = io::stdin().lock();
+    let mut frames = 0usize;
+    while let Some(line) = read_bounded_line(&mut stdin, MAX_JSONRPC_FRAME_BYTES)? {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        frames = frames.saturating_add(1);
+        if frames > MAX_APP_CONTROL_FRAMES {
+            return Err(format!(
+                "app-control session exceeded {MAX_APP_CONTROL_FRAMES} frames"
+            ));
+        }
+        let val: Value = match serde_json::from_slice(&line) {
+            Ok(v) => v,
+            Err(e) => {
+                write_ndjson_stdout(&JsonRpcResponse::err(
+                    0,
+                    JSONRPC_ERR_PARSE,
+                    format!("invalid JSON frame: {e}"),
+                ))?;
+                continue;
+            }
+        };
+        if let Err(reason) = check_json_depth(&val, MAX_JSON_NESTING_DEPTH) {
+            write_ndjson_stdout(&JsonRpcResponse::err(
+                0,
+                JSONRPC_ERR_INVALID_REQUEST,
+                reason,
+            ))?;
+            continue;
+        }
+        let method = val.get("method").and_then(Value::as_str).unwrap_or("");
+        let id = val.get("id").and_then(Value::as_u64);
+        match method {
+            "initialize" => {
+                let req_id = id.unwrap_or(0);
+                write_ndjson_stdout(&JsonRpcResponse::ok(
+                    req_id,
+                    json!({
+                        "protocolVersion": MCP_PROTOCOL_VERSION_LATEST,
+                        "capabilities": { "tools": {} },
+                        "serverInfo": {
+                            "name": APP_CONTROL_SERVER_ID,
+                            "version": env!("CARGO_PKG_VERSION"),
+                        },
+                    }),
+                ))?;
+            }
+            "notifications/initialized" => {}
+            "ping" => {
+                write_ndjson_stdout(&JsonRpcResponse::ok(id.unwrap_or(0), json!({})))?;
+            }
+            _ => match serde_json::from_value::<JsonRpcRequest>(val) {
+                Ok(req) => {
+                    ctx.now_ns = current_unix_ns();
+                    let resp = server.handle_jsonrpc(&req, &ctx);
+                    write_ndjson_stdout(&resp)?;
+                }
+                Err(e) => {
+                    write_ndjson_stdout(&JsonRpcResponse::err(
+                        id.unwrap_or(0),
+                        JSONRPC_ERR_INVALID_REQUEST,
+                        format!("invalid JSON-RPC request: {e}"),
+                    ))?;
+                }
+            },
+        }
+    }
+    Ok(())
 }
 
 fn read_bounded_from<R: Read>(mut reader: R, max_bytes: usize) -> Result<Vec<u8>, String> {

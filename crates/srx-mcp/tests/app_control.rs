@@ -238,3 +238,111 @@ fn app_control_enforces_mode_trust_rank_skill_approval_scrubbing_and_receipts() 
             .any(|r| !r.allowed && r.action_risk == ActionRisk::DestructiveOrPrivilege)
     );
 }
+
+#[test]
+fn cli_app_control_serves_ndjson_initialize_list_and_policy_gated_calls() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let run = |extra_args: &[&str], lines: &[serde_json::Value]| -> Vec<serde_json::Value> {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_srx-mcp"))
+            .arg("app-control")
+            .args(extra_args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|e| panic!("spawn srx-mcp: {e}"));
+        {
+            let mut stdin = child
+                .stdin
+                .take()
+                .unwrap_or_else(|| panic!("missing stdin pipe"));
+            for line in lines {
+                let encoded =
+                    serde_json::to_string(line).unwrap_or_else(|e| panic!("encode line: {e}"));
+                writeln!(stdin, "{encoded}").unwrap_or_else(|e| panic!("write stdin: {e}"));
+            }
+        }
+        let out = child
+            .wait_with_output()
+            .unwrap_or_else(|e| panic!("wait srx-mcp: {e}"));
+        assert!(
+            out.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        stdout
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("bad JSON '{l}': {e}")))
+            .collect()
+    };
+
+    // Approved build mode under lan egress serves full lifecycle and rejects locked safety settings.
+    let resps = run(
+        &["--mode", "build", "--egress", "lan", "--human-approved"],
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+            json!({"jsonrpc":"2.0","method":"notifications/initialized","params":{}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"ping","params":{}}),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}),
+            json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"srx.settings.set","arguments":{"key":"ui.density","value":"compact"}}}),
+            json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"srx.settings.set","arguments":{"key":"safety.fail_closed","value":"off"}}}),
+            json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"srx.worktree.create","arguments":{"slug":"cli-wt","base_ref":"main"}}}),
+            json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"srx.git.commit","arguments":{"worktree_id":"wt-1","message":"feat: cli wire"}}}),
+        ],
+    );
+    assert_eq!(resps.len(), 7);
+    assert_eq!(
+        resps[0]["result"]["serverInfo"]["name"].as_str(),
+        Some(APP_CONTROL_SERVER_ID)
+    );
+    assert!(resps[1]["result"].is_object());
+    assert_eq!(
+        resps[2]["result"]["tools"].as_array().map(Vec::len),
+        Some(9)
+    );
+    assert_eq!(resps[3]["result"]["isError"].as_bool(), Some(false));
+    assert!(resps[4]["error"].is_object());
+    assert_eq!(
+        resps[5]["result"]["structuredContent"]["worktree_id"].as_str(),
+        Some("wt-1")
+    );
+    assert!(resps[6]["result"]["structuredContent"]["commit_id"].is_string());
+
+    // Default Plan mode under lan egress allows read-only and blocks mutations fail-closed.
+    let plan_resps = run(
+        &["--egress", "lan"],
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"srx.session.list","arguments":{}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"srx.session.create","arguments":{"name":"blocked"}}}),
+        ],
+    );
+    assert_eq!(plan_resps.len(), 2);
+    assert_eq!(plan_resps[0]["result"]["isError"].as_bool(), Some(false));
+    assert!(plan_resps[1]["error"].is_object());
+
+    // Default flags (Plan + AirgapLocal) allow tools/list and deny CallMcp under inv-5a-airgap-forbid-egress.
+    let airgap_resps = run(
+        &[],
+        &[
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"srx.session.list","arguments":{}}}),
+        ],
+    );
+    assert_eq!(airgap_resps.len(), 2);
+    assert_eq!(
+        airgap_resps[0]["result"]["tools"].as_array().map(Vec::len),
+        Some(9)
+    );
+    assert!(
+        airgap_resps[1]["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("inv-5a-airgap-forbid-egress"),
+        "expected airgap forbid, got: {}",
+        airgap_resps[1]
+    );
+}
