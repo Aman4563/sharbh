@@ -3,7 +3,9 @@
 
 //! Event-sourced pure-Rust agent loop, CAS checkpoints, hash-anchored edits, and taint lanes.
 
+pub mod a2a;
 pub mod acp_client;
+pub mod ag_ui;
 pub mod cas;
 pub mod codemode;
 pub mod contract;
@@ -21,11 +23,17 @@ pub mod trackers;
 pub mod types;
 pub mod usage;
 
+pub use a2a::{
+    A2A_PROTOCOL_VERSION, A2A_WELL_KNOWN_PATH, A2aAgentCard, A2aCapabilities, A2aError, A2aMessage,
+    A2aPart, A2aSkill, A2aTask, A2aTaskDispatcher, A2aTaskState, MAX_A2A_CARD_BYTES,
+    MAX_A2A_FRAME_BYTES, MAX_A2A_TASKS, parse_and_validate_agent_card,
+};
 pub use acp_client::{
     ACP_PROTOCOL_VERSION_V1, AcpClientConfig, AcpClientError, AcpInitializeResult,
     AcpPromptOutcome, AcpPromptUpdate, AcpStreamClient, ExternalAcpExecutor,
     MAX_ACP_DRAINED_UPDATES, MAX_ACP_FRAME_BYTES, SandboxedAcpSession,
 };
+pub use ag_ui::{AgUiEvent, MAX_AG_UI_EVENT_BYTES, decode_ag_ui_sse_frame, encode_ag_ui_sse_frame};
 pub use cas::{
     CheckpointLedger, DEFAULT_MAX_CAS_BLOBS, DEFAULT_MAX_CAS_BYTES, FileTurnCheckpoint,
     MAX_CHECKPOINT_ENTRIES, MemoryCasStore, sha256_blob,

@@ -893,6 +893,561 @@ pub fn scan_workspace_scip_documents(root: &Path) -> Result<(Vec<ScipDocument>, 
     Ok((docs, truncated))
 }
 
+/// Maximum binary `.scip` protobuf payload accepted (`32 MiB`).
+pub const MAX_BINARY_SCIP_BYTES: usize = 32 * 1024 * 1024;
+const MAX_PROTO_DEPTH: usize = 16;
+
+/// Decoded subset of a binary `scip.Index` protobuf artifact (`FF-017`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BinaryScipIndex {
+    pub tool_name: Option<String>,
+    pub tool_version: Option<String>,
+    pub project_root: Option<String>,
+    pub documents: Vec<ScipDocument>,
+}
+
+struct ProtoCursor<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> ProtoCursor<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, pos: 0 }
+    }
+
+    fn is_eof(&self) -> bool {
+        self.pos >= self.bytes.len()
+    }
+
+    fn read_varint(&mut self) -> Result<u64, IndexError> {
+        let mut out = 0u64;
+        for shift in (0..64).step_by(7) {
+            let Some(&b) = self.bytes.get(self.pos) else {
+                return Err(IndexError::InvalidInput(
+                    "truncated protobuf varint in SCIP index".to_owned(),
+                ));
+            };
+            self.pos += 1;
+            let payload = u64::from(b & 0x7f);
+            if shift == 63 && payload > 1 {
+                return Err(IndexError::InvalidInput(
+                    "protobuf varint overflow in SCIP index".to_owned(),
+                ));
+            }
+            out |= payload << shift;
+            if b & 0x80 == 0 {
+                return Ok(out);
+            }
+        }
+        Err(IndexError::InvalidInput(
+            "protobuf varint exceeds 10 bytes in SCIP index".to_owned(),
+        ))
+    }
+
+    fn read_tag(&mut self) -> Result<Option<(u32, u8)>, IndexError> {
+        if self.is_eof() {
+            return Ok(None);
+        }
+        let raw = self.read_varint()?;
+        let field = u32::try_from(raw >> 3)
+            .map_err(|_| IndexError::InvalidInput("SCIP protobuf field id overflow".to_owned()))?;
+        if field == 0 {
+            return Err(IndexError::InvalidInput(
+                "SCIP protobuf field number 0 is invalid".to_owned(),
+            ));
+        }
+        let wire = (raw & 0x7) as u8;
+        Ok(Some((field, wire)))
+    }
+
+    fn read_bytes(&mut self) -> Result<&'a [u8], IndexError> {
+        let len_u64 = self.read_varint()?;
+        let len = usize::try_from(len_u64)
+            .map_err(|_| IndexError::InvalidInput("SCIP protobuf length overflow".to_owned()))?;
+        let end = self
+            .pos
+            .checked_add(len)
+            .ok_or_else(|| IndexError::InvalidInput("SCIP protobuf slice overflow".to_owned()))?;
+        if end > self.bytes.len() {
+            return Err(IndexError::InvalidInput(
+                "truncated length-delimited field in SCIP index".to_owned(),
+            ));
+        }
+        let slice = &self.bytes[self.pos..end];
+        self.pos = end;
+        Ok(slice)
+    }
+
+    fn read_string(&mut self) -> Result<String, IndexError> {
+        let slice = self.read_bytes()?;
+        std::str::from_utf8(slice)
+            .map(str::to_owned)
+            .map_err(|_| IndexError::InvalidInput("non-UTF-8 string in SCIP index".to_owned()))
+    }
+
+    fn skip_field(&mut self, wire_type: u8) -> Result<(), IndexError> {
+        match wire_type {
+            0 => {
+                let _ = self.read_varint()?;
+                Ok(())
+            }
+            1 => {
+                let end = self.pos.checked_add(8).ok_or_else(|| {
+                    IndexError::InvalidInput("SCIP fixed64 offset overflow".to_owned())
+                })?;
+                if end > self.bytes.len() {
+                    return Err(IndexError::InvalidInput(
+                        "truncated fixed64 in SCIP index".to_owned(),
+                    ));
+                }
+                self.pos = end;
+                Ok(())
+            }
+            2 => {
+                let _ = self.read_bytes()?;
+                Ok(())
+            }
+            5 => {
+                let end = self.pos.checked_add(4).ok_or_else(|| {
+                    IndexError::InvalidInput("SCIP fixed32 offset overflow".to_owned())
+                })?;
+                if end > self.bytes.len() {
+                    return Err(IndexError::InvalidInput(
+                        "truncated fixed32 in SCIP index".to_owned(),
+                    ));
+                }
+                self.pos = end;
+                Ok(())
+            }
+            other => Err(IndexError::InvalidInput(format!(
+                "unsupported protobuf wire type {other} in SCIP index"
+            ))),
+        }
+    }
+}
+
+fn map_scip_proto_kind(raw: u64) -> ScipSymbolKind {
+    // Subset of scip.SymbolInformation.Kind enum values.
+    match raw {
+        17 | 18 | 19 | 26 | 27 | 31 | 32 | 33 | 34 | 36 | 43 | 44 | 45 => ScipSymbolKind::Method,
+        29 | 35 | 49 | 50 => ScipSymbolKind::Struct,
+        21 | 53 => ScipSymbolKind::Trait,
+        28 | 30 | 38 => ScipSymbolKind::Module,
+        7 | 11 | 54 | 55 => ScipSymbolKind::Type,
+        8 | 12 | 47 => ScipSymbolKind::Constant,
+        _ => ScipSymbolKind::Function,
+    }
+}
+
+fn parse_scip_tool_info(bytes: &[u8]) -> Result<(Option<String>, Option<String>), IndexError> {
+    let mut cur = ProtoCursor::new(bytes);
+    let mut name = None;
+    let mut version = None;
+    while let Some((field, wire)) = cur.read_tag()? {
+        match (field, wire) {
+            (1, 2) => name = Some(cur.read_string()?),
+            (2, 2) => version = Some(cur.read_string()?),
+            _ => cur.skip_field(wire)?,
+        }
+    }
+    Ok((name, version))
+}
+
+struct RawScipMetadata {
+    tool_name: Option<String>,
+    tool_version: Option<String>,
+    project_root: Option<String>,
+}
+
+fn parse_scip_metadata(bytes: &[u8]) -> Result<RawScipMetadata, IndexError> {
+    let mut cur = ProtoCursor::new(bytes);
+    let mut tool_name = None;
+    let mut tool_version = None;
+    let mut project_root = None;
+    while let Some((field, wire)) = cur.read_tag()? {
+        match (field, wire) {
+            (2, 2) => {
+                let (n, v) = parse_scip_tool_info(cur.read_bytes()?)?;
+                tool_name = n;
+                tool_version = v;
+            }
+            (3, 2) => project_root = Some(cur.read_string()?),
+            _ => cur.skip_field(wire)?,
+        }
+    }
+    Ok(RawScipMetadata {
+        tool_name,
+        tool_version,
+        project_root,
+    })
+}
+
+fn parse_scip_occurrence(bytes: &[u8]) -> Result<(u32, String, u64), IndexError> {
+    let mut cur = ProtoCursor::new(bytes);
+    let mut first_line: Option<u32> = None;
+    let mut symbol = String::new();
+    let mut roles = 0u64;
+    while let Some((field, wire)) = cur.read_tag()? {
+        match (field, wire) {
+            (1, 0) => {
+                let val = cur.read_varint()?;
+                if first_line.is_none() {
+                    first_line = Some(u32::try_from(val).unwrap_or(0));
+                }
+            }
+            (1, 2) => {
+                let mut packed = ProtoCursor::new(cur.read_bytes()?);
+                while !packed.is_eof() {
+                    let val = packed.read_varint()?;
+                    if first_line.is_none() {
+                        first_line = Some(u32::try_from(val).unwrap_or(0));
+                    }
+                }
+            }
+            (2, 2) => symbol = cur.read_string()?,
+            (3, 0) => roles = cur.read_varint()?,
+            _ => cur.skip_field(wire)?,
+        }
+    }
+    Ok((first_line.unwrap_or(0).saturating_add(1), symbol, roles))
+}
+
+struct RawScipRel {
+    symbol: String,
+    is_implementation: bool,
+}
+
+fn parse_scip_relationship(bytes: &[u8]) -> Result<RawScipRel, IndexError> {
+    let mut cur = ProtoCursor::new(bytes);
+    let mut symbol = String::new();
+    let mut is_implementation = false;
+    while let Some((field, wire)) = cur.read_tag()? {
+        match (field, wire) {
+            (1, 2) => symbol = cur.read_string()?,
+            (3, 0) => is_implementation = cur.read_varint()? != 0,
+            _ => cur.skip_field(wire)?,
+        }
+    }
+    Ok(RawScipRel {
+        symbol,
+        is_implementation,
+    })
+}
+
+struct RawScipSymInfo {
+    symbol: String,
+    kind: ScipSymbolKind,
+    display_name: String,
+    relationships: Vec<RawScipRel>,
+}
+
+fn parse_scip_symbol_info(bytes: &[u8]) -> Result<RawScipSymInfo, IndexError> {
+    let mut cur = ProtoCursor::new(bytes);
+    let mut symbol = String::new();
+    let mut kind = ScipSymbolKind::Function;
+    let mut display_name = String::new();
+    let mut relationships = Vec::new();
+    while let Some((field, wire)) = cur.read_tag()? {
+        match (field, wire) {
+            (1, 2) => symbol = cur.read_string()?,
+            (4, 2) => {
+                if relationships.len() < MAX_SCIP_EDGES_PER_FILE {
+                    relationships.push(parse_scip_relationship(cur.read_bytes()?)?);
+                } else {
+                    cur.skip_field(wire)?;
+                }
+            }
+            (5, 0) => kind = map_scip_proto_kind(cur.read_varint()?),
+            (6, 2) => display_name = cur.read_string()?,
+            _ => cur.skip_field(wire)?,
+        }
+    }
+    Ok(RawScipSymInfo {
+        symbol,
+        kind,
+        display_name,
+        relationships,
+    })
+}
+
+fn validate_scip_relative_path(path: &str) -> Result<(), IndexError> {
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.contains('\\')
+        || path.contains('\0')
+        || path.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err(IndexError::InvalidInput(
+            "SCIP document path is empty, absolute, or contains unsafe characters".to_owned(),
+        ));
+    }
+    if path.split('/').any(|seg| seg == "..") {
+        return Err(IndexError::InvalidInput(
+            "SCIP document path contains parent traversal".to_owned(),
+        ));
+    }
+    if is_excluded_index_path(path) {
+        return Err(IndexError::InvalidInput(format!(
+            "SCIP document path '{path}' is excluded by index policy"
+        )));
+    }
+    Ok(())
+}
+
+fn parse_scip_document(bytes: &[u8]) -> Result<ScipDocument, IndexError> {
+    let mut cur = ProtoCursor::new(bytes);
+    let mut relative_path = String::new();
+    let mut language = String::new();
+    let mut def_lines: BTreeMap<String, u32> = BTreeMap::new();
+    let mut refs: Vec<(u32, String)> = Vec::new();
+    let mut sym_infos: Vec<RawScipSymInfo> = Vec::new();
+    while let Some((field, wire)) = cur.read_tag()? {
+        match (field, wire) {
+            (1, 2) => relative_path = cur.read_string()?,
+            (2, 2) => {
+                let (line, sym, roles) = parse_scip_occurrence(cur.read_bytes()?)?;
+                if !sym.is_empty() {
+                    if roles & 0x1 != 0 {
+                        def_lines.entry(sym).or_insert(line);
+                    } else if refs.len() < MAX_SCIP_EDGES_PER_FILE {
+                        refs.push((line, sym));
+                    }
+                }
+            }
+            (3, 2) => {
+                if sym_infos.len() < MAX_SCIP_SYMBOLS_PER_FILE {
+                    sym_infos.push(parse_scip_symbol_info(cur.read_bytes()?)?);
+                } else {
+                    cur.skip_field(wire)?;
+                }
+            }
+            (4, 2) => language = cur.read_string()?,
+            _ => cur.skip_field(wire)?,
+        }
+    }
+    validate_scip_relative_path(&relative_path)?;
+    if language.is_empty() {
+        language = detect_language(&relative_path)
+            .unwrap_or("unknown")
+            .to_owned();
+    }
+    let mut info_map: BTreeMap<String, &RawScipSymInfo> = BTreeMap::new();
+    for info in &sym_infos {
+        if !info.symbol.is_empty() {
+            info_map.insert(info.symbol.clone(), info);
+        }
+    }
+    let mut symbols = Vec::new();
+    let mut edges = Vec::new();
+    for (sym, line) in &def_lines {
+        if symbols.len() >= MAX_SCIP_SYMBOLS_PER_FILE {
+            break;
+        }
+        let (kind, sig) = match info_map.get(sym) {
+            Some(info) if !info.display_name.is_empty() => {
+                (info.kind, trim_signature(&info.display_name))
+            }
+            Some(info) => (info.kind, trim_signature(sym)),
+            None => (ScipSymbolKind::Function, trim_signature(sym)),
+        };
+        symbols.push(ScipSymbolDef {
+            symbol_id: sym.clone(),
+            kind,
+            file_id: relative_path.clone(),
+            line: *line,
+            signature: sig,
+        });
+    }
+    for info in &sym_infos {
+        for rel in &info.relationships {
+            if edges.len() >= MAX_SCIP_EDGES_PER_FILE {
+                break;
+            }
+            if !rel.symbol.is_empty() {
+                edges.push(ScipCallEdge {
+                    from_symbol: info.symbol.clone(),
+                    to_symbol: rel.symbol.clone(),
+                    edge_kind: if rel.is_implementation {
+                        "implements".to_owned()
+                    } else {
+                        "references".to_owned()
+                    },
+                    weight: 1.0,
+                });
+            }
+        }
+    }
+    if let Some(first_def) = def_lines.keys().next() {
+        for (_, target) in refs {
+            if edges.len() >= MAX_SCIP_EDGES_PER_FILE {
+                break;
+            }
+            if target != *first_def {
+                edges.push(ScipCallEdge {
+                    from_symbol: first_def.clone(),
+                    to_symbol: target,
+                    edge_kind: "references".to_owned(),
+                    weight: 0.75,
+                });
+            }
+        }
+    }
+    Ok(ScipDocument {
+        file_id: relative_path,
+        language,
+        symbols,
+        edges,
+    })
+}
+
+/// Decodes a binary `scip.Index` protobuf payload in pure Rust with zero `protoc` dependency.
+pub fn decode_binary_scip_index(bytes: &[u8]) -> Result<BinaryScipIndex, IndexError> {
+    let _ = MAX_PROTO_DEPTH;
+    if bytes.is_empty() || bytes.len() > MAX_BINARY_SCIP_BYTES {
+        return Err(IndexError::InvalidInput(
+            "binary SCIP payload must be 1..=32 MiB".to_owned(),
+        ));
+    }
+    let mut cur = ProtoCursor::new(bytes);
+    let mut tool_name = None;
+    let mut tool_version = None;
+    let mut project_root = None;
+    let mut documents = Vec::new();
+    while let Some((field, wire)) = cur.read_tag()? {
+        match (field, wire) {
+            (1, 2) => {
+                let meta = parse_scip_metadata(cur.read_bytes()?)?;
+                tool_name = meta.tool_name;
+                tool_version = meta.tool_version;
+                project_root = meta.project_root;
+            }
+            (2, 2) => {
+                if documents.len() >= MAX_SCIP_FILES_PER_WORKSPACE {
+                    cur.skip_field(wire)?;
+                } else {
+                    documents.push(parse_scip_document(cur.read_bytes()?)?);
+                }
+            }
+            _ => cur.skip_field(wire)?,
+        }
+    }
+    Ok(BinaryScipIndex {
+        tool_name,
+        tool_version,
+        project_root,
+        documents,
+    })
+}
+
+#[cfg(test)]
+mod binary_scip_tests {
+    use super::*;
+
+    fn push_varint(buf: &mut Vec<u8>, mut v: u64) {
+        loop {
+            let mut b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v != 0 {
+                b |= 0x80;
+            }
+            buf.push(b);
+            if v == 0 {
+                break;
+            }
+        }
+    }
+
+    fn push_len(buf: &mut Vec<u8>, field: u32, payload: &[u8]) {
+        push_varint(buf, u64::from((field << 3) | 2));
+        push_varint(buf, payload.len() as u64);
+        buf.extend_from_slice(payload);
+    }
+
+    fn push_varint_field(buf: &mut Vec<u8>, field: u32, v: u64) {
+        push_varint(buf, u64::from(field << 3));
+        push_varint(buf, v);
+    }
+
+    #[test]
+    fn decodes_valid_binary_scip_index_with_packed_range_and_relationships()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut tool = Vec::new();
+        push_len(&mut tool, 1, b"rust-analyzer");
+        push_len(&mut tool, 2, b"0.4.0");
+        let mut meta = Vec::new();
+        push_len(&mut meta, 2, &tool);
+        push_len(&mut meta, 3, b"file:///repo");
+
+        let mut packed_range = Vec::new();
+        for n in [9u64, 0, 12] {
+            push_varint(&mut packed_range, n);
+        }
+        let mut def_occ = Vec::new();
+        push_len(&mut def_occ, 1, &packed_range);
+        push_len(&mut def_occ, 2, b"scip:src/lib.rs#run");
+        push_varint_field(&mut def_occ, 3, 1);
+
+        let mut rel = Vec::new();
+        push_len(&mut rel, 1, b"scip:src/trait.rs#Runner");
+        push_varint_field(&mut rel, 3, 1);
+
+        let mut sym_info = Vec::new();
+        push_len(&mut sym_info, 1, b"scip:src/lib.rs#run");
+        push_len(&mut sym_info, 4, &rel);
+        push_varint_field(&mut sym_info, 5, 26); // Method
+        push_len(&mut sym_info, 6, b"fn run()");
+
+        let mut doc = Vec::new();
+        push_len(&mut doc, 1, b"src/lib.rs");
+        push_len(&mut doc, 2, &def_occ);
+        push_len(&mut doc, 3, &sym_info);
+        push_len(&mut doc, 4, b"rust");
+        // Unknown fixed32 field (field 99, wire 5) should be skipped cleanly.
+        push_varint(&mut doc, u64::from((99u32 << 3) | 5));
+        doc.extend_from_slice(&[1, 2, 3, 4]);
+
+        let mut index = Vec::new();
+        push_len(&mut index, 1, &meta);
+        push_len(&mut index, 2, &doc);
+
+        let decoded = decode_binary_scip_index(&index)?;
+        assert_eq!(decoded.tool_name.as_deref(), Some("rust-analyzer"));
+        assert_eq!(decoded.tool_version.as_deref(), Some("0.4.0"));
+        assert_eq!(decoded.project_root.as_deref(), Some("file:///repo"));
+        assert_eq!(decoded.documents.len(), 1);
+        let d = &decoded.documents[0];
+        assert_eq!(d.file_id, "src/lib.rs");
+        assert_eq!(d.language, "rust");
+        assert_eq!(d.symbols.len(), 1);
+        assert_eq!(d.symbols[0].line, 10);
+        assert_eq!(d.symbols[0].kind, ScipSymbolKind::Method);
+        assert_eq!(d.symbols[0].signature, "fn run()");
+        assert_eq!(d.edges.len(), 1);
+        assert_eq!(d.edges[0].edge_kind, "implements");
+        assert_eq!(d.edges[0].to_symbol, "scip:src/trait.rs#Runner");
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_empty_traversal_env_bidi_truncated_and_bad_wire_types() {
+        assert!(decode_binary_scip_index(&[]).is_err());
+        assert!(decode_binary_scip_index(&[0x08, 0x80]).is_err());
+        assert!(decode_binary_scip_index(&[0x0b]).is_err()); // wire type 3
+
+        for bad_path in ["../secret.rs", "/etc/passwd", ".env", "src/\u{202E}a.rs"] {
+            let mut doc = Vec::new();
+            push_len(&mut doc, 1, bad_path.as_bytes());
+            let mut index = Vec::new();
+            push_len(&mut index, 2, &doc);
+            assert!(
+                decode_binary_scip_index(&index).is_err(),
+                "expected rejection for path {bad_path:?}"
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

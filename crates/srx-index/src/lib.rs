@@ -10,6 +10,7 @@ pub mod language;
 pub mod layout;
 pub mod lsp;
 pub mod lsp_client;
+pub mod lsp_server;
 pub mod lsp_worker;
 pub mod overlay;
 pub mod query;
@@ -52,6 +53,7 @@ pub use lsp_client::{
     MAX_LSP_HEADER_LINE_BYTES, MAX_LSP_HEADERS, MAX_LSP_SYMBOLS, SandboxedLspTransport,
     StdioLspTransport, classify_lsp_message, decode_lsp_frame, encode_lsp_frame,
 };
+pub use lsp_server::{MAX_LSP_SERVER_DOCS, SharbhLspServer};
 pub use overlay::{
     GitignoreMatcher, MAX_ACTIVE_WORKTREES, MAX_GITIGNORE_BYTES, MAX_GITIGNORE_RULES,
     MAX_OVERLAY_FILES_PER_WORKTREE, WorktreeOverlayManager, is_excluded_index_path,
@@ -62,9 +64,10 @@ pub use query::{
     execute_flat_query, execute_flat_query_paged, parse_flat_query,
 };
 pub use scip::{
-    MAX_SCIP_EDGES_PER_FILE, MAX_SCIP_FILE_BYTES, MAX_SCIP_FILES_PER_WORKSPACE,
-    MAX_SCIP_SYMBOLS_PER_FILE, ScipCallEdge, ScipDocument, ScipGraphSummary, ScipSymbolDef,
-    ScipSymbolKind, extract_scip_document, resolve_cross_file_edges, scan_workspace_scip_documents,
+    BinaryScipIndex, MAX_BINARY_SCIP_BYTES, MAX_SCIP_EDGES_PER_FILE, MAX_SCIP_FILE_BYTES,
+    MAX_SCIP_FILES_PER_WORKSPACE, MAX_SCIP_SYMBOLS_PER_FILE, ScipCallEdge, ScipDocument,
+    ScipGraphSummary, ScipSymbolDef, ScipSymbolKind, decode_binary_scip_index,
+    extract_scip_document, resolve_cross_file_edges, scan_workspace_scip_documents,
 };
 pub use srs::{
     SRS_EASE_DEFAULT_BP, SRS_EASE_MAX_BP, SRS_EASE_MIN_BP, SRS_MAX_DUE_LIST, SRS_MAX_INTERVAL_DAYS,

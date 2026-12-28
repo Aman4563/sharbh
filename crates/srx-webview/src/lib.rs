@@ -7,6 +7,7 @@ pub mod cdp;
 pub(crate) mod font;
 pub mod image_preview;
 pub mod ipc;
+pub mod mcp_ui;
 pub mod pdf;
 pub mod plugin_frame;
 pub mod preview;
@@ -81,6 +82,11 @@ pub use ipc::{
 };
 #[cfg(unix)]
 pub use ipc::{WebviewIpcClient, WebviewIpcServer};
+pub use mcp_ui::{
+    MAX_MCP_UI_HTML_BYTES, MAX_MCP_UI_MSGS_PER_SEC, MAX_MCP_UI_RPC_BYTES, MCP_UI_FRAME_CSP,
+    MCP_UI_IFRAME_SANDBOX, McpUiBridgeIntent, McpUiBridgeSession, McpUiFrameGrant,
+    McpUiFrameRequest, validate_mcp_ui_frame,
+};
 pub use pdf::{
     MAX_PDF_BYTES, MAX_PDF_EXCERPT_BYTES, MAX_PDF_PAGES, MAX_PDF_RENDER_DIM, PdfPageVisual,
     PdfPreviewOutput, render_pdf_visual_preview,
