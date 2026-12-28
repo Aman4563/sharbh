@@ -335,6 +335,10 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `0abc54d3d` | Added zero-JS HTML presenters and wired status and progress views in `srx-web`. |
 | `Tantrh/sharbh` | `d69290da7` | Wired priority overflow bar into the bottom hint bar in `srx-tui`. |
 | `Tantrh/sharbh` | `5cebcbda8` | Added serializable widget snapshots backed by `srx-kit` in `srx-mobile` without ABI changes. |
+| `Tantrh/sharbh` | `349d9704d` | Extracted desktop view helpers to keep `gpui_app.rs` under `1,500` LOC. |
+| `Tantrh/sharbh` | `f5fc96826` | Wired `ActionListModel` presenter into the leader HUD in `srx-tui`. |
+| `Tantrh/sharbh` | `fa7aea6c3` | Wired `DataTableModel` presenter into the plugin catalog in `srx-web`. |
+| `Tantrh/sharbh` | `702ddb67d` | Projected live companion states through `srx-kit` widget snapshots in `srx-mobile`. |
 
 ---
 
