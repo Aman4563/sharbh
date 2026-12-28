@@ -16,6 +16,9 @@ pub use audit_db::{
     AuditTable, AuditTableSummary, MAX_AUDIT_EXPORT_ROWS, MAX_AUDIT_EXT_JCS_BYTES,
     MAX_AUDIT_PAYLOAD_BYTES, MAX_RECENT_AUDIT_EVENTS,
 };
+pub use collab::{
+    BlobManifestFileRow, CollabDb, KernelOfflineSyncReplay, MAX_COLLAB_SNAPSHOT_BYTES,
+};
 pub use ddl::{
     AUDIT_V1_DDL, KERNEL_SCHEMA_VERSION, KERNEL_V1_DDL, KERNEL_V1_USER_VERSION, KERNEL_V2_DDL,
     KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL, KERNEL_V2_TABLE_COUNT, KERNEL_V2_USER_VERSION,
@@ -48,9 +51,6 @@ pub use kernel_db::{
     STAGING_ORPHAN_TTL_NS, SessionInboxRow, SessionNodeRow, SessionRow, ThreadPinRow,
     UnifiedLoopRunRecord, WorktreeLeaseRow, WorktreeReapReport, migration_backup_path,
     migration_backup_path_for,
-};
-pub use collab::{
-    BlobManifestFileRow, CollabDb, KernelOfflineSyncReplay, MAX_COLLAB_SNAPSHOT_BYTES,
 };
 pub use outbox::{MAX_OUTBOX_DRAIN_BATCH, SqliteOutboxRelay};
 pub use srx_kernel::{SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore};

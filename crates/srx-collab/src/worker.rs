@@ -502,8 +502,8 @@ impl ProtocolHandler for CollabLiveProtocolHandler {
                 eng.apply_authenticated_wire_frame(remote_id, frame).is_ok()
             });
             let status_byte = if ok { 1u8 } else { 0u8 };
-            let _ = tokio::time::timeout(COLLAB_P2P_IO_TIMEOUT, send.write_all(&[status_byte]))
-                .await;
+            let _ =
+                tokio::time::timeout(COLLAB_P2P_IO_TIMEOUT, send.write_all(&[status_byte])).await;
             let _ = send.finish();
         }
         Ok(())

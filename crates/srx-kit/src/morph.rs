@@ -3891,7 +3891,10 @@ mod fidelity_kernel_tests {
             eng_elev.evaluate(&elevated, &slider, &[], 12_000).profile,
             FidelityProfile::Balanced
         );
-        assert_eq!(eng_elev.last_clamp_reason(), Some(ClampReason::VramPressure));
+        assert_eq!(
+            eng_elev.last_clamp_reason(),
+            Some(ClampReason::VramPressure)
+        );
 
         // 3. Critical (92% used or < 512 MiB free) drops immediately to Flat.
         let mut crit = healthy.clone();
@@ -3900,7 +3903,10 @@ mod fidelity_kernel_tests {
             eng_elev.evaluate(&crit, &slider, &[], 12_050).profile,
             FidelityProfile::Flat
         );
-        assert_eq!(eng_elev.last_clamp_reason(), Some(ClampReason::VramPressure));
+        assert_eq!(
+            eng_elev.last_clamp_reason(),
+            Some(ClampReason::VramPressure)
+        );
 
         // 4. ExternalPressureEvent VRAM overrides healthy HostCapabilitySnapshot VRAM.
         let mut eng_ov = MorphPolicyEngine::new(full);

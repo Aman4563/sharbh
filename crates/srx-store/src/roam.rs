@@ -853,7 +853,9 @@ impl KernelStore {
             .lock()
             .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
         let mut stmt = conn
-            .prepare("SELECT thing_id, payload_json FROM roam_things WHERE thing_id LIKE 'plugin:%'")
+            .prepare(
+                "SELECT thing_id, payload_json FROM roam_things WHERE thing_id LIKE 'plugin:%'",
+            )
             .map_err(|e| KernelError::Storage(format!("get_roam_plugin_overrides prepare: {e}")))?;
         let rows = stmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))

@@ -1685,7 +1685,8 @@ mod plugin_tests {
             r#"{{"seq":3,"pressure":{},"psi_some_avg10_bps":650,"available_bytes":2048,"llm_active":true}}"#,
             crate::llm::PressureLevel::Elevated as u8
         );
-        let parsed: UiPressurePush = serde_json::from_str(&legacy).unwrap_or_else(|e| panic!("{e}"));
+        let parsed: UiPressurePush =
+            serde_json::from_str(&legacy).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(parsed.seq, 3);
         assert_eq!(parsed.vram_budget_bytes, None);
         assert_eq!(parsed.vram_usage_bytes, None);

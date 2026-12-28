@@ -15,11 +15,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
 
+use srx_kernel::plugin::frontmatter::SkillFrontmatterError;
 pub use srx_kernel::plugin::frontmatter::{
     MAX_SINGLE_SKILL_STUB_TOKENS, MAX_SKILL_DOC_BYTES, MAX_SKILL_FRONTMATTER_BYTES,
     MAX_SKILL_NAME_LEN, MAX_ZONE0_SKILL_STUBS, MAX_ZONE0_SKILL_TOKENS, SkillFrontmatter,
 };
-use srx_kernel::plugin::frontmatter::SkillFrontmatterError;
 
 /// Maximum byte length of a relative path inside a skill bundle.
 const MAX_BUNDLE_REL_PATH_LEN: usize = 256;

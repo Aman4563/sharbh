@@ -605,7 +605,11 @@ fn collab_daemon_routes_follow_voice_cursors_and_leave_over_live_worker_pipe() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/srx-collab-worker"),
         std::env::current_exe()
             .ok()
-            .and_then(|p| p.parent().and_then(|d| d.parent()).map(|d| d.join("srx-collab-worker")))
+            .and_then(|p| {
+                p.parent()
+                    .and_then(|d| d.parent())
+                    .map(|d| d.join("srx-collab-worker"))
+            })
             .unwrap_or_default(),
     ];
     let Some(worker_bin) = candidates

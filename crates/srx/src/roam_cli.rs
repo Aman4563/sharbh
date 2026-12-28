@@ -1069,7 +1069,8 @@ mod roam_cli_tests {
     use super::*;
 
     #[test]
-    fn strip_jsonc_removes_comments_and_trailing_commas() -> Result<(), Box<dyn std::error::Error>> {
+    fn strip_jsonc_removes_comments_and_trailing_commas() -> Result<(), Box<dyn std::error::Error>>
+    {
         let raw = "{\n  // comment\n  \"port\": 8799,\n}";
         let clean = strip_jsonc(raw);
         let v: serde_json::Value = serde_json::from_str(&clean)?;

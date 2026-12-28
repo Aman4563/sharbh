@@ -1,9 +1,9 @@
 //! `srx-collab.db` SQLite WAL foundation and `KernelOfflineSyncReplay` (`W-13`, `user_version = 3`).
 
+use crate::{KernelStore, SyncQueueEntry, SyncQueueState, SyncQueueStore};
+use rusqlite::{Connection, OpenFlags, params};
 use srx_kernel::collab::{CollabError, OfflineMutationKind, OfflineSyncReplay};
 use srx_proto::{ConflictPolicy, ContentDigest, EgressTier, IdempotencyKey, is_invisible_format};
-use rusqlite::{Connection, OpenFlags, params};
-use crate::{KernelStore, SyncQueueEntry, SyncQueueState, SyncQueueStore};
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};

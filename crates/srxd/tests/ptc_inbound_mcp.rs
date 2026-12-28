@@ -3,8 +3,8 @@
 
 //! Integration tests for opt-in inbound BYO MCP (`ptc.inbound_mcp_enabled`, `v0.2.0`).
 
-use srx_kernel::{BreakerConfig, EgressTier, PtcConfig, SecurityAxes};
 use srx_kernel::mcp_wire::{JsonRpcRequest, McpMethod};
+use srx_kernel::{BreakerConfig, EgressTier, PtcConfig, SecurityAxes};
 use srx_policy::CedarPolicyEngine;
 use srx_proto::ptc::{PtcRunRep, PtcScriptOutcome};
 use srx_proto::{AgentMode, SessionId, SurfaceKind, TrustRank};

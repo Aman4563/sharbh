@@ -783,8 +783,8 @@ impl CollabDaemonState {
                 "peer cursor limit exceeded ({MAX_DAEMON_PEER_CURSORS})"
             )));
         }
-        if let Some(ack) = self
-            .call_worker_json::<_, CollabWorkerAck>(CMD_COLLAB_WORKER_CURSOR_UPSERT, &cursor)?
+        if let Some(ack) =
+            self.call_worker_json::<_, CollabWorkerAck>(CMD_COLLAB_WORKER_CURSOR_UPSERT, &cursor)?
         {
             if ack.ok {
                 self.cursors.insert(cursor.node_id, cursor);

@@ -7466,7 +7466,8 @@ mod cli_docs_parity_tests {
 
         let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
         let readme = std::fs::read_to_string(manifest_dir.join("../../README.md"))?;
-        let routes = std::fs::read_to_string(manifest_dir.join("../../tools/srx-site/src/routes.rs"))?;
+        let routes =
+            std::fs::read_to_string(manifest_dir.join("../../tools/srx-site/src/routes.rs"))?;
         for banned in [
             "srx request",
             "srx /undo --stage",

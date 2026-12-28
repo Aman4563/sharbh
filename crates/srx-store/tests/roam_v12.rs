@@ -192,7 +192,11 @@ fn migrates_v11_to_v12_and_roundtrips_roam_tables() -> Result<(), Box<dyn std::e
         },
         100,
     )?;
-    assert!(store.move_roam_place("proj-a", "child-a", false, 110).is_err());
+    assert!(
+        store
+            .move_roam_place("proj-a", "child-a", false, 110)
+            .is_err()
+    );
     let preview = store.move_roam_place("child-a", "proj-b", true, 110)?;
     assert!(!preview.moved);
     assert_eq!(preview.subtree_size, 1);
@@ -200,10 +204,17 @@ fn migrates_v11_to_v12_and_roundtrips_roam_tables() -> Result<(), Box<dyn std::e
     assert!(moved.moved);
     assert_eq!(store.archive_roam_place_subtree("proj-b", false, 120)?, 2);
     assert_eq!(store.archive_roam_place_subtree("proj-b", true, 130)?, 2);
-    assert!(store.archive_roam_place_subtree("global", false, 130).is_err());
+    assert!(
+        store
+            .archive_roam_place_subtree("global", false, 130)
+            .is_err()
+    );
 
     store.set_roam_plugin_override("srx.canvas", false, 140)?;
-    assert_eq!(store.get_roam_plugin_overrides()?.get("srx.canvas"), Some(&false));
+    assert_eq!(
+        store.get_roam_plugin_overrides()?.get("srx.canvas"),
+        Some(&false)
+    );
     assert!(
         !store
             .list_roam_things(true, 100)?

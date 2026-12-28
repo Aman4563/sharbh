@@ -407,9 +407,7 @@ impl PluginBundleManifest {
 /// Validates a [`SidecarManifest`], blocking shell wrappers, traversal paths, and forbidden env vars.
 pub fn validate_sidecar_manifest(manifest: &SidecarManifest) -> Result<(), KernelError> {
     if manifest.name.trim().is_empty() || manifest.command.trim().is_empty() {
-        return Err(deny(
-            "sidecar manifest requires non-empty name and command",
-        ));
+        return Err(deny("sidecar manifest requires non-empty name and command"));
     }
     if manifest.name.len() > 128 || has_unsafe_str(&manifest.name) {
         return Err(deny(
@@ -1021,9 +1019,7 @@ fn collect_bundle_files(
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt as _;
-            opts.custom_flags(
-                unix_o_nofollow() | plugin_o_nonblock_flag(),
-            );
+            opts.custom_flags(unix_o_nofollow() | plugin_o_nonblock_flag());
         }
         let file = opts
             .open(&child_path)
@@ -1412,9 +1408,7 @@ fn collect_foreign_files(
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt as _;
-            opts.custom_flags(
-                unix_o_nofollow() | plugin_o_nonblock_flag(),
-            );
+            opts.custom_flags(unix_o_nofollow() | plugin_o_nonblock_flag());
         }
         let mut file = opts
             .open(&child_path)
@@ -2099,9 +2093,7 @@ pub fn validate_wasm_components_bundle(
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt as _;
-            opts.custom_flags(
-                unix_o_nofollow() | plugin_o_nonblock_flag(),
-            );
+            opts.custom_flags(unix_o_nofollow() | plugin_o_nonblock_flag());
         }
         let mut file = opts
             .open(&full)
@@ -2169,9 +2161,7 @@ pub fn validate_theme_plugin_bundle(
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt as _;
-            opts.custom_flags(
-                unix_o_nofollow() | plugin_o_nonblock_flag(),
-            );
+            opts.custom_flags(unix_o_nofollow() | plugin_o_nonblock_flag());
         }
         let file = opts
             .open(&full)
@@ -2238,7 +2228,9 @@ pub fn validate_theme_plugin_manifest(parsed: &ParsedPluginManifest) -> Result<(
 }
 
 /// Rejects repo-scoped activation of theme plugins (`INV-SURF-02`, `FF-169`).
-pub fn repo_plugin_forbids_theme_activation(parsed: &ParsedPluginManifest) -> Result<(), KernelError> {
+pub fn repo_plugin_forbids_theme_activation(
+    parsed: &ParsedPluginManifest,
+) -> Result<(), KernelError> {
     if !parsed.manifest.themes.is_empty() {
         return Err(deny(
             "INV-SURF-02: repo-scoped plugin cannot activate themes; install to UserGlobal instead",
@@ -2553,9 +2545,7 @@ fn read_confined_utf8_bundle_file(
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
-        opts.custom_flags(
-            unix_o_nofollow() | plugin_o_nonblock_flag(),
-        );
+        opts.custom_flags(unix_o_nofollow() | plugin_o_nonblock_flag());
     }
     let file = opts
         .open(&full)
@@ -2833,9 +2823,7 @@ pub fn validate_language_plugin_bundle(
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt as _;
-            opts.custom_flags(
-                unix_o_nofollow() | plugin_o_nonblock_flag(),
-            );
+            opts.custom_flags(unix_o_nofollow() | plugin_o_nonblock_flag());
         }
         let file = opts
             .open(&full)

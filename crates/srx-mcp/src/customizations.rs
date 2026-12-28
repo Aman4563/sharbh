@@ -538,11 +538,9 @@ impl PluginRegistry {
 
     /// Registers one validated plugin bundle.
     pub fn register(&mut self, manifest: PluginBundleManifest) -> Result<(), McpError> {
-        manifest
-            .validate()
-            .map_err(|e| McpError::PolicyDenied {
-                reason: e.to_string(),
-            })?;
+        manifest.validate().map_err(|e| McpError::PolicyDenied {
+            reason: e.to_string(),
+        })?;
         if !self.plugins.contains_key(&manifest.id) && self.plugins.len() >= MAX_REGISTERED_PLUGINS
         {
             return Err(McpError::PolicyDenied {

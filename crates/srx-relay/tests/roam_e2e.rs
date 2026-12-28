@@ -68,9 +68,8 @@ mod unix_roam_relay_tests {
     }
 
     async fn http_get_host(port: u16, path: &str, host: &str, token: &str) -> (String, String) {
-        let raw = format!(
-            "GET {path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\n\r\n"
-        );
+        let raw =
+            format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\n\r\n");
         http_raw(port, &raw).await
     }
 
@@ -151,9 +150,21 @@ mod unix_roam_relay_tests {
         assert!(h.starts_with("HTTP/1.1 200 OK"), "{h} {b}");
         let pj: Value = serde_json::from_str(&b).unwrap_or_default();
         let plugins = pj["plugins"].as_array().cloned().unwrap_or_default();
-        assert!(plugins.len() >= 46, "expected >=46 plugins, got {}", plugins.len());
-        assert!(plugins.iter().any(|p| p["name"] == "acme.hello" && p["verdict"] == 0));
-        assert!(plugins.iter().any(|p| p["name"] == "acme.hello" && p["verdict"] == 2));
+        assert!(
+            plugins.len() >= 46,
+            "expected >=46 plugins, got {}",
+            plugins.len()
+        );
+        assert!(
+            plugins
+                .iter()
+                .any(|p| p["name"] == "acme.hello" && p["verdict"] == 0)
+        );
+        assert!(
+            plugins
+                .iter()
+                .any(|p| p["name"] == "acme.hello" && p["verdict"] == 2)
+        );
 
         // 2. Toggle required plugin refused; optional plugin toggles off and back on
         let (h, _b) = http_post(
@@ -163,7 +174,10 @@ mod unix_roam_relay_tests {
             r#"{"name":"srx.auth","enabled":false,"is_tv_kiosk":false}"#,
         )
         .await;
-        assert!(!h.starts_with("HTTP/1.1 200 OK"), "required plugin must refuse: {h}");
+        assert!(
+            !h.starts_with("HTTP/1.1 200 OK"),
+            "required plugin must refuse: {h}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -172,7 +186,10 @@ mod unix_roam_relay_tests {
             r#"{"name":"srx.canvas","enabled":false,"is_tv_kiosk":false}"#,
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"enabled\":false"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"enabled\":false"),
+            "{h} {b}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -181,11 +198,17 @@ mod unix_roam_relay_tests {
             r#"{"name":"srx.canvas","enabled":true,"is_tv_kiosk":false}"#,
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"enabled\":true"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"enabled\":true"),
+            "{h} {b}"
+        );
 
         // 3. Apply reloads without restart
         let (h, b) = http_post(port, "/api/v1/roam/plugins/apply", root_token, "{}").await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"reloaded\":true"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"reloaded\":true"),
+            "{h} {b}"
+        );
 
         // 4. Docs reads real README.md outline and Usage section
         let (h, b) = http_post(
@@ -195,7 +218,10 @@ mod unix_roam_relay_tests {
             r#"{"doc":"acme.hello","outline":true}"#,
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("## Usage"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("## Usage"),
+            "{h} {b}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -233,7 +259,10 @@ mod unix_roam_relay_tests {
             r#"{"place_id":"p-a","target_parent_id":"p-b","dry_run":true,"is_tv_kiosk":false}"#,
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"moved\":false"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"moved\":false"),
+            "{h} {b}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -242,7 +271,10 @@ mod unix_roam_relay_tests {
             r#"{"place_id":"p-a","target_parent_id":"p-b","dry_run":false,"is_tv_kiosk":false}"#,
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"moved\":true"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"moved\":true"),
+            "{h} {b}"
+        );
 
         // Cycle rejection: moving parent p-b into its child p-a
         let (h, _b) = http_post(
@@ -252,7 +284,10 @@ mod unix_roam_relay_tests {
             r#"{"place_id":"p-b","target_parent_id":"p-a","dry_run":false,"is_tv_kiosk":false}"#,
         )
         .await;
-        assert!(!h.starts_with("HTTP/1.1 200 OK"), "cycle move must fail: {h}");
+        assert!(
+            !h.starts_with("HTTP/1.1 200 OK"),
+            "cycle move must fail: {h}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -261,7 +296,10 @@ mod unix_roam_relay_tests {
             r#"{"place_id":"p-b","restore":false,"is_tv_kiosk":false}"#,
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"affected_places\":2"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"affected_places\":2"),
+            "{h} {b}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -270,7 +308,10 @@ mod unix_roam_relay_tests {
             r#"{"place_id":"p-b","restore":true,"is_tv_kiosk":false}"#,
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"archived\":false"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"archived\":false"),
+            "{h} {b}"
+        );
 
         // 6. Invite create (refuse Admin=4), list, revoke
         let (h, _b) = http_post(
@@ -280,7 +321,10 @@ mod unix_roam_relay_tests {
             r#"{"scope_place_id":"global","role":4,"max_uses":1,"ttl_secs":3600,"is_tv_kiosk":false}"#,
         )
         .await;
-        assert!(!h.starts_with("HTTP/1.1 200 OK"), "Admin invite must refuse: {h}");
+        assert!(
+            !h.starts_with("HTTP/1.1 200 OK"),
+            "Admin invite must refuse: {h}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -294,7 +338,10 @@ mod unix_roam_relay_tests {
         let inv_id = inv["invite_id"].as_str().unwrap_or_default().to_owned();
 
         let (h, b) = http_get_host(port, "/api/v1/roam/invites", "localhost", root_token).await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains(&inv_id), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains(&inv_id),
+            "{h} {b}"
+        );
 
         let (h, b) = http_post(
             port,
@@ -325,13 +372,18 @@ mod unix_roam_relay_tests {
         )
         .await;
         assert!(
-            h.starts_with("HTTP/1.1 200 OK") && b.contains("handoff-marker") && !b.contains("ghp_1234567890"),
+            h.starts_with("HTTP/1.1 200 OK")
+                && b.contains("handoff-marker")
+                && !b.contains("ghp_1234567890"),
             "{h} {b}"
         );
 
         // 8. DNS-rebinding Host header guard returns 403
         let (h, _b) = http_get_host(port, "/api/v1/roam/plugins", "evil.example", root_token).await;
-        assert!(h.starts_with("HTTP/1.1 403"), "DNS rebinding host must be 403: {h}");
+        assert!(
+            h.starts_with("HTTP/1.1 403"),
+            "DNS rebinding host must be 403: {h}"
+        );
 
         // 9. TV kiosk paired token is read-only and returns 403 on Roam mutations
         let (tv_h, tv_b) = http_post(
@@ -361,7 +413,10 @@ mod unix_roam_relay_tests {
             r#"{"name":"srx.canvas","enabled":false,"is_tv_kiosk":false}"#,
         )
         .await;
-        assert!(k_post.starts_with("HTTP/1.1 403"), "tv kiosk must be 403: {k_post}");
+        assert!(
+            k_post.starts_with("HTTP/1.1 403"),
+            "tv kiosk must be 403: {k_post}"
+        );
 
         // 10. Canvas append, alias "add", list, and undo
         let (h, b) = http_post(
@@ -371,7 +426,10 @@ mod unix_roam_relay_tests {
             r#"{"place_id":"global","author_id":"e2e","action":"add","tool":2,"payload_json":"{\"text\":\"wave9-note\"}","is_tv_kiosk":false}"#,
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("wave9-note"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("wave9-note"),
+            "{h} {b}"
+        );
         let (h, b) = http_post(
             port,
             "/api/v1/roam/canvas",
@@ -392,7 +450,10 @@ mod unix_roam_relay_tests {
             r#"{"profile_id":"default","completed_mask":1,"current_step":1,"dismissed":false,"updated_ns":10}"#,
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"completed_mask\":1"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"completed_mask\":1"),
+            "{h} {b}"
+        );
         let (h, b) = http_post(
             port,
             "/api/v1/roam/onboarding",
@@ -400,7 +461,10 @@ mod unix_roam_relay_tests {
             r#"{"profile_id":"default","completed_mask":3,"current_step":2,"dismissed":false,"updated_ns":20}"#,
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"completed_mask\":3"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"completed_mask\":3"),
+            "{h} {b}"
+        );
         let (h, b) = http_post(
             port,
             "/api/v1/roam/onboarding",
@@ -408,7 +472,10 @@ mod unix_roam_relay_tests {
             r#"{"profile_id":"default","completed_mask":0,"current_step":0,"dismissed":false,"reset":true,"updated_ns":30}"#,
         )
         .await;
-        assert!(h.starts_with("HTTP/1.1 200 OK") && b.contains("\"completed_mask\":0"), "{h} {b}");
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"completed_mask\":0"),
+            "{h} {b}"
+        );
 
         // 12. Live steps/session-info counts and updated SQLite wording
         let (h, b) = http_post(

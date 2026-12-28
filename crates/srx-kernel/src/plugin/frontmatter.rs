@@ -135,7 +135,9 @@ pub fn parse_skill_frontmatter(raw: &str) -> Result<SkillFrontmatter, SkillFront
 }
 
 /// Parses a plugin-bundled `SKILL.md` frontmatter defaulting `manual_only` to `true` (`ADR-0015`).
-pub fn parse_plugin_skill_frontmatter(raw: &str) -> Result<SkillFrontmatter, SkillFrontmatterError> {
+pub fn parse_plugin_skill_frontmatter(
+    raw: &str,
+) -> Result<SkillFrontmatter, SkillFrontmatterError> {
     parse_skill_frontmatter_with_default(raw, true)
 }
 

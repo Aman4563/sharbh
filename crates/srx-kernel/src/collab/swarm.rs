@@ -2,8 +2,8 @@
 //! (`FF-105`, `COL-02`, `CLB-04`).
 
 use super::{BlobPointer, BlobSwarm, CollabError, hex_encode};
-use srx_proto::EgressTier;
 use sha2::{Digest, Sha256};
+use srx_proto::EgressTier;
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::Read;

@@ -113,8 +113,7 @@ pub fn validate_theme_plugin_bundle(
     bundle_root: &Path,
     parsed: &ParsedPluginManifest,
 ) -> Result<(), McpError> {
-    srx_kernel::plugin::manifest::validate_theme_plugin_bundle(bundle_root, parsed)
-        .map_err(map_err)
+    srx_kernel::plugin::manifest::validate_theme_plugin_bundle(bundle_root, parsed).map_err(map_err)
 }
 
 pub fn validate_theme_plugin_manifest(parsed: &ParsedPluginManifest) -> Result<(), McpError> {

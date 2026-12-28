@@ -267,12 +267,12 @@ pub fn parse_windows_reg_vram_bytes(raw: &str, value_name: &str) -> Option<u64> 
         }
         let reg_upper = reg_type.to_ascii_uppercase();
         if reg_upper == "REG_QWORD" || reg_upper == "REG_DWORD" {
-            let parsed = if let Some(hex) = val.strip_prefix("0x").or_else(|| val.strip_prefix("0X"))
-            {
-                u64::from_str_radix(hex, 16).ok()?
-            } else {
-                val.parse::<u64>().ok()?
-            };
+            let parsed =
+                if let Some(hex) = val.strip_prefix("0x").or_else(|| val.strip_prefix("0X")) {
+                    u64::from_str_radix(hex, 16).ok()?
+                } else {
+                    val.parse::<u64>().ok()?
+                };
             return (parsed > 0).then_some(parsed);
         }
         if reg_upper == "REG_BINARY" {
@@ -1159,12 +1159,10 @@ fn probe_linux_drm_vram() -> (Option<u64>, Option<u64>) {
             continue;
         };
         let used_path = entry.path().join("device/mem_info_vram_used");
-        let used = crate::memory::read_bounded_proc_text(
-            &used_path,
-            crate::memory::MAX_SYSFS_STATE_BYTES,
-        )
-        .ok()
-        .and_then(|raw| parse_sysfs_u64_bytes(&raw));
+        let used =
+            crate::memory::read_bounded_proc_text(&used_path, crate::memory::MAX_SYSFS_STATE_BYTES)
+                .ok()
+                .and_then(|raw| parse_sysfs_u64_bytes(&raw));
         if best.is_none_or(|(prev_total, _)| total > prev_total) {
             best = Some((total, used));
         }

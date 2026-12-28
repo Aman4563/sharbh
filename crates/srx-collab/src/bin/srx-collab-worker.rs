@@ -297,15 +297,15 @@ fn run_stdio_ipc(cli: &WorkerCli, engine: &mut CollabLiveEngine) -> ExitCode {
                                 "room_id does not match active collaboration room",
                             )
                         } else if let Some(room) = engine.active_room.as_mut() {
-                            let res = room.set_deafened(&cli.local_node_id, req.deafened).and_then(
-                                |()| {
+                            let res = room
+                                .set_deafened(&cli.local_node_id, req.deafened)
+                                .and_then(|()| {
                                     if !req.deafened {
                                         room.set_muted(&cli.local_node_id, req.muted)
                                     } else {
                                         Ok(())
                                     }
-                                },
-                            );
+                                });
                             match res {
                                 Ok(()) => {
                                     let p = room.participants().get(&cli.local_node_id);

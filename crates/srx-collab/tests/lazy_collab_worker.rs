@@ -546,8 +546,8 @@ fn collab_worker_stdio_ipc_handles_follow_voice_cursors_and_clean_leave() -> Res
 }
 
 #[tokio::test]
-async fn collab_iroh_two_peers_exchange_authenticated_frames_and_reject_spoof()
--> Result<(), String> {
+async fn collab_iroh_two_peers_exchange_authenticated_frames_and_reject_spoof() -> Result<(), String>
+{
     use srx_collab::worker::{CollabIrohNode, CollabWireFrame};
     use std::sync::{Arc, Mutex};
 

@@ -9,11 +9,11 @@ use crate::sup::locate_sibling_or_path;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use srx_kernel::mcp_wire::scrub_mcp_json_value;
 use srx_kernel::{
     AuditCategory, AuditOutboxEntry, IdempotencyKey, MicroUsd, OutboxSeq, PtcConfig, SecretMatcher,
     SecurityAxes, Sha256Digest, SwarmComputeReceiptInput, to_jcs,
 };
-use srx_kernel::mcp_wire::scrub_mcp_json_value;
 use srx_policy::{
     AgentPolicyGate, AgentToolPolicyInput, CedarPolicyEngine, LinearSecretMatcher, PolicyVerdict,
     classify_agent_tool, redact_json_leaves_in_place,

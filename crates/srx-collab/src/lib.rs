@@ -33,15 +33,15 @@ pub mod worker;
 pub mod x25519;
 
 use serde::{Deserialize, Serialize};
-pub use srx_proto::{
-    ChangeId, ConflictPolicy, ContentDigest, EgressTier, IdempotencyKey, SessionId,
-    VerificationEnvelope,
-};
 pub use srx_kernel::collab::{
     BlobPointer, BlobSwarm, CollabError, OfflineMutationKind, OfflineSyncReplay,
 };
 pub(crate) use srx_kernel::collab::{
     decode_sshsig_armor, encode_sshsig_armor, hex_decode, hex_encode,
+};
+pub use srx_proto::{
+    ChangeId, ConflictPolicy, ContentDigest, EgressTier, IdempotencyKey, SessionId,
+    VerificationEnvelope,
 };
 
 pub use cob::{

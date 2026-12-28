@@ -5359,9 +5359,7 @@ mod collab_live_v1_tests {
             serde_json::from_str::<CollabWorkerError>(&encoded).ok(),
             Some(werr)
         );
-        assert!(
-            serde_json::from_str::<CollabWorkerError>(r#"{"message":"x","extra":1}"#).is_err()
-        );
+        assert!(serde_json::from_str::<CollabWorkerError>(r#"{"message":"x","extra":1}"#).is_err());
     }
 
     #[test]
