@@ -214,4 +214,52 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
     );
     let _ = render_dialog_sheet("test-sheet-open", &sheet, 480, false, &style);
     let _ = render_dialog_sheet("test-sheet-sealed", &sheet, 1280, true, &style);
+
+    use srx_kit::{
+        ChipGroupModel, ChipItem, ContextMenuModel, LogEntry, LogLevel, LogStreamViewerModel,
+        MenuItem, NumericStepperModel, ShortcutEntry, ShortcutHelpSheetModel,
+    };
+    use srx_ui::gpui::widgets::{
+        render_chip_group, render_context_menu, render_log_stream_viewer, render_numeric_stepper,
+        render_shortcut_help_sheet,
+    };
+
+    let stepper = NumericStepperModel::new(14, "Font Size", 10, 28, 1, 14).with_unit("px");
+    let _ = render_numeric_stepper("test-stepper", &stepper, &style);
+
+    let chips = ChipGroupModel::new(
+        15,
+        "Caps",
+        vec![ChipItem::new(1, "MCP").with_selected(true)],
+        true,
+    );
+    let _ = render_chip_group("test-chips", &chips, &style);
+
+    let menu = ContextMenuModel::new(
+        16,
+        "Menu",
+        vec![
+            MenuItem::action(1, "Run").with_shortcut("Enter"),
+            MenuItem::separator(2),
+            MenuItem::action(3, "Stop"),
+        ],
+        0,
+        0,
+        true,
+    );
+    let _ = render_context_menu("test-menu-open", &menu, false, &style);
+    let _ = render_context_menu("test-menu-sealed", &menu, true, &style);
+
+    let mut logs = LogStreamViewerModel::new(17, "Logs");
+    logs.push_entry(LogEntry::new(1, 0, LogLevel::Info, "core", "ready"));
+    let _ = render_log_stream_viewer("test-logs", &logs, 4, &style);
+
+    let shortcuts = ShortcutHelpSheetModel::new(
+        18,
+        "Shortcuts",
+        vec![ShortcutEntry::new(1, "Global", "Cmd+K", "Palette")],
+        true,
+    );
+    let _ = render_shortcut_help_sheet("test-shortcuts-open", &shortcuts, 4, false, &style);
+    let _ = render_shortcut_help_sheet("test-shortcuts-sealed", &shortcuts, 4, true, &style);
 }

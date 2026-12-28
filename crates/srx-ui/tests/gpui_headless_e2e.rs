@@ -2976,3 +2976,93 @@ fn prangri_keybindings_renders_text_field_and_split_tab_strip() {
     assert_bounds_contained(tf, card, eps, "text-field:7");
     assert_bounds_contained(strip, card, eps, "split-tab-strip:settings-split-preview");
 }
+
+#[test]
+fn prangri_m3b_batch3_presenters_render_in_settings() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+    let assert_horiz_contained = |inner: Bounds<Pixels>, outer: Bounds<Pixels>, label: &str| {
+        let inner_right = inner.origin.x + inner.size.width;
+        let outer_right = outer.origin.x + outer.size.width;
+        assert!(
+            inner.origin.x + eps >= outer.origin.x && inner_right <= outer_right + eps,
+            "{label} must fit horizontally within settings-card (eps={eps:?}): inner={inner:?} outer={outer:?}"
+        );
+    };
+    vcx.simulate_resize(size(px(1280.0), px(800.0)));
+
+    // Editor: NumericStepper
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Editor);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card editor");
+    let stepper = must_some(
+        vcx.debug_bounds("numeric-stepper:editor-font-size"),
+        "numeric-stepper:editor-font-size",
+    );
+    assert_non_zero_bounds(stepper, "numeric-stepper:editor-font-size");
+    assert_horiz_contained(stepper, card, "numeric-stepper:editor-font-size");
+
+    // Plugins: ChipGroup + ContextMenu
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Plugins);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card plugins");
+    let chips = must_some(
+        vcx.debug_bounds("chip-group:plugin-capabilities"),
+        "chip-group:plugin-capabilities",
+    );
+    let menu = must_some(
+        vcx.debug_bounds("context-menu:plugin-quick-actions"),
+        "context-menu:plugin-quick-actions",
+    );
+    assert_non_zero_bounds(chips, "chip-group:plugin-capabilities");
+    assert_non_zero_bounds(menu, "context-menu:plugin-quick-actions");
+    assert_horiz_contained(chips, card, "chip-group:plugin-capabilities");
+    assert_horiz_contained(menu, card, "context-menu:plugin-quick-actions");
+
+    // Diagnostics: LogStreamViewer
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card diagnostics",
+    );
+    let logs = must_some(
+        vcx.debug_bounds("log-stream-viewer:diagnostics-log"),
+        "log-stream-viewer:diagnostics-log",
+    );
+    assert_non_zero_bounds(logs, "log-stream-viewer:diagnostics-log");
+    assert_horiz_contained(logs, card, "log-stream-viewer:diagnostics-log");
+
+    // Keybindings: ShortcutHelpSheet
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Keybindings);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card keybindings",
+    );
+    let sheet = must_some(
+        vcx.debug_bounds("shortcut-help-sheet:keybindings-sheet"),
+        "shortcut-help-sheet:keybindings-sheet",
+    );
+    assert_non_zero_bounds(sheet, "shortcut-help-sheet:keybindings-sheet");
+    assert_horiz_contained(sheet, card, "shortcut-help-sheet:keybindings-sheet");
+}

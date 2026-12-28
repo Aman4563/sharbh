@@ -490,3 +490,123 @@ fn data_table_and_dialog_sheet_match_m3b_batch2_contracts() {
     assert!(sheet.close_sheet());
     assert!(!sheet.is_open());
 }
+
+#[test]
+fn m3b_batch3_stepper_chips_menu_logs_and_shortcuts() {
+    use srx_kit::{
+        ChipGroupModel, ChipItem, ContextMenuModel, LogEntry, LogLevel, LogStreamViewerModel,
+        MAX_LOG_ENTRIES, MenuItem, NumericStepperModel, ShortcutEntry, ShortcutHelpSheetModel,
+    };
+
+    // NumericStepper: inverted bounds normalize, saturating step, disabled/read-only guard.
+    let mut stepper = NumericStepperModel::new(20, "Font\x1b[31m Size", 28, 10, 0, 99)
+        .with_unit("px")
+        .with_page_step(5);
+    assert_eq!(stepper.bounds_range(), (10, 28));
+    assert_eq!(stepper.value(), 28);
+    assert_eq!(stepper.format_display(), "28 px");
+    assert!(stepper.step_down());
+    assert_eq!(stepper.value(), 27);
+    assert!(stepper.page_down());
+    assert_eq!(stepper.value(), 22);
+    assert!(stepper.step_by(i64::MIN)); // saturates to 10
+    assert_eq!(stepper.value(), 10);
+    assert!(!stepper.step_down());
+    assert!(stepper.set_max());
+    assert_eq!(stepper.value(), 28);
+    let mut ro_mut = stepper.clone().with_read_only(true);
+    assert!(!ro_mut.step_down());
+    let mut dis = stepper.with_disabled(true);
+    assert!(!dis.set_min());
+
+    // ChipGroup: roving skips disabled, single-select clears peers, removal refocuses.
+    let mut chips = ChipGroupModel::new(
+        21,
+        "Filters",
+        vec![
+            ChipItem::new(1, "Alpha").with_disabled(true),
+            ChipItem::new(2, "Beta").with_removable(true),
+            ChipItem::new(3, "Gamma").with_selected(true),
+        ],
+        false,
+    );
+    assert_eq!(chips.active_index(), Some(1));
+    assert_eq!(chips.move_next(), Some(2));
+    assert_eq!(chips.move_next(), Some(1));
+    assert_eq!(chips.toggle_active(), Some(1));
+    assert!(chips.chips()[1].selected);
+    assert!(!chips.chips()[2].selected);
+    assert_eq!(chips.chips()[0].format_marker(), "[- Alpha]");
+    assert_eq!(chips.chips()[1].format_marker(), "[* Beta x]");
+    let removed = chips.remove_active();
+    assert_eq!(removed.map(|c| c.id), Some(2));
+    assert_eq!(chips.active_index(), Some(1));
+
+    // ContextMenu: skips separators/disabled, clamps origin, activates & closes.
+    let mut menu = ContextMenuModel::new(
+        22,
+        "Actions",
+        vec![
+            MenuItem::separator(1),
+            MenuItem::action(2, "Open").with_shortcut("Enter"),
+            MenuItem::action(3, "Disabled").with_disabled(true),
+            MenuItem::action(4, "Close"),
+        ],
+        500,
+        -20,
+        true,
+    );
+    assert_eq!(menu.active_index(), Some(1));
+    assert_eq!(menu.move_next(), Some(3));
+    assert_eq!(menu.move_prev(), Some(1));
+    assert_eq!(menu.clamped_origin(200, 100, 80, 40), (120, 0));
+    assert_eq!(menu.activate_active(), Some(2));
+    assert!(!menu.is_open());
+
+    // LogStreamViewer: level rank, folded query filter, follow_tail, ring cap.
+    let mut logs = LogStreamViewerModel::new(23, "Logs");
+    logs.push_entry(LogEntry::new(1, 1, LogLevel::Trace, "sys", "boot"));
+    logs.push_entry(LogEntry::new(2, 2, LogLevel::Warn, "net", "Retry Alpha"));
+    logs.push_entry(LogEntry::new(
+        3,
+        3,
+        LogLevel::Error,
+        "fs",
+        "Disk ALPHA full",
+    ));
+    assert_eq!(logs.filtered_count(), 3);
+    logs.set_min_level(LogLevel::Warn);
+    assert_eq!(logs.filtered_count(), 2);
+    logs.set_filter_query("alpha");
+    assert_eq!(logs.filtered_indices(), vec![1, 2]);
+    assert_eq!(logs.visible_entries(1)[0].id, 3);
+    logs.set_follow_tail(false);
+    assert_eq!(logs.visible_entries(1)[0].id, 2);
+    logs.set_min_level(LogLevel::Trace);
+    logs.set_filter_query("");
+    let capped = LogStreamViewerModel::new(25, "Capped").with_max_entries(usize::MAX);
+    assert_eq!(capped.max_entries(), MAX_LOG_ENTRIES);
+    let mut ring = LogStreamViewerModel::new(26, "Ring").with_max_entries(4);
+    for i in 0..6u64 {
+        ring.push_entry(LogEntry::new(i + 1, i, LogLevel::Info, "t", "m"));
+    }
+    assert_eq!(ring.entries().len(), 4);
+    assert_eq!(ring.filtered_count(), 4);
+    assert_eq!(ring.entries().front().map(|e| e.id), Some(3));
+    assert_eq!(ring.entries().back().map(|e| e.id), Some(6));
+
+    // ShortcutHelpSheet: Unicode-folded matching across category, chord, and description.
+    let mut sheet = ShortcutHelpSheetModel::new(
+        24,
+        "Shortcuts",
+        vec![
+            ShortcutEntry::new(1, "Editor", "Cmd+P", "Quick Open"),
+            ShortcutEntry::new(2, "Nav", "Alt+A", "Minimize Approval"),
+        ],
+        true,
+    );
+    sheet.set_filter_query("alt+a");
+    assert_eq!(sheet.filtered_indices(), vec![1]);
+    sheet.set_filter_query("quick");
+    assert_eq!(sheet.filtered_indices(), vec![0]);
+}

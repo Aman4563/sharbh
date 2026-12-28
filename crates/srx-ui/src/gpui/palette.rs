@@ -653,6 +653,22 @@ pub fn render_settings(
                                 view.shell.font_profile().effective.as_str()
                             )),
                     )
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let font_stepper = srx_kit::NumericStepperModel::new(
+                            14,
+                            "Editor Font Size",
+                            10,
+                            28,
+                            1,
+                            14,
+                        )
+                        .with_unit("px");
+                        crate::gpui::widgets::render_numeric_stepper_div(
+                            "editor-font-size",
+                            &font_stepper,
+                            &ctrl_style,
+                        )
+                    }))
                     .into_any_element()
             }
             SettingsSection::Agent => div()
@@ -2096,6 +2112,46 @@ pub fn render_settings(
                             &ctrl_style,
                         ),
                     ))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let cap_chips = srx_kit::ChipGroupModel::new(
+                            15,
+                            "Plugin Capabilities",
+                            vec![
+                                srx_kit::ChipItem::new(1, "MCP").with_selected(true),
+                                srx_kit::ChipItem::new(2, "Tools").with_selected(true),
+                                srx_kit::ChipItem::new(3, "Hooks"),
+                                srx_kit::ChipItem::new(4, "LSP"),
+                            ],
+                            true,
+                        );
+                        crate::gpui::widgets::render_chip_group_div(
+                            "plugin-capabilities",
+                            &cap_chips,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let quick_menu = srx_kit::ContextMenuModel::new(
+                            16,
+                            "Plugin Quick Actions",
+                            vec![
+                                srx_kit::MenuItem::action(1, "Reload Manifest")
+                                    .with_shortcut("Ctrl+R"),
+                                srx_kit::MenuItem::action(2, "Inspect Tools"),
+                                srx_kit::MenuItem::separator(3),
+                                srx_kit::MenuItem::action(4, "Disable Plugin").with_disabled(kiosk),
+                            ],
+                            0,
+                            0,
+                            true,
+                        );
+                        crate::gpui::widgets::render_context_menu_div(
+                            "plugin-quick-actions",
+                            &quick_menu,
+                            view.approval_capsule_open,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(
                         div()
                             .id("set-open-plugins-inspector")
@@ -2198,7 +2254,39 @@ pub fn render_settings(
                                     .into_any_element(),
                             ),
                         ),
-                    );
+                    )
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let entries: Vec<srx_kit::ShortcutEntry> = kb
+                            .rows()
+                            .iter()
+                            .take(12)
+                            .enumerate()
+                            .map(|(i, row)| {
+                                srx_kit::ShortcutEntry::new(
+                                    (i + 1) as u64,
+                                    row.source.as_str(),
+                                    row.key_chord.as_str(),
+                                    row.command_id.as_str(),
+                                )
+                            })
+                            .collect();
+                        let mut sheet = srx_kit::ShortcutHelpSheetModel::new(
+                            18,
+                            "Shortcut Reference",
+                            entries,
+                            true,
+                        );
+                        if !view.settings_desk.search.is_empty() {
+                            sheet.set_filter_query(&view.settings_desk.search);
+                        }
+                        crate::gpui::widgets::render_shortcut_help_sheet_div(
+                            "keybindings-sheet",
+                            &sheet,
+                            8,
+                            view.approval_capsule_open,
+                            &ctrl_style,
+                        )
+                    }));
                 for (idx, row) in kb.rows().iter().enumerate().take(18) {
                     let conflicts = kb.detect_conflicts(&row.key_chord, row.when_clause.as_deref());
                     let has_conflict = conflicts.len() > 1;
@@ -2584,6 +2672,40 @@ pub fn render_settings(
                         8,
                         &ctrl_style,
                     ))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let mut diag_logs =
+                            srx_kit::LogStreamViewerModel::new(17, "Runtime Diagnostics Log");
+                        diag_logs.push_entry(srx_kit::LogEntry::new(
+                            1,
+                            1,
+                            srx_kit::LogLevel::Info,
+                            "theme",
+                            format!("Active theme: {:?}", view.shell.theme_id()),
+                        ));
+                        diag_logs.push_entry(srx_kit::LogEntry::new(
+                            2,
+                            2,
+                            srx_kit::LogLevel::Info,
+                            "font",
+                            format!(
+                                "Active font: {}",
+                                view.shell.font_profile().effective.as_str()
+                            ),
+                        ));
+                        diag_logs.push_entry(srx_kit::LogEntry::new(
+                            3,
+                            3,
+                            srx_kit::LogLevel::Info,
+                            "mesh",
+                            format!("Observed {} mesh peer(s)", peer_table.rows().len()),
+                        ));
+                        crate::gpui::widgets::render_log_stream_viewer_div(
+                            "diagnostics-log",
+                            &diag_logs,
+                            6,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(
                         div()
                             .flex()

@@ -7,6 +7,8 @@ pub mod airgap;
 pub mod blobs;
 pub mod breakpoints;
 pub mod catalog;
+pub mod catalog_batch3;
+pub mod catalog_batch3_streams;
 pub mod components;
 pub mod composites;
 pub mod controls;
@@ -70,6 +72,15 @@ pub use catalog::{
     MAX_CRUMB_SEGMENTS, MAX_DIALOG_TEXT_BYTES, MAX_PROGRESS_BPS, MAX_PROGRESS_LABEL_BYTES,
     MAX_SPARKLINE_SAMPLES, MAX_TABLE_CELL_BYTES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
     ProgressMeterModel, SortOrder, TableColumn, TableRow,
+};
+pub use catalog_batch3::{
+    ChipGroupModel, ChipItem, ContextMenuModel, MAX_CHIP_LABEL_BYTES, MAX_CHIPS, MAX_MENU_ITEMS,
+    MAX_MENU_TEXT_BYTES, MAX_STEPPER_LABEL_BYTES, MAX_STEPPER_UNIT_BYTES, MenuItem, MenuItemKind,
+    NumericStepperModel,
+};
+pub use catalog_batch3_streams::{
+    LogEntry, LogLevel, LogStreamViewerModel, MAX_LOG_ENTRIES, MAX_LOG_MESSAGE_BYTES,
+    MAX_SHORTCUT_ENTRIES, MAX_SHORTCUT_TEXT_BYTES, ShortcutEntry, ShortcutHelpSheetModel,
 };
 pub use components::{
     APPROVAL_ESC_HINT, DRAG_DEADZONE_PX, EscOutcome, EscPrecedence, FocusModality, LocalEditGuard,

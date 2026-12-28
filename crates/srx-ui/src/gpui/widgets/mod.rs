@@ -2,6 +2,7 @@
 
 pub mod bars;
 pub mod catalog;
+pub mod catalog_batch3;
 pub mod composites;
 pub mod controls;
 pub mod input;
@@ -14,6 +15,11 @@ pub use bars::{OverflowBarEntry, render_overflow_bar};
 pub use catalog::{
     render_accordion_group, render_crumb_trail, render_crumb_trail_div, render_data_table,
     render_dialog_sheet, render_progress_meter, render_progress_meter_div,
+};
+pub use catalog_batch3::{
+    render_chip_group, render_chip_group_div, render_context_menu, render_context_menu_div,
+    render_log_stream_viewer, render_log_stream_viewer_div, render_numeric_stepper,
+    render_numeric_stepper_div, render_shortcut_help_sheet, render_shortcut_help_sheet_div,
 };
 pub use composites::{
     render_select, render_status_toast_bar, render_theme_picker, render_theme_picker_div,
