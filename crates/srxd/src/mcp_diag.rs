@@ -179,10 +179,7 @@ fn strip_terminal_controls(text: &str, preserve_newlines: bool) -> String {
             }
             continue;
         }
-        if matches!(
-            c,
-            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        ) {
+        if srx_proto::is_invisible_format(c) {
             continue;
         }
         if matches!(c, '\r' | '\n' | '\t') {
@@ -663,21 +660,7 @@ fn is_unsafe_worker_override_path(p: &std::path::Path) -> bool {
     s.is_empty()
         || s.trim() != s
         || s.len() > 4_096
-        || s.chars().any(|c| {
-            c.is_control()
-                || matches!(
-                    c,
-                    '\u{00AD}'
-                        | '\u{061C}'
-                        | '\u{200B}'..='\u{200F}'
-                        | '\u{2028}'..='\u{202E}'
-                        | '\u{2060}'..='\u{206F}'
-                        | '\u{3164}'
-                        | '\u{FEFF}'
-                        | '\u{FFF9}'..='\u{FFFB}'
-                        | '\u{E0000}'..='\u{E007F}'
-                )
-        })
+        || s.chars().any(srx_proto::is_invisible_or_control)
 }
 
 fn resolve_mcp_worker_bin() -> Result<std::path::PathBuf, String> {
@@ -1774,5 +1757,21 @@ mod worker_ipc_tests {
         let res: Result<serde_json::Value, String> =
             run_mcp_worker("probe", &oversized, std::time::Duration::from_secs(1));
         assert!(res.is_err());
+    }
+
+    #[test]
+    fn adr0034_mcp_diag_guards_cover_fillers_separators_and_tag_chars() {
+        for ch in ['\u{034F}', '\u{115F}', '\u{17B4}', '\u{180E}', '\u{FFA0}'] {
+            let bad = format!("/tmp/srx-{ch}mcp");
+            assert!(
+                is_unsafe_worker_override_path(std::path::Path::new(&bad)),
+                "expected override path rejected for U+{:04X}",
+                ch as u32
+            );
+        }
+        assert_eq!(
+            strip_terminal_controls("a\u{180E}\u{3164}\u{FFA0}\u{202E}\u{E0061}\n\tb", true),
+            "a\n\tb"
+        );
     }
 }

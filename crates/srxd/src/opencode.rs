@@ -181,16 +181,7 @@ fn sanitize_session_title(raw: &str, max_chars: usize) -> String {
     let mut cleaned = String::with_capacity(scrubbed.len());
     let mut prev_space = false;
     for ch in scrubbed.chars() {
-        if ch.is_ascii_control()
-            || matches!(
-                ch,
-                '\u{200E}'
-                    | '\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2066}'..='\u{2069}'
-                    | '\u{FEFF}'
-            )
-        {
+        if srx_proto::is_invisible_or_control(ch) {
             continue;
         }
         if ch.is_whitespace() {
@@ -398,15 +389,7 @@ fn workspace_pin_key(workspace_root: &Path) -> [u8; 16] {
 }
 
 fn is_invisible_pool_char(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
+    srx_proto::is_invisible_format(c)
 }
 
 pub(crate) fn validate_pool_ascii_ident(
@@ -3762,5 +3745,34 @@ mod tests {
 
         let _ = fs::remove_dir_all(&tmp);
         Ok(())
+    }
+
+    #[test]
+    fn adr0034_opencode_unicode_guards_strip_fillers_and_tag_chars() {
+        assert_eq!(
+            sanitize_session_title(
+                "  Clean\u{180E}\u{3164}\u{FFA0}\u{202E}\u{E0061} Title  ",
+                64
+            ),
+            "Clean Title"
+        );
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                is_invisible_pool_char(ch),
+                "opencode pool guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_invisible_pool_char('a'));
+        assert!(!is_invisible_pool_char('\n'));
     }
 }

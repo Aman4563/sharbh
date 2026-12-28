@@ -2772,12 +2772,7 @@ fn validate_patch_payload(patch: &str) -> Result<(), DaemonError> {
             "patch contains forbidden NUL byte".to_owned(),
         ));
     }
-    if patch.chars().any(|c| {
-        matches!(
-            c,
-            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        )
-    }) {
+    if patch.chars().any(srx_proto::is_invisible_format) {
         return Err(DaemonError::BadRequest(
             "patch contains forbidden BiDi override character".to_owned(),
         ));
@@ -2879,18 +2874,7 @@ fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 }
 
 fn is_bidi_or_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{200B}'..='\u{200D}'
-            | '\u{200E}'
-            | '\u{200F}'
-            | '\u{061C}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
+    srx_proto::is_invisible_format(c)
 }
 
 static PILL_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -3292,18 +3276,7 @@ fn capture_diff_stat(cwd: &Path) -> Result<String, DaemonError> {
 }
 
 const fn is_invisible_format_char(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFF9}'..='\u{FFFB}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
+    srx_proto::is_invisible_format(c)
 }
 
 #[cfg(unix)]
@@ -4703,5 +4676,41 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn adr0034_orchestration_guards_cover_fillers_separators_and_tag_chars() {
+        assert!(
+            validate_patch_payload("--- a/f.rs\n+++ b/f.rs\n@@ -1,1 +1,1 @@\n-a\n+b\n").is_ok()
+        );
+        for ch in [
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                validate_patch_payload(&format!(
+                    "--- a/f.rs\n+++ b/f.rs\n@@ -1,1 +1,1 @@\n-a\n+{ch}b\n"
+                ))
+                .is_err(),
+                "patch guard missed U+{:04X}",
+                ch as u32
+            );
+            assert!(
+                is_bidi_or_invisible(ch),
+                "is_bidi_or_invisible missed U+{:04X}",
+                ch as u32
+            );
+            assert!(
+                is_invisible_format_char(ch),
+                "is_invisible_format_char missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_bidi_or_invisible('a'));
+        assert!(!is_invisible_format_char('\n'));
     }
 }
