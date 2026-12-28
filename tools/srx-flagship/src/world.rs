@@ -1,9 +1,9 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
 use crate::core::sim::{
-    BowlMutator, BreakerMutator, CycleMutator, DriftMutator, GolfMutator, HockeyMutator,
-    Match3Mutator, MazeMutator, PinballMutator, PoolMutator, RollMutator, RunnerMutator,
-    StackMutator, StarMutator, TowerMutator, WorldPack,
+    BowlMutator, BreakerMutator, CrossMutator, CycleMutator, DriftMutator, GolfMutator,
+    HockeyMutator, Match3Mutator, MazeMutator, PinballMutator, PoolMutator, RollMutator,
+    RunnerMutator, StackMutator, StarMutator, TowerMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -71,6 +71,10 @@ impl WorldPack for SharbhWorld {
         "CYBER ROLL"
     }
 
+    fn cross_title(self) -> &'static str {
+        "CYBER CROSS"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -129,6 +133,10 @@ impl WorldPack for SharbhWorld {
 
     fn roll_mutator(self) -> RollMutator {
         RollMutator::CedarMagnet
+    }
+
+    fn cross_mutator(self) -> CrossMutator {
+        CrossMutator::CedarFreeze
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -260,6 +268,10 @@ impl WorldPack for SharbhWorld {
 
     fn roll_caption_start(self) -> &'static str {
         "WASD/Arrows tilt marble, Space/B activates Cedar Magnet rail-guard. Reach the vortex."
+    }
+
+    fn cross_caption_start(self) -> &'static str {
+        "WASD/Arrows hop lanes, Space/B triggers Cedar Freeze to halt traffic. Reach sanctuary."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

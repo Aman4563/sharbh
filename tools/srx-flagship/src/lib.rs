@@ -1028,4 +1028,33 @@ mod tests {
         assert!(!frame.instances.is_empty());
         assert!(emit_boot_js().contains("gid===15"));
     }
+
+    #[test]
+    fn cyber_cross_initializes_hops_and_renders() {
+        use crate::core::cross::CrossGame;
+        use crate::core::protocol::{GAME_ID_CROSS, IN_JUMP, IN_SWAP};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_CROSS, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("cross init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok_and(|n| n > 1_000));
+
+        let mut g = CrossGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_JUMP | IN_SWAP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert_eq!(g.row(), 1);
+        assert!(g.score() >= 40);
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(emit_boot_js().contains("gid===16"));
+    }
 }

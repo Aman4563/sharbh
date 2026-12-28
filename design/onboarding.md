@@ -325,10 +325,10 @@ Each Trika repository (`sharbh`, standalone submodule `prangri/` at [Tantrh/pran
 `Tantrh/mandrh` (`mn`, `ADR-0033`) now matches the Trika onboarding layout across all four Vyuha repositories.
 
 * **Onboarding hub and front-doors:** `learn/` holds `README.md`, `quickstart.md`, `intern.md`, `developer.md`, `architect.md`, `manager.md`, `cookbook-mn0.md` through `cookbook-mn3.md`, and `troubleshooting.md`. Canonical doors sit in `.agents/doors/{onboard,start,land}.md`.
-* **Practice katas (`rustc_test`):** `learn/katas.yaml` registers fifteen offline exercises. All four Vyuha repositories now ship `60` offline katas (`15` each) and `20` cookbooks (`5` each, including `cookbook-pr.md`). `cargo xtask learn` runs edits inside gitignored `.srx/learn-scratch/` (not an OS security sandbox).
+* **Practice katas (`rustc_test`):** `learn/katas.yaml` registers sixteen offline exercises. All four Vyuha repositories now ship `64` offline katas (`16` each) and `20` cookbooks (`5` each, including `cookbook-pr.md`). `cargo xtask learn` runs edits inside gitignored `.srx/learn-scratch/` (not an OS security sandbox).
 * **Shared parity core:** `crates/mn-xtask/src/learn_core.rs` locks SHA-256 `d26521a09ca92ff3bce95ab47763eb96cb3d9a6948c0510a1dcec9252380300c`. That file is byte-identical across `shulni`, `prangri`, `sharbh`, and `mandrh`.
 * **Static portal routes:** `crates/mn-site` publishes `mandrh.dev/learn/`, `mandrh.dev/learn/<slug>/`, and `mandrh.dev/learn/katas/` under `script-src 'self'` (`assets/prefs.js`, `0 B` WASM).
-* **Playable labs and games:** `mandrh.dev/play/` hosts the Live Compartment Studio (`mn-island`), six 3D OS arcade games (`mn-arcade`), and fifteen 3D flagship games (`mn-flagship`). Those fifteen titles cover `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, `cue`, `bowl`, `rink`, `stack`, `maze`, `cycle`, and `roll`. All four Vyuha repositories share one `60`-game, `15`-genre flagship directory, `60` offline katas (`15` each), and `20` cookbooks (`5` each).
+* **Playable labs and games:** `mandrh.dev/play/` hosts the Live Compartment Studio (`mn-island`), six 3D OS arcade games (`mn-arcade`), and sixteen 3D flagship games (`mn-flagship`). Those sixteen titles cover `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, `cue`, `bowl`, `rink`, `stack`, `maze`, `cycle`, `roll`, and `cross`. All four Vyuha repositories share one `64`-game, `16`-genre flagship directory, `64` offline katas (`16` each), and `20` cookbooks (`5` each).
 
 ---
 
