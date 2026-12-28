@@ -10,8 +10,8 @@ use crate::ddl::{
     KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_USER_VERSION, KERNEL_V11_DDL,
     KERNEL_V11_USER_VERSION, KERNEL_V12_DDL, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
     KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_USER_VERSION, apply_pragmas,
-    is_invisible_format, open_db_nofollow, prepare_db_and_sidecars_0600,
-    verify_sidecars_0600_lstat,
+    is_invisible_format, open_db_nofollow, open_db_read_only_nofollow,
+    prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
@@ -492,6 +492,31 @@ impl KernelStore {
         let conn = Connection::open_in_memory()
             .map_err(|e| KernelError::Storage(format!("open memory kernel db failed: {e}")))?;
         Self::init(conn, true, None, system_now_ns(), None)
+    }
+
+    /// Opens an existing on-disk `srx-kernel.db` strictly read-only without running DDL.
+    ///
+    /// Rejects missing files, symlinks, non-regular files, and uninitialized or future schemas.
+    pub fn open_read_only(path: &Path) -> Result<Self, KernelError> {
+        let conn = open_db_read_only_nofollow(path)?;
+        conn.pragma_update(None, "query_only", "ON")
+            .map_err(|e| KernelError::Storage(format!("set query_only pragma failed: {e}")))?;
+        conn.busy_timeout(std::time::Duration::from_millis(2000))
+            .map_err(|e| KernelError::Storage(format!("set busy_timeout failed: {e}")))?;
+        let current_ver: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| KernelError::Storage(format!("read kernel user_version failed: {e}")))?;
+        if current_ver == 0 || current_ver > KERNEL_SCHEMA_VERSION {
+            return Err(KernelError::Storage(format!(
+                "unsupported kernel user_version {current_ver}; expected 1..={KERNEL_SCHEMA_VERSION}"
+            )));
+        }
+        Ok(Self {
+            conn: Mutex::new(conn),
+            db_path: Some(path.to_path_buf()),
+            host_budget_bytes: AtomicU64::new(0),
+            _custody_lock: None,
+        })
     }
 
     /// Updates the usable host memory budget enforced by [`ResourceLeaseBroker::request_slot`].
@@ -10260,6 +10285,37 @@ mod local_automation_tests {
         assert!(!store.delete_local_automation(aid)?);
 
         let _ = std::fs::remove_file(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn open_read_only_succeeds_alongside_writer_and_rejects_writes() -> Result<(), KernelError> {
+        let tmp = std::env::temp_dir().join(format!("srx-store-ro-test-{}.db", Uuid::now_v7()));
+        let writer = KernelStore::open(&tmp)?;
+        let aid = *Uuid::now_v7().as_bytes();
+        let rec = LocalAutomationRecord {
+            automation_id: aid,
+            repo_root: "/tmp/repo".to_owned(),
+            cron_expr: "*/5 * * * *".to_owned(),
+            prompt_text: "Read-only check".to_owned(),
+            autonomy_mode: 0,
+            egress_tier: 0,
+            enabled: true,
+            last_run_ns: None,
+            created_ns: 1_000,
+        };
+        writer.upsert_local_automation(&rec)?;
+
+        let reader = KernelStore::open_read_only(&tmp)?;
+        assert_eq!(reader.get_local_automation(aid)?, Some(rec));
+        assert!(reader.delete_local_automation(aid).is_err());
+
+        drop(reader);
+        drop(writer);
+        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(tmp.with_extension("db-wal"));
+        let _ = std::fs::remove_file(tmp.with_extension("db-shm"));
+        let _ = std::fs::remove_file(tmp.with_extension("db.lock"));
         Ok(())
     }
 }

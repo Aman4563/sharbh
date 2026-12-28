@@ -627,7 +627,7 @@ fn cmd_org_status(org_scope: Option<String>, state_dir: &Path, json: bool) -> Re
             ));
         }
         Ok(_) => {
-            let store = KernelStore::open(&db_path)
+            let store = KernelStore::open_read_only(&db_path)
                 .map_err(|e| format!("open '{}': {e}", db_path.display()))?;
             match org_scope {
                 Some(scope) => store
