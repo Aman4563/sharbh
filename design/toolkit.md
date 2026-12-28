@@ -324,6 +324,17 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/prangri` | `01adeab` | Added `Cargo.lock` zero-external-crate validation to `pn-xtask sbom --check`. |
 | `Tantrh/prangri` | `8618a35` | Synced nineteen layout vectors and added `SplitMix64` differential tests in `pn-shell`. |
 | `Tantrh/prangri` | `90e9a54` | Added exhaustive Unicode width and wrap dual-run parity tests in `pn-ffi`. |
+| `Tantrh/sharbh` | `89f2f3388` | Added `tools/` manifest scan to `K-INV-15a` walls. |
+| `Tantrh/sharbh` | `c90fe38b4` | Marked `design/toolkit.md` as `Implemented` and recorded parity commits. |
+| `Tantrh/sharbh` | `96fbc74ef` | Wired clamped modals and sanitized `SrxTextInput` across `srx-ui` desktop views. |
+| `Tantrh/sharbh` | `10c9b4b8f` | Wired focus-stable panels and subview shell into `srx-ui` desktop views. |
+| `Tantrh/sharbh` | `afacbb1f4` | Wired priority overflow bar into the desktop status bar in `srx-ui`. |
+| `Tantrh/sharbh` | `3842d691e` | Resolved pre-existing clippy lints in `srx-ui` `gpui` tests. |
+| `Tantrh/sharbh` | `5fa6eb1c3` | Wired composite toggle and theme picker presenters into `srx-ui` settings. |
+| `Tantrh/sharbh` | `ba54a1ba2` | Added `srx-kit` presenters and wired modal and progress bars in `srx-tui`. |
+| `Tantrh/sharbh` | `0abc54d3d` | Added zero-JS HTML presenters and wired status and progress views in `srx-web`. |
+| `Tantrh/sharbh` | `d69290da7` | Wired priority overflow bar into the bottom hint bar in `srx-tui`. |
+| `Tantrh/sharbh` | `5cebcbda8` | Added serializable widget snapshots backed by `srx-kit` in `srx-mobile` without ABI changes. |
 
 ---
 
