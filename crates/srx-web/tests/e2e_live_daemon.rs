@@ -4547,6 +4547,21 @@ done\n",
         let dec_json: Value = serde_json::from_str(&dec_resp.body).unwrap_or_default();
         assert_eq!(dec_json["waterline"]["workspace_id"], "ws-airgap-01");
         assert_eq!(dec_json["waterline"]["signature_hex"], g175_sig);
+        assert_eq!(
+            dec_json["summary_line"],
+            "[QR:3/3 SIG:UNVERIFIED AIRGAP] ws-airgap-01 @ aaaaaaaaaaaa"
+        );
+        let card_html = dec_json["card_html"].as_str().unwrap_or_default();
+        assert!(!card_html.is_empty());
+        assert!(card_html.contains("optical-frontier-card"));
+        assert!(card_html.contains("SIG:UNVERIFIED"));
+        assert!(card_html.contains("AirgapLocal"));
+        assert!(card_html.contains("ws-airgap-01"));
+        let card_lower = card_html.to_ascii_lowercase();
+        assert!(!card_lower.contains("<script"));
+        assert!(!card_lower.contains("javascript:"));
+        assert!(!card_lower.contains("onload="));
+        assert!(!card_lower.contains("onclick="));
 
         let bad_dec = {
             let h = spawn_one_shot(Arc::clone(&airgap_server));

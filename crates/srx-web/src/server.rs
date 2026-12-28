@@ -13342,12 +13342,27 @@ fn dispatch(
                 .map_err(|e| WebError::BadRequest(format!("Invalid optical frames JSON: {e}")))
                 .and_then(|body| {
                     let count = body.frames.len();
-                    srx_sys::decode_frontier_optical_frames(&body.frames)
-                        .map(|waterline| (waterline, count))
-                        .map_err(|e| WebError::BadRequest(e.to_string()))
+                    let waterline = srx_sys::decode_frontier_optical_frames(&body.frames)
+                        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+                    let frame_count_u8 = u8::try_from(count).map_err(|_| {
+                        WebError::BadRequest("Optical frame count exceeds u8 range.".to_owned())
+                    })?;
+                    let repo_head_short: String =
+                        waterline.repo_head_oid_hex.chars().take(12).collect();
+                    let view = srx_kit::OpticalFrontierSurfaceView::try_new(
+                        &waterline.workspace_id,
+                        &repo_head_short,
+                        frame_count_u8,
+                        false,
+                        cfg.egress == EgressTier::AirgapLocal,
+                    )
+                    .map_err(|e| WebError::BadRequest(format!("Invalid optical view: {e}")))?;
+                    let summary_line = view.summary_line();
+                    let card_html = crate::ui::render_optical_frontier_card_html(&view);
+                    Ok((waterline, count, summary_line, card_html))
                 });
             match res {
-                Ok((waterline, frame_count)) => {
+                Ok((waterline, frame_count, summary_line, card_html)) => {
                     record_audit(
                         auth,
                         now_ns,
@@ -13361,6 +13376,8 @@ fn dispatch(
                         json!({
                             "waterline": waterline,
                             "frame_count": frame_count,
+                            "summary_line": summary_line,
+                            "card_html": card_html,
                             "airgap_allowed": true,
                             "airgap_enforced": cfg.egress == EgressTier::AirgapLocal,
                         }),
