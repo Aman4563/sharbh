@@ -14,6 +14,7 @@ mod git_writer;
 mod gix_reader;
 mod hunk;
 mod refinery;
+mod reftable;
 mod runner;
 mod schema;
 mod swimlane;
@@ -48,6 +49,11 @@ pub use hunk::{
 pub use refinery::{
     ConflictResolutionAction, InMemoryTasteDiffFeed, LocalRefineryQueue, MAX_REFINERY_QUEUE_ITEMS,
     MergeTreeOutcome, RefineryRecoveryPlan,
+};
+pub use reftable::{
+    MAX_REFTABLE_BYTES, MAX_REFTABLE_REFS, MAX_REFTABLE_TABLES, MAX_SYMREF_DEPTH, REFTABLE_MAGIC,
+    ReftableHeader, ReftableRefRecord, ReftableStack, ReftableTable, ReftableValue,
+    ReftableVersion, parse_reftable_bytes,
 };
 pub use runner::{
     DEFAULT_MAX_STDERR_BYTES, DEFAULT_MAX_STDOUT_BYTES, GitCapabilities, GitVersion,

@@ -170,9 +170,11 @@ flowchart TD
 ### Spec and ADR Synchronization Status
 
 * Accepted [ADR-0035](../adr/0035-protocols.md) amends [ADR-0006](../adr/0006-transport.md), [ADR-0015](../adr/0015-plugin.md), [ADR-0029](../adr/0029-ptc.md), and [ADR-0032](../adr/0032-codemode.md).
-* Waves `0`, `1A`, `1B` (core), `2A`, and `2B` are implemented on `main` across `srx-proto`, `srx-sandbox`, `srx-editor`, `srxd`, `srx-kernel`, `srx-mcp`, `srx-index`, `srx-debug`, `srx-telemetry`, `srx-verify`, `srx-llm`, `srx-agent`, and `srx`.
+* Waves `0`, `1A`, `1B`, `2A`, and `2B` are implemented on `main` across `srx-proto`, `srx-sandbox`, `srx-editor`, `srxd`, `srx-kernel`, `srx-mcp`, `srx-index`, `srx-debug`, `srx-telemetry`, `srx-verify`, `srx-llm`, `srx-agent`, and `srx`.
+* The `v0.2.0` pure-Rust modules landed on `main`: `srx-webview` `ui://` HTML validator and bridge, zero-`protoc` binary `.scip` decoder, pure-Rust `SharbhLspServer`, `A2A v1.0`, and `AG-UI` SSE.
+* The `v0.4.0` infrastructure modules landed on `main`: pure-Rust Git 3.0 binary reftable reader (`srx-vcs`), RFC 9114 HTTP/3 and WebTransport framing (`srx-relay`), `WASI 0.3` dual-world negotiation (`srx-wit`), and `wasmtime 48.0.12` `aot-wasmtime` (`srx-wasm`).
 * Updated [design/README.md](./README.md), [adr/README.md](../adr/README.md), [specs/README.md](../specs/README.md), [specs/proto.md](../specs/proto.md), [specs/compute.md](../specs/compute.md), [specs/agent.md](../specs/agent.md), [specs/sandbox.md](../specs/sandbox.md), [features/freeze.md](../features/freeze.md), [design/roadmap.md](./roadmap.md), [design/settings.md](./settings.md), and `.agents/rules/sharbh.md` (rendered to [AGENTS.md](../AGENTS.md)).
-* Deferred follow-ons: `srx-webview` HTML `ui://` frames (`ADR-0015`), binary `.scip` protobuf ingestion (`FF-017`), `wasmtime` `WASI 0.3` AOT (`ADR-0007`), and dossier-driven `features/ledger.yaml` refreshes.
+* Remaining follow-ons: dossier-driven `features/ledger.yaml` refreshes and live UDP/QUIC transport binding after a QUIC crate clears license audit.
 
 ## Research Evidence Base
 

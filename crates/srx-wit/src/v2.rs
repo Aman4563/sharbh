@@ -91,6 +91,84 @@ impl WitPolicyGateVerdict {
     }
 }
 
+/// Supported WASI Component Model interface version tracks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WasiWorldVersion {
+    /// WASI Preview 2 (`0.2.x`).
+    Preview2,
+    /// WASI Preview 3 (`0.3.x`, preferred default).
+    Preview3,
+}
+
+const DENIED_AMBIENT_WASI_PREFIXES: &[&str] = &[
+    "wasi:filesystem/",
+    "wasi:sockets/",
+    "wasi:http/",
+    "wasi:cli/environment@",
+    "wasi:cli/exit@",
+    "wasi:cli/run@",
+];
+
+/// Classifies a `wasi:<pkg>/<iface>@<semver>` identifier into `Preview2` or `Preview3`,
+/// permanently rejecting ambient host capabilities across both version tracks.
+pub fn classify_wasi_interface_version(interface_id: &str) -> Result<WasiWorldVersion, WitError> {
+    let iface = WitInterfaceId::parse(interface_id)?;
+    let raw = iface.as_str();
+    if !raw.starts_with("wasi:") {
+        return Err(WitError::InvalidInterfaceId(format!(
+            "interface '{raw}' is not in the 'wasi:' namespace"
+        )));
+    }
+    for prefix in DENIED_AMBIENT_WASI_PREFIXES {
+        if raw.starts_with(prefix) {
+            return Err(WitError::UndeclaredCapability(format!(
+                "ambient host interface '{raw}' is permanently denied"
+            )));
+        }
+    }
+    let Some((_, version)) = raw.rsplit_once('@') else {
+        return Err(WitError::InvalidInterfaceId(format!(
+            "WASI interface '{raw}' is missing @version suffix"
+        )));
+    };
+    let mut parts = version.split('.');
+    let major = parts.next();
+    let minor = parts.next();
+    let patch = parts.next();
+    let extra = parts.next();
+    if extra.is_some()
+        || !patch.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Err(WitError::InvalidInterfaceId(format!(
+            "WASI interface '{raw}' has invalid version '{version}'"
+        )));
+    }
+    match (major, minor) {
+        (Some("0"), Some("3")) => Ok(WasiWorldVersion::Preview3),
+        (Some("0"), Some("2")) => Ok(WasiWorldVersion::Preview2),
+        _ => Err(WitError::InvalidInterfaceId(format!(
+            "unsupported WASI version '{version}' in '{raw}'"
+        ))),
+    }
+}
+
+/// Selects the preferred WASI world version, favoring `Preview3` over `Preview2`.
+pub fn negotiate_wasi_world_version(
+    requested: &[WasiWorldVersion],
+) -> Result<WasiWorldVersion, WitError> {
+    if requested.is_empty() {
+        return Err(WitError::InvalidManifest(
+            "at least one WASI world version must be offered".to_owned(),
+        ));
+    }
+    if requested.contains(&WasiWorldVersion::Preview3) {
+        Ok(WasiWorldVersion::Preview3)
+    } else {
+        Ok(WasiWorldVersion::Preview2)
+    }
+}
+
 /// Modular least-privilege `sharbh:core@2.0.0` WASI plugin worlds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -486,6 +564,48 @@ mod tests {
             MAX_CAS_HANDLE_BYTES + 1
         );
         assert!(serde_json::from_str::<OpaqueCasHandle>(&bad_oversize).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn classifies_and_negotiates_wasi_preview2_and_preview3() -> Result<(), WitError> {
+        assert_eq!(
+            classify_wasi_interface_version("wasi:clocks/monotonic-clock@0.3.0")?,
+            WasiWorldVersion::Preview3
+        );
+        assert_eq!(
+            classify_wasi_interface_version("wasi:clocks/monotonic-clock@0.2.3")?,
+            WasiWorldVersion::Preview2
+        );
+        assert!(classify_wasi_interface_version("wasi:clocks/monotonic-clock@0.1.0").is_err());
+        assert!(classify_wasi_interface_version("sharbh:core/policy-gate@2.0.0").is_err());
+
+        for denied in [
+            "wasi:filesystem/types@0.2.0",
+            "wasi:filesystem/types@0.3.0",
+            "wasi:sockets/tcp@0.3.0",
+            "wasi:http/outgoing-handler@0.2.2",
+            "wasi:http/outgoing-handler@0.3.0",
+            "wasi:cli/environment@0.3.0",
+        ] {
+            assert!(matches!(
+                classify_wasi_interface_version(denied),
+                Err(WitError::UndeclaredCapability(_))
+            ));
+        }
+
+        assert_eq!(
+            negotiate_wasi_world_version(&[
+                WasiWorldVersion::Preview2,
+                WasiWorldVersion::Preview3,
+            ])?,
+            WasiWorldVersion::Preview3
+        );
+        assert_eq!(
+            negotiate_wasi_world_version(&[WasiWorldVersion::Preview2])?,
+            WasiWorldVersion::Preview2
+        );
+        assert!(negotiate_wasi_world_version(&[]).is_err());
         Ok(())
     }
 }

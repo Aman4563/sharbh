@@ -132,6 +132,23 @@ impl VcsReader for GixVcsReader {
             });
         }
 
+        // Pure-Rust fast path for standard `.git/reftable` repositories without spawning `git`.
+        if self.ref_backend == RefBackend::Reftable {
+            let reftable_dir = self.repo_root.join(".git").join("reftable");
+            if let Ok(meta) = std::fs::symlink_metadata(&reftable_dir)
+                && meta.file_type().is_dir()
+                && !meta.file_type().is_symlink()
+                && reftable_dir.join("tables.list").is_file()
+            {
+                let stack = crate::reftable::ReftableStack::load_from_reftable_dir(&reftable_dir)?;
+                if let Some(oid) = stack.resolve_ref(ref_name)? {
+                    self.check_oid_algo(&oid)?;
+                    return Ok(Some(oid));
+                }
+                return Ok(None);
+            }
+        }
+
         if ref_name == "HEAD" {
             let (code, stdout, stderr) = self.runner.run_status(
                 &self.repo_root,

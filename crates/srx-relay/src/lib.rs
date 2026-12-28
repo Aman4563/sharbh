@@ -6,6 +6,7 @@
 pub mod bridge;
 pub mod config;
 pub mod gateway;
+pub mod h3_wt;
 pub mod proxy;
 pub mod push;
 pub mod sni;
@@ -24,6 +25,18 @@ pub use gateway::{
     GatewayConfig, MAX_CONCURRENT_SVG_VALIDATIONS, MAX_P256_NONCES_PER_DEVICE,
     MAX_SSE_HUB_SUBSCRIBER_BYTES, MEDIA_STREAM_SLICE_BYTES, compute_websocket_accept,
     dedup_capacity_refusals_total, relay_midbody_teardowns_total, serve_gateway,
+};
+pub use h3_wt::{
+    CAPSULE_CLOSE_WEBTRANSPORT_SESSION, CAPSULE_DRAIN_WEBTRANSPORT_SESSION, H3_ALPN,
+    H3_FRAME_CANCEL_PUSH, H3_FRAME_DATA, H3_FRAME_GOAWAY, H3_FRAME_HEADERS, H3_FRAME_MAX_PUSH_ID,
+    H3_FRAME_SETTINGS, H3_SETTING_ENABLE_CONNECT_PROTOCOL, H3_SETTING_H3_DATAGRAM,
+    H3_SETTING_MAX_FIELD_SECTION_SIZE, H3_SETTING_QPACK_BLOCKED_STREAMS,
+    H3_SETTING_QPACK_MAX_TABLE_CAPACITY, H3_SETTING_WEBTRANSPORT_MAX_SESSIONS, H3Frame,
+    MAX_H3_FRAME_BYTES, MAX_H3_SETTINGS_ENTRIES, MAX_QUIC_VARINT, MAX_WT_CLOSE_REASON_BYTES,
+    MAX_WT_DATAGRAM_BYTES, WebTransportCapsule, WebTransportConnectRequest, WebTransportDatagram,
+    WebTransportPolicy, decode_h3_frame, decode_quic_varint, decode_wt_capsule, decode_wt_datagram,
+    default_webtransport_h3_settings, encode_h3_frame, encode_quic_varint, encode_wt_capsule,
+    encode_wt_datagram, validate_webtransport_handshake,
 };
 pub use proxy::{connect_via_http_proxy, connect_via_socks5_domain};
 pub use push::{

@@ -34,6 +34,7 @@ pub use manifest::{
     SigstorePin, manifest_signing_digest, sign_plugin_manifest, verify_plugin_manifest,
 };
 pub use v2::{
-    MAX_CAS_HANDLE_BYTES, OpaqueCasHandle, WasiPluginWorldKind, WitPolicyGateVerdict,
+    MAX_CAS_HANDLE_BYTES, OpaqueCasHandle, WasiPluginWorldKind, WasiWorldVersion,
+    WitPolicyGateVerdict, classify_wasi_interface_version, negotiate_wasi_world_version,
     validate_wasi_capability_proof,
 };
