@@ -776,3 +776,139 @@ fn fingerprint_taste_event(ev: &TasteDiffEvent) -> [u8; 32] {
     h.update(&ev.decided_ns.to_le_bytes());
     *h.finalize().as_bytes()
 }
+
+/// Timeout budget for the Tier 0 `git --version` probe (`100 ms`, `ADR-0040`).
+pub const TIER0_GIT_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Minimum `git` version providing `git merge-tree --write-tree` (`2.38.0`).
+pub const MIN_MERGE_TREE_GIT_VERSION: crate::GitVersion = crate::GitVersion {
+    major: 2,
+    minor: 38,
+    patch: 0,
+};
+
+/// Returns `true` when `version` supports `git merge-tree --write-tree`.
+pub fn supports_git_merge_tree_write_tree(version: crate::GitVersion) -> bool {
+    version >= MIN_MERGE_TREE_GIT_VERSION
+}
+
+/// Pair of worktrees and their active `file_edit_intents` paths for Tier 0 conflict screening.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tier0IntentOverlap {
+    pub worktree_a: String,
+    pub worktree_b: String,
+    pub rel_paths_a: Vec<String>,
+    pub rel_paths_b: Vec<String>,
+}
+
+fn deterministic_conflict_id(
+    tier_tag: &str,
+    worktree_a: &str,
+    worktree_b: &str,
+    key: &str,
+) -> [u8; 16] {
+    let mut h = blake3::Hasher::new();
+    hash_lp(&mut h, tier_tag.as_bytes());
+    hash_lp(&mut h, worktree_a.as_bytes());
+    hash_lp(&mut h, worktree_b.as_bytes());
+    hash_lp(&mut h, key.as_bytes());
+    let mut id = [0u8; 16];
+    id.copy_from_slice(&h.finalize().as_bytes()[..16]);
+    id
+}
+
+/// Evaluates Tier 0 conflicts from `file_edit_intents` overlap and optional `git merge-tree` result.
+///
+/// Falls back to `GraphCompleteness::Partial` when `git` is missing or older than `2.38.0`.
+pub fn evaluate_tier0_conflicts(
+    overlap: &Tier0IntentOverlap,
+    git_version: Option<crate::GitVersion>,
+    merge_tree_outcome: Option<&MergeTreeOutcome>,
+) -> Vec<srx_proto::SemanticConflict> {
+    use std::collections::BTreeSet;
+
+    let has_modern_git = git_version.is_some_and(supports_git_merge_tree_write_tree);
+    let completeness = if has_modern_git && merge_tree_outcome.is_some() {
+        srx_proto::GraphCompleteness::Exact
+    } else {
+        srx_proto::GraphCompleteness::Partial
+    };
+
+    let mut conflicts = Vec::new();
+    let mut blocked_paths = BTreeSet::new();
+    if has_modern_git
+        && let Some(MergeTreeOutcome::Conflict {
+            conflicting_paths, ..
+        }) = merge_tree_outcome
+    {
+        for path in conflicting_paths {
+            blocked_paths.insert(path.clone());
+            conflicts.push(srx_proto::SemanticConflict {
+                conflict_id: deterministic_conflict_id(
+                    "tier0",
+                    &overlap.worktree_a,
+                    &overlap.worktree_b,
+                    path,
+                ),
+                worktree_a: overlap.worktree_a.clone(),
+                worktree_b: overlap.worktree_b.clone(),
+                tier: srx_proto::ConflictTier::Tier0Merge,
+                symbol_key: path.clone(),
+                severity: srx_proto::ConflictSeverity::Block,
+                completeness,
+                resolved_ns: None,
+            });
+        }
+    }
+
+    let set_a: BTreeSet<&str> = overlap.rel_paths_a.iter().map(String::as_str).collect();
+    let set_b: BTreeSet<&str> = overlap.rel_paths_b.iter().map(String::as_str).collect();
+    for path in set_a.intersection(&set_b) {
+        if blocked_paths.contains(*path) {
+            continue;
+        }
+        conflicts.push(srx_proto::SemanticConflict {
+            conflict_id: deterministic_conflict_id(
+                "tier0",
+                &overlap.worktree_a,
+                &overlap.worktree_b,
+                path,
+            ),
+            worktree_a: overlap.worktree_a.clone(),
+            worktree_b: overlap.worktree_b.clone(),
+            tier: srx_proto::ConflictTier::Tier0Merge,
+            symbol_key: (*path).to_owned(),
+            severity: srx_proto::ConflictSeverity::Warn,
+            completeness,
+            resolved_ns: None,
+        });
+    }
+    conflicts
+}
+
+/// Converts a speculative Tier 2 `MergeTreeOutcome::Conflict` into `SemanticConflict` records.
+pub fn tier2_conflicts_from_merge_outcome(
+    worktree_a: &str,
+    worktree_b: &str,
+    outcome: &MergeTreeOutcome,
+) -> Vec<srx_proto::SemanticConflict> {
+    let MergeTreeOutcome::Conflict {
+        conflicting_paths, ..
+    } = outcome
+    else {
+        return Vec::new();
+    };
+    conflicting_paths
+        .iter()
+        .map(|path| srx_proto::SemanticConflict {
+            conflict_id: deterministic_conflict_id("tier2", worktree_a, worktree_b, path),
+            worktree_a: worktree_a.to_owned(),
+            worktree_b: worktree_b.to_owned(),
+            tier: srx_proto::ConflictTier::Tier2Refinery,
+            symbol_key: path.clone(),
+            severity: srx_proto::ConflictSeverity::Block,
+            completeness: srx_proto::GraphCompleteness::Exact,
+            resolved_ns: None,
+        })
+        .collect()
+}

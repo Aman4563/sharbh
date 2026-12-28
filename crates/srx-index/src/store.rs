@@ -858,6 +858,63 @@ impl SqliteSearchIndex {
         Ok(())
     }
 
+    /// Loads normalized non-truncated `SCIP` export signature hashes for `file_id` (`ADR-0040`).
+    pub fn load_scip_export_hashes(
+        &self,
+        file_id: &str,
+    ) -> Result<crate::scip::ExportSignatureSnapshot, IndexError> {
+        if !crate::scip::is_supported_scip_file(file_id) {
+            return Ok(crate::scip::ExportSignatureSnapshot {
+                file_id: file_id.to_owned(),
+                hashes: BTreeMap::new(),
+                completeness: srx_proto::GraphCompleteness::UnsupportedLang,
+            });
+        }
+        let conn = self.conn.lock().map_err(|_| lock_err())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT symbol_id, kind, signature
+                 FROM scip_symbols
+                 WHERE file_id = ?1
+                 ORDER BY symbol_id ASC",
+            )
+            .map_err(storage_err)?;
+        let iter = stmt
+            .query_map(params![file_id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(storage_err)?;
+        let mut hashes = BTreeMap::new();
+        let mut any_truncated = false;
+        for row in iter {
+            let (symbol_id, kind_s, signature) = row.map_err(storage_err)?;
+            let kind = crate::scip::ScipSymbolKind::from_str_lossy(&kind_s);
+            let (digest, truncated) =
+                crate::scip::hash_export_signature(kind, &symbol_id, &signature);
+            if truncated {
+                any_truncated = true;
+            }
+            hashes.insert(symbol_id, digest);
+        }
+        if hashes.len() >= crate::scip::MAX_SCIP_SYMBOLS_PER_FILE {
+            any_truncated = true;
+        }
+        let completeness = if any_truncated {
+            srx_proto::GraphCompleteness::Truncated
+        } else {
+            srx_proto::GraphCompleteness::Exact
+        };
+        Ok(crate::scip::ExportSignatureSnapshot {
+            file_id: file_id.to_owned(),
+            hashes,
+            completeness,
+        })
+    }
+
     /// Atomically replaces `scip_symbols` and `scip_edges` from extracted `SCIP` documents (`FF-017`).
     pub fn ingest_scip_documents(
         &self,

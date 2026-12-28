@@ -64,10 +64,12 @@ pub use query::{
     execute_flat_query, execute_flat_query_paged, parse_flat_query,
 };
 pub use scip::{
-    BinaryScipIndex, MAX_BINARY_SCIP_BYTES, MAX_SCIP_EDGES_PER_FILE, MAX_SCIP_FILE_BYTES,
-    MAX_SCIP_FILES_PER_WORKSPACE, MAX_SCIP_SYMBOLS_PER_FILE, ScipCallEdge, ScipDocument,
-    ScipGraphSummary, ScipSymbolDef, ScipSymbolKind, decode_binary_scip_index,
-    extract_scip_document, resolve_cross_file_edges, scan_workspace_scip_documents,
+    BinaryScipIndex, ExportSignatureSnapshot, MAX_BINARY_SCIP_BYTES, MAX_SCIP_EDGES_PER_FILE,
+    MAX_SCIP_FILE_BYTES, MAX_SCIP_FILES_PER_WORKSPACE, MAX_SCIP_SIGNATURE_BYTES,
+    MAX_SCIP_SYMBOLS_PER_FILE, ScipCallEdge, ScipDocument, ScipGraphSummary, ScipSymbolDef,
+    ScipSymbolKind, decode_binary_scip_index, diff_peer_worktree_exports, export_signature_hashes,
+    extract_scip_document, is_supported_scip_file, normalize_signature_span,
+    resolve_cross_file_edges, scan_workspace_scip_documents,
 };
 pub use srs::{
     SRS_EASE_DEFAULT_BP, SRS_EASE_MAX_BP, SRS_EASE_MIN_BP, SRS_MAX_DUE_LIST, SRS_MAX_INTERVAL_DAYS,

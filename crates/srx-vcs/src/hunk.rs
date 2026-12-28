@@ -612,3 +612,116 @@ pub fn build_hosting_permalink(
 
     Ok(format!("{base}{anchor}"))
 }
+
+/// Changed file entry consumed by [`group_hunks_deterministically`] (`0` LLM tokens).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangedFileHunks {
+    pub rel_path: String,
+    pub hunk_ids: Vec<String>,
+    pub symbol_keys: Vec<String>,
+}
+
+/// Computes a formatting-invariant symbol fingerprint:
+/// `BLAKE3(normalized_ast_kind || '\0' || normalized_name || '\0' || canonical_rel_path)`.
+pub fn compute_symbol_fingerprint(
+    ast_kind: &str,
+    name: &str,
+    rel_path: &str,
+) -> Result<[u8; 32], VcsError> {
+    let canonical_path = validate_rel_path(rel_path)?;
+    let norm_kind: String = ast_kind
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    let norm_name: String = name.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    if norm_kind.is_empty() || norm_name.is_empty() {
+        return Err(VcsError::Io(
+            "symbol ast_kind and name must be non-empty after whitespace normalization".to_owned(),
+        ));
+    }
+    let mut h = blake3::Hasher::new();
+    h.update(norm_kind.as_bytes());
+    h.update(&[0]);
+    h.update(norm_name.as_bytes());
+    h.update(&[0]);
+    h.update(canonical_path.as_bytes());
+    Ok(*h.finalize().as_bytes())
+}
+
+fn is_test_rel_path(path: &str) -> bool {
+    let file_name = path.rsplit('/').next().unwrap_or(path);
+    path.contains("/tests/")
+        || path.starts_with("tests/")
+        || file_name.starts_with("test_")
+        || file_name.contains("_test.")
+        || file_name.contains(".test.")
+        || file_name.contains(".spec.")
+}
+
+fn module_bucket_for_path(path: &str) -> String {
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.len() >= 3 && parts[0] == "crates" {
+        return format!("{}/{}", parts[0], parts[1]);
+    }
+    if parts.len() >= 2 {
+        return parts[..parts.len() - 1].join("/");
+    }
+    ".".to_owned()
+}
+
+/// Groups changed file hunks deterministically by module path and test-file pattern
+/// (`IntentSource::DeterministicAst`, zero LLM tokens, zero `tree-sitter` dependency).
+pub fn group_hunks_deterministically(
+    changes: &[ChangedFileHunks],
+) -> Result<Vec<srx_proto::IntentGroup>, VcsError> {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    struct Bucket {
+        symbols: BTreeSet<String>,
+        hunks: BTreeSet<String>,
+        tests: BTreeSet<String>,
+    }
+
+    let mut buckets: BTreeMap<String, Bucket> = BTreeMap::new();
+    for ch in changes {
+        let rel = validate_rel_path(&ch.rel_path)?;
+        let module = module_bucket_for_path(&rel);
+        let entry = buckets.entry(module).or_insert_with(|| Bucket {
+            symbols: BTreeSet::new(),
+            hunks: BTreeSet::new(),
+            tests: BTreeSet::new(),
+        });
+        if is_test_rel_path(&rel) {
+            entry.tests.insert(rel);
+        }
+        for sym in &ch.symbol_keys {
+            if !sym.trim().is_empty() {
+                entry.symbols.insert(sym.trim().to_owned());
+            }
+        }
+        for hunk in &ch.hunk_ids {
+            if !hunk.trim().is_empty() {
+                entry.hunks.insert(hunk.trim().to_owned());
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(buckets.len());
+    for (module_path, bucket) in buckets {
+        let mut h = blake3::Hasher::new();
+        h.update(b"intent-group-v1\0");
+        h.update(module_path.as_bytes());
+        let digest = h.finalize();
+        let mut group_id = [0u8; 16];
+        group_id.copy_from_slice(&digest.as_bytes()[..16]);
+        out.push(srx_proto::IntentGroup {
+            group_id,
+            module_path,
+            symbol_keys: bucket.symbols.into_iter().collect(),
+            hunk_ids: bucket.hunks.into_iter().collect(),
+            test_paths: bucket.tests.into_iter().collect(),
+            source: srx_proto::IntentSource::DeterministicAst,
+        });
+    }
+    Ok(out)
+}

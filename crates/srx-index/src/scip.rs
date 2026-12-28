@@ -20,7 +20,8 @@ pub const MAX_SCIP_SYMBOLS_PER_FILE: usize = 512;
 /// Maximum call/reference edges emitted per source file.
 pub const MAX_SCIP_EDGES_PER_FILE: usize = 2_048;
 
-const MAX_SCIP_SIGNATURE_BYTES: usize = 160;
+/// Maximum normalized signature byte length preserved without truncation (`16 KiB`, `ADR-0040`).
+pub const MAX_SCIP_SIGNATURE_BYTES: usize = 16 * 1024;
 const MAX_SCIP_WALK_DEPTH: usize = 24;
 const MAX_SCIP_WALK_DIRS: usize = 32_768;
 const MAX_SCIP_WALK_ENTRIES: usize = 131_072;
@@ -134,16 +135,41 @@ fn short_name_of(symbol_id: &str) -> &str {
         .unwrap_or(symbol_id)
 }
 
-fn trim_signature(line: &str) -> String {
-    let trimmed = line.trim();
-    if trimmed.len() <= MAX_SCIP_SIGNATURE_BYTES {
-        return trimmed.to_owned();
+/// Returns `true` when `file_id` matches one of the five supported SCIP source languages.
+pub fn is_supported_scip_file(file_id: &str) -> bool {
+    detect_language(file_id).is_some()
+}
+
+/// Normalizes ASCII whitespace in a signature span without truncating below `16 KiB`.
+///
+/// Returns `(normalized, truncated)`.
+pub fn normalize_signature_span(raw: &str) -> (String, bool) {
+    let mut normalized = String::with_capacity(raw.len().min(MAX_SCIP_SIGNATURE_BYTES));
+    let mut prev_ws = false;
+    for ch in raw.trim().chars() {
+        if ch.is_ascii_whitespace() {
+            if !prev_ws {
+                normalized.push(' ');
+                prev_ws = true;
+            }
+        } else {
+            normalized.push(ch);
+            prev_ws = false;
+        }
+    }
+    if normalized.len() <= MAX_SCIP_SIGNATURE_BYTES {
+        return (normalized, false);
     }
     let mut end = MAX_SCIP_SIGNATURE_BYTES;
-    while end > 0 && !trimmed.is_char_boundary(end) {
+    while end > 0 && !normalized.is_char_boundary(end) {
         end -= 1;
     }
-    trimmed[..end].to_owned()
+    normalized.truncate(end);
+    (normalized, true)
+}
+
+fn trim_signature(line: &str) -> String {
+    normalize_signature_span(line).0
 }
 
 fn take_ident(s: &str) -> Option<&str> {
@@ -1338,6 +1364,141 @@ pub fn decode_binary_scip_index(bytes: &[u8]) -> Result<BinaryScipIndex, IndexEr
         project_root,
         documents,
     })
+}
+
+/// Per-file normalized export signature hashes for `O(changed_exports)` Tier 1 conflict checks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExportSignatureSnapshot {
+    pub file_id: String,
+    pub hashes: BTreeMap<String, [u8; 32]>,
+    pub completeness: srx_proto::GraphCompleteness,
+}
+
+pub(crate) fn hash_export_signature(
+    kind: ScipSymbolKind,
+    symbol_id: &str,
+    signature: &str,
+) -> ([u8; 32], bool) {
+    let (norm, truncated) = normalize_signature_span(signature);
+    let mut h = blake3::Hasher::new();
+    h.update(kind.as_str().as_bytes());
+    h.update(&[0]);
+    h.update(symbol_id.as_bytes());
+    h.update(&[0]);
+    h.update(norm.as_bytes());
+    (*h.finalize().as_bytes(), truncated)
+}
+
+/// Computes non-truncated normalized export signature hashes for one source file.
+pub fn export_signature_hashes(file_id: &str, source: &str) -> ExportSignatureSnapshot {
+    if detect_language(file_id).is_none() {
+        return ExportSignatureSnapshot {
+            file_id: file_id.to_owned(),
+            hashes: BTreeMap::new(),
+            completeness: srx_proto::GraphCompleteness::UnsupportedLang,
+        };
+    }
+    let doc = extract_scip_document(file_id, source);
+    let mut hashes = BTreeMap::new();
+    let mut any_truncated = doc.symbols.len() >= MAX_SCIP_SYMBOLS_PER_FILE;
+    for sym in &doc.symbols {
+        let (digest, truncated) = hash_export_signature(sym.kind, &sym.symbol_id, &sym.signature);
+        if truncated {
+            any_truncated = true;
+        }
+        hashes.insert(sym.symbol_id.clone(), digest);
+    }
+    let completeness = if any_truncated {
+        srx_proto::GraphCompleteness::Truncated
+    } else {
+        srx_proto::GraphCompleteness::Exact
+    };
+    ExportSignatureSnapshot {
+        file_id: file_id.to_owned(),
+        hashes,
+        completeness,
+    }
+}
+
+fn worse_completeness(
+    a: srx_proto::GraphCompleteness,
+    b: srx_proto::GraphCompleteness,
+) -> srx_proto::GraphCompleteness {
+    use srx_proto::GraphCompleteness as G;
+    let rank = |g| match g {
+        G::Exact => 0u8,
+        G::Partial => 1,
+        G::Truncated => 2,
+        G::UnsupportedLang => 3,
+    };
+    if rank(a) >= rank(b) { a } else { b }
+}
+
+fn tier1_conflict_id(wt_a: &str, wt_b: &str, symbol_key: &str) -> [u8; 16] {
+    let mut h = blake3::Hasher::new();
+    h.update(b"tier1\0");
+    h.update(wt_a.as_bytes());
+    h.update(&[0]);
+    h.update(wt_b.as_bytes());
+    h.update(&[0]);
+    h.update(symbol_key.as_bytes());
+    let mut id = [0u8; 16];
+    id.copy_from_slice(&h.finalize().as_bytes()[..16]);
+    id
+}
+
+/// Diffs normalized export signature hashes between two peer worktrees (`O(changed_exports)`).
+pub fn diff_peer_worktree_exports(
+    worktree_a: &str,
+    exports_a: &[ExportSignatureSnapshot],
+    worktree_b: &str,
+    exports_b: &[ExportSignatureSnapshot],
+) -> Vec<srx_proto::SemanticConflict> {
+    let map_a: BTreeMap<&str, &ExportSignatureSnapshot> =
+        exports_a.iter().map(|s| (s.file_id.as_str(), s)).collect();
+    let map_b: BTreeMap<&str, &ExportSignatureSnapshot> =
+        exports_b.iter().map(|s| (s.file_id.as_str(), s)).collect();
+
+    let mut conflicts = Vec::new();
+    for (file_id, snap_a) in &map_a {
+        let Some(snap_b) = map_b.get(file_id) else {
+            continue;
+        };
+        let completeness = worse_completeness(snap_a.completeness, snap_b.completeness);
+        let mut seen = BTreeSet::new();
+        for (sym_id, hash_a) in &snap_a.hashes {
+            seen.insert(sym_id.as_str());
+            match snap_b.hashes.get(sym_id) {
+                Some(hash_b) if hash_b == hash_a => {}
+                _ => conflicts.push(srx_proto::SemanticConflict {
+                    conflict_id: tier1_conflict_id(worktree_a, worktree_b, sym_id),
+                    worktree_a: worktree_a.to_owned(),
+                    worktree_b: worktree_b.to_owned(),
+                    tier: srx_proto::ConflictTier::Tier1Scip,
+                    symbol_key: sym_id.clone(),
+                    severity: srx_proto::ConflictSeverity::Warn,
+                    completeness,
+                    resolved_ns: None,
+                }),
+            }
+        }
+        for sym_id in snap_b.hashes.keys() {
+            if seen.contains(sym_id.as_str()) {
+                continue;
+            }
+            conflicts.push(srx_proto::SemanticConflict {
+                conflict_id: tier1_conflict_id(worktree_a, worktree_b, sym_id),
+                worktree_a: worktree_a.to_owned(),
+                worktree_b: worktree_b.to_owned(),
+                tier: srx_proto::ConflictTier::Tier1Scip,
+                symbol_key: sym_id.clone(),
+                severity: srx_proto::ConflictSeverity::Warn,
+                completeness,
+                resolved_ns: None,
+            });
+        }
+    }
+    conflicts
 }
 
 #[cfg(test)]

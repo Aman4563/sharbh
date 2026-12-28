@@ -42,13 +42,16 @@ pub use ghost::{
 pub use git_writer::{HardenedGitWriter, clone_worktree_cow};
 pub use gix_reader::{GixVcsReader, scan_range_metrics};
 pub use hunk::{
-    GitCommitDraft, GitStashEntry, GutterDiffHunk, GutterHunkKind, HostingProvider,
-    LineBlameAnnotation, MAX_GUTTER_DIFF_LINES, MAX_REL_PATH_BYTES, build_hosting_permalink,
-    build_hunk_stage_patch, build_line_stage_patch, compute_gutter_hunks, revert_hunk_in_text,
+    ChangedFileHunks, GitCommitDraft, GitStashEntry, GutterDiffHunk, GutterHunkKind,
+    HostingProvider, LineBlameAnnotation, MAX_GUTTER_DIFF_LINES, MAX_REL_PATH_BYTES,
+    build_hosting_permalink, build_hunk_stage_patch, build_line_stage_patch, compute_gutter_hunks,
+    compute_symbol_fingerprint, group_hunks_deterministically, revert_hunk_in_text,
 };
 pub use refinery::{
     ConflictResolutionAction, InMemoryTasteDiffFeed, LocalRefineryQueue, MAX_REFINERY_QUEUE_ITEMS,
-    MergeTreeOutcome, RefineryRecoveryPlan,
+    MIN_MERGE_TREE_GIT_VERSION, MergeTreeOutcome, RefineryRecoveryPlan, TIER0_GIT_PROBE_TIMEOUT,
+    Tier0IntentOverlap, evaluate_tier0_conflicts, supports_git_merge_tree_write_tree,
+    tier2_conflicts_from_merge_outcome,
 };
 pub use reftable::{
     MAX_REFTABLE_BYTES, MAX_REFTABLE_REFS, MAX_REFTABLE_TABLES, MAX_SYMREF_DEPTH, REFTABLE_MAGIC,
