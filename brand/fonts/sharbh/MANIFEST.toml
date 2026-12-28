@@ -85,7 +85,7 @@ gpos_lookups = 3
 has_kern = true
 kern_pairs = 375
 spdx = "Apache-2.0"
-bytes = 262968
+bytes = 263248
 glyphs = 1215
 codepoints = 1181
 pua_total = 516
@@ -96,7 +96,7 @@ pomicons = 11
 weather = 24
 font_logos = 21
 box_drawing = 128
-sha256 = "426989504a605a56f6e79ce39b163661937b7bb2e2cff257bb8e5cae27106caa"
+sha256 = "3e9050a513082af58d6a710d114b8ebacd52160ab3a24a264633c2f08abcbc75"
 
 [[fonts]]
 file = "SharbhNerdFont-BoldItalic.ttf"
@@ -115,7 +115,7 @@ gpos_lookups = 3
 has_kern = true
 kern_pairs = 375
 spdx = "Apache-2.0"
-bytes = 261288
+bytes = 261572
 glyphs = 1215
 codepoints = 1181
 pua_total = 516
@@ -126,7 +126,7 @@ pomicons = 11
 weather = 24
 font_logos = 21
 box_drawing = 128
-sha256 = "20eb8d426e5ba6e7cc9452098648650d79595537c78de683281e9c9a1b16897a"
+sha256 = "7ef4f107b28e0120716ad8367a6745f47bc080e5af55aa4390c5b378887dc5a4"
 
 [[fonts]]
 file = "SharbhMonoNerdFont-Regular.ttf"
@@ -175,7 +175,7 @@ gpos_lookups = 2
 has_kern = false
 kern_pairs = 0
 spdx = "Apache-2.0"
-bytes = 249680
+bytes = 249700
 glyphs = 1234
 codepoints = 1181
 pua_total = 516
@@ -186,7 +186,7 @@ pomicons = 11
 weather = 24
 font_logos = 21
 box_drawing = 128
-sha256 = "7fa52f9148e7b14c2064c9feb1e873161d205c399fa087a34acc384d1f359107"
+sha256 = "c428413fdeb5f3852fae81b0ef98dcab6e93cb1866dbde5bac6825df8e86c12f"
 
 [[fonts]]
 file = "SharbhMonoNerdFont-Italic.ttf"
@@ -205,7 +205,7 @@ gpos_lookups = 2
 has_kern = false
 kern_pairs = 0
 spdx = "Apache-2.0"
-bytes = 261580
+bytes = 261584
 glyphs = 1234
 codepoints = 1181
 pua_total = 516
@@ -216,7 +216,7 @@ pomicons = 11
 weather = 24
 font_logos = 21
 box_drawing = 128
-sha256 = "a462c9d64ee31a5c3a64c50c804246b65ca9421c1804f465cda5c0fa9a81b4c5"
+sha256 = "247c5c0c615b209f9b7ef590dc61c1f9d45ada687c725cf643d6cbbb8987b259"
 
 [[fonts]]
 file = "SharbhMonoNerdFont-BoldItalic.ttf"
@@ -235,7 +235,7 @@ gpos_lookups = 2
 has_kern = false
 kern_pairs = 0
 spdx = "Apache-2.0"
-bytes = 259632
+bytes = 259692
 glyphs = 1234
 codepoints = 1181
 pua_total = 516
@@ -246,7 +246,7 @@ pomicons = 11
 weather = 24
 font_logos = 21
 box_drawing = 128
-sha256 = "146cc7c491e507d92240e4d5eae4b4a1fa89a81c1ee89f5e6f47812a4a37529e"
+sha256 = "15bb570a70577d4929a7dea48fbc02827923517da5618b36699c1af89fddc42b"
 
 [[fonts]]
 file = "SharbhMonoNerdFontMono-Regular.ttf"
@@ -295,7 +295,7 @@ gpos_lookups = 2
 has_kern = false
 kern_pairs = 0
 spdx = "Apache-2.0"
-bytes = 249176
+bytes = 249200
 glyphs = 1234
 codepoints = 1181
 pua_total = 516
@@ -306,7 +306,7 @@ pomicons = 11
 weather = 24
 font_logos = 21
 box_drawing = 128
-sha256 = "9a86affab5d875394a543f4d3691dcf5d0238db7fc441062a823c942ac0d034d"
+sha256 = "1e354b6d7439d7d2a780dad57c710139206aa0363806c0497e26c51b26bf9685"
 
 [[fonts]]
 file = "SharbhMonoNerdFontMono-Italic.ttf"
@@ -336,7 +336,7 @@ pomicons = 11
 weather = 24
 font_logos = 21
 box_drawing = 128
-sha256 = "47b61d95e4a7629f725abf79f26e70ee873ab9e167f7a42d53e641ad9265bab8"
+sha256 = "72589bc7499dccf3bd571df02cd2675d6a1743f1cdaf4c3f610e8b00e89aeb46"
 
 [[fonts]]
 file = "SharbhMonoNerdFontMono-BoldItalic.ttf"
@@ -355,7 +355,7 @@ gpos_lookups = 2
 has_kern = false
 kern_pairs = 0
 spdx = "Apache-2.0"
-bytes = 259140
+bytes = 259196
 glyphs = 1234
 codepoints = 1181
 pua_total = 516
@@ -366,7 +366,7 @@ pomicons = 11
 weather = 24
 font_logos = 21
 box_drawing = 128
-sha256 = "f8ab0f268eb3d85a7918a1c7cb4be215ce8b65e6c44dff62066b748c46294d54"
+sha256 = "6966e58866d9ea3512fdd3c540376987f5bf0b508c956665c5a76f6cb191c3ed"
 
 [[fonts]]
 file = "SharbhSymbolsNerdFont-Regular.ttf"

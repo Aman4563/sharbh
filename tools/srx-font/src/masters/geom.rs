@@ -117,6 +117,30 @@ pub fn hcap_seg_contour(x0: f64, y0: f64, x1: f64, y1: f64, thick_x: f64) -> Mas
     poly_contour(&pts, true)
 }
 
+/// Shears all X coordinates of `c` around vertical pivot `cy` by `shear_tan`, preserving
+/// exact `PathCmd` count and variant sequence for point-compatible weight interpolation.
+#[must_use]
+pub fn shear_master_contour_x(mut c: MasterContour, cy: f64, shear_tan: f64) -> MasterContour {
+    for cmd in &mut c.cmds {
+        match cmd {
+            PathCmd::Move(x, y) | PathCmd::Line(x, y) => {
+                *x += (*y - cy) * shear_tan;
+            }
+            PathCmd::Quad(x1, y1, x2, y2) => {
+                *x1 += (*y1 - cy) * shear_tan;
+                *x2 += (*y2 - cy) * shear_tan;
+            }
+            PathCmd::Cubic(x1, y1, x2, y2, x3, y3) => {
+                *x1 += (*y1 - cy) * shear_tan;
+                *x2 += (*y2 - cy) * shear_tan;
+                *x3 += (*y3 - cy) * shear_tan;
+            }
+            PathCmd::Close => {}
+        }
+    }
+    c
+}
+
 /// Appends `segs` equal-angle cubic Bezier segments approximating an elliptical arc from `a0` to `a1`.
 #[allow(clippy::too_many_arguments)]
 pub fn push_ellipse_arc(

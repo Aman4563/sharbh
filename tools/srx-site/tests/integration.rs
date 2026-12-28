@@ -4775,7 +4775,7 @@ fn wave3_webfonts_woff1_csp_and_live_specimen_verify_cleanly() {
         assert!(fonts_html.contains("fl-fam-mono"));
         assert!(fonts_html.contains("fl-st-med"));
         assert!(fonts_html.contains("fl-lig"));
-        assert!(fonts_html.contains("21 deterministic slices"));
+        assert!(fonts_html.contains("23 deterministic slices"));
 
         let site_css = fs::read_to_string(out.join("assets/site.css"))
             .unwrap_or_else(|e| panic!("read site.css: {e}"));

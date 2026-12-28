@@ -125,6 +125,30 @@ impl TypefaceMaster {
             mono: matches!(metric_mode, GlyphMetricMode::Mono),
         }
     }
+
+    /// Interpolates stem, bar, diagonal, and ink-trap metrics between Regular (`0.0`) and Bold (`1.0`).
+    #[must_use]
+    pub fn interpolated(t: f64, style: FontStyle, metric_mode: GlyphMetricMode) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        let slant_tan = if style.is_italic() {
+            ITALIC_SLANT_TAN
+        } else {
+            0.0
+        };
+        Self {
+            v_stem: 196.0 + (290.0 - 196.0) * t,
+            h_bar: 168.0 + (248.0 - 168.0) * t,
+            diag_stem: 182.0 + (268.0 - 182.0) * t,
+            overshoot: OVERSHOOT as f64,
+            cap: CAP_HEIGHT as f64,
+            xh: X_HEIGHT as f64,
+            desc: -380.0,
+            ink_trap: 22.0 + (32.0 - 22.0) * t,
+            slant_tan,
+            cursive: style.is_italic(),
+            mono: matches!(metric_mode, GlyphMetricMode::Mono),
+        }
+    }
 }
 
 /// Latin glyph metric mode: proportional Normal vs strict single-cell Mono.
@@ -523,15 +547,46 @@ fn ascii_glyph_name(ch: char) -> String {
 /// Dispatches printable ASCII glyphs to declarative zero-overlap Wave 9 spline masters
 /// (fixed-width `1228` Mono or natural-width Proportional UI-Sans).
 pub(crate) fn draw_ascii_with_master(ch: char, master: TypefaceMaster) -> (u16, GlyphOutline) {
-    let weight = if master.v_stem >= 240.0 {
-        FontWeight::Bold
+    let t = ((master.v_stem - 196.0) / (290.0 - 196.0)).clamp(0.0, 1.0);
+    if t <= 0.01 || t >= 0.99 {
+        let weight = if t >= 0.99 {
+            FontWeight::Bold
+        } else {
+            FontWeight::Regular
+        };
+        return if master.mono {
+            crate::masters::compile_mono_ascii_upright(ch, weight, master.cursive)
+        } else {
+            crate::masters::sans::compile_sans_ascii_upright(ch, weight, master.cursive)
+        };
+    }
+    let (reg, bold) = if master.mono {
+        (
+            crate::masters::build_mono_ascii_master(ch, FontWeight::Regular, master.cursive),
+            crate::masters::build_mono_ascii_master(ch, FontWeight::Bold, master.cursive),
+        )
     } else {
-        FontWeight::Regular
+        (
+            crate::masters::sans::build_sans_ascii_master(ch, FontWeight::Regular, master.cursive),
+            crate::masters::sans::build_sans_ascii_master(ch, FontWeight::Bold, master.cursive),
+        )
     };
-    if master.mono {
-        crate::masters::compile_mono_ascii_upright(ch, weight, master.cursive)
-    } else {
-        crate::masters::sans::compile_sans_ascii_upright(ch, weight, master.cursive)
+    match crate::masters::interpolate_master(&reg, &bold, t) {
+        Ok(interp) => (
+            interp.advance,
+            crate::masters::compile_master_upright(&interp),
+        ),
+        Err(_) => {
+            if master.mono {
+                crate::masters::compile_mono_ascii_upright(ch, FontWeight::Regular, master.cursive)
+            } else {
+                crate::masters::sans::compile_sans_ascii_upright(
+                    ch,
+                    FontWeight::Regular,
+                    master.cursive,
+                )
+            }
+        }
     }
 }
 

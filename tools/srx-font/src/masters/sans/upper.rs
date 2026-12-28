@@ -5,10 +5,14 @@ use std::f64::consts::PI;
 use super::{SANS_BOWL_K, SansMetrics};
 use crate::masters::geom::{
     diagonal_cross_contour, line_intersect, open_bowl_contour, poly_contour, push_ellipse_arc,
-    rect_contour, s_curve_contour, superellipse_contour, u_bowl_contour,
+    rect_contour, s_curve_contour, shear_master_contour_x, superellipse_contour, u_bowl_contour,
 };
 use crate::masters::{MasterContour, MasterGlyph};
 use crate::outline::PathCmd;
+
+/// Optical inner-counter horizontal shear compensation (`≈ 0.35 * ITALIC_SLANT_TAN`)
+/// to counter oblique NW/SE diagonal pinching without altering the outer `-9.5°` slant.
+const ITALIC_COUNTER_COMP: f64 = 0.058;
 
 /// Proportional geometric UI-Sans advance width for uppercase `'A'..='Z'`.
 #[must_use]
@@ -34,7 +38,7 @@ pub const fn upper_advance(ch: char) -> f64 {
 
 /// Builds the point-compatible Proportional UI-Sans master for one uppercase letter `'A'..='Z'`.
 #[must_use]
-pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
+pub fn build_upper(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
     let w = upper_advance(ch);
     let cap = m.cap;
     let v = m.v;
@@ -47,7 +51,7 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
 
     let contours = match ch {
         'A' => upper_a(w, cap, h, d),
-        'B' => upper_b(pad, w - pad, cap, v, h),
+        'B' => upper_b(pad, w - pad, cap, v, h, cursive),
         'C' => vec![open_bowl_contour(
             cx + 24.0,
             cap * 0.5,
@@ -59,7 +63,7 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
             2.0 * PI - 0.66,
             6,
         )],
-        'D' => upper_d(pad, w - rpad, cap, v, h),
+        'D' => upper_d(pad, w - rpad, cap, v, h, cursive),
         'E' => vec![poly_contour(
             &[
                 (pad, 0.0),
@@ -130,21 +134,27 @@ pub fn build_upper(ch: char, m: SansMetrics) -> MasterGlyph {
         'O' => {
             let rx_o = w * 0.5 - rpad;
             let ry_o = cap * 0.5 + ov;
+            let cy = cap * 0.5;
+            let inner = superellipse_contour(
+                cx,
+                cy,
+                (rx_o - v * 0.98).max(140.0),
+                (ry_o - h * 0.98).max(180.0),
+                0.552,
+                false,
+            );
             vec![
-                superellipse_contour(cx, cap * 0.5, rx_o, ry_o, SANS_BOWL_K, true),
-                superellipse_contour(
-                    cx,
-                    cap * 0.5,
-                    (rx_o - v * 0.98).max(140.0),
-                    (ry_o - h * 0.98).max(180.0),
-                    0.552,
-                    false,
-                ),
+                superellipse_contour(cx, cy, rx_o, ry_o, SANS_BOWL_K, true),
+                if cursive {
+                    shear_master_contour_x(inner, cy, ITALIC_COUNTER_COMP)
+                } else {
+                    inner
+                },
             ]
         }
-        'P' => upper_p(pad, w - rpad, cap, v, h),
-        'Q' => upper_q(cx, cap, rpad, w, v, h, ov),
-        'R' => upper_r(pad, w - rpad, cap, v, h, d),
+        'P' => upper_p(pad, w - rpad, cap, v, h, cursive),
+        'Q' => upper_q(cx, rpad, w, m, cursive),
+        'R' => upper_r(pad, w - rpad, cap, v, h, d, cursive),
         'S' => vec![s_curve_contour(
             cx,
             -ov,
@@ -244,7 +254,7 @@ fn upper_a(w: f64, cap: f64, h: f64, d: f64) -> Vec<MasterContour> {
     vec![outer, inner]
 }
 
-fn upper_b(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
+fn upper_b(x0: f64, x1: f64, cap: f64, v: f64, h: f64, cursive: bool) -> Vec<MasterContour> {
     let mid_y = cap * 0.52;
     let r_top = x1 - 48.0;
     let r_bot = x1 + 6.0;
@@ -336,23 +346,33 @@ fn upper_b(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
     ic2.push(PathCmd::Line(x0 + v, iy_bot_top));
     ic2.push(PathCmd::Close);
 
+    let ic1 = MasterContour {
+        cmds: ic1,
+        clockwise: false,
+    };
+    let ic2 = MasterContour {
+        cmds: ic2,
+        clockwise: false,
+    };
     vec![
         MasterContour {
             cmds,
             clockwise: true,
         },
-        MasterContour {
-            cmds: ic1,
-            clockwise: false,
+        if cursive {
+            shear_master_contour_x(ic1, ic_top_cy, ITALIC_COUNTER_COMP)
+        } else {
+            ic1
         },
-        MasterContour {
-            cmds: ic2,
-            clockwise: false,
+        if cursive {
+            shear_master_contour_x(ic2, ic_bot_cy, ITALIC_COUNTER_COMP)
+        } else {
+            ic2
         },
     ]
 }
 
-fn upper_d(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
+fn upper_d(x0: f64, x1: f64, cap: f64, v: f64, h: f64, cursive: bool) -> Vec<MasterContour> {
     let mid_y = cap * 0.5;
     let bow_cx = (x0 + v + (x1 - x0 - v) * 0.25).min(x1 - cap * 0.40);
     let rx_out = (x1 - bow_cx).max(240.0);
@@ -394,14 +414,19 @@ fn upper_d(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
     inner.push(PathCmd::Line(inner_x0, cap - h * 0.96));
     inner.push(PathCmd::Close);
 
+    let inner = MasterContour {
+        cmds: inner,
+        clockwise: false,
+    };
     vec![
         MasterContour {
             cmds: outer,
             clockwise: true,
         },
-        MasterContour {
-            cmds: inner,
-            clockwise: false,
+        if cursive {
+            shear_master_contour_x(inner, mid_y, ITALIC_COUNTER_COMP)
+        } else {
+            inner
         },
     ]
 }
@@ -621,7 +646,7 @@ fn upper_n(x0: f64, x1: f64, cap: f64, v: f64, d: f64) -> Vec<MasterContour> {
     )]
 }
 
-fn upper_p(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
+fn upper_p(x0: f64, x1: f64, cap: f64, v: f64, h: f64, cursive: bool) -> Vec<MasterContour> {
     let mid_y = cap * 0.42;
     let cy = (cap + mid_y) * 0.5;
     let ry_o = (cap - mid_y) * 0.5;
@@ -667,19 +692,25 @@ fn upper_p(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
     inner.push(PathCmd::Line(ix0, cap - h * 0.94));
     inner.push(PathCmd::Close);
 
+    let inner = MasterContour {
+        cmds: inner,
+        clockwise: false,
+    };
     vec![
         MasterContour {
             cmds: outer,
             clockwise: true,
         },
-        MasterContour {
-            cmds: inner,
-            clockwise: false,
+        if cursive {
+            shear_master_contour_x(inner, cy, ITALIC_COUNTER_COMP)
+        } else {
+            inner
         },
     ]
 }
 
-fn upper_q(cx: f64, cap: f64, rpad: f64, w: f64, v: f64, h: f64, ov: f64) -> Vec<MasterContour> {
+fn upper_q(cx: f64, rpad: f64, w: f64, m: SansMetrics, cursive: bool) -> Vec<MasterContour> {
+    let SansMetrics { cap, v, h, ov, .. } = m;
     let rx_o = w * 0.5 - rpad;
     let ry_o = cap * 0.5 + ov;
     let cy = cap * 0.5;
@@ -740,11 +771,23 @@ fn upper_q(cx: f64, cap: f64, rpad: f64, w: f64, v: f64, h: f64, ov: f64) -> Vec
             cmds: outer,
             clockwise: true,
         },
-        inner,
+        if cursive {
+            shear_master_contour_x(inner, cy, ITALIC_COUNTER_COMP)
+        } else {
+            inner
+        },
     ]
 }
 
-fn upper_r(x0: f64, x1: f64, cap: f64, v: f64, h: f64, d: f64) -> Vec<MasterContour> {
+fn upper_r(
+    x0: f64,
+    x1: f64,
+    cap: f64,
+    v: f64,
+    h: f64,
+    d: f64,
+    cursive: bool,
+) -> Vec<MasterContour> {
     let mid_y = cap * 0.44;
     let cy = (cap + mid_y) * 0.5;
     let ry_o = (cap - mid_y) * 0.5;
@@ -800,14 +843,19 @@ fn upper_r(x0: f64, x1: f64, cap: f64, v: f64, h: f64, d: f64) -> Vec<MasterCont
     inner.push(PathCmd::Line(ix0, cap - h * 0.94));
     inner.push(PathCmd::Close);
 
+    let inner = MasterContour {
+        cmds: inner,
+        clockwise: false,
+    };
     vec![
         MasterContour {
             cmds: outer,
             clockwise: true,
         },
-        MasterContour {
-            cmds: inner,
-            clockwise: false,
+        if cursive {
+            shear_master_contour_x(inner, cy, ITALIC_COUNTER_COMP)
+        } else {
+            inner
         },
     ]
 }

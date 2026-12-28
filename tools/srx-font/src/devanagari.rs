@@ -10,11 +10,15 @@ use std::f64::consts::PI;
 const SHIRO_Y: f64 = 1220.0;
 const BASE_Y: f64 = 48.0;
 
-const fn deva_stroke(weight: FontWeight) -> f64 {
+const fn weight_to_t(weight: FontWeight) -> f64 {
     match weight {
-        FontWeight::Regular => 178.0,
-        FontWeight::Bold => 248.0,
+        FontWeight::Regular => 0.0,
+        FontWeight::Bold => 1.0,
     }
+}
+
+const fn deva_stroke_t(t: f64) -> f64 {
+    178.0 + (248.0 - 178.0) * t
 }
 
 fn add_shirorekha(o: &mut GlyphOutline, x0: f64, x1: f64, s: f64) {
@@ -48,12 +52,8 @@ fn add_loop(o: &mut GlyphOutline, cx: f64, cy: f64, r: f64, s: f64) {
 }
 
 /// Draws a single Devanagari glyph; returns `(advance, is_combining, outline)`.
-fn draw_deva(
-    cp: u32,
-    weight: FontWeight,
-    metric_mode: GlyphMetricMode,
-) -> (u16, bool, GlyphOutline) {
-    let s = deva_stroke(weight);
+fn draw_deva(cp: u32, weight_t: f64, metric_mode: GlyphMetricMode) -> (u16, bool, GlyphOutline) {
+    let s = deva_stroke_t(weight_t.clamp(0.0, 1.0));
     let mut o = GlyphOutline::empty();
     let w = f64::from(MONO_ADVANCE);
     let mid = (SHIRO_Y + BASE_Y) * 0.5;
@@ -1168,7 +1168,7 @@ fn draw_deva(
                 0x095E => 0x092B,
                 _ => 0x092F,
             };
-            let (_, _, mut base_o) = draw_deva(base_cp, weight, metric_mode);
+            let (_, _, mut base_o) = draw_deva(base_cp, weight_t, metric_mode);
             add_nukta(&mut base_o, 560.0, BASE_Y - 110.0, s);
             return (MONO_ADVANCE, false, base_o);
         }
@@ -1315,7 +1315,7 @@ fn draw_deva(
         }
         0x0972 => {
             // ॲ Chandra A
-            let (_, _, mut base_o) = draw_deva(0x0905, weight, metric_mode);
+            let (_, _, mut base_o) = draw_deva(0x0905, weight_t, metric_mode);
             base_o.add_stroke_arc_flat(
                 720.0,
                 SHIRO_Y + 230.0,
@@ -1343,6 +1343,17 @@ pub fn build_devanagari(
     style: FontStyle,
     metric_mode: GlyphMetricMode,
 ) -> Vec<GeneratedGlyph> {
+    build_devanagari_interpolated(weight_to_t(weight), style, metric_mode)
+}
+
+/// Builds core Devanagari (`U+0900..=U+097F`) interpolated at `t in [0.0, 1.0]`.
+#[must_use]
+pub fn build_devanagari_interpolated(
+    t: f64,
+    style: FontStyle,
+    metric_mode: GlyphMetricMode,
+) -> Vec<GeneratedGlyph> {
+    let weight_t = t.clamp(0.0, 1.0);
     let entries: &[(u32, &str)] = &[
         (0x0901, "deva_candrabindu"),
         (0x0902, "deva_anusvara"),
@@ -1442,7 +1453,7 @@ pub fn build_devanagari(
     let pivot_y = f64::from(X_HEIGHT) * 0.35;
     let mut out = Vec::with_capacity(entries.len());
     for &(cp, name) in entries {
-        let (raw_adv, is_combining, mut o) = draw_deva(cp, weight, metric_mode);
+        let (raw_adv, is_combining, mut o) = draw_deva(cp, weight_t, metric_mode);
         if style.is_italic() {
             o.shear_italic(ITALIC_SLANT_TAN * 0.65, pivot_y);
         }
@@ -1479,7 +1490,17 @@ pub fn build_devanagari_conjuncts(
     style: FontStyle,
     metric_mode: GlyphMetricMode,
 ) -> Vec<DevanagariLigature> {
-    let s = deva_stroke(weight);
+    build_devanagari_conjuncts_interpolated(weight_to_t(weight), style, metric_mode)
+}
+
+/// Builds 12 canonical Devanagari conjunct ligatures interpolated at `t in [0.0, 1.0]`.
+#[must_use]
+pub fn build_devanagari_conjuncts_interpolated(
+    t: f64,
+    style: FontStyle,
+    metric_mode: GlyphMetricMode,
+) -> Vec<DevanagariLigature> {
+    let s = deva_stroke_t(t.clamp(0.0, 1.0));
     let w = f64::from(MONO_ADVANCE);
     let mid = (SHIRO_Y + BASE_Y) * 0.5;
     let pivot_y = f64::from(X_HEIGHT) * 0.35;
@@ -1751,7 +1772,13 @@ pub const DEVA_RAKAR_ANCHOR: (i16, i16) = (-520, 80);
 /// positioned above the Shirorekha headline bar at `y = 1220`.
 #[must_use]
 pub fn build_devanagari_repha_mark(weight: FontWeight, style: FontStyle) -> GeneratedGlyph {
-    let s = deva_stroke(weight);
+    build_devanagari_repha_mark_interpolated(weight_to_t(weight), style)
+}
+
+/// Builds the Devanagari Repha (`rphf`) combining mark interpolated at `t in [0.0, 1.0]`.
+#[must_use]
+pub fn build_devanagari_repha_mark_interpolated(t: f64, style: FontStyle) -> GeneratedGlyph {
+    let s = deva_stroke_t(t.clamp(0.0, 1.0));
     let pivot_y = f64::from(X_HEIGHT) * 0.35;
     let mut o = GlyphOutline::empty();
     o.add_stroke_segment(-460.0, SHIRO_Y - 10.0, -460.0, SHIRO_Y + 210.0, s * 0.72);
@@ -1780,7 +1807,13 @@ pub fn build_devanagari_repha_mark(weight: FontWeight, style: FontStyle) -> Gene
 /// for consonants that do not carry a dedicated `vatu` conjunct ligature.
 #[must_use]
 pub fn build_devanagari_rakar_mark(weight: FontWeight, style: FontStyle) -> GeneratedGlyph {
-    let s = deva_stroke(weight);
+    build_devanagari_rakar_mark_interpolated(weight_to_t(weight), style)
+}
+
+/// Builds the Devanagari subjoined Rakar (`blwf`) combining mark interpolated at `t in [0.0, 1.0]`.
+#[must_use]
+pub fn build_devanagari_rakar_mark_interpolated(t: f64, style: FontStyle) -> GeneratedGlyph {
+    let s = deva_stroke_t(t.clamp(0.0, 1.0));
     let pivot_y = f64::from(X_HEIGHT) * 0.35;
     let mut o = GlyphOutline::empty();
     o.add_stroke_segment(-360.0, BASE_Y + 300.0, -680.0, BASE_Y - 30.0, s * 0.76);
@@ -1803,7 +1836,17 @@ pub fn build_devanagari_rakar_forms(
     style: FontStyle,
     metric_mode: GlyphMetricMode,
 ) -> Vec<DevanagariLigature> {
-    let s = deva_stroke(weight);
+    build_devanagari_rakar_forms_interpolated(weight_to_t(weight), style, metric_mode)
+}
+
+/// Builds 3 sculpted Devanagari Rakar conjuncts interpolated at `t in [0.0, 1.0]`.
+#[must_use]
+pub fn build_devanagari_rakar_forms_interpolated(
+    t: f64,
+    style: FontStyle,
+    metric_mode: GlyphMetricMode,
+) -> Vec<DevanagariLigature> {
+    let s = deva_stroke_t(t.clamp(0.0, 1.0));
     let w = f64::from(MONO_ADVANCE);
     let mid = (SHIRO_Y + BASE_Y) * 0.5;
     let stem_x = 920.0;
@@ -1888,7 +1931,17 @@ pub fn build_devanagari_matra_i_wide(
     style: FontStyle,
     metric_mode: GlyphMetricMode,
 ) -> GeneratedGlyph {
-    let s = deva_stroke(weight);
+    build_devanagari_matra_i_wide_interpolated(weight_to_t(weight), style, metric_mode)
+}
+
+/// Builds the context-widened pre-base Devanagari vowel sign `ि` interpolated at `t in [0.0, 1.0]`.
+#[must_use]
+pub fn build_devanagari_matra_i_wide_interpolated(
+    t: f64,
+    style: FontStyle,
+    metric_mode: GlyphMetricMode,
+) -> GeneratedGlyph {
+    let s = deva_stroke_t(t.clamp(0.0, 1.0));
     let pivot_y = f64::from(X_HEIGHT) * 0.35;
     let mut o = GlyphOutline::empty();
     let (adv, shiro_w, sx, span, ry, segs) = match metric_mode {
@@ -1933,7 +1986,17 @@ pub fn build_devanagari_half_forms(
     style: FontStyle,
     metric_mode: GlyphMetricMode,
 ) -> Vec<DevanagariLigature> {
-    let s = deva_stroke(weight);
+    build_devanagari_half_forms_interpolated(weight_to_t(weight), style, metric_mode)
+}
+
+/// Builds 16 canonical Devanagari half-forms interpolated at `t in [0.0, 1.0]`.
+#[must_use]
+pub fn build_devanagari_half_forms_interpolated(
+    t: f64,
+    style: FontStyle,
+    metric_mode: GlyphMetricMode,
+) -> Vec<DevanagariLigature> {
+    let s = deva_stroke_t(t.clamp(0.0, 1.0));
     let mid = (SHIRO_Y + BASE_Y) * 0.5;
     let pivot_y = f64::from(X_HEIGHT) * 0.35;
 

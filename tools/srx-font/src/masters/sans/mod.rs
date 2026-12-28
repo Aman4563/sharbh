@@ -84,7 +84,7 @@ impl SansMetrics {
 pub fn build_sans_ascii_master(ch: char, weight: FontWeight, cursive: bool) -> MasterGlyph {
     let m = SansMetrics::for_weight(weight);
     match ch {
-        'A'..='Z' => upper::build_upper(ch, m),
+        'A'..='Z' => upper::build_upper(ch, m, cursive),
         'a'..='z' => lower::build_lower(ch, m, cursive),
         '0'..='9' => digits::build_digit(ch, m),
         _ => punct::build_punct(ch, m),

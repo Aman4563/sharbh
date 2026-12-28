@@ -1142,8 +1142,9 @@ fn draw_greek(cp: u32, master: TypefaceMaster) -> (u16, GlyphOutline) {
 }
 
 /// Draws core mathematical & formal-proof operators (`U+2200..=U+22FF`, skipping the 5 in `latin.rs`).
-fn draw_math_op(cp: u32, weight: FontWeight) -> (u16, GlyphOutline) {
-    let s = (weight.stroke() * 0.90).min(256.0);
+fn draw_math_op(cp: u32, weight_t: f64) -> (u16, GlyphOutline) {
+    let stroke = 196.0 + (290.0 - 196.0) * weight_t.clamp(0.0, 1.0);
+    let s = (stroke * 0.90).min(256.0);
     let cx = f64::from(MONO_ADVANCE) * 0.5;
     let cap = f64::from(CAP_HEIGHT);
     let mid = cap * 0.48;
@@ -1448,7 +1449,41 @@ pub fn build_extended_scripts(
     style: FontStyle,
     metric_mode: GlyphMetricMode,
 ) -> Vec<GeneratedGlyph> {
-    let master = TypefaceMaster::new(weight, style, metric_mode);
+    let t = match weight {
+        FontWeight::Regular => 0.0,
+        FontWeight::Bold => 1.0,
+    };
+    build_extended_scripts_with_master(
+        TypefaceMaster::new(weight, style, metric_mode),
+        t,
+        style,
+        metric_mode,
+    )
+}
+
+/// Builds Extended Latin (incl. Sanskrit IAST), full Greek, and Mathematical Operators
+/// interpolated at `t in [0.0, 1.0]` between `Regular` (`0.0`) and `Bold` (`1.0`).
+#[must_use]
+pub fn build_extended_scripts_interpolated(
+    t: f64,
+    style: FontStyle,
+    metric_mode: GlyphMetricMode,
+) -> Vec<GeneratedGlyph> {
+    let t = t.clamp(0.0, 1.0);
+    build_extended_scripts_with_master(
+        TypefaceMaster::interpolated(t, style, metric_mode),
+        t,
+        style,
+        metric_mode,
+    )
+}
+
+fn build_extended_scripts_with_master(
+    master: TypefaceMaster,
+    weight_t: f64,
+    style: FontStyle,
+    metric_mode: GlyphMetricMode,
+) -> Vec<GeneratedGlyph> {
     let mut out = Vec::with_capacity(240);
 
     // 1. Latin-1 special punctuation/currency/ligatures + Euro
@@ -1767,7 +1802,7 @@ pub fn build_extended_scripts(
         (0x22C5, "dotmath"),
     ];
     for &(cp, name) in math_ops {
-        let (adv, o) = draw_math_op(cp, weight);
+        let (adv, o) = draw_math_op(cp, weight_t);
         out.push(finalize_glyph(cp, name, adv, o, style, metric_mode));
     }
 
@@ -1780,7 +1815,7 @@ pub fn build_extended_scripts(
         (0x2124, "double_Z"),
     ];
     for &(cp, name) in blackboard {
-        let (adv, o) = draw_blackboard(cp, weight, master);
+        let (adv, o) = draw_blackboard(cp, weight_t, master);
         out.push(finalize_glyph(cp, name, adv, o, style, metric_mode));
     }
 
@@ -1789,11 +1824,8 @@ pub fn build_extended_scripts(
 
 /// Draws clean-room blackboard-bold number sets (`ℂ ℕ ℚ ℝ ℤ`) matched to `CAP_HEIGHT`
 /// with open double-stroke channels (>= 140 UPEM Regular, >= 105 UPEM Bold).
-fn draw_blackboard(cp: u32, weight: FontWeight, master: TypefaceMaster) -> (u16, GlyphOutline) {
-    let s = match weight {
-        FontWeight::Regular => 92.0,
-        FontWeight::Bold => 130.0,
-    };
+fn draw_blackboard(cp: u32, weight_t: f64, master: TypefaceMaster) -> (u16, GlyphOutline) {
+    let s = 92.0 + (130.0 - 92.0) * weight_t.clamp(0.0, 1.0);
     let cap = f64::from(CAP_HEIGHT);
     let mut o = GlyphOutline::empty();
     let adv: u16 = match cp {

@@ -1174,8 +1174,8 @@ fn web_subset_emits_19_verified_compact_slices_and_manifest() {
 
     let run1 = build_all_web_subsets().unwrap_or_else(|e| panic!("web-subset 1 failed: {e}"));
     let run2 = build_all_web_subsets().unwrap_or_else(|e| panic!("web-subset 2 failed: {e}"));
-    assert_eq!(run1.len(), 21);
-    assert_eq!(WEB_SUBSET_SPECS.len(), 21);
+    assert_eq!(run1.len(), 23);
+    assert_eq!(WEB_SUBSET_SPECS.len(), 23);
 
     for (a, b) in run1.iter().zip(run2.iter()) {
         assert_eq!(a.spec.filename, b.spec.filename);
@@ -1201,7 +1201,7 @@ fn web_subset_emits_19_verified_compact_slices_and_manifest() {
     );
 
     let manifest = render_web_manifest_toml(&run1);
-    assert!(manifest.contains("subset_count = 21"));
+    assert!(manifest.contains("subset_count = 23"));
     assert!(manifest.contains("spdx = \"Apache-2.0\""));
     for s in &run1 {
         assert!(manifest.contains(s.spec.filename));
@@ -2714,14 +2714,14 @@ fn wave9_phase4_interpolated_medium_web_slices_and_polish() {
     use srx_font::scripts::build_extended_scripts;
     use srx_font::{WEB_SUBSET_SPECS, build_all_web_subsets, render_web_manifest_toml};
 
-    // 1. All 21 web subsets (incl. interpolated Medium 500 Mono & UI-Sans Latin) build deterministically.
+    // 1. All 23 web subsets (incl. interpolated Medium 500 Mono & UI-Sans Latin and Scripts) build deterministically.
     let subsets = build_all_web_subsets().unwrap_or_else(|e| panic!("build_all_web_subsets: {e}"));
-    assert_eq!(subsets.len(), 21);
-    assert_eq!(WEB_SUBSET_SPECS.len(), 21);
+    assert_eq!(subsets.len(), 23);
+    assert_eq!(WEB_SUBSET_SPECS.len(), 23);
     let total_raw: usize = subsets.iter().map(|s| s.audit.byte_len).sum();
     assert!(
-        total_raw < 1_572_864,
-        "total raw SFNT bytes {total_raw} >= 1.5 MiB cap"
+        total_raw < 1_835_008,
+        "total raw SFNT bytes {total_raw} >= 1.75 MiB cap"
     );
 
     let mono_med = subsets
@@ -2732,6 +2732,14 @@ fn wave9_phase4_interpolated_medium_web_slices_and_polish() {
         .iter()
         .find(|s| s.spec.filename == "SharbhNerdFont-Medium-latin.ttf")
         .unwrap_or_else(|| panic!("missing SharbhNerdFont-Medium-latin.ttf"));
+    let mono_med_scripts = subsets
+        .iter()
+        .find(|s| s.spec.filename == "SharbhMonoNerdFont-Medium-scripts.ttf")
+        .unwrap_or_else(|| panic!("missing SharbhMonoNerdFont-Medium-scripts.ttf"));
+    let sans_med_scripts = subsets
+        .iter()
+        .find(|s| s.spec.filename == "SharbhNerdFont-Medium-scripts.ttf")
+        .unwrap_or_else(|| panic!("missing SharbhNerdFont-Medium-scripts.ttf"));
     assert_eq!(mono_med.audit.weight_class, 500);
     assert!(!mono_med.audit.is_italic);
     assert!(mono_med.audit.has_gsub);
@@ -2748,11 +2756,28 @@ fn wave9_phase4_interpolated_medium_web_slices_and_polish() {
         "Sans Medium latin {} >= 45_000",
         sans_med.audit.byte_len
     );
+    for (label, med_scripts) in [
+        ("Mono Medium scripts", mono_med_scripts),
+        ("Sans Medium scripts", sans_med_scripts),
+    ] {
+        assert_eq!(med_scripts.audit.weight_class, 500, "{label} weight_class");
+        assert!(!med_scripts.audit.is_italic, "{label} must be upright");
+        assert!(med_scripts.audit.has_gsub, "{label} must include GSUB");
+        let tables =
+            parse_sfnt_tables(&med_scripts.bytes).unwrap_or_else(|e| panic!("{label} tables: {e}"));
+        let cmap = parse_cmap_map(table_slice(&med_scripts.bytes, &tables, b"cmap").unwrap_or(&[]))
+            .unwrap_or_else(|e| panic!("{label} cmap: {e}"));
+        for cp in [0x015Au32, 0x015B, 0x0936] {
+            assert!(cmap.contains_key(&cp), "{label} missing U+{cp:04X}");
+        }
+    }
 
     let manifest = render_web_manifest_toml(&subsets);
-    assert!(manifest.contains("subset_count = 21"));
+    assert!(manifest.contains("subset_count = 23"));
     assert!(manifest.contains("filename = \"SharbhMonoNerdFont-Medium-latin.ttf\""));
     assert!(manifest.contains("filename = \"SharbhNerdFont-Medium-latin.ttf\""));
+    assert!(manifest.contains("filename = \"SharbhMonoNerdFont-Medium-scripts.ttf\""));
+    assert!(manifest.contains("filename = \"SharbhNerdFont-Medium-scripts.ttf\""));
     assert!(manifest.contains("weight = 500"));
 
     // 2. Mono Bold specials keep >= 120 funits clear sidebearing per side inside [120, 1108].
@@ -2883,12 +2908,13 @@ fn wave9_stage2_semantic_y_only_hinting_and_verifier() {
         }
     }
 
-    // 4. All 21 web subsets verify cleanly and stay under the 1.5 MiB total budget.
+    // 4. All 23 web subsets verify cleanly and stay under the 1.75 MiB raw SFNT budget
+    //    (compressed WOFF 1.0 slices stay well under srx-site's 1.5 MiB cap).
     let subsets = build_all_web_subsets().unwrap_or_else(|e| panic!("web subsets: {e}"));
-    assert_eq!(subsets.len(), 21);
+    assert_eq!(subsets.len(), 23);
     let total_bytes: usize = subsets.iter().map(|s| s.bytes.len()).sum();
     assert!(
-        total_bytes < 1_572_864,
-        "web subsets total {total_bytes} B exceeds 1.5 MiB budget"
+        total_bytes < 1_835_008,
+        "web subsets total {total_bytes} B exceeds 1.75 MiB raw SFNT budget"
     );
 }

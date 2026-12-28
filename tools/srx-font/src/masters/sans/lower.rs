@@ -6,11 +6,15 @@ use std::f64::consts::PI;
 use super::{SANS_BOWL_K, SansMetrics};
 use crate::masters::geom::{
     arch_stem_contour, circle_contour, diagonal_cross_contour, line_intersect, open_bowl_contour,
-    poly_contour, push_ellipse_arc, rect_contour, s_curve_contour, superellipse_contour,
-    u_bowl_contour,
+    poly_contour, push_ellipse_arc, rect_contour, s_curve_contour, shear_master_contour_x,
+    superellipse_contour, u_bowl_contour,
 };
 use crate::masters::{MasterContour, MasterGlyph};
 use crate::outline::PathCmd;
+
+/// Optical inner-counter horizontal shear compensation (`≈ 0.35 * ITALIC_SLANT_TAN`)
+/// to counter oblique NW/SE diagonal pinching without altering the outer `-9.5°` slant.
+const ITALIC_COUNTER_COMP: f64 = 0.058;
 
 /// Proportional geometric UI-Sans advance width for lowercase `'a'..='z'`.
 #[must_use]
@@ -53,7 +57,7 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
     let contours = match (ch, cursive) {
         ('a', false) => lower_a_double(rpad, w - pad, xh, v, h, ov),
         ('a', true) => lower_a_cursive(rpad, w - pad, xh, v, h, ov),
-        ('b', _) => lower_b(pad, w - rpad, cap, xh, v, h, ov),
+        ('b', _) => lower_b(pad, w - rpad, m, cursive),
         ('c', _) => vec![open_bowl_contour(
             cx + 18.0,
             xh * 0.5,
@@ -65,11 +69,11 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
             2.0 * PI - 0.68,
             6,
         )],
-        ('d', _) => lower_d(rpad, w - pad, cap, xh, v, h, ov),
-        ('e', _) => lower_e(rpad, w - rpad, xh, v, h, ov),
+        ('d', _) => lower_d(rpad, w - pad, m, cursive),
+        ('e', _) => lower_e(rpad, w - rpad, xh, v, h, ov, cursive),
         ('f', false) => lower_f_upright(cx, w, cap, xh, v, h, ov),
         ('f', true) => lower_f_cursive(w, cap, xh, desc, v, h, ov),
-        ('g', _) => lower_g_single(rpad, w - pad, xh, desc, v, h, ov),
+        ('g', _) => lower_g_single(rpad, w - pad, m, cursive),
         ('h', _) => lower_h(pad, w - pad, cap, xh, v, h, trap),
         // Clean neo-grotesque 'i' / 'l' (no coding slab serifs in upright UI-Sans).
         ('i', false) => {
@@ -91,20 +95,26 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
         ('o', _) => {
             let rx_o = w * 0.5 - rpad;
             let ry_o = xh * 0.5 + ov;
+            let cy = xh * 0.5;
+            let inner = superellipse_contour(
+                cx,
+                cy,
+                (rx_o - v * 0.98).max(110.0),
+                (ry_o - h * 0.98).max(110.0),
+                0.552,
+                false,
+            );
             vec![
-                superellipse_contour(cx, xh * 0.5, rx_o, ry_o, SANS_BOWL_K, true),
-                superellipse_contour(
-                    cx,
-                    xh * 0.5,
-                    (rx_o - v * 0.98).max(110.0),
-                    (ry_o - h * 0.98).max(110.0),
-                    0.552,
-                    false,
-                ),
+                superellipse_contour(cx, cy, rx_o, ry_o, SANS_BOWL_K, true),
+                if cursive {
+                    shear_master_contour_x(inner, cy, ITALIC_COUNTER_COMP)
+                } else {
+                    inner
+                },
             ]
         }
-        ('p', _) => lower_p(pad, w - rpad, xh, desc, v, h, ov),
-        ('q', _) => lower_q(rpad, w - pad, xh, desc, v, h, ov),
+        ('p', _) => lower_p(pad, w - rpad, m, cursive),
+        ('q', _) => lower_q(rpad, w - pad, m, cursive),
         ('r', false) => lower_r_upright(pad, w - 28.0, xh, v, h, trap),
         ('r', true) => lower_r_cursive(pad, w - 36.0, xh, v, h, trap),
         ('s', _) => vec![s_curve_contour(
@@ -297,9 +307,9 @@ fn lower_a_cursive(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<Ma
             ),
             PathCmd::Line(stem_x0, xh),
             PathCmd::Line(stem_x0 + v, xh),
-            PathCmd::Line(stem_x0 + v, 140.0),
-            PathCmd::Cubic(stem_x0 + v, 90.0, tail_r - 20.0, 90.0, tail_r, 120.0),
-            PathCmd::Line(tail_r, 0.0),
+            PathCmd::Line(stem_x0 + v, 152.0),
+            PathCmd::Cubic(stem_x0 + v, 86.0, tail_r - 36.0, 92.0, tail_r, 146.0),
+            PathCmd::Line(tail_r - 12.0, 22.0),
             PathCmd::Cubic(stem_x0 + v * 0.65, -ov, stem_x0, 26.0, stem_x0, 110.0),
             PathCmd::Cubic(stem_x0 - 24.0, -ov, cx + rx_o * k, -ov, cx, -ov),
             PathCmd::Cubic(cx - rx_o * k, -ov, x0, cy - ry_o * k, x0, cy),
@@ -317,10 +327,16 @@ fn lower_a_cursive(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<Ma
         0.552,
         false,
     );
-    vec![outer, inner]
+    vec![
+        outer,
+        shear_master_contour_x(inner, cy, ITALIC_COUNTER_COMP),
+    ]
 }
 
-fn lower_b(x0: f64, x1: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<MasterContour> {
+fn lower_b(x0: f64, x1: f64, m: SansMetrics, cursive: bool) -> Vec<MasterContour> {
+    let SansMetrics {
+        cap, xh, v, h, ov, ..
+    } = m;
     let sx1 = x0 + v;
     let cy = xh * 0.5;
     let ry_o = xh * 0.5 + ov;
@@ -366,10 +382,20 @@ fn lower_b(x0: f64, x1: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<
         0.552,
         false,
     );
-    vec![outer, inner]
+    vec![
+        outer,
+        if cursive {
+            shear_master_contour_x(inner, cy, ITALIC_COUNTER_COMP)
+        } else {
+            inner
+        },
+    ]
 }
 
-fn lower_d(x0: f64, x1: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<MasterContour> {
+fn lower_d(x0: f64, x1: f64, m: SansMetrics, cursive: bool) -> Vec<MasterContour> {
+    let SansMetrics {
+        cap, xh, v, h, ov, ..
+    } = m;
     let sx0 = x1 - v;
     let cy = xh * 0.5;
     let ry_o = xh * 0.5 + ov;
@@ -423,19 +449,39 @@ fn lower_d(x0: f64, x1: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<
         0.552,
         false,
     );
-    vec![outer, inner]
+    vec![
+        outer,
+        if cursive {
+            shear_master_contour_x(inner, cy, ITALIC_COUNTER_COMP)
+        } else {
+            inner
+        },
+    ]
 }
 
-fn lower_e(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<MasterContour> {
+fn lower_e(
+    x0: f64,
+    x1: f64,
+    xh: f64,
+    v: f64,
+    h: f64,
+    ov: f64,
+    cursive: bool,
+) -> Vec<MasterContour> {
     let cx = (x0 + x1) * 0.5;
     let cy = xh * 0.5;
     let rx_o = (x1 - x0) * 0.5;
     let ry_o = xh * 0.5 + ov;
     let bar_y0 = cy - h * 0.44;
-    let bar_y1 = bar_y0 + (h * 0.78).min(188.0);
+    let bar_y1 = bar_y0
+        + if cursive {
+            (h * 0.74).min(176.0)
+        } else {
+            (h * 0.78).min(188.0)
+        };
     let rx_i = (rx_o - v * 0.94).max(80.0);
     let ry_i = (ry_o - h * 0.94).max(80.0);
-    let a_open = -0.52_f64;
+    let a_open = if cursive { -0.46_f64 } else { -0.52_f64 };
     let bar_y0_c = bar_y0.clamp(cy - ry_i * 0.65, cy - 10.0);
     let inner_bar_a = PI + ((cy - bar_y0_c) / ry_i).asin();
 
@@ -619,15 +665,10 @@ fn lower_f_cursive(
     }]
 }
 
-fn lower_g_single(
-    x0: f64,
-    x1: f64,
-    xh: f64,
-    desc: f64,
-    v: f64,
-    h: f64,
-    ov: f64,
-) -> Vec<MasterContour> {
+fn lower_g_single(x0: f64, x1: f64, m: SansMetrics, cursive: bool) -> Vec<MasterContour> {
+    let SansMetrics {
+        xh, desc, v, h, ov, ..
+    } = m;
     let sx0 = x1 - v;
     let cy = xh * 0.5;
     let ry_o = xh * 0.5 + ov;
@@ -692,7 +733,14 @@ fn lower_g_single(
         0.552,
         false,
     );
-    vec![outer, inner]
+    vec![
+        outer,
+        if cursive {
+            shear_master_contour_x(inner, cy, ITALIC_COUNTER_COMP)
+        } else {
+            inner
+        },
+    ]
 }
 
 fn lower_i_cursive(cx: f64, xh: f64, v: f64, h: f64, dot_r: f64) -> Vec<MasterContour> {
@@ -702,13 +750,13 @@ fn lower_i_cursive(cx: f64, xh: f64, v: f64, h: f64, dot_r: f64) -> Vec<MasterCo
     let tail_r = sx1 + 120.0;
     let stem = MasterContour {
         cmds: vec![
-            PathCmd::Move(sx0, 170.0),
+            PathCmd::Move(sx0, 178.0),
             PathCmd::Line(sx0, xh),
             PathCmd::Line(sx1, xh),
-            PathCmd::Line(sx1, 170.0),
-            PathCmd::Cubic(sx1, sf, tail_r - 16.0, sf, tail_r, sf + 20.0),
-            PathCmd::Line(tail_r, 0.0),
-            PathCmd::Cubic(sx1 - 20.0, -16.0, sx0, 40.0, sx0, 170.0),
+            PathCmd::Line(sx1, 178.0),
+            PathCmd::Cubic(sx1, sf * 0.96, tail_r - 36.0, sf * 0.98, tail_r, sf + 44.0),
+            PathCmd::Line(tail_r - 12.0, 22.0),
+            PathCmd::Cubic(sx1 - 20.0, -16.0, sx0, 42.0, sx0, 178.0),
             PathCmd::Close,
         ],
         clockwise: true,
@@ -800,13 +848,13 @@ fn lower_l_cursive(cx: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
     let tail_r = sx1 + 120.0;
     vec![MasterContour {
         cmds: vec![
-            PathCmd::Move(sx0, 170.0),
+            PathCmd::Move(sx0, 178.0),
             PathCmd::Line(sx0, cap),
             PathCmd::Line(sx1, cap),
-            PathCmd::Line(sx1, 170.0),
-            PathCmd::Cubic(sx1, sf, tail_r - 16.0, sf, tail_r, sf + 20.0),
-            PathCmd::Line(tail_r, 0.0),
-            PathCmd::Cubic(sx1 - 20.0, -16.0, sx0, 40.0, sx0, 170.0),
+            PathCmd::Line(sx1, 178.0),
+            PathCmd::Cubic(sx1, sf * 0.96, tail_r - 36.0, sf * 0.98, tail_r, sf + 44.0),
+            PathCmd::Line(tail_r - 12.0, 22.0),
+            PathCmd::Cubic(sx1 - 20.0, -16.0, sx0, 42.0, sx0, 178.0),
             PathCmd::Close,
         ],
         clockwise: true,
@@ -900,7 +948,10 @@ fn lower_m(w: f64, xh: f64, v: f64, h: f64, trap: f64) -> Vec<MasterContour> {
     }]
 }
 
-fn lower_p(x0: f64, x1: f64, xh: f64, desc: f64, v: f64, h: f64, ov: f64) -> Vec<MasterContour> {
+fn lower_p(x0: f64, x1: f64, m: SansMetrics, cursive: bool) -> Vec<MasterContour> {
+    let SansMetrics {
+        xh, desc, v, h, ov, ..
+    } = m;
     let sx1 = x0 + v;
     let cy = xh * 0.5;
     let ry_o = xh * 0.5 + ov;
@@ -946,10 +997,20 @@ fn lower_p(x0: f64, x1: f64, xh: f64, desc: f64, v: f64, h: f64, ov: f64) -> Vec
         0.552,
         false,
     );
-    vec![outer, inner]
+    vec![
+        outer,
+        if cursive {
+            shear_master_contour_x(inner, cy, ITALIC_COUNTER_COMP)
+        } else {
+            inner
+        },
+    ]
 }
 
-fn lower_q(x0: f64, x1: f64, xh: f64, desc: f64, v: f64, h: f64, ov: f64) -> Vec<MasterContour> {
+fn lower_q(x0: f64, x1: f64, m: SansMetrics, cursive: bool) -> Vec<MasterContour> {
+    let SansMetrics {
+        xh, desc, v, h, ov, ..
+    } = m;
     let sx0 = x1 - v;
     let cy = xh * 0.5;
     let ry_o = xh * 0.5 + ov;
@@ -1003,7 +1064,14 @@ fn lower_q(x0: f64, x1: f64, xh: f64, desc: f64, v: f64, h: f64, ov: f64) -> Vec
         0.552,
         false,
     );
-    vec![outer, inner]
+    vec![
+        outer,
+        if cursive {
+            shear_master_contour_x(inner, cy, ITALIC_COUNTER_COMP)
+        } else {
+            inner
+        },
+    ]
 }
 
 fn lower_r_upright(x0: f64, x1: f64, xh: f64, v: f64, h: f64, trap: f64) -> Vec<MasterContour> {
@@ -1043,13 +1111,20 @@ fn lower_r_cursive(x0: f64, x1: f64, xh: f64, v: f64, h: f64, trap: f64) -> Vec<
             PathCmd::Line(x0, xh),
             PathCmd::Line(sx1 - 8.0, xh),
             PathCmd::Line(sx1, xh - h * 0.70),
-            PathCmd::Cubic(sx1 + 46.0, top_y, sx1 + 150.0, top_y, x1, top_y - 36.0),
-            PathCmd::Line(x1 - 24.0, top_y - h * 1.16),
             PathCmd::Cubic(
-                sx1 + 110.0,
-                top_y - h * 0.90,
+                sx1 + 48.0,
+                top_y,
+                sx1 + 158.0,
+                top_y + 2.0,
+                x1,
+                top_y - 26.0,
+            ),
+            PathCmd::Line(x1 - 28.0, top_y - h * 1.04),
+            PathCmd::Cubic(
+                sx1 + 108.0,
+                top_y - h * 0.88,
                 sx1 + 18.0,
-                xh - h * 1.08,
+                xh - h * 1.06,
                 sx1,
                 crotch_y,
             ),

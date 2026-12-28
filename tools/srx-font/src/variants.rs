@@ -1523,6 +1523,18 @@ pub const WEB_SUBSET_SPECS: &[WebSubsetSpec] = &[
         filename: "SharbhMonoNerdFont-Medium-latin.ttf",
         weight_override: Some(500),
     },
+    WebSubsetSpec {
+        variant_filename: "SharbhNerdFont-Regular.ttf",
+        slice: WebSubsetSlice::Scripts,
+        filename: "SharbhNerdFont-Medium-scripts.ttf",
+        weight_override: Some(500),
+    },
+    WebSubsetSpec {
+        variant_filename: "SharbhMonoNerdFont-Regular.ttf",
+        slice: WebSubsetSlice::Scripts,
+        filename: "SharbhMonoNerdFont-Medium-scripts.ttf",
+        weight_override: Some(500),
+    },
 ];
 
 /// Compiled and verified webfont subset artifact.
@@ -1642,15 +1654,41 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
             }
         }
         WebSubsetSlice::Scripts => {
-            for g in build_extended_scripts(variant.weight, variant.style, variant.metric_mode) {
+            let ext_scripts = if is_medium {
+                crate::scripts::build_extended_scripts_interpolated(
+                    1.0 / 3.0,
+                    variant.style,
+                    variant.metric_mode,
+                )
+            } else {
+                build_extended_scripts(variant.weight, variant.style, variant.metric_mode)
+            };
+            for g in ext_scripts {
                 push_base_or_mark(g, &mut glyphs, &mut cp_to_gid, &mut gdef_classes);
             }
-            for g in build_devanagari(variant.weight, variant.style, variant.metric_mode) {
+            let deva_glyphs = if is_medium {
+                crate::devanagari::build_devanagari_interpolated(
+                    1.0 / 3.0,
+                    variant.style,
+                    variant.metric_mode,
+                )
+            } else {
+                build_devanagari(variant.weight, variant.style, variant.metric_mode)
+            };
+            for g in deva_glyphs {
                 push_base_or_mark(g, &mut glyphs, &mut cp_to_gid, &mut gdef_classes);
             }
             let repha_gid = glyphs.len() as u16;
             gdef_classes.push((repha_gid, 3));
-            glyphs.push(build_devanagari_repha_mark(variant.weight, variant.style));
+            let repha_glyph = if is_medium {
+                crate::devanagari::build_devanagari_repha_mark_interpolated(
+                    1.0 / 3.0,
+                    variant.style,
+                )
+            } else {
+                build_devanagari_repha_mark(variant.weight, variant.style)
+            };
+            glyphs.push(repha_glyph);
             mark_anchors.push(MarkAnchorSpec {
                 gid: repha_gid,
                 class: 0,
@@ -1659,7 +1697,15 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
             });
             let rakar_gid = glyphs.len() as u16;
             gdef_classes.push((rakar_gid, 3));
-            glyphs.push(build_devanagari_rakar_mark(variant.weight, variant.style));
+            let rakar_glyph = if is_medium {
+                crate::devanagari::build_devanagari_rakar_mark_interpolated(
+                    1.0 / 3.0,
+                    variant.style,
+                )
+            } else {
+                build_devanagari_rakar_mark(variant.weight, variant.style)
+            };
+            glyphs.push(rakar_glyph);
             mark_anchors.push(MarkAnchorSpec {
                 gid: rakar_gid,
                 class: 1,
@@ -1679,9 +1725,16 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
                 });
             }
             let mut half_by_cp: BTreeMap<u32, u16> = BTreeMap::new();
-            for half in
+            let half_forms = if is_medium {
+                crate::devanagari::build_devanagari_half_forms_interpolated(
+                    1.0 / 3.0,
+                    variant.style,
+                    variant.metric_mode,
+                )
+            } else {
                 build_devanagari_half_forms(variant.weight, variant.style, variant.metric_mode)
-            {
+            };
+            for half in half_forms {
                 let mut inputs = Vec::with_capacity(half.sequence.len());
                 let mut ok = true;
                 for &cp in half.sequence {
@@ -1706,14 +1759,29 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
                 }
             }
             let mut conj_gids: Vec<(u16, u16)> = Vec::new();
-            let all_conjuncts =
+            let all_conjuncts = if is_medium {
+                crate::devanagari::build_devanagari_conjuncts_interpolated(
+                    1.0 / 3.0,
+                    variant.style,
+                    variant.metric_mode,
+                )
+                .into_iter()
+                .chain(
+                    crate::devanagari::build_devanagari_rakar_forms_interpolated(
+                        1.0 / 3.0,
+                        variant.style,
+                        variant.metric_mode,
+                    ),
+                )
+            } else {
                 build_devanagari_conjuncts(variant.weight, variant.style, variant.metric_mode)
                     .into_iter()
                     .chain(build_devanagari_rakar_forms(
                         variant.weight,
                         variant.style,
                         variant.metric_mode,
-                    ));
+                    ))
+            };
             for conj in all_conjuncts {
                 let mut inputs = Vec::with_capacity(conj.sequence.len());
                 let mut ok = true;
@@ -1807,11 +1875,16 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
             }
             let matra_i_wide_gid = glyphs.len() as u16;
             gdef_classes.push((matra_i_wide_gid, 1));
-            glyphs.push(build_devanagari_matra_i_wide(
-                variant.weight,
-                variant.style,
-                variant.metric_mode,
-            ));
+            let matra_i_wide = if is_medium {
+                crate::devanagari::build_devanagari_matra_i_wide_interpolated(
+                    1.0 / 3.0,
+                    variant.style,
+                    variant.metric_mode,
+                )
+            } else {
+                build_devanagari_matra_i_wide(variant.weight, variant.style, variant.metric_mode)
+            };
+            glyphs.push(matra_i_wide);
             if let Some(&matra_i_gid) = cp_to_gid.get(&0x093F) {
                 let mut half_gids: Vec<u16> = half_by_cp.values().copied().collect();
                 half_gids.sort_unstable();
