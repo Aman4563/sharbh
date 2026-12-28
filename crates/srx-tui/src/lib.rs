@@ -13,6 +13,7 @@ pub mod render;
 pub mod report;
 pub mod runtime;
 pub mod theme;
+pub mod widgets;
 pub mod workspace;
 pub mod zed;
 

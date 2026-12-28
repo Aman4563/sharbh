@@ -1854,10 +1854,21 @@ fn render_leader_hud(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
 fn render_context_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let popup = centered_rect(56, 40, area);
     frame.render_widget(Clear, popup);
-    let mut lines = vec![Line::from(format!(
-        "Total tokens: {}",
-        app.context_overlay.total_tokens()
-    ))];
+    let total = app.context_overlay.total_tokens();
+    let budget_tokens: u64 = 128_000;
+    let util_bps =
+        ((total.min(budget_tokens) * u64::from(srx_kit::MAX_PROGRESS_BPS)) / budget_tokens) as u16;
+    let meter = srx_kit::ProgressMeterModel::new(1, "Context Budget", util_bps)
+        .with_status_tag(format!("{total}/{budget_tokens} tok"));
+    let theme = crate::widgets::TuiWidgetTheme::from_palette(
+        &app.active_palette(),
+        app.output_cap,
+        app.morph_slider.active_profile,
+    );
+    let mut lines = vec![
+        Line::from(format!("Total tokens: {total}")),
+        crate::widgets::render_progress_meter_line(&meter, &theme),
+    ];
     for seg in &app.context_overlay.segments {
         lines.push(Line::from(format!(
             "{:?} {}: {} tok ({} B)",
@@ -1871,11 +1882,7 @@ fn render_context_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         Block::default()
             .title("/context Audit")
             .borders(Borders::ALL)
-            .border_type(tui_border_type_for_morph(
-                app.morph_slider.active_profile,
-                true,
-                app.output_cap == OutputCapability::NoColor,
-            )),
+            .border_type(theme.border_type),
     );
     frame.render_widget(widget, popup);
 }
@@ -1904,22 +1911,15 @@ fn modal_rect_for_lines(area: Rect, min_w_pct: u16, needed_lines: usize) -> Rect
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
-    let v = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage((100 - percent_y) / 2),
-            Constraint::Percentage(percent_y),
-            Constraint::Percentage((100 - percent_y) / 2),
-        ])
-        .split(area);
-    Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage((100 - percent_x) / 2),
-            Constraint::Percentage(percent_x),
-            Constraint::Percentage((100 - percent_x) / 2),
-        ])
-        .split(v[1])[1]
+    let desired_w = (u32::from(area.width) * u32::from(percent_x)) / 100;
+    let desired_h = (u32::from(area.height) * u32::from(percent_y)) / 100;
+    let layout = srx_kit::ModalLayoutModel {
+        desired_w: desired_w.max(1),
+        desired_h: desired_h.max(1),
+        margin_px: 0,
+        dismissible_by_scrim: true,
+    };
+    crate::widgets::clamped_modal_rect(&layout, area)
 }
 
 /// Renders one headless `120x40` frame via [`TestBackend`] and returns a summary line.
@@ -2972,5 +2972,33 @@ mod plugin_render_tests {
 
         app.settings_model.show_byo_quota_telemetry = false;
         assert_eq!(format_tui_quota_header_badge(&app), None);
+    }
+
+    #[test]
+    fn context_overlay_renders_progress_meter_widget_within_80x24() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.context_overlay.segments.push(crate::ContextSegment {
+            kind: crate::ContextSegmentKind::SystemPrompt,
+            label: "sys".to_owned(),
+            tokens: 32_000,
+            bytes: 128_000,
+        });
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let _ = terminal.draw(|f| render_context_overlay(f, f.area(), &app));
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<Vec<_>>()
+            .join("");
+        assert!(rendered.contains("Total tokens: 32000"));
+        assert!(rendered.contains("Context Budget"));
+        assert!(rendered.contains("["));
     }
 }
