@@ -118,7 +118,9 @@ fn parse_args() -> Result<Option<WorkerCli>, String> {
                     .ok_or("missing value for --peer-addr-json")?;
                 validate_clean_arg_capped(val, "--peer-addr-json", MAX_PEER_ADDR_JSON_BYTES)?;
                 if peer_addrs_json.len() >= MAX_FOLLOW_PEERS {
-                    return Err(format!("too many --peer-addr-json entries (max {MAX_FOLLOW_PEERS})"));
+                    return Err(format!(
+                        "too many --peer-addr-json entries (max {MAX_FOLLOW_PEERS})"
+                    ));
                 }
                 peer_addrs_json.push(val.clone());
                 i += 2;
@@ -273,8 +275,8 @@ fn parse_and_register_peer(
     {
         return Err("invalid device_label".to_owned());
     }
-    let addr: iroh::EndpointAddr = serde_json::from_str(raw_json)
-        .map_err(|e| format!("bad endpoint_addr_json: {e}"))?;
+    let addr: iroh::EndpointAddr =
+        serde_json::from_str(raw_json).map_err(|e| format!("bad endpoint_addr_json: {e}"))?;
     let peer_id = *addr.id.as_bytes();
     if peer_id == [0u8; 32] {
         return Err("peer node_id must not be all zeros".to_owned());
@@ -327,7 +329,11 @@ fn shutdown_p2p(rt: Option<tokio::runtime::Runtime>, p2p_node: Option<CollabIroh
     }
 }
 
-fn run_stdio_ipc(cli: &WorkerCli, local_node_id: [u8; 32], secret_key: Option<iroh::SecretKey>) -> ExitCode {
+fn run_stdio_ipc(
+    cli: &WorkerCli,
+    local_node_id: [u8; 32],
+    secret_key: Option<iroh::SecretKey>,
+) -> ExitCode {
     let mut raw_engine = CollabLiveEngine::new(local_node_id, cli.egress);
     if let Err(err) = raw_engine.join_room(&cli.room_id, cli.relay_url.as_deref(), cli.egress) {
         eprintln!("srx-collab-worker: join refused: {err}");
@@ -430,7 +436,9 @@ fn run_stdio_ipc(cli: &WorkerCli, local_node_id: [u8; 32], secret_key: Option<ir
                                 eng.follow.unfollow();
                                 Ok(None)
                             }
-                            Some(target) => eng.follow.start_following(target).map(|()| Some(target)),
+                            Some(target) => {
+                                eng.follow.start_following(target).map(|()| Some(target))
+                            }
                         },
                         Err(_) => {
                             let _ = emit_err(&mut next_tx_seq, "collab engine lock poisoned");
@@ -493,7 +501,8 @@ fn run_stdio_ipc(cli: &WorkerCli, local_node_id: [u8; 32], secret_key: Option<ir
                                     None => Err("no active collaboration room".to_owned()),
                                 },
                                 Err(_) => {
-                                    let _ = emit_err(&mut next_tx_seq, "collab engine lock poisoned");
+                                    let _ =
+                                        emit_err(&mut next_tx_seq, "collab engine lock poisoned");
                                     shutdown_p2p(rt, p2p_node);
                                     return ExitCode::from(1);
                                 }
@@ -550,7 +559,8 @@ fn run_stdio_ipc(cli: &WorkerCli, local_node_id: [u8; 32], secret_key: Option<ir
                                     })
                                     .collect(),
                                 Err(_) => {
-                                    let _ = emit_err(&mut next_tx_seq, "collab engine lock poisoned");
+                                    let _ =
+                                        emit_err(&mut next_tx_seq, "collab engine lock poisoned");
                                     shutdown_p2p(rt, p2p_node);
                                     return ExitCode::from(1);
                                 }

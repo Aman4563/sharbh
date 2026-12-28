@@ -4247,8 +4247,7 @@ impl DaemonBridge {
         let bytes = client
             .call_raw(srx_proto::CMD_BROWSER_HISTORY, payload)
             .map_err(|e| e.to_string())?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| format!("invalid CMD_BROWSER_HISTORY JSON: {e}"))
+        serde_json::from_slice(&bytes).map_err(|e| format!("invalid CMD_BROWSER_HISTORY JSON: {e}"))
     }
 
     /// Returns an explicit error when Unix IPC is unavailable.

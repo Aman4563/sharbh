@@ -390,8 +390,13 @@ fn sessionless_theme_css_route_allowlist_headers_and_budgets() {
     assert!(app_css.contains("background: var(--accent); color: var(--cta-ink);"));
     assert!(app_css.contains("@media (forced-colors: active)"));
     assert!(app_css.contains("@media (pointer: coarse)"));
-    let home =
-        srx_web::ui::render_pairing_page(EgressTier::AirgapLocal, true, "0123456789abcdef", None, 0);
+    let home = srx_web::ui::render_pairing_page(
+        EgressTier::AirgapLocal,
+        true,
+        "0123456789abcdef",
+        None,
+        0,
+    );
     assert!(home.contains("id=\"mode-auto\" checked"));
     assert!(home.contains("<meta name=\"color-scheme\" content=\"light dark\">"));
 }

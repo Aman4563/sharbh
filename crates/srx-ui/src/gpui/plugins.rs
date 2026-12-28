@@ -1104,10 +1104,7 @@ pub fn render_live_daemon_plugins_section(
                 div()
                     .text_xs()
                     .text_color(rgba8(chrome.fg_secondary))
-                    .child(format!(
-                        "#{} {} ({})",
-                        s.step_index, s.label, s.status
-                    )),
+                    .child(format!("#{} {} ({})", s.step_index, s.label, s.status)),
             );
         }
     }
@@ -1159,9 +1156,8 @@ pub fn render_live_daemon_plugins_section(
                                             },
                                             |this, res| {
                                                 if let Err(e) = res {
-                                                    this.status_message = format!(
-                                                        "Roam onboarding sync failed: {e}"
-                                                    );
+                                                    this.status_message =
+                                                        format!("Roam onboarding sync failed: {e}");
                                                 }
                                             },
                                         );
@@ -1200,12 +1196,10 @@ pub fn render_live_daemon_plugins_section(
                                             },
                                             |this, res| {
                                                 this.status_message = match res {
-                                                    Ok(_) => {
-                                                        "Roam onboarding reset.".to_owned()
+                                                    Ok(_) => "Roam onboarding reset.".to_owned(),
+                                                    Err(e) => {
+                                                        format!("Roam onboarding reset failed: {e}")
                                                     }
-                                                    Err(e) => format!(
-                                                        "Roam onboarding reset failed: {e}"
-                                                    ),
                                                 };
                                             },
                                         );

@@ -1320,7 +1320,10 @@ impl SharbhDesktopView {
         let Some(line_range) = doc.buffer.line_byte_range(doc.cursor_line as u64) else {
             return;
         };
-        let line_text = doc.buffer.slice_utf8(line_range.clone()).unwrap_or_default();
+        let line_text = doc
+            .buffer
+            .slice_utf8(line_range.clone())
+            .unwrap_or_default();
         let trimmed = line_text
             .strip_suffix("\r\n")
             .or_else(|| line_text.strip_suffix('\n'))

@@ -867,16 +867,16 @@ fn load_and_activate_hub_plugin(
                 srx_policy::MAX_SIGSTORE_BUNDLE_BYTES as u64,
                 "sigstore bundle",
             )?;
-            let bundle: srx_policy::OfflineSigstoreBundle = serde_json::from_slice(&bundle_bytes)
-                .map_err(|e| format!("invalid sigstore bundle: {e}"))?;
+            let bundle: srx_policy::OfflineSigstoreBundle =
+                serde_json::from_slice(&bundle_bytes)
+                    .map_err(|e| format!("invalid sigstore bundle: {e}"))?;
             let root_bytes = read_regular_file_nofollow(
                 Path::new(root_path),
                 srx_policy::MAX_SIGSTORE_BUNDLE_BYTES as u64,
                 "sigstore trusted root",
             )?;
-            let root: srx_policy::OfflineSigstoreTrustedRoot =
-                serde_json::from_slice(&root_bytes)
-                    .map_err(|e| format!("invalid sigstore trusted root: {e}"))?;
+            let root: srx_policy::OfflineSigstoreTrustedRoot = serde_json::from_slice(&root_bytes)
+                .map_err(|e| format!("invalid sigstore trusted root: {e}"))?;
             Some((bundle, root))
         }
         (None, None) => None,

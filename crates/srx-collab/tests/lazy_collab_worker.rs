@@ -710,9 +710,9 @@ fn collab_two_worker_processes_sync_cursors_over_live_iroh_p2p() -> Result<(), S
         CMD_COLLAB_WORKER_CURSOR_UPSERT, CMD_COLLAB_WORKER_P2P_INFO,
     };
     use srx_proto::{
-        CollabJoinResp, CollabLeaveReq, CollabLeaveResp, CollabPeerCursorDto,
-        CollabPeerCursorsReq, CollabPeerCursorsResp, CollabWorkerAck, CollabWorkerAddPeerReq,
-        CollabWorkerP2pInfoResp, StreamSeqTracker,
+        CollabJoinResp, CollabLeaveReq, CollabLeaveResp, CollabPeerCursorDto, CollabPeerCursorsReq,
+        CollabPeerCursorsResp, CollabWorkerAck, CollabWorkerAddPeerReq, CollabWorkerP2pInfoResp,
+        StreamSeqTracker,
     };
     use std::process::Stdio;
 
@@ -739,7 +739,9 @@ fn collab_two_worker_processes_sync_cursors_over_live_iroh_p2p() -> Result<(), S
 
     let seed_a = "51".repeat(32);
     let seed_b = "52".repeat(32);
-    let pub_a = *iroh::SecretKey::from_bytes(&[0x51u8; 32]).public().as_bytes();
+    let pub_a = *iroh::SecretKey::from_bytes(&[0x51u8; 32])
+        .public()
+        .as_bytes();
 
     let mut proc_a = spawn(&seed_a)?;
     let mut proc_b = spawn(&seed_b)?;
@@ -760,7 +762,12 @@ fn collab_two_worker_processes_sync_cursors_over_live_iroh_p2p() -> Result<(), S
     }
 
     // Fetch live iroh EndpointAddr JSON from both workers.
-    send_test_worker_frame(&mut in_a, &mut seq_a, CMD_COLLAB_WORKER_P2P_INFO, &serde_json::json!({}))?;
+    send_test_worker_frame(
+        &mut in_a,
+        &mut seq_a,
+        CMD_COLLAB_WORKER_P2P_INFO,
+        &serde_json::json!({}),
+    )?;
     let info_a_env = recv_test_worker_frame(&mut out_a, &mut rx_a)?;
     assert_eq!(info_a_env.kind, CMD_COLLAB_WORKER_P2P_INFO);
     let info_a: CollabWorkerP2pInfoResp = serde_json::from_slice(&info_a_env.body_bytes)
@@ -770,7 +777,12 @@ fn collab_two_worker_processes_sync_cursors_over_live_iroh_p2p() -> Result<(), S
         .endpoint_addr_json
         .ok_or("worker A missing endpoint_addr_json")?;
 
-    send_test_worker_frame(&mut in_b, &mut seq_b, CMD_COLLAB_WORKER_P2P_INFO, &serde_json::json!({}))?;
+    send_test_worker_frame(
+        &mut in_b,
+        &mut seq_b,
+        CMD_COLLAB_WORKER_P2P_INFO,
+        &serde_json::json!({}),
+    )?;
     let info_b_env = recv_test_worker_frame(&mut out_b, &mut rx_b)?;
     assert_eq!(info_b_env.kind, CMD_COLLAB_WORKER_P2P_INFO);
     let info_b: CollabWorkerP2pInfoResp = serde_json::from_slice(&info_b_env.body_bytes)

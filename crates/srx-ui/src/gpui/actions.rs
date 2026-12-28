@@ -1650,10 +1650,8 @@ impl SharbhDesktopView {
                             .buffer
                             .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
                             .unwrap_or_default();
-                        let cell = crate::zed_runtime::extract_repl_cell_at_line(
-                            &full,
-                            doc.cursor_line,
-                        );
+                        let cell =
+                            crate::zed_runtime::extract_repl_cell_at_line(&full, doc.cursor_line);
                         (
                             cell,
                             self.workspace
@@ -1717,8 +1715,7 @@ impl SharbhDesktopView {
                             Err(err) => {
                                 view.zed_repl
                                     .complete_cell(cell_id, &format!("error: {err}"));
-                                view.status_message =
-                                    format!("REPL cell #{cell_id} failed: {err}");
+                                view.status_message = format!("REPL cell #{cell_id} failed: {err}");
                             }
                         })
                     });
@@ -2758,9 +2755,12 @@ impl SharbhDesktopView {
                 args.push(prog);
             }
             args.extend(cfg.args);
-            let cwd = cfg
-                .cwd
-                .or_else(|| self.workspace.root.as_ref().map(|p| p.display().to_string()));
+            let cwd = cfg.cwd.or_else(|| {
+                self.workspace
+                    .root
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+            });
             let req = SessionSpawnReq {
                 worktree_id: None,
                 cwd,
@@ -2781,8 +2781,7 @@ impl SharbhDesktopView {
                         view.zed_dap.session_id = Some(sid.clone());
                         view.zed_dap
                             .push_console_line(&format!("Attached debugger PTY session {sid}."));
-                        view.status_message =
-                            format!("Debugging '{dbg_label}' (session {sid}).");
+                        view.status_message = format!("Debugging '{dbg_label}' (session {sid}).");
                     }
                     Ok(_) => {}
                     Err(err) => {

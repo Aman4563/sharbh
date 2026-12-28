@@ -80,7 +80,8 @@ mod unix_roam_web_e2e {
         }
         req.push_str("Connection: close\r\n\r\n");
         req.push_str(body);
-        s.write_all(req.as_bytes()).unwrap_or_else(|e| panic!("write: {e}"));
+        s.write_all(req.as_bytes())
+            .unwrap_or_else(|e| panic!("write: {e}"));
         let mut raw = Vec::new();
         let _ = s.read_to_end(&mut raw);
         let text = String::from_utf8_lossy(&raw).into_owned();
@@ -136,14 +137,22 @@ mod unix_roam_web_e2e {
         })
     }
 
-    fn extract_first_between<'a>(haystack: &'a str, start_pat: &str, end_pat: &str) -> Option<&'a str> {
+    fn extract_first_between<'a>(
+        haystack: &'a str,
+        start_pat: &str,
+        end_pat: &str,
+    ) -> Option<&'a str> {
         let start = haystack.find(start_pat)? + start_pat.len();
         let len = haystack[start..].find(end_pat)?;
         Some(&haystack[start..start + len])
     }
 
     fn assert_zero_js(resp: &RawResp, label: &str) {
-        assert_eq!(resp.status, 200, "{label} status={}: {}", resp.status, resp.body);
+        assert_eq!(
+            resp.status, 200,
+            "{label} status={}: {}",
+            resp.status, resp.body
+        );
         let lower = resp.body.to_ascii_lowercase();
         assert!(!lower.contains("<script"), "{label} emitted <script");
         assert!(!lower.contains("style="), "{label} emitted inline style=");
@@ -196,7 +205,11 @@ mod unix_roam_web_e2e {
             &[("Content-Type", "application/x-www-form-urlencoded")],
             "title=Forbidden",
         );
-        assert_eq!(unauth.status, 403, "unauth POST must be 403: {}", unauth.body);
+        assert_eq!(
+            unauth.status, 403,
+            "unauth POST must be 403: {}",
+            unauth.body
+        );
 
         let op_page = call(&server, addr, "POST", "/pair/local", &[], "");
         assert_eq!(op_page.status, 200);
@@ -224,12 +237,26 @@ mod unix_roam_web_e2e {
         }
 
         // 3. Place create -> 303 /places, Thing create -> 303 /places?all=1.
-        let p_post = call(&server, addr, "POST", "/places/create", &form_hdr, "title=WebPlace");
-        assert_eq!(p_post.status, 303, "places/create: {} {}", p_post.head, p_post.body);
+        let p_post = call(
+            &server,
+            addr,
+            "POST",
+            "/places/create",
+            &form_hdr,
+            "title=WebPlace",
+        );
+        assert_eq!(
+            p_post.status, 303,
+            "places/create: {} {}",
+            p_post.head, p_post.body
+        );
         assert_eq!(location_header(&p_post.head), Some("/places"));
         let p_page = call(&server, addr, "GET", "/places", &auth_hdr, "");
         assert_zero_js(&p_page, "/places after create");
-        assert!(p_page.body.contains("WebPlace"), "missing WebPlace in /places");
+        assert!(
+            p_page.body.contains("WebPlace"),
+            "missing WebPlace in /places"
+        );
 
         let t_post = call(
             &server,
@@ -239,11 +266,18 @@ mod unix_roam_web_e2e {
             &form_hdr,
             "title=WebThing&place_id=global&kind=instructions",
         );
-        assert_eq!(t_post.status, 303, "things/create: {} {}", t_post.head, t_post.body);
+        assert_eq!(
+            t_post.status, 303,
+            "things/create: {} {}",
+            t_post.head, t_post.body
+        );
         assert_eq!(location_header(&t_post.head), Some("/places?all=1"));
         let t_page = call(&server, addr, "GET", "/places?all=1", &auth_hdr, "");
         assert_zero_js(&t_page, "/places?all=1 after create");
-        assert!(t_page.body.contains("WebThing"), "missing WebThing in /places?all=1");
+        assert!(
+            t_page.body.contains("WebThing"),
+            "missing WebThing in /places?all=1"
+        );
 
         // 4. Canvas append -> visible, undo -> gone.
         let c_add = call(
@@ -260,7 +294,14 @@ mod unix_roam_web_e2e {
         assert_zero_js(&c_page, "/canvas after append");
         assert!(c_page.body.contains("hello-web"));
 
-        let c_undo = call(&server, addr, "POST", "/canvas/op", &form_hdr, "action=undo");
+        let c_undo = call(
+            &server,
+            addr,
+            "POST",
+            "/canvas/op",
+            &form_hdr,
+            "action=undo",
+        );
         assert_eq!(c_undo.status, 303);
         assert_eq!(location_header(&c_undo.head), Some("/canvas"));
         let c_after = call(&server, addr, "GET", "/canvas", &auth_hdr, "");
@@ -303,20 +344,43 @@ mod unix_roam_web_e2e {
 
         // 6. Onboarding step 0 + step 2 -> [done], reset=1 -> all [todo].
         for body in ["step=0", "step=2"] {
-            let r = call(&server, addr, "POST", "/roam/onboarding/step", &form_hdr, body);
+            let r = call(
+                &server,
+                addr,
+                "POST",
+                "/roam/onboarding/step",
+                &form_hdr,
+                body,
+            );
             assert_eq!(r.status, 303);
             assert_eq!(location_header(&r.head), Some("/roam"));
         }
         let home_done = call(&server, addr, "GET", "/roam", &auth_hdr, "");
         assert_zero_js(&home_done, "/roam after steps");
-        assert!(home_done.body.contains("[done] 1."), "step 1 should be done");
-        assert!(home_done.body.contains("[done] 3."), "step 3 should be done");
+        assert!(
+            home_done.body.contains("[done] 1."),
+            "step 1 should be done"
+        );
+        assert!(
+            home_done.body.contains("[done] 3."),
+            "step 3 should be done"
+        );
 
-        let rst = call(&server, addr, "POST", "/roam/onboarding/step", &form_hdr, "reset=1");
+        let rst = call(
+            &server,
+            addr,
+            "POST",
+            "/roam/onboarding/step",
+            &form_hdr,
+            "reset=1",
+        );
         assert_eq!(rst.status, 303);
         let home_rst = call(&server, addr, "GET", "/roam", &auth_hdr, "");
         assert_zero_js(&home_rst, "/roam after reset");
-        assert!(!home_rst.body.contains("[done]"), "onboarding reset should clear done flags");
+        assert!(
+            !home_rst.body.contains("[done]"),
+            "onboarding reset should clear done flags"
+        );
 
         // 7. Required plugin toggle refuses; optional toggle + apply returns 303 /roam/plugins.
         let req_off = call(
@@ -327,7 +391,11 @@ mod unix_roam_web_e2e {
             &form_hdr,
             "name=srx.auth&enabled=false",
         );
-        assert!(req_off.status >= 400, "required plugin off must fail: {}", req_off.status);
+        assert!(
+            req_off.status >= 400,
+            "required plugin off must fail: {}",
+            req_off.status
+        );
 
         let opt_off = call(
             &server,
