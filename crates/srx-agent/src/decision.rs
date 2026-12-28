@@ -375,6 +375,18 @@ pub struct KvCachePlan {
 }
 
 impl KvZoneLayout {
+    /// Projects a four-zone `ADR-0038` layout onto the legacy three-zone view.
+    pub const fn from_four_zones(layout: &KvFourZoneLayout) -> Self {
+        Self {
+            zone_a_tokens: layout
+                .zone0_tools_tokens
+                .saturating_add(layout.zone1_repo_spec_tokens),
+            zone_b_tokens: layout.zone2_history_and_header_tokens,
+            zone_c_tokens: layout.zone3_live_tail_tokens,
+            tainted_or_isolated: layout.tainted_or_isolated,
+        }
+    }
+
     /// Computes cache eligibility and breakpoint placement with taint isolation.
     pub fn plan_cache(
         &self,
@@ -389,6 +401,63 @@ impl KvZoneLayout {
             cache_enabled,
             breakpoint_after_zone_b,
             zone_a_b_immutable_tokens: immutable,
+        }
+    }
+}
+
+/// Frozen `Zone 0` tool manifest token ceiling (`ADR-0038` §4).
+pub const ZONE0_FROZEN_MAX_TOKENS: u32 = 1_400;
+/// `Zone 2` stays immutable until total cached prefix reaches `75%` of context window (`ADR-0038` §4).
+pub const ZONE2_IMMUTABLE_WATERMARK_PCT: u32 = 75;
+
+/// Four-zone append-only KV prefix descriptor (`ADR-0038` §4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KvFourZoneLayout {
+    pub zone0_tools_tokens: u32,
+    pub zone1_repo_spec_tokens: u32,
+    pub zone2_history_and_header_tokens: u32,
+    pub zone3_live_tail_tokens: u32,
+    pub context_window_tokens: u32,
+    pub tainted_or_isolated: bool,
+}
+
+/// Cache placement decision derived from [`KvFourZoneLayout::plan_four_zone_cache`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KvFourZonePlan {
+    pub cache_enabled: bool,
+    pub breakpoint_1_after_zone1: bool,
+    pub zone0_within_cap: bool,
+    pub zone2_immutable: bool,
+    pub zone3_cached: bool,
+    pub prefix_bp1_tokens: u32,
+}
+
+impl KvFourZoneLayout {
+    /// Plans breakpoint 1 (`Zone 0 + Zone 1`), `Zone 2` watermark immutability, and uncached `Zone 3`.
+    pub fn plan_four_zone_cache(
+        &self,
+        provider_min_cache_tokens: u32,
+        provider_has_isolated_cache_keys: bool,
+    ) -> KvFourZonePlan {
+        let zone0_within_cap = self.zone0_tools_tokens <= ZONE0_FROZEN_MAX_TOKENS;
+        let prefix_bp1_tokens = self
+            .zone0_tools_tokens
+            .saturating_add(self.zone1_repo_spec_tokens);
+        let cache_enabled = !self.tainted_or_isolated || provider_has_isolated_cache_keys;
+        let threshold = provider_min_cache_tokens.clamp(1_024, 4_096);
+        let breakpoint_1_after_zone1 =
+            cache_enabled && zone0_within_cap && prefix_bp1_tokens >= threshold;
+        let used_bp012 = prefix_bp1_tokens.saturating_add(self.zone2_history_and_header_tokens);
+        let zone2_immutable = u64::from(used_bp012).saturating_mul(100)
+            < u64::from(self.context_window_tokens)
+                .saturating_mul(u64::from(ZONE2_IMMUTABLE_WATERMARK_PCT));
+        KvFourZonePlan {
+            cache_enabled,
+            breakpoint_1_after_zone1,
+            zone0_within_cap,
+            zone2_immutable,
+            zone3_cached: false,
+            prefix_bp1_tokens,
         }
     }
 }

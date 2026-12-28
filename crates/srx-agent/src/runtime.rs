@@ -131,6 +131,161 @@ impl CompactionGuard {
             .await?;
         Ok(Some(snap))
     }
+
+    /// Emits a deterministic zero-LLM [`srx_proto::InvariantHeader`] kept outside compacted
+    /// history, deduplicating entries while preserving order (`0` dropped invariant IDs).
+    pub fn build_invariant_header(
+        &self,
+        session_id: SessionId,
+        epoch: u64,
+        active_invariant_ids: Vec<String>,
+        failed_check_ids: Vec<String>,
+        policy_denial_ids: Vec<String>,
+        worktree_oid: [u8; 32],
+    ) -> srx_proto::InvariantHeader {
+        srx_proto::InvariantHeader {
+            session_id: session_id.0,
+            epoch,
+            active_invariant_ids: dedup_preserve_order(active_invariant_ids),
+            failed_check_ids: dedup_preserve_order(failed_check_ids),
+            policy_denial_ids: dedup_preserve_order(policy_denial_ids),
+            worktree_oid,
+        }
+    }
+}
+
+/// Wire schema version for zero-LLM cross-family [`srx_proto::ContextIrPacket`] (`ADR-0038` §4).
+pub const CONTEXT_IR_SCHEMA_VER: u32 = 1;
+/// Default token ceiling for compiled [`srx_proto::ContextIrPacket`].
+pub const CONTEXT_IR_DEFAULT_MAX_TOKENS: u32 = 4_096;
+/// Hard upper token ceiling for compiled [`srx_proto::ContextIrPacket`].
+pub const CONTEXT_IR_HARD_MAX_TOKENS: u32 = 8_192;
+
+fn dedup_preserve_order(items: Vec<String>) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if !item.is_empty() && seen.insert(item.clone()) {
+            out.push(item);
+        }
+    }
+    out
+}
+
+fn strip_xml_block(mut input: String, open_tag: &str, close_tag: &str) -> String {
+    while let Some(start) = input.find(open_tag) {
+        if let Some(rel_end) = input[start..].find(close_tag) {
+            let end = start + rel_end + close_tag.len();
+            input.replace_range(start..end, "");
+        } else {
+            input.truncate(start);
+            break;
+        }
+    }
+    input
+}
+
+/// Deterministically strips provider reasoning blocks (`<think>...</think>` and
+/// `<reasoning>...</reasoning>`) for cross-family model switches (`ADR-0038` §4).
+pub fn strip_provider_reasoning_blocks(raw: &str) -> String {
+    let no_think = strip_xml_block(raw.to_owned(), "<think>", "</think>");
+    let no_reasoning = strip_xml_block(no_think, "<reasoning>", "</reasoning>");
+    no_reasoning.trim().to_owned()
+}
+
+fn approx_ir_tokens(
+    header: &srx_proto::InvariantHeader,
+    goal: &str,
+    touched_files: &[String],
+    open_constraints: &[String],
+) -> u32 {
+    let mut bytes = goal.len();
+    for s in header
+        .active_invariant_ids
+        .iter()
+        .chain(header.failed_check_ids.iter())
+        .chain(header.policy_denial_ids.iter())
+        .chain(touched_files.iter())
+        .chain(open_constraints.iter())
+    {
+        bytes = bytes.saturating_add(s.len()).saturating_add(4);
+    }
+    u32::try_from((bytes as u64).div_ceil(4)).unwrap_or(u32::MAX)
+}
+
+/// Compiles a compact zero-LLM [`srx_proto::ContextIrPacket`] bounded to `4_096..=8_192` tokens.
+///
+/// Never drops `invariant_header.active_invariant_ids`; trims optional context lists/goal only.
+pub fn compile_context_ir_packet(
+    invariant_header: srx_proto::InvariantHeader,
+    raw_goal: &str,
+    mut touched_files: Vec<String>,
+    mut open_constraints: Vec<String>,
+    max_tokens: u32,
+) -> srx_proto::ContextIrPacket {
+    let cap = max_tokens.clamp(CONTEXT_IR_DEFAULT_MAX_TOKENS, CONTEXT_IR_HARD_MAX_TOKENS);
+    let mut active_goal = strip_provider_reasoning_blocks(raw_goal);
+    touched_files = dedup_preserve_order(
+        touched_files
+            .into_iter()
+            .map(|s| strip_provider_reasoning_blocks(&s))
+            .collect(),
+    );
+    open_constraints = dedup_preserve_order(
+        open_constraints
+            .into_iter()
+            .map(|s| strip_provider_reasoning_blocks(&s))
+            .collect(),
+    );
+    while approx_ir_tokens(
+        &invariant_header,
+        &active_goal,
+        &touched_files,
+        &open_constraints,
+    ) > cap
+        && !open_constraints.is_empty()
+    {
+        open_constraints.pop();
+    }
+    while approx_ir_tokens(
+        &invariant_header,
+        &active_goal,
+        &touched_files,
+        &open_constraints,
+    ) > cap
+        && !touched_files.is_empty()
+    {
+        touched_files.pop();
+    }
+    if approx_ir_tokens(
+        &invariant_header,
+        &active_goal,
+        &touched_files,
+        &open_constraints,
+    ) > cap
+    {
+        let header_tokens = approx_ir_tokens(&invariant_header, "", &[], &[]);
+        let avail_bytes = usize::try_from(cap.saturating_sub(header_tokens)).unwrap_or(0) * 4;
+        let mut end = avail_bytes.min(active_goal.len());
+        while end > 0 && !active_goal.is_char_boundary(end) {
+            end -= 1;
+        }
+        active_goal.truncate(end);
+    }
+    let estimated_tokens = approx_ir_tokens(
+        &invariant_header,
+        &active_goal,
+        &touched_files,
+        &open_constraints,
+    );
+    srx_proto::ContextIrPacket {
+        schema_ver: CONTEXT_IR_SCHEMA_VER,
+        invariant_header,
+        active_goal,
+        touched_files,
+        open_constraints,
+        estimated_tokens,
+    }
 }
 
 /// One `Steer` or `Queue` operator message (`V-AGT-07, 16`).

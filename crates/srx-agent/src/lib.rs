@@ -47,7 +47,8 @@ pub use decision::{
     AbortOutcome, AbortPhase, Bps, CANCELLED_BY_USER_STEER_STATUS, CommittedToolCall,
     DECISION_TIMEOUT_MS, DecisionAction, DecisionContext, DecisionModel, DecisionReceipt,
     DecisionReceiptBatcher, DeterministicDecisionModel, HardAbortController, KvCachePlan,
-    KvZoneLayout, MAX_PENDING_DECISION_RECEIPTS, SyntheticToolResult,
+    KvFourZoneLayout, KvFourZonePlan, KvZoneLayout, MAX_PENDING_DECISION_RECEIPTS,
+    SyntheticToolResult, ZONE0_FROZEN_MAX_TOKENS, ZONE2_IMMUTABLE_WATERMARK_PCT,
 };
 pub use edit::{
     EditFallbackMode, FreshAnchor, HashAnchorOutcome, HashAnchoredEdit, apply_hash_anchored_edit,
@@ -90,6 +91,7 @@ pub use providers::{
 };
 pub use runtime::dispatch_intent;
 pub use runtime::{
+    CONTEXT_IR_DEFAULT_MAX_TOKENS, CONTEXT_IR_HARD_MAX_TOKENS, CONTEXT_IR_SCHEMA_VER,
     COUNCIL_COLD_AUDIT_RESERVE_PCT, COUNCIL_LOCAL_MAX_LENSES, COUNCIL_LOCAL_MAX_SEATS,
     COUNCIL_MAX_ROUNDS, CompactionGuard, CouncilConfig, CouncilFirewallOutcome, CouncilRuntime,
     CouncilSeatDraft, ForgeOriginPolicy, GoalLoopGuard, HyperplanOutcome, HyperplanRequest,
@@ -98,8 +100,8 @@ pub use runtime::{
     OVERFLOW_RETRY_FACTORS, ObserverInspectionGuard, ObserverInspectionRequest, ReportDraftGuard,
     ReportRoute, ScoutArtifact, SessionInbox, Stage2AuditInput, ToolExecJournal, UnifiedLoopDriver,
     UnifiedLoopSnapshot, UnifiedLoopStepOutcome, V01_GOAL_MAX_ROUNDS, V01_GOAL_MAX_STALLS,
-    V02_LOOP_MAX_GENERATIONS, execute_hyperplan_worker, execute_loop_tick_worker,
-    execute_work_wave_worker,
+    V02_LOOP_MAX_GENERATIONS, compile_context_ir_packet, execute_hyperplan_worker,
+    execute_loop_tick_worker, execute_work_wave_worker, strip_provider_reasoning_blocks,
 };
 pub use trackers::{
     JiraIssue, LinearIssue, adf_to_markdown, build_jira_update_payload,
