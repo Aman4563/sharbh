@@ -4,20 +4,22 @@
 * **Version:** `0.0.1`
 * **Status:** Draft
 * **Date:** `2026-12-28`
-* **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
+* **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Bots Phase 0/1](./bots.md) | [Identity Core](./identity.md) | [Frontier Brief](./frontier.md) | [Protocols](./protocols.md) | [ADR-0025](../adr/0025-identity.md) | [ADR-0031](../adr/0031-federation.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md)
 
 ---
 
 ## Overview
 
-This document defines the `v0.3` design for cross-device bot supervision, `14 d` `BlindMailbox` webhook buffers, and multi-principal team Spaces. It builds on shipped Phase 0 and Phase 1 capabilities in [design/bots.md](./bots.md). It preserves zero SQLite in `srx-relay`, frozen `SRX_MOBILE_ABI_VERSION = 1`, and `0 B JS` in `srx-web`.
+This document defines the `v0.3` design for cross-device supervision, `14 d` `BlindMailbox` webhook storage, and multi-principal team Spaces. It builds on the implemented Phase 0 and Phase 1 designs in [bots.md](./bots.md). Note that `Version: 0.0.1` is the repository version, while `v0.1.0` through `v0.4` are milestone labels.
 
-Three tracks make up this RFC:
+This RFC defines three sequenced tracks:
 
-* **Cross-Device Supervision:** Approval preview, `"Edit Before Approve"`, and biometric confirmation across `srx-mobile` and `0 B JS` `srx-web`.
-* **`14 d` `BlindMailbox` Webhook Buffer:** Bounded, file-backed encrypted slab in `srx-relay` with ingress-sealed arrival receipts and deterministic chunking.
-* **Multi-Principal Team Spaces (`ADR-0036` proposal):** Separate `SpaceMembershipDag` with `Admin`, `Operator`, and `Observer` roles, hybrid `X-Wing` wrapping, and mandatory epoch rotation on removal.
+* **Track 1 — Cross-Device Supervision:** Risk-split approval preview, `"Edit Before Approve"`, and receipt verification across `srx-mobile` and `0 B JS` `srx-web`.
+* **Track 2 — `14 d` `BlindMailbox` Webhook Buffer:** Zero-SQLite, time-rotated `0600` segment files in `srx-relay` with capability-gated ingress and chunk split support.
+* **Track 3 — Multi-Principal Team Spaces (`ADR-0036` proposal):** `SpaceMembershipDag` in `srx-kernel` (`L0`), re-exported by `srx-collab` (`L2`), with atomic epoch rotation on member removal.
+
+Each track ships independently after its own gate passes. Track 1 does not depend on Track 2 or Track 3.
 
 ---
 
@@ -26,135 +28,203 @@ Three tracks make up this RFC:
 | Term | Definition |
 | :--- | :--- |
 | `SRX_MOBILE_ABI_VERSION` | Frozen integer (`1`) returned by `srx_abi_version()` in `crates/srx-mobile/src/types.rs`. |
-| `MobileApprovalCard` | Blast-radius approval struct in `crates/srx-mobile/src/types.rs`. |
-| `BlindMailbox` | Opaque ciphertext queue in `crates/srx-relay/src/push.rs` with zero plaintext inspection. |
-| `MAX_MAILBOX_TTL_DAYS` | Existing relay retention cap (`14` days) in `crates/srx-relay/src/config.rs`. |
-| `IdLog` | Single-user causal device DAG defined by [ADR-0025](../adr/0025-identity.md). |
-| `SpaceMembershipDag` | Proposed multi-principal membership DAG separate from `IdLog` (`ADR-0036`). |
-| `CAP_TEAM_SPACES_V1` | Proposed `CapFlags` bit `1 << 45` (leaves `1 << 41..=44` for [frontier.md](./frontier.md)). |
-| `TEAM_SPACES_RANGE` | Proposed disjoint RPC range `0x0DC0..=0x0DCF` (above `MANDRH_RANGE` `0x0D90..=0x0D9F`). |
+| `MobileApprovalCard` | Frozen `postcard` struct in `crates/srx-mobile/src/types.rs` for approval scope and risk summaries. |
+| `ApprovalReceipt` | Signed single-use approval record in `crates/srx-proto/src/surfaces.rs` and `crates/srx-mobile/src/security.rs`. |
+| `ExtTlvEntry` | Length-prefixed extension TLV record (`EXT_TLV_MUST_UNDERSTAND`) in `crates/srx-mobile/src/security.rs`. |
+| `BlindMailbox` | Opaque ciphertext queue in `crates/srx-relay/src/push.rs` with zero plaintext inspection on disk. |
+| `MAX_MAILBOX_TTL_DAYS` | Relay configuration retention cap (`14 d`) in `crates/srx-relay/src/config.rs`. |
+| `MAX_MAILBOX_TTL_SECS` | HTTP deposit TTL cap (`86_400 s`) in `crates/srx-relay/src/gateway.rs` (target: `1_209_600 s`). |
+| `MAILBOX_PAD_SMALL_BYTES` | Canonical `4 KiB` padded mailbox bucket in `crates/srx-relay/src/push.rs`. |
+| `MAILBOX_PAD_LARGE_BYTES` | Canonical `64 KiB` padded mailbox bucket (`4 B` LE prefix + `65,532 B` slot) in `crates/srx-relay/src/push.rs`. |
+| `Space` | Shared team container that holds scoped routines, approval queues, wrapped DEKs, and DAG membership history. |
+| `IdLog` | Single-user causal device DAG defined by [ADR-0025](../adr/0025-identity.md) (uses one `SRX-RK1-` recovery kit). |
+| `SpaceMembershipDag` | Proposed multi-principal membership DAG in `crates/srx-kernel/src/collab/spaces.rs`, separate from `IdLog`. |
+| `PeerRole` | Existing role enum (`Operator`, `Collaborator`, `Observer`, `KioskViewer`, `ClusterNode`) in `crates/srx-proto/src/surfaces.rs`. |
+| `LinearSecretMatcher` | Linear-time secret pattern scanner in `srx-policy` that blocks known token prefixes before egress or preview. |
+| `X-Wing` | Hybrid post-quantum KEM (`ML-KEM` + `X25519`) gated behind opt-in `identity-pqc` per [ADR-0031](../adr/0031-federation.md). |
+| `CapFlags::TEAM_SPACES_V1` | Proposed candidate `CapFlags` bit `1 << 45` (leaves `1 << 41..=44` open for [frontier.md](./frontier.md)). |
+| `TEAM_SPACES_RANGE` | Proposed candidate RPC range `0x0DC0..=0x0DCF` (disjoint from `MANDRH_RANGE` and `DRIVE_RANGE`). |
+| `MANDRH_RANGE` | Reserved host substrate RPC range `0x0D90..=0x0D9F` defined by [ADR-0033](../adr/0033-mandrh.md). |
+| `DRIVE_RANGE` | Reserved RPC range `0x0E00..=0x0EFF` in `crates/srx-proto/src/version.rs`. |
+| `ADEMark` | Signed release benchmark receipt gate required before `v0.1.0` exits freeze. |
+| `TvKiosk` | Read-only display surface denied mutations and sensitive reads under `Cedar` invariants. |
+| `srx-bots.db` | Per-profile `0600` `STRICT` WAL SQLite database owned by `srx-bots` (`L4`). |
+| `srx-spaces.db` | Proposed per-Space `0600` `STRICT` WAL SQLite database guarded by `O_NOFOLLOW` and `DbCustodyLock`. |
+| `manifest_sha256` | SHA-256 digest of a chunked webhook manifest (reuses `sha2` in `crates/srx-relay/Cargo.toml`). |
+| `edited_patch_sha256` | Canonical SHA-256 digest of operator-edited approval parameters before confirmation. |
 
 ---
 
 ## The Problem
 
-Phase 1 in [bots.md](./bots.md) isolates solo profiles on one host and parks paused routines to `0 B` RSS. Three limits block `v0.3` team workflows:
+Phase 1 in [bots.md](./bots.md) isolates solo profiles on one host and suspends paused routines to `0 B` incremental worker RSS. Three gaps block `v0.3` team workflows:
 
-* Operators cannot review, edit, and approve gated bot actions from `srx-mobile` or `0 B JS` `srx-web` with cryptographic tamper binding.
-* `srx-relay` keeps `BlindMailbox` envelopes in memory only with a `24 h` HTTP deposit ceiling (`MAX_MAILBOX_TTL_SECS = 86_400`) and single-packet `64 KiB` limit.
-* `IdLog` models one user and that user's devices only. It cannot safely represent shared multi-principal team Spaces or member revocation.
+* Operators cannot preview, edit, and approve gated bot actions from `srx-mobile` or `0 B JS` `srx-web` with tamper-evident digest binding.
+* `srx-relay` stores `BlindMailbox` envelopes in RAM only, caps HTTP deposits at `86_400 s` in `gateway.rs`, and accepts only `64 KiB` single packets.
+* `IdLog` models one user and that user's devices only. It cannot manage multi-principal membership or revocation without mixing custody and authority.
 
 ---
 
 ## Goals
 
-* Keep `SRX_MOBILE_ABI_VERSION = 1` and all existing `MobileApprovalCard` fields unchanged.
-* Support server-verified `"Edit Before Approve"` in `0 B JS` `srx-web` through standard HTML forms.
-* Bind `BiometricAssertion` to `(action_digest, edited_patch_sha256, approval_nonce)`.
-* Persist `BlindMailbox` webhook bursts for up to `14` days inside `srx-relay` with zero SQLite dependency (`< 40 MiB` RSS).
-* Issue an ingress-sealed Ed25519 arrival receipt on every buffered webhook envelope.
-* Split payloads above `64 KiB` into deterministic `<= 16` chunks (`1 MiB` total) bound by `manifest_blake3`.
-* Define a separate `SpaceMembershipDag` (`ADR-0036`) with fail-closed revocation and mandatory epoch rotation.
-* Reserve `CapFlags` `1 << 45` and `rpc_kind` `0x0DC0..=0x0DCF` without collision with `MANDRH_RANGE` or `DRIVE_RANGE`.
+* Keep `SRX_MOBILE_ABI_VERSION = 1`, `MobileApprovalCard`, and `BiometricAssertion` unchanged.
+* Support risk-split `"Edit Before Approve"` in `0 B JS` `srx-web` and `srx-mobile` with canonical `edited_patch_sha256` binding.
+* Store `BlindMailbox` webhook envelopes for up to `14 d` in zero-SQLite, time-rotated `0600` segment files inside `srx-relay`.
+* Require a per-recipient ingress capability token before `srx-relay` consumes quota or writes any segment.
+* Replace destructive `fetch_and_drain` with two-phase `peek(cursor)` and `ack(envelope_ids)` after `srx-bots.db` commit.
+* Split payloads above `60 KiB` net into at most `16` chunks (`960 KiB` net maximum) bound by `manifest_sha256`.
+* Define `SpaceMembershipDag` in `crates/srx-kernel/src/collab/spaces.rs` (`L0`), re-exported by `crates/srx-collab/src/spaces.rs` (`L2`).
+* Fuse member removal and fresh DEK generation into one indivisible `RemoveMemberAndRotate` node.
+* Document candidate allocations `CapFlags::TEAM_SPACES_V1` (`1 << 45`) and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`) with zero code edits pre-acceptance.
 
 ---
 
 ## Non-Goals
 
-* Breaking changes to `SRX_MOBILE_ABI_VERSION = 1` or removal of existing `MobileApprovalCard` fields.
-* Client-side JavaScript or WebAssembly crypto inside `srx-web`.
+* Changes to `SRX_MOBILE_ABI_VERSION = 1`, `MobileApprovalCard` fields, or `BiometricAssertion` fields.
+* Client-side JavaScript or WebAssembly cryptography inside `srx-web`.
 * Any `rusqlite` or SQLite dependency inside `srx-relay`.
-* Mutation of single-user `IdLog` (`ADR-0025`) to hold team members.
+* Storing team members inside single-user `IdLog` (`ADR-0025`).
+* Schema migrations to `srx-identity.db` (`v3`), `srx-kernel.db` (`v13`), or frozen `srx-audit.db` (`v1`).
+* Any `L0 -> L2` Cargo edge from `srxd` to `srx-collab`.
 * Split-tier browser takeover or `Mandrh` viewport frames (scoped to [browser.md](./browser.md)).
-* Immediate implementation before `v0.1.0` `ADEMark` receipts and `ADR-0036` approval.
+* Code edits before `v0.1.0` `ADEMark` receipts and `ADR-0036` acceptance.
 
 ---
 
 ## Open Questions
 
-None. Exit criteria for `N > 64` team seats and `ADR-0036` acceptance are explicit below.
+Three external gates remain open before implementation starts:
+
+1. **Formal `ADR-0036` acceptance:** Approve `SpaceMembershipDag`, `srx-spaces.db` DDL, candidate opcodes in `TEAM_SPACES_RANGE`, and `CapFlags::TEAM_SPACES_V1`.
+2. **Release gate and version alignment:** Confirm `v0.1.0` signed `ADEMark` receipts and reconcile `v0.3` milestone scheduling with Sensitive Vaults ([ADR-0027](../adr/0027-vaults.md)) and [frontier.md](./frontier.md).
+3. **Ordered Delivery Service for `N > 64` seats:** `ADR-0025` rejected `RFC 9420` MLS over unordered `14 d` mailboxes. Define an ordered Delivery Service RFC before raising the `64`-seat limit.
 
 ---
 
 ## Critical User Journeys (CUJs)
 
-### `SPC-CUJ-1`: Cross-Device `"Edit Before Approve"`
+### `SPC-CUJ-1`: Risk-Split Cross-Device `"Edit Before Approve"`
 
-* **Given:** A `client-a` routine pauses on `ActionRisk::ExternalMutation` and emits a pending approval request.
-* **When:** An operator opens the approval on `0 B JS` `srx-web` or `srx-mobile`, edits one parameter, confirms the diff preview, and submits.
-* **Then:** The server runs `LinearSecretMatcher`, computes `edited_patch_sha256`, verifies CSRF and nonce (or `BiometricAssertion`), and resumes the routine with the edited payload digest.
+* **Given:** A `client-a` routine pauses on `ActionRisk::ExternalMutation` (or a low-risk reversible edit) and emits an approval request.
+* **When:** On `0 B JS` `srx-web`, the browser posts proposed edits with a CSRF token and single-use nonce to `step=preview`. The server scans with `LinearSecretMatcher`, checks `srx-proto::unicode` rules, computes `edited_patch_sha256`, and returns an escaped preview page. On `srx-mobile`, the operator edits parameters and approves on-device.
+* **Then:** For low-risk reversible edits, `srx-web` `step=confirm` accepts CSRF plus nonce and resumes the routine with the edited payload and audit digest. For `ActionRisk::ExternalMutation`, `srxd` requires an out-of-band signed `ApprovalReceipt` (from `srx-mobile` or local `srx` CLI) with domain-separated `b"srx.assert.edit.v1"` digest binding.
 
 ### `SPC-CUJ-2`: Offline `14 d` `BlindMailbox` Webhook Burst
 
-* **Given:** An operator host sleeps for `5` days while `GitHub`, `Slack`, and `Stripe` send webhook events to `srx-relay`.
-* **When:** `srx-relay` receives each event, it checks tenant quota, seals an arrival receipt and AEAD payload into its `0600` slab, and stores deterministic chunks if above `64 KiB`.
-* **Then:** When the host reconnects, it drains envelopes in order, verifies each ingress receipt and `manifest_blake3`, and rejects duplicates via `srx-bots.db`.
+* **Given:** An operator host sleeps for `5 d` while `GitHub`, `Slack`, and `Stripe` send webhooks to `srx-relay` using per-recipient ingress capability tokens.
+* **When:** `srx-relay` receives each event, it validates the capability token and checks tenant quota. It seals the raw body and provider headers verbatim under the recipient public key and writes the ciphertext to a `0600` segment file. If the payload exceeds `60 KiB`, it splits the payload into at most `16` chunks bound by `manifest_sha256`.
+* **Then:** On reconnect, the host calls `peek(cursor)`, verifies chunk digests and provider HMACs locally, and commits `(provider, delivery_key)` to `srx-bots.db`. It then calls `ack(envelope_ids)` so `srx-relay` marks records drained with zero loss on crash.
 
 ### `SPC-CUJ-3`: Multi-Principal Team Space Revocation
 
-* **Given:** A team Space holds three principals (`Admin`, `Operator`, `Observer`) wrapped at `epoch = 4`.
-* **When:** The `Admin` appends a signed `RemoveMember` node to `SpaceMembershipDag`.
-* **Then:** `srxd` advances the Space to `epoch = 5`, re-wraps the DEK to remaining seats only, and rejects further RPCs from the removed principal.
+* **Given:** A team Space holds a DEK wrapped at `epoch = 4` for three principals mapped to `PeerRole` (`Operator`, `Collaborator`, `Observer`).
+* **When:** The Space `Operator` (admin) appends a signed `RemoveMemberAndRotate` node to `SpaceMembershipDag`.
+* **Then:** `srxd` creates a fresh DEK for `epoch = 5`, wraps it to active member keys only, and rejects later writes under `epoch = 4`. Pre-removal records remain readable only under historical `epoch = 4` archives.
 
 ---
 
 ## Technical Plan (Architecture)
 
+`srx-kernel` (`L0`) owns core DAG and merge types; `srx-collab` (`L2`) re-exports them to keep zero `L0 -> L2` edges.
+
 ```mermaid
 flowchart LR
-    WEB["srx-web (0 B JS HTML Form)"] -->|"POST + CSRF + Nonce"| SRXD["srxd (Control Plane)"]
-    MOB["srx-mobile (ABI v1 Tail)"] -->|"BiometricAssertion"| RELAY["srx-relay (Zero SQLite)"]
-    HOOK["External Webhook"] -->|"TLS Ingress"| RELAY
-    RELAY -->|"Encrypted 0600 Slab (14 d)"| SLAB[("Relay Slab (No SQLite)")]
-    RELAY -->|"Receipt + Chunks"| SRXD
-    SRXD -->|"SpaceMembershipDag"| SPACE[("Team Space Vault (ADR-0036)")]
+    WEB["srx-web (0 B JS HTML Form)"] -->|"POST step=preview|confirm"| SRXD["srxd (L0 Control Plane)"]
+    SRXD -->|"Escaped Preview + Digest"| WEB
+    SRXD -->|"ApprovalCard (TLV)"| RELAY["srx-relay (Zero SQLite)"]
+    RELAY -->|"ApprovalCard (TLV)"| MOB["srx-mobile (ABI v1)"]
+    MOB -->|"ApprovalReceipt (srx.assert.edit.v1)"| RELAY
+    RELAY -->|"Receipt Forward"| SRXD
+    HOOK["External Webhook + Cap Token"] -->|"TLS Ingress"| RELAY
+    RELAY -->|"0600 Time-Rotated Segments (14 d)"| SEG[("Encrypted Segments")]
+    SRXD -->|"Two-Phase peek / ack"| RELAY
+    SRXD -->|"IPC Commit Dedupe"| BOTS[("srx-bots.db (L4)")]
+    SRXD -->|"L0 DAG Core"| KSP[("srx-kernel + srx-spaces.db")]
+    KSP -.->|"L2 Re-Export"| COLLAB["srx-collab (L2)"]
 ```
 
 ### 1. Cross-Device Supervision (`srx-mobile` and `0 B JS` `srx-web`)
 
-* **Frozen Mobile ABI:** Keep `SRX_MOBILE_ABI_VERSION = 1` and every existing field of `MobileApprovalCard` (`request_id`, `scope_summary`, `impacted_files`, `impacted_symbols`, `prompt_options`, `risk_badge`, `reversible`). Add additive `postcard` tail enum variants only for `"Edit Before Approve"` and team Space metadata.
-* **Biometric digest binding:** Extend `BiometricAssertion` verification in `crates/srx-mobile/src/security.rs` to check `(action_digest, edited_patch_sha256, approval_nonce)`. Reject assertions that omit `edited_patch_sha256` on an edited action.
-* **Zero-JS web round-trip:** Extend `POST /workspace/daemon/approval` in `crates/srx-web/src/server.rs` with a two-step HTML `<form>` flow:
-  1. Step 1 submits the proposed edit with a CSRF token and single-use nonce. The server runs `LinearSecretMatcher`, computes `edited_patch_sha256`, and returns a read-only preview page.
-  2. Step 2 confirms `edited_patch_sha256` and dispatches the approval to `srxd`. Keep `0 B` JavaScript and strict `Content-Security-Policy` intact.
+* **Frozen Mobile ABI:** Keep `SRX_MOBILE_ABI_VERSION = 1`, `MobileApprovalCard`, and `BiometricAssertion` (`#[serde(deny_unknown_fields)]` positional `postcard` structs) unchanged. Carry optional edit and Space metadata inside `ExtTlvEntry` (`EXT_TLV_MUST_UNDERSTAND`), or via capability-gated tail variants on `MobileRequest`, `MobileResponse`, and `MobileEvent`.
+* **Authoritative receipt verification:** `srxd` verifies `ApprovalReceipt` authoritatively with atomic, persistent nonce consumption (`srx-spaces.db` or `srx-bots.db`). `crates/srx-mobile/src/security.rs` performs client-side pre-checks only. Fold `(action_digest, edited_patch_sha256, approval_nonce)` into the single `action_digest: [u8; 32]` under domain tag `b"srx.assert.edit.v1"`. Unedited actions use domain tag `b"srx.assert.v1"`.
+* **Two-step `0 B JS` web flow:** Extend `POST /workspace/daemon/approval` in `crates/srx-web/src/server.rs` (`step=preview|confirm`, `MAX_BODY_BYTES = 65_536`).
+  1. In step 1 (`step=preview`), the browser submits proposed edits with a CSRF token and single-use nonce. The server runs `LinearSecretMatcher` (returning `HTTP 422` with zero secret echo on match), validates `srx-proto::unicode` rules, stores the edit in a bounded pending slot (`<= 120 s` TTL, max `64` slots pinned to `session_id`, `request_id`, `action_digest`, `edited_patch_sha256`), and returns an HTML-escaped preview page.
+  2. In step 2 (`step=confirm`), the operator submits the confirmed `edited_patch_sha256`. `srxd` applies atomic single-use CAS on `request_id` (first surface wins across web and mobile).
+* **CSP and risk-tier split:** Add `form-action 'self'` to `DOCUMENT_CSP` in `crates/srx-web/src/csp.rs` while keeping `script-src 'none'` and `0 B JS`. Low-risk reversible edits confirm in step 2 via CSRF and nonce. High-risk `ActionRisk::ExternalMutation` edits require out-of-band signed `ApprovalReceipt` step-up via QR/digest challenge.
 
 ### 2. `14 d` `BlindMailbox` Webhook Buffer in `srx-relay`
 
-* **Zero-SQLite slab storage:** Replace volatile RAM-only mailbox queues in `crates/srx-relay/src/push.rs` with a fixed-size, `0600` file-backed encrypted slab (no `rusqlite`). Align retention with `MAX_MAILBOX_TTL_DAYS = 14` (`crates/srx-relay/src/config.rs`).
-* **Size-blind padding:** Keep `MAILBOX_PAD_SMALL_BYTES` (`4 KiB`) and `MAILBOX_PAD_LARGE_BYTES` (`64 KiB`) canonical buckets. Reject non-zero padding bytes and non-canonical bucket sizes.
-* **Ingress-sealed arrival receipt:** On webhook arrival, `srx-relay` signs `(provider, delivery_key, payload_sha256, received_ns)` with its Ed25519 ingress key and immediately seals the payload under the recipient public key via AEAD. `srx-relay` never persists plaintext.
-* **Deterministic chunking:** Split payloads above `64 KiB` into `<= 16` ordered `64 KiB` chunks (`1 MiB` max payload). Bind every chunk to `manifest_blake3` and `chunk_index`. Discard incomplete chunk sets after TTL expiry.
-* **Flood and DoS bounds:** Apply per-tenant token buckets, `MAX_MAILBOX_PER_RECIPIENT = 128` envelopes (up to `16 MiB` per recipient), and a bounded seen-ID LRU (`MAX_MAILBOX_SEEN_IDS = 16_384`). Return HTTP `429` with `Retry-After` when full.
+* **Time-rotated `0600` segments:** Replace RAM-only queues in `crates/srx-relay/src/push.rs` with append-only, time-rotated `0600` segment files (zero `rusqlite`, `O_NOFOLLOW` open checks, per-record CRC/AEAD tag, crash-safe tail truncation). Retention aligns with `MAX_MAILBOX_TTL_DAYS = 14` (`1_209_600 s`). Update `MAX_MAILBOX_TTL_SECS` in `crates/srx-relay/src/gateway.rs` from `86_400` to `1_209_600`. Expired segments delete via `O(1)` unlink.
+* **Exact bucket and chunk math:** `pad_mailbox_ciphertext` reserves a `4 B` LE length prefix inside `MAILBOX_PAD_LARGE_BYTES` (`65,536 B`), yielding `65,532 B` per bucket. Cap each chunk at `60 KiB` net payload (`4 KiB` headroom for header, `chunk_index`, `chunk_count`, AEAD tag, and length prefix). Up to `16` chunks carry `960 KiB` net webhook payload, bound by `manifest_sha256` (reuses `sha2`; zero new `blake3` dependency). Reject non-canonical sizes and non-zero padding bytes on recipient decrypt.
+* **Two-level quotas and HTTP `429`:** Set `MAX_MAILBOX_PER_RECIPIENT = 256` `64 KiB` buckets (`<= 16 MiB` exact per recipient) and a `512 MiB` global disk cap across the relay. Evict incomplete chunk sets after `300 s` assembly TTL (`<= 2` active sets per recipient). When a tenant token bucket empties or a recipient/global quota fills, return `HTTP 429` with `Retry-After` (never silent overwrite).
+* **Ingress capability and honest trust model:** Require an unguessable per-recipient ingress capability token before `srx-relay` checks quotas or allocates segment bytes. State explicitly that `srx-relay` is trusted for arrival time and untrusted for storage confidentiality: it holds transient plaintext during TLS termination and seals the raw webhook body plus provider signature headers verbatim using ephemeral `X25519` + `HKDF-SHA256` + `ChaCha20-Poly1305` (or `X-Wing` under `identity-pqc`) under the recipient public key. `srx-relay` never writes plaintext to disk. On drain, `srx-bots` verifies provider HMACs locally (`GitHub` carries no timestamp header and deduplicates solely by `X-GitHub-Delivery`).
+* **Two-phase `peek`/`ack` and replay ledger:** Replace destructive `fetch_and_drain` with `peek(cursor)` (ordered by monotonic relay sequence), durable commit of `(provider, delivery_key)` to `srx-bots.db`, and `ack(envelope_ids)`. Partition seen-ID caches per recipient as a bounded DoS filter; `srx-bots.db` is the authoritative `14 d` replay ledger across restarts.
 
 ### 3. Multi-Principal Team Spaces (`ADR-0036` Proposal)
 
-* **Separate membership DAG:** Define `SpaceMembershipDag` in `srx-collab` as a causal DAG distinct from single-user `IdLog` (`ADR-0025`, `ADR-0031`). Allowed signed DAG operations are `AddMember`, `RemoveMember`, `RotateEpoch`, and `GrantRole`.
-* **Role rungs:** Enforce three roles: `Admin` (membership and epoch rotation), `Operator` (approve and run routines), and `Observer` (read-only status and audit). Deny `TvKiosk` sessions from mutating membership.
-* **Key wrapping and scale path:** Use `O(N)` hybrid `X-Wing` DEK wrapping for `N <= 64` seats per Space. Document `RFC9420` MLS tree migration as the exit trigger for Spaces with `N > 64` seats.
-* **Fail-closed revocation:** Every `RemoveMember` node mandates an immediate `RotateEpoch` increment before subsequent writes. Any request signed under an obsolete epoch fails closed.
-* **Wire reservation (future `ADR-0036`):** Reserve `CapFlags` bit `1 << 45` (`TEAM_SPACES_V1`), leaving bits `1 << 41..=44` free for [frontier.md](./frontier.md). Reserve disjoint RPC opcodes `0x0DC0..=0x0DCF` (above `MANDRH_RANGE` `0x0D90..=0x0D9F` and below `DRIVE_RANGE` `0x0E00..=0x0EFF`).
+* **`L0`/`L2` boundary and storage:** Put `SpaceMembershipDag`, signing domain tags, and merge rules in `crates/srx-kernel/src/collab/spaces.rs` (`L0`), re-exported by `crates/srx-collab/src/spaces.rs` (`L2`, matching `crates/srx-collab/src/identity.rs`). Persist DAG nodes and detached wrapped epoch headers in per-Space `0600` `STRICT` WAL `srx-spaces.db` guarded by `O_NOFOLLOW` and `DbCustodyLock`. Emit audit rows via `AuditStore::append_event_with_ext` into frozen `srx-audit.db` (`v1`) using `ext_jcs` keys `srx_space_v1` (`PolicyDecision`) and `srx_edit_approval_v1` (`TaskLifecycle`).
+* **Existing `PeerRole` mapping:** Reuse `PeerRole` (`Operator` = Space admin, `Collaborator` = routine operator, `Observer` = read-only). Add `Cedar` invariants `inv-18a` (role enforcement) and `inv-18b` (deny `KioskViewer` / `TvKiosk` both membership writes and sensitive Space reads).
+* **Atomic revocation and merge lattice:** Allowed signed DAG ops are `AddMember`, `GrantRole`, `RotateEpoch`, and indivisible `RemoveMemberAndRotate`. Every `RemoveMemberAndRotate` generates a fresh Space DEK and increments the epoch. Apply deterministic causal merge rules:
+  * Revocation dominates concurrent writes by the removed principal.
+  * Concurrent forks by retained admins merge via `max(parent_epochs) + 1` re-wrap; mutual concurrent admin removals halt with `KeyEquivocationDetected`.
+  * Removal of the sole remaining admin fails closed with `LastAdminProtected`.
+  * Pre-removal archives remain bound to their old epoch; new writes under obsolete epochs fail closed.
+* **Two-level `X-Wing` wrap and detached headers:** Wrap the Space DEK once per principal's member key (`O(N)` independent of device count) rather than per device. Store stanza lists in a detached CAS object referenced by `epoch_header_sha256` (avoiding the `64 KiB` single-packet limit since `64` `X-Wing` stanzas total `~77 KiB`). Gate `X-Wing` behind opt-in `identity-pqc` (`SRX_PQC_SYS_LIB_DIR`), failing closed with no silent downgrade. Raise the Space member-wrap cap separately from `MAX_RECIPIENT_STANZAS = 17` (`srx-identity.db`). Adding seat `65` fails closed with `SpaceSeatLimitExceeded` until an ordered Delivery Service supports `RFC 9420` MLS.
+* **Candidate wire table (`TEAM_SPACES_RANGE`, proposed — zero code edits pre-acceptance):**
+
+| Opcode | Name | `SocketPlane` | Purpose |
+| :--- | :--- | :--- | :--- |
+| `0x0DC0` | `CMD_SPACE_CREATE` | `Client \| Admin` | Create isolated `srx-spaces.db` and genesis DAG node. |
+| `0x0DC1` | `CMD_SPACE_LIST` | `Client \| Admin` | List active Spaces, roles, and current epochs. |
+| `0x0DC2` | `CMD_SPACE_DAG_APPEND` | `Client \| Admin` | Append signed `AddMember`, `GrantRole`, or `RotateEpoch`. |
+| `0x0DC3` | `CMD_SPACE_DAG_SYNC` | `Client \| Admin` | Exchange missing DAG nodes and detached epoch headers. |
+| `0x0DC4` | `CMD_SPACE_ROTATE_EPOCH` | `Client \| Admin` | Force fresh Space DEK rotation and wrap. |
+| `0x0DC5` | `CMD_SPACE_ROLE_GRANT` | `Client \| Admin` | Update a member's `PeerRole` rung. |
+| `0x0DC6` | `CMD_SPACE_MEMBER_REMOVE` | `Client \| Admin` | Append indivisible `RemoveMemberAndRotate`. |
+| `0x0DC7` | `CMD_SPACE_APPROVAL_EDIT_CONFIRM` | `Client \| Admin` | Submit `edited_patch_sha256` and receipt for CAS resume. |
+
+`CapFlags::TEAM_SPACES_V1` (`1 << 45`) negotiates this range (leaving `1 << 41..=44` open for [frontier.md](./frontier.md) and avoiding `MANDRH_RANGE` and `DRIVE_RANGE`).
 
 ---
 
 ## Alternatives Considered
 
-### Add SQLite to `srx-relay` for `14 d` Buffering
+### Track 1: Increase `SRX_MOBILE_ABI_VERSION` to `2` or Mutate `BiometricAssertion`
 
-* **Pros:** Standard transactions and SQL queries for TTL cleanup and replay tracking.
-* **Cons:** Violates the zero-SQLite boundary in `srx-relay` and risks exceeding `< 40 MiB` RSS.
-* **Rationale:** Use a bounded `0600` file-backed encrypted slab with explicit per-recipient quotas and ring-eviction indices.
+* **Pros:** Allows direct fields on `MobileApprovalCard` and `BiometricAssertion`.
+* **Cons:** Breaks positional `postcard` decoding on installed `v1` mobile host shims.
+* **Rationale:** Keep `v1` structs frozen; fold digests into `action_digest` on `ApprovalReceipt` and carry metadata via `ExtTlvEntry`.
 
-### Extend Single-User `IdLog` for Team Members
+### Track 1: Stateless HMAC-Signed Hidden Form Input on `srx-web`
+
+* **Pros:** Eliminates pending-edit server memory between step 1 and step 2.
+* **Cons:** Leaks encrypted/encoded edit size and complicates atomic single-use nonce invalidation across tabs.
+* **Rationale:** Use bounded server-side pending-edit slots (`<= 64`, `<= 120 s` TTL) with atomic `request_id` CAS.
+
+### Track 2: Add SQLite to `srx-relay` for `14 d` Buffering
+
+* **Pros:** Provides built-in WAL crash recovery and SQL TTL indexing.
+* **Cons:** Violates the zero-SQLite boundary in `srx-relay` and risks exceeding the `< 40 MiB` RSS target.
+* **Rationale:** Use append-only, time-rotated `0600` segment files with `O(1)` unlink and CRC/AEAD tail recovery.
+
+### Track 2: Single Fixed-Size Ring Slab in `srx-relay`
+
+* **Pros:** Caps disk footprint strictly with one file.
+* **Cons:** Ring overwrite silently drops unacknowledged `14 d` webhooks and contradicts `HTTP 429`.
+* **Rationale:** Use time-rotated segments with explicit `512 MiB` global cap and `HTTP 429` + `Retry-After`.
+
+### Track 3: Extend Single-User `IdLog` for Team Members
 
 * **Pros:** Reuses one DAG type across personal devices and teams.
-* **Cons:** Blurs single-user recovery custody (`SRX-RK1-`) with multi-principal revocation and breaks `ADR-0031` assumptions.
-* **Rationale:** Keep `IdLog` strictly single-user and introduce `SpaceMembershipDag` under `ADR-0036`.
+* **Cons:** Mixes single-user `SRX-RK1-` recovery custody with multi-principal revocation.
+* **Rationale:** Keep `IdLog` strictly single-user and place `SpaceMembershipDag` in `srx-kernel::collab::spaces`.
 
-### Bump `SRX_MOBILE_ABI_VERSION` to `2`
+### Track 3: Day-One `RFC 9420` MLS Over Unordered `BlindMailbox`
 
-* **Pros:** Allows breaking changes to `MobileApprovalCard` fields.
-* **Cons:** Breaks installed mobile host shims and violates ABI stability commitments.
-* **Rationale:** Append additive `postcard` tail variants under frozen `SRX_MOBILE_ABI_VERSION = 1`.
+* **Pros:** Logarithmic `O(log N)` updates for very large teams.
+* **Cons:** Unordered `14 d` mailboxes split-brain MLS commit ordering (as noted in [ADR-0025](../adr/0025-identity.md)).
+* **Rationale:** Use two-level `X-Wing` wrap (`N <= 64`) in detached CAS headers until an ordered Delivery Service exists.
 
 ---
 
@@ -162,21 +232,25 @@ flowchart LR
 
 | Risk | Impact | Mitigation |
 | :--- | :--- | :--- |
-| Webhook flood exhausts relay slab | Drops legitimate events during burst | Enforce per-tenant token buckets, `16 MiB` recipient cap, and HTTP `429` with `Retry-After`. |
-| Relay tampers with webhook timestamp | Bypass of replay window | Bind `received_ns` inside the relay Ed25519 arrival receipt and cross-check provider timestamps in `srx-bots`. |
-| Edited approval injects secret | Secret leaks into external API | Run `LinearSecretMatcher` server-side before preview and confirm `edited_patch_sha256`. |
-| Stale member retains old DEK | Reads future Space secrets | Mandate `RotateEpoch` on every `RemoveMember` node and fail closed on obsolete epochs. |
+| Unauthenticated webhook flood fills relay disk | Blocks valid events | Require per-recipient ingress capability token before quota/write; enforce `512 MiB` cap and `HTTP 429` + `Retry-After`. |
+| Relay crashes mid-write or receives partial chunks | Corrupt tail or pinned quota | Per-record AEAD/CRC with tail truncation on boot; evict incomplete chunk sets after `300 s` (`<= 2` active sets/recipient). |
+| Destructive drain drops webhooks on host crash | Silent event loss | Two-phase `peek(cursor)` -> durable `srx-bots.db` commit -> `ack(envelope_ids)`. |
+| Relay tampers with `received_ns` | Weakens arrival-time checks | Document relay as trusted-for-arrival-time; verify provider HMACs locally (`GitHub` dedupes via `X-GitHub-Delivery`). |
+| Edited approval injects secrets or BiDi spoofing | Leaks secret or tricks reviewer | `LinearSecretMatcher` (`HTTP 422`, zero echo), `srx-proto::unicode` checks, HTML escaping, and `ExternalMutation` step-up. |
+| Web and mobile race to approve different edits | Double or wrong mutation | Enforce atomic single-use CAS on `request_id` inside `srxd`. |
+| Mutual concurrent admin removal or sole-admin delete | Split-brain or lockout | Halt mutual removals with `KeyEquivocationDetected`; reject sole-admin removal with `LastAdminProtected`. |
+| Removed member retains old DEK | Reads future Space secrets | Atomic `RemoveMemberAndRotate` generates a fresh DEK; obsolete epochs fail closed on new writes. |
 
 ---
 
 ## Non-Functional Requirements
 
-* **Relay footprint:** `srx-relay` stays `< 40 MiB` RSS with zero `rusqlite` dependency.
-* **Slab quotas:** `<= 14 d` TTL, `128` envelopes / `16 MiB` per recipient, `<= 16` × `64 KiB` chunks (`1 MiB` max webhook).
-* **Mobile ABI:** `SRX_MOBILE_ABI_VERSION` stays `1`.
-* **Web surface:** `srx-web` keeps `0 B` JavaScript and strict CSP.
-* **Wire isolation:** `CapFlags` `1 << 45` and `0x0DC0..=0x0DCF` avoid `1 << 41..=44`, `MANDRH_RANGE`, and `DRIVE_RANGE`.
-* **Seat scale:** `O(N)` `X-Wing` wrap for `N <= 64`; `RFC9420` MLS trigger at `N > 64`.
+* **Relay footprint target:** `srx-relay` must stay below `40 MiB` RSS with zero `rusqlite` dependency.
+* **Segment quotas:** `<= 14 d` TTL, `512 MiB` global cap, `256` buckets (`16 MiB` exact) per recipient, `<= 16` × `60 KiB` net chunks (`960 KiB` maximum), `300 s` incomplete-chunk TTL.
+* **Mobile ABI:** `SRX_MOBILE_ABI_VERSION` stays `1`; `MobileApprovalCard` and `BiometricAssertion` stay frozen.
+* **Web surface:** `srx-web` keeps `0 B JS`, `script-src 'none'`, `form-action 'self'`, `<= 64` pending slots, and `<= 120 s` TTL.
+* **Wire isolation:** Candidate `CapFlags::TEAM_SPACES_V1` (`1 << 45`) and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`) do not overlap `1 << 41..=44`, `MANDRH_RANGE`, or `DRIVE_RANGE`.
+* **Seat scale:** Two-level `X-Wing` wrap (`identity-pqc`) for `N <= 64`; seat `65` fails closed (`SpaceSeatLimitExceeded`).
 
 ---
 
@@ -184,23 +258,41 @@ flowchart LR
 
 | Framework | Canonical Doc | Delta in This Design |
 | :--- | :--- | :--- |
-| SWOT | [sharbh.md](./sharbh.md) | Adds multi-device team approvals without SaaS cloud custody. |
-| STRIDE | [landscape.md](./landscape.md) | Covers relay DoS, receipt spoofing, edit tampering, and revocation races. |
-| Competitive / TCO | [business.md](./business.md) | Replaces hosted webhook queues with one `< 40 MiB` zero-SQLite relay. |
-| JTBD & Switch | [sharbh.md](./sharbh.md) | Enables mobile triage and shared client Spaces without Postgres servers. |
-| FMEA | [landscape.md](./landscape.md) | Defines HTTP `429`, incomplete-chunk TTL discard, and obsolete-epoch fail-close. |
-| GTM | [gtm.md](./gtm.md) | Sequences `v0.3` team expansion after `v0.1.0` core and `v0.2` solo bots. |
+| SWOT | [sharbh.md](./sharbh.md) | Adds multi-device team approvals without hosted SaaS custody. |
+| STRIDE | [landscape.md](./landscape.md) | Covers ingress DoS, crash loss, edit spoofing, `ExternalMutation` step-up, and DAG forks. |
+| Competitive / TCO | [business.md](./business.md) | Targets one `< 40 MiB` zero-SQLite relay instead of hosted webhook queues. |
+| JTBD & Switch | [sharbh.md](./sharbh.md) | Supports mobile approval review and shared client Spaces without Postgres. |
+| FMEA | [landscape.md](./landscape.md) | Adds `HTTP 429`, `300 s` chunk expiry, `peek`/`ack`, `KeyEquivocationDetected`, and `LastAdminProtected`. |
+| GTM | [gtm.md](./gtm.md) | Sequences `v0.3` tracks after `v0.1.0` `ADEMark` and `v0.2` solo bots. |
 
 ---
 
 ## Detailed Implementation Plan
 
-1. Accept `ADR-0036` defining `SpaceMembershipDag`, `CapFlags` `1 << 45`, and `0x0DC0..=0x0DCF`.
-2. Add additive `postcard` tail variants in `crates/srx-mobile/src/types.rs` and bind `edited_patch_sha256` in `crates/srx-mobile/src/security.rs`.
-3. Add two-step HTML `<form>` preview/confirm flow to `POST /workspace/daemon/approval` in `crates/srx-web/src/server.rs`.
-4. Replace RAM-only `BlindMailbox` storage in `crates/srx-relay/src/push.rs` with the `0600` file-backed encrypted slab, arrival receipts, chunking, and HTTP `429` limits.
-5. Implement `SpaceMembershipDag` in `crates/srx-collab` with `Admin`/`Operator`/`Observer` checks and mandatory `RotateEpoch` on `RemoveMember`.
-6. Verify with `cargo xtask arch check --strict` (zero SQLite in `srx-relay`), `cargo test -p srx-mobile -p srx-web -p srx-relay -p srx-collab`, and `cargo xtask docs check`.
+### Target Files (`Create` / `Modify`)
+
+1. **`adr/0036-spaces.md`** (`Create`) and **`adr/README.md`** (`Modify`): Accept `ADR-0036` and reconcile [frontier.md](./frontier.md) ADR numbering before code edits.
+2. **`crates/srx-proto/src/version.rs`** (`Modify`): Add `CapFlags::TEAM_SPACES_V1` (`1 << 45`) and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`) behind `v0.3` gating.
+3. **`crates/srx-mobile/src/types.rs`** and **`crates/srx-mobile/src/security.rs`** (`Modify`): Add `ExtTlvEntry` metadata helpers and `b"srx.assert.edit.v1"` digest folding; keep `MobileApprovalCard` and `BiometricAssertion` frozen.
+4. **`crates/srx-web/src/server.rs`**, **`crates/srx-web/src/csp.rs`**, and **`crates/srx-web/src/security.rs`** (`Modify`): Add two-step HTML `<form>` preview and confirmation flow, pending-edit slot cap (`64`, `120 s`), `LinearSecretMatcher` `HTTP 422`, and `form-action 'self'`.
+5. **`crates/srx-relay/src/push.rs`**, **`gateway.rs`**, **`config.rs`**, **`main.rs`**, and **`lib.rs`** (`Modify`): Add time-rotated `0600` segments, ingress capability check, `60 KiB` chunks with `manifest_sha256`, `MAX_MAILBOX_TTL_SECS = 1_209_600`, `peek`/`ack`, and `HTTP 429` + `Retry-After`.
+6. **`crates/srx-bots/src/webhook.rs`** (`Modify`): Perform local HMAC verification and authoritative `14 d` `(provider, delivery_key)` dedupe after `peek`, then issue `ack`.
+7. **`crates/srx-kernel/src/collab/spaces.rs`** (`Create`), **`crates/srx-collab/src/spaces.rs`** (`Create`), and **`crates/srx-policy/policies/baseline.cedar`** (`Modify`): Implement `SpaceMembershipDag`, `srx-spaces.db` (`DbCustodyLock`), atomic `RemoveMemberAndRotate`, detached `epoch_header_sha256` (`identity-pqc`), and `Cedar` `inv-18a`/`inv-18b`.
+8. **`tools/srx-xtask/src/arch.rs`** (`Modify`): Add an explicit zero-SQLite ban scoped to `srx-relay` (existing `arch check` does not ban `rusqlite` in `L3`).
+9. **Verify workspace (run each command separately):**
+   * Run `cargo tree -p srx-relay` and confirm zero `rusqlite` or `libsqlite3-sys` edges.
+   * Run `cargo xtask arch check --strict`.
+   * Run `cargo test -p srx-mobile -p srx-web -p srx-relay -p srx-bots -p srx-kernel -p srx-collab`.
+   * Run `cargo xtask docs sync`.
+   * Run `cargo xtask docs check`.
+
+### Verification Gate Table
+
+| Track | Required Test Assertions |
+| :--- | :--- |
+| Track 1 (`srx-mobile`, `srx-web`) | Frozen `SRX_MOBILE_ABI_VERSION = 1` round-trip; `b"srx.assert.edit.v1"` mismatch rejected; `HTTP 422` zero-echo secret block; `form-action 'self'` + `0 B JS`; atomic `request_id` CAS. |
+| Track 2 (`srx-relay`, `srx-bots`) | `0600` segment persistence across restart; `O_NOFOLLOW` symlink rejection; `60 KiB` chunk / `manifest_sha256` verify; `300 s` incomplete-chunk expiry; `peek`/crash/retry/`ack` zero loss; `HTTP 429` + `Retry-After`; zero `rusqlite` in `cargo tree -p srx-relay`. |
+| Track 3 (`srx-kernel`, `srx-collab`, `srx-policy`) | `RemoveMemberAndRotate` generates fresh DEK; obsolete epoch denied; `KeyEquivocationDetected` halt; `LastAdminProtected`; `inv-18a`/`inv-18b` `TvKiosk` denial; `SpaceSeatLimitExceeded` at seat `65`; `srx-audit.db` `v1` `ext_jcs` reads cleanly. |
 
 ---
 
@@ -208,14 +300,10 @@ flowchart LR
 
 | Paper | Relation | Domain | Role in This Design |
 | :--- | :--- | :--- | :--- |
-| [`10.1145/3649835`](https://doi.org/10.1145/3649835) | `adopt` | [security](../research/security.md) | Cedar enforces Space role authorization and revocation fail-close rules. |
-| [`2503.18813v2`](https://arxiv.org/abs/2503.18813v2) | `adopt` | [security](../research/security.md) | CaMeL backs taint isolation on edited approvals and relayed webhook inputs. |
+| [`10.1145/3649835`](https://doi.org/10.1145/3649835) | `adopt` | [security](../research/security.md) | Cedar defines `inv-18a` and `inv-18b` role and `TvKiosk` authorization rules. |
+| [`2503.18813v2`](https://arxiv.org/abs/2503.18813v2) | `adopt` | [security](../research/security.md) | CaMeL supports taint isolation on edited approvals and relayed webhook payloads. |
 | [`2612.10400v1`](https://arxiv.org/abs/2612.10400v1) | `baseline` | [transport](../research/transport.md) | PQC migration defines hybrid `X-Wing` parameters for `<= 64`-seat Spaces. |
-| [`10.1109/milcom67113.2026.11820137`](https://doi.org/10.1109/milcom67113.2026.11820137) | `threat` | [transport](../research/transport.md) | Key transparency grounds untrusted-relay arrival receipt threat modeling. |
-| [`10.1145/3359591.3359737`](https://doi.org/10.1145/3359591.3359737) | `adopt` | [crdt](../research/crdt.md) | Local-first principles anchor offline `14 d` drain and zero-account Spaces. |
-| [`2409.14252v1`](https://arxiv.org/abs/2409.14252v1) | `adopt` | [crdt](../research/crdt.md) | Eg-walker informs causal DAG convergence for `SpaceMembershipDag`. |
-| [`RFC9420`](https://www.rfc-editor.org/rfc/rfc9420) | `baseline` | [transport](../research/transport.md) | MLS defines the future group key-agreement path when Space seats exceed `64`. |
-
----
-
-*Drafted with EGM*
+| [`10.1109/milcom67113.2026.11820137`](https://doi.org/10.1109/milcom67113.2026.11820137) | `threat` | [transport](../research/transport.md) | Key transparency guides untrusted-relay threat analysis and arrival-time limits. |
+| [`10.1145/3359591.3359737`](https://doi.org/10.1145/3359591.3359737) | `adopt` | [crdt](../research/crdt.md) | Local-first principles guide offline `14 d` drain and zero-account Spaces. |
+| [`2409.14252v1`](https://arxiv.org/abs/2409.14252v1) | `adopt` | [crdt](../research/crdt.md) | Eg-walker defines the causal DAG merge model for `SpaceMembershipDag`. |
+| [`RFC9420`](https://www.rfc-editor.org/rfc/rfc9420) | `baseline` | [transport](../research/transport.md) | MLS defines the future group key-agreement path after an ordered Delivery Service lands. |
