@@ -25,6 +25,7 @@ pub mod roam;
 mod rpc_lanes;
 pub mod server;
 mod shell;
+pub mod spaces;
 pub mod sup;
 
 pub use pty_mgr::pty_utf8_carry_flushes_total;
@@ -2229,7 +2230,8 @@ impl DaemonRuntime {
             | CapFlags::INLINE_EDIT_V1.bits()
             | CapFlags::MORPH_FIDELITY_V2.bits()
             | CapFlags::ROAM_PARITY_V1.bits()
-            | CapFlags::PTY_CURSOR_V1.bits(),
+            | CapFlags::PTY_CURSOR_V1.bits()
+            | CapFlags::TEAM_SPACES_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -4722,6 +4724,78 @@ impl DaemonRuntime {
             CMD_INLINE_EDIT_CANCEL => {
                 let req: InlineEditCancelReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_inline_edit_cancel(plane, &req)?)
+            }
+            srx_proto::CMD_SPACE_CREATE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_SPACE_CREATE));
+                }
+                let req: srx_proto::SpaceCreateReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_space_create(&req)?)
+            }
+            srx_proto::CMD_SPACE_LIST => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(srx_proto::CMD_SPACE_LIST));
+                }
+                let req: srx_proto::SpaceListReq = if env.body_bytes.is_empty() {
+                    srx_proto::SpaceListReq::default()
+                } else {
+                    decode_json(&env.body_bytes)?
+                };
+                encode_json(&self.handle_space_list(&req)?)
+            }
+            srx_proto::CMD_SPACE_DAG_APPEND => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_SPACE_DAG_APPEND,
+                    ));
+                }
+                let req: srx_proto::SpaceDagAppendReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_space_dag_append(&req)?)
+            }
+            srx_proto::CMD_SPACE_DAG_SYNC => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_SPACE_DAG_SYNC,
+                    ));
+                }
+                let req: srx_proto::SpaceDagSyncReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_space_dag_sync(&req)?)
+            }
+            srx_proto::CMD_SPACE_ROTATE_EPOCH => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_SPACE_ROTATE_EPOCH,
+                    ));
+                }
+                let req: srx_proto::SpaceRotateEpochReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_space_rotate_epoch(&req)?)
+            }
+            srx_proto::CMD_SPACE_ROLE_GRANT => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_SPACE_ROLE_GRANT,
+                    ));
+                }
+                let req: srx_proto::SpaceRoleGrantReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_space_role_grant(&req)?)
+            }
+            srx_proto::CMD_SPACE_MEMBER_REMOVE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_SPACE_MEMBER_REMOVE,
+                    ));
+                }
+                let req: srx_proto::SpaceMemberRemoveReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_space_member_remove(&req)?)
+            }
+            srx_proto::CMD_SPACE_APPROVAL_EDIT_CONFIRM => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_SPACE_APPROVAL_EDIT_CONFIRM,
+                    ));
+                }
+                let req: srx_proto::SpaceApprovalEditConfirmReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_space_approval_edit_confirm(&req)?)
             }
             srx_proto::CMD_ROAM_PLACE_LIST => {
                 if plane == SocketPlane::Worker {

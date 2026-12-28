@@ -99,7 +99,6 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0034](./0034-rings.md) | Five-Layer Monotonic Architecture and Lean v0.1.0 Reslice | **Accepted** | `L0`–`L4` monotonic topology, `21`-crate `v0.1.0`, `srx-proto::unicode`, `srx-sys` flags, strict `arch check` | `Apache-2.0` | [design/rings.md](../design/rings.md) |
 | [ADR-0035](./0035-protocols.md) | Live Multi-Protocol Runtime, Crate Walls, and Wave Staging | **Accepted** | Clean-room `srx-mcp`, `srx-proxy` egress wall, unified `srx-llm` `WireProtocol`, pure-Rust OTLP/HTTP JSON, `ACP`/`LSP` wave staging | `Apache-2.0` | [design/protocols.md](../design/protocols.md) |
 | [ADR-0036](./0036-spaces.md) | Multi-Principal Team Spaces, Cross-Device Supervision, and Zero-SQLite BlindMailbox | **Accepted** | `SpaceMembershipDag` (`L0` re-exported in `L2`), `srx-spaces.db`, `RemoveMemberAndRotate`, `Cedar` `inv-18a`/`inv-18b`, `CapFlags::TEAM_SPACES_V1` (`1 << 46`), `0x0DC0..=0x0DCF` | `Apache-2.0` | [design/spaces.md](../design/spaces.md) |
-| [ADR-0036](./0036-spaces.md) | Multi-Principal Team Spaces, Cross-Device Supervision, and Zero-SQLite BlindMailbox | **Proposed** | `SpaceMembershipDag` (`L0` + `L2`), atomic `RemoveMemberAndRotate`, `ABI v1` `ExtTlvEntry`, `0 B JS` risk-split edit, `14 d` `peek`/`ack` segments, `1 << 45`, `0x0DC0..=0x0DCF` | `Apache-2.0` | [design/spaces.md](../design/spaces.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 

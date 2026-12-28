@@ -34,6 +34,7 @@ mod ref_export;
 mod report;
 mod roam_cli;
 mod scan;
+mod spaces;
 mod t3_cli;
 mod update;
 mod workers;
@@ -304,6 +305,11 @@ enum OrchCommands {
     Bots {
         #[command(subcommand)]
         action: Box<bots::BotsAction>,
+    },
+    /// Manage multi-principal Team Spaces via `srxd` (`ADR-0036`).
+    Space {
+        #[command(subcommand)]
+        action: Box<spaces::SpaceAction>,
     },
     /// List, inspect, or preview built-in Sharbh Trinity themes.
     Theme {
@@ -2132,6 +2138,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 Ok(ExitCode::SUCCESS)
             }
             OrchCommands::Bots { action } => Ok(bots::handle_bots_command(*action)),
+            OrchCommands::Space { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                spaces::handle_space_command(*action, use_json)?;
+                Ok(ExitCode::SUCCESS)
+            }
             OrchCommands::Theme { action } => cmd_theme(*action, &theme_ctx),
             OrchCommands::Font { action } => cmd_font(*action, &theme_ctx),
             OrchCommands::Icons { action } => icons::cmd_icons(*action, theme_ctx.icon_mode),
