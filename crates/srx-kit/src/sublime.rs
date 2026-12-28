@@ -136,6 +136,12 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "reopen_last_file" => Some("editor.reopen_closed_tab"),
         "next_view" => Some("editor.next_tab"),
         "prev_view" => Some("editor.prev_tab"),
+        "move_subwords_left" => Some("editor.subword_left"),
+        "move_subwords_right" => Some("editor.subword_right"),
+        "switch_file" => Some("editor.switch_header_source"),
+        "jump_back" => Some("editor.jump_back"),
+        "jump_forward" => Some("editor.jump_forward"),
+        "replace_in_files" => Some("find.replace_in_files"),
         _ => None,
     }
 }
@@ -211,6 +217,12 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.reopen_closed_tab"
             | "editor.next_tab"
             | "editor.prev_tab"
+            | "editor.subword_left"
+            | "editor.subword_right"
+            | "editor.switch_header_source"
+            | "editor.jump_back"
+            | "editor.jump_forward"
+            | "find.replace_in_files"
     )
 }
 
@@ -2300,6 +2312,22 @@ command = "editor.add_next_match"
             ("reopen_last_file", "editor.reopen_closed_tab"),
             ("next_view", "editor.next_tab"),
             ("prev_view", "editor.prev_tab"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+    }
+
+    #[test]
+    fn wave5n_nav_subword_and_replace_in_files_mappings() {
+        let cases = [
+            ("move_subwords_left", "editor.subword_left"),
+            ("move_subwords_right", "editor.subword_right"),
+            ("switch_file", "editor.switch_header_source"),
+            ("jump_back", "editor.jump_back"),
+            ("jump_forward", "editor.jump_forward"),
+            ("replace_in_files", "find.replace_in_files"),
         ];
         for (sub_cmd, srx_cmd) in cases {
             assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));

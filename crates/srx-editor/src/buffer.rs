@@ -1290,6 +1290,35 @@ impl MultiCursorState {
         Ok(self.selections != before_sels || self.primary != before_primary)
     }
 
+    /// Moves every cursor by one subword boundary (`camelCase`, `HTTPServer`, `snake_case`),
+    /// optionally extending selection (`Ctrl+Alt+Left/Right`).
+    pub fn move_subword(
+        &mut self,
+        buf: &RopeBuffer,
+        forward: bool,
+        extend: bool,
+    ) -> Result<bool, BufferError> {
+        let total = buf.len_chars().0 as usize;
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+        for sel in &mut self.selections {
+            let mut idx = (sel.head.0 as usize).min(total);
+            if forward {
+                idx = step_subword_forward(&buf.rope, idx, total);
+            } else {
+                idx = step_subword_backward(&buf.rope, idx);
+            }
+            let new_head = CharOffset(idx as u64);
+            sel.head = new_head;
+            if !extend {
+                sel.anchor = new_head;
+            }
+            sel.preferred_col = None;
+        }
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(self.selections != before_sels || self.primary != before_primary)
+    }
+
     /// Jumps to the matching bracket (`select == false`) or expands selection to enclosing brackets.
     pub fn jump_to_matching_bracket(
         &mut self,
@@ -3601,6 +3630,222 @@ pub fn build_ensure_final_newline_edit(buf: &RopeBuffer) -> Result<Option<TextEd
     }))
 }
 
+/// Resolves a companion header/source or source/test file from `candidates` (`Alt+O`).
+///
+/// Prefers candidates in the same directory as `rel_path`, then falls back to matching
+/// basenames anywhere in `candidates`.
+pub fn find_companion_file(rel_path: &str, candidates: &[String]) -> Option<String> {
+    let norm = rel_path.replace('\\', "/");
+    let (dir, file) = match norm.rsplit_once('/') {
+        Some((d, f)) => (d, f),
+        None => ("", norm.as_str()),
+    };
+    let (stem, ext) = file.rsplit_once('.')?;
+    let ext_lower = ext.to_ascii_lowercase();
+
+    let mut target_names: Vec<String> = Vec::new();
+    match ext_lower.as_str() {
+        "c" | "cc" | "cpp" | "cxx" | "m" | "mm" => {
+            for e in ["h", "hpp", "hh", "hxx"] {
+                target_names.push(format!("{stem}.{e}"));
+            }
+        }
+        "h" | "hh" | "hpp" | "hxx" => {
+            for e in ["c", "cpp", "cc", "cxx", "mm", "m"] {
+                target_names.push(format!("{stem}.{e}"));
+            }
+        }
+        "rs" => {
+            if let Some(base) = stem.strip_suffix("_test") {
+                target_names.push(format!("{base}.rs"));
+            } else {
+                target_names.push(format!("{stem}_test.rs"));
+                target_names.push(format!("{stem}_tests.rs"));
+            }
+        }
+        "go" => {
+            if let Some(base) = stem.strip_suffix("_test") {
+                target_names.push(format!("{base}.go"));
+            } else {
+                target_names.push(format!("{stem}_test.go"));
+            }
+        }
+        "ts" | "tsx" | "js" | "jsx" => {
+            if let Some(base) = stem
+                .strip_suffix(".test")
+                .or_else(|| stem.strip_suffix(".spec"))
+            {
+                target_names.push(format!("{base}.{ext_lower}"));
+            } else {
+                target_names.push(format!("{stem}.test.{ext_lower}"));
+                target_names.push(format!("{stem}.spec.{ext_lower}"));
+            }
+        }
+        "py" => {
+            if let Some(base) = stem
+                .strip_prefix("test_")
+                .or_else(|| stem.strip_suffix("_test"))
+            {
+                target_names.push(format!("{base}.py"));
+            } else {
+                target_names.push(format!("test_{stem}.py"));
+                target_names.push(format!("{stem}_test.py"));
+            }
+        }
+        "swift" => {
+            if let Some(base) = stem.strip_suffix("Tests") {
+                target_names.push(format!("{base}.swift"));
+            } else {
+                target_names.push(format!("{stem}Tests.swift"));
+            }
+        }
+        "kt" | "java" => {
+            if let Some(base) = stem.strip_suffix("Test") {
+                target_names.push(format!("{base}.{ext_lower}"));
+            } else {
+                target_names.push(format!("{stem}Test.{ext_lower}"));
+            }
+        }
+        _ => return None,
+    }
+
+    // Pass 1: exact same directory.
+    for name in &target_names {
+        let same_dir = if dir.is_empty() {
+            name.clone()
+        } else {
+            format!("{dir}/{name}")
+        };
+        if let Some(found) = candidates.iter().find(|c| c.replace('\\', "/") == same_dir) {
+            return Some(found.clone());
+        }
+    }
+    // Pass 2: basename match anywhere in workspace (e.g. `include/foo.h` <-> `src/foo.c`).
+    for name in &target_names {
+        if let Some(found) = candidates.iter().find(|c| {
+            let cn = c.replace('\\', "/");
+            cn != norm && cn.rsplit('/').next() == Some(name.as_str())
+        }) {
+            return Some(found.clone());
+        }
+    }
+    None
+}
+
+fn step_subword_forward(rope: &Rope, mut idx: usize, total: usize) -> usize {
+    if idx >= total {
+        return total;
+    }
+    let mut skipped_sep = false;
+    while idx < total {
+        let ch = rope.char(idx);
+        if ch == ' ' || ch == '\t' || ch == '_' {
+            idx += 1;
+            skipped_sep = true;
+        } else {
+            break;
+        }
+    }
+    if idx >= total {
+        return total;
+    }
+    let ch = rope.char(idx);
+    if ch == '\n' || ch == '\r' {
+        return if skipped_sep { idx } else { idx + 1 };
+    }
+    if !ch.is_alphanumeric() {
+        while idx < total {
+            let c = rope.char(idx);
+            if c.is_alphanumeric() || c == '_' || c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+                break;
+            }
+            idx += 1;
+        }
+        return idx;
+    }
+    if ch.is_numeric() {
+        while idx < total && rope.char(idx).is_numeric() {
+            idx += 1;
+        }
+        return idx;
+    }
+    if ch.is_uppercase() {
+        let start = idx;
+        while idx < total && rope.char(idx).is_uppercase() {
+            idx += 1;
+        }
+        if idx - start == 1 {
+            // PascalCase: consume trailing lowercase run (`Bar` in `fooBar`).
+            while idx < total && rope.char(idx).is_lowercase() {
+                idx += 1;
+            }
+        } else if idx < total && rope.char(idx).is_lowercase() {
+            // Acronym followed by word (`HTTPServer` -> stop before `Server`).
+            idx -= 1;
+        }
+        return idx;
+    }
+    // Lowercase word run.
+    while idx < total && rope.char(idx).is_lowercase() {
+        idx += 1;
+    }
+    idx
+}
+
+fn step_subword_backward(rope: &Rope, mut idx: usize) -> usize {
+    if idx == 0 {
+        return 0;
+    }
+    let mut skipped_sep = false;
+    while idx > 0 {
+        let ch = rope.char(idx - 1);
+        if ch == ' ' || ch == '\t' || ch == '_' {
+            idx -= 1;
+            skipped_sep = true;
+        } else {
+            break;
+        }
+    }
+    if idx == 0 {
+        return 0;
+    }
+    let ch = rope.char(idx - 1);
+    if ch == '\n' || ch == '\r' {
+        return if skipped_sep { idx } else { idx - 1 };
+    }
+    if !ch.is_alphanumeric() {
+        while idx > 0 {
+            let c = rope.char(idx - 1);
+            if c.is_alphanumeric() || c == '_' || c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+                break;
+            }
+            idx -= 1;
+        }
+        return idx;
+    }
+    if ch.is_numeric() {
+        while idx > 0 && rope.char(idx - 1).is_numeric() {
+            idx -= 1;
+        }
+        return idx;
+    }
+    if ch.is_lowercase() {
+        while idx > 0 && rope.char(idx - 1).is_lowercase() {
+            idx -= 1;
+        }
+        // Include leading single uppercase letter of `PascalCase` (`Bar` in `fooBar`).
+        if idx > 0 && rope.char(idx - 1).is_uppercase() {
+            idx -= 1;
+        }
+        return idx;
+    }
+    // Uppercase run (`HTTP` in `HTTPServer`).
+    while idx > 0 && rope.char(idx - 1).is_uppercase() {
+        idx -= 1;
+    }
+    idx
+}
+
 /// Returns the single-line comment prefix for `rel_path` (default `"//"`).
 pub fn comment_prefix_for_path(rel_path: &str) -> &'static str {
     let base = rel_path.rsplit(['/', '\\']).next().unwrap_or(rel_path);
@@ -4225,6 +4470,62 @@ mod wave5h_tests {
         assert_eq!(build_ensure_final_newline_edit(&ws)?, None);
         let empty = RopeBuffer::new();
         assert_eq!(build_ensure_final_newline_edit(&empty)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn wave5n_subword_navigation_and_companion_file_resolver()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let buf = RopeBuffer::from_str("HTTPServer_fooBar123");
+        let mut cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        assert!(cursors.move_subword(&buf, true, false)?);
+        assert_eq!(cursors.selections[0].head, CharOffset(4)); // HTTP|Server
+        assert!(cursors.move_subword(&buf, true, false)?);
+        assert_eq!(cursors.selections[0].head, CharOffset(10)); // Server|_foo
+        assert!(cursors.move_subword(&buf, true, false)?);
+        assert_eq!(cursors.selections[0].head, CharOffset(14)); // _foo|Bar
+        assert!(cursors.move_subword(&buf, true, false)?);
+        assert_eq!(cursors.selections[0].head, CharOffset(17)); // Bar|123
+        assert!(cursors.move_subword(&buf, true, true)?);
+        assert_eq!(cursors.selections[0].anchor, CharOffset(17));
+        assert_eq!(cursors.selections[0].head, CharOffset(20)); // selected "123"
+
+        // Backward subword navigation.
+        cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(17)));
+        assert!(cursors.move_subword(&buf, false, false)?);
+        assert_eq!(cursors.selections[0].head, CharOffset(14)); // |Bar
+        assert!(cursors.move_subword(&buf, false, false)?);
+        assert_eq!(cursors.selections[0].head, CharOffset(11)); // |foo
+        assert!(cursors.move_subword(&buf, false, false)?);
+        assert_eq!(cursors.selections[0].head, CharOffset(4)); // |Server
+        assert!(cursors.move_subword(&buf, false, false)?);
+        assert_eq!(cursors.selections[0].head, CharOffset(0)); // |HTTP
+
+        // Companion file resolution.
+        let files = vec![
+            "src/engine.cpp".to_owned(),
+            "include/engine.hpp".to_owned(),
+            "src/app.rs".to_owned(),
+            "src/app_test.rs".to_owned(),
+            "web/util.ts".to_owned(),
+            "web/util.test.ts".to_owned(),
+        ];
+        assert_eq!(
+            find_companion_file("src/engine.cpp", &files).as_deref(),
+            Some("include/engine.hpp")
+        );
+        assert_eq!(
+            find_companion_file("include/engine.hpp", &files).as_deref(),
+            Some("src/engine.cpp")
+        );
+        assert_eq!(
+            find_companion_file("src/app.rs", &files).as_deref(),
+            Some("src/app_test.rs")
+        );
+        assert_eq!(
+            find_companion_file("web/util.test.ts", &files).as_deref(),
+            Some("web/util.ts")
+        );
         Ok(())
     }
 }
