@@ -40,6 +40,8 @@ pub const MAX_DRAIN_CHUNK_COUNT: usize = 16;
 pub const MAX_DRAIN_CHUNK_NET_BYTES: usize = 60 * 1024;
 /// Maximum assembled webhook payload bytes across `16` chunks (`960 KiB`).
 pub const MAX_DRAIN_ASSEMBLED_BYTES: usize = 960 * 1024;
+/// Maximum payload bytes permitted for inbound SDLC connector webhooks (`960 KiB`).
+pub const MAX_SDLC_WEBHOOK_BODY_BYTES: usize = MAX_DRAIN_ASSEMBLED_BYTES;
 /// TTL before evicting an incomplete chunk set (`300 s`).
 pub const DRAIN_INCOMPLETE_CHUNK_TTL_NS: i64 = 300 * 1_000_000_000;
 /// Maximum concurrent incomplete chunk manifests tracked per recipient.
@@ -171,6 +173,21 @@ pub fn decode_peeked_mailbox_envelope(
 const PROVIDER_MAX_SKEW_SECS: i64 = 300;
 const MAX_STRIPE_HEADER_PAIRS: usize = 32;
 
+/// Maps a webhook verification or dispatch [`BotError`] to its canonical HTTP status code.
+pub fn http_status_for_webhook_error(err: &BotError) -> u16 {
+    match err {
+        BotError::PayloadTooLarge { .. } => 413,
+        BotError::SignatureInvalid(_) => 401,
+        BotError::WebhookReplayed(_) => 409,
+        BotError::WebhookExpired(_) | BotError::InvalidInput(_) => 400,
+        BotError::RateLimited(_) => 429,
+        BotError::PolicyDenied(_) | BotError::AirgapBlocked(_) | BotError::BrokerViolation(_) => {
+            403
+        }
+        _ => 500,
+    }
+}
+
 /// Provider-specific webhook HMAC framing and replay-key profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -183,6 +200,16 @@ pub enum WebhookProviderProfile {
     Slack,
     /// Stripe `Stripe-Signature: t=<ts>,v1=<hex>` over `<ts>.<body>` (`<= 300 s` skew).
     Stripe,
+    /// Linear `Linear-Signature: <hex>` over `<ts>.<body>` (`<= 300 s` skew).
+    Linear,
+    /// Jira `X-Hub-Signature: sha256=<hex>` over `<ts>.<body>` (`<= 300 s` skew).
+    Jira,
+    /// CI `X-CI-Signature-256: sha256=<hex>` over `<ts>.<body>` (`<= 300 s` skew).
+    Ci,
+    /// Sentry `Sentry-Hook-Signature: <hex>` over `<ts>.<body>` (`<= 300 s` skew).
+    Sentry,
+    /// Datadog `X-Datadog-Signature: v1=<hex>` over `<ts>.<body>` (`<= 300 s` skew).
+    Datadog,
 }
 
 impl WebhookProviderProfile {
@@ -193,7 +220,66 @@ impl WebhookProviderProfile {
             Self::GitHub => "github",
             Self::Slack => "slack",
             Self::Stripe => "stripe",
+            Self::Linear => "linear",
+            Self::Jira => "jira",
+            Self::Ci => "ci",
+            Self::Sentry => "sentry",
+            Self::Datadog => "datadog",
         }
+    }
+
+    /// Parses a canonical lowercase provider key into [`Self`].
+    pub fn parse_str(raw: &str) -> Option<Self> {
+        match raw {
+            "srx" => Some(Self::Srx),
+            "github" => Some(Self::GitHub),
+            "slack" => Some(Self::Slack),
+            "stripe" => Some(Self::Stripe),
+            "linear" => Some(Self::Linear),
+            "jira" => Some(Self::Jira),
+            "ci" => Some(Self::Ci),
+            "sentry" => Some(Self::Sentry),
+            "datadog" => Some(Self::Datadog),
+            _ => None,
+        }
+    }
+
+    /// Maps this webhook profile onto the canonical [`srx_proto::SdlcProviderKind`].
+    pub const fn to_sdlc_provider(self) -> srx_proto::SdlcProviderKind {
+        match self {
+            Self::Srx => srx_proto::SdlcProviderKind::Srx,
+            Self::GitHub => srx_proto::SdlcProviderKind::GitHub,
+            Self::Slack => srx_proto::SdlcProviderKind::Slack,
+            Self::Stripe => srx_proto::SdlcProviderKind::Stripe,
+            Self::Linear => srx_proto::SdlcProviderKind::Linear,
+            Self::Jira => srx_proto::SdlcProviderKind::Jira,
+            Self::Ci => srx_proto::SdlcProviderKind::Ci,
+            Self::Sentry => srx_proto::SdlcProviderKind::Sentry,
+            Self::Datadog => srx_proto::SdlcProviderKind::Datadog,
+        }
+    }
+
+    /// Maps a [`srx_proto::SdlcProviderKind`] onto its corresponding webhook profile.
+    pub const fn from_sdlc_provider(provider: srx_proto::SdlcProviderKind) -> Self {
+        match provider {
+            srx_proto::SdlcProviderKind::Srx => Self::Srx,
+            srx_proto::SdlcProviderKind::GitHub => Self::GitHub,
+            srx_proto::SdlcProviderKind::Slack => Self::Slack,
+            srx_proto::SdlcProviderKind::Stripe => Self::Stripe,
+            srx_proto::SdlcProviderKind::Linear => Self::Linear,
+            srx_proto::SdlcProviderKind::Jira => Self::Jira,
+            srx_proto::SdlcProviderKind::Ci => Self::Ci,
+            srx_proto::SdlcProviderKind::Sentry => Self::Sentry,
+            srx_proto::SdlcProviderKind::Datadog => Self::Datadog,
+        }
+    }
+
+    /// Returns `true` for the six two-way SDLC connector providers (`ADR-0040`).
+    pub const fn is_sdlc_connector(self) -> bool {
+        matches!(
+            self,
+            Self::GitHub | Self::Linear | Self::Jira | Self::Ci | Self::Sentry | Self::Datadog
+        )
     }
 }
 
@@ -349,6 +435,70 @@ impl WebhookVerifier {
         Ok(format!("t={ts},v1={}", hex_encode(&mac)))
     }
 
+    fn compute_timestamped_hex(
+        &self,
+        timestamp_secs: i64,
+        body: &[u8],
+    ) -> Result<String, BotError> {
+        let ts = timestamp_secs.to_string();
+        let mac = self.compute_mac_parts(&[ts.as_bytes(), b".", body])?;
+        Ok(hex_encode(&mac))
+    }
+
+    /// Computes a Linear `Linear-Signature` header (`<hex>` over `<ts>.<body>`).
+    pub fn compute_linear_signature_header(
+        &self,
+        timestamp_secs: i64,
+        body: &[u8],
+    ) -> Result<String, BotError> {
+        self.compute_timestamped_hex(timestamp_secs, body)
+    }
+
+    /// Computes a Jira `X-Hub-Signature` header (`sha256=<hex>` over `<ts>.<body>`).
+    pub fn compute_jira_signature_header(
+        &self,
+        timestamp_secs: i64,
+        body: &[u8],
+    ) -> Result<String, BotError> {
+        Ok(format!(
+            "sha256={}",
+            self.compute_timestamped_hex(timestamp_secs, body)?
+        ))
+    }
+
+    /// Computes a CI `X-CI-Signature-256` header (`sha256=<hex>` over `<ts>.<body>`).
+    pub fn compute_ci_signature_header(
+        &self,
+        timestamp_secs: i64,
+        body: &[u8],
+    ) -> Result<String, BotError> {
+        Ok(format!(
+            "sha256={}",
+            self.compute_timestamped_hex(timestamp_secs, body)?
+        ))
+    }
+
+    /// Computes a Sentry `Sentry-Hook-Signature` header (`<hex>` over `<ts>.<body>`).
+    pub fn compute_sentry_signature_header(
+        &self,
+        timestamp_secs: i64,
+        body: &[u8],
+    ) -> Result<String, BotError> {
+        self.compute_timestamped_hex(timestamp_secs, body)
+    }
+
+    /// Computes a Datadog `X-Datadog-Signature` header (`v1=<hex>` over `<ts>.<body>`).
+    pub fn compute_datadog_signature_header(
+        &self,
+        timestamp_secs: i64,
+        body: &[u8],
+    ) -> Result<String, BotError> {
+        Ok(format!(
+            "v1={}",
+            self.compute_timestamped_hex(timestamp_secs, body)?
+        ))
+    }
+
     fn validate_config_and_body(&self, body: &[u8]) -> Result<(), BotError> {
         if self.cfg.replay_window_secs < 0 || self.cfg.replay_window_secs > MAX_REPLAY_WINDOW_SECS {
             return Err(BotError::InvalidInput(format!(
@@ -438,7 +588,7 @@ impl WebhookVerifier {
                     Err(BotError::WebhookReplayed(delivery_key.to_owned()))
                 }
                 WebhookSeenOutcome::CacheFull => Err(BotError::RateLimited(
-                    "webhook replay cache full of unexpired nonces".to_owned(),
+                    "CacheFull: webhook replay cache full of unexpired nonces".to_owned(),
                 )),
             };
         }
@@ -449,7 +599,7 @@ impl WebhookVerifier {
         }
         if self.seen.len() >= self.cfg.max_seen_nonces {
             return Err(BotError::RateLimited(
-                "webhook replay cache full of unexpired nonces".to_owned(),
+                "CacheFull: webhook replay cache full of unexpired nonces".to_owned(),
             ));
         }
         self.seen.insert(key, expires_secs);
@@ -510,6 +660,71 @@ impl WebhookVerifier {
     }
 
     #[allow(clippy::too_many_arguments)]
+    fn verify_timestamped_sdlc_profile(
+        &mut self,
+        profile: WebhookProviderProfile,
+        expected_prefix: Option<&str>,
+        header: &str,
+        timestamp_secs: Option<i64>,
+        delivery_key: Option<&str>,
+        body: &[u8],
+        now_secs: i64,
+        retention_secs_override: Option<i64>,
+    ) -> Result<VerifiedWebhook, BotError> {
+        let ts = timestamp_secs.ok_or_else(|| {
+            BotError::InvalidInput(format!("{} webhook requires timestamp", profile.as_str()))
+        })?;
+        let hex_part = match expected_prefix {
+            Some(prefix) => header.strip_prefix(prefix).ok_or_else(|| {
+                BotError::SignatureInvalid(format!(
+                    "{} webhook requires {prefix} signature prefix",
+                    profile.as_str()
+                ))
+            })?,
+            None => header,
+        };
+        if hex_part.len() != 64 {
+            return Err(BotError::SignatureInvalid(
+                "HMAC-SHA256 signature must be 64 hex characters".to_owned(),
+            ));
+        }
+        let past_limit = self.cfg.replay_window_secs.min(PROVIDER_MAX_SKEW_SECS);
+        let future_limit = self.cfg.max_future_skew_secs.min(PROVIDER_MAX_SKEW_SECS);
+        self.check_timestamp_window(ts, now_secs, past_limit, future_limit)?;
+        let provided = hex_decode(hex_part)?;
+        let ts_str = ts.to_string();
+        let expected = self.compute_mac_parts(&[ts_str.as_bytes(), b".", body])?;
+        if provided.len() != expected.len() || !bool::from(provided.as_slice().ct_eq(&expected)) {
+            return Err(BotError::SignatureInvalid(format!(
+                "{} HMAC-SHA256 signature mismatch",
+                profile.as_str()
+            )));
+        }
+        let replay_key = match delivery_key {
+            Some(k) => {
+                validate_ident("delivery_key", k, 128)?;
+                k.to_owned()
+            }
+            None => format!(
+                "{}:{ts}:{}",
+                profile.as_str(),
+                hex_encode(&Sha256::digest(body))
+            ),
+        };
+        let retention = retention_secs_override
+            .unwrap_or(past_limit)
+            .max(past_limit);
+        let expires_secs = ts.saturating_add(retention).max(now_secs);
+        self.record_seen(profile, &replay_key, expires_secs, now_secs)?;
+        Ok(VerifiedWebhook {
+            timestamp_secs: ts,
+            nonce: replay_key,
+            body: body.to_vec(),
+            trust_rank: TrustRank::UntrustedExternal,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn verify_profile_inner(
         &mut self,
         profile: WebhookProviderProfile,
@@ -520,6 +735,12 @@ impl WebhookVerifier {
         now_secs: i64,
         retention_secs_override: Option<i64>,
     ) -> Result<VerifiedWebhook, BotError> {
+        if profile.is_sdlc_connector() && body.len() > MAX_SDLC_WEBHOOK_BODY_BYTES {
+            return Err(BotError::PayloadTooLarge {
+                actual_bytes: body.len(),
+                max_bytes: MAX_SDLC_WEBHOOK_BODY_BYTES,
+            });
+        }
         self.validate_config_and_body(body)?;
         if signature_header
             .chars()
@@ -763,6 +984,56 @@ impl WebhookVerifier {
                     trust_rank: TrustRank::UntrustedExternal,
                 })
             }
+            WebhookProviderProfile::Linear => self.verify_timestamped_sdlc_profile(
+                profile,
+                None,
+                header,
+                timestamp_secs,
+                delivery_key,
+                body,
+                now_secs,
+                retention_secs_override,
+            ),
+            WebhookProviderProfile::Jira => self.verify_timestamped_sdlc_profile(
+                profile,
+                Some("sha256="),
+                header,
+                timestamp_secs,
+                delivery_key,
+                body,
+                now_secs,
+                retention_secs_override,
+            ),
+            WebhookProviderProfile::Ci => self.verify_timestamped_sdlc_profile(
+                profile,
+                Some("sha256="),
+                header,
+                timestamp_secs,
+                delivery_key,
+                body,
+                now_secs,
+                retention_secs_override,
+            ),
+            WebhookProviderProfile::Sentry => self.verify_timestamped_sdlc_profile(
+                profile,
+                None,
+                header,
+                timestamp_secs,
+                delivery_key,
+                body,
+                now_secs,
+                retention_secs_override,
+            ),
+            WebhookProviderProfile::Datadog => self.verify_timestamped_sdlc_profile(
+                profile,
+                Some("v1="),
+                header,
+                timestamp_secs,
+                delivery_key,
+                body,
+                now_secs,
+                retention_secs_override,
+            ),
         }
     }
 

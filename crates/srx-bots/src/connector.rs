@@ -37,6 +37,37 @@ pub enum RelayBridgeKind {
     Linear,
 }
 
+impl RelayBridgeKind {
+    /// Returns the canonical lowercase platform identifier.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Slack => "slack",
+            Self::Discord => "discord",
+            Self::GitHub => "github",
+            Self::Linear => "linear",
+        }
+    }
+
+    /// Maps this bridge platform to its `srx-bots.db` [`crate::WebhookProviderProfile`].
+    ///
+    /// `Discord` is a `RelayBridgeCodec` chat-bridge transport outside the nine-provider
+    /// `srx-bots.db` webhook allowlist and uses canonical `WebhookProviderProfile::Srx`
+    /// bridge envelope framing instead.
+    pub const fn webhook_provider(self) -> Option<crate::WebhookProviderProfile> {
+        match self {
+            Self::Slack => Some(crate::WebhookProviderProfile::Slack),
+            Self::Discord => None,
+            Self::GitHub => Some(crate::WebhookProviderProfile::GitHub),
+            Self::Linear => Some(crate::WebhookProviderProfile::Linear),
+        }
+    }
+
+    /// Returns `true` when this bridge platform is one of the six SDLC connector providers.
+    pub const fn is_sdlc_provider(self) -> bool {
+        matches!(self, Self::GitHub | Self::Linear)
+    }
+}
+
 /// Indirect credential reference resolved strictly inside `srx-proxy --broker-stdin-json`.
 /// Plaintext tokens are refused by [`BrokerTokenRef::validate`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

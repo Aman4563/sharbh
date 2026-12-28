@@ -1009,7 +1009,7 @@ fn run(action: BotsAction) -> ExitCode {
                         return ExitCode::FAILURE;
                     }
                 };
-                let providers = ["srx", "github", "slack", "stripe"];
+                let providers = srx_bots::ALLOWED_WEBHOOK_PROVIDERS;
                 if json {
                     return print_json(&json!({
                         "profile": profile,

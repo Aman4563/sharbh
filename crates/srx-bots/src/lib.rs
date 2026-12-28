@@ -17,6 +17,7 @@ pub mod memory;
 pub mod profile_space;
 pub mod room;
 pub mod routine;
+pub mod sdlc;
 pub mod templates;
 pub mod webhook;
 
@@ -135,9 +136,16 @@ pub use importer::{
     ImportFormat, ImportReport, MAX_IMPORT_DEPTH, MAX_IMPORT_FILE_BYTES, MAX_IMPORT_FILES,
     RefusedImportFile, import_bot_dir, scrub_bot_secrets, validate_import_file,
 };
+/// Current schema version for `srx-bots.db`.
+pub const BOT_STATE_SCHEMA_VERSION: i64 = 2;
+/// Canonical nine-provider webhook allowlist enforced by `srx-bots.db` v2 `CHECK` constraints.
+pub const ALLOWED_WEBHOOK_PROVIDERS: [&str; 9] = [
+    "srx", "github", "slack", "stripe", "linear", "jira", "ci", "sentry", "datadog",
+];
+
 const BOT_STATE_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS bot_webhook_seen (
-    provider TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe')),
+    provider TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe','linear','jira','ci','sentry','datadog')),
     delivery_key TEXT NOT NULL,
     expires_ns INTEGER NOT NULL,
     seen_ns INTEGER NOT NULL,
@@ -146,10 +154,21 @@ CREATE TABLE IF NOT EXISTS bot_webhook_seen (
 
 CREATE TABLE IF NOT EXISTS bot_webhook_dlq (
     dlq_id BLOB PRIMARY KEY CHECK (length(dlq_id) = 16),
-    provider TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe')),
+    provider TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe','linear','jira','ci','sentry','datadog')),
     reason TEXT NOT NULL,
     payload_sha256 BLOB NOT NULL CHECK (length(payload_sha256) = 32),
     received_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS bot_sdlc_cursors (
+    provider TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe','linear','jira','ci','sentry','datadog')),
+    external_id TEXT NOT NULL,
+    correlation_id TEXT NOT NULL,
+    origin_trace_id BLOB NOT NULL CHECK (length(origin_trace_id) = 16),
+    hop_count INTEGER NOT NULL CHECK (hop_count >= 0 AND hop_count <= 2),
+    last_event_sha256 BLOB NOT NULL CHECK (length(last_event_sha256) = 32),
+    updated_ns INTEGER NOT NULL,
+    PRIMARY KEY (provider, external_id)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS bot_trigger_buckets (
@@ -194,6 +213,18 @@ CREATE TABLE IF NOT EXISTS bot_profile_spend (
 "#;
 
 const MAX_DLQ_REASON_BYTES: usize = 512;
+
+/// Persisted SDLC sync cursor row inside `bot_sdlc_cursors` (`srx-bots.db` v2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SdlcCursorRow {
+    pub provider: srx_proto::SdlcProviderKind,
+    pub external_id: String,
+    pub correlation_id: String,
+    pub origin_trace_id: [u8; 16],
+    pub hop_count: u8,
+    pub last_event_sha256: [u8; 32],
+    pub updated_ns: i64,
+}
 
 /// Outcome of checking and recording a webhook delivery key in [`BotStateStore`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -251,13 +282,82 @@ fn set_owner_only_file_mode(path: &Path) -> Result<(), BotError> {
 }
 
 fn validate_provider_name(provider: &str) -> Result<(), BotError> {
-    if matches!(provider, "srx" | "github" | "slack" | "stripe") {
+    if ALLOWED_WEBHOOK_PROVIDERS.contains(&provider) {
         Ok(())
     } else {
         Err(BotError::InvalidInput(format!(
             "unsupported webhook provider '{provider}'"
         )))
     }
+}
+
+fn create_pre_v2_backup(db_path: &Path) -> Result<(), BotError> {
+    let bak_path = sqlite_sidecar_path(db_path, ".pre-v2.bak");
+    reject_symlink_if_exists(&bak_path)?;
+    if bak_path.exists() {
+        set_owner_only_file_mode(&bak_path)?;
+        return Ok(());
+    }
+    let src_bytes = fs::read(db_path)
+        .map_err(|e| BotError::Io(format!("read {} for pre-v2 backup: {e}", db_path.display())))?;
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    let mut bak_file = opts
+        .open(&bak_path)
+        .map_err(|e| BotError::Io(format!("create {}: {e}", bak_path.display())))?;
+    std::io::Write::write_all(&mut bak_file, &src_bytes)
+        .map_err(|e| BotError::Io(format!("write {}: {e}", bak_path.display())))?;
+    bak_file
+        .sync_all()
+        .map_err(|e| BotError::Io(format!("sync {}: {e}", bak_path.display())))?;
+    drop(bak_file);
+    set_owner_only_file_mode(&bak_path)?;
+    Ok(())
+}
+
+fn read_sdlc_cursor_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SdlcCursorRow> {
+    let provider_str: String = row.get(0)?;
+    let provider = srx_proto::SdlcProviderKind::parse_str(&provider_str).ok_or_else(|| {
+        rusqlite::Error::InvalidColumnType(0, "provider".to_owned(), rusqlite::types::Type::Text)
+    })?;
+    let trace_vec: Vec<u8> = row.get(3)?;
+    let origin_trace_id: [u8; 16] = trace_vec.try_into().map_err(|_| {
+        rusqlite::Error::InvalidColumnType(
+            3,
+            "origin_trace_id".to_owned(),
+            rusqlite::types::Type::Blob,
+        )
+    })?;
+    let hop_i64: i64 = row.get(4)?;
+    let hop_count = u8::try_from(hop_i64).map_err(|_| {
+        rusqlite::Error::InvalidColumnType(
+            4,
+            "hop_count".to_owned(),
+            rusqlite::types::Type::Integer,
+        )
+    })?;
+    let hash_vec: Vec<u8> = row.get(5)?;
+    let last_event_sha256: [u8; 32] = hash_vec.try_into().map_err(|_| {
+        rusqlite::Error::InvalidColumnType(
+            5,
+            "last_event_sha256".to_owned(),
+            rusqlite::types::Type::Blob,
+        )
+    })?;
+    Ok(SdlcCursorRow {
+        provider,
+        external_id: row.get(1)?,
+        correlation_id: row.get(2)?,
+        origin_trace_id,
+        hop_count,
+        last_event_sha256,
+        updated_ns: row.get(6)?,
+    })
 }
 
 fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
@@ -291,7 +391,7 @@ impl BotStateStore {
         let conn = Connection::open_with_flags(path, flags)
             .map_err(|e| BotError::Storage(format!("open {}: {e}", path.display())))?;
         set_owner_only_file_mode(path)?;
-        let store = Self::init_conn(conn, false)?;
+        let store = Self::init_conn(conn, Some(path))?;
         for candidate in [path, &wal_path, &shm_path] {
             set_owner_only_file_mode(candidate)?;
         }
@@ -302,11 +402,11 @@ impl BotStateStore {
     pub fn open_in_memory() -> Result<Self, BotError> {
         let conn = Connection::open_in_memory()
             .map_err(|e| BotError::Storage(format!("open mem: {e}")))?;
-        Self::init_conn(conn, true)
+        Self::init_conn(conn, None)
     }
 
-    fn init_conn(conn: Connection, is_memory: bool) -> Result<Self, BotError> {
-        if !is_memory {
+    fn init_conn(mut conn: Connection, db_path: Option<&Path>) -> Result<Self, BotError> {
+        if db_path.is_some() {
             let mut last_err = None;
             for attempt in 0..100u32 {
                 match conn.execute_batch("PRAGMA journal_mode = WAL;") {
@@ -333,19 +433,180 @@ impl BotStateStore {
                 return Err(BotError::Storage(format!("enable WAL: {err}")));
             }
         }
-        conn.execute_batch(&format!(
+        conn.execute_batch(
             "PRAGMA foreign_keys = ON;\n\
              PRAGMA busy_timeout = 5000;\n\
              PRAGMA temp_store = MEMORY;\n\
              PRAGMA mmap_size = 0;\n\
              PRAGMA trusted_schema = OFF;\n\
-             PRAGMA synchronous = FULL;\n\
-             {BOT_STATE_DDL}\n\
-             PRAGMA user_version = 1;"
-        ))
-        .map_err(|e| BotError::Storage(format!("init bot state schema: {e}")))?;
+             PRAGMA synchronous = FULL;",
+        )
+        .map_err(|e| BotError::Storage(format!("configure bot state pragmas: {e}")))?;
+
+        let user_version: i64 = conn
+            .query_row("PRAGMA user_version;", [], |row| row.get(0))
+            .map_err(|e| BotError::Storage(format!("read user_version: {e}")))?;
+        match user_version {
+            0 => {
+                conn.execute_batch(&format!(
+                    "{BOT_STATE_DDL}\nPRAGMA user_version = {BOT_STATE_SCHEMA_VERSION};"
+                ))
+                .map_err(|e| BotError::Storage(format!("init bot state schema v2: {e}")))?;
+            }
+            1 => {
+                if let Some(path) = db_path {
+                    create_pre_v2_backup(path)?;
+                }
+                let tx = conn
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(|e| BotError::Storage(format!("begin v1->v2 migration tx: {e}")))?;
+                tx.execute_batch(&format!(
+                    "CREATE TABLE bot_webhook_seen_v2 (\n\
+                         provider TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe','linear','jira','ci','sentry','datadog')),\n\
+                         delivery_key TEXT NOT NULL,\n\
+                         expires_ns INTEGER NOT NULL,\n\
+                         seen_ns INTEGER NOT NULL,\n\
+                         PRIMARY KEY (provider, delivery_key)\n\
+                     ) STRICT;\n\
+                     INSERT INTO bot_webhook_seen_v2 (provider, delivery_key, expires_ns, seen_ns)\n\
+                         SELECT provider, delivery_key, expires_ns, seen_ns FROM bot_webhook_seen;\n\
+                     DROP TABLE bot_webhook_seen;\n\
+                     ALTER TABLE bot_webhook_seen_v2 RENAME TO bot_webhook_seen;\n\
+                     CREATE TABLE bot_webhook_dlq_v2 (\n\
+                         dlq_id BLOB PRIMARY KEY CHECK (length(dlq_id) = 16),\n\
+                         provider TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe','linear','jira','ci','sentry','datadog')),\n\
+                         reason TEXT NOT NULL,\n\
+                         payload_sha256 BLOB NOT NULL CHECK (length(payload_sha256) = 32),\n\
+                         received_ns INTEGER NOT NULL\n\
+                     ) STRICT;\n\
+                     INSERT INTO bot_webhook_dlq_v2 (dlq_id, provider, reason, payload_sha256, received_ns)\n\
+                         SELECT dlq_id, provider, reason, payload_sha256, received_ns FROM bot_webhook_dlq;\n\
+                     DROP TABLE bot_webhook_dlq;\n\
+                     ALTER TABLE bot_webhook_dlq_v2 RENAME TO bot_webhook_dlq;\n\
+                     {BOT_STATE_DDL}\n\
+                     PRAGMA user_version = {BOT_STATE_SCHEMA_VERSION};"
+                ))
+                .map_err(|e| BotError::Storage(format!("migrate srx-bots.db v1->v2: {e}")))?;
+                tx.commit()
+                    .map_err(|e| BotError::Storage(format!("commit v1->v2 migration tx: {e}")))?;
+            }
+            BOT_STATE_SCHEMA_VERSION => {
+                conn.execute_batch(BOT_STATE_DDL)
+                    .map_err(|e| BotError::Storage(format!("verify bot state schema v2: {e}")))?;
+            }
+            other => {
+                return Err(BotError::Storage(format!(
+                    "unsupported srx-bots.db schema version {other}"
+                )));
+            }
+        }
         Ok(Self {
             conn: Mutex::new(conn),
+        })
+    }
+
+    /// Returns the persisted SQLite `PRAGMA user_version` for this store.
+    pub fn schema_version(&self) -> Result<i64, BotError> {
+        self.with_conn_mut(|conn| {
+            conn.query_row("PRAGMA user_version;", [], |row| row.get(0))
+                .map_err(|e| BotError::Storage(format!("read user_version: {e}")))
+        })
+    }
+
+    /// Inserts or updates a row in `bot_sdlc_cursors` after validating bounds and `hop_count <= 2`.
+    pub fn upsert_sdlc_cursor(&self, row: &SdlcCursorRow) -> Result<(), BotError> {
+        validate_ident("external_id", &row.external_id, 256)?;
+        validate_ident("correlation_id", &row.correlation_id, 256)?;
+        if row.origin_trace_id == [0u8; 16] {
+            return Err(BotError::InvalidInput(
+                "origin_trace_id must not be all-zero".to_owned(),
+            ));
+        }
+        if row.hop_count > sdlc::MAX_SDLC_HOP_COUNT {
+            return Err(BotError::PolicyDenied(format!(
+                "LoopDetected: hop_count {} exceeds max {}",
+                row.hop_count,
+                sdlc::MAX_SDLC_HOP_COUNT
+            )));
+        }
+        let provider = row.provider.as_str();
+        self.with_conn_mut(|conn| {
+            conn.execute(
+                "INSERT INTO bot_sdlc_cursors \
+                 (provider, external_id, correlation_id, origin_trace_id, hop_count, last_event_sha256, updated_ns) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+                 ON CONFLICT(provider, external_id) DO UPDATE SET \
+                     correlation_id = excluded.correlation_id, \
+                     origin_trace_id = excluded.origin_trace_id, \
+                     hop_count = excluded.hop_count, \
+                     last_event_sha256 = excluded.last_event_sha256, \
+                     updated_ns = excluded.updated_ns",
+                params![
+                    provider,
+                    row.external_id,
+                    row.correlation_id,
+                    row.origin_trace_id.as_slice(),
+                    i64::from(row.hop_count),
+                    row.last_event_sha256.as_slice(),
+                    row.updated_ns,
+                ],
+            )
+            .map_err(|e| BotError::Storage(format!("upsert sdlc cursor: {e}")))?;
+            Ok(())
+        })
+    }
+
+    /// Loads one row from `bot_sdlc_cursors` by `(provider, external_id)`.
+    pub fn get_sdlc_cursor(
+        &self,
+        provider: srx_proto::SdlcProviderKind,
+        external_id: &str,
+    ) -> Result<Option<SdlcCursorRow>, BotError> {
+        validate_ident("external_id", external_id, 256)?;
+        self.with_conn_mut(|conn| {
+            conn.query_row(
+                "SELECT provider, external_id, correlation_id, origin_trace_id, hop_count, last_event_sha256, updated_ns \
+                 FROM bot_sdlc_cursors WHERE provider = ?1 AND external_id = ?2",
+                params![provider.as_str(), external_id],
+                read_sdlc_cursor_row,
+            )
+            .optional()
+            .map_err(|e| BotError::Storage(format!("get sdlc cursor: {e}")))
+        })
+    }
+
+    /// Deletes one row from `bot_sdlc_cursors`, returning `true` when a row was removed.
+    pub fn delete_sdlc_cursor(
+        &self,
+        provider: srx_proto::SdlcProviderKind,
+        external_id: &str,
+    ) -> Result<bool, BotError> {
+        validate_ident("external_id", external_id, 256)?;
+        self.with_conn_mut(|conn| {
+            let removed = conn
+                .execute(
+                    "DELETE FROM bot_sdlc_cursors WHERE provider = ?1 AND external_id = ?2",
+                    params![provider.as_str(), external_id],
+                )
+                .map_err(|e| BotError::Storage(format!("delete sdlc cursor: {e}")))?;
+            Ok(removed > 0)
+        })
+    }
+
+    /// Returns the most recently updated cursor matching `origin_trace_id`, if any.
+    pub fn find_sdlc_cursor_by_origin_trace(
+        &self,
+        origin_trace_id: &[u8; 16],
+    ) -> Result<Option<SdlcCursorRow>, BotError> {
+        self.with_conn_mut(|conn| {
+            conn.query_row(
+                "SELECT provider, external_id, correlation_id, origin_trace_id, hop_count, last_event_sha256, updated_ns \
+                 FROM bot_sdlc_cursors WHERE origin_trace_id = ?1 ORDER BY updated_ns DESC LIMIT 1",
+                params![origin_trace_id.as_slice()],
+                read_sdlc_cursor_row,
+            )
+            .optional()
+            .map_err(|e| BotError::Storage(format!("find sdlc cursor by origin_trace: {e}")))
         })
     }
 
@@ -623,6 +884,10 @@ pub use routine::{
     mark_step_dispatching, read_cas_payload, reconcile_ambiguous_intent, record_gate_precondition,
     recover_crashed_intents, routine_status_report, verify_gate_precondition,
 };
+pub use sdlc::{
+    InboundSdlcMetadata, MAX_SDLC_HOP_COUNT, MAX_TRIGGER_RULE_ALLOWLIST, MAX_TRIGGER_RULES,
+    SdlcDispatchDecision, SdlcIngestEngine, TrustedSdlcTriggerRule,
+};
 pub use templates::{
     BOT_TEMPLATE_COUNT, BotTemplate, BotTemplateView, builtin_templates, find_template,
 };
@@ -631,11 +896,12 @@ pub use webhook::{
     DEFAULT_REPLAY_WINDOW_SECS, DRAIN_INCOMPLETE_CHUNK_TTL_NS, MAILBOX_PAD_LARGE_BYTES,
     MAILBOX_PAD_SMALL_BYTES, MAILBOX_REPLAY_RETENTION_SECS, MAX_DRAIN_ASSEMBLED_BYTES,
     MAX_DRAIN_CHUNK_COUNT, MAX_DRAIN_CHUNK_NET_BYTES, MAX_DRAIN_INFLIGHT_MANIFESTS,
-    MAX_FUTURE_SKEW_SECS, MAX_REPLAY_WINDOW_SECS, MAX_WEBHOOK_BODY_BYTES, MAX_WEBHOOK_SEEN_NONCES,
-    MailboxDrainBatchOutcome, PeekedMailboxItem, RelayWebhookDrainer, RelayedWebhookChunkEnvelope,
-    RelayedWebhookPayload, VerifiedWebhook, WEBHOOK_CHUNK_FRAME_HEADER_LEN,
-    WEBHOOK_CHUNK_FRAME_MAGIC, WebhookConfig, WebhookProviderProfile, WebhookVerifier,
-    decode_peeked_mailbox_envelope, encode_chunk_frame, unpad_mailbox_ciphertext,
+    MAX_FUTURE_SKEW_SECS, MAX_REPLAY_WINDOW_SECS, MAX_SDLC_WEBHOOK_BODY_BYTES,
+    MAX_WEBHOOK_BODY_BYTES, MAX_WEBHOOK_SEEN_NONCES, MailboxDrainBatchOutcome, PeekedMailboxItem,
+    RelayWebhookDrainer, RelayedWebhookChunkEnvelope, RelayedWebhookPayload, VerifiedWebhook,
+    WEBHOOK_CHUNK_FRAME_HEADER_LEN, WEBHOOK_CHUNK_FRAME_MAGIC, WebhookConfig,
+    WebhookProviderProfile, WebhookVerifier, decode_peeked_mailbox_envelope, encode_chunk_frame,
+    http_status_for_webhook_error, unpad_mailbox_ciphertext,
 };
 
 /// Typed errors returned by `srx-bots`.
