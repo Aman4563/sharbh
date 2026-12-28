@@ -135,6 +135,8 @@ struct Vm<'a> {
     completed_calls: Vec<PtcCallSummary>,
     log_buf: Vec<u8>,
     redacted_hits: u32,
+    virtual_now_ns: i64,
+    rng_state: [u64; 4],
 
     wall_start: Instant,
     cpu_elapsed: Duration,
@@ -180,6 +182,8 @@ impl<'a> Vm<'a> {
             completed_calls: Vec::new(),
             log_buf: Vec::new(),
             redacted_hits: 0,
+            virtual_now_ns: 0,
+            rng_state: [0u64; 4],
             wall_start: now,
             cpu_elapsed: Duration::ZERO,
             cpu_slice_start: now,
@@ -1770,6 +1774,8 @@ impl<'a> Vm<'a> {
             completed_calls: self.completed_calls.clone(),
             log_buf: self.log_buf.clone(),
             redacted_hits: self.redacted_hits,
+            virtual_now_ns: self.virtual_now_ns,
+            rng_state: self.rng_state,
             pending,
         };
         encode_checkpoint(&ckpt)
@@ -1798,6 +1804,8 @@ impl<'a> Vm<'a> {
         self.completed_calls = ckpt.completed_calls;
         self.log_buf = ckpt.log_buf;
         self.redacted_hits = ckpt.redacted_hits;
+        self.virtual_now_ns = ckpt.virtual_now_ns;
+        self.rng_state = ckpt.rng_state;
         ckpt.pending
     }
 

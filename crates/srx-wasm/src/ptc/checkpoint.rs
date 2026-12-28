@@ -12,10 +12,52 @@ use srx_proto::ptc::{
 };
 use std::collections::BTreeMap;
 
-/// Frozen wire schema version for [`PtcVmCheckpoint`].
-pub const PTC_VM_CHECKPOINT_SCHEMA_VERSION: u32 = 1;
+/// Frozen wire schema version for [`PtcVmCheckpoint`] (`ADR-0038` §3).
+pub const PTC_VM_CHECKPOINT_SCHEMA_VERSION: u32 = 2;
 const MAX_CHECKPOINT_STACK_DEPTH: usize = 1_024;
 const MAX_CHECKPOINT_SCOPE_DEPTH: usize = MAX_CALL_DEPTH + 64;
+
+/// Result of unwinding nested resources in strict LIFO order during rollback (`ADR-0038` §3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PtcRollbackOutcome {
+    Reverted {
+        unwound_steps: usize,
+    },
+    Degraded {
+        failed_step: usize,
+        step_name: String,
+        error: String,
+        completed_unwinds: usize,
+    },
+}
+
+/// Named closure executed during LIFO rollback unwinding (`ADR-0038` §3).
+pub type LifoUnwindStep = (String, Box<dyn FnOnce() -> Result<(), String>>);
+
+/// Unwinds nested resources in strict LIFO order (last pushed, first unwound).
+///
+/// Halts immediately on the first unwind failure and returns [`PtcRollbackOutcome::Degraded`]
+/// so the caller transitions `CheckpointPhase::RollingBack -> CheckpointPhase::Degraded`
+/// and gates writes behind explicit human recovery (`ADR-0038` §3).
+pub fn unwind_lifo_resources(mut steps: Vec<LifoUnwindStep>) -> PtcRollbackOutcome {
+    let mut completed_unwinds = 0usize;
+    let mut step_index = steps.len();
+    while let Some((step_name, unwind)) = steps.pop() {
+        step_index = step_index.saturating_sub(1);
+        if let Err(error) = unwind() {
+            return PtcRollbackOutcome::Degraded {
+                failed_step: step_index,
+                step_name,
+                error,
+                completed_unwinds,
+            };
+        }
+        completed_unwinds = completed_unwinds.saturating_add(1);
+    }
+    PtcRollbackOutcome::Reverted {
+        unwound_steps: completed_unwinds,
+    }
+}
 
 /// Continuation describing where a suspended batch reply lands upon VM resume.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -69,6 +111,8 @@ pub struct PtcVmCheckpoint {
     pub completed_calls: Vec<PtcCallSummary>,
     pub log_buf: Vec<u8>,
     pub redacted_hits: u32,
+    pub virtual_now_ns: i64,
+    pub rng_state: [u64; 4],
     pub pending: PendingContinuation,
 }
 
@@ -469,6 +513,8 @@ return { first: a.tool, second: b.tool, third: c.tool };
             completed_calls: Vec::new(),
             log_buf: Vec::new(),
             redacted_hits: 0,
+            virtual_now_ns: 0,
+            rng_state: [0u64; 4],
             pending: PendingContinuation::PushSingle {
                 span: Span::ZERO,
                 tool_names: vec!["write_file".to_owned()],
