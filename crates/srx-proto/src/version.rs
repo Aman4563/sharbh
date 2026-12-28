@@ -219,6 +219,10 @@ bitflags! {
         const ROAM_PARITY_V1        = 1 << 38;
         const PROTOCOL_WAVE1_V1     = 1 << 39;
         const PROTOCOL_WAVE2_V1     = 1 << 40;
+        const REPLAY_TAPE_V2        = 1 << 41;
+        const SHADOW_OUTBOX_V1      = 1 << 42;
+        const CONTEXT_IR_V1         = 1 << 43;
+        const LOCAL_RULES_V1        = 1 << 44;
         const PTY_CURSOR_V1         = 1 << 45;
         const TEAM_SPACES_V1        = 1 << 46;
         const BROWSER_VIEWPORT_V1   = 1 << 47;
@@ -572,6 +576,21 @@ pub mod rpc_kind {
     pub const CMD_VIEWPORT_TAKEOVER_RESUME: u16 = 0x0DA4;
     pub const CMD_VIEWPORT_SESSION_CLOSE: u16 = 0x0DA5;
     pub const VIEWPORT_RANGE_END: u16 = 0x0DAF;
+    // Verified execution, hybrid context, and local rules RPCs (`ADR-0038`, `CapFlags 1 << 41..=44`, `0x0DB0..=0x0DBF`).
+    pub const FRONTIER_RANGE_START: u16 = 0x0DB0;
+    pub const CMD_REPLAY_BRANCH_FORK: u16 = 0x0DB0;
+    pub const CMD_REPLAY_TAPE_INSPECT: u16 = 0x0DB1;
+    pub const CMD_OUTBOX_LIST: u16 = 0x0DB2;
+    pub const CMD_OUTBOX_PROMOTE: u16 = 0x0DB3;
+    pub const CMD_OUTBOX_DISCARD: u16 = 0x0DB4;
+    pub const CMD_CONTEXT_IR_EXPORT: u16 = 0x0DB5;
+    pub const CMD_CACHE_EXPLAIN: u16 = 0x0DB6;
+    pub const CMD_CACHE_LEASE_PIN: u16 = 0x0DB7;
+    pub const CMD_RULE_LIST: u16 = 0x0DB8;
+    pub const CMD_RULE_INSPECT: u16 = 0x0DB9;
+    pub const CMD_RULE_PROMOTE: u16 = 0x0DBA;
+    pub const CMD_RULE_QUARANTINE: u16 = 0x0DBB;
+    pub const FRONTIER_RANGE_END: u16 = 0x0DBF;
     // Multi-principal team Spaces RPCs (`ADR-0036`, `CapFlags::TEAM_SPACES_V1 = 1 << 46`, `0x0DC0..=0x0DCF`).
     pub const TEAM_SPACES_RANGE_START: u16 = 0x0DC0;
     pub const CMD_SPACE_CREATE: u16 = 0x0DC0;
@@ -713,6 +732,49 @@ mod mandrh_reservation_tests {
         ];
         for (i, &op) in ops.iter().enumerate() {
             assert!((rpc_kind::VIEWPORT_RANGE_START..=rpc_kind::VIEWPORT_RANGE_END).contains(&op));
+            for &other in &ops[i + 1..] {
+                assert_ne!(op, other);
+            }
+        }
+    }
+
+    #[test]
+    fn frontier_wire_constants_are_disjoint() {
+        assert_eq!(CapFlags::REPLAY_TAPE_V2.bits(), 1 << 41);
+        assert_eq!(CapFlags::SHADOW_OUTBOX_V1.bits(), 1 << 42);
+        assert_eq!(CapFlags::CONTEXT_IR_V1.bits(), 1 << 43);
+        assert_eq!(CapFlags::LOCAL_RULES_V1.bits(), 1 << 44);
+        let mask = CapFlags::REPLAY_TAPE_V2
+            | CapFlags::SHADOW_OUTBOX_V1
+            | CapFlags::CONTEXT_IR_V1
+            | CapFlags::LOCAL_RULES_V1;
+        assert_eq!(mask.bits(), 0b1111u64 << 41);
+        assert!(!mask.intersects(CapFlags::PROTOCOL_WAVE2_V1));
+        assert!(!mask.intersects(CapFlags::PTY_CURSOR_V1));
+        assert!(!mask.intersects(CapFlags::TEAM_SPACES_V1));
+        assert!(!mask.intersects(CapFlags::BROWSER_VIEWPORT_V1));
+        assert_eq!(rpc_kind::FRONTIER_RANGE_START, 0x0DB0);
+        assert_eq!(rpc_kind::FRONTIER_RANGE_END, 0x0DBF);
+        const {
+            assert!(rpc_kind::FRONTIER_RANGE_START > rpc_kind::VIEWPORT_RANGE_END);
+            assert!(rpc_kind::FRONTIER_RANGE_END < rpc_kind::TEAM_SPACES_RANGE_START);
+        };
+        let ops = [
+            rpc_kind::CMD_REPLAY_BRANCH_FORK,
+            rpc_kind::CMD_REPLAY_TAPE_INSPECT,
+            rpc_kind::CMD_OUTBOX_LIST,
+            rpc_kind::CMD_OUTBOX_PROMOTE,
+            rpc_kind::CMD_OUTBOX_DISCARD,
+            rpc_kind::CMD_CONTEXT_IR_EXPORT,
+            rpc_kind::CMD_CACHE_EXPLAIN,
+            rpc_kind::CMD_CACHE_LEASE_PIN,
+            rpc_kind::CMD_RULE_LIST,
+            rpc_kind::CMD_RULE_INSPECT,
+            rpc_kind::CMD_RULE_PROMOTE,
+            rpc_kind::CMD_RULE_QUARANTINE,
+        ];
+        for (i, &op) in ops.iter().enumerate() {
+            assert!((rpc_kind::FRONTIER_RANGE_START..=rpc_kind::FRONTIER_RANGE_END).contains(&op));
             for &other in &ops[i + 1..] {
                 assert_ne!(op, other);
             }

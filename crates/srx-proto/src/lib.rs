@@ -10,6 +10,7 @@ pub mod auth;
 pub mod blob;
 pub mod codec;
 pub mod daemon_rpc;
+pub mod frontier;
 pub mod gateway;
 #[cfg(feature = "ed25519")]
 pub mod gateway_attestation;
@@ -47,6 +48,7 @@ pub use codec::{
     decode_worker_frame_header, encode_ext_tlv, encode_frame, encode_worker_frame,
 };
 pub use daemon_rpc::*;
+pub use frontier::*;
 pub use gateway::*;
 #[cfg(feature = "ed25519")]
 pub use gateway_attestation::*;
