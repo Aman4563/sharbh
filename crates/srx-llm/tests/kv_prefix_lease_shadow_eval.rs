@@ -2,12 +2,12 @@
 
 use async_trait::async_trait;
 use srx_llm::{
-    AccountHandle, LlmError, SHADOW_EVAL_MAX_BUDGET_PCT, SpendLeaseLedger, StickyCredentialPool,
-    TokenRefresher, shadow_eval_cap_micro_usd,
+    AccountHandle, AuthKind, BlobDigest, LlmError, SHADOW_EVAL_MAX_BUDGET_PCT, SpendLeaseLedger,
+    StickyCredentialPool, TokenRefresher, TrustRing, shadow_eval_cap_micro_usd,
 };
 use srx_proto::{
-    DEFAULT_KV_PREFIX_LEASE_TTL_SECS, KvPrefixLeaseSpec, OrgKeySig, SPEND_LEASE_V1_SCHEMA_VER,
-    SpendLeaseV1, TrustRank,
+    ContentDigest, DEFAULT_KV_PREFIX_LEASE_TTL_SECS, KvPrefixLeaseSpec, OrgKeySig,
+    SPEND_LEASE_V1_SCHEMA_VER, SpendLeaseV1, TrustRank,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -138,4 +138,148 @@ fn shadow_eval_spend_cap_and_drop_auto_release() {
     assert_eq!(after.reserved_micro_usd, 0);
     assert_eq!(after.settled_micro_usd, 0);
     assert_eq!(after.remaining_micro_usd, 1_000_000);
+}
+
+#[tokio::test]
+async fn route_with_prefix_lease_pins_live_lease_and_respects_expiry_and_provider() {
+    let clock = Arc::new(AtomicI64::new(200_000_000_000));
+    let clock_ref = Arc::clone(&clock);
+    let pool = StickyCredentialPool::with_clock(
+        Arc::new(NoopRefresher),
+        Arc::new(move || clock_ref.load(Ordering::Relaxed)),
+    );
+    let acct = AccountHandle("acct-1".to_owned());
+    pool.add_account_with_ring(
+        "anthropic",
+        acct.clone(),
+        1,
+        AuthKind::OAuth,
+        TrustRing::OrgZdr,
+    )
+    .await;
+
+    let spec = sample_spec(TrustRank::VerifiedArtifact, false);
+    pool.admit_kv_prefix_lease(spec.clone(), 5_000)
+        .unwrap_or_else(|e| panic!("admit lease: {e}"));
+    let fallback = BlobDigest(ContentDigest([0xAA; 32]));
+
+    // Provider mismatch or missing lease falls back without incrementing hit_count.
+    let (_g_missing, hit_missing) = pool
+        .route_with_prefix_lease(
+            "anthropic",
+            "t-wrong",
+            [0xFF; 16],
+            fallback,
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("route missing lease: {e}"));
+    assert!(hit_missing.is_none());
+
+    // Live lease hits, increments hit_count, and pins thread to acct-1.
+    let (guard, matched) = pool
+        .route_with_prefix_lease(
+            "anthropic",
+            "t-lease",
+            spec.lease_id,
+            fallback,
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("route live lease: {e}"));
+    assert_eq!(guard.handle(), &acct);
+    assert_eq!(matched.map(|e| e.hit_count), Some(1));
+    drop(guard);
+
+    // Wrong provider on a live lease does not match or bump hit_count.
+    let openai_acct = AccountHandle("acct-oai".to_owned());
+    pool.add_account_with_ring(
+        "openai",
+        openai_acct,
+        1,
+        AuthKind::OAuth,
+        TrustRing::OrgZdr,
+    )
+    .await;
+    let (_g_oai, wrong_provider) = pool
+        .route_with_prefix_lease(
+            "openai",
+            "t-oai",
+            spec.lease_id,
+            fallback,
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("route wrong provider: {e}"));
+    assert!(wrong_provider.is_none());
+    assert_eq!(
+        pool.lookup_kv_prefix_lease(spec.lease_id)
+            .map(|e| e.hit_count),
+        Some(2)
+    );
+
+    // After TTL expiry, lease is evicted and falls back cleanly.
+    clock.store(200_000_000_000 + 301_000_000_000, Ordering::Relaxed);
+    let (_g_exp, expired) = pool
+        .route_with_prefix_lease(
+            "anthropic",
+            "t-lease",
+            spec.lease_id,
+            fallback,
+            Some(TrustRing::OrgZdr),
+            false,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("route expired lease: {e}"));
+    assert!(expired.is_none());
+}
+
+#[test]
+fn run_shadow_eval_bounded_settles_ok_and_releases_on_err() {
+    let ledger = Arc::new(
+        SpendLeaseLedger::new(sample_spend_lease(1_000_000), 0)
+            .unwrap_or_else(|e| panic!("ledger init: {e}")),
+    );
+    let now_ns = 1_500_000_000_000;
+
+    // Over 10% cap fails closed without calling closure.
+    let mut called = false;
+    let over = ledger.run_shadow_eval_bounded(
+        "leg-cap",
+        "req-cap",
+        "tgt-cap",
+        100_001,
+        500_000,
+        now_ns,
+        || {
+            called = true;
+            Ok((1u32, 1))
+        },
+    );
+    assert!(matches!(over, Err(LlmError::SpendLeaseExceeded { .. })));
+    assert!(!called);
+
+    // Error inside closure auto-releases reservation.
+    let aborted: Result<(), LlmError> =
+        ledger.run_shadow_eval_bounded("leg-err", "req-err", "tgt-err", 50_000, 100_000, now_ns, || {
+            assert_eq!(ledger.snapshot().reserved_micro_usd, 50_000);
+            Err(LlmError::StreamCancelled)
+        });
+    assert!(matches!(aborted, Err(LlmError::StreamCancelled)));
+    assert_eq!(ledger.snapshot().reserved_micro_usd, 0);
+    assert_eq!(ledger.snapshot().settled_micro_usd, 0);
+
+    // Ok closure settles actual cost and leaves zero reserved.
+    let value = ledger
+        .run_shadow_eval_bounded("leg-ok", "req-ok", "tgt-ok", 50_000, 100_000, now_ns, || {
+            assert_eq!(ledger.snapshot().reserved_micro_usd, 50_000);
+            Ok((42u32, 12_345))
+        })
+        .unwrap_or_else(|e| panic!("shadow ok: {e}"));
+    assert_eq!(value, 42);
+    assert_eq!(ledger.snapshot().reserved_micro_usd, 0);
+    assert_eq!(ledger.snapshot().settled_micro_usd, 12_345);
 }

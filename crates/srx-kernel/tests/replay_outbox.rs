@@ -1,15 +1,21 @@
 //! `Tier 1` tests for `ADR-0038` `shadow_outbox` guards and strict commit order.
 
 use srx_kernel::replay_outbox::{
-    CommitPhase, OUTBOX_PROMOTE_MIN_DWELL_MS, OrderedCommitTracker, ReplayOutboxError,
-    begin_outbox_promotion, discard_sibling_outboxes_in_memory, execute_ordered_commit,
+    CommitPhase, McpToolOutboxPolicy, OUTBOX_PROMOTE_MIN_DWELL_MS, OrderedCommitTracker,
+    ReplayOutboxError, apply_ptc_rollback_degraded, begin_outbox_promotion,
+    classify_mcp_tool_outbox_policy, discard_sibling_outboxes_in_memory, execute_ordered_commit,
     finalize_outbox_promotion, is_mcp_tool_side_effecting, validate_outbox_enqueue,
+};
+use srx_kernel::{
+    ByteOffset, CampaignId, ChangeId, CheckpointCoordinator, CheckpointId, CheckpointPhase,
+    EffectClass, GcReport, HolisticCheckpoint, KernelError, Oid, RepoHashAlgo,
 };
 use srx_proto::{
     ApprovalDecision, ApprovalReceipt, ContentDigest, HardwareSig, SessionId, Sha256Digest,
     ShadowOutboxEntry, ShadowOutboxState,
 };
 use std::cell::RefCell;
+use uuid::Uuid;
 
 fn sample_entry(branch_id: [u8; 16], key: [u8; 32], blake3: [u8; 32]) -> ShadowOutboxEntry {
     ShadowOutboxEntry {
@@ -203,4 +209,126 @@ fn discards_sibling_fork_outboxes_atomically_and_enforces_commit_order() {
     );
     assert!(res.is_ok());
     assert_eq!(*order.borrow(), vec!["cas", "kernel", "audit"]);
+}
+
+struct StubCoordinator {
+    calls: std::sync::Mutex<Vec<(CheckpointId, String, i64)>>,
+    fail: bool,
+}
+
+impl CheckpointCoordinator for StubCoordinator {
+    fn begin_checkpoint(
+        &self,
+        draft: &HolisticCheckpoint,
+        _now_ns: i64,
+    ) -> Result<HolisticCheckpoint, KernelError> {
+        Ok(draft.clone())
+    }
+
+    fn commit_checkpoint(
+        &self,
+        _id: CheckpointId,
+        _now_ns: i64,
+    ) -> Result<HolisticCheckpoint, KernelError> {
+        Err(KernelError::Storage("unused".to_owned()))
+    }
+
+    fn revert_to_checkpoint(
+        &self,
+        _id: CheckpointId,
+        _actor: &str,
+        _now_ns: i64,
+    ) -> Result<HolisticCheckpoint, KernelError> {
+        Err(KernelError::Storage("unused".to_owned()))
+    }
+
+    fn mark_degraded(
+        &self,
+        id: CheckpointId,
+        reason: &str,
+        now_ns: i64,
+    ) -> Result<HolisticCheckpoint, KernelError> {
+        self.calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((id, reason.to_owned(), now_ns));
+        if self.fail {
+            return Err(KernelError::Storage("db unavailable".to_owned()));
+        }
+        Ok(HolisticCheckpoint {
+            checkpoint_id: id,
+            parent_checkpoint_id: None,
+            campaign_id: CampaignId(Uuid::from_bytes([0x01; 16])),
+            change_id: ChangeId([0x02; 16]),
+            worktree_oid: Oid {
+                algo: RepoHashAlgo::Sha256,
+                bytes: [0x03; 32],
+            },
+            session_log_offset: ByteOffset(0),
+            sqlite_snapshot_id: "snap-1".to_owned(),
+            db_branch: None,
+            effect_class: EffectClass::Reversible,
+            phase: CheckpointPhase::Degraded,
+            created_ns: 1,
+            updated_ns: now_ns,
+        })
+    }
+
+    fn run_orphan_gc(&self, _now_ns: i64) -> Result<GcReport, KernelError> {
+        Ok(GcReport {
+            removed_db_branches: 0,
+            removed_sqlite_snapshots: 0,
+            removed_shadow_trees: 0,
+            removed_cas_blobs: 0,
+            marked_degraded: 0,
+            skipped_active: 0,
+        })
+    }
+}
+
+#[test]
+fn classify_mcp_tool_outbox_policy_and_ptc_rollback_degraded_wiring() {
+    for hint in [Some(true), Some(false), None] {
+        assert_eq!(
+            classify_mcp_tool_outbox_policy(hint),
+            McpToolOutboxPolicy::TrapInShadowOutbox {
+                mcp_read_only_hint_ignored: true
+            }
+        );
+    }
+
+    let coord = StubCoordinator {
+        calls: std::sync::Mutex::new(Vec::new()),
+        fail: false,
+    };
+    let cp_id = CheckpointId(Uuid::from_bytes([0x44; 16]));
+
+    let clean = apply_ptc_rollback_degraded(&coord, cp_id, Ok(()), 100)
+        .unwrap_or_else(|e| panic!("clean unwind: {e}"));
+    assert!(clean.is_none());
+    assert!(
+        coord
+            .calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty()
+    );
+
+    let degraded = apply_ptc_rollback_degraded(&coord, cp_id, Err("step 2 failed"), 250)
+        .unwrap_or_else(|e| panic!("degraded unwind: {e}"))
+        .unwrap_or_else(|| panic!("expected degraded checkpoint"));
+    assert_eq!(degraded.phase, CheckpointPhase::Degraded);
+    assert_eq!(degraded.updated_ns, 250);
+    let recorded = coord.calls.lock().unwrap_or_else(|e| e.into_inner());
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].0, cp_id);
+    assert!(recorded[0].1.contains("ptc lifo unwind failed: step 2 failed"));
+    assert_eq!(recorded[0].2, 250);
+    drop(recorded);
+
+    let failing_coord = StubCoordinator {
+        calls: std::sync::Mutex::new(Vec::new()),
+        fail: true,
+    };
+    assert!(apply_ptc_rollback_degraded(&failing_coord, cp_id, Err("boom"), 300).is_err());
 }

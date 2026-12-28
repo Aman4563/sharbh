@@ -1,12 +1,14 @@
 //! Isolated local `OracleBarrier` coordinator enforcing custody, budgets, and RO checks.
 
+use crate::probe_budget::{MonotonicProbeBudget, OracleProbeExtJcs, OracleProbeKey};
 use crate::{
     AuditorView, AuthorView, HoldoutProbe, OracleBarrier, OracleError, OracleReceipt, OracleStore,
     types::is_valid_identifier, walk_tree_custody,
 };
 use srx_proto::{Bucket, EvidenceTier, UnknownReason, Verdict, VerificationStatus};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 fn ct_eq_48(a: &[u8; 48], b: &[u8; 48]) -> bool {
@@ -22,6 +24,8 @@ pub struct LocalOracleBarrier<P: HoldoutProbe> {
     target_root: PathBuf,
     store: Arc<OracleStore>,
     probe: P,
+    probe_budget: Mutex<MonotonicProbeBudget>,
+    emitted_ext_jcs: Mutex<BTreeMap<OracleProbeKey, OracleProbeExtJcs>>,
 }
 
 impl<P: HoldoutProbe> LocalOracleBarrier<P> {
@@ -31,12 +35,59 @@ impl<P: HoldoutProbe> LocalOracleBarrier<P> {
             target_root,
             store,
             probe,
+            probe_budget: Mutex::new(MonotonicProbeBudget::new()),
+            emitted_ext_jcs: Mutex::new(BTreeMap::new()),
         }
     }
-}
 
-impl<P: HoldoutProbe> OracleBarrier for LocalOracleBarrier<P> {
-    fn evaluate(&self, view: AuthorView) -> Result<AuditorView, OracleError> {
+    /// Rehydrates monotonic counts from `OracleStore` and reserves the next non-rewindable
+    /// probe sequence (`1..=3`) for `(campaign_id, task_id, suite_id)`.
+    fn reserve_monotonic_probe(&self, view: &AuthorView) -> Result<OracleProbeExtJcs, OracleError> {
+        let mut budget =
+            self.probe_budget
+                .lock()
+                .map_err(|_| OracleError::IsolationCheckFailed {
+                    reason: "probe budget mutex poisoned".to_owned(),
+                })?;
+        let key = self.store.rehydrate_monotonic_budget(
+            &mut budget,
+            &view.task_id,
+            &view.requested_suite_id,
+        )?;
+        let (_seq, ext) = budget.reserve_next(key.clone())?;
+        drop(budget);
+        let mut emitted =
+            self.emitted_ext_jcs
+                .lock()
+                .map_err(|_| OracleError::IsolationCheckFailed {
+                    reason: "emitted ext_jcs mutex poisoned".to_owned(),
+                })?;
+        emitted.insert(key, ext.clone());
+        Ok(ext)
+    }
+
+    /// Returns the most recent [`OracleProbeExtJcs`] emitted for `key`, if any.
+    pub fn last_probe_ext_jcs(&self, key: &OracleProbeKey) -> Option<OracleProbeExtJcs> {
+        self.emitted_ext_jcs
+            .lock()
+            .ok()
+            .and_then(|map| map.get(key).cloned())
+    }
+
+    /// Evaluates `view` and returns `(AuditorView, OracleProbeExtJcs JSON)` for mirroring into
+    /// `srx-audit.db::oracle_receipts.ext_jcs`.
+    pub fn evaluate_with_ext_jcs(
+        &self,
+        view: AuthorView,
+    ) -> Result<(AuditorView, String), OracleError> {
+        let (auditor_view, ext) = self.evaluate_inner(view)?;
+        Ok((auditor_view, ext.to_ext_jcs_json()?))
+    }
+
+    fn evaluate_inner(
+        &self,
+        view: AuthorView,
+    ) -> Result<(AuditorView, OracleProbeExtJcs), OracleError> {
         let now_ns = view.eval_utc.parse_rfc3339_utc_ns().ok_or_else(|| {
             OracleError::IsolationCheckFailed {
                 reason: "eval_utc must be a valid RFC 3339 UTC timestamp ending in Z".to_owned(),
@@ -76,7 +127,8 @@ impl<P: HoldoutProbe> OracleBarrier for LocalOracleBarrier<P> {
             });
         }
 
-        // 3. Pre-execution budget decrement committed before probe runs.
+        // 3. Rehydrate monotonic cap (<= 3), emit ext_jcs, and commit pre-execution decrement.
+        let ext_jcs = self.reserve_monotonic_probe(&view)?;
         let receipt_id = *Uuid::now_v7().as_bytes();
         let (_, remaining) =
             self.store
@@ -144,17 +196,27 @@ impl<P: HoldoutProbe> OracleBarrier for LocalOracleBarrier<P> {
         self.store
             .complete_probe(receipt_id, post_sha, true, &outcome.envelope, now_ns)?;
 
-        Ok(AuditorView {
-            run_id: view.run_id,
-            receipt_id,
-            suite_id: view.requested_suite_id,
-            bucket: outcome.bucket,
-            envelope: outcome.envelope,
-            read_only_verified: true,
-            probes_remaining: remaining,
-            pre_tree_sha384: pre_sha,
-            post_tree_sha384: post_sha,
-        })
+        Ok((
+            AuditorView {
+                run_id: view.run_id,
+                receipt_id,
+                suite_id: view.requested_suite_id,
+                bucket: outcome.bucket,
+                envelope: outcome.envelope,
+                read_only_verified: true,
+                probes_remaining: remaining,
+                pre_tree_sha384: pre_sha,
+                post_tree_sha384: post_sha,
+            },
+            ext_jcs,
+        ))
+    }
+}
+
+impl<P: HoldoutProbe> OracleBarrier for LocalOracleBarrier<P> {
+    fn evaluate(&self, view: AuthorView) -> Result<AuditorView, OracleError> {
+        let (auditor_view, _ext) = self.evaluate_inner(view)?;
+        Ok(auditor_view)
     }
 
     fn pending_receipts(&self, limit: usize) -> Result<Vec<OracleReceipt>, OracleError> {

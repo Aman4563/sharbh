@@ -152,6 +152,74 @@ impl CompactionGuard {
             worktree_oid,
         }
     }
+
+    /// Runs compaction when `current_tokens >= trigger_tokens` and returns the zero-LLM
+    /// [`srx_proto::InvariantHeader`] kept outside compacted history (`ADR-0038` §4).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn compact_and_emit_invariant_header<H: PreCompressHook + ?Sized>(
+        &mut self,
+        hook: &H,
+        session_id: SessionId,
+        current_tokens: u32,
+        epoch: u64,
+        active_invariant_ids: Vec<String>,
+        failed_check_ids: Vec<String>,
+        policy_denial_ids: Vec<String>,
+        worktree_oid: [u8; 32],
+        open_task_ids: Vec<String>,
+    ) -> Result<(Option<PreCompressSnapshot>, srx_proto::InvariantHeader), AgentError> {
+        let header = self.build_invariant_header(
+            session_id,
+            epoch,
+            active_invariant_ids,
+            failed_check_ids,
+            policy_denial_ids,
+            worktree_oid,
+        );
+        let snap = self
+            .try_compact(
+                hook,
+                session_id,
+                current_tokens,
+                header.active_invariant_ids.clone(),
+                open_task_ids,
+            )
+            .await?;
+        Ok((snap, header))
+    }
+}
+
+/// Builds a zero-LLM cross-family handoff [`srx_proto::ContextIrPacket`] via
+/// [`compile_context_ir_packet`], stripping provider reasoning blocks and keeping all invariants.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_cross_family_handoff(
+    guard: &CompactionGuard,
+    session_id: SessionId,
+    epoch: u64,
+    active_invariant_ids: Vec<String>,
+    failed_check_ids: Vec<String>,
+    policy_denial_ids: Vec<String>,
+    worktree_oid: [u8; 32],
+    raw_goal: &str,
+    touched_files: Vec<String>,
+    open_constraints: Vec<String>,
+    max_tokens: u32,
+) -> srx_proto::ContextIrPacket {
+    let header = guard.build_invariant_header(
+        session_id,
+        epoch,
+        active_invariant_ids,
+        failed_check_ids,
+        policy_denial_ids,
+        worktree_oid,
+    );
+    compile_context_ir_packet(
+        header,
+        raw_goal,
+        touched_files,
+        open_constraints,
+        max_tokens,
+    )
 }
 
 /// Wire schema version for zero-LLM cross-family [`srx_proto::ContextIrPacket`] (`ADR-0038` §4).

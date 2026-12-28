@@ -1,9 +1,12 @@
 //! `Tier 1` tests for `ADR-0038` four-zone `KvFourZoneLayout`, zero-LLM `InvariantHeader`, and `ContextIR`.
 
+use srx_agent::decision::plan_assembled_prompt_cache;
+use srx_agent::runtime::prepare_cross_family_handoff;
 use srx_agent::{
     CONTEXT_IR_DEFAULT_MAX_TOKENS, CONTEXT_IR_HARD_MAX_TOKENS, CONTEXT_IR_SCHEMA_VER,
-    CompactionGuard, KvFourZoneLayout, KvZoneLayout, ZONE0_FROZEN_MAX_TOKENS,
-    ZONE2_IMMUTABLE_WATERMARK_PCT, compile_context_ir_packet, strip_provider_reasoning_blocks,
+    CompactionGuard, DefaultPreCompressHook, KvFourZoneLayout, KvZoneLayout, PromptAssembler,
+    PromptBudget, ZONE0_FROZEN_MAX_TOKENS, ZONE2_IMMUTABLE_WATERMARK_PCT,
+    compile_context_ir_packet, strip_provider_reasoning_blocks,
 };
 use srx_proto::SessionId;
 
@@ -111,4 +114,101 @@ fn invariant_header_and_context_ir_strip_reasoning_and_keep_all_invariants() {
     // Upper clamp respected.
     let clamped = compile_context_ir_packet(header, "keep goal", Vec::new(), Vec::new(), 99_999);
     assert!(clamped.estimated_tokens <= CONTEXT_IR_HARD_MAX_TOKENS);
+}
+
+#[tokio::test]
+async fn live_prompt_cache_plan_compaction_header_and_cross_family_handoff() {
+    let mut assembler = PromptAssembler::new();
+    let assembled = assembler
+        .assemble(PromptBudget::Minimal, "system", &[], "rules")
+        .unwrap_or_else(|e| panic!("assemble: {e}"));
+    let repo_spec = "spec ".repeat(1_500);
+    let plan = plan_assembled_prompt_cache(
+        &assembler,
+        &assembled,
+        &repo_spec,
+        10_000,
+        256,
+        100_000,
+        false,
+        1_024,
+        false,
+    );
+    assert!(plan.cache_enabled);
+    assert!(plan.zone0_within_cap);
+    assert!(plan.breakpoint_1_after_zone1);
+    assert!(plan.zone2_immutable);
+    assert!(!plan.zone3_cached);
+
+    let tainted_plan = plan_assembled_prompt_cache(
+        &assembler,
+        &assembled,
+        &repo_spec,
+        10_000,
+        256,
+        100_000,
+        true,
+        1_024,
+        false,
+    );
+    assert!(!tainted_plan.cache_enabled);
+    assert!(!tainted_plan.breakpoint_1_after_zone1);
+
+    let mut guard = CompactionGuard::for_window(100_000, 10_000);
+    let hook = DefaultPreCompressHook;
+    let session_id = SessionId([0x77; 16]);
+    let (below_snap, below_hdr) = guard
+        .compact_and_emit_invariant_header(
+            &hook,
+            session_id,
+            1_000,
+            1,
+            vec!["INV-1".to_owned(), "INV-1".to_owned()],
+            vec!["chk-a".to_owned()],
+            vec![],
+            [0x11; 32],
+            vec!["t-1".to_owned()],
+        )
+        .await
+        .unwrap_or_else(|e| panic!("below trigger: {e}"));
+    assert!(below_snap.is_none());
+    assert_eq!(below_hdr.active_invariant_ids, vec!["INV-1"]);
+
+    let (at_snap, at_hdr) = guard
+        .compact_and_emit_invariant_header(
+            &hook,
+            session_id,
+            guard.trigger_tokens,
+            2,
+            vec!["INV-1".to_owned(), "INV-2".to_owned()],
+            vec!["chk-b".to_owned()],
+            vec!["deny-1".to_owned()],
+            [0x22; 32],
+            vec!["t-2".to_owned()],
+        )
+        .await
+        .unwrap_or_else(|e| panic!("at trigger: {e}"));
+    assert!(at_snap.is_some());
+    assert_eq!(at_hdr.active_invariant_ids, vec!["INV-1", "INV-2"]);
+    assert_eq!(at_hdr.epoch, 2);
+
+    let packet = prepare_cross_family_handoff(
+        &guard,
+        session_id,
+        3,
+        vec!["INV-1".to_owned(), "INV-2".to_owned(), "INV-1".to_owned()],
+        vec!["chk-b".to_owned()],
+        vec!["deny-1".to_owned()],
+        [0x33; 32],
+        "<think>hidden</think>Ship handoff<reasoning>secret</reasoning>",
+        vec!["crates/srx-agent/src/runtime.rs".to_owned()],
+        vec!["no schema changes".to_owned()],
+        CONTEXT_IR_DEFAULT_MAX_TOKENS,
+    );
+    assert_eq!(packet.schema_ver, CONTEXT_IR_SCHEMA_VER);
+    assert_eq!(packet.active_goal, "Ship handoff");
+    assert_eq!(
+        packet.invariant_header.active_invariant_ids,
+        vec!["INV-1", "INV-2"]
+    );
 }

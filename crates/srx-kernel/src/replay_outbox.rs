@@ -1,5 +1,6 @@
 //! `B1` shadow outbox coordinator and strict commit ordering (`ADR-0038` §2–§3).
 
+use crate::{CheckpointCoordinator, CheckpointId, HolisticCheckpoint, KernelError};
 use srx_proto::{ApprovalDecision, ApprovalReceipt, ShadowOutboxEntry, ShadowOutboxState};
 
 /// Minimum human dwell interval before a trapped outbox entry may promote (`ADR-0038` §3).
@@ -92,6 +93,50 @@ impl OrderedCommitTracker {
 /// or mutating tool call fail-closed as side-effecting (`ADR-0038` §3).
 pub const fn is_mcp_tool_side_effecting(_untrusted_read_only_hint: Option<bool>) -> bool {
     true
+}
+
+/// Fail-closed outbox routing decision for an MCP tool invocation (`ADR-0038` §3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpToolOutboxPolicy {
+    /// Route the call into `shadow_outbox` and ignore any untrusted `readOnlyHint`.
+    TrapInShadowOutbox { mcp_read_only_hint_ignored: bool },
+    /// Allow direct read-only execution without trapping.
+    DirectReadOnly,
+}
+
+/// Classifies an MCP tool call using [`is_mcp_tool_side_effecting`].
+///
+/// Untrusted `readOnlyHint` values never bypass `shadow_outbox`.
+pub const fn classify_mcp_tool_outbox_policy(
+    untrusted_read_only_hint: Option<bool>,
+) -> McpToolOutboxPolicy {
+    if is_mcp_tool_side_effecting(untrusted_read_only_hint) {
+        McpToolOutboxPolicy::TrapInShadowOutbox {
+            mcp_read_only_hint_ignored: true,
+        }
+    } else {
+        McpToolOutboxPolicy::DirectReadOnly
+    }
+}
+
+/// Marks a checkpoint `Degraded` when a `PTC` LIFO rollback unwind fails.
+///
+/// Accepts the unwind outcome across the control-plane boundary so `srx-wasm` keeps zero
+/// dependency on `srx-kernel`.
+pub fn apply_ptc_rollback_degraded<C: CheckpointCoordinator>(
+    coord: &C,
+    checkpoint_id: CheckpointId,
+    unwind_result: Result<(), &str>,
+    now_ns: i64,
+) -> Result<Option<HolisticCheckpoint>, KernelError> {
+    match unwind_result {
+        Ok(()) => Ok(None),
+        Err(detail) => {
+            let reason = format!("ptc lifo unwind failed: {detail}");
+            let degraded = coord.mark_degraded(checkpoint_id, &reason, now_ns)?;
+            Ok(Some(degraded))
+        }
+    }
 }
 
 /// Validates a trapped entry on enqueue: enforces `mcp_read_only_hint_ignored == true`,

@@ -1436,6 +1436,33 @@ pub fn mutation_tree_digest(report: &MutationReport) -> Sha384Digest {
     Sha384Digest(out)
 }
 
+/// Checks the `VerifyLane::Lane2` mutation wall budget and fails closed on timeout (`ADR-0038`).
+pub fn check_lane2_mutation_wall_budget(
+    elapsed_ms: u64,
+    budget_ms: u64,
+) -> Result<(), VerifyError> {
+    crate::antigaming::check_mutation_wall_budget("lane2", elapsed_ms, budget_ms).map_err(|err| {
+        match err {
+            srx_proto::Unverified::MutationTimeout { elapsed_ms, .. } => {
+                VerifyError::Timeout(elapsed_ms)
+            }
+            srx_proto::Unverified::MissingEvidence { reason } => VerifyError::InvalidInput(reason),
+        }
+    })
+}
+
+/// Evaluates a [`MutationReport`] after checking the `VerifyLane::Lane2` wall budget.
+pub fn evaluate_mutation_report_with_budget(
+    report: &MutationReport,
+    tree_sha384: Sha384Digest,
+    eval_utc: &str,
+    elapsed_ms: u64,
+    budget_ms: u64,
+) -> Result<VerifyReport, VerifyError> {
+    check_lane2_mutation_wall_budget(elapsed_ms, budget_ms)?;
+    evaluate_mutation_report_envelope(report, tree_sha384, eval_utc)
+}
+
 /// Evaluates a [`MutationReport`] into a canonical `VerifyLane::Lane2` [`VerifyReport`]
 /// (`W-06`, `V-TEST-29`, `V-INV-19`).
 pub fn evaluate_mutation_report_envelope(
@@ -1710,5 +1737,44 @@ mod batch_av_tests {
         assert!(reopened.is_ok(), "reopen after drop must succeed");
         drop(reopened);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lane2_mutation_wall_budget_fails_closed_on_timeout() {
+        assert!(check_lane2_mutation_wall_budget(30_000, 30_000).is_ok());
+        assert!(matches!(
+            check_lane2_mutation_wall_budget(30_001, 30_000),
+            Err(VerifyError::Timeout(30_001))
+        ));
+
+        let report = MutationReport {
+            change_id: ChangeId([0x12; 16]),
+            tree_oid: Oid {
+                algo: RepoHashAlgo::Sha256,
+                bytes: [0x34; 32],
+            },
+            total_mutants: 2,
+            killed_mutants: 2,
+            survived_mutants: 0,
+            survived_ids: Vec::new(),
+            assurance_rank: AssuranceRank::ScopedExecutedClean,
+            recorded_ns: 1_000,
+        };
+        let ok = evaluate_mutation_report_with_budget(
+            &report,
+            Sha384Digest([0x56; 48]),
+            "2026-12-28T00:00:00Z",
+            5_000,
+            10_000,
+        );
+        assert!(ok.is_ok());
+        let timed_out = evaluate_mutation_report_with_budget(
+            &report,
+            Sha384Digest([0x56; 48]),
+            "2026-12-28T00:00:00Z",
+            10_001,
+            10_000,
+        );
+        assert!(matches!(timed_out, Err(VerifyError::Timeout(10_001))));
     }
 }

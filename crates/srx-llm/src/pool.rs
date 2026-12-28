@@ -440,6 +440,57 @@ impl StickyCredentialPool {
         Some(entry.clone())
     }
 
+    /// Selects a sticky account while looking up and honoring a live `kv_prefix_leases` entry.
+    ///
+    /// Uses the lease `prefix_sha256` digest for pinning when `lease_id` is live and matches
+    /// `provider`. Expired, missing, or mismatched leases fall back to `fallback_prefix_hash`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn route_with_prefix_lease(
+        &self,
+        provider: &str,
+        thread_id: &str,
+        lease_id: [u8; 16],
+        fallback_prefix_hash: BlobDigest,
+        required_ring: Option<TrustRing>,
+        allow_local_downgrade: bool,
+    ) -> Result<(AccountLeaseGuard, Option<KvPrefixLeaseEntry>), LlmError> {
+        let active_lease = {
+            let now_ns = (self.now_ns_fn)();
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let expired = inner
+                .kv_prefix_leases
+                .get(&lease_id)
+                .is_some_and(|entry| now_ns > entry.expires_ns);
+            if expired {
+                inner.kv_prefix_leases.remove(&lease_id);
+                None
+            } else {
+                inner.kv_prefix_leases.get_mut(&lease_id).and_then(|entry| {
+                    if entry.spec.provider_id != provider {
+                        return None;
+                    }
+                    entry.hit_count = entry.hit_count.saturating_add(1);
+                    Some(entry.clone())
+                })
+            }
+        };
+        let prefix_hash = match &active_lease {
+            Some(entry) => BlobDigest(srx_proto::ContentDigest(entry.spec.prefix_sha256)),
+            None => fallback_prefix_hash,
+        };
+        let guard = self
+            .select_for_thread(
+                provider,
+                thread_id,
+                RotationStrategy::StickyCache,
+                prefix_hash,
+                required_ring,
+                allow_local_downgrade,
+            )
+            .await?;
+        Ok((guard, active_lease))
+    }
+
     fn emit_sync(&self, update: Option<PoolSyncUpdate>) {
         let Some(row) = update else {
             return;

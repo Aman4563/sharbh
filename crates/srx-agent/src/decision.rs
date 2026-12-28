@@ -461,3 +461,30 @@ impl KvFourZoneLayout {
         }
     }
 }
+
+/// Plans four-zone KV caching for an assembled prompt using [`KvFourZoneLayout::plan_four_zone_cache`].
+#[allow(clippy::too_many_arguments)]
+pub fn plan_assembled_prompt_cache(
+    assembler: &crate::prompt::PromptAssembler,
+    assembled: &crate::prompt::AssembledPrompt,
+    repo_spec_text: &str,
+    history_and_header_tokens: u32,
+    live_tail_tokens: u32,
+    context_window_tokens: u32,
+    tainted_or_isolated: bool,
+    provider_min_cache_tokens: u32,
+    provider_has_isolated_cache_keys: bool,
+) -> KvFourZonePlan {
+    let zone0_tools_tokens = crate::prompt::approx_tokens(&assembler.frozen_tools().join(" "));
+    let zone1_repo_spec_tokens = crate::prompt::approx_tokens(&assembled.system_prompt)
+        .saturating_add(crate::prompt::approx_tokens(repo_spec_text));
+    let layout = KvFourZoneLayout {
+        zone0_tools_tokens,
+        zone1_repo_spec_tokens,
+        zone2_history_and_header_tokens: history_and_header_tokens,
+        zone3_live_tail_tokens: live_tail_tokens,
+        context_window_tokens,
+        tainted_or_isolated,
+    };
+    layout.plan_four_zone_cache(provider_min_cache_tokens, provider_has_isolated_cache_keys)
+}

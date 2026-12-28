@@ -254,6 +254,37 @@ impl SpendLeaseLedger {
         self.reserve(leg_id, request_id, target_id, estimated_micro_usd, now_ns)
     }
 
+    /// Runs a speculative `ShadowEval` closure under a bounded RAII reservation guard.
+    ///
+    /// Acquires [`Self::reserve_shadow_eval`], settles actual usage on `Ok((value, actual))`,
+    /// and auto-releases the reservation on `Err` or drop.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_shadow_eval_bounded<T, F>(
+        self: &Arc<Self>,
+        leg_id: &str,
+        request_id: &str,
+        target_id: &str,
+        estimated_micro_usd: u64,
+        max_shadow_micro_usd: u64,
+        now_ns: i64,
+        op: F,
+    ) -> Result<T, LlmError>
+    where
+        F: FnOnce() -> Result<(T, u64), LlmError>,
+    {
+        let guard = self.reserve_shadow_eval(
+            leg_id,
+            request_id,
+            target_id,
+            estimated_micro_usd,
+            max_shadow_micro_usd,
+            now_ns,
+        )?;
+        let (value, actual_micro_usd) = op()?;
+        guard.settle(actual_micro_usd, false, now_ns)?;
+        Ok(value)
+    }
+
     /// Atomically reserves `estimated_micro_usd` against the remaining lease budget.
     pub fn reserve(
         self: &Arc<Self>,

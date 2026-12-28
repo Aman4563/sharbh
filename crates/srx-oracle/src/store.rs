@@ -422,6 +422,67 @@ impl OracleStore {
         Ok(())
     }
 
+    /// Returns `(campaign_id, probes_consumed, max_probes)` for `suite_id`.
+    pub fn suite_budget_record(&self, suite_id: &str) -> Result<([u8; 16], u32, u32), OracleError> {
+        if !is_valid_identifier(suite_id) {
+            return Err(OracleError::BarrierSchemaViolation);
+        }
+        let conn = self.lock()?;
+        let row: Option<(Vec<u8>, i64, i64)> = conn
+            .query_row(
+                "SELECT campaign_id, probes_consumed, max_probes FROM probe_budgets WHERE suite_id = ?1",
+                params![suite_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(|e| OracleError::IsolationCheckFailed {
+                reason: format!("query budget record failed: {e}"),
+            })?;
+        let Some((campaign_bytes, consumed, max)) = row else {
+            return Err(OracleError::IsolationCheckFailed {
+                reason: format!("unknown probe suite `{suite_id}`"),
+            });
+        };
+        if campaign_bytes.len() != 16 {
+            return Err(OracleError::IsolationCheckFailed {
+                reason: "corrupt campaign_id length".to_owned(),
+            });
+        }
+        let mut campaign_id = [0u8; 16];
+        campaign_id.copy_from_slice(&campaign_bytes);
+        let consumed_u32 =
+            u32::try_from(consumed).map_err(|_| OracleError::IsolationCheckFailed {
+                reason: "corrupt probes_consumed value".to_owned(),
+            })?;
+        let max_u32 = u32::try_from(max).map_err(|_| OracleError::IsolationCheckFailed {
+            reason: "corrupt max_probes value".to_owned(),
+        })?;
+        Ok((campaign_id, consumed_u32, max_u32))
+    }
+
+    /// Rehydrates `budget` monotonically from persisted `srx-oracle.db` counts for `suite_id`.
+    ///
+    /// Uses `probe_budgets.probes_consumed` as a fail-closed lower bound so restarts, forks,
+    /// or `task_id` changes cannot lower a suite's consumed count.
+    pub fn rehydrate_monotonic_budget(
+        &self,
+        budget: &mut crate::probe_budget::MonotonicProbeBudget,
+        task_id: &str,
+        suite_id: &str,
+    ) -> Result<crate::probe_budget::OracleProbeKey, OracleError> {
+        if !is_valid_identifier(task_id) || !is_valid_identifier(suite_id) {
+            return Err(OracleError::BarrierSchemaViolation);
+        }
+        let (campaign_id, consumed, _max_probes) = self.suite_budget_record(suite_id)?;
+        let key = crate::probe_budget::OracleProbeKey {
+            campaign_id,
+            task_id: task_id.to_owned(),
+            suite_id: suite_id.to_owned(),
+        };
+        budget.rehydrate_max(key.clone(), consumed);
+        Ok(key)
+    }
+
     /// Returns `(probes_consumed, probes_remaining)` for `suite_id`.
     pub fn budget_status(&self, suite_id: &str) -> Result<(u32, u32), OracleError> {
         if !is_valid_identifier(suite_id) {
