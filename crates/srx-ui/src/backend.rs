@@ -123,13 +123,7 @@ impl GpuCircuitBreaker {
 
     fn prune(&mut self, now_sec: u64) {
         let cutoff = now_sec.saturating_sub(GPU_RESET_WINDOW_SECS);
-        while let Some(&oldest) = self.resets.front() {
-            if oldest < cutoff {
-                self.resets.pop_front();
-            } else {
-                break;
-            }
-        }
+        self.resets.retain(|&ts| ts <= now_sec && ts >= cutoff);
     }
 }
 
@@ -617,5 +611,19 @@ mod tests {
             .unwrap_or_else(|e| panic!("gpui backend render_frame failed: {e}"));
         assert_eq!(frame.width, 1360);
         assert_eq!(frame.height, 860);
+    }
+
+    #[test]
+    fn gpu_circuit_breaker_prunes_stale_and_future_skewed_resets_828() {
+        let mut breaker = GpuCircuitBreaker::new(GpuBackend::Metal, GpuBackend::VulkanLavapipe);
+        assert!(!breaker.record_reset(100));
+        assert!(!breaker.record_reset(110));
+        // Clock jumps backward before earlier timestamps: future-skewed entries must be pruned.
+        assert_eq!(breaker.reset_count_in_window(90), 0);
+        assert!(!breaker.record_reset(95));
+        assert!(!breaker.is_tripped());
+        assert_eq!(breaker.reset_count_in_window(95), 1);
+        // Stale entry older than window must be pruned.
+        assert_eq!(breaker.reset_count_in_window(200), 0);
     }
 }

@@ -50,11 +50,20 @@ impl ShmViewportReader {
             let cells = decode_cells(&first, &header)?;
             let second = sample_slot();
             let confirm = decode_header(&second)?;
-            if confirm.active_slot_gen == header.active_slot_gen
-                && confirm.sync_frame_gen == header.sync_frame_gen
+            if confirm.magic == header.magic
+                && confirm.version == header.version
                 && confirm.cols == header.cols
                 && confirm.rows == header.rows
+                && confirm.cursor_col == header.cursor_col
+                && confirm.cursor_row == header.cursor_row
+                && confirm.cursor_style == header.cursor_style
+                && confirm.flags == header.flags
+                && confirm.active_slot_gen == header.active_slot_gen
+                && confirm.sync_frame_gen == header.sync_frame_gen
                 && confirm.palette_gen == header.palette_gen
+                && confirm.grapheme_pool_off == header.grapheme_pool_off
+                && confirm.image_count == header.image_count
+                && confirm.dirty_row_bitmap_len == header.dirty_row_bitmap_len
             {
                 return Ok(ViewportSnapshot { header, cells });
             }
@@ -102,6 +111,12 @@ pub fn encode_viewport_frame(
         return Err(SurfaceError::Platform(format!(
             "SHM viewport dimensions out of range: {}x{}",
             header.cols, header.rows
+        )));
+    }
+    if header.cursor_col >= header.cols || header.cursor_row >= header.rows {
+        return Err(SurfaceError::Platform(format!(
+            "SHM cursor ({}, {}) out of bounds for {}x{}",
+            header.cursor_col, header.cursor_row, header.cols, header.rows
         )));
     }
     let expected_cells = (header.cols as usize)
@@ -172,13 +187,20 @@ fn decode_header(bytes: &[u8]) -> Result<PackedViewportFrameV1, SurfaceError> {
             "SHM viewport dimensions out of range: {cols}x{rows}"
         )));
     }
+    let cursor_col = read_u16(bytes, 10)?;
+    let cursor_row = read_u16(bytes, 12)?;
+    if cursor_col >= cols || cursor_row >= rows {
+        return Err(SurfaceError::Platform(format!(
+            "SHM cursor ({cursor_col}, {cursor_row}) out of bounds for {cols}x{rows}"
+        )));
+    }
     Ok(PackedViewportFrameV1 {
         magic,
         version,
         cols,
         rows,
-        cursor_col: read_u16(bytes, 10)?,
-        cursor_row: read_u16(bytes, 12)?,
+        cursor_col,
+        cursor_row,
         cursor_style: bytes[14],
         flags: bytes[15],
         active_slot_gen: read_u64(bytes, 16)?,
@@ -206,6 +228,23 @@ fn decode_cells(
     if bytes.len() < total {
         return Err(SurfaceError::Platform(format!(
             "SHM viewport payload truncated: {} < {total}",
+            bytes.len()
+        )));
+    }
+    let pool_off = header.grapheme_pool_off as usize;
+    if header.grapheme_pool_off != 0 && (pool_off < total || pool_off > bytes.len()) {
+        return Err(SurfaceError::Platform(format!(
+            "SHM grapheme_pool_off {pool_off} out of bounds ({total}..={})",
+            bytes.len()
+        )));
+    }
+    let bitmap_len = header.dirty_row_bitmap_len as usize;
+    let bitmap_end = total
+        .checked_add(bitmap_len)
+        .ok_or_else(|| SurfaceError::Platform("SHM dirty_row_bitmap_len overflow".to_owned()))?;
+    if bitmap_end > bytes.len() {
+        return Err(SurfaceError::Platform(format!(
+            "SHM dirty_row_bitmap_len exceeds payload: {bitmap_end} > {}",
             bytes.len()
         )));
     }
@@ -243,4 +282,75 @@ fn read_u64(bytes: &[u8], offset: usize) -> Result<u64, SurfaceError> {
     Ok(u64::from_le_bytes([
         slice[0], slice[1], slice[2], slice[3], slice[4], slice[5], slice[6], slice[7],
     ]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn sample_frame(
+        cursor_col: u16,
+        flags: u8,
+        pool_off: u32,
+        bitmap_len: u32,
+    ) -> (PackedViewportFrameV1, Vec<PackedCell>) {
+        let header = PackedViewportFrameV1 {
+            magic: VIEWPORT_MAGIC,
+            version: VIEWPORT_VERSION,
+            cols: 4,
+            rows: 2,
+            cursor_col,
+            cursor_row: 1,
+            cursor_style: 0,
+            flags,
+            active_slot_gen: 2,
+            sync_frame_gen: 1,
+            palette_gen: 1,
+            grapheme_pool_off: pool_off,
+            image_count: 0,
+            dirty_row_bitmap_len: bitmap_len,
+        };
+        let cells = vec![
+            PackedCell {
+                codepoint_or_pool_idx: b'a' as u32,
+                fg: 0,
+                bg: 0,
+                attrs_flags: 0,
+            };
+            8
+        ];
+        (header, cells)
+    }
+
+    #[test]
+    fn shm_validates_cursor_bounds_trailing_offsets_and_full_seqlock_header_898() {
+        let reader = ShmViewportReader::new();
+        let (bad_cur, cells) = sample_frame(4, 0, 0, 0);
+        assert!(encode_viewport_frame(&bad_cur, &cells).is_err());
+
+        let (bad_pool, cells) = sample_frame(0, 0, 12, 0);
+        let bytes = encode_viewport_frame(&bad_pool, &cells).unwrap_or_else(|e| panic!("{e}"));
+        assert!(reader.decode_frame(&bytes).is_err());
+
+        let (bad_bitmap, cells) = sample_frame(0, 0, 0, 64);
+        let bytes = encode_viewport_frame(&bad_bitmap, &cells).unwrap_or_else(|e| panic!("{e}"));
+        assert!(reader.decode_frame(&bytes).is_err());
+
+        let (h1, cells) = sample_frame(1, 0, 0, 0);
+        let (h2, _) = sample_frame(2, 0, 0, 0);
+        let b1 = encode_viewport_frame(&h1, &cells).unwrap_or_else(|e| panic!("{e}"));
+        let b2 = encode_viewport_frame(&h2, &cells).unwrap_or_else(|e| panic!("{e}"));
+        let toggle = Cell::new(false);
+        assert!(
+            reader
+                .read_consistent(|| {
+                    let cur = toggle.get();
+                    toggle.set(!cur);
+                    if cur { b2.clone() } else { b1.clone() }
+                })
+                .is_err()
+        );
+        assert!(reader.read_consistent(|| b1.clone()).is_ok());
+    }
 }
