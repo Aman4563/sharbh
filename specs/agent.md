@@ -1144,13 +1144,14 @@ pub trait ForgeProvider: Send + Sync + 'static {
 * **`v0.1.0` scope:** GitHub PRs, diff review, Actions status, and read-only Linear/Jira fetch.
 * **`v0.2.0` scope:** GitHub Projects v2 and Stacks "Merge through", GitLab (`GITLAB_HOST`, child pipelines), Bitbucket Cloud, and Azure DevOps (`7.1 -> 6.1 -> 5.1`). Adds origin-pinned Gitea and bidirectional Linear/Jira (`ADF <-> Markdown` without raw HTML).
 
-### 6.5 `srx-bots` Self-Hosted Runtime (`v0.2.0`)
+### 6.5 `srx-bots` Self-Hosted Runtime (Phase 0 Shipped; Phase 1 `v0.2.0` Frozen)
 
-* **Templates and group rooms:** Ship `24` declarative bot templates and cross-host `@mention` rooms authenticated by signed sender IDs.
-* **`SOUL.md` and `MEMORY.md`:** Run `Look Around` checks strictly read-only. Execute nightly `Memory Upkeep` with zero tools and strict token caps. Tag bot-written entries as `TrustRank::ToolOutput` (or `UntrustedExternal` for webhook facts).
+* **Templates and group rooms:** Ship `24` declarative bot templates and cross-host `@mention` rooms authenticated by signed sender IDs. `GroupRoom` keeps signed `source_rank` unchanged for Ed25519 verification and stores host-clamped `effective_rank` on `RecordedRoomMessage`.
+* **`SOUL.md` and `MEMORY.md`:** Run `Look Around` with an active host `PolicyEngine`, a non-zero `SessionId`, and `EgressTier`. Execute nightly `Memory Upkeep` with zero tools and strict token caps. Order entries by `(trust_rank DESC, updated_ns DESC)` with per-lane caps (`Verified`: `512`, `Tool`: `512`, `External`: `256`) and a per-source external cap (`<= 32`).
 * **Secret-scrubbing importer:** Import OpenClaw, Hermes, and OpenBot definitions. Refuse database files, private keys, and cookie stores. Scrub secrets with `srx_policy::SecretMatcher` before write.
-* **Local-direct connectors and bridges:** Connect directly to Telegram, Feishu/Lark, and Google Workspace with OS-keychain tokens. Limit macOS iMessage to opt-in AppleScript/Shortcuts `Interop` (never read `chat.db` or require Full Disk Access). Replace `stablyai/orca-cloud` with self-hosted `srx-relay bridge` adapters for Slack, Discord, GitHub, and Linear.
-* **Webhooks and offline eval:** Verify HMAC webhook signatures in constant time (`subtle`) with replay windows. Run `bot-eval` offline against recorded fixtures.
+* **Local-direct connectors and bridges:** Validate opaque `aws://`, `op://`, and `keychain://` references via `srx_policy::parse_broker_secret_ref`. Resolve tokens strictly inside `srx-proxy --broker-stdin-json`. Limit macOS iMessage to opt-in AppleScript/Shortcuts `Interop` (never read `chat.db` or require Full Disk Access). Replace `stablyai/orca-cloud` with self-hosted `srx-relay bridge` adapters for Slack, Discord, GitHub, and Linear.
+* **Webhooks, state store, and offline eval:** `WebhookProviderProfile` supports `Srx`, `GitHub`, `Slack`, and `Stripe` (`<= 300 s` skew on `Slack` and `Stripe`). Persist `bot_webhook_seen`, `bot_webhook_dlq`, and `bot_trigger_buckets` in per-profile `0600` `STRICT` WAL `srx-bots.db`. Run `bot-eval` offline against recorded fixtures.
+* **Phase 1 freeze:** Multi-profile isolation and approval-gated routines remain frozen until `v0.1.0` ships signed `ADEMark` receipts (see [design/bots.md](../design/bots.md)).
 
 ### 6.6 Feature-Freeze Verification Additions
 
@@ -1159,7 +1160,7 @@ pub trait ForgeProvider: Send + Sync + 'static {
 | `V-AGT-21` | `srx-agent`, `srx-proxy` | Store account profile and scan all SQLite DBs for token canary | Zero plaintext tokens in SQLite or `srx-agent` memory. |
 | `V-AGT-22` | `srx-agent` | Run `/goal` past round cap and inject `3` stalled turns | Halts cleanly at cap (`10` in `v0.1.0`, `50` in `v0.2.0`) with audit row. |
 | `V-AGT-23` | `srx-agent`, `srx-proxy` | Redirect Gitea token request to foreign host; probe Azure `7.1` unsupported | Redirect denied; Azure caches fallback version (`6.1` or `5.1`). |
-| `V-AGT-24` | `srx-bots` | Import fixture with SQLite DB and fake key; fire bad HMAC webhook | Refuses DB/key, scrubs secrets, and rejects bad HMAC in constant time. |
+| `V-AGT-24` | `srx-bots` | Import DB/key fixture; test `Srx`, `GitHub`, `Slack`, and `Stripe` HMAC webhooks and restart `srx-bots.db` | Refuses DB/key, scrubs secrets, rejects bad/skewed HMAC in constant time, and rejects replayed keys after restart. |
 | `V-AGT-25` | `srx-agent`, `srx-llm` | Intra-task `LoopThrashGuard`, cache-break switch math, and visible `srx handoff` (`v0.1.0`/`v0.2.0`) | Halts after `3` identical error hashes or `4` edit-revert cycles before `$5` cap; rejects cache-negative opt-in switch; emits visible `Handoff` divider keeping `ChangeId` and `TrustRank`. |
 | `V-AGT-26` | `srx-agent`, `srx-kernel` | Load `400`-skill fixture and run two concurrent worktrees with `file_edit_intents` (`v0.2.0`) | Zone 0 stays `<1,000` tokens (`<= 8` inline stubs); colliding intent warns or blocks pre-write before disk mutation. |
 | `V-AGT-27` | `srx-agent`, `srx-proxy` | Run `/report` duplicate check, inject `SecretMatcher` canary, toggle `AirgapLocal`, and call `ForgeProvider::create_issue` | Rejects canary secrets before egress; flags duplicate open issue; writes sanitized bundle offline; creates issue only after `body_sha256` confirmation. |

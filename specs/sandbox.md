@@ -445,7 +445,7 @@ pub enum SandboxError {
 Additional trust rules:
 
 * **`PlainFolder` workspaces:** Disable `TrustedRepoHead` permanently (`BuiltIn < UserGlobal < Cli` only; zero `.srx/` or `.mcp/` auto-load).
-* **Issue and bot taint ranks:** External GitHub, Linear, and Jira bodies carry `TrustRank::UntrustedExternal`. Any `plan/` item with `[ext].external_ref` evaluates at `min(base_rank, TrustRank::UntrustedExternal)`. Metadata lowers trust only; it never raises trust. For `v0.2.0` `srx-bots`, `~/.config/srx/bots/<id>/SOUL.md` ranks `UserGlobal`, `.srx/bots/` at `HEAD` ranks `RepoUnverified`, and bot-written `MEMORY.md` ranks `ToolOutput` (or `UntrustedExternal` when derived from webhooks).
+* **Issue and bot taint ranks:** External GitHub, Linear, and Jira bodies carry `TrustRank::UntrustedExternal`. Any `plan/` item with `[ext].external_ref` evaluates at `min(base_rank, TrustRank::UntrustedExternal)`. Metadata lowers trust only; it never raises trust. For `srx-bots`, `~/.config/srx/bots/<id>/SOUL.md` ranks `UserGlobal`, `.srx/bots/` at `HEAD` ranks `RepoUnverified`, and bot-written `MEMORY.md` ranks `ToolOutput` (or `UntrustedExternal` when derived from webhooks). `GroupRoom` clamps `effective_rank` against sender session rank without mutation of signed `source_rank`. `srx-sandbox` and `srx-bots` share `srx_policy::parse_broker_secret_ref` (`aws://`, `op://`, `keychain://`) for `srx-proxy --broker-stdin-json`.
 
 When `can_enforce_airgap_alone == false` without a verified `netns` or proxy wrapper, `SandboxProvider::spawn` surfaces `EgressEnforcement::BestEffort` and requires explicit operator acknowledgment (never silent downgrade). Strict airgap-required profiles fail closed with `SandboxError::InsufficientAirgap`.
 

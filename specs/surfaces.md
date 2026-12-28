@@ -1216,7 +1216,7 @@ pub trait WebviewHost: Send + Sync {
 ```
 
 * **Profile and vault isolation:** Partition cookies, cache, and storage per `BrowserProfileId`. Password autofill occurs strictly inside trusted UI chrome on a verified top-frame origin with explicit human gesture and `Zeroizing<String>`. `WebviewHost` exposes zero password-read methods to agent automation. Never harvest foreign browser SQLite cookie or password databases.
-* **`agent-browser` `@eN` protocol:** Bind every element handle `@eN` to a monotonic `frame_epoch`. Reject stale handles (`StaleElementEpoch`). Require user approval for cross-origin form submit or file upload.
+* **`agent-browser` `@eN` protocol:** Bind every element handle `@eN` to a monotonic `frame_epoch`. Reject stale handles (`StaleElementEpoch`). Cross-origin `SubmitForm` and all `FileUpload` actions require a single-use Ed25519 `WebviewApprovalReceipt` verified by `srx-policy` over `(session_id, webview_instance_id, origin_sha256, frame_epoch, action_digest, approval_nonce)`.
 * **SSRF and `EgressTier` guard:** Route loopback previews strictly through `PreviewProxy` (`<branch>-<hash>.localhost`, never wildcard `127.0.0.1`). Pin resolved IPs at dial time, recheck redirects, block metadata/RFC1918 ranges, and enforce `EgressTier::AirgapLocal`.
 
 ### 6.2 `srx-design` Design Mode Overlays (`v0.2.0`)
@@ -1291,7 +1291,7 @@ pub trait ComputerControl: Send + Sync {
 
 | Verification ID | Crate | Fault / Test Case | Pass Criterion |
 | :--- | :--- | :--- | :--- |
-| `VER-SURF-53` | `srx-webview` | Replay stale `@eN` handle; dial `169.254.169.254` or raw `127.0.0.1` | Fails closed on epoch mismatch; requires `PreviewProxy` for loopback. |
+| `VER-SURF-53` | `srx-webview` | Replay stale `@eN`; dial `169.254.169.254` or `127.0.0.1`; submit/upload without valid receipt | Fails closed on epoch mismatch, requires `PreviewProxy`, and rejects absent, forged, or replayed `WebviewApprovalReceipt`. |
 | `VER-SURF-54` | `srx-computer` | Click `Cedar` approval modal, send `Cmd+Q`, or pass forged manifest | Blocks input, pauses on modal, and rejects invalid manifest signature. |
 | `VER-SURF-55` | `srx-editor`, `srx-ui` | Run RSCode perf suite on `50k`-line file and `100k`-file tree | `<8 ms` scroll, `<16 ms` type/echo, `<150 ms` quick-open, `0` extra redraws. |
 | `VER-SURF-56` | `srx-mobile` | Deliver `2,600 B` push box, mismatch echo, and queue offline draft | Decrypts cleanly, reverts speculative echo, and replays draft once without auto-approval. |
