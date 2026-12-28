@@ -228,7 +228,8 @@ body {
 }
 @media (min-width: 720px) {
   @media (prefers-color-scheme: dark) {
-    :root:not(:has(#theme-light:checked)) .page-backdrop {
+    :root:has(#theme-auto:checked) .page-backdrop,
+    :root:not(:has(#theme-obsidian:checked)):not(:has(#theme-light:checked)) .page-backdrop {
       background-image:
         radial-gradient(ellipse 76% 68% at 50% 34%, color-mix(in srgb, var(--srx-bg) 52%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 72%, transparent) 68%, color-mix(in srgb, var(--srx-bg) 88%, transparent) 100%),
         linear-gradient(180deg, color-mix(in srgb, var(--srx-bg) 18%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 68%, transparent) 100%),
@@ -236,7 +237,8 @@ body {
     }
   }
   @media (prefers-color-scheme: light) {
-    :root:not(:has(#theme-obsidian:checked)) .page-backdrop {
+    :root:has(#theme-auto:checked) .page-backdrop,
+    :root:not(:has(#theme-obsidian:checked)):not(:has(#theme-light:checked)) .page-backdrop {
       background-image:
         radial-gradient(ellipse 76% 68% at 50% 34%, color-mix(in srgb, var(--srx-bg) 58%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 72%, transparent) 68%, color-mix(in srgb, var(--srx-bg) 88%, transparent) 100%),
         linear-gradient(180deg, color-mix(in srgb, var(--srx-bg) 42%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 78%, transparent) 100%),
