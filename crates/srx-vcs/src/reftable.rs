@@ -404,26 +404,58 @@ pub fn parse_reftable_bytes(bytes: &[u8]) -> Result<ReftableTable, VcsError> {
         ));
     }
     let data_end = footer_start;
+    let footer_tail = bytes
+        .get(footer_start + header_len..footer_start + footer_len)
+        .ok_or_else(|| VcsError::Io("reftable footer tail truncated".to_owned()))?;
+    let ref_index_pos = read_u64_be(&footer_tail[0..8])?;
+    let obj_pos = read_u64_be(&footer_tail[8..16])? >> 5;
+    let obj_index_pos = read_u64_be(&footer_tail[16..24])?;
+    let log_pos = read_u64_be(&footer_tail[24..32])?;
+    let log_index_pos = read_u64_be(&footer_tail[32..40])?;
+    let mut ref_section_end = data_end;
+    for off_u64 in [
+        ref_index_pos,
+        obj_pos,
+        obj_index_pos,
+        log_pos,
+        log_index_pos,
+    ] {
+        if off_u64 == 0 {
+            continue;
+        }
+        let off = usize::try_from(off_u64)
+            .map_err(|_| VcsError::Io("reftable footer section offset overflow".to_owned()))?;
+        if off < header_len || off > data_end {
+            return Err(VcsError::Io(
+                "reftable footer section offset out of bounds".to_owned(),
+            ));
+        }
+        ref_section_end = ref_section_end.min(off);
+    }
+
     let mut refs = Vec::new();
     let mut block_start = 0usize;
 
-    while block_start < data_end {
+    while block_start < ref_section_end {
         let pos = if block_start == 0 {
             header_len
         } else {
             block_start
         };
-        if pos + 4 > data_end {
+        if pos >= ref_section_end || pos + 4 > ref_section_end {
             break;
         }
         let block_type = bytes[pos];
         let block_len = read_u24_be(&bytes[pos + 1..pos + 4])?;
         if block_type == 0 {
-            if bytes[pos..data_end].iter().any(|&b| b != 0) {
+            if bytes[pos..ref_section_end].iter().any(|&b| b != 0) {
                 return Err(VcsError::Io(
                     "non-zero trailing bytes after reftable padding".to_owned(),
                 ));
             }
+            break;
+        }
+        if block_type == b'g' {
             break;
         }
         if block_len == 0 {
@@ -436,7 +468,7 @@ pub fn parse_reftable_bytes(bytes: &[u8]) -> Result<ReftableTable, VcsError> {
                 .checked_add(block_len)
                 .ok_or_else(|| VcsError::Io("reftable block offset overflow".to_owned()))?
         };
-        if block_end <= pos + 4 || block_end > data_end {
+        if block_end <= pos + 4 || block_end > ref_section_end {
             return Err(VcsError::Io(
                 "reftable block length exceeds table bounds".to_owned(),
             ));
@@ -446,7 +478,7 @@ pub fn parse_reftable_bytes(bytes: &[u8]) -> Result<ReftableTable, VcsError> {
             b'r' => {
                 parse_ref_block(bytes, pos + 4, block_end, &header, oid_len, &mut refs)?;
             }
-            b'i' | b'o' | b'g' => {}
+            b'i' | b'o' => {}
             _ => {
                 return Err(VcsError::Io(format!(
                     "unsupported reftable block type byte: {block_type:#x}"
@@ -464,7 +496,7 @@ pub fn parse_reftable_bytes(bytes: &[u8]) -> Result<ReftableTable, VcsError> {
                     .checked_add(bs - rem)
                     .ok_or_else(|| VcsError::Io("reftable block alignment overflow".to_owned()))?
             };
-            aligned.min(data_end)
+            aligned.min(ref_section_end)
         } else {
             block_end
         };
@@ -1037,6 +1069,46 @@ mod tests {
             assert!(ReftableStack::load_from_reftable_dir(&dir).is_err());
         }
         let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn parses_unpadded_ref_block_followed_by_log_section_and_rejects_bad_footer_offset()
+    -> Result<(), VcsError> {
+        let oid = sha1(0x77)?;
+        let base = encode_test_reftable(
+            1,
+            RepoHashAlgo::Sha1,
+            4096,
+            1,
+            1,
+            &[("refs/heads/main", 1, ReftableValue::Direct(oid))],
+        );
+        let footer_len = V1_HEADER_LEN + FOOTER_TAIL_LEN;
+        let ref_end = base.len() - footer_len;
+        assert!(ref_end < 4096);
+
+        let log_block = [
+            b'g', 0x00, 0x00, 0x0c, 0x78, 0xda, 0x01, 0x02, 0x03, 0x04, 0x00, 0x00,
+        ];
+        let mut with_log = Vec::with_capacity(base.len() + log_block.len());
+        with_log.extend_from_slice(&base[..ref_end]);
+        with_log.extend_from_slice(&log_block);
+        let footer_start = with_log.len();
+        with_log.extend_from_slice(&base[ref_end..]);
+        let log_pos_off = footer_start + V1_HEADER_LEN + 24;
+        with_log[log_pos_off..log_pos_off + 8].copy_from_slice(&(ref_end as u64).to_be_bytes());
+
+        let parsed = parse_reftable_bytes(&with_log)?;
+        assert_eq!(parsed.refs.len(), 1);
+        assert_eq!(parsed.refs[0].name, "refs/heads/main");
+        assert_eq!(parsed.refs[0].value, ReftableValue::Direct(oid));
+
+        // Corrupt log_position past footer_start and confirm fail-closed rejection.
+        let mut bad_footer = with_log;
+        bad_footer[log_pos_off..log_pos_off + 8]
+            .copy_from_slice(&((footer_start + 1) as u64).to_be_bytes());
+        assert!(parse_reftable_bytes(&bad_footer).is_err());
         Ok(())
     }
 }
