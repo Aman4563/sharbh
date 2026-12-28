@@ -825,6 +825,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Ships Cyber Bomber 3D grid arena with Kata 20 in the 80-game suite (011e42e00), upgrades flagship core to PBR v6 rain ripples, micro-normals, and Fresnel plasma (ba6129d03), reaches Wave 101 1,053 clean-room dossiers (e2aadcdfc), and updates 35 ACP methods and Antigravity parity matrix (7d6f2c439).",
         local_cmd: "cargo test -p srx-web --lib",
     },
+    Act1ProofAnchor {
+        title: "Live Daemon Bridge Tabs, UserSurfaceConfig & GPUI Orca Task/Gate Composers",
+        commit_ref: "5db6a0a5a",
+        anchor_rel: "crates/srx-ui/src/lib.rs",
+        boundary: "Wires LiveDaemonBackendDriver into daemon bridge, interactive top-bar tabs, and UserSurfaceConfig persistence (5db6a0a5a), redacts Orca srxd writes, adds TUI /task-update, and wires GPUI task and gate composers (898f5421c).",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
+    Act1ProofAnchor {
+        title: "Multi-Process srxd Quota E2E, Multi-Binary Protocol Sweep & CLI Unicode Guards",
+        commit_ref: "94e9fc4fb",
+        anchor_rel: "crates/srxd/src/main.rs",
+        boundary: "Adds live srxd multi-process E2E tests for quota badge, rotation, and pool reset ETA (94e9fc4fb), adds live multi-binary srx protocols check conformance sweep (41560dcee), aligns canonical quota statuses (a46bdb2d2), and unifies ADR-0034 Unicode guards across 8 CLI modules (95252f2c7).",
+        local_cmd: "cargo test -p srxd --lib",
+    },
+    Act1ProofAnchor {
+        title: "DTN Spool Posture Header, G17.5 Multiframe V40-L QR Lab & Outliner Queries",
+        commit_ref: "c1549329e",
+        anchor_rel: "crates/srx-web/src/lib.rs",
+        boundary: "Surfaces DTN spool badge in srx-web posture header and re-exports optical card (c1549329e), proves G17.5 multiframe V40-L QR and summary line in srx demo optical lab (0d14f272b), and persists cross-surface outliner collapse with page-property and page-tags queries (10c3ee97f).",
+        local_cmd: "cargo test -p srx-web --lib",
+    },
+    Act1ProofAnchor {
+        title: "Wave 102 1,061 Dossiers, PROVENANCE.yaml Checksums & 48-Shard Mutation Matrix",
+        commit_ref: "86875b925",
+        anchor_rel: "tools/srx-xtask/src/main.rs",
+        boundary: "Reaches Wave 102 1,061 clean-room dossiers (86875b925), enforces vendor/PROVENANCE.yaml checksums and Section 4(b) notices (1df2ef68c), migrates srx-kit filesystem I/O onto srx-sys (de44411c8), and calibrates the 48-shard mutation CI matrix (beb11c59e).",
+        local_cmd: "cargo xtask validate",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -871,7 +899,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 116);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 120);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -994,6 +1022,10 @@ mod tests {
             "43-widget parity",
             "ADR-0038 Frontier",
             "1,053 clean-room dossiers",
+            "UserSurfaceConfig",
+            "srx protocols check",
+            "G17.5 multiframe V40-L",
+            "1,061 clean-room dossiers",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
