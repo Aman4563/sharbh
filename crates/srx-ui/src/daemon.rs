@@ -4398,6 +4398,113 @@ impl DesktopDaemonClient {
             "live UDS desktop client requires Unix".to_owned(),
         ))
     }
+
+    /// Queries `CMD_PROXIMITY_STATUS` (`0x0A0B`), returning the `AirgapLocal` override when air-gapped.
+    #[cfg(unix)]
+    pub fn query_proximity_status(
+        &self,
+        egress: srx_proto::EgressTier,
+    ) -> Result<srx_kit::ProximitySurfaceView, SurfaceError> {
+        if egress == srx_proto::EgressTier::AirgapLocal {
+            return Ok(srx_kit::ProximitySurfaceView::for_airgap_override());
+        }
+        let mut client = self.connect()?;
+        let wire: ProximityStatusWire = call_empty(&mut client, rpc_kind::CMD_PROXIMITY_STATUS)?;
+        Ok(proximity_wire_to_view(&wire, Some(egress)))
+    }
+
+    #[cfg(not(unix))]
+    pub fn query_proximity_status(
+        &self,
+        egress: srx_proto::EgressTier,
+    ) -> Result<srx_kit::ProximitySurfaceView, SurfaceError> {
+        if egress == srx_proto::EgressTier::AirgapLocal {
+            return Ok(srx_kit::ProximitySurfaceView::for_airgap_override());
+        }
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Enables a foreground BLE 5 proximity session (`CMD_PROXIMITY_ENABLE`), failing closed under `AirgapLocal`.
+    #[cfg(unix)]
+    pub fn enable_proximity(
+        &self,
+        egress: srx_proto::EgressTier,
+        ttl_secs: Option<u64>,
+    ) -> Result<srx_kit::ProximitySurfaceView, SurfaceError> {
+        if egress == srx_proto::EgressTier::AirgapLocal {
+            return Err(SurfaceError::Platform(
+                "BLE proximity is blocked under AirgapLocal".to_owned(),
+            ));
+        }
+        if matches!(ttl_secs, Some(0) | Some(86_401..)) {
+            return Err(SurfaceError::Platform(
+                "Proximity TTL must be within 1..=86400 seconds".to_owned(),
+            ));
+        }
+        #[derive(Serialize)]
+        struct EnableBody {
+            ttl_secs: Option<u64>,
+        }
+        let mut client = self.connect()?;
+        let wire: ProximityStatusWire = call_json(
+            &mut client,
+            rpc_kind::CMD_PROXIMITY_ENABLE,
+            &EnableBody { ttl_secs },
+        )?;
+        Ok(proximity_wire_to_view(&wire, Some(egress)))
+    }
+
+    #[cfg(not(unix))]
+    pub fn enable_proximity(
+        &self,
+        egress: srx_proto::EgressTier,
+        ttl_secs: Option<u64>,
+    ) -> Result<srx_kit::ProximitySurfaceView, SurfaceError> {
+        if egress == srx_proto::EgressTier::AirgapLocal {
+            return Err(SurfaceError::Platform(
+                "BLE proximity is blocked under AirgapLocal".to_owned(),
+            ));
+        }
+        if matches!(ttl_secs, Some(0) | Some(86_401..)) {
+            return Err(SurfaceError::Platform(
+                "Proximity TTL must be within 1..=86400 seconds".to_owned(),
+            ));
+        }
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Disables the active foreground BLE 5 proximity session (`CMD_PROXIMITY_DISABLE`).
+    #[cfg(unix)]
+    pub fn disable_proximity(
+        &self,
+        reason: Option<&str>,
+    ) -> Result<srx_kit::ProximitySurfaceView, SurfaceError> {
+        #[derive(Serialize)]
+        struct DisableBody<'a> {
+            reason: Option<&'a str>,
+        }
+        let mut client = self.connect()?;
+        call_ack(
+            &mut client,
+            rpc_kind::CMD_PROXIMITY_DISABLE,
+            &DisableBody { reason },
+        )?;
+        Ok(srx_kit::ProximitySurfaceView::disabled())
+    }
+
+    #[cfg(not(unix))]
+    pub fn disable_proximity(
+        &self,
+        _reason: Option<&str>,
+    ) -> Result<srx_kit::ProximitySurfaceView, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
 }
 
 #[cfg(unix)]
