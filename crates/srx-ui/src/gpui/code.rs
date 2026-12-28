@@ -38,6 +38,8 @@ pub struct LineDecorationMap {
     pub breakpoints: BTreeMap<usize, bool>,
     pub blame_by_line: BTreeMap<usize, String>,
     pub peers_by_line: BTreeMap<usize, (String, [u8; 4])>,
+    pub diagnostics_by_line: BTreeMap<usize, (u8, String)>,
+    pub inlay_hints_by_line: BTreeMap<usize, String>,
 }
 
 /// Bounded LRU cache of [`LineDecorationMap`] entries.
@@ -98,7 +100,8 @@ impl LineDecorationCache {
     }
 }
 
-/// Computes a deterministic hash over comments, breakpoints, blame toggle, and remote peer cursors.
+/// Computes a deterministic hash over comments, breakpoints, blame toggle, remote peer cursors,
+/// and LSP inline diagnostics/inlay hints.
 pub(crate) fn compute_annotations_rev(view: &SharbhDesktopView, rel_path: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     view.zed_delta.show_agent_blame.hash(&mut hasher);
@@ -125,6 +128,19 @@ pub(crate) fn compute_annotations_rev(view: &SharbhDesktopView, rel_path: &str) 
         p.display_name.hash(&mut hasher);
         p.line.hash(&mut hasher);
         p.col.hash(&mut hasher);
+    }
+    let lsp_overlay = &view.shell.ide().lsp_overlay;
+    for d in &lsp_overlay.diagnostics {
+        if d.path == rel_path {
+            d.line.hash(&mut hasher);
+            d.severity.hash(&mut hasher);
+            d.message.hash(&mut hasher);
+        }
+    }
+    for h in &lsp_overlay.inlay_hints {
+        h.line.hash(&mut hasher);
+        h.character.hash(&mut hasher);
+        h.label.hash(&mut hasher);
     }
     hasher.finish()
 }
@@ -825,6 +841,30 @@ pub fn render_code_pane(
                                 .entry(p.line)
                                 .or_insert_with(|| (p.display_name.clone(), color));
                         }
+                        let lsp_overlay = &this.shell.ide().lsp_overlay;
+                        for d in &lsp_overlay.diagnostics {
+                            if d.path == rel_path {
+                                let ln = (d.line as usize).saturating_add(1);
+                                let replace = map
+                                    .diagnostics_by_line
+                                    .get(&ln)
+                                    .is_none_or(|(prev_sev, _)| d.severity < *prev_sev);
+                                if replace {
+                                    map.diagnostics_by_line
+                                        .insert(ln, (d.severity, d.message.clone()));
+                                }
+                            }
+                        }
+                        for h in &lsp_overlay.inlay_hints {
+                            let ln = (h.line as usize).saturating_add(1);
+                            map.inlay_hints_by_line
+                                .entry(ln)
+                                .and_modify(|s| {
+                                    s.push(' ');
+                                    s.push_str(&h.label);
+                                })
+                                .or_insert_with(|| h.label.clone());
+                        }
                         map
                     });
                     let lines = doc.visible_lines_with_folds(range.start, range.len());
@@ -844,10 +884,18 @@ pub fn render_code_pane(
                         };
                         let has_open_comment = deco.open_comment_lines.contains_key(&line_no);
                         let bp_state = deco.breakpoints.get(&line_no).copied();
+                        let diag_here = deco.diagnostics_by_line.get(&line_no).cloned();
+                        let hint_here = deco.inlay_hints_by_line.get(&line_no).cloned();
                         let has_bookmark = doc.is_line_bookmarked(line_no);
                         let (bp_glyph, bp_color) = match bp_state {
                             Some(true) => ("●", chrome.status_fail),
                             Some(false) => ("○", chrome.fg_muted),
+                            None if diag_here.as_ref().is_some_and(|(s, _)| *s == 1) => {
+                                ("E", chrome.status_fail)
+                            }
+                            None if diag_here.as_ref().is_some_and(|(s, _)| *s == 2) => {
+                                ("W", chrome.status_warn)
+                            }
                             None if has_bookmark => ("◆", chrome.accent_primary),
                             None if has_open_comment => ("◆", chrome.accent_primary),
                             None => (" ", chrome.fg_muted),
@@ -1008,6 +1056,30 @@ pub fn render_code_pane(
                                                 div()
                                                     .text_color(rgba8(chrome.fg_muted))
                                                     .child(ghost),
+                                            )
+                                        })
+                                        .when_some(hint_here, |el, hint| {
+                                            el.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgba8(chrome.fg_muted))
+                                                    .child(hint),
+                                            )
+                                        })
+                                        .when_some(diag_here, |el, (sev, msg)| {
+                                            let short: String = msg.chars().take(80).collect();
+                                            let fg = if sev == 1 {
+                                                chrome.status_fail
+                                            } else {
+                                                chrome.status_warn
+                                            };
+                                            el.child(
+                                                div()
+                                                    .px_1()
+                                                    .rounded(px(peer_chip_r))
+                                                    .text_xs()
+                                                    .text_color(rgba8(fg))
+                                                    .child(short),
                                             )
                                         })
                                         .when_some(blame_eol, |el, blame| {
@@ -1381,16 +1453,43 @@ pub fn render_code_pane(
             let show_lsp_popup = lsp_overlay.hover_card.is_some()
                 || lsp_overlay.signature_help.is_some()
                 || !lsp_overlay.completions.is_empty()
-                || !lsp_overlay.code_actions.is_empty();
+                || !lsp_overlay.code_actions.is_empty()
+                || !lsp_overlay.rename_preview.is_empty();
             let lsp_popup_summary = if let Some(ref h) = lsp_overlay.hover_card {
                 format!("Hover: {h}")
             } else if let Some(ref s) = lsp_overlay.signature_help {
                 format!("Sig: {s}")
             } else if !lsp_overlay.completions.is_empty() {
                 format!("{} completions", lsp_overlay.completions.len())
+            } else if !lsp_overlay.rename_preview.is_empty() {
+                format!("{} rename preview(s)", lsp_overlay.rename_preview.len())
             } else {
                 format!("{} code actions", lsp_overlay.code_actions.len())
             };
+            let lsp_completion_cursor = lsp_overlay.completion_cursor;
+            let lsp_completions: Vec<(usize, String, Option<String>)> = lsp_overlay
+                .completions
+                .iter()
+                .take(8)
+                .enumerate()
+                .map(|(i, c)| (i, c.label.clone(), c.detail.clone()))
+                .collect();
+            let lsp_code_actions: Vec<(String, bool)> = if lsp_completions.is_empty() {
+                lsp_overlay
+                    .code_actions
+                    .iter()
+                    .take(6)
+                    .map(|a| (a.title.clone(), a.is_preferred))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let lsp_rename_preview: Vec<(String, u32, String, String)> = lsp_overlay
+                .rename_preview
+                .iter()
+                .take(6)
+                .map(|r| (r.path.clone(), r.line, r.old_text.clone(), r.new_text.clone()))
+                .collect();
 
             let side_strip = if view.minimap_visible || view.outline_visible {
                 let mut strip = div()
@@ -1411,11 +1510,29 @@ pub fn render_code_pane(
                             .text_color(rgba8(chrome.fg_secondary))
                             .child(format!("Outline ({})", ide_symbols.len())),
                     );
-                    for sym in ide_symbols.iter().take(10) {
+                    for (idx, sym) in ide_symbols.iter().take(10).enumerate() {
+                        let sym_path = sym.path.clone();
+                        let sym_line = sym.line as usize;
                         strip = strip.child(
                             div()
+                                .id(SharedString::from(format!("code-outline-{idx}")))
                                 .text_xs()
                                 .text_color(rgba8(chrome.fg_muted))
+                                .hover(|s| s.text_color(rgba8(chrome.accent_primary)))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let same = this
+                                        .workspace
+                                        .active_doc
+                                        .as_ref()
+                                        .is_some_and(|d| d.rel_path == sym_path);
+                                    if !same && !sym_path.is_empty() {
+                                        let _ = this.open_workspace_file(&sym_path);
+                                    }
+                                    let res = this.select_editor_line(sym_line);
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
                                 .child(format!("L{} {}", sym.line + 1, sym.name)),
                         );
                     }
@@ -1515,38 +1632,100 @@ pub fn render_code_pane(
                     )
                 })
                 .when(show_lsp_popup, |el| {
-                    el.child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .px_3()
-                            .py_1()
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_b_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .child(
-                                div()
-                                    .text_color(rgba8(chrome.fg_secondary))
-                                    .child(lsp_popup_summary.clone()),
-                            )
-                            .child(
-                                div()
-                                    .id("code-lsp-dismiss")
-                                    .px_2()
-                                    .text_color(rgba8(chrome.accent_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let res =
-                                            this.execute_palette_action("lsp: dismiss popups");
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
-                                    .child("Dismiss"),
-                            ),
-                    )
+                    let mut popup = div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .px_3()
+                        .py_1()
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_b_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_color(rgba8(chrome.fg_secondary))
+                                        .child(lsp_popup_summary.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .id("code-lsp-dismiss")
+                                        .px_2()
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res =
+                                                this.execute_palette_action("lsp: dismiss popups");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Dismiss"),
+                                ),
+                        );
+                    for (idx, label, detail) in lsp_completions.clone() {
+                        let is_selected = idx == lsp_completion_cursor;
+                        let text = match detail {
+                            Some(d) => format!("{label}  {d}"),
+                            None => label,
+                        };
+                        popup = popup.child(
+                            div()
+                                .id(SharedString::from(format!("code-lsp-comp-{idx}")))
+                                .px_2()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(if is_selected {
+                                    chrome.bg_selection
+                                } else {
+                                    chrome.bg_elevated
+                                }))
+                                .text_color(rgba8(if is_selected {
+                                    chrome.accent_primary
+                                } else {
+                                    chrome.fg_primary
+                                }))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.shell.ide_mut().lsp_overlay.completion_cursor = idx;
+                                    let res =
+                                        this.execute_palette_action("lsp: accept completion");
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child(text),
+                        );
+                    }
+                    for (title, preferred) in lsp_code_actions.clone() {
+                        let prefix = if preferred { "★ " } else { "" };
+                        popup = popup.child(
+                            div()
+                                .px_2()
+                                .text_color(rgba8(if preferred {
+                                    chrome.accent_primary
+                                } else {
+                                    chrome.fg_secondary
+                                }))
+                                .child(format!("{prefix}{title}")),
+                        );
+                    }
+                    for (path, line, old_text, new_text) in lsp_rename_preview.clone() {
+                        popup = popup.child(
+                            div()
+                                .px_2()
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .child(format!(
+                                    "{path}:{} {old_text} -> {new_text}",
+                                    line.saturating_add(1)
+                                )),
+                        );
+                    }
+                    el.child(popup)
                 })
                 .child(find_bar)
                 .child(edit_bar)
