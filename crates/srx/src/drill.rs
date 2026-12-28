@@ -2311,6 +2311,9 @@ fn run_demo_lab(
             let sig = sk.sign(&pae);
             let vk = VerifyingKey::from_bytes(&pk_bytes)
                 .map_err(|e| format!("finops verifying key: {e}"))?;
+            if vk.is_weak() {
+                return Err("finops verifying key is a weak small-order Ed25519 key".to_owned());
+            }
             let sig_ok = vk
                 .verify_strict(&pae, &Signature::from_bytes(&sig.to_bytes()))
                 .is_ok();

@@ -1545,6 +1545,14 @@ impl DaemonRuntime {
         let mut node_id = [0u8; 32];
         if pubkey.len() == 32 {
             node_id.copy_from_slice(&pubkey);
+            let vk = VerifyingKey::from_bytes(&node_id).map_err(|_| {
+                DaemonError::BadRequest("malformed Ed25519 device_pubkey_hex".to_owned())
+            })?;
+            if vk.is_weak() {
+                return Err(DaemonError::BadRequest(
+                    "weak small-order Ed25519 device_pubkey_hex rejected".to_owned(),
+                ));
+            }
         } else {
             node_id = sha256_bytes(&pubkey);
         }
@@ -1695,6 +1703,11 @@ impl DaemonRuntime {
                     .map_err(|_| DaemonError::BadRequest("invalid ed25519 sig".to_owned()))?;
                 let vk = VerifyingKey::from_bytes(&pk_arr)
                     .map_err(|_| DaemonError::BadRequest("malformed ed25519 key".to_owned()))?;
+                if vk.is_weak() {
+                    return Err(DaemonError::BadRequest(
+                        "weak small-order ed25519 key rejected".to_owned(),
+                    ));
+                }
                 let sig = Signature::from_bytes(&sig_arr);
                 vk.verify_strict(&msg, &sig)
                     .map_err(|_| DaemonError::BadRequest("invalid ed25519 signature".to_owned()))?;
@@ -3314,6 +3327,78 @@ mod tests {
         assert_eq!(diag.ui_pressure_dropped_total, Some(3));
         assert!(diag.kernel_db_lock_wait_us.is_some());
         assert_eq!(diag.webview_worker_state.as_deref(), Some("dormant"));
+
+        let _ = fs::remove_dir_all(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn pair_exchange_and_signed_approval_reject_weak_small_order_ed25519_key()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp =
+            std::env::temp_dir().join(format!("srxd-oc-weak-{}", uuid::Uuid::now_v7().simple()));
+        let ws = tmp.join("ws");
+        let st = tmp.join("state");
+        fs::create_dir_all(&ws)?;
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(st, ws))?;
+
+        let mut weak_pk = [0u8; 32];
+        weak_pk[0] = 1; // Ed25519 identity point (order 1, weak)
+        let weak_pk_hex = hex_encode(&weak_pk);
+
+        // 1. handle_pair_exchange rejects weak Ed25519 device_pubkey_hex.
+        let pair = rt.orch.pair_create(&PairCreateReq {
+            surface: "ios".to_owned(),
+            ttl_secs: Some(60),
+        })?;
+        let pair_err = rt.handle_pair_exchange(&PairExchangeReq {
+            ticket_code: pair.ticket_code,
+            device_name: "WeakDevice".to_owned(),
+            device_pubkey_hex: weak_pk_hex.clone(),
+            push_token: None,
+            platform: "ios".to_owned(),
+        });
+        match pair_err {
+            Err(DaemonError::BadRequest(msg)) => {
+                assert!(msg.contains("weak"), "unexpected error: {msg}");
+            }
+            other => panic!("expected BadRequest weak key error, got {other:?}"),
+        }
+
+        // 2. handle_approval_decide_signed rejects weak Ed25519 key even if pre-seeded in DB.
+        let device_id_uuid = uuid::Uuid::now_v7();
+        {
+            let db = rt
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db lock poisoned".to_owned()))?;
+            db.upsert_paired_device_key(
+                *device_id_uuid.as_bytes(),
+                weak_pk,
+                None,
+                1,
+                1,
+                SystemClock.now_ns(),
+            )?;
+        }
+        let appr = rt.orch.approval_create(None, "Test", "read")?;
+        let decide_err = rt.handle_approval_decide_signed(&ApprovalDecideSignedReq {
+            approval_id: appr.id,
+            allow: true,
+            actor: "ios".to_owned(),
+            device_id: device_id_uuid.to_string(),
+            nonce: "weak-nonce".to_owned(),
+            key_alg: "ed25519".to_owned(),
+            pubkey_hex: weak_pk_hex,
+            signature_hex: "00".repeat(64),
+            biometric_verified: true,
+        });
+        match decide_err {
+            Err(DaemonError::BadRequest(msg)) => {
+                assert!(msg.contains("weak"), "unexpected error: {msg}");
+            }
+            other => panic!("expected BadRequest weak key error, got {other:?}"),
+        }
 
         let _ = fs::remove_dir_all(&tmp);
         Ok(())

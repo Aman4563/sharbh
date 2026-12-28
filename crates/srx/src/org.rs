@@ -2170,6 +2170,9 @@ pub fn cmd_policy_import(args: PolicyImportArgs) -> Result<(), String> {
     }
     let vk = VerifyingKey::from_bytes(&vk_bytes)
         .map_err(|e| format!("invalid Ed25519 verifying key: {e}"))?;
+    if vk.is_weak() {
+        return Err("--verifying-key-hex must not be a weak small-order Ed25519 key".to_owned());
+    }
     let sig = Signature::from_bytes(&sig_bytes);
     let mut msg = Vec::with_capacity(MDM_SIGNATURE_DOMAIN.len() + raw.len());
     msg.extend_from_slice(MDM_SIGNATURE_DOMAIN);
@@ -2273,6 +2276,37 @@ mod tests {
             assert!(res.is_err(), "expected error for timeout={bad_timeout}");
         }
 
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn cmd_policy_import_rejects_weak_small_order_ed25519_key() {
+        let base = std::env::temp_dir().join(format!("srx-org-weak-{}", Uuid::now_v7()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let pol = base.join("org-mdm.toml");
+        let sig = base.join("org-mdm.sig");
+        fs::write(&pol, b"").unwrap_or_else(|e| panic!("write pol: {e}"));
+        fs::write(&sig, [0u8; 64]).unwrap_or_else(|e| panic!("write sig: {e}"));
+        let weak_vk_hex = format!("01{}", "00".repeat(31));
+        let err = cmd_policy_import(PolicyImportArgs {
+            bundle: None,
+            roots: None,
+            min_epoch: 0,
+            check_smt: false,
+            cvc5_bin: None,
+            cvc5_sha256: None,
+            cvc5_timeout_ms: None,
+            via_daemon: false,
+            org_mdm: Some(pol),
+            org_mdm_sig: Some(sig),
+            verifying_key_hex: Some(weak_vk_hex),
+            state_dir: Some(base.clone()),
+            json: false,
+        })
+        .err()
+        .unwrap_or_else(|| panic!("expected weak key error"));
+        assert!(err.contains("weak"), "unexpected error: {err}");
         let _ = fs::remove_dir_all(&base);
     }
 }

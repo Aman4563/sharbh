@@ -315,6 +315,9 @@ pub fn verify_space_dag_node(node: &SpaceDagNode) -> Result<(), SpaceError> {
         return Err(SpaceError::InvalidSignature);
     }
     let vk = VerifyingKey::from_bytes(&node.author_pk).map_err(|_| SpaceError::InvalidSignature)?;
+    if vk.is_weak() {
+        return Err(SpaceError::InvalidSignature);
+    }
     let sig = Signature::from_bytes(&node.sig);
     vk.verify_strict(&node.node_hash, &sig)
         .map_err(|_| SpaceError::InvalidSignature)
@@ -1383,5 +1386,34 @@ mod tests {
             Err(e) => panic!("merge: {e}"),
         };
         assert_eq!(merged.current_epoch, 3);
+    }
+
+    #[test]
+    fn verify_space_dag_node_rejects_weak_small_order_ed25519_key() {
+        let mut weak_pk = [0u8; 32];
+        weak_pk[0] = 1; // Ed25519 identity point (order 1, weak)
+        let op = SpaceDagOp::Genesis {
+            space_id: "space-weak".to_owned(),
+            epoch: 1,
+            epoch_header_sha256: digest(1),
+            dek_commitment_sha256: digest(2),
+        };
+        let node_hash = match compute_space_node_hash("space-weak", &[], &weak_pk, &op, 1) {
+            Ok(h) => h,
+            Err(e) => panic!("hash: {e}"),
+        };
+        let node = SpaceDagNode {
+            node_hash,
+            space_id: "space-weak".to_owned(),
+            parent_hashes: Vec::new(),
+            author_pk: weak_pk,
+            op,
+            created_ns: 1,
+            sig: [0u8; 64],
+        };
+        assert_eq!(
+            verify_space_dag_node(&node),
+            Err(SpaceError::InvalidSignature)
+        );
     }
 }

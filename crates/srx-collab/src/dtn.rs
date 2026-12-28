@@ -2064,6 +2064,11 @@ impl ProximityDtnSpool {
                 op_id_hex: hex_encode(&tombstone.bundle_id),
             }
         })?;
+        if vk.is_weak() {
+            return Err(CollabError::SignatureInvalid {
+                op_id_hex: hex_encode(&tombstone.bundle_id),
+            });
+        }
         let sig_bytes: [u8; 64] = tombstone.signature.as_slice().try_into().map_err(|_| {
             CollabError::SignatureInvalid {
                 op_id_hex: hex_encode(&tombstone.bundle_id),
@@ -3555,5 +3560,24 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn apply_tombstone_rejects_weak_small_order_ed25519_key() {
+        let mut spool = ProximityDtnSpool::new();
+        let bundle_id = [0x55u8; 32];
+        let mut weak_vk = [0u8; 32];
+        weak_vk[0] = 1; // Ed25519 identity point (order 1, weak)
+        spool.tombstone_keys.insert(bundle_id, weak_vk);
+        let tombstone = DeliveryTombstone {
+            bundle_id,
+            delivered_ns: 1_000,
+            tombstone_vk: weak_vk,
+            signature: vec![0u8; 64],
+        };
+        assert!(matches!(
+            spool.apply_tombstone(&tombstone),
+            Err(CollabError::SignatureInvalid { .. })
+        ));
     }
 }

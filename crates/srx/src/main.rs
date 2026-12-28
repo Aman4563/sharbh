@@ -5123,6 +5123,11 @@ fn cmd_policy_validate(
             }
             let vk = VerifyingKey::from_bytes(&vk_bytes)
                 .map_err(|e| format!("invalid Ed25519 verifying key: {e}"))?;
+            if vk.is_weak() {
+                return Err(
+                    "--verifying-key-hex must not be a weak small-order Ed25519 key".to_owned(),
+                );
+            }
             let sig = Signature::from_bytes(&sig_bytes);
             let mut msg = Vec::with_capacity(srx_kernel::MDM_SIGNATURE_DOMAIN.len() + raw.len());
             msg.extend_from_slice(srx_kernel::MDM_SIGNATURE_DOMAIN);
@@ -8027,5 +8032,23 @@ mod llm_pool_cli_tests {
         assert!(exhausted.contains("All 1 accounts unavailable"));
         assert!(exhausted.contains("1 cooldown"));
         assert!(exhausted.contains("14m 0s"));
+    }
+
+    #[test]
+    fn cmd_policy_validate_rejects_weak_small_order_ed25519_key() {
+        let dir =
+            std::env::temp_dir().join(format!("srx-policy-validate-weak-{}", uuid::Uuid::now_v7()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let pol = dir.join("org-mdm.toml");
+        let sig = dir.join("org-mdm.sig");
+        std::fs::write(&pol, b"").unwrap_or_else(|e| panic!("write pol: {e}"));
+        std::fs::write(&sig, [0u8; 64]).unwrap_or_else(|e| panic!("write sig: {e}"));
+        let weak_vk_hex = format!("01{}", "00".repeat(31));
+        let err = cmd_policy_validate(None, Some(pol), Some(sig), Some(weak_vk_hex), false)
+            .err()
+            .unwrap_or_else(|| panic!("expected weak key error"));
+        assert!(err.contains("weak"), "unexpected error: {err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
