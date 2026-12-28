@@ -9065,3 +9065,83 @@ fn gpui_sublime_wave5o_block_comment_expansion_file_lifecycle_and_viewport()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn zed_phase29_lsp_call_and_type_hierarchy_across_workspace() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p29a-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(
+        dir.join("main.rs"),
+        "pub fn compute_score(x: i32) -> i32 {\n    helper_step(x)\n}\nfn helper_step(v: i32) -> i32 { v }\npub trait Renderer {}\n",
+    );
+    let _ = std::fs::write(
+        dir.join("caller.rs"),
+        "pub fn entry() -> i32 {\n    compute_score(42)\n}\nstruct MetalRenderer;\nimpl Renderer for MetalRenderer {}\n",
+    );
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+
+    // 1. Call hierarchy on compute_score finds definition, caller, and callee.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 0;
+        doc.cursor_col = 10;
+    }
+    assert!(view.execute_palette_action("lsp: call hierarchy").is_ok());
+    assert!(view.outline_visible);
+    let calls = &view.shell.ide().lsp_overlay.call_hierarchy;
+    assert!(
+        calls
+            .iter()
+            .any(|n| n.name == "compute_score" && n.depth == 0 && n.detail.as_deref() == Some("definition"))
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|n| n.name == "helper_step" && n.detail.as_deref() == Some("callee"))
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|n| n.path == "caller.rs" && n.name == "entry" && n.detail.as_deref() == Some("caller"))
+    );
+    assert!(!view.shell.ide().lsp_overlay.doc_symbols.is_empty());
+
+    // 2. Type hierarchy on Renderer finds trait definition and cross-file implementor.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 4;
+        doc.cursor_col = 12;
+    }
+    assert!(view.execute_palette_action("lsp: type hierarchy").is_ok());
+    assert!(view.outline_visible);
+    let types = &view.shell.ide().lsp_overlay.type_hierarchy;
+    assert!(
+        types
+            .iter()
+            .any(|n| n.name == "Renderer" && n.depth == 0 && n.detail.as_deref() == Some("type"))
+    );
+    assert!(
+        types
+            .iter()
+            .any(|n| n.path == "caller.rs" && n.name == "MetalRenderer" && n.detail.as_deref() == Some("implementor"))
+    );
+
+    // 3. Dismiss popups clears both hierarchies.
+    assert!(view.execute_palette_action("lsp: dismiss popups").is_ok());
+    assert!(view.shell.ide().lsp_overlay.call_hierarchy.is_empty());
+    assert!(view.shell.ide().lsp_overlay.type_hierarchy.is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

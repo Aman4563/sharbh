@@ -183,6 +183,8 @@ impl SharbhDesktopView {
             ("LSP: Apply Rename", "Apply", "check"),
             ("LSP: Document Symbols", "Cmd+Shift+O", "list"),
             ("LSP: Workspace Symbols", "Cmd+Alt+O", "list"),
+            ("LSP: Call Hierarchy", "Call", "list"),
+            ("LSP: Type Hierarchy", "Type", "list"),
             ("Search: Project Search", "Cmd+Shift+F", "search"),
             ("Search: Replace All in Project", "Replace", "search"),
             ("LSP: Format Document", "Shift+Alt+F", "code"),
@@ -765,6 +767,14 @@ impl SharbhDesktopView {
             }
             "LSP: Workspace Symbols" => {
                 let res = self.execute_palette_action("lsp: workspace symbols");
+                self.apply_action_status(res);
+            }
+            "LSP: Call Hierarchy" => {
+                let res = self.execute_palette_action("lsp: call hierarchy");
+                self.apply_action_status(res);
+            }
+            "LSP: Type Hierarchy" => {
+                let res = self.execute_palette_action("lsp: type hierarchy");
                 self.apply_action_status(res);
             }
             "Search: Project Search" => {
@@ -4651,6 +4661,74 @@ impl SharbhDesktopView {
                     self.status_message = format!("Loaded {count} local workspace symbol(s).");
                 }
             }
+            "lsp: call hierarchy" => {
+                let ident = self
+                    .workspace
+                    .active_doc
+                    .as_ref()
+                    .map(|d| {
+                        let line_txt = d.buffer.line_utf8(d.cursor_line as u64).unwrap_or_default();
+                        active_ident_at_cursor(&line_txt, d.cursor_col)
+                    })
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| self.editor_line_buf.trim().to_owned());
+                if ident.is_empty() {
+                    return Err(SurfaceError::Platform(
+                        "no symbol at cursor for call hierarchy".to_owned(),
+                    ));
+                }
+                let nodes = collect_call_hierarchy(&self.workspace, &ident);
+                let count = nodes.len();
+                let doc_syms: Vec<crate::ide::LspOverlaySymbol> = nodes
+                    .iter()
+                    .map(|n| crate::ide::LspOverlaySymbol {
+                        name: n.name.clone(),
+                        kind: n.detail.clone().unwrap_or_else(|| "call".to_owned()),
+                        path: n.path.clone(),
+                        line: n.line,
+                    })
+                    .collect();
+                let overlay = &mut self.shell.ide_mut().lsp_overlay;
+                overlay.call_hierarchy = nodes;
+                overlay.doc_symbols = doc_syms;
+                self.outline_visible = true;
+                self.status_message =
+                    format!("Loaded {count} call hierarchy node(s) for '{ident}'.");
+            }
+            "lsp: type hierarchy" => {
+                let ident = self
+                    .workspace
+                    .active_doc
+                    .as_ref()
+                    .map(|d| {
+                        let line_txt = d.buffer.line_utf8(d.cursor_line as u64).unwrap_or_default();
+                        active_ident_at_cursor(&line_txt, d.cursor_col)
+                    })
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| self.editor_line_buf.trim().to_owned());
+                if ident.is_empty() {
+                    return Err(SurfaceError::Platform(
+                        "no symbol at cursor for type hierarchy".to_owned(),
+                    ));
+                }
+                let nodes = collect_type_hierarchy(&self.workspace, &ident);
+                let count = nodes.len();
+                let doc_syms: Vec<crate::ide::LspOverlaySymbol> = nodes
+                    .iter()
+                    .map(|n| crate::ide::LspOverlaySymbol {
+                        name: n.name.clone(),
+                        kind: n.detail.clone().unwrap_or_else(|| "type".to_owned()),
+                        path: n.path.clone(),
+                        line: n.line,
+                    })
+                    .collect();
+                let overlay = &mut self.shell.ide_mut().lsp_overlay;
+                overlay.type_hierarchy = nodes;
+                overlay.doc_symbols = doc_syms;
+                self.outline_visible = true;
+                self.status_message =
+                    format!("Loaded {count} type hierarchy node(s) for '{ident}'.");
+            }
             "lsp: format document" => {
                 if kiosk {
                     return Err(SurfaceError::TvKioskReadOnly);
@@ -5077,7 +5155,10 @@ impl SharbhDesktopView {
                 self.status_message = format!("Accepted completion '{label}'.");
             }
             "lsp: dismiss popups" => {
-                self.shell.ide_mut().lsp_overlay.dismiss_popups();
+                let overlay = &mut self.shell.ide_mut().lsp_overlay;
+                overlay.dismiss_popups();
+                overlay.call_hierarchy.clear();
+                overlay.type_hierarchy.clear();
                 self.status_message = "Dismissed LSP popups.".to_owned();
             }
             "preview: pdf next page" => {
@@ -5754,6 +5835,278 @@ fn find_local_definition_line(text: &str, ident: &str) -> Option<usize> {
         }
     }
     None
+}
+
+fn collect_workspace_source_texts(
+    workspace: &crate::workspace::WorkspaceWorkbenchState,
+) -> Vec<(String, String)> {
+    const MAX_SCANNED_FILES: usize = 64;
+    const MAX_FILE_BYTES: u64 = 256 * 1024;
+    let mut seen_paths = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    if let Some(doc) = workspace.active_doc.as_ref() {
+        let text = doc
+            .buffer
+            .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
+            .unwrap_or_default();
+        seen_paths.insert(doc.rel_path.clone());
+        out.push((doc.rel_path.clone(), text));
+    }
+    for (rel, doc) in &workspace.open_docs {
+        if !seen_paths.insert(rel.clone()) {
+            continue;
+        }
+        let text = doc
+            .buffer
+            .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
+            .unwrap_or_default();
+        out.push((rel.clone(), text));
+    }
+    if let Some(root) = workspace.root.as_ref() {
+        let mut stack = vec![root.clone()];
+        let mut scanned = 0usize;
+        while let Some(dir) = stack.pop() {
+            if scanned >= MAX_SCANNED_FILES {
+                break;
+            }
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                if scanned >= MAX_SCANNED_FILES {
+                    break;
+                }
+                let path = entry.path();
+                let Ok(ft) = entry.file_type() else {
+                    continue;
+                };
+                if ft.is_symlink() {
+                    continue;
+                }
+                let name = entry.file_name();
+                let name_str = name.to_string_lossy();
+                if ft.is_dir() {
+                    if matches!(name_str.as_ref(), ".git" | "target" | "node_modules") {
+                        continue;
+                    }
+                    stack.push(path);
+                    continue;
+                }
+                if !ft.is_file() {
+                    continue;
+                }
+                let Ok(rel_buf) = path.strip_prefix(root) else {
+                    continue;
+                };
+                let rel = rel_buf.to_string_lossy().replace('\\', "/");
+                if crate::workspace::is_protected_write_path_for_human(&rel)
+                    || seen_paths.contains(&rel)
+                {
+                    continue;
+                }
+                let Ok(meta) = entry.metadata() else {
+                    continue;
+                };
+                if meta.len() > MAX_FILE_BYTES {
+                    continue;
+                }
+                let Ok(bytes) = std::fs::read(&path) else {
+                    continue;
+                };
+                let Ok(text) = std::str::from_utf8(&bytes) else {
+                    continue;
+                };
+                scanned = scanned.saturating_add(1);
+                seen_paths.insert(rel.clone());
+                out.push((rel, text.to_owned()));
+            }
+        }
+    }
+    out
+}
+
+fn fn_name_from_line(trimmed: &str) -> Option<String> {
+    for prefix in [
+        "pub async fn ",
+        "async fn ",
+        "pub fn ",
+        "fn ",
+        "def ",
+        "export async function ",
+        "export function ",
+        "async function ",
+        "function ",
+    ] {
+        if let Some(rest) = trimmed.strip_prefix(prefix) {
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if !name.is_empty() {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+fn collect_call_hierarchy(
+    workspace: &crate::workspace::WorkspaceWorkbenchState,
+    target: &str,
+) -> Vec<crate::ide::LspHierarchyNode> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    let mut push = |name: String, detail: &str, path: &str, line: u32, depth: u16| {
+        if out.len() >= crate::ide::MAX_LSP_OVERLAY_ITEMS {
+            return;
+        }
+        let key = (path.to_owned(), line, name.clone(), detail.to_owned());
+        if seen.insert(key) {
+            out.push(crate::ide::LspHierarchyNode {
+                name,
+                detail: Some(detail.to_owned()),
+                path: path.to_owned(),
+                line,
+                depth,
+            });
+        }
+    };
+    let call_pat = format!("{target}(");
+    for (rel, text) in collect_workspace_source_texts(workspace) {
+        let lines: Vec<&str> = text.lines().collect();
+        let mut enclosing: Option<String> = None;
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim_start();
+            let line_u32 = u32::try_from(idx).unwrap_or(u32::MAX);
+            if let Some(name) = fn_name_from_line(trimmed) {
+                if name == target {
+                    push(name.clone(), "definition", &rel, line_u32, 0);
+                    let end_idx = lines.len().min(idx.saturating_add(40));
+                    for (sub_idx, body_line) in lines.iter().enumerate().take(end_idx).skip(idx + 1)
+                    {
+                        if *body_line == "}" {
+                            break;
+                        }
+                        let sub_u32 = u32::try_from(sub_idx).unwrap_or(u32::MAX);
+                        let bytes = body_line.as_bytes();
+                        let mut pos = 0usize;
+                        while let Some(paren) = body_line[pos..].find('(') {
+                            let paren_idx = pos + paren;
+                            let mut start = paren_idx;
+                            while start > 0
+                                && (bytes[start - 1].is_ascii_alphanumeric()
+                                    || bytes[start - 1] == b'_')
+                            {
+                                start -= 1;
+                            }
+                            let callee = &body_line[start..paren_idx];
+                            if !callee.is_empty()
+                                && callee != target
+                                && !matches!(
+                                    callee,
+                                    "if" | "for"
+                                        | "while"
+                                        | "match"
+                                        | "return"
+                                        | "Some"
+                                        | "Ok"
+                                        | "Err"
+                                        | "vec"
+                                        | "format"
+                                        | "println"
+                                )
+                            {
+                                push(callee.to_owned(), "callee", &rel, sub_u32, 1);
+                            }
+                            pos = paren_idx.saturating_add(1);
+                        }
+                    }
+                }
+                enclosing = Some(name);
+                continue;
+            }
+            if contains_whole_word(line, target) && line.contains(&call_pat) {
+                let caller = enclosing.clone().unwrap_or_else(|| rel.clone());
+                push(caller, "caller", &rel, line_u32, 1);
+            }
+        }
+    }
+    out
+}
+
+fn collect_type_hierarchy(
+    workspace: &crate::workspace::WorkspaceWorkbenchState,
+    target: &str,
+) -> Vec<crate::ide::LspHierarchyNode> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    let mut push = |name: String, detail: &str, path: &str, line: u32, depth: u16| {
+        if out.len() >= crate::ide::MAX_LSP_OVERLAY_ITEMS {
+            return;
+        }
+        let key = (path.to_owned(), line, name.clone(), detail.to_owned());
+        if seen.insert(key) {
+            out.push(crate::ide::LspHierarchyNode {
+                name,
+                detail: Some(detail.to_owned()),
+                path: path.to_owned(),
+                line,
+                depth,
+            });
+        }
+    };
+    let take_ident = |s: &str| -> String {
+        s.trim_start()
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect()
+    };
+    for (rel, text) in collect_workspace_source_texts(workspace) {
+        for (idx, line) in text.lines().enumerate() {
+            let trimmed = line.trim_start();
+            let line_u32 = u32::try_from(idx).unwrap_or(u32::MAX);
+            for prefix in [
+                "pub struct ",
+                "struct ",
+                "pub enum ",
+                "enum ",
+                "pub trait ",
+                "trait ",
+                "export interface ",
+                "interface ",
+                "class ",
+            ] {
+                if let Some(rest) = trimmed.strip_prefix(prefix)
+                    && take_ident(rest) == target
+                {
+                    push(target.to_owned(), "type", &rel, line_u32, 0);
+                }
+            }
+            if let Some(rest) = trimmed.strip_prefix("impl ") {
+                let header = rest.split('{').next().unwrap_or(rest).trim();
+                if let Some((trait_part, for_part)) = header.split_once(" for ") {
+                    let trait_name = take_ident(trait_part);
+                    let type_name = take_ident(for_part);
+                    if trait_name == target && !type_name.is_empty() {
+                        push(type_name, "implementor", &rel, line_u32, 1);
+                    } else if type_name == target && !trait_name.is_empty() {
+                        push(trait_name, "impl", &rel, line_u32, 1);
+                    }
+                } else if take_ident(header) == target {
+                    push(target.to_owned(), "impl", &rel, line_u32, 1);
+                }
+            }
+            for kw in [" extends ", " implements "] {
+                if let Some((lhs, rhs)) = trimmed.split_once(kw)
+                    && take_ident(rhs) == target
+                {
+                    let sub = lhs.split_whitespace().last().unwrap_or(target).to_owned();
+                    push(sub, "subtype", &rel, line_u32, 1);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn collect_offline_workspace_symbols(

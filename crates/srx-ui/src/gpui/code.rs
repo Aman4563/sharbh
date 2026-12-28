@@ -1698,7 +1698,9 @@ pub fn render_code_pane(
                 || lsp_overlay.signature_help.is_some()
                 || !lsp_overlay.completions.is_empty()
                 || !lsp_overlay.code_actions.is_empty()
-                || !lsp_overlay.rename_preview.is_empty();
+                || !lsp_overlay.rename_preview.is_empty()
+                || !lsp_overlay.call_hierarchy.is_empty()
+                || !lsp_overlay.type_hierarchy.is_empty();
             let lsp_popup_summary = if let Some(ref h) = lsp_overlay.hover_card {
                 format!("Hover: {h}")
             } else if let Some(ref s) = lsp_overlay.signature_help {
@@ -1707,6 +1709,10 @@ pub fn render_code_pane(
                 format!("{} completions", lsp_overlay.completions.len())
             } else if !lsp_overlay.rename_preview.is_empty() {
                 format!("{} rename preview(s)", lsp_overlay.rename_preview.len())
+            } else if !lsp_overlay.call_hierarchy.is_empty() {
+                format!("{} call hierarchy node(s)", lsp_overlay.call_hierarchy.len())
+            } else if !lsp_overlay.type_hierarchy.is_empty() {
+                format!("{} type hierarchy node(s)", lsp_overlay.type_hierarchy.len())
             } else {
                 format!("{} code actions", lsp_overlay.code_actions.len())
             };
@@ -1741,6 +1747,18 @@ pub fn render_code_pane(
                         r.new_text.clone(),
                     )
                 })
+                .collect();
+            let lsp_call_hierarchy: Vec<(String, Option<String>, String, u32, u16)> = lsp_overlay
+                .call_hierarchy
+                .iter()
+                .take(6)
+                .map(|n| (n.name.clone(), n.detail.clone(), n.path.clone(), n.line, n.depth))
+                .collect();
+            let lsp_type_hierarchy: Vec<(String, Option<String>, String, u32, u16)> = lsp_overlay
+                .type_hierarchy
+                .iter()
+                .take(6)
+                .map(|n| (n.name.clone(), n.detail.clone(), n.path.clone(), n.line, n.depth))
                 .collect();
 
             let side_strip = if view.minimap_visible || view.outline_visible {
@@ -2026,6 +2044,76 @@ pub fn render_code_pane(
                                     cx.notify();
                                 }))
                                 .child("Apply Rename"),
+                        );
+                    }
+                    for (idx, (name, detail, path, line, depth)) in
+                        lsp_call_hierarchy.clone().into_iter().enumerate()
+                    {
+                        let row_path = path.clone();
+                        let target_line = line as usize;
+                        let indent = if depth > 0 { "  " } else { "" };
+                        let tag = detail.as_deref().unwrap_or("call");
+                        popup = popup.child(
+                            div()
+                                .id(SharedString::from(format!("code-lsp-call-hier-{idx}")))
+                                .px_2()
+                                .rounded(px(chip_r))
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let same = this
+                                        .workspace
+                                        .active_doc
+                                        .as_ref()
+                                        .is_some_and(|d| d.rel_path == row_path);
+                                    if !same && !row_path.is_empty() {
+                                        let _ = this.open_workspace_file(&row_path);
+                                    }
+                                    let _ = this.select_editor_line(target_line);
+                                    this.workspace.editor_scroll_line =
+                                        target_line.saturating_sub(4);
+                                    cx.notify();
+                                }))
+                                .child(format!(
+                                    "{indent}{name} [{tag}] ({path}:{})",
+                                    line.saturating_add(1)
+                                )),
+                        );
+                    }
+                    for (idx, (name, detail, path, line, depth)) in
+                        lsp_type_hierarchy.clone().into_iter().enumerate()
+                    {
+                        let row_path = path.clone();
+                        let target_line = line as usize;
+                        let indent = if depth > 0 { "  " } else { "" };
+                        let tag = detail.as_deref().unwrap_or("type");
+                        popup = popup.child(
+                            div()
+                                .id(SharedString::from(format!("code-lsp-type-hier-{idx}")))
+                                .px_2()
+                                .rounded(px(chip_r))
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let same = this
+                                        .workspace
+                                        .active_doc
+                                        .as_ref()
+                                        .is_some_and(|d| d.rel_path == row_path);
+                                    if !same && !row_path.is_empty() {
+                                        let _ = this.open_workspace_file(&row_path);
+                                    }
+                                    let _ = this.select_editor_line(target_line);
+                                    this.workspace.editor_scroll_line =
+                                        target_line.saturating_sub(4);
+                                    cx.notify();
+                                }))
+                                .child(format!(
+                                    "{indent}{name} [{tag}] ({path}:{})",
+                                    line.saturating_add(1)
+                                )),
                         );
                     }
                     el.child(popup)
