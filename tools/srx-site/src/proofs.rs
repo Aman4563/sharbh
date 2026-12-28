@@ -657,6 +657,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Adds 17-byte DTN telemetry binary wire codec in srx-mobile matching shulni and prangri (bd6ec0077), wires proximity pair and enqueue RPCs in srx-tui/srx-ui (de9e4cd10), unifies full-bleed light/dark backdrop (4893991a0), and reaches 1,012 audited clean-room dossiers.",
         local_cmd: "cargo test -p srx-mobile --lib",
     },
+    Act1ProofAnchor {
+        title: "Live GPUI Prangri Presenters (CrumbTrail, StatusToastBar, DataTable, ProgressMeter)",
+        commit_ref: "0ce3c7278",
+        anchor_rel: "crates/srx-ui/src/gpui/widgets/catalog.rs",
+        boundary: "Renders Prangri CrumbTrail, StatusToastBar, DataTable, and ProgressMeter in live GPUI screens (0ce3c7278).",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
+    Act1ProofAnchor {
+        title: "v0.3 Two-Phase Peek/Ack BlindMailbox Webhook Drain Consumer",
+        commit_ref: "0a62499e0",
+        anchor_rel: "crates/srx-bots/src/webhook.rs",
+        boundary: "Implements the v0.3 two-phase peek/ack BlindMailbox webhook drain consumer (0a62499e0).",
+        local_cmd: "cargo test -p srx-bots --lib",
+    },
+    Act1ProofAnchor {
+        title: "v0.4 Live Viewport RPCs and srx browser CLI",
+        commit_ref: "8b5643f86",
+        anchor_rel: "crates/srx/src/browser.rs",
+        boundary: "Wires v0.4 live viewport RPCs and the srx browser CLI (8b5643f86).",
+        local_cmd: "cargo test -p srx-proto --lib",
+    },
+    Act1ProofAnchor {
+        title: "Cross-Trinity DTN Wire Parity, ProximitySurfaceView Codec & Kata 17",
+        commit_ref: "5570c45e8",
+        anchor_rel: "crates/srx-collab/tests/proximity_dtn.rs",
+        boundary: "Adds cross-Trinity golden byte-vector wire parity tests (5570c45e8), 17-byte DTN telemetry binary wire codec on ProximitySurfaceView (5a8919c9d), and 17 offline katas (17-tank-ricochet-cap).",
+        local_cmd: "cargo test -p srx-collab --test proximity_dtn",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -703,7 +731,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 92);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 96);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -802,6 +830,10 @@ mod tests {
             "Lane::Lsp",
             "DbCustodyLock",
             "1,012 audited",
+            "CrumbTrail",
+            "BlindMailbox",
+            "srx browser",
+            "ProximitySurfaceView",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
