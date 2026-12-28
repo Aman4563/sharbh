@@ -23,8 +23,11 @@ pub const HOLD_EXIT_CODE: u8 = 75;
 pub const CAS_OFFLOAD_THRESHOLD_BYTES: usize = 16 * 1024;
 /// Maximum TTL permitted for `ExternalOnly` gate preconditions (`24 hours`).
 pub const EXTERNAL_GATE_MAX_TTL_NS: i64 = 24 * 3_600 * 1_000_000_000;
+/// Maximum TTL permitted for `RepoScoped` gate preconditions (`7 days`).
+pub const REPO_GATE_MAX_TTL_NS: i64 = 7 * EXTERNAL_GATE_MAX_TTL_NS;
 /// Maximum `@mention` hop depth allowed in `GroupRoom` automation chains.
 pub const MAX_MENTION_HOP_DEPTH: u8 = 6;
+const MAX_AUDIT_JSON_DEPTH: usize = 32;
 const CAS_SEAL_NONCE_BYTES: usize = 24;
 const CAS_SEAL_TAG_BYTES: usize = 32;
 const CAS_SEAL_DOMAIN: &[u8] = b"SRX-BOT-CAS-SEAL-V1\0";
@@ -213,16 +216,60 @@ fn seal_and_write_cas(
     payload: &[u8],
     subkey: &[u8; 32],
 ) -> Result<(), BotError> {
+    if subkey == &[0u8; 32] {
+        return Err(BotError::InvalidInput(
+            "CAS subkey must not be all-zero".to_owned(),
+        ));
+    }
     validate_no_symlink_ancestors(cas_dir)?;
     fs::create_dir_all(cas_dir)
         .map_err(|e| BotError::Io(format!("mkdir {}: {e}", cas_dir.display())))?;
+    let dir_meta = fs::symlink_metadata(cas_dir)
+        .map_err(|e| BotError::Io(format!("stat {}: {e}", cas_dir.display())))?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
+        return Err(BotError::InvalidInput(format!(
+            "CAS directory '{}' must be a real non-symlink directory",
+            cas_dir.display()
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(cas_dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| BotError::Io(format!("chmod 0700 {}: {e}", cas_dir.display())))?;
+    }
     let path = cas_blob_path(cas_dir, payload_ref);
-    if path.exists() {
-        return Ok(());
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(BotError::InvalidInput(
+                    "CAS target must be a regular non-symlink file".to_owned(),
+                ));
+            }
+            let existing = read_cas_payload(cas_dir, payload_ref, subkey)?;
+            if existing != payload {
+                return Err(BotError::SignatureInvalid(
+                    "existing CAS blob payload mismatch".to_owned(),
+                ));
+            }
+            return Ok(());
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(BotError::Io(format!(
+                "stat CAS blob {}: {e}",
+                path.display()
+            )));
+        }
     }
     let nonce = derive_cas_nonce(intent_id, payload_ref);
     let ciphertext = keystream_xor(subkey, &nonce, payload);
     let tag = compute_cas_mac(subkey, &nonce, payload_ref, &ciphertext)?;
+    let tmp_path = cas_dir.join(format!(
+        "{}.{}.tmp",
+        hex_encode(payload_ref),
+        hex_encode(intent_id)
+    ));
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -231,13 +278,28 @@ fn seal_and_write_cas(
         opts.mode(0o600).custom_flags(crate::UNIX_O_NOFOLLOW);
     }
     let mut file = opts
-        .open(&path)
-        .map_err(|e| BotError::Io(format!("create CAS blob {}: {e}", path.display())))?;
-    file.write_all(&nonce)
+        .open(&tmp_path)
+        .map_err(|e| BotError::Io(format!("create CAS temp {}: {e}", tmp_path.display())))?;
+    let write_res = file
+        .write_all(&nonce)
         .and_then(|()| file.write_all(&ciphertext))
         .and_then(|()| file.write_all(&tag))
-        .and_then(|()| file.sync_all())
-        .map_err(|e| BotError::Io(format!("write CAS blob {}: {e}", path.display())))?;
+        .and_then(|()| file.sync_all());
+    drop(file);
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(BotError::Io(format!(
+            "write CAS blob {}: {e}",
+            tmp_path.display()
+        )));
+    }
+    if let Err(e) = fs::rename(&tmp_path, &path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(BotError::Io(format!(
+            "commit CAS blob {}: {e}",
+            path.display()
+        )));
+    }
     Ok(())
 }
 
@@ -247,6 +309,11 @@ pub fn read_cas_payload(
     payload_ref: &[u8; 32],
     subkey: &[u8; 32],
 ) -> Result<Vec<u8>, BotError> {
+    if subkey == &[0u8; 32] {
+        return Err(BotError::InvalidInput(
+            "CAS subkey must not be all-zero".to_owned(),
+        ));
+    }
     let path = cas_blob_path(cas_dir, payload_ref);
     let raw = read_regular_file_bounded(&path, 16 * 1024 * 1024)?;
     if raw.len() < CAS_SEAL_NONCE_BYTES + CAS_SEAL_TAG_BYTES {
@@ -503,12 +570,29 @@ pub fn record_gate_precondition(
             "profile_policy_epoch must be >= 0".to_owned(),
         ));
     }
+    if rec.expires_ns <= now_ns {
+        return Err(BotError::InvalidInput(
+            "gate expires_ns must be in the future".to_owned(),
+        ));
+    }
     if rec.dep_class == GateDepClass::ExternalOnly
         && rec.expires_ns.saturating_sub(now_ns) > EXTERNAL_GATE_MAX_TTL_NS
     {
         return Err(BotError::InvalidInput(
             "ExternalOnly gate TTL exceeds 24 hours".to_owned(),
         ));
+    }
+    if rec.dep_class == GateDepClass::RepoScoped {
+        if rec.head_oid.is_none() {
+            return Err(BotError::InvalidInput(
+                "RepoScoped gate requires head_oid".to_owned(),
+            ));
+        }
+        if rec.expires_ns.saturating_sub(now_ns) > REPO_GATE_MAX_TTL_NS {
+            return Err(BotError::InvalidInput(
+                "RepoScoped gate TTL exceeds 7 days".to_owned(),
+            ));
+        }
     }
     if let Some(ref oid) = rec.head_oid
         && oid.len() != 20
@@ -601,7 +685,7 @@ pub fn verify_gate_precondition(
     }
     if GateDepClass::parse(&dep_s)? == GateDepClass::RepoScoped {
         match (stored_head.as_deref(), current_head_oid) {
-            (Some(a), Some(b)) if a == b => {}
+            (Some(a), Some(b)) if bool::from(a.ct_eq(b)) => {}
             _ => {
                 return Err(BotError::PolicyDenied(
                     "RepoScoped gate head_oid changed or missing".to_owned(),
@@ -619,6 +703,16 @@ pub fn charge_daily_spend(
     delta_micro_usd: u64,
     daily_limit_micro_usd: u64,
 ) -> Result<u64, BotError> {
+    if day_utc <= 0 {
+        return Err(BotError::InvalidInput(
+            "day_utc must be positive".to_owned(),
+        ));
+    }
+    if daily_limit_micro_usd > i64::MAX as u64 {
+        return Err(BotError::InvalidInput(
+            "daily_limit_micro_usd exceeds i64::MAX".to_owned(),
+        ));
+    }
     db.with_conn_mut(|conn| {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -633,15 +727,19 @@ pub fn charge_daily_spend(
             .map_err(|e| BotError::Storage(format!("query spend: {e}")))?
             .unwrap_or(0);
         let current_u64 = u64::try_from(current.max(0)).unwrap_or(u64::MAX);
-        let next = current_u64.saturating_add(delta_micro_usd);
-        if next > daily_limit_micro_usd {
-            tx.commit()
-                .map_err(|e| BotError::Storage(format!("commit spend tx: {e}")))?;
-            return Err(BotError::RateLimited(format!(
-                "daily spend limit exceeded ({next} > {daily_limit_micro_usd} micro-USD)"
-            )));
-        }
-        let next_i64 = i64::try_from(next).unwrap_or(i64::MAX);
+        let next = match current_u64.checked_add(delta_micro_usd) {
+            Some(v) if v <= daily_limit_micro_usd => v,
+            _ => {
+                tx.commit()
+                    .map_err(|e| BotError::Storage(format!("commit spend tx: {e}")))?;
+                return Err(BotError::RateLimited(format!(
+                    "daily spend limit exceeded (current={current_u64}, delta={delta_micro_usd}, limit={daily_limit_micro_usd} micro-USD)"
+                )));
+            }
+        };
+        let next_i64 = i64::try_from(next).map_err(|_| {
+            BotError::InvalidInput("daily spend exceeds i64::MAX".to_owned())
+        })?;
         tx.execute(
             "INSERT INTO bot_profile_spend (day_utc, spent_micro_usd) VALUES (?1, ?2) \
              ON CONFLICT(day_utc) DO UPDATE SET spent_micro_usd = excluded.spent_micro_usd",
@@ -654,6 +752,52 @@ pub fn charge_daily_spend(
     })
 }
 
+fn sanitize_audit_text(raw: &str) -> String {
+    use srx_policy::{LinearSecretMatcher, SecretMatcher as _};
+    let mut clean = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        if crate::is_invisible_format(c) {
+            continue;
+        }
+        if c == '\r' {
+            clean.push(' ');
+            continue;
+        }
+        if c.is_control() && c != '\n' && c != '\t' {
+            continue;
+        }
+        clean.push(c);
+    }
+    LinearSecretMatcher::new().redact(&clean).0
+}
+
+fn scrub_audit_json(value: &mut serde_json::Value, depth: usize) -> Result<(), BotError> {
+    if depth > MAX_AUDIT_JSON_DEPTH {
+        return Err(BotError::InvalidInput(format!(
+            "audit JSON nesting exceeds depth {MAX_AUDIT_JSON_DEPTH}"
+        )));
+    }
+    match value {
+        serde_json::Value::String(s) => {
+            *s = sanitize_audit_text(s);
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                scrub_audit_json(item, depth + 1)?;
+            }
+        }
+        serde_json::Value::Object(map) => {
+            let old = std::mem::take(map);
+            for (k, mut v) in old {
+                scrub_audit_json(&mut v, depth + 1)?;
+                map.insert(sanitize_audit_text(&k), v);
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Emits a bot audit event into frozen `srx-audit.db` (`v1`) using `ext_jcs`.
 pub fn emit_bot_audit(
     audit: &AuditStore,
@@ -664,6 +808,14 @@ pub fn emit_bot_audit(
     ext_value: &serde_json::Value,
     now_ns: i64,
 ) -> Result<AuditEvent, BotError> {
+    if actor.is_empty()
+        || actor.len() > 128
+        || actor
+            .chars()
+            .any(|c| c.is_control() || crate::is_invisible_format(c))
+    {
+        return Err(BotError::InvalidInput("invalid bot audit actor".to_owned()));
+    }
     if !matches!(
         ext_key,
         "srx_profile_v1" | "srx_routine_v1" | "srx_trigger_v1"
@@ -672,15 +824,19 @@ pub fn emit_bot_audit(
             "unsupported bot audit ext_jcs key '{ext_key}'"
         )));
     }
+    let mut clean_payload = payload.clone();
+    scrub_audit_json(&mut clean_payload, 0)?;
+    let mut clean_ext = ext_value.clone();
+    scrub_audit_json(&mut clean_ext, 0)?;
     let mut ext_map = serde_json::Map::new();
-    ext_map.insert(ext_key.to_owned(), ext_value.clone());
+    ext_map.insert(ext_key.to_owned(), clean_ext);
     let ext_jcs = serde_json::Value::Object(ext_map).to_string();
     let entry = AuditOutboxEntry {
         outbox_seq: OutboxSeq(0),
         event_id: Uuid::now_v7(),
         category,
         actor: actor.to_owned(),
-        payload_jcs: payload.to_string(),
+        payload_jcs: clean_payload.to_string(),
         created_ns: now_ns,
     };
     audit
@@ -803,6 +959,119 @@ mod tests {
             2_500,
         )?;
         assert_eq!(audit.recent_events(5, None)?.len(), 1);
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn routine_hardening_guards_cas_gates_spend_and_audit() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("srx-routine-harden-{}-{nanos}", std::process::id()));
+        let cas_dir = dir.join("cas");
+        let db = BotStateStore::open(&dir.join("srx-bots.db"))?;
+        let payload = vec![0x55u8; CAS_OFFLOAD_THRESHOLD_BYTES + 64];
+        let payload_ref: [u8; 32] = *blake3::hash(&payload).as_bytes();
+        let subkey = [0x61u8; 32];
+
+        // All-zero CAS subkey rejected on write and read.
+        assert!(
+            begin_step_intent(
+                &db, [1; 16], [1; 32], false, &payload, &cas_dir, &[0; 32], 10
+            )
+            .is_err()
+        );
+        assert!(read_cas_payload(&cas_dir, &payload_ref, &[0; 32]).is_err());
+
+        // Write valid CAS blob, tamper with it, and verify subsequent write fails closed.
+        let _ = begin_step_intent(
+            &db, [2; 16], [2; 32], false, &payload, &cas_dir, &subkey, 20,
+        )?;
+        let blob_path = cas_blob_path(&cas_dir, &payload_ref);
+        fs::write(&blob_path, b"corrupted")?;
+        assert!(
+            begin_step_intent(
+                &db, [3; 16], [3; 32], false, &payload, &cas_dir, &subkey, 30
+            )
+            .is_err()
+        );
+
+        #[cfg(unix)]
+        {
+            fs::remove_file(&blob_path)?;
+            let decoy = dir.join("decoy.enc");
+            fs::write(&decoy, b"decoy")?;
+            std::os::unix::fs::symlink(&decoy, &blob_path)?;
+            assert!(
+                begin_step_intent(
+                    &db, [4; 16], [4; 32], false, &payload, &cas_dir, &subkey, 40
+                )
+                .is_err()
+            );
+        }
+
+        // Gate preconditions reject past expiry, missing RepoScoped head_oid, and excessive RepoScoped TTL.
+        let expired_gate = GatePreconditionRecord {
+            gate_id: [0x11; 16],
+            dep_class: GateDepClass::ExternalOnly,
+            step_input_digest: [0x22; 32],
+            route_digest: None,
+            profile_policy_epoch: 0,
+            head_oid: None,
+            expires_ns: 100,
+        };
+        assert!(record_gate_precondition(&db, &expired_gate, 100).is_err());
+        let missing_oid_gate = GatePreconditionRecord {
+            dep_class: GateDepClass::RepoScoped,
+            expires_ns: 10_000,
+            ..expired_gate.clone()
+        };
+        assert!(record_gate_precondition(&db, &missing_oid_gate, 100).is_err());
+        let long_repo_gate = GatePreconditionRecord {
+            dep_class: GateDepClass::RepoScoped,
+            head_oid: Some(vec![0xaa; 20]),
+            expires_ns: 100 + REPO_GATE_MAX_TTL_NS + 1,
+            ..expired_gate
+        };
+        assert!(record_gate_precondition(&db, &long_repo_gate, 100).is_err());
+
+        // Daily spend rejects invalid day_utc, limit > i64::MAX, and u64 overflow.
+        assert!(charge_daily_spend(&db, 0, 10, 100).is_err());
+        assert!(charge_daily_spend(&db, -1, 10, 100).is_err());
+        assert!(charge_daily_spend(&db, 20_261_228, 10, u64::MAX).is_err());
+        assert!(matches!(
+            charge_daily_spend(&db, 20_261_228, u64::MAX, i64::MAX as u64),
+            Err(BotError::RateLimited(_))
+        ));
+
+        // Audit rejects control/BiDi actors and scrubs BiDi-split secrets in payload & ext.
+        let audit = AuditStore::open_in_memory(srx_kernel::BreakerConfig::default())?;
+        assert!(
+            emit_bot_audit(
+                &audit,
+                AuditCategory::TaskLifecycle,
+                "srx_routine_v1",
+                "bad\u{202E}actor",
+                &serde_json::json!({}),
+                &serde_json::json!({}),
+                500,
+            )
+            .is_err()
+        );
+        let secret = format!("{}ghp_\u{200B}1234567890abcdefghijklmnop", "tok=");
+        emit_bot_audit(
+            &audit,
+            AuditCategory::TaskLifecycle,
+            "srx_routine_v1",
+            "srx-bots",
+            &serde_json::json!({ "note": secret }),
+            &serde_json::json!({ "detail": secret }),
+            600,
+        )?;
+        let recent = audit.recent_events(1, None)?;
+        assert!(!recent[0].payload_jcs.contains("1234567890abcdefghijklmnop"));
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())

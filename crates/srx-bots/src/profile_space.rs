@@ -37,9 +37,39 @@ pub const MAX_PROXY_SESSIONS_PER_PROFILE: usize = 16;
 pub const MAX_PROXY_SESSIONS_PER_HOST: usize = 128;
 /// Default minimum trust rank returned to build bots reading profile memory.
 pub const DEFAULT_MEMORY_READ_FLOOR: TrustRank = TrustRank::ToolOutput;
+/// Maximum size permitted for one profile memory note (`64 KiB`).
+pub const MAX_MEMORY_ENTRY_BYTES: usize = 64 * 1024;
 /// Maximum file size permitted for explicit cross-profile transfer (`256 KiB`).
 pub const MAX_PROFILE_TRANSFER_BYTES: usize = 256 * 1024;
 const PROFILE_SUBKEY_HKDF_SALT: &[u8] = b"srx:profile-subkey:v1";
+
+fn strip_invisible_and_controls(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        if crate::is_invisible_format(c) {
+            continue;
+        }
+        if c == '\r' {
+            out.push(' ');
+            continue;
+        }
+        if c.is_control() && c != '\n' && c != '\t' {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn contains_secret_after_sanitization(bytes: &[u8]) -> bool {
+    let matcher = LinearSecretMatcher::new();
+    if !matches!(matcher.scan(bytes), ScrubStatus::Clean) {
+        return true;
+    }
+    let lossy = String::from_utf8_lossy(bytes);
+    let sanitized = strip_invisible_and_controls(&lossy);
+    !matches!(matcher.scan(sanitized.as_bytes()), ScrubStatus::Clean)
+}
 
 /// Opened handle for one isolated `0700` bot profile directory and its `srx-bots.db`.
 #[derive(Debug)]
@@ -162,10 +192,32 @@ pub fn open_profile_space(
     let clean = validate_profile_slug(slug).map_err(|e| BotError::InvalidInput(e.to_string()))?;
     let dir = resolve_profile_state_dir(base_state_dir, &clean)
         .map_err(|e| BotError::InvalidInput(e.to_string()))?;
-    let db_path = dir.join("srx-bots.db");
-    if !dir.is_dir() || !db_path.is_file() {
+    validate_no_symlink_ancestors(&dir)?;
+    let dir_meta = fs::symlink_metadata(&dir).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            BotError::InvalidInput(format!("profile space '{clean}' does not exist"))
+        } else {
+            BotError::Io(format!("stat {}: {e}", dir.display()))
+        }
+    })?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
         return Err(BotError::InvalidInput(format!(
-            "profile space '{clean}' does not exist"
+            "profile directory '{}' must be a real non-symlink directory",
+            dir.display()
+        )));
+    }
+    let db_path = dir.join("srx-bots.db");
+    let db_meta = fs::symlink_metadata(&db_path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            BotError::InvalidInput(format!("profile space '{clean}' does not exist"))
+        } else {
+            BotError::Io(format!("stat {}: {e}", db_path.display()))
+        }
+    })?;
+    if db_meta.file_type().is_symlink() || !db_meta.is_file() {
+        return Err(BotError::InvalidInput(format!(
+            "profile database '{}' must be a regular non-symlink file",
+            db_path.display()
         )));
     }
     let cas_dir = dir.join("cas");
@@ -214,24 +266,36 @@ pub fn list_profile_spaces(base_state_dir: &Path) -> Result<Vec<ProfileSpaceSumm
             )));
         }
         let db_path = path.join("srx-bots.db");
-        if db_path.exists() {
-            let store = BotStateStore::open(&db_path)?;
-            let ambiguous_intents = crate::routine::count_ambiguous_intents(&store)?;
-            out.push(ProfileSpaceSummary {
-                slug: clean,
-                db_mode_0600: is_file_mode_0600(&db_path),
-                dlq_count: store.count_webhook_dlq()?,
-                trigger_buckets: store.count_trigger_buckets()?,
-                ambiguous_intents,
-            });
-        } else {
-            out.push(ProfileSpaceSummary {
-                slug: clean,
-                db_mode_0600: false,
-                dlq_count: 0,
-                trigger_buckets: 0,
-                ambiguous_intents: 0,
-            });
+        match fs::symlink_metadata(&db_path) {
+            Ok(m) if m.file_type().is_symlink() || !m.file_type().is_file() => {
+                return Err(BotError::InvalidInput(format!(
+                    "refusing symlink or non-regular profile database '{}'",
+                    db_path.display()
+                )));
+            }
+            Ok(_) => {
+                let store = BotStateStore::open(&db_path)?;
+                let ambiguous_intents = crate::routine::count_ambiguous_intents(&store)?;
+                out.push(ProfileSpaceSummary {
+                    slug: clean,
+                    db_mode_0600: is_file_mode_0600(&db_path),
+                    dlq_count: store.count_webhook_dlq()?,
+                    trigger_buckets: store.count_trigger_buckets()?,
+                    ambiguous_intents,
+                });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                out.push(ProfileSpaceSummary {
+                    slug: clean,
+                    db_mode_0600: false,
+                    dlq_count: 0,
+                    trigger_buckets: 0,
+                    ambiguous_intents: 0,
+                });
+            }
+            Err(e) => {
+                return Err(BotError::Io(format!("stat {}: {e}", db_path.display())));
+            }
         }
     }
     out.sort_by(|a, b| a.slug.cmp(&b.slug));
@@ -277,8 +341,14 @@ pub fn insert_profile_memory(
     if let Some(ref src) = entry.source_id {
         validate_ident("source_id", src, 128)?;
     }
+    if entry.text.len() > MAX_MEMORY_ENTRY_BYTES {
+        return Err(BotError::InvalidInput(format!(
+            "memory entry text exceeds {MAX_MEMORY_ENTRY_BYTES} B limit"
+        )));
+    }
+    let sanitized = strip_invisible_and_controls(entry.text.trim());
     let matcher = LinearSecretMatcher::new();
-    let (clean_text, _) = matcher.redact(entry.text.trim());
+    let (clean_text, _) = matcher.redact(&sanitized);
     db.with_conn_mut(|conn| {
         conn.execute(
             "INSERT INTO bot_memory_entries (entry_id, text, trust_rank, source_id, updated_ns) \
@@ -376,6 +446,11 @@ pub fn promote_memory_entry(
                 "memory entry '{entry_id}' not found"
             )));
         };
+        if contains_secret_after_sanitization(text.as_bytes()) {
+            return Err(BotError::PolicyDenied(
+                "cannot promote secret-bearing memory entry".to_owned(),
+            ));
+        }
         let digest_bytes: [u8; 32] = Sha256::digest(text.as_bytes()).into();
         verify_declassification_receipt(
             receipt,
@@ -453,11 +528,22 @@ pub fn transfer_profile_file(
         .map_err(|e| BotError::InvalidInput(e.to_string()))?;
     let to_dir = resolve_profile_state_dir(base_state_dir, &to)
         .map_err(|e| BotError::InvalidInput(e.to_string()))?;
+    validate_no_symlink_ancestors(&from_dir)?;
+    validate_no_symlink_ancestors(&to_dir)?;
+    for dir in [&from_dir, &to_dir] {
+        let meta = fs::symlink_metadata(dir)
+            .map_err(|e| BotError::Io(format!("stat {}: {e}", dir.display())))?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(BotError::InvalidInput(format!(
+                "profile directory '{}' must be a real non-symlink directory",
+                dir.display()
+            )));
+        }
+    }
     let src_path = from_dir.join(rel_path);
     let bytes = read_regular_file_bounded(&src_path, MAX_PROFILE_TRANSFER_BYTES)?;
 
-    let matcher = LinearSecretMatcher::new();
-    let scrubbed_clean = matches!(matcher.scan(&bytes), ScrubStatus::Clean);
+    let scrubbed_clean = !contains_secret_after_sanitization(&bytes);
     let content_hash: [u8; 32] = Sha256::digest(&bytes).into();
     let scope = format!("profile-transfer:{from}->{to}:{rel_path}");
 
@@ -521,10 +607,13 @@ pub fn transfer_profile_file(
 
     let dest_root = to_dir.join("transfers");
     ensure_private_dir(&dest_root)?;
-    let dest_path = dest_root.join(rel_path);
-    if let Some(parent) = dest_path.parent() {
-        ensure_private_dir(parent)?;
+    let mut cur = dest_root.clone();
+    let segments: Vec<&str> = rel_path.split('/').collect();
+    for seg in &segments[..segments.len().saturating_sub(1)] {
+        cur.push(seg);
+        ensure_private_dir(&cur)?;
     }
+    let dest_path = dest_root.join(rel_path);
     validate_no_symlink_ancestors(&dest_path)?;
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);
@@ -780,6 +869,130 @@ mod tests {
             ledger.try_acquire_proxy_session("client-a"),
             Err(BotError::RateLimited(_))
         ));
+
+        let _ = fs::remove_dir_all(&base);
+        Ok(())
+    }
+
+    #[test]
+    fn profile_space_hardening_blocks_symlinks_bidi_secrets_and_oversize_memory()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let base =
+            std::env::temp_dir().join(format!("srx-prof-harden-{}-{nanos}", std::process::id()));
+        let pa = create_profile_space(&base, "client-a")?;
+        let _pb = create_profile_space(&base, "personal")?;
+
+        // Oversized memory entry rejected; BiDi-split secret redacted on insert.
+        assert!(
+            insert_profile_memory(
+                &pa.store,
+                &ProfileMemoryRecord {
+                    entry_id: "m-big".to_owned(),
+                    text: "a".repeat(MAX_MEMORY_ENTRY_BYTES + 1),
+                    trust_rank: TrustRank::ToolOutput,
+                    source_id: None,
+                    updated_ns: 1,
+                },
+            )
+            .is_err()
+        );
+        let bidi_secret = format!("{}ghp_\u{200B}1234567890abcdefghijklmnop", "tok=");
+        insert_profile_memory(
+            &pa.store,
+            &ProfileMemoryRecord {
+                entry_id: "m-bidi".to_owned(),
+                text: bidi_secret,
+                trust_rank: TrustRank::ToolOutput,
+                source_id: None,
+                updated_ns: 2,
+            },
+        )?;
+        let mem = read_profile_memory_filtered(&pa.store, DEFAULT_MEMORY_READ_FLOOR)?;
+        assert_eq!(mem.entries.len(), 1);
+        assert!(!mem.entries[0].text.contains("1234567890abcdefghijklmnop"));
+
+        // BiDi-split secret in cross-profile transfer rejected by inv-17b-profile-transfer-scrub.
+        let sk = SigningKey::from_bytes(&[0x55; 32]);
+        let vk = sk.verifying_key().to_bytes();
+        let policy = CedarPolicyEngine::new([0x55; 32])?;
+        let dirty_bidi = format!("{}ghp_\u{200B}1234567890abcdefghijklmnop", "token=");
+        fs::write(pa.dir.join("bidi.md"), dirty_bidi.as_bytes())?;
+        let bidi_hash: [u8; 32] = Sha256::digest(dirty_bidi.as_bytes()).into();
+        let bidi_rcpt = sign_declass(
+            &[0x55; 32],
+            bidi_hash,
+            "profile-transfer:client-a->personal:bidi.md",
+            ActionRisk::LocalStateWrite,
+            500,
+        );
+        assert!(matches!(
+            transfer_profile_file(
+                &base,
+                "client-a",
+                "personal",
+                "bidi.md",
+                &policy,
+                &bidi_rcpt,
+                &vk,
+                None,
+                SessionId([0x77; 16]),
+                200,
+            ),
+            Err(BotError::PolicyDenied(_))
+        ));
+
+        // Nested transfer creates 0700 intermediate directories on Unix.
+        fs::create_dir_all(pa.dir.join("sub/dir"))?;
+        let nested_bytes = b"nested clean handoff\n";
+        fs::write(pa.dir.join("sub/dir/note.md"), nested_bytes)?;
+        let nested_hash: [u8; 32] = Sha256::digest(nested_bytes).into();
+        let nested_rcpt = sign_declass(
+            &[0x55; 32],
+            nested_hash,
+            "profile-transfer:client-a->personal:sub/dir/note.md",
+            ActionRisk::LocalStateWrite,
+            500,
+        );
+        let dst = transfer_profile_file(
+            &base,
+            "client-a",
+            "personal",
+            "sub/dir/note.md",
+            &policy,
+            &nested_rcpt,
+            &vk,
+            None,
+            SessionId([0x77; 16]),
+            200,
+        )?;
+        assert!(dst.is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let parent = dst.parent().ok_or("missing parent")?;
+            assert_eq!(
+                fs::symlink_metadata(parent)?.permissions().mode() & 0o777,
+                0o700
+            );
+
+            // Symlinked profile directory and symlinked DB rejected.
+            let target_dir = base.join("outside-dir");
+            fs::create_dir_all(&target_dir)?;
+            let sym_prof = base.join("profiles/sym-prof");
+            std::os::unix::fs::symlink(&target_dir, &sym_prof)?;
+            assert!(open_profile_space(&base, "sym-prof").is_err());
+            assert!(list_profile_spaces(&base).is_err());
+            fs::remove_file(&sym_prof)?;
+
+            let sym_db_dir = base.join("profiles/sym-db");
+            fs::create_dir_all(&sym_db_dir)?;
+            let decoy_db = base.join("decoy.db");
+            fs::write(&decoy_db, b"not-a-db")?;
+            std::os::unix::fs::symlink(&decoy_db, sym_db_dir.join("srx-bots.db"))?;
+            assert!(open_profile_space(&base, "sym-db").is_err());
+            assert!(list_profile_spaces(&base).is_err());
+        }
 
         let _ = fs::remove_dir_all(&base);
         Ok(())
