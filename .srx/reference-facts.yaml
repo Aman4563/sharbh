@@ -272,7 +272,11 @@ cmd: srx|models|srx-models|shipped|--json,--provider|List offline curated models
 cmd: srx|notes|srx-notes|shipped||Inspect and query a marked File Graph vault via `srxd`
 cmd: srx|notes backlinks|srx-notes-backlinks|shipped|--json,--limit,--state-dir,--unlinked,--vault|List linked backlinks and optional unlinked FTS5 mentions for a page slug
 cmd: srx|notes datalog|srx-notes-datalog|shipped|--json,--limit,--preset,--state-dir,--vault|Run a stratified `#+BEGIN_QUERY` Datalog query on the vault graph (`0x0818`)
+cmd: srx|notes favorites|srx-notes-favorites|shipped||List or toggle favorited pages in `.srx/logseq.toml`
+cmd: srx|notes favorites list|srx-notes-favorites-list|shipped|--json,--vault|List configured favorite pages from `.srx/logseq.toml`
+cmd: srx|notes favorites toggle|srx-notes-favorites-toggle|shipped|--json,--vault|Toggle a page slug in `.srx/logseq.toml` `[outliner].favorites`
 cmd: srx|notes graph|srx-notes-graph|shipped|--iterations,--json,--max-edges,--max-nodes,--state-dir,--svg,--vault|Compute deterministic force-directed Graph View coordinates (`0x081B`)
+cmd: srx|notes home|srx-notes-home|shipped|--json,--state-dir,--vault|Show the configured `default_home` page (or today's journal fallback)
 cmd: srx|notes list|srx-notes-list|shipped|--json,--limit,--namespace,--state-dir,--vault|List indexed pages and journals in the vault
 cmd: srx|notes neighbors|srx-notes-neighbors|shipped|--depth,--json,--limit,--state-dir,--vault|Show 1-2 hop graph neighbors for a page slug
 cmd: srx|notes pdf|srx-notes-pdf|shipped||List or add PDF annotation sidecar entries (`0x081E..=0x081F`)
@@ -285,6 +289,9 @@ cmd: srx|notes srs|srx-notes-srs|shipped||Spaced-repetition `#card` queue and re
 cmd: srx|notes srs due|srx-notes-srs-due|shipped|--json,--limit,--state-dir,--vault|List due `#card` items for the vault
 cmd: srx|notes srs review|srx-notes-srs-review|shipped|--json,--state-dir,--vault|Record an `SM-2` review rating (`again/hard/good/easy`) for a card block ID
 cmd: srx|notes status|srx-notes-status|shipped|--json,--state-dir,--vault|Show vault graph status and active lazy worker state
+cmd: srx|notes template|srx-notes-template|shipped||List and apply reusable Logseq `template:: <name>` block templates
+cmd: srx|notes template apply|srx-notes-template-apply|shipped|--block,--json,--path,--state-dir,--vault|Expand and insert a named template into a vault note via CAS patch write
+cmd: srx|notes template list|srx-notes-template-list|shipped|--json,--vault|List discovered `template:: <name>` definitions in the vault
 cmd: srx|notes toggle-task|srx-notes-toggle-task|shipped|--json,--later-now,--state-dir,--vault|Toggle/cycle task marker (`TODO -> DOING -> DONE`) on a bullet index via CAS patch write
 cmd: srx|notes whiteboard|srx-notes-whiteboard|shipped||Load, mutate, or passively import YAML whiteboards (`0x081C..=0x081D`)
 cmd: srx|notes whiteboard add|srx-notes-whiteboard-add|shipped|--json,--kind,--label,--state-dir,--target,--vault|Add one shape (`rect/text/page_embed/block_embed`) to a whiteboard (`0x081D`)
@@ -406,7 +413,7 @@ cmd: srx|roam onboard|srx-roam-onboard|shipped|--json,--reset,--state-dir,--step
 cmd: srx|roam paths|srx-roam-paths|shipped|--json|Print canonical config, data, state, log, cache, and plugin directories
 cmd: srx|roam place|srx-roam-place|shipped|--all-things,--dry-run,--id,--json,--state-dir,--target,--title|List, create, move, archive, or restore Places
 cmd: srx|roam plugin|srx-roam-plugin|shipped|--dir,--json,--name,--state-dir|Manage Roam plugins (`list`, `info`, `on`, `off`, `apply`, `new`, `validate`)
-cmd: srx|roam presence|srx-roam-presence|shipped|--json,--session,--state-dir|List live Presence participants in a session
+cmd: srx|roam presence|srx-roam-presence|shipped|--join,--json,--session,--state-dir|List live Presence participants in a session or check in via `--join`
 cmd: srx|roam role-set|srx-roam-role-set|shipped|--json,--receipt,--state-dir|Set a Place role (Admin requires `--receipt`)
 cmd: srx|roam search-msg|srx-roam-search-msg|shipped|--json,--place,--state-dir|Search committed scrubbed message text across sessions
 cmd: srx|roam steps|srx-roam-steps|shipped|--json,--session,--state-dir|Inspect agent Steps and 6-tab Session Info
