@@ -22,6 +22,129 @@ pub const MAX_OAUTH_TOKENS: usize = 128;
 pub const PKCE_METHOD_S256: &str = "S256";
 
 const MAX_OAUTH_FIELD_BYTES: usize = 2048;
+const MAX_RFC9728_JSON_DEPTH: usize = 16;
+const MAX_RFC9728_AUTH_SERVERS: usize = 16;
+const MAX_RFC9728_LIST_ITEMS: usize = 64;
+
+fn precheck_oauth_json_depth(bytes: &[u8], max_depth: usize) -> Result<(), SandboxError> {
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &b in bytes {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'{' | b'[' => {
+                depth = depth.saturating_add(1);
+                if depth > max_depth {
+                    return Err(SandboxError::PolicyDenied(format!(
+                        "RFC 9728 metadata nesting exceeds depth {max_depth}"
+                    )));
+                }
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn is_non_canonical_numeric_ipv4(host: &str) -> bool {
+    let host = host.trim_end_matches('.');
+    if host.is_empty() {
+        return false;
+    }
+    if host.starts_with("0x") || host.starts_with("0X") {
+        return host.len() > 2 && host[2..].bytes().all(|b| b.is_ascii_hexdigit());
+    }
+    if host.bytes().all(|b| b.is_ascii_digit()) {
+        return true;
+    }
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.is_empty() || parts.len() > 4 {
+        return false;
+    }
+    let all_numeric = parts.iter().all(|p| {
+        !p.is_empty()
+            && if let Some(hex) = p.strip_prefix("0x").or_else(|| p.strip_prefix("0X")) {
+                !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+            } else {
+                p.bytes().all(|b| b.is_ascii_digit())
+            }
+    });
+    if !all_numeric {
+        return false;
+    }
+    parts.len() < 4
+        || parts.iter().any(|p| {
+            p.starts_with("0x") || p.starts_with("0X") || (p.len() > 1 && p.starts_with('0'))
+        })
+}
+
+fn is_blocked_oauth_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || octets[0] == 0
+                || octets[0] >= 240
+                || (octets[0] == 100 && (64..=127).contains(&octets[1]))
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_blocked_oauth_ip(std::net::IpAddr::V4(v4));
+            }
+            if let Some(v4) = v6.to_ipv4() {
+                return is_blocked_oauth_ip(std::net::IpAddr::V4(v4));
+            }
+            let seg0 = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (seg0 & 0xfe00) == 0xfc00
+                || (seg0 & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+fn is_blocked_https_oauth_host(host: &str) -> bool {
+    let lower = host.to_ascii_lowercase();
+    if lower.is_empty()
+        || lower.ends_with('.')
+        || lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+        || lower.ends_with(".home.arpa")
+        || is_non_canonical_numeric_ipv4(&lower)
+    {
+        return true;
+    }
+    let bare = lower
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(&lower);
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        return is_blocked_oauth_ip(ip);
+    }
+    false
+}
 
 /// Encodes `bytes` using RFC 4648 URL-safe base64 without padding.
 pub fn encode_base64url_no_pad(bytes: &[u8]) -> String {
@@ -154,6 +277,19 @@ pub fn verify_pkce_s256(verifier: &str, expected_challenge: &str) -> bool {
 }
 
 fn is_loopback_http_url(url: &str) -> bool {
+    if url.is_empty()
+        || url.len() > MAX_OAUTH_FIELD_BYTES
+        || url.trim() != url
+        || url
+            .chars()
+            .any(|c| is_invisible_or_control(c) || c.is_whitespace())
+        || url.contains('\\')
+        || url.contains('?')
+        || url.contains('#')
+        || url.contains("..")
+    {
+        return false;
+    }
     let Some(rest) = url.strip_prefix("http://") else {
         return false;
     };
@@ -180,9 +316,13 @@ fn extract_origin(url: &str) -> Result<String, SandboxError> {
     if url.is_empty()
         || url.len() > MAX_OAUTH_FIELD_BYTES
         || url.trim() != url
-        || url.chars().any(is_invisible_or_control)
+        || !url.is_ascii()
+        || url
+            .chars()
+            .any(|c| is_invisible_or_control(c) || c.is_whitespace())
         || url.contains('\\')
         || url.contains('#')
+        || url.contains(';')
     {
         return Err(SandboxError::PolicyDenied(
             "OAuth URL is empty, oversized, or contains unsafe characters".to_owned(),
@@ -203,10 +343,73 @@ fn extract_origin(url: &str) -> Result<String, SandboxError> {
             "OAuth URL authority is invalid or contains userinfo".to_owned(),
         ));
     }
+    let host = if authority.starts_with('[') {
+        let Some(end) = authority.find(']') else {
+            return Err(SandboxError::PolicyDenied(
+                "malformed bracketed IPv6 OAuth host".to_owned(),
+            ));
+        };
+        let literal = &authority[1..end];
+        if literal.parse::<std::net::Ipv6Addr>().is_err() {
+            return Err(SandboxError::PolicyDenied(
+                "bracketed OAuth host must be a valid IPv6 literal".to_owned(),
+            ));
+        }
+        let tail = &authority[end + 1..];
+        if !tail.is_empty() {
+            let port_str = tail.strip_prefix(':').ok_or_else(|| {
+                SandboxError::PolicyDenied("malformed port after IPv6 OAuth host".to_owned())
+            })?;
+            if port_str.is_empty()
+                || !port_str.bytes().all(|b| b.is_ascii_digit())
+                || port_str.parse::<u16>().ok().is_none_or(|p| p == 0)
+            {
+                return Err(SandboxError::PolicyDenied(
+                    "invalid port in OAuth URL".to_owned(),
+                ));
+            }
+        }
+        &authority[..=end]
+    } else {
+        if authority.contains('[') || authority.contains(']') {
+            return Err(SandboxError::PolicyDenied(
+                "stray brackets in OAuth host".to_owned(),
+            ));
+        }
+        let (h, opt_port) = match authority.split_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (authority, None),
+        };
+        if let Some(p) = opt_port
+            && (p.is_empty()
+                || !p.bytes().all(|b| b.is_ascii_digit())
+                || p.parse::<u16>().ok().is_none_or(|port| port == 0))
+        {
+            return Err(SandboxError::PolicyDenied(
+                "invalid port in OAuth URL".to_owned(),
+            ));
+        }
+        if h.is_empty()
+            || h.ends_with('.')
+            || !h
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+        {
+            return Err(SandboxError::PolicyDenied(
+                "invalid characters in OAuth host".to_owned(),
+            ));
+        }
+        h
+    };
     let origin = format!("{scheme}://{authority}").to_ascii_lowercase();
     if scheme == "http" && !is_loopback_http_url(&origin) {
         return Err(SandboxError::PolicyDenied(
             "plain http:// OAuth URL is permitted only on loopback".to_owned(),
+        ));
+    }
+    if scheme == "https" && is_blocked_https_oauth_host(host) {
+        return Err(SandboxError::PolicyDenied(
+            "HTTPS OAuth URL targets a blocked local, private, or metadata host".to_owned(),
         ));
     }
     Ok(origin)
@@ -260,8 +463,17 @@ pub fn parse_and_validate_rfc9728_metadata(
     }
     let expected_origin = normalize_origin(expected_resource_origin)?;
     let expected_is_loopback = is_loopback_http_url(&expected_origin);
+    precheck_oauth_json_depth(raw_json, MAX_RFC9728_JSON_DEPTH)?;
     let meta: ProtectedResourceMetadata = serde_json::from_str(text)
         .map_err(|e| SandboxError::PolicyDenied(format!("invalid RFC 9728 JSON: {e}")))?;
+    if meta.authorization_servers.len() > MAX_RFC9728_AUTH_SERVERS
+        || meta.scopes_supported.len() > MAX_RFC9728_LIST_ITEMS
+        || meta.bearer_methods_supported.len() > MAX_RFC9728_AUTH_SERVERS
+    {
+        return Err(SandboxError::PolicyDenied(
+            "RFC 9728 metadata list exceeds bounded item cap".to_owned(),
+        ));
+    }
     if meta.resource.contains("..") || meta.resource.contains('?') || meta.resource.contains('#') {
         return Err(SandboxError::PolicyDenied(
             "RFC 9728 resource identifier contains disallowed path/query/fragment".to_owned(),
@@ -340,12 +552,15 @@ impl BoundAccessToken {
         let token = Zeroizing::new(access_token.into());
         if token.is_empty()
             || token.len() > 8192
-            || token.contains('\0')
-            || token.contains('\r')
-            || token.contains('\n')
+            || !token.bytes().all(|b| (0x21..=0x7e).contains(&b))
         {
             return Err(SandboxError::PolicyDenied(
-                "OAuth access token must be non-empty, <= 8192 bytes, and control-free".to_owned(),
+                "OAuth access token must be 1..=8192 printable non-space ASCII bytes".to_owned(),
+            ));
+        }
+        if expires_at_secs == 0 {
+            return Err(SandboxError::PolicyDenied(
+                "OAuth access token expires_at_secs must be non-zero".to_owned(),
             ));
         }
         let norm_resource = normalize_origin(resource_origin)?;
@@ -419,6 +634,14 @@ impl OAuthTokenVault {
         }
         Ok(entry.access_token.clone())
     }
+
+    /// Removes all expired tokens at `now_secs` and returns the evicted count.
+    pub fn purge_expired(&mut self, now_secs: u64) -> usize {
+        let before = self.tokens.len();
+        self.tokens
+            .retain(|_, entry| entry.expires_at_secs > now_secs);
+        before.saturating_sub(self.tokens.len())
+    }
 }
 
 fn percent_encode_query(raw: &str) -> String {
@@ -455,9 +678,9 @@ pub fn build_oauth_authorize_url(
     pkce: &PkceChallenge,
 ) -> Result<String, SandboxError> {
     let _ = extract_origin(auth_endpoint)?;
-    if auth_endpoint.contains('?') || auth_endpoint.contains('#') {
+    if auth_endpoint.contains('?') || auth_endpoint.contains('#') || auth_endpoint.contains("..") {
         return Err(SandboxError::PolicyDenied(
-            "authorization endpoint must not contain query or fragment".to_owned(),
+            "authorization endpoint must not contain query, fragment, or traversal".to_owned(),
         ));
     }
     if !is_loopback_http_url(redirect_uri) {
@@ -467,12 +690,20 @@ pub fn build_oauth_authorize_url(
         ));
     }
     let _ = extract_origin(resource)?;
-    if client_id.is_empty() || client_id.chars().any(is_invisible_or_control) {
+    if resource.contains('?') || resource.contains('#') || resource.contains("..") {
+        return Err(SandboxError::PolicyDenied(
+            "OAuth resource must not contain query, fragment, or traversal".to_owned(),
+        ));
+    }
+    if client_id.is_empty()
+        || client_id.len() > MAX_OAUTH_FIELD_BYTES
+        || client_id.chars().any(is_invisible_or_control)
+    {
         return Err(SandboxError::PolicyDenied(
             "invalid OAuth client_id".to_owned(),
         ));
     }
-    if scope.chars().any(is_invisible_or_control) {
+    if scope.len() > MAX_OAUTH_FIELD_BYTES || scope.chars().any(is_invisible_or_control) {
         return Err(SandboxError::PolicyDenied("invalid OAuth scope".to_owned()));
     }
     Ok(format!(
@@ -649,6 +880,150 @@ mod tests {
         )?;
         assert!(url.contains("code_challenge_method=S256"));
         assert!(url.contains("resource=https%3A%2F%2Fmcp.example.com%2Fmcp"));
+        Ok(())
+    }
+
+    #[test]
+    fn oauth_hardening_blocks_ssrf_bad_ports_deep_json_and_unsafe_tokens()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // Blocked HTTPS SSRF, metadata, loopback, non-canonical IPv4, and malformed authorities.
+        for bad in [
+            "https://169.254.169.254/latest/meta-data",
+            "https://metadata.google.internal",
+            "https://127.0.0.1/mcp",
+            "https://[::ffff:127.0.0.1]/mcp",
+            "https://0x7f000001/mcp",
+            "https://mcp.example.com:0/mcp",
+            "https://mcp.example.com:notaport/mcp",
+            "https://[mcp.example.com]/mcp",
+        ] {
+            let meta = format!("{{\"resource\":\"{bad}\",\"authorization_servers\":[\"{bad}\"]}}");
+            assert!(
+                parse_and_validate_rfc9728_metadata(
+                    meta.as_bytes(),
+                    bad,
+                    &[],
+                    EgressTier::InternetRelay
+                )
+                .is_err(),
+                "expected blocked origin: {bad}"
+            );
+        }
+
+        // Deeply nested RFC 9728 JSON and oversized authorization_servers list rejected.
+        let deep = format!(
+            "{}1{}",
+            "[".repeat(MAX_RFC9728_JSON_DEPTH + 2),
+            "]".repeat(MAX_RFC9728_JSON_DEPTH + 2)
+        );
+        assert!(
+            parse_and_validate_rfc9728_metadata(
+                deep.as_bytes(),
+                "https://mcp.example.com",
+                &[],
+                EgressTier::InternetRelay
+            )
+            .is_err()
+        );
+        let too_many_issuers: Vec<String> = (0..=MAX_RFC9728_AUTH_SERVERS)
+            .map(|_| "\"https://mcp.example.com\"".to_owned())
+            .collect();
+        let big_meta = format!(
+            "{{\"resource\":\"https://mcp.example.com/mcp\",\"authorization_servers\":[{}]}}",
+            too_many_issuers.join(",")
+        );
+        assert!(
+            parse_and_validate_rfc9728_metadata(
+                big_meta.as_bytes(),
+                "https://mcp.example.com",
+                &[],
+                EgressTier::InternetRelay
+            )
+            .is_err()
+        );
+
+        // Redirect URI and resource query/fragment/traversal rejected.
+        let pkce = PkceChallenge::generate()?;
+        for bad_cb in [
+            "http://127.0.0.1:43123/cb?x=1",
+            "http://127.0.0.1:43123/cb#frag",
+            "http://127.0.0.1:43123/../cb",
+            "http://127.0.0.1:43123\\cb",
+        ] {
+            assert!(
+                build_oauth_authorize_url(
+                    "https://auth.example.com/authorize",
+                    "cli",
+                    bad_cb,
+                    "https://mcp.example.com/mcp",
+                    "mcp:read",
+                    &pkce
+                )
+                .is_err(),
+                "expected blocked redirect_uri: {bad_cb}"
+            );
+        }
+        assert!(
+            build_oauth_authorize_url(
+                "https://auth.example.com/authorize",
+                "cli",
+                "http://127.0.0.1:43123/cb",
+                "https://mcp.example.com/mcp?leak=1",
+                "mcp:read",
+                &pkce
+            )
+            .is_err()
+        );
+
+        // RFC 6750 bearer token validation & vault purge_expired.
+        for bad_tok in ["has space", "has\ttab", "has\x1besc", "bidi\u{202E}x"] {
+            assert!(
+                BoundAccessToken::new(
+                    bad_tok,
+                    "https://mcp.example.com",
+                    "https://auth.example.com",
+                    "mcp:read",
+                    100
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            BoundAccessToken::new(
+                "valid-token",
+                "https://mcp.example.com",
+                "https://auth.example.com",
+                "mcp:read",
+                0
+            )
+            .is_err()
+        );
+        let mut vault = OAuthTokenVault::new();
+        vault.store_token(BoundAccessToken::new(
+            "tok-old",
+            "https://mcp.example.com",
+            "https://auth.example.com",
+            "read",
+            10,
+        )?)?;
+        vault.store_token(BoundAccessToken::new(
+            "tok-new",
+            "https://mcp.example.com",
+            "https://auth.example.com",
+            "write",
+            100,
+        )?)?;
+        assert_eq!(vault.purge_expired(50), 1);
+        assert!(
+            vault
+                .resolve_for_request(
+                    "https://mcp.example.com",
+                    "https://auth.example.com",
+                    "write",
+                    50
+                )
+                .is_ok()
+        );
         Ok(())
     }
 }
