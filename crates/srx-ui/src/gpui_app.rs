@@ -1250,6 +1250,30 @@ impl Render for SharbhDesktopView {
                         return;
                     }
                 }
+                // Smart clipboard handling inside focused chat composer.
+                if this.active_input == InputTarget::ChatComposer
+                    && (ks.modifiers.platform || ks.modifiers.control)
+                    && !ks.modifiers.shift
+                    && !ks.modifiers.alt
+                {
+                    let lk = ks.key.to_ascii_lowercase();
+                    if lk == "c" {
+                        if !this.oc.chat_composer.input.is_empty() {
+                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                this.oc.chat_composer.input.clone(),
+                            ));
+                            cx.notify();
+                            return;
+                        }
+                    } else if lk == "v"
+                        && let Some(raw) = cx.read_from_clipboard().and_then(|c| c.text())
+                    {
+                        let res = this.paste_into_chat_composer(&raw).map(|_| ());
+                        this.apply_action_status(res);
+                        cx.notify();
+                        return;
+                    }
+                }
                 if this.handle_key_input_full(
                     &ks.key,
                     ks.key_char.as_deref(),
@@ -1481,6 +1505,45 @@ fn default_user_surface_config_path() -> Option<PathBuf> {
             .join("srx")
             .join("config.toml")
     })
+}
+
+impl SharbhDesktopView {
+    /// Pastes sanitized plain text into the chat composer, collapsing large pastes into chips.
+    pub fn paste_into_chat_composer(&mut self, raw: &str) -> Result<bool, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let clean = crate::security::DropPasteGuard::new().sanitize_plain_text(raw)?;
+        if clean.collapsed_to_chip {
+            self.chat_composer_model.insert_text(raw)?;
+            self.status_message = format!(
+                "Collapsed large paste ({} B) into attachment chip.",
+                clean.text.len()
+            );
+            return Ok(true);
+        }
+        append_bounded_utf8(
+            &mut self.oc.chat_composer.input,
+            &clean.text,
+            MAX_INPUT_BUF_BYTES,
+        );
+        let _ = self.chat_composer_model.insert_text(&clean.text);
+        Ok(false)
+    }
+
+    /// Resolves the model id corresponding to `selected_backend_id`.
+    #[must_use]
+    pub fn selected_chat_model_id(&self) -> Option<String> {
+        let sel = self.selected_backend_id.as_deref()?;
+        if let Some(entry) = self.chat_backends.iter().find(|b| b.profile_id == sel) {
+            return entry
+                .models
+                .first()
+                .cloned()
+                .or_else(|| Some(entry.profile_id.clone()));
+        }
+        Some(sel.to_owned())
+    }
 }
 
 #[cfg(test)]

@@ -682,9 +682,30 @@ impl SharbhDesktopView {
             self.status_message = "TV Kiosk is read-only.".to_owned();
             return;
         }
-        let raw = self.oc.chat_composer.input.trim().to_owned();
+        let chip_payloads: Vec<String> = self
+            .chat_composer_model
+            .chips()
+            .iter()
+            .map(|c| c.payload.clone())
+            .collect();
+        let has_chips = !chip_payloads.is_empty();
+        if has_chips {
+            self.chat_composer_model.clear();
+        }
+        let raw_inline = self.oc.chat_composer.input.trim().to_owned();
+        let raw = if has_chips {
+            let mut parts = Vec::new();
+            if !raw_inline.is_empty() {
+                parts.push(raw_inline.clone());
+            }
+            parts.extend(chip_payloads);
+            parts.join("\n\n")
+        } else {
+            raw_inline
+        };
         let local_status = self.oc.submit_chat_composer();
-        if let Some(arg) = raw.strip_prefix("/design")
+        if !has_chips
+            && let Some(arg) = raw.strip_prefix("/design")
             && (arg.is_empty() || arg.starts_with(char::is_whitespace))
         {
             let trimmed = arg.trim();
@@ -793,6 +814,15 @@ impl SharbhDesktopView {
             }
         }
         if self.shell.daemon_state_dir().is_some() && !raw.is_empty() {
+            if has_chips {
+                self.chat_composer_model.set_streaming(true);
+                if self.oc.active_session_id.is_none() {
+                    self.oc_create_and_send_prompt(raw, false);
+                } else {
+                    self.oc_send_prompt(raw, false);
+                }
+                return;
+            }
             match raw.as_str() {
                 "/new" => {
                     self.oc_create_session();
@@ -1089,6 +1119,7 @@ impl SharbhDesktopView {
         if let Some(sd) = self.shell.daemon_state_dir() {
             let delivery = self.oc.delivery_mode;
             let agent_mode = self.oc.agent_mode.clone();
+            let model_id = self.selected_chat_model_id();
             let show_archived = self.oc.show_archived;
             let _ = self.dispatch_bg_ipc(move || {
                 let client = DesktopDaemonClient::new(sd);
@@ -1100,6 +1131,7 @@ impl SharbhDesktopView {
                     Err(e) => {
                         let msg = format!("Create session failed: {e}");
                         return Box::new(move |view| {
+                            view.chat_composer_model.set_streaming(false);
                             view.status_message = msg;
                         });
                     }
@@ -1110,7 +1142,7 @@ impl SharbhDesktopView {
                     prompt,
                     delivery,
                     agent_mode,
-                    model_id: None,
+                    model_id,
                     attachments: Vec::new(),
                     btw,
                 });
@@ -1124,6 +1156,7 @@ impl SharbhDesktopView {
                     (resp.assistant_text, nodes, sessions)
                 });
                 Box::new(move |view| {
+                    view.chat_composer_model.set_streaming(false);
                     view.oc.active_session_id = Some(sid.clone());
                     view.oc.nodes.clear();
                     view.oc.inbox.clear();
@@ -1131,8 +1164,16 @@ impl SharbhDesktopView {
                         Ok((assistant_text, nodes, sessions)) => {
                             if btw {
                                 view.oc.btw_answer = Some(assistant_text);
-                            } else if let Some(n) = nodes {
-                                view.oc.nodes = n;
+                            } else {
+                                if !assistant_text.trim().is_empty()
+                                    && view.chat_timeline.block_count() == 0
+                                {
+                                    view.chat_timeline.push_delta(&assistant_text);
+                                    view.chat_timeline.seal_turn();
+                                }
+                                if let Some(n) = nodes {
+                                    view.oc.nodes = n;
+                                }
                             }
                             if let Some(s) = sessions {
                                 view.oc.sessions = s;
@@ -1203,6 +1244,7 @@ impl SharbhDesktopView {
         ) {
             let delivery = self.oc.delivery_mode;
             let agent_mode = self.oc.agent_mode.clone();
+            let model_id = self.selected_chat_model_id();
             let show_archived = self.oc.show_archived;
             let _ = self.dispatch_bg_ipc(move || {
                 let client = DesktopDaemonClient::new(sd);
@@ -1212,7 +1254,7 @@ impl SharbhDesktopView {
                         prompt,
                         delivery,
                         agent_mode,
-                        model_id: None,
+                        model_id,
                         attachments: Vec::new(),
                         btw,
                     })
@@ -1229,26 +1271,35 @@ impl SharbhDesktopView {
                         };
                         (resp.assistant_text, nodes, sessions)
                     });
-                Box::new(move |view| match result {
-                    Ok((assistant_text, nodes, sessions)) => {
-                        if btw {
-                            view.oc.btw_answer = Some(assistant_text);
-                        } else {
-                            if let Some(n) = nodes {
-                                view.oc.nodes = n;
+                Box::new(move |view| {
+                    view.chat_composer_model.set_streaming(false);
+                    match result {
+                        Ok((assistant_text, nodes, sessions)) => {
+                            if btw {
+                                view.oc.btw_answer = Some(assistant_text);
+                            } else {
+                                if !assistant_text.trim().is_empty()
+                                    && view.chat_timeline.block_count() == 0
+                                {
+                                    view.chat_timeline.push_delta(&assistant_text);
+                                    view.chat_timeline.seal_turn();
+                                }
+                                if let Some(n) = nodes {
+                                    view.oc.nodes = n;
+                                }
+                                if let Some(s) = sessions {
+                                    view.oc.sessions = s;
+                                    view.persist_session_headers_best_effort();
+                                }
                             }
-                            if let Some(s) = sessions {
-                                view.oc.sessions = s;
-                                view.persist_session_headers_best_effort();
-                            }
+                            view.status_message = if btw {
+                                "Updated read-only /btw sidecar.".to_owned()
+                            } else {
+                                format!("Sent prompt to {sid}.")
+                            };
                         }
-                        view.status_message = if btw {
-                            "Updated read-only /btw sidecar.".to_owned()
-                        } else {
-                            format!("Sent prompt to {sid}.")
-                        };
+                        Err(e) => view.status_message = format!("Prompt failed: {e}"),
                     }
-                    Err(e) => view.status_message = format!("Prompt failed: {e}"),
                 })
             });
             return;

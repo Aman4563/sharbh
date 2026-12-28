@@ -1695,6 +1695,18 @@ impl SharbhDesktopView {
                     InputTarget::EditorLine => self.commit_editor_line(),
                     InputTarget::SessionCommand => self.submit_session_command(),
                     InputTarget::ChatComposer => {
+                        if (shift || !self.chat_composer_model.send_on_enter())
+                            && !mod_primary
+                            && !ctrl
+                        {
+                            crate::gpui_app::append_bounded_utf8(
+                                &mut self.oc.chat_composer.input,
+                                "\n",
+                                MAX_INPUT_BUF_BYTES,
+                            );
+                            let _ = self.chat_composer_model.insert_text("\n");
+                            return true;
+                        }
                         self.submit_chat_composer_live();
                         return true;
                     }

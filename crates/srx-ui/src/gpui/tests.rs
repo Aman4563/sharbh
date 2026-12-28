@@ -5356,10 +5356,7 @@ fn live_composer_dispatches_design_media_and_browser_commands() {
 
 #[test]
 fn open_workspace_file_resets_media_pdf_page_on_file_switch() {
-    let root = std::env::temp_dir().join(format!(
-        "srx-ui-pdf-reset-{}",
-        std::process::id()
-    ));
+    let root = std::env::temp_dir().join(format!("srx-ui-pdf-reset-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     assert!(std::fs::create_dir_all(&root).is_ok());
     assert!(std::fs::write(root.join("a.pdf"), b"%PDF-1.7\n").is_ok());
@@ -5681,7 +5678,11 @@ fn orca_gpui_wave17_palette_and_task_gate_composers_enforce_kiosk_guard() {
     assert_eq!(desk.active_input, InputTarget::None);
 
     // TV kiosk rejects all new palette actions and composer mutators.
-    for action in ["orca: send mailbox", "orca: create task", "orca: create gate"] {
+    for action in [
+        "orca: send mailbox",
+        "orca: create task",
+        "orca: create gate",
+    ] {
         assert_eq!(
             kiosk.execute_palette_action(action),
             Err(SurfaceError::TvKioskReadOnly),
@@ -8732,4 +8733,77 @@ fn zed_phase28_repl_remote_and_delta_workbench_controls() {
     }
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn workbench_wave4_multiline_shift_enter_smart_paste_and_model_selection() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert!(view.focus_input(InputTarget::ChatComposer).is_ok());
+
+    // 1. Shift+Enter inserts a newline without submitting.
+    view.oc.chat_composer.input = "line1".to_owned();
+    assert!(view.handle_key_input_full("enter", None, false, false, true, false));
+    view.oc.chat_composer.input.push_str("line2");
+    assert_eq!(view.oc.chat_composer.input, "line1\nline2");
+
+    // 2. Smart plain-text paste preserves angle brackets and strips ANSI escapes.
+    view.oc.chat_composer.input.clear();
+    view.chat_composer_model.clear();
+    let inline = view
+        .paste_into_chat_composer("Vec<T> && a < b && \x1b[31mred\x1b[0m")
+        .unwrap_or_else(|e| panic!("inline paste: {e}"));
+    assert!(!inline);
+    assert_eq!(view.oc.chat_composer.input, "Vec<T> && a < b && red");
+
+    // 3. Large paste collapses into a chip without mutating inline text.
+    let huge = "log line\n".repeat(600);
+    let collapsed = view
+        .paste_into_chat_composer(&huge)
+        .unwrap_or_else(|e| panic!("huge paste: {e}"));
+    assert!(collapsed);
+    assert_eq!(view.chat_composer_model.chips().len(), 1);
+    assert_eq!(view.oc.chat_composer.input, "Vec<T> && a < b && red");
+
+    // TV kiosk refuses composer paste fail-closed.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert!(matches!(
+        kiosk.paste_into_chat_composer("hello"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    // 4. selected_chat_model_id resolves models[0] and falls back to profile_id.
+    view.chat_backends.push(srx_proto::ChatBackendEntry {
+        profile_id: "local-ollama".to_owned(),
+        label: "Ollama".to_owned(),
+        provider_id: "ollama".to_owned(),
+        trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+        available: true,
+        models: vec!["qwen2.5-coder".to_owned()],
+        keyring_ref: None,
+        detail: None,
+    });
+    view.chat_backends.push(srx_proto::ChatBackendEntry {
+        profile_id: "cloud-default".to_owned(),
+        label: "Cloud".to_owned(),
+        provider_id: "openai".to_owned(),
+        trust_tier: srx_proto::BackendTrustTier::NativeCloudProxy,
+        available: true,
+        models: Vec::new(),
+        keyring_ref: None,
+        detail: None,
+    });
+    view.selected_backend_id = Some("local-ollama".to_owned());
+    assert_eq!(
+        view.selected_chat_model_id().as_deref(),
+        Some("qwen2.5-coder")
+    );
+    view.selected_backend_id = Some("cloud-default".to_owned());
+    assert_eq!(
+        view.selected_chat_model_id().as_deref(),
+        Some("cloud-default")
+    );
+
+    // 5. Submitting with an attached chip clears chips.
+    view.submit_chat_composer_live();
+    assert!(view.chat_composer_model.chips().is_empty());
 }

@@ -1635,18 +1635,51 @@ pub fn render_thread_stage(
                                 } else {
                                     Rc::new(Cell::new(None))
                                 };
-                                SrxTextInput {
-                                    id: "chat-composer",
-                                    guard: &guard,
-                                    text: &composer_display,
-                                    placeholder: "Write a prompt, /plan, /fast, or /btw ...",
-                                    focused: composer_focused,
-                                    fg: rgba8(chrome.fg_primary),
-                                    muted: rgba8(chrome.fg_muted),
-                                    caret_bg: rgba8(chrome.accent_primary),
-                                    bounds_slot,
+                                if composer_display.contains('\n') {
+                                    let lines: Vec<&str> = composer_display.split('\n').collect();
+                                    let skip = lines.len().saturating_sub(8);
+                                    let visible = &lines[skip..];
+                                    let last_idx = visible.len().saturating_sub(1);
+                                    let mut stack = div().flex().flex_col().gap_0p5().w_full();
+                                    for line in &visible[..last_idx] {
+                                        stack = stack.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(rgba8(chrome.fg_primary))
+                                                .child((*line).to_owned()),
+                                        );
+                                    }
+                                    stack
+                                        .child(
+                                            SrxTextInput {
+                                                id: "chat-composer",
+                                                guard: &guard,
+                                                text: visible[last_idx],
+                                                placeholder: "",
+                                                focused: composer_focused,
+                                                fg: rgba8(chrome.fg_primary),
+                                                muted: rgba8(chrome.fg_muted),
+                                                caret_bg: rgba8(chrome.accent_primary),
+                                                bounds_slot,
+                                            }
+                                            .render(),
+                                        )
+                                        .into_any_element()
+                                } else {
+                                    SrxTextInput {
+                                        id: "chat-composer",
+                                        guard: &guard,
+                                        text: &composer_display,
+                                        placeholder: "Write a prompt, /plan, /fast, or /btw ...",
+                                        focused: composer_focused,
+                                        fg: rgba8(chrome.fg_primary),
+                                        muted: rgba8(chrome.fg_muted),
+                                        caret_bg: rgba8(chrome.accent_primary),
+                                        bounds_slot,
+                                    }
+                                    .render()
+                                    .into_any_element()
                                 }
-                                .render()
                             }),
                     )
                     .when(view.oc.active_thread_id.is_some(), |el| {
