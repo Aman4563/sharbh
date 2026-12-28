@@ -434,53 +434,59 @@ pub fn render_integrated_top_bar(
             )
         })
         .child(
-            div()
-                .id("top-bar-toggle-files")
-                .debug_selector(|| "top-bar-toggle-files".to_owned())
-                .px_1p5()
-                .py_1()
-                .rounded(px(6.0))
-                .when(!view.sidebar_collapsed, |el| {
-                    el.bg(rgba8(chrome.bg_selection))
-                })
-                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                .text_xs()
-                .text_color(rgba8(if !view.sidebar_collapsed {
-                    chrome.accent_primary
-                } else {
-                    chrome.fg_secondary
-                }))
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.sidebar_collapsed = !this.sidebar_collapsed;
-                    this.sync_tab_strip_guards();
-                    let _ = toggle_strip_shortcut(&mut this.tab_strip);
-                    this.persist_workbench_layout();
-                    cx.notify();
-                }))
-                .child("Files"),
+            div().debug_selector(|| "btn-rail-toggle".to_owned()).child(
+                div()
+                    .id("top-bar-toggle-files")
+                    .debug_selector(|| "top-bar-toggle-files".to_owned())
+                    .px_1p5()
+                    .py_1()
+                    .rounded(px(6.0))
+                    .when(!view.sidebar_collapsed, |el| {
+                        el.bg(rgba8(chrome.bg_selection))
+                    })
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_xs()
+                    .text_color(rgba8(if !view.sidebar_collapsed {
+                        chrome.accent_primary
+                    } else {
+                        chrome.fg_secondary
+                    }))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.sidebar_collapsed = !this.sidebar_collapsed;
+                        this.sync_tab_strip_guards();
+                        let _ = toggle_strip_shortcut(&mut this.tab_strip);
+                        this.persist_workbench_layout();
+                        cx.notify();
+                    }))
+                    .child("Files"),
+            ),
         )
         .child(
             div()
-                .id("top-bar-toggle-diff")
-                .debug_selector(|| "top-bar-toggle-diff".to_owned())
-                .px_1p5()
-                .py_1()
-                .rounded(px(6.0))
-                .when(view.inspector_open, |el| el.bg(rgba8(chrome.bg_selection)))
-                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                .text_xs()
-                .text_color(rgba8(if view.inspector_open {
-                    chrome.accent_primary
-                } else {
-                    chrome.fg_secondary
-                }))
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.toggle_inspector(Some(srx_kit::ToolId::Review));
-                    cx.notify();
-                }))
-                .child("Diff"),
+                .debug_selector(|| "btn-inspector-toggle".to_owned())
+                .child(
+                    div()
+                        .id("top-bar-toggle-diff")
+                        .debug_selector(|| "top-bar-toggle-diff".to_owned())
+                        .px_1p5()
+                        .py_1()
+                        .rounded(px(6.0))
+                        .when(view.inspector_open, |el| el.bg(rgba8(chrome.bg_selection)))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(if view.inspector_open {
+                            chrome.accent_primary
+                        } else {
+                            chrome.fg_secondary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_inspector(Some(srx_kit::ToolId::Review));
+                            cx.notify();
+                        }))
+                        .child("Diff"),
+                ),
         )
         .when(!kiosk, |el| {
             el.child(
