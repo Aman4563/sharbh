@@ -311,6 +311,8 @@ All `v0.3` Track A deliverables landed on `origin/main` with zero new root crate
 | `1ba2706e1` | Live HTTP drain (`srx-bots`, `srxd`) | Pure-Rust HTTP `peek`/`ack` drain loop, `srx-bots webhook drain` CLI, `srxd` routine dispatch, `relay_http_drain_e2e`. |
 | `71b893f90` | Web supervision (`srx-web`) | `0 B JS` `GET /spaces` and `POST /spaces/*` routes, two-step `"Edit Before Approve"`, `spaces_web_e2e`. |
 
+The `SRXMBX2` offset-indexed `SegmentedMailboxStore` refactor (`postcard` `0600` segments, `SRXMBX1` JSON read compatibility) passed the [ADR-0036](../adr/0036-spaces.md) burst benchmark (`crates/srx-relay/tests/segment_rss_bench.rs`) in release mode. For `1,024 × 64 KiB` (`64.00 MiB` ciphertext across `4` recipients), it measured `64.13 MiB` on disk, `72 ms` cold reload, `388 ms` batched drain, and `5.62 MiB` peak RSS (`< 40 MiB` target).
+
 ---
 
 ## Research Evidence Base

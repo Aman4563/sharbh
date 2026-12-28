@@ -54,11 +54,11 @@ Seven EGM Goldfish reviewers audited `design/spaces.md` and flagged `L0 -> L2` l
 Revisit this ADR when:
 
 * An ordered Delivery Service RFC lands to unlock `RFC 9420` MLS beyond `64` seats.
-* `srx-relay` `0600` segment benchmarks exceed the `< 40 MiB` RSS target under burst load.
+* Future `srx-relay` workloads exceed the `< 40 MiB` RSS target. The `SRXMBX2` burst benchmark (`crates/srx-relay/tests/segment_rss_bench.rs`, `1,024 × 64 KiB = 64 MiB` across `4` recipients) measured `5.62 MiB` peak RSS and `64.13 MiB` disk size in release mode.
 
 ## Implementation Status
 
-Track A is complete on `origin/main` across eight commits: `e09fc0f95` (Track 1 `srx-mobile`/`srx-web`), `aaa099164` (Track 2 `srx-relay`), `a95cc2f05` (Track 3 `srx-proto`/`srx-policy`/`srx-kernel`/`srx-collab`/`srx-store`), `a0599ac0a` (live `srxd` RPCs and `srx space` CLI), `0a62499e0` (`RelayWebhookDrainer`), `bf37c53d1` (persistent `GatewayMailboxBackend`), `1ba2706e1` (`srx-bots webhook drain` and `srxd` routine dispatch), and `71b893f90` (`0 B JS` `GET /spaces` and `POST /spaces/*`).
+Track A is complete on `origin/main` across eight commits: `e09fc0f95` (Track 1 `srx-mobile`/`srx-web`), `aaa099164` (Track 2 `srx-relay`), `a95cc2f05` (Track 3 `srx-proto`/`srx-policy`/`srx-kernel`/`srx-collab`/`srx-store`), `a0599ac0a` (live `srxd` RPCs and `srx space` CLI), `0a62499e0` (`RelayWebhookDrainer`), `bf37c53d1` (persistent `GatewayMailboxBackend`), `1ba2706e1` (`srx-bots webhook drain` and `srxd` routine dispatch), and `71b893f90` (`0 B JS` `GET /spaces` and `POST /spaces/*`). `SegmentedMailboxStore` now streams offset-indexed `SRXMBX2` (`postcard`) `0600` segments while keeping `SRXMBX1` JSON reads compatible (`5.62 MiB` peak RSS, `72 ms` cold reload, `388 ms` drain for `64 MiB` queued on disk in `segment_rss_bench`).
 
 ## Research Evidence Base
 

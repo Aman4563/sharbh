@@ -1553,8 +1553,10 @@ fn precheck_segment_json_depth(bytes: &[u8], max_depth: usize) -> bool {
 }
 /// Bounded per-recipient seen-ID DoS filter cap (`srx-bots.db` is authoritative for `14 d`).
 pub const MAX_RECIPIENT_SEEN_IDS: usize = 2_048;
-/// Magic header written at the start of each `0600` segment file.
+/// Magic header written at the start of legacy JSON `0600` segment files (`v1`).
 pub const MAILBOX_SEGMENT_MAGIC: &[u8; 8] = b"SRXMBX1\0";
+/// Magic header written at the start of compact `postcard` `0600` segment files (`v2`).
+pub const MAILBOX_SEGMENT_MAGIC_V2: &[u8; 8] = b"SRXMBX2\0";
 /// Default segment rotation window (`1 day` in nanoseconds).
 pub const MAILBOX_SEGMENT_WINDOW_NS: i64 = 86_400 * 1_000_000_000;
 
@@ -1736,13 +1738,28 @@ impl IncompleteChunkTracker {
     }
 }
 
-/// Zero-SQLite, time-rotated `0600` segment store backing [`BlindMailbox`] (`ADR-0036`).
+/// Lightweight in-memory offset index entry pointing into a `0600` segment file (`ADR-0036`).
+#[derive(Clone, Debug)]
+struct IndexedEnvelope {
+    seq: u64,
+    envelope_id: [u8; 16],
+    expires_ns: i64,
+    day_bucket: i64,
+    record_offset: u64,
+    payload_len: u32,
+    format_v2: bool,
+}
+
+/// Zero-SQLite, time-rotated `0600` offset-indexed segment store backing [`BlindMailbox`] (`ADR-0036`).
 #[derive(Debug)]
 pub struct SegmentedMailboxStore {
     dir: std::path::PathBuf,
     global_cap_bytes: u64,
-    mailbox: BlindMailbox,
+    queues: std::collections::BTreeMap<[u8; 32], Vec<IndexedEnvelope>>,
+    seen_ids: std::collections::BTreeMap<[u8; 16], i64>,
     acked_ids: std::collections::BTreeSet<([u8; 32], [u8; 16])>,
+    next_seq: u64,
+    cached_disk_bytes: u64,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -1814,7 +1831,7 @@ fn open_segment_nofollow(path: &std::path::Path, write: bool) -> Result<std::fs:
 }
 
 impl SegmentedMailboxStore {
-    /// Opens or initializes a zero-SQLite `0600` segment directory and replays unexpired records.
+    /// Opens or initializes a zero-SQLite `0600` segment directory and replays unexpired metadata.
     pub fn open(
         dir: impl Into<std::path::PathBuf>,
         global_cap_bytes: u64,
@@ -1825,8 +1842,11 @@ impl SegmentedMailboxStore {
         let mut store = Self {
             dir,
             global_cap_bytes,
-            mailbox: BlindMailbox::new(),
+            queues: std::collections::BTreeMap::new(),
+            seen_ids: std::collections::BTreeMap::new(),
             acked_ids: std::collections::BTreeSet::new(),
+            next_seq: 0,
+            cached_disk_bytes: 0,
         };
         store.reload(now_ns)?;
         Ok(store)
@@ -1870,84 +1890,203 @@ impl SegmentedMailboxStore {
         Ok(total)
     }
 
-    fn append_record(&self, now_ns: i64, rec: &SegmentRecord) -> Result<(), RelayError> {
+    fn purge_expired_index(&mut self, now_ns: i64) {
+        self.seen_ids.retain(|_, exp| *exp > now_ns);
+        let empty_recipients: Vec<[u8; 32]> = self
+            .queues
+            .iter_mut()
+            .filter_map(|(recipient, q)| {
+                q.retain(|entry| entry.expires_ns > now_ns);
+                if q.is_empty() { Some(*recipient) } else { None }
+            })
+            .collect();
+        for recipient in empty_recipients {
+            self.queues.remove(&recipient);
+        }
+    }
+
+    fn encode_segment_record(rec: &SegmentRecord, format_v2: bool) -> Result<Vec<u8>, RelayError> {
+        if format_v2 {
+            postcard::to_allocvec(rec).map_err(|e| RelayError::Io(e.to_string()))
+        } else {
+            serde_json::to_vec(rec).map_err(|e| RelayError::Io(e.to_string()))
+        }
+    }
+
+    fn decode_segment_record(payload: &[u8], format_v2: bool) -> Option<SegmentRecord> {
+        if format_v2 {
+            postcard::from_bytes::<SegmentRecord>(payload).ok()
+        } else {
+            if !precheck_segment_json_depth(payload, MAX_SEGMENT_JSON_DEPTH) {
+                return None;
+            }
+            serde_json::from_slice::<SegmentRecord>(payload).ok()
+        }
+    }
+
+    fn append_record_to_file(
+        file: &mut std::fs::File,
+        cached_disk_bytes: &mut u64,
+        global_cap_bytes: u64,
+        rec: &SegmentRecord,
+        format_v2: bool,
+    ) -> Result<(u64, u32), RelayError> {
         use std::io::{Seek, SeekFrom, Write};
-        let payload = serde_json::to_vec(rec).map_err(|e| RelayError::Io(e.to_string()))?;
-        let record_len = 4u64.saturating_add(payload.len() as u64).saturating_add(32);
-        if self.total_disk_bytes()?.saturating_add(record_len) > self.global_cap_bytes {
+        let payload = Self::encode_segment_record(rec, format_v2)?;
+        let record_len = 4u64
+            .saturating_add(payload.len() as u64)
+            .saturating_add(32);
+        if cached_disk_bytes.saturating_add(record_len) > global_cap_bytes {
             return Err(RelayError::BackpressureExceeded);
         }
-        let day_bucket = now_ns.div_euclid(MAILBOX_SEGMENT_WINDOW_NS);
+        let record_offset = file
+            .seek(SeekFrom::End(0))
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let digest = sha256_32(&payload);
+        let payload_len = u32::try_from(payload.len()).map_err(|_| RelayError::PushBoxTooLarge {
+            bytes: payload.len(),
+        })?;
+        file.write_all(&payload_len.to_le_bytes())
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        file.write_all(&payload)
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        file.write_all(&digest)
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        *cached_disk_bytes = cached_disk_bytes.saturating_add(record_len);
+        Ok((record_offset, payload_len))
+    }
+
+    fn open_or_init_active_segment(
+        &mut self,
+        day_bucket: i64,
+    ) -> Result<(std::fs::File, bool), RelayError> {
+        use std::io::{Read, Seek, SeekFrom, Write};
         let path = self.segment_path(day_bucket);
         let mut file = open_segment_nofollow(&path, true)?;
         let len = file
             .seek(SeekFrom::End(0))
             .map_err(|e| RelayError::Io(e.to_string()))?;
         if len == 0 {
-            file.write_all(MAILBOX_SEGMENT_MAGIC)
-                .map_err(|e| RelayError::Io(e.to_string()))?;
-        }
-        let digest = sha256_32(&payload);
-        file.write_all(&(payload.len() as u32).to_le_bytes())
-            .map_err(|e| RelayError::Io(e.to_string()))?;
-        file.write_all(&payload)
-            .map_err(|e| RelayError::Io(e.to_string()))?;
-        file.write_all(&digest)
-            .map_err(|e| RelayError::Io(e.to_string()))?;
-        file.sync_all().map_err(|e| RelayError::Io(e.to_string()))?;
-        Ok(())
-    }
-
-    /// Replays valid records from all segments, truncating any torn tail after a crash.
-    pub fn reload(&mut self, now_ns: i64) -> Result<(), RelayError> {
-        use std::io::Read;
-        self.mailbox = BlindMailbox::new();
-        self.acked_ids.clear();
-        let _ = self.prune_expired(now_ns)?;
-        let read_cap = self.global_cap_bytes.min(MAX_MAILBOX_GLOBAL_BYTES);
-        let mut pending: Vec<(u64, BlindMailboxEnvelope)> = Vec::new();
-        for (_, path) in self.list_segment_files()? {
-            let file = open_segment_nofollow(&path, false)?;
-            let mut bytes = Vec::new();
-            file.take(read_cap.saturating_add(1))
-                .read_to_end(&mut bytes)
-                .map_err(|e| RelayError::Io(e.to_string()))?;
-            if bytes.len() as u64 > read_cap {
+            if self.cached_disk_bytes.saturating_add(MAILBOX_SEGMENT_MAGIC_V2.len() as u64)
+                > self.global_cap_bytes
+            {
                 return Err(RelayError::BackpressureExceeded);
             }
-            if bytes.len() < MAILBOX_SEGMENT_MAGIC.len()
-                || &bytes[..MAILBOX_SEGMENT_MAGIC.len()] != MAILBOX_SEGMENT_MAGIC
-            {
+            file.write_all(MAILBOX_SEGMENT_MAGIC_V2)
+                .map_err(|e| RelayError::Io(e.to_string()))?;
+            self.cached_disk_bytes = self
+                .cached_disk_bytes
+                .saturating_add(MAILBOX_SEGMENT_MAGIC_V2.len() as u64);
+            return Ok((file, true));
+        }
+        let mut magic = [0u8; 8];
+        file.seek(SeekFrom::Start(0))
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        file.read_exact(&mut magic)
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let format_v2 = if &magic == MAILBOX_SEGMENT_MAGIC_V2 {
+            true
+        } else if &magic == MAILBOX_SEGMENT_MAGIC {
+            false
+        } else {
+            return Err(RelayError::ConfigInvalid {
+                detail: "unknown mailbox segment magic header".to_owned(),
+            });
+        };
+        Ok((file, format_v2))
+    }
+
+    /// Replays valid metadata records from all segments, truncating any torn tail after a crash.
+    pub fn reload(&mut self, now_ns: i64) -> Result<(), RelayError> {
+        use std::io::{Read, Seek, SeekFrom};
+        self.queues.clear();
+        self.seen_ids.clear();
+        self.acked_ids.clear();
+        self.next_seq = 0;
+        let _ = self.prune_expired(now_ns)?;
+        let read_cap = self.global_cap_bytes.min(MAX_MAILBOX_GLOBAL_BYTES);
+        let mut pending: Vec<([u8; 32], IndexedEnvelope)> = Vec::new();
+        let mut scratch: Vec<u8> = Vec::new();
+        let mut total_bytes = 0u64;
+
+        for (day_bucket, path) in self.list_segment_files()? {
+            let mut file = open_segment_nofollow(&path, false)?;
+            let file_len = file
+                .metadata()
+                .map_err(|e| RelayError::Io(e.to_string()))?
+                .len();
+            if file_len > read_cap {
+                return Err(RelayError::BackpressureExceeded);
+            }
+            if file_len < MAILBOX_SEGMENT_MAGIC_V2.len() as u64 {
+                total_bytes = total_bytes.saturating_add(file_len);
                 continue;
             }
-            let mut pos = MAILBOX_SEGMENT_MAGIC.len();
+            let mut magic = [0u8; 8];
+            file.seek(SeekFrom::Start(0))
+                .map_err(|e| RelayError::Io(e.to_string()))?;
+            if file.read_exact(&mut magic).is_err() {
+                total_bytes = total_bytes.saturating_add(file_len);
+                continue;
+            }
+            let format_v2 = if &magic == MAILBOX_SEGMENT_MAGIC_V2 {
+                true
+            } else if &magic == MAILBOX_SEGMENT_MAGIC {
+                false
+            } else {
+                total_bytes = total_bytes.saturating_add(file_len);
+                continue;
+            };
+
+            let mut pos = magic.len() as u64;
             let mut valid_end = pos;
-            while pos + 4 <= bytes.len() {
-                let len = u32::from_le_bytes([
-                    bytes[pos],
-                    bytes[pos + 1],
-                    bytes[pos + 2],
-                    bytes[pos + 3],
-                ]) as usize;
-                let end = pos.saturating_add(4).saturating_add(len).saturating_add(32);
-                if len == 0 || len > MAX_SEGMENT_RECORD_BYTES || end > bytes.len() {
+            let mut len_buf = [0u8; 4];
+            let mut trailer = [0u8; 32];
+
+            while pos.saturating_add(4) <= file_len {
+                if file.read_exact(&mut len_buf).is_err() {
                     break;
                 }
-                let payload = &bytes[pos + 4..pos + 4 + len];
-                let trailer = &bytes[pos + 4 + len..end];
-                if !bool::from(sha256_32(payload).ct_eq(trailer)) {
+                let len = u32::from_le_bytes(len_buf);
+                let len_usize = len as usize;
+                let end = pos
+                    .saturating_add(4)
+                    .saturating_add(u64::from(len))
+                    .saturating_add(32);
+                if len_usize == 0 || len_usize > MAX_SEGMENT_RECORD_BYTES || end > file_len {
                     break;
                 }
-                if !precheck_segment_json_depth(payload, MAX_SEGMENT_JSON_DEPTH) {
+                if scratch.len() < len_usize {
+                    scratch.resize(len_usize, 0);
+                }
+                if file.read_exact(&mut scratch[..len_usize]).is_err() {
                     break;
                 }
-                let Ok(rec) = serde_json::from_slice::<SegmentRecord>(payload) else {
+                if file.read_exact(&mut trailer).is_err() {
+                    break;
+                }
+                let payload = &scratch[..len_usize];
+                if !bool::from(sha256_32(payload).ct_eq(&trailer)) {
+                    break;
+                }
+                let Some(rec) = Self::decode_segment_record(payload, format_v2) else {
                     break;
                 };
                 match rec {
                     SegmentRecord::Deposit { seq, env } => {
-                        self.mailbox.next_seq = self.mailbox.next_seq.max(seq);
-                        pending.push((seq, env));
+                        self.next_seq = self.next_seq.max(seq);
+                        pending.push((
+                            env.recipient_node_id,
+                            IndexedEnvelope {
+                                seq,
+                                envelope_id: env.envelope_id,
+                                expires_ns: env.expires_ns,
+                                day_bucket,
+                                record_offset: pos,
+                                payload_len: len,
+                                format_v2,
+                            },
+                        ));
                     }
                     SegmentRecord::Ack {
                         recipient_node_id,
@@ -1959,64 +2098,163 @@ impl SegmentedMailboxStore {
                 pos = end;
                 valid_end = end;
             }
-            if valid_end < bytes.len() {
+            drop(file);
+            if valid_end < file_len {
                 let wf = open_segment_nofollow(&path, true)?;
-                wf.set_len(valid_end as u64)
+                wf.set_len(valid_end)
                     .map_err(|e| RelayError::Io(e.to_string()))?;
                 wf.sync_all().map_err(|e| RelayError::Io(e.to_string()))?;
+                total_bytes = total_bytes.saturating_add(valid_end);
+            } else {
+                total_bytes = total_bytes.saturating_add(file_len);
             }
         }
-        pending.sort_by_key(|(seq, _)| *seq);
-        for (seq, env) in pending {
-            if self
-                .acked_ids
-                .contains(&(env.recipient_node_id, env.envelope_id))
-                || env.expires_ns <= now_ns
-                || env.expires_ns.saturating_sub(now_ns) > MAX_PUSH_BOX_TTL_NS
-                || self.mailbox.seen_ids.contains_key(&env.envelope_id)
-                || self.mailbox.pending_count() >= MAX_MAILBOX_ENVELOPES
+        self.cached_disk_bytes = total_bytes;
+
+        pending.sort_by_key(|(_, entry)| entry.seq);
+        let mut active_count = 0usize;
+        for (recipient_node_id, entry) in pending {
+            if self.acked_ids.contains(&(recipient_node_id, entry.envelope_id))
+                || entry.expires_ns <= now_ns
+                || entry.expires_ns.saturating_sub(now_ns) > MAX_PUSH_BOX_TTL_NS
+                || self.seen_ids.contains_key(&entry.envelope_id)
+                || active_count >= MAX_MAILBOX_ENVELOPES
                 || self
-                    .mailbox
                     .queues
-                    .get(&env.recipient_node_id)
+                    .get(&recipient_node_id)
                     .is_some_and(|q| q.len() >= MAX_MAILBOX_PER_RECIPIENT_V3)
             {
                 continue;
             }
-            self.mailbox
-                .seen_ids
-                .insert(env.envelope_id, env.expires_ns);
-            self.mailbox
-                .queues
-                .entry(env.recipient_node_id)
+            self.seen_ids.insert(entry.envelope_id, entry.expires_ns);
+            self.queues
+                .entry(recipient_node_id)
                 .or_default()
-                .push((seq, env));
+                .push(entry);
+            active_count = active_count.saturating_add(1);
         }
         Ok(())
     }
 
-    /// Deposits an opaque envelope durably into the active daily segment file.
-    pub fn deposit(&mut self, env: BlindMailboxEnvelope, now_ns: i64) -> Result<u64, RelayError> {
-        let env_clone = env.clone();
-        self.mailbox.deposit(env, now_ns)?;
-        let seq = self.mailbox.next_seq;
-        if let Err(e) = self.append_record(
-            now_ns,
-            &SegmentRecord::Deposit {
-                seq,
-                env: env_clone.clone(),
-            },
-        ) {
-            let _ = self
-                .mailbox
-                .ack(env_clone.recipient_node_id, &[env_clone.envelope_id]);
-            self.mailbox.seen_ids.remove(&env_clone.envelope_id);
-            return Err(e);
+    fn read_indexed_envelope(
+        &self,
+        file_cache: &mut std::collections::BTreeMap<i64, std::fs::File>,
+        scratch: &mut Vec<u8>,
+        entry: &IndexedEnvelope,
+    ) -> Result<PeekedEnvelope, RelayError> {
+        use std::io::{Read, Seek, SeekFrom};
+        if let std::collections::btree_map::Entry::Vacant(e) = file_cache.entry(entry.day_bucket) {
+            let path = self.segment_path(entry.day_bucket);
+            let file = open_segment_nofollow(&path, false)?;
+            e.insert(file);
         }
+        let file = file_cache
+            .get_mut(&entry.day_bucket)
+            .ok_or_else(|| RelayError::Io("missing cached segment handle".to_owned()))?;
+        file.seek(SeekFrom::Start(entry.record_offset))
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let mut len_buf = [0u8; 4];
+        file.read_exact(&mut len_buf)
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let len = u32::from_le_bytes(len_buf);
+        if len != entry.payload_len || len as usize > MAX_SEGMENT_RECORD_BYTES {
+            return Err(RelayError::Io("segment record length mismatch".to_owned()));
+        }
+        let len_usize = len as usize;
+        if scratch.len() < len_usize {
+            scratch.resize(len_usize, 0);
+        }
+        file.read_exact(&mut scratch[..len_usize])
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let mut trailer = [0u8; 32];
+        file.read_exact(&mut trailer)
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let payload = &scratch[..len_usize];
+        if !bool::from(sha256_32(payload).ct_eq(&trailer)) {
+            return Err(RelayError::Io(
+                "segment record integrity check failed".to_owned(),
+            ));
+        }
+        match Self::decode_segment_record(payload, entry.format_v2) {
+            Some(SegmentRecord::Deposit { seq, env }) if seq == entry.seq => Ok(PeekedEnvelope {
+                seq,
+                envelope: env,
+            }),
+            _ => Err(RelayError::Io("segment record decode mismatch".to_owned())),
+        }
+    }
+
+    /// Deposits an opaque envelope durably into the active daily `0600` segment file.
+    pub fn deposit(&mut self, env: BlindMailboxEnvelope, now_ns: i64) -> Result<u64, RelayError> {
+        self.purge_expired_index(now_ns);
+        if env.envelope_id == [0u8; 16]
+            || env.recipient_node_id == [0u8; 32]
+            || env.sender_node_id == [0u8; 32]
+        {
+            return Err(RelayError::ConfigInvalid {
+                detail: "mailbox envelope_id and node IDs must be non-zero".to_owned(),
+            });
+        }
+        if env.mls_ciphertext.is_empty() {
+            return Err(RelayError::ConfigInvalid {
+                detail: "mailbox ciphertext must not be empty".to_owned(),
+            });
+        }
+        if env.mls_ciphertext.len() > MAX_MAILBOX_CIPHERTEXT_BYTES {
+            return Err(RelayError::PushBoxTooLarge {
+                bytes: env.mls_ciphertext.len(),
+            });
+        }
+        if env.expires_ns <= now_ns
+            || env.expires_ns.saturating_sub(now_ns) > MAX_PUSH_BOX_TTL_NS
+            || self.seen_ids.contains_key(&env.envelope_id)
+        {
+            return Err(RelayError::NonceReplayed);
+        }
+        if self.pending_count() >= MAX_MAILBOX_ENVELOPES
+            || self.seen_ids.len() >= MAX_MAILBOX_SEEN_IDS
+            || self
+                .queues
+                .get(&env.recipient_node_id)
+                .is_some_and(|q| q.len() >= MAX_MAILBOX_PER_RECIPIENT_V3)
+        {
+            return Err(RelayError::BackpressureExceeded);
+        }
+        let seq = self
+            .next_seq
+            .checked_add(1)
+            .ok_or(RelayError::BackpressureExceeded)?;
+        let recipient = env.recipient_node_id;
+        let envelope_id = env.envelope_id;
+        let expires_ns = env.expires_ns;
+        let day_bucket = now_ns.div_euclid(MAILBOX_SEGMENT_WINDOW_NS);
+        let (mut file, format_v2) = self.open_or_init_active_segment(day_bucket)?;
+        let (record_offset, payload_len) = Self::append_record_to_file(
+            &mut file,
+            &mut self.cached_disk_bytes,
+            self.global_cap_bytes,
+            &SegmentRecord::Deposit { seq, env },
+            format_v2,
+        )?;
+        file.sync_all().map_err(|e| RelayError::Io(e.to_string()))?;
+        self.next_seq = seq;
+        self.seen_ids.insert(envelope_id, expires_ns);
+        self.queues
+            .entry(recipient)
+            .or_default()
+            .push(IndexedEnvelope {
+                seq,
+                envelope_id,
+                expires_ns,
+                day_bucket,
+                record_offset,
+                payload_len,
+                format_v2,
+            });
         Ok(seq)
     }
 
-    /// Non-destructively peeks unexpired envelopes for `recipient_node_id`.
+    /// Non-destructively peeks unexpired envelopes for `recipient_node_id` on demand from disk.
     pub fn peek(
         &mut self,
         recipient_node_id: [u8; 32],
@@ -2024,11 +2262,34 @@ impl SegmentedMailboxStore {
         limit: usize,
         now_ns: i64,
     ) -> Vec<PeekedEnvelope> {
-        self.mailbox
-            .peek(recipient_node_id, after_seq, limit, now_ns)
+        self.purge_expired_index(now_ns);
+        if limit == 0 {
+            return Vec::new();
+        }
+        let max_items = limit.min(MAX_MAILBOX_PER_RECIPIENT_V3);
+        let matches: Vec<IndexedEnvelope> = self
+            .queues
+            .get(&recipient_node_id)
+            .map(|q| {
+                q.iter()
+                    .filter(|entry| entry.seq > after_seq && entry.expires_ns > now_ns)
+                    .take(max_items)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut file_cache = std::collections::BTreeMap::new();
+        let mut scratch = Vec::new();
+        let mut out = Vec::with_capacity(matches.len());
+        for entry in &matches {
+            if let Ok(peeked) = self.read_indexed_envelope(&mut file_cache, &mut scratch, entry) {
+                out.push(peeked);
+            }
+        }
+        out
     }
 
-    /// Durably records acknowledgments and removes envelopes from the active queue.
+    /// Durably records acknowledgments in a single batched `sync_all()` and removes queue entries.
     pub fn ack(
         &mut self,
         recipient_node_id: [u8; 32],
@@ -2036,28 +2297,52 @@ impl SegmentedMailboxStore {
         now_ns: i64,
     ) -> Result<usize, RelayError> {
         let mut unique = std::collections::BTreeSet::new();
-        let mut acked = 0usize;
+        let mut to_ack = Vec::new();
         for id in envelope_ids {
             if !unique.insert(*id) {
                 continue;
             }
             let belongs_to_recipient = self
-                .mailbox
                 .queues
                 .get(&recipient_node_id)
-                .is_some_and(|q| q.iter().any(|(_, env)| env.envelope_id == *id));
-            if !belongs_to_recipient {
-                continue;
+                .is_some_and(|q| q.iter().any(|entry| entry.envelope_id == *id));
+            if belongs_to_recipient {
+                to_ack.push(*id);
             }
-            self.append_record(
-                now_ns,
+        }
+        if to_ack.is_empty() {
+            return Ok(0);
+        }
+        let day_bucket = now_ns.div_euclid(MAILBOX_SEGMENT_WINDOW_NS);
+        let (mut file, format_v2) = self.open_or_init_active_segment(day_bucket)?;
+        for id in &to_ack {
+            let _ = Self::append_record_to_file(
+                &mut file,
+                &mut self.cached_disk_bytes,
+                self.global_cap_bytes,
                 &SegmentRecord::Ack {
                     recipient_node_id,
                     envelope_id: *id,
                 },
+                format_v2,
             )?;
-            self.acked_ids.insert((recipient_node_id, *id));
-            acked = acked.saturating_add(self.mailbox.ack(recipient_node_id, &[*id]));
+        }
+        file.sync_all().map_err(|e| RelayError::Io(e.to_string()))?;
+        let mut acked = 0usize;
+        if let Some(q) = self.queues.get_mut(&recipient_node_id) {
+            let before = q.len();
+            q.retain(|entry| !unique.contains(&entry.envelope_id));
+            acked = before.saturating_sub(q.len());
+        }
+        if self
+            .queues
+            .get(&recipient_node_id)
+            .is_some_and(Vec::is_empty)
+        {
+            self.queues.remove(&recipient_node_id);
+        }
+        for id in to_ack {
+            self.acked_ids.insert((recipient_node_id, id));
         }
         Ok(acked)
     }
@@ -2074,12 +2359,18 @@ impl SegmentedMailboxStore {
                 unlinked = unlinked.saturating_add(1);
             }
         }
+        self.cached_disk_bytes = self.total_disk_bytes()?;
         Ok(unlinked)
     }
 
     /// Returns total pending unacknowledged envelopes.
     pub fn pending_count(&self) -> usize {
-        self.mailbox.pending_count()
+        self.queues.values().map(Vec::len).sum()
+    }
+
+    /// Returns cached total bytes occupied on disk by active segment files.
+    pub fn disk_bytes(&self) -> u64 {
+        self.cached_disk_bytes
     }
 }
 
