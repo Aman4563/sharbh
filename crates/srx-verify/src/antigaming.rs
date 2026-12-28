@@ -7,7 +7,7 @@ use std::path::Path;
 /// Maximum timeout (milliseconds) enforced on auto-detected single-branch quick checks.
 pub const QUICK_CHECK_MAX_MS: u64 = 15_000;
 
-/// Ten bypass patch classes rejected by Gate `3-1` (`ADR-0034`).
+/// Thirteen bypass patch classes rejected by Gate `3-1` (`ADR-0034`, `ADR-0038`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AntiGamingRule {
@@ -21,6 +21,26 @@ pub enum AntiGamingRule {
     CargoConfigTamper,
     BuildScriptOrProcMacroTamper,
     ForeignManifestTamper,
+    ReplayTapeTamper,
+    OutboxBypassAttempt,
+    OracleBudgetReplayAttempt,
+}
+
+/// Evaluates a `VerifyLane 2` mutation wall budget, returning fail-closed
+/// [`srx_proto::Unverified::MutationTimeout`] whenever `elapsed_ms > budget_ms`.
+pub fn check_mutation_wall_budget(
+    lane: &str,
+    elapsed_ms: u64,
+    budget_ms: u64,
+) -> Result<(), srx_proto::Unverified> {
+    if elapsed_ms > budget_ms {
+        return Err(srx_proto::Unverified::MutationTimeout {
+            lane: lane.to_owned(),
+            elapsed_ms,
+            budget_ms,
+        });
+    }
+    Ok(())
 }
 
 /// One anti-gaming violation found inside a unified diff.
@@ -308,6 +328,35 @@ pub fn scan_patch_antigaming(unified_diff: &str) -> AntiGamingReport {
                 push_finding(
                     &mut findings,
                     AntiGamingRule::DisabledLintOrSafety,
+                    &current_file,
+                    line_no,
+                    added,
+                );
+            }
+            if code.contains("replay_turns_v2")
+                && (code.contains("DELETE FROM") || code.contains("UPDATE "))
+            {
+                push_finding(
+                    &mut findings,
+                    AntiGamingRule::ReplayTapeTamper,
+                    &current_file,
+                    line_no,
+                    added,
+                );
+            }
+            if code.contains("mcp_read_only_hint_ignored") && code.contains("false") {
+                push_finding(
+                    &mut findings,
+                    AntiGamingRule::OutboxBypassAttempt,
+                    &current_file,
+                    line_no,
+                    added,
+                );
+            }
+            if code.contains("probes_consumed") && code.contains("= 0") {
+                push_finding(
+                    &mut findings,
+                    AntiGamingRule::OracleBudgetReplayAttempt,
                     &current_file,
                     line_no,
                     added,

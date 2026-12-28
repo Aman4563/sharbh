@@ -6,6 +6,7 @@
 pub mod barrier;
 pub mod custody;
 pub mod probe;
+pub mod probe_budget;
 pub mod store;
 pub mod types;
 

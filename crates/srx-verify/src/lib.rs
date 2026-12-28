@@ -27,7 +27,7 @@ pub use advisory::{
 };
 pub use antigaming::{
     AntiGamingFinding, AntiGamingReport, AntiGamingRule, QUICK_CHECK_MAX_MS, QuickCheckPlan,
-    QuickCheckTier, detect_quick_check_plan, scan_patch_antigaming,
+    QuickCheckTier, check_mutation_wall_budget, detect_quick_check_plan, scan_patch_antigaming,
 };
 pub use bench::{
     ADEBENCH_MAX_ABSTENTION_PTS, ADEBENCH_MAX_DOOR_PTS, ADEBENCH_MAX_TIME_PTS,

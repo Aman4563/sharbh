@@ -16,6 +16,7 @@ pub mod mcp_wire;
 mod mdm;
 mod plan;
 pub mod plugin;
+pub mod replay_outbox;
 mod report;
 mod swarm;
 mod sync_queue;
