@@ -48,6 +48,10 @@ Revisit this ADR when:
 * `Tantrh/mandrh` ships its `virtio-vsock` dirty-rect viewport server and SSRF-denying guest egress tunnel.
 * macOS `bhyve` or Windows WHP reaches `Tier1MicroVm` parity with Linux Firecracker.
 
+## Implementation Status
+
+Track A is complete on `origin/main` across five commits: `8d9521400` (core `ADR-0037` contract, `inv-19a`/`inv-19b`, `v2` receipt custody, and `cdp.rs`), `8b5643f86` (live `srxd` viewport RPCs `0x0DA0..=0x0DA5`), `884ae2350` (live Tier A `--remote-debugging-pipe` CDP transport and `srxd` delegation), `19ce399d5` (`0 B JS` `GET /browser` and `POST /browser/*`), and `d899f3413` (`OrchCommands::Viewport` `clap` fix). `Tier B` `Mandrh` guest viewport implementation remains deferred under `Exit Trigger` in `Tantrh/mandrh`.
+
 ## Research Evidence Base
 
 | Paper | Relation | Domain | Grounding in This ADR |

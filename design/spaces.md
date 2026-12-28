@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Implemented (v0.3 Tracks 1-3)
+* **Status:** Implemented (v0.3 Track A Complete)
 * **Date:** `2026-12-28`
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Bots Phase 0/1](./bots.md) | [Identity Core](./identity.md) | [Frontier Brief](./frontier.md) | [Protocols](./protocols.md) | [ADR-0025](../adr/0025-identity.md) | [ADR-0031](../adr/0031-federation.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0036](../adr/0036-spaces.md)
@@ -17,7 +17,7 @@ This RFC defines three sequenced tracks:
 
 * **Track 1 — Cross-Device Supervision:** Risk-split approval preview, `"Edit Before Approve"`, and receipt verification across `srx-mobile` and `0 B JS` `srx-web`.
 * **Track 2 — `14 d` `BlindMailbox` Webhook Buffer:** Zero-SQLite, time-rotated `0600` segment files in `srx-relay` with capability-gated ingress and chunk split support.
-* **Track 3 — Multi-Principal Team Spaces ([ADR-0036](../adr/0036-spaces.md) proposal):** `SpaceMembershipDag` in `srx-kernel` (`L0`), re-exported by `srx-collab` (`L2`), with atomic epoch rotation on member removal.
+* **Track 3 — Multi-Principal Team Spaces ([ADR-0036](../adr/0036-spaces.md)):** `SpaceMembershipDag` in `srx-kernel` (`L0`), re-exported by `srx-collab` (`L2`), with atomic epoch rotation on member removal.
 
 Each track ships independently after its own gate passes. Track 1 does not depend on Track 2 or Track 3.
 
@@ -33,12 +33,12 @@ Each track ships independently after its own gate passes. Track 1 does not depen
 | `ExtTlvEntry` | Length-prefixed extension TLV record (`EXT_TLV_MUST_UNDERSTAND`) in `crates/srx-mobile/src/security.rs`. |
 | `BlindMailbox` | Opaque ciphertext queue in `crates/srx-relay/src/push.rs` with zero plaintext inspection on disk. |
 | `MAX_MAILBOX_TTL_DAYS` | Relay configuration retention cap (`14 d`) in `crates/srx-relay/src/config.rs`. |
-| `MAX_MAILBOX_TTL_SECS` | HTTP deposit TTL cap (`86_400 s`) in `crates/srx-relay/src/gateway.rs` (target: `1_209_600 s`). |
+| `MAX_MAILBOX_TTL_SECS` | HTTP deposit TTL cap (`1_209_600 s`, `14 d`) in `crates/srx-relay/src/gateway.rs`. |
 | `MAILBOX_PAD_SMALL_BYTES` | Canonical `4 KiB` padded mailbox bucket in `crates/srx-relay/src/push.rs`. |
 | `MAILBOX_PAD_LARGE_BYTES` | Canonical `64 KiB` padded mailbox bucket (`4 B` LE prefix + `65,532 B` slot) in `crates/srx-relay/src/push.rs`. |
 | `Space` | Shared team container that holds scoped routines, approval queues, wrapped DEKs, and DAG membership history. |
 | `IdLog` | Single-user causal device DAG defined by [ADR-0025](../adr/0025-identity.md) (uses one `SRX-RK1-` recovery kit). |
-| `SpaceMembershipDag` | Proposed multi-principal membership DAG in `crates/srx-kernel/src/collab/spaces.rs`, separate from `IdLog`. |
+| `SpaceMembershipDag` | Multi-principal membership DAG in `crates/srx-kernel/src/collab/spaces.rs`, separate from `IdLog`. |
 | `PeerRole` | Existing role enum (`Operator`, `Collaborator`, `Observer`, `KioskViewer`, `ClusterNode`) in `crates/srx-proto/src/surfaces.rs`. |
 | `LinearSecretMatcher` | Linear-time secret pattern scanner in `srx-policy` that blocks known token prefixes before egress or preview. |
 | `X-Wing` | Hybrid post-quantum KEM (`ML-KEM` + `X25519`) gated behind opt-in `identity-pqc` per [ADR-0031](../adr/0031-federation.md). |
@@ -293,6 +293,23 @@ flowchart LR
 | Track 1 (`srx-mobile`, `srx-web`) | Frozen `SRX_MOBILE_ABI_VERSION = 1` round-trip; `b"srx.assert.edit.v1"` mismatch rejected; `HTTP 422` zero-echo secret block; `form-action 'self'` + `0 B JS`; atomic `request_id` CAS. |
 | Track 2 (`srx-relay`, `srx-bots`) | `0600` segment persistence across restart; `O_NOFOLLOW` symlink rejection; `60 KiB` chunk / `manifest_sha256` verify; `300 s` incomplete-chunk expiry; `peek`/crash/retry/`ack` zero loss; `HTTP 429` + `Retry-After`; zero `rusqlite` in `cargo tree -p srx-relay`. |
 | Track 3 (`srx-kernel`, `srx-collab`, `srx-policy`) | `RemoveMemberAndRotate` generates fresh DEK; obsolete epoch denied; `KeyEquivocationDetected` halt; `LastAdminProtected`; `inv-18a`/`inv-18b` `TvKiosk` denial; `SpaceSeatLimitExceeded` at seat `65`; `srx-audit.db` `v1` `ext_jcs` reads cleanly. |
+
+---
+
+## Track A Implementation Ledger
+
+All `v0.3` Track A deliverables landed on `origin/main` with zero new root crates and zero SQLite in `srx-relay`:
+
+| Commit | Scope | Key Modules and Tests |
+| :--- | :--- | :--- |
+| `e09fc0f95` | Track 1 (`srx-mobile`, `srx-web`) | Frozen `ABI v1`, `srx.assert.edit.v1`, `ExtTlvEntry`, `PendingEditStore`, `form-action 'self'`, `0 B JS`. |
+| `aaa099164` | Track 2 (`srx-relay`) | `14 d` `0600` `SegmentedMailboxStore`, `60 KiB` chunks, `HTTP 429` + `Retry-After`, `peek`/`ack`, zero SQLite. |
+| `a95cc2f05` | Track 3 (`srx-proto`, `srx-policy`, `srx-kernel`, `srx-collab`, `srx-store`) | `TEAM_SPACES_V1` (`1 << 46`), `0x0DC0..=0x0DCF`, `inv-18a`/`inv-18b`, `SpaceMembershipDag`, `SpacesStore`. |
+| `a0599ac0a` | Live daemon and CLI (`srxd`, `srx`) | Live Space RPCs (`0x0DC0..=0x0DC7`), `srx space` CLI, `spaces_daemon_e2e`. |
+| `0a62499e0` | Two-phase drain core (`srx-bots`) | `RelayWebhookDrainer` (`peek`/`ack`, `14 d` replay) and `relay_peek_ack_e2e`. |
+| `bf37c53d1` | Persistent relay HTTP (`srx-relay`) | `GatewayMailboxBackend` (`14 d` `SegmentedMailboxStore` across restarts) and `gateway_mailbox_persist_e2e`. |
+| `1ba2706e1` | Live HTTP drain (`srx-bots`, `srxd`) | Pure-Rust HTTP `peek`/`ack` drain loop, `srx-bots webhook drain` CLI, `srxd` routine dispatch, `relay_http_drain_e2e`. |
+| `71b893f90` | Web supervision (`srx-web`) | `0 B JS` `GET /spaces` and `POST /spaces/*` routes, two-step `"Edit Before Approve"`, `spaces_web_e2e`. |
 
 ---
 

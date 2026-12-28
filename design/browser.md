@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Implemented (v0.4 Track A)
+* **Status:** Implemented (v0.4 Track A Complete; Tier B Mandrh Deferred)
 * **Date:** `2026-12-28`
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Bots Phase 0/1](./bots.md) | [Team Spaces (`v0.3`)](./spaces.md) | [Frontier Brief](./frontier.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0037](../adr/0037-browser.md)
@@ -16,7 +16,7 @@ This document defines the `v0.4` design for interactive browser takeover, `Mandr
 Three decisions anchor this RFC:
 
 * **Split-Tier Browser Execution:** Static rasterizers remain the default in `srx-webview`. Tier A uses opt-in out-of-process Chromium `Interop` with a strict per-method CDP allowlist. Tier B escalates unverified or hostile origins to `Mandrh` `Tier1MicroVm` (`Firecracker`).
-* **Disjoint Viewport Opcodes:** Keep [ADR-0033](../adr/0033-mandrh.md) `MANDRH_RANGE` (`0x0D90..=0x0D9F`) unchanged. Propose candidate range `0x0DA0..=0x0DAF` (`VIEWPORT_RANGE`) under candidate `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`).
+* **Disjoint Viewport Opcodes:** Keep [ADR-0033](../adr/0033-mandrh.md) `MANDRH_RANGE` (`0x0D90..=0x0D9F`) unchanged. Allocate disjoint range `0x0DA0..=0x0DAF` (`VIEWPORT_RANGE`) under `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`).
 * **Non-Browser YAGNI Appendix:** Defer OpenAPI AOT compilation behind a `>= 3`-workflow trigger and keep native IMAP, SMTP, and JMAP clients out of scope.
 
 ---
@@ -279,6 +279,21 @@ Enforce an explicit state machine inside the mediator and `srxd`:
 | Receipt Prerequisite | Same-origin and cross-origin `SubmitForm` reject absent/expired/replayed receipts using wall-clock `now_ns`; `v2` digest detects payload/file swap. |
 | Tier A Lockdown | Unlisted origin rejected/escalated; `addScriptToEvaluateOnNewDocument`, `setDownloadBehavior`, and `Target.*` rejected; `--remote-debugging-port` and `--no-sandbox` banned; orphan `0700` dir scrubbed after `SIGKILL`. |
 | Tier B `Mandrh` | Absent `Mandrh`/KVM fails closed (no silent Tier A downgrade); unattested socket rejected; oversized `virtio-vsock` rect rejected; `TvKiosk` denied by `inv-19b`. |
+
+---
+
+## Track A Implementation Ledger
+
+All `v0.4` Track A deliverables landed on `origin/main` with zero new root crates and zero embedded browser engines:
+
+| Commit | Scope | Key Modules and Tests |
+| :--- | :--- | :--- |
+| `8d9521400` | Core `ADR-0037` contract | `BROWSER_VIEWPORT_V1` (`1 << 47`), `VIEWPORT_RANGE` (`0x0DA0..=0x0DAF`), `inv-19a`/`inv-19b`, `webview_action_digest_v2`, `0600` nonce custody, `srx-webview/src/cdp.rs`. |
+| `8b5643f86`, `d899f3413` | Live daemon and CLI (`srxd`, `srx`) | Live viewport RPCs (`0x0DA0..=0x0DA5`), `srx viewport` CLI (`OrchCommands::Viewport`), and `viewport_daemon_e2e`. |
+| `884ae2350` | Tier A CDP pipe (`srx-webview`, `srxd`) | Pure-Rust `--remote-debugging-pipe` `CdpPipeTransport`, `TierACdpChildSession`, `cdp-mock`, `srxd` delegation, `cdp_pipe_e2e`, and 3-process `viewport_daemon_e2e`. |
+| `19ce399d5` | Web supervision (`srx-web`) | `0 B JS` `GET /browser` and `POST /browser/*` takeover view and 4-process `browser_takeover_web_e2e`. |
+
+`Tier B` guest execution (the `virtio-vsock` dirty-rect viewport server and SSRF-deny egress tunnel) remains deferred to `Tantrh/mandrh`. See the `Exit Trigger` section in [ADR-0037](../adr/0037-browser.md).
 
 ---
 
