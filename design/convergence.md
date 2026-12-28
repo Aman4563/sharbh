@@ -1,405 +1,587 @@
-# Sharbh Vyuha v0.1.0 Convergence Architecture (`ADR-0040`)
+# Sharbh Vyuha v0.1.0 Convergence Architecture
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Version:** `0.0.1`
+* **Version:** `0.0.1` (target release: `v0.1.0`)
 * **Status:** Draft
-* **Date:** 2026-12-28
+* **Date:** 2026-12-29
+* **Proposed ADR:** `ADR-0040` (pending resolution of `OQ-1`, `OQ-2`, and `OQ-3`)
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Design Index](./README.md) | [Master Architecture](./architecture.md) | [Five-Layer Architecture](./rings.md) | [Release Roadmap](./roadmap.md) | [Sharbh Vyuha](./vyuha.md) | [Frontier Brief](./frontier.md) | [Enterprise Architecture](./enterprise.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0008](../adr/0008-microvm.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0038](../adr/0038-frontier.md) | [Workspace Rules](../AGENTS.md)
+* **References:** [Design Index](./README.md) | [Master Architecture](./architecture.md) | [Five-Layer Architecture](./rings.md) | [Release Roadmap](./roadmap.md) | [Sharbh Vyuha](./vyuha.md) | [Frontier Brief](./frontier.md) | [Assurance](./assurance.md) | [Sovereignty](./sovereignty.md) | [Enterprise Architecture](./enterprise.md) | [Core Principles](../principles/README.md) | [ADR-0001](../adr/0001-ui.md) | [ADR-0002](../adr/0002-crdt.md) | [ADR-0008](../adr/0008-microvm.md) | [ADR-0009](../adr/0009-shulini.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0038](../adr/0038-frontier.md) | [Workspace Rules](../AGENTS.md)
 
---------------------------------------------------------------------------------
+---
 
 ## Overview
 
-This document defines the bounded **Option B** convergence architecture for `v0.1.0` across all four **Sharbh Vyuha** repositories (`Sharbh`, `Mandrh`, `Prangri`, and `Shulni`). It closes every verified functional gap against `next-gen-ade-v1-spec.md` while keeping all four clean-room architecture walls intact.
+This document defines the **Wire-and-Worker Seam Convergence** architecture across four **Sharbh Vyuha** repositories (`Sharbh`, `Mandrh`, `Prangri`, and `Shulni`). It targets the eight gaps in `## The Problem` and keeps clean-room repository boundaries intact.
 
-This design proposes `ADR-0040`, which amends **only** Decision #2 of [ADR-0034](../adr/0034-rings.md) (`v0.1.0` release scope expands from `21` crates to all `44` workspace crates) and amends [ADR-0008](../adr/0008-microvm.md) to unify `Tier1MicroVm` providers behind `SandboxProvider`. It preserves [ADR-0001](../adr/0001-ui.md) (`gpui` desktop default), [ADR-0009](../adr/0009-shulini.md) (Track A pure-Rust wall), [ADR-0033](../adr/0033-mandrh.md) (one-way `mandrh -> sharbh` consumption), [ADR-0034](../adr/0034-rings.md) Decision #1 (`L0`–`L4` monotonic crate DAG with `0` upward edges), and Principles `P-01` through `P-15`.
+Proposed `ADR-0040` waits on `OQ-1`, `OQ-2`, and `OQ-3`. Scope governance against `ADR-0034` Decision #2, `ADR-0008`, `ADR-0038`, `design/roadmap.md`, and `AGENTS.md` §6 stays open under `OQ-3`. This design keeps `ADR-0001` (`gpui` desktop default), `ADR-0009` (Track A pure-Rust boundary), `ADR-0033` (one-way `mandrh` to `sharbh` dependency), `ADR-0034` Decision #1 (`L0`–`L4` DAG), and Principles `P-01` through `P-15`.
 
-Six structural rules define the converged `v0.1.0` release:
+Six rules define the architecture:
 
-1. **Lazy `L2`–`L4` worker fleet:** `srxd` (`L0`, `<50 MiB` idle RSS) stays a small micro-kernel and spawns `L2`–`L4` workers (`srx-index`, `srx-mcp`, `srx-verify`, `srx-oracle`, `srx-collab`, `srx-bots`, `srx-wasm`, `srx-cluster`) on demand over `srx-proto` IPC.
-2. **Wire-ABI diamond for `Mandrh`:** `srx-sandbox` drives out-of-process `Mandrh` Firecracker (`mn-vmm` / `mn-attest`) over `0x0D90..=0x0D9F` RPC alongside `Interop` macOS VZ/`apple/containerization` and Windows `nvx`. `mandrh/sharbh-binaries.lock` stays downstream of released `sharbh` tags.
-3. **Dual-host `StranglerSeam` for `Prangri`:** `srx-ui` ships `gpui 0.3.x` as the default `120 Hz` GPU desktop editor and co-ships `Prangri` (`SRX_GUI_BACKEND=prangri`, `srx-sbc`, `pn-web`) over `srxd` IPC + `srx-kit`. `Prangri` becomes the default only after a measured `120 Hz` GPU compositor beats `gpui`.
-4. **WASI 0.3 lane for `Shulni`:** Compiled `.sn` leaf checks, UI modules, and deterministic eval workloads run inside `L4` `srx-wasm` (`wasmtime 48.0.12`) via `shulni/crates/srx-sn/src/wasm.rs`. Standard `cargo build` needs zero C11/C23 compilers.
-5. **Dual-mode state boundary:** Local `L0` `srxd` stays `100%` SQLite-only (`Local Solo Mode` plus `14 d` `BlindMailbox` relay). Optional `L4` `srx-cluster` adds a PostgreSQL HA `StateSyncAdapter` for `Always-On Team/CI Mode`.
-6. **Software GA decoupled from hardware labs:** Software `v0.1.0` GA ships across `vyuha-manifest.yaml` on 3-OS CI plus signed `ADEMark` and `cagebench` Track B receipts. Physical hardware labs (`G14`, `RP2350`/`G2`, KVM UKI + `DEF-MN-02`, `120 Hz` GPU `Prangri`) publish signed `Hardware-Certified` `0.1.x` badges independently.
+1. **Lazy `L2`–`L4` worker pool:** `srxd` (`L0`) stays under `50 MiB` idle RSS. It spawns `srx-index`, `srx-mcp`, `srx-oracle`, `srx-collab`, `srx-dream`, `srx-bots`, `srx-wasm`, and `srx-cluster` on demand over `srx-proto` IPC.
+2. **Optional `Mandrh` Interop RPC:** `srx-sandbox` drives optional out-of-process `Mandrh` Firecracker (`mn-vmm` / `mn-attest`) over `0x0D90..=0x0D98` RPC. This preserves one-way `ADR-0033` because `Sharbh` releases never wait on `Mandrh`.
+3. **External `Prangri` peer client:** `srx-ui` stays native `gpui 0.3.x`. `Prangri` (`srx-gui`, `srx-sbc`, `pn-web`) connects as an external peer client over `srx-proto` and reports fault telemetry over an IPC opcode.
+4. **Pure-Rust and MVP Wasm eval lane:** `v0.1.0` eval workflows run pure-Rust replay plus optional linear-memory MVP `.wasm` verifiers (`srx_eval_v1`). Full `WASI 0.3` Component Model support moves after `Shulni` gate `G10`.
+5. **Single-owner state boundary:** `L0` `srxd` uses local SQLite WAL only. `srx-collab` uses clean-room `LocalCrdtStore` (zero `loro` or `MPL-2.0`). Optional `L4` PostgreSQL HA custody stays open under `OQ-2`.
+6. **Software GA separate from hardware badges:** Software `v0.1.0` GA relies on 3-OS CI and signed `ADEMark` plus `cagebench` Track B receipts. Release badges live in `features/ledger.yaml` and `tools/srx-xtask/src/package/manifests.rs`. No `vyuha-manifest.yaml` or `.srx/abi-manifest.yaml` file is created, per [design/vyuha.md](./vyuha.md) `NG1`.
+
+Note: `adr/0038-frontier.md` stays `Status: Proposed` until its `CUJ 1` receipt exit trigger completes. Physical hardware labs (`G14`, `RP2350` at `G5`, `7B–14B` at `G2`, KVM UKI plus `DEF-MN-02`, and GPU `Prangri`) publish `Hardware-Certified` `0.1.x` badges independently.
+
+---
+
+## Definitions
+
+| Term | Definition |
+| :--- | :--- |
+| `Sharbh` | Track A pure-Rust Agentic Development Environment (ADE) workspace (`sharbh`). |
+| `Mandrh` | Agentic OS substrate (`mandrh`) that supplies Firecracker microVMs, attestation, and hardened Unified Kernel Image (UKI) recipes. |
+| `Prangri` | Native GUI toolkit (`prangri`) that supplies `srx-gui`, `srx-sbc` single-board clients, and `pn-web`. |
+| `Shulni` | Track B programming language (`.sn`) compiler (`shulni`). |
+| `L0`–`L4` | Monotonic crate layers in `tools/srx-xtask/src/arch.rs`: `L0` (`11` kernel/wire crates), `L1` (`10` local ADE crates), `L2` (`8` index/oracle/collab/dream crates), `L3` (`5` client/relay crates), `L4` (`10` plugin/bot/cluster/wasm crates). |
+| `ADEMark` | Sharbh performance benchmark suite that enforces strict `<50 MiB` `srxd` idle RSS and `<150 ms` cold start. |
+| `cagebench` | Sandbox confinement benchmark suite. Its `Track B` denotes sandbox escape and anti-gaming checks (distinct from `Shulni` Track B). |
+| `ADE-02`, `ADE-05`, `ADE-06` | Specification IDs in external `next-gen-ade-v1-spec.md` for semantic merge conflict detection (`ADE-02`), proof receipts (`ADE-05`), and intent-grouped review (`ADE-06`). |
+| `DEF-MN-02` | Open `Mandrh` defect where cloned twin microVMs can share guest `PRNG` state across multiple C libraries (for example `glibc` and `musl`). |
+| `G2`, `G5`, `G10`, `G14` | Pillar hardware and compiler gates: `G2` (`Shulni` `7B–14B` local model test), `G5` (`RP2350` microcontroller target), `G10` (`Shulni` `10,000` differential fuzz tests for `sn-emit-wasm`), `G14` (Raspberry Pi Zero 2 W display test). |
+| `W1`–`W4`, `VER-SURF-36`, `DESKTOP_ARENA` | `Prangri` GPU compositor waves (`W1`–`W4`), surface parity gate (`VER-SURF-36`), and GPU memory arena v2 (`DESKTOP_ARENA`). |
+| `K-INV-15` | `tools/srx-xtask/src/validate.rs` workspace dependency check run by `cargo xtask validate --all` (or `--k-inv-15`). |
+| `VZ`, `WHP`, `UKI`, `SCIP`, `uffd`, `COB`, `DTO` | Apple Virtualization framework (`VZ`), Windows Hypervisor Platform (`WHP`), Unified Kernel Image (`UKI`), Source Code Intelligence Protocol (`SCIP`), Linux `userfaultfd` (`uffd`), Change Object (`COB`), Data Transfer Object (`DTO`). |
+| `BlindMailbox` | Zero-SQLite `14 d` encrypted mailbox relay inside `srx-relay` for offline-host mobile delivery. |
+| `shadow_outbox` | `srx-kernel.db` table that captures non-reversible outbound calls during replay or eval before credential injection. |
+| `TrustRank 0` | Lowest trust tier (`TrustRank::UntrustedExternal`) for external webhooks, issue bodies, and untrusted web content. |
+| `Bucket N` | Explicit user-visible cost tier badge shown before optional LLM token spend occurs. |
+| `VerifyLane 0/1` | Fast static lint/AST checks (`VerifyLane 0`) and targeted build/test checks (`VerifyLane 1`) in `srx-verify`. |
+| `ResourceLeaseBroker` | `srxd` arbiter that enforces worker memory caps and priority tiers. |
+| `SignedCobStore` | Signed peer-ref object store in `srx-collab` (`CobKind::Review`). |
+| `AgentPolicyGate` | Deny-wins `Cedar` authorization gate enforced before tool calls or egress. |
+| `LinearSecretMatcher` | Linear-time secret scanner that scrubs credentials from logs, webhooks, and receipts. |
+| `srx-agent`, `srx-oracle`, `srx-mcp`, `srx-dream` | `L1` agent loop (`srx-agent`), `L2` blind holdout evaluator (`srx-oracle`), `L2` on-demand MCP client (`srx-mcp`), and `L2` idle rule consolidator (`srx-dream`). |
+| `K8sJobTarget` | Kubernetes Job execution adapter inside `L4` `srx-cluster`. |
+
+### Two-Vocabulary Crosswalk
+
+| User-Facing Primitive | Internal Sharbh Type or Store | Primary Spec Source |
+| :--- | :--- | :--- |
+| `Restore Point` | `snapshot_id` / `HolisticCheckpoint` | [rings.md](./rings.md) |
+| `Task` | `TaskNode` | [architecture.md](./architecture.md) |
+| `Session` | `SessionId` / `replay_turns_v2` | [frontier.md](./frontier.md) |
+| `Permission Scope` | `AgentPolicyGate` (`Cedar` grants) | [rings.md](./rings.md) |
+| `Proof Receipt` | `ReceiptBlobV1` (`BLAKE3` CAS) + `srx-audit.db::verify_receipts` | [frontier.md](./frontier.md) |
+| `Review Bundle` | `ReviewUnit` (`srx-kernel.db` `v15`) | This document (`### 3.`) |
+
+---
 
 ## The Problem
 
-A direct comparison of the four Vyuha repositories (`sharbh`, `mandrh`, `prangri`, `shulni`) against `next-gen-ade-v1-spec.md` and a seven-lens codebase audit expose eight concrete product and engineering gaps:
+A comparison of `sharbh`, `mandrh`, `prangri`, and `shulni` against external `next-gen-ade-v1-spec.md` shows eight gaps:
 
-1. **Fragmented `v0.1.0` supervision loop:** Under [ADR-0034](../adr/0034-rings.md), `v0.1.0` ships only `21` CLI/TUI crates and defers desktop (`srx-ui`), code graph (`srx-index`), on-demand MCP (`srx-mcp`), blind holdouts (`srx-oracle`), mobile/web, bots, intent-grouped review (`ADE-06`), and semantic merge (`ADE-02`) to `v0.2.0`–`v0.4.0`.
-2. **Unwired `Tier1MicroVm` and cross-OS sandbox gaps:** `crates/srx-sandbox/src/provider.rs` returns `PlatformMismatch` on `SandboxTier::Tier1MicroVm` and `suspend()`/`resume()`. `srxd` does not dispatch reserved `0x0D90..=0x0D9F` opcodes yet. `probe.rs` has no execution driver for macOS `apple/containerization` and no probe or driver for Windows `nvx`. `mandrh/crates/mn-vmm/src/fc_launch.rs` is only a `250 ms` smoke probe, and twin-VM `PRNG` reseed (`DEF-MN-02`) remains unverified.
-3. **No unified `ReviewUnit` or turn-boundary semantic conflict guard:** `VerificationEnvelope`, `srx-audit.db`, `HeadlessDiffReview`, `AnchoredReviewComment`, and `srx-index::scip` exist as separate pieces. No unified `ReviewUnit` binds `intent_groups[]`, `semantic_conflicts[]`, `receipt_ids[]`, and persistent `dismissed_feedback[]`. `LocalRefineryQueue` runs textual `git merge-tree` only.
-4. **Incomplete two-way SDLC connectors and sleeping-laptop state gap:** `crates/srx-bots/src/lib.rs` restricts webhooks to `('srx','github','slack','stripe')` and lacks Linear, Jira, CI, Sentry, and Datadog connectors. Pure P2P `iroh` + `loro` cannot receive external webhooks while a laptop sleeps or enforce linearizable team spend and oracle caps across multi-replica K8s pods.
-5. **Unwired `L2`–`L4` stubs:** `srx-collab-worker` sleeps in a `50 ms` loop with hardcoded `[1u8; 32]`, and `srx-dream` runs `--self-test` only.
-6. **Wire, schema, and linter ceiling limits:** `CapFlags` (`u64`) uses `48` of `64` bits (`16` left). Only `48` contiguous `rpc_kind` opcodes (`0x0DD0..=0x0DFF`) remain before `DRIVE_RANGE`. `tools/srx-xtask/src/arch.rs` (`L211`/`L221`) skips non-`srx` crate prefixes silently.
-7. **Broken cross-pillar observability:** `mandrh/crates/mn-cli/src/rpc_router.rs` (`HostRpcFrameHeader`, `12 B`) drops 24-byte `EXT_TAG_TRACE_CTX`. `pn-ffi::RingTelemetrySink` does not bridge into `SrxCapRing`/`srx-telemetry`, and `pn-ffi` panics collapse to `u32::MAX` without metrics.
-8. **Four-pillar onboarding friction:** Exposing four internal brand names (`Sharbh`, `Prangri`, `Shulni`, `Mandrh`), ten binaries, and internal gate codes creates a steep cognitive cliff compared with a single `srx` command and six plain-English primitives.
+1. **Deferred supervision loop:** Under `ADR-0034`, `v0.1.0` ships `21` CLI and TUI crates. Desktop (`srx-ui`), code graph (`srx-index`), MCP (`srx-mcp`), holdouts (`srx-oracle`), mobile/web, bots, `ADE-06`, and `ADE-02` wait for `v0.2.0`–`v0.4.0`.
+2. **Unwired `Tier1MicroVm` and misreported probes:** `crates/srx-sandbox/src/provider.rs::spawn_internal()` returns `PlatformMismatch` on `Tier1MicroVm`, `suspend()`, and `resume()`. Yet `probe_capabilities()` already advertises `Tier1MicroVm` and `Strict`. `probe.rs` lacks Windows `WHP` and `nvx` probes. `mandrh/crates/mn-vmm/src/fc_launch.rs` executes a `250 ms` sleep-and-kill startup check, and `DEF-MN-02` is unverified.
+3. **Fragmented review and conflict state:** `verify_receipts`, `AnchoredReviewComment`, and `srx-index::scip` operate separately. No unified `ReviewUnit` ties intent groups, conflict snapshots, receipt digests, and dismissed findings together.
+4. **Incomplete SDLC providers and offline-host gap:** `crates/srx-bots/src/lib.rs` limits `CHECK (provider IN (...))` to `srx`, `github`, `slack`, and `stripe`. Pure P2P sync misses webhooks while a developer laptop is offline.
+5. **Security and CLI gaps in `srx-collab` and `srx-dream`:** `crates/srx-collab/src/bin/srx-collab-worker.rs` runs a `50 ms` sleep loop outside `--stdio-ipc` and defaults `local_node_id` to `[1u8; 32]` under `--iroh-p2p`. `crates/srx-dream/src/main.rs` exposes `--self-test` only, while `src/worker.rs` already implements `DreamWorker`.
+6. **Wire and linter ceilings:** `CapFlags` (`u64`) uses `48` of `64` bits. Only `48` contiguous `rpc_kind` opcodes (`0x0DD0..=0x0DFF`) remain before `DRIVE_RANGE`. `tools/srx-xtask/src/arch.rs` ignores non-`srx` crate prefixes and skips `[dev-dependencies]` and `[build-dependencies]`.
+7. **Disconnected cross-pillar telemetry:** `mandrh/crates/mn-abi/src/rpc.rs` rejects any non-zero `flags` byte (`ReservedFlagsSet`) and drops trace context. `prangri/crates/pn-ffi/src/lib.rs::srx_ffi_invoke_guarded` maps panics to `SRX_FFI_PANIC_STATUS` (`u32::MAX`) without telemetry counters.
+8. **Four-pillar onboarding cliff:** End users face four internal names, ten binaries, and gate codes instead of one `srx` CLI and six plain-English primitives.
 
-Rescinding `ADR-0001`, `ADR-0009`, `ADR-0033`, and `ADR-0034` to link all four repositories directly would not fix these gaps. It would create a circular `sharbh <-> mandrh/sharbh-binaries.lock` hash cycle, break Windows MSVC (`pn-ffi/build.rs` `-std=c23` and `ar rcs`), break `cargo deny check` (`zlib-rs`/`zbus`/`Unicode-3.0`), replace working `gpui` with a blank CPU `softbuffer` window, and stall GA on physical hardware labs. Option B closes all eight gaps over wire, WASI, and lazy-worker boundaries instead.
+Direct four-repository Cargo linking would introduce `sharbh` and `mandrh/sharbh-binaries.lock` release cycles, license collisions in `deny.toml`, and optional `pn-ffi/build.rs` `-std=c23` / `ar rcs` host build requirements under `link-wave2`/`link-wave3`. Wire, Wasm, and lazy-worker boundaries avoid those collisions.
+
+---
 
 ## Goals
 
-* **G1 — Full `44`-crate `v0.1.0` parity with `<50 MiB` `srxd`:** Ship all `L0`–`L4` crates in `v0.1.0` while keeping `cargo xtask arch check --strict` at `0` upward edges, `srxd` idle RSS under `50 MiB`, and `srxd` cold start under `150 ms` via lazy out-of-process workers.
-* **G2 — Unified `Receipt` and `ReviewUnit` (`ADE-05`, `ADE-06`):** Store immutable `Receipt` bundles in `srxd` CAS with `<4 KiB` SHA-256 pointers in frozen `srx-audit.db` v1 (`0` `ALTER TABLE` changes). Store mutable `ReviewUnit` (`intent_groups[]`, `semantic_conflicts[]`, `receipt_ids[]`, `dismissed_feedback[]`) in additive `srx-kernel.db` (`KERNEL_V15_DDL`, CoW `.pre-v15.bak`) using deterministic AST/SCIP intent grouping (`0` LLM tokens by default).
-* **G3 — Turn-boundary semantic conflict guard (`ADE-02`):** Run three-tier checks at turn and merge boundaries (`Tier 0` `git merge-tree` + `file_edit_intents` `<100 ms`, `Tier 1` `srx-index::scip` export-hash diff on turn commit, `Tier 2` `LocalRefineryQueue` verification) without `O(N^2)` keystroke polling.
-* **G4 — Deterministic replay and built-in eval runner:** Expose a first-class `srx eval` and `srx replay` workflow over `srx-proto/src/frontier.rs` (`0x0DB0..=0x0DBB`), `srx-verify/src/replay.rs`, `srx-oracle`, and `Shulni` `WASI 0.3` `.sn` eval workloads in `srx-wasm`, gated by hard `EvalUsdCap` breakers.
-* **G5 — Unified out-of-process `SandboxProvider` (`ADR-0008` amended):** Wire `srxd` dispatch for `0x0D90..=0x0D9F` (`Mandrh` Linux/appliance Firecracker RPC) alongside `Interop` macOS VZ/`apple/containerization` and Windows `nvx`. Report explicit `SandboxCapability` (`TierA_MemoryFork` vs. `TierB_CowFs` vs. `BestEffort`) per OS and block `Tier A fork_world()` until `DEF-MN-02` passes multi-libc `PRNG` reseed tests.
-* **G6 — Two-way SDLC connectors and dual-mode state store:** Support `GitHub`, `Linear`, `Jira`, `CI`, `Sentry`, and `Datadog` inside `L4` `srx-bots` behind `srx-proxy` allowlists, `TrustRank 0` taint walls, `shadow_outbox`, and webhook correlation IDs. Keep `L0` `srxd` `100%` SQLite-only and add an optional `L4` `srx-cluster` PostgreSQL HA `StateSyncAdapter` for always-on team/webhook deployments.
-* **G7 — Clean wire, ABI, observability, and UX boundaries:** Allocate `EXT_TAG_CAP_EXT_V2` (`0x0009`), disjoint `REVIEW_RANGE` (`0x0DD0..=0x0DDF`) and `SDLC_RANGE` (`0x0DE0..=0x0DEF`), propagate 24-byte `EXT_TAG_TRACE_CTX` through `Mandrh` RPC and `Receipt`, bridge `pn-ffi` telemetry into `srx-telemetry`, and expose a single plain-English `srx` facade with six primitives and one unified `srx doctor`.
-* **G8 — Honest decoupled hardware promotion:** Gate `v0.1.0` GA on 3-OS CI, `cargo deny check`, `arch check --strict`, and signed `ADEMark` + `cagebench` Track B receipts across `vyuha-manifest.yaml`. Promote physical hardware certifications (`G14`, `RP2350`/`G2`, KVM UKI + `DEF-MN-02`, `120 Hz` GPU `Prangri`) as signed `0.1.x` badges without blocking software GA.
+* **G1 — Full `44`-crate build and `<50 MiB` `srxd`:** Ship all `L0`–`L4` crates when `OQ-3` resolves. Keep `srxd` idle RSS under `50 MiB`, steady-state cold start under `150 ms`, and `0` upward DAG edges.
+* **G2 — Unified `ReceiptBlobV1` and `ReviewUnit` (`ADE-05`, `ADE-06`):** Store immutable `ReceiptBlobV1` objects in `srxd` CAS addressed by `32 B` `BLAKE3` digests. Keep `srx-audit.db` frozen at `user_version = 1` with `<4 KiB` summary pointers in `ext_jcs`. Store mutable `ReviewUnit` rows in additive `srx-kernel.db` `v15` with deterministic AST/module intent grouping (`0` LLM tokens by default).
+* **G3 — Turn-boundary conflict guard (`ADE-02`):** Run `Tier 0` (`git merge-tree` plus `file_edit_intents`, `<100 ms`), `Tier 1` (non-truncated `SCIP` export-hash heuristic in `srx-index`), and `Tier 2` (`LocalRefineryQueue`).
+* **G4 — Deterministic replay and MVP Wasm eval runner:** Expose `srx eval` and `srx replay` over `ReplayTurnRecordV2` and `shadow_outbox` with hard `EvalUsdCap` spend limits and optional linear-memory MVP `.wasm` verifiers (`srx_eval_v1`).
+* **G5 — Honest out-of-process `SandboxCapabilities` (`ADR-0008`):** Match `probe_capabilities()` to real executable drivers. Route optional Linux `Mandrh` Firecracker over `0x0D90..=0x0D98` RPC alongside macOS `apple/containerization` and Windows `nvx` (subject to `OQ-1`). Block `ForkTier::TierA` until `DEF-MN-02` passes multi-libc `PRNG` reseed tests.
+* **G6 — Six SDLC providers and clear state custody:** Support `github`, `linear`, `jira`, `ci`, `sentry`, and `datadog` inside `L4` `srx-bots` (alongside existing `srx`, `slack`, and `stripe`). Require human-authored trigger rules before `TrustRank 0` webhooks launch tasks. Resolve optional `L4` PostgreSQL HA custody under `OQ-2`.
+* **G7 — Extensible wire framing and plain-English UX:** Add `EXT_TAG_CAP_EXT_V2` (`0x0009`), `REVIEW_RANGE` (`0x0DD0..=0x0DDF`), `SDLC_RANGE` (`0x0DE0..=0x0DEF`), and negotiated `HOST_RPC_FLAG_EXT_TLV` (`0x0001`). Expose `srx` with six primitives and a four-line `srx doctor`.
+* **G8 — Receipt-backed maturity in existing ledgers:** Gate software `v0.1.0` GA on 3-OS CI, `cargo deny check`, `cargo xtask arch check --strict`, `cargo xtask validate --all`, and signed `ADEMark` plus `cagebench` Track B receipts recorded in `features/ledger.yaml` and `tools/srx-xtask/src/package/manifests.rs`.
+
+---
 
 ## Non-Goals
 
-* **No rescission of core architecture walls:** Do not rescind `ADR-0001`, `ADR-0009`, or `ADR-0033`, and do not amend Principles `P-01` through `P-15`.
-* **No premature `gpui` removal:** Do not remove `gpui` or `gpui-headless` from `srx-ui` until `Prangri` ships a measured `120 Hz` GPU compositor with `DESKTOP_ARENA` v2, CJK IME, and `AccessKit` parity.
-* **No direct cross-repo Cargo linking:** Do not add `mandrh`, `prangri`, or `shulni` crates as workspace members or path dependencies inside `sharbh/Cargo.toml`.
-* **No C11/C23 host build tax:** Do not require `clang`, `-std=c23`, Unix `ar rcs`, or `SRX_SN_BIN` for standard `cargo build` or `cargo test` in `sharbh`.
-* **No Postgres or K8s crates in `L0`–`L3`:** Keep PostgreSQL HA and Kubernetes adapters walled strictly inside `L4` `srx-cluster` (verified by `cargo tree`).
-* **No bundled `GPL-2.0` kernels or UKI images:** Keep Linux guest kernels and UKI images strictly external (`Interop` discovery or user-run `mn-xtask` recipes).
-* **No `ALTER TABLE` on `srx-audit.db` v1:** Keep all `7` append-only tables and RFC 8785 JCS golden vectors unchanged.
+* Do not rescind `ADR-0001`, `ADR-0009`, or `ADR-0033`.
+* Do not remove `gpui` or `gpui-headless` from `srx-ui`.
+* Do not add `mandrh`, `prangri`, or `shulni` crates as workspace members or path dependencies in `sharbh/Cargo.toml`.
+* Do not require C11 or C23 compilers for standard `cargo build` or `cargo test` in `sharbh`.
+* Do not add `vyuha-manifest.yaml` or `.srx/abi-manifest.yaml` (per [design/vyuha.md](./vyuha.md) `NG1`).
+* Do not bundle `GPL-2.0` guest kernels or UKI images.
+* Do not run `ALTER TABLE` on `srx-audit.db` v1 (`7` append-only tables).
+* Do not allow PostgreSQL or Kubernetes crates inside `L0`–`L3`.
+
+---
 
 ## Open Questions
 
-* **OQ-1 — Windows `nvx` runtime pin (`ADR-0008`):** Confirm whether `v0.1.0` Windows `Tier1MicroVm` targets a pinned `microsoft/nvx` CLI binary discovered via `srx doctor` with explicit `Tier2OsSandbox` (`BestEffort`) fallback when WHP or `nvx` is absent, and record the exact SHA-256 manifest schema.
-* **OQ-2 — PostgreSQL driver crate for `L4` `srx-cluster`:** Verify which pure-Rust Postgres client crate (`tokio-postgres` + `deadpool-postgres` vs. `sqlx` runtime-only) clears `sharbh/deny.toml` (`rustls` only, zero `openssl-sys`, zero `MPL-2.0`, zero proc-macro build bloat) behind default-off `--features postgres-sync`.
-* **OQ-3 — `Prangri` GPU backend selection (post-`v0.1.0` `0.1.x` badge):** `blade-graphics` vs. `wgpu` + `vello_hybrid` remains owned by `prangri`'s standalone `desktop-gpu-spike` and does not block `Sharbh v0.1.0` GA.
+Three escalated architecture decisions require author sign-off before `ADR-0040` moves from `Draft` to `Accepted`:
 
-## Critical User Journeys (CUJs)
+| ID | Decision Required | Owner | Blocking Gate |
+| :--- | :--- | :--- | :--- |
+| `OQ-1` | Confirm whether Windows `Tier1MicroVm` (`microsoft/nvx`) stays mandatory in `v0.1.0` (supply pinned version, fixed path, and SHA-256 manifest) or moves to opt-in post-`v0.1.0`. The `provider.rs::probe_capabilities()` accuracy fix applies in both cases. | Maintainer | `0.1.0-alpha.2` |
+| `OQ-2` | Confirm whether `L4` `srx-cluster` stays a zero-dependency `StateSyncAdapter` trait seam (`K-INV-15` intact; PostgreSQL client in `H2` `Tantrh/sharbh-enterprise`) or adds `tokio-postgres` plus `rustls` behind `--features postgres-sync` with a `K-INV-15` exemption and single-owner write partitioning. `LocalCrdtStore` replaces `loro` in both cases. | Maintainer | `0.1.0-alpha.2` |
+| `OQ-3` | Confirm whether `ADR-0040` keeps `44`-crate `v0.1.0` scope (explicitly amend `ADR-0034` Decision #2, `ADR-0008`, `ADR-0038`, `design/roadmap.md`, and `AGENTS.md` §6) or keeps `21`-crate `v0.1.0` and defers `L2`–`L4` to `v0.2.0`–`v0.4.0`. | Maintainer | `ADR-0040` acceptance |
 
-### CUJ 1: Zero-Config Solo Developer Loop (`Local Solo Mode`, `<60 s`)
+---
 
-* **Given:** A developer on macOS, Linux, or Windows with zero `.srx/` config, zero Docker, zero Kubernetes, zero Postgres, and zero C11/C23 compilers.
-* **When:** The developer runs `srx`, chooses `Cloud API (Secret Vault)` or `Offline Local`, asks an agent to fix a multi-file bug, and inspects `srx doctor` and `srx review`.
-* **Then:** `srxd` starts in `<150 ms` under `<50 MiB` idle RSS, isolates edits in a CoW worktree with `0` leaked secret bytes, runs `Quick Check` / `Target Tests`, mints a CAS `Proof Receipt` anchored in frozen `srx-audit.db` v1, and presents a deterministic intent-grouped `Review Bundle` in CLI/TUI or `gpui` desktop (`srx ui`) without exposing internal pillar names or gate codes.
+## Critical User Journeys
 
-### CUJ 2: Parallel Worktrees with Turn-Boundary Semantic Conflict Guard and Review Memory
+### CNV-CUJ-1: Zero-Config Solo Loop (`Local Solo Mode`, `<60 s`)
 
-* **Given:** Three parallel agents edit overlapping Rust or TypeScript modules across three CoW worktrees with `srx-index` (`L2`) active on demand.
-* **When:** Agent 2 commits a turn that changes a public function signature used by Agent 3, and the developer dismisses a noisy lint note on Agent 1's `Review Bundle`.
-* **Then:** `Tier 0` `git merge-tree` + `file_edit_intents` and `Tier 1` `srx-index::scip` export-hash diff detect the cross-branch caller break before PR creation and surface a `SemanticConflict` entry inside the `Review Bundle`. The dismissed note persists in `srx-kernel.db` (`v15` `dismissed_feedback`) and never reappears across CLI, Desktop, Mobile, or GitHub PR sync.
+* **Given:** A developer on macOS, Linux, or Windows has no `.srx/` config, Docker, Kubernetes, PostgreSQL, or C11/C23 compiler.
+* **When:** The developer starts `srx`, selects `Cloud API (Secret Vault)` or `Offline Local`, submits a multi-file fix task, and runs `srx doctor` and `srx review`.
+* **Then:** First-run setup finishes in `<60 s`. `srxd` starts in `<150 ms` under `50 MiB` idle RSS. Edits isolate in a CoW worktree with `0` leaked secret bytes. `VerifyLane 0` and `VerifyLane 1` write a `BLAKE3` CAS `Proof Receipt` anchored in frozen `srx-audit.db` v1 and render a `Review Bundle`.
 
-### CUJ 3: Out-of-Process `Tier1MicroVm` Execution via `Mandrh` RPC and Cross-OS `SandboxProvider`
+### CNV-CUJ-2: Parallel Worktrees and Persistent Dismissed Findings
 
-* **Given:** A developer runs an untrusted repository in `SupervisedWave` mode on Linux (with `Mandrh` `mn-vmm` available), macOS 26+ Apple Silicon (`apple/containerization`), or Windows (`nvx` WHP).
-* **When:** `srx-agent` requests `SandboxTier::Tier1MicroVm` and invokes a build command and outbound package fetch.
-* **Then:** `srx-sandbox` dispatches over `0x0D90..=0x0D9F` (carrying 24-byte `EXT_TAG_TRACE_CTX`) to `Mandrh` on Linux or the OS `Interop` provider on macOS/Windows, routes egress through host `srx-proxy` with `0` secrets inside the guest, records `SandboxCapability` honestly in `srx doctor`, and blocks `Tier A fork_world()` on hosts without verified `DEF-MN-02` `PRNG` reseed support.
+* **Given:** Three agents edit shared modules in three CoW worktrees with `srx-index` (`L2`) active.
+* **When:** Agent 2 commits a public signature change used by Agent 3, and the developer dismisses a noisy lint finding on Agent 1.
+* **Then:** `Tier 0` `git merge-tree` and `Tier 1` `SCIP` export-hash comparison record a `SemanticConflict` entry in the `Review Bundle`. The dismissal persists in `review_dismissed_feedback` across CLI, Desktop, and Mobile sync while that row remains active.
 
-### CUJ 4: Deterministic Session Replay and `Shulni` `WASI 0.3` Model/Rule Evaluation
+### CNV-CUJ-3: Out-of-Process `Tier1MicroVm` Dispatch
 
-* **Given:** A team wants to test a new frontier or local model and an updated `.agents/rules/` file against `25` recorded historical tasks.
+* **Given:** A developer runs an untrusted repository on Linux (with optional `Mandrh` `mn-vmm`), macOS 26+ Apple Silicon (`apple/containerization`), or Windows (`nvx`, per `OQ-1`).
+* **When:** `srx-agent` requests `SandboxTier::Tier1MicroVm` and executes a build with outbound fetches.
+* **Then:** `srx-sandbox` routes Linux requests over `0x0D90..=0x0D98` RPC (with negotiated `EXT_TAG_TRACE_CTX`) or invokes the pinned OS `Interop` driver. Egress crosses host `srx-proxy` with `0` guest secrets. `srx doctor` prints accurate `SandboxCapabilities`, and `WorldForkV2` rejects `ForkTier::TierA` until `DEF-MN-02` passes.
+
+### CNV-CUJ-4: Deterministic Replay and MVP Wasm Evaluation
+
+* **Given:** A team compares a candidate model and updated rules against `25` recorded tasks.
 * **When:** The engineer runs `srx eval --suite history --model candidate-x --cap-usd 10`.
-* **Then:** `srx-verify` replays each task from its `Restore Point` using `ReplayTapeV2` (`0x0DB0..=0x0DBB`), traps non-reversible external calls in `shadow_outbox` before credential injection, runs `.sn` deterministic verifier workloads inside `L4` `srx-wasm` (`WASI 0.3`), stops immediately if `EvalUsdCap` trips, and outputs a comparative `Proof Receipt` report (pass rate, conflict rate, token cost, trace IDs).
+* **Then:** The `srxd` eval coordinator replays each task from its `Restore Point` with `ReplayTapeV2` and traps external mutations in `shadow_outbox`. Optional `.wasm` verifiers execute in `srx-wasm` under the `srx_eval_v1` linear-memory MVP ABI. Runs halt cleanly at `EvalUsdCap` with per-task resume checkpoints and a CAS comparison report.
 
-### CUJ 5: Always-On Team SDLC Webhooks and Sleeping-Laptop Mobile Approvals (`Always-On Team/CI Mode`)
+### CNV-CUJ-5: Two-Way SDLC Webhooks and Mobile Approvals
 
-* **Given:** A team deploys `L4` `srx-cluster` with optional `--features postgres-sync` (PostgreSQL HA `StateSyncAdapter`) and connects GitHub, Linear, and Sentry webhooks through `srx-bots`.
-* **When:** A Sentry alert or Linear issue triggers a fix task while the lead engineer's laptop is closed, and the agent reaches an irreversible `ExternalMutation` gate.
-* **Then:** `srx-bots` tags the webhook payload `TrustRank::UntrustedExternal` (`0`), deduplicates via webhook correlation IDs, executes inside an isolated sandbox, pushes a risk-tiered `MobileApprovalCard` via `srx-relay` / PostgreSQL HA state, verifies the phone's signed Ed25519 `ApprovalReceipt`, and posts a compact `Proof Receipt` card back to Linear and GitHub without any raw secret exposure or webhook ping-pong loop.
+* **Given:** A team enables `srx-bots` with human-authored trigger rules for GitHub, Linear, and Sentry webhooks (plus `OQ-2` state sync when deployed always-on).
+* **When:** A webhook matches a trusted trigger rule while the developer laptop is offline, and the agent reaches an `ExternalMutation` gate.
+* **Then:** `srx-bots` verifies HMAC signatures, tags inbound text `TrustRank 0`, enforces `hop_count <= 2`, and runs inside an isolated sandbox. It sends a risk-tiered `MobileApprovalCard` with untrusted prose visually separated, verifies the signed Ed25519 `ApprovalReceipt`, and posts a compact `Proof Receipt` comment.
 
-### CUJ 6: Non-Disruptive `Prangri` `StranglerSeam` Preview and Hardware Badge Promotion (`0.1.x`)
+### CNV-CUJ-6: External `Prangri` Peer Client Preview
 
-* **Given:** A developer runs `Sharbh v0.1.0` with `gpui 0.3.x` as the default `120 Hz` desktop shell, and later wants to test `Prangri` (`SRX_GUI_BACKEND=prangri`) or deploy `srx-sbc` on a `512 MiB` ARM board.
-* **When:** The developer launches `SRX_GUI_BACKEND=prangri srx ui` (or installs a signed `0.1.x` `Hardware-Certified` `vyuha-manifest.yaml` promotion after `Prangri` GPU passes `W1`–`W4`/`VER-SURF-36`).
-* **Then:** Both `gpui` and `Prangri` connect to the same `srxd` daemon over `srx-proto` + `srx-kit`, `pn-ffi` telemetry bridges into `srx-telemetry` with `pn_ffi_panic_total` visibility, and any regression rolls back in one restart (`SRX_GUI_BACKEND=gpui`) with zero loss of sessions or `Restore Points`.
+* **Given:** A developer runs `Sharbh` with native `gpui 0.3.x` desktop (`srx-ui`).
+* **When:** The developer starts the standalone `Prangri` `srx-gui` peer client against the same `srxd` socket.
+* **Then:** Both clients speak `srx-proto` over the same daemon state. `Prangri` reports `pn_ffi_panic_total` and `gpu_reset_total` over the generic `srx-proto` client telemetry opcode. If `srx-gui` stops, `srx-ui`, sessions, and `Restore Points` stay intact.
 
---------------------------------------------------------------------------------
+---
 
-## Technical Plan (Architecture)
+## Technical Plan
 
-Option B converges all four **Sharbh Vyuha** pillars at `v0.1.0` over explicit wire, WASI, and lazy-worker seams. Every `L0`–`L4` monotonic dependency wall stays enforced, and zero sibling repository crates enter `sharbh/Cargo.toml`.
+### 1. System Topology and Lazy Worker Pool
 
-### 1. System Topology and Lazy `L2`–`L4` Worker Fleet
-
-`srxd` (`L0`, `<50 MiB` idle RSS, `<150 ms` cold start) stays a minimal micro-kernel supervisor. It never links `rustls`, `iroh`, `wasmtime`, `tree-sitter`, `hyper`, `reqwest`, `postgres`, `kube`, `gpui`, `pn-*`, `sn-*`, or `mn-*`. Instead, `srxd` spawns `L2`–`L4` worker binaries lazily on first RPC and reaps idle workers through `ResourceLeaseBroker`.
+`srxd` (`L0`, `<50 MiB` idle RSS, `<150 ms` cold start) supervises lazy `L2`–`L4` worker binaries over `srx-proto` IPC. It never links `rustls`, `iroh`, `wasmtime`, `tree-sitter`, `hyper`, `reqwest`, `postgres`, `kube`, `gpui`, `pn-*`, `sn-*`, `mn-*`, `srx-sn`, or `srx-sbc`.
 
 ```mermaid
 flowchart TD
-    Facade["Single UX Facade: srx CLI, srx-tui, srx-ui (gpui default)"] --> Daemon["srxd L0 Micro-Kernel (under 50 MiB RSS, SQLite only)"]
-    Prangri["Prangri Peer Client (SRX_GUI_BACKEND=prangri, srx-sbc, pn-web)"] -. "srx-proto + srx-kit StranglerSeam" .-> Daemon
-    Mobile["srx-mobile and srx-web (L3)"] -. "srx-relay (14d BlindMailbox)" .-> Daemon
+    Facade["UX Surface: srx CLI, srx-tui, srx-ui (gpui only)"] --> Daemon["srxd L0 Micro-Kernel (under 50 MiB RSS, SQLite WAL)"]
+    Prangri["Prangri External Peer (srx-gui, srx-sbc, pn-web)"] -.->|"srx-proto + client telemetry"| Daemon
+    Mobile["srx-mobile and srx-web (L3)"] -.->|"srx-relay (14 d BlindMailbox)"| Daemon
 
-    Daemon -->|"L0 Local Storage"| DB["srx-kernel.db v15 + Frozen srx-audit.db v1 + CAS"]
-    Daemon -->|"0x0D90..=0x0D9F + TRACE_CTX"| Sandbox["srx-sandbox L0 Router"]
-    Sandbox -. "Out-of-Process RPC" .-> Mandrh["Mandrh Firecracker VMM and Attest (Linux)"]
-    Sandbox -. "Out-of-Process Interop" .-> OsVm["macOS apple/containerization and Windows nvx"]
+    Daemon -->|"L0 Storage"| DB["srx-kernel.db v15 + Frozen srx-audit.db v1 + BLAKE3 CAS"]
+    Daemon -->|"0x0D90..=0x0D98 + optional EXT_TLV"| Sandbox["srx-sandbox L0 Router"]
+    Sandbox -.->|"Optional Interop RPC"| Mandrh["Mandrh Firecracker VMM and Attest (Linux)"]
+    Sandbox -.->|"Optional Interop CLI"| OsVm["macOS apple/containerization and Windows nvx (OQ-1)"]
 
-    Daemon -. "Lazy IPC (L2)" .-> L2["srx-index (SCIP), srx-mcp, srx-oracle, srx-collab, srx-dream"]
-    Daemon -. "Lazy IPC (L4)" .-> Wasm["srx-wasm (wasmtime 48.0.12 WASI 0.3)"]
-    Shulni["Shulni .sn Compiled Wasm (srx-sn wasm.rs)"] --> Wasm
-    Daemon -. "Lazy IPC (L4)" .-> Bots["srx-bots (6 SDLC Connectors, srx-bots.db)"]
-    Daemon -. "Lazy IPC (L4)" .-> Cluster["srx-cluster (K8sJobTarget + Optional Postgres HA StateSyncAdapter)"]
+    Daemon -.->|"Lazy IPC (L2)"| L2["srx-index, srx-mcp, srx-oracle, srx-collab, srx-dream"]
+    Daemon -.->|"Lazy IPC (L4)"| Wasm["srx-wasm (MVP .wasm srx_eval_v1)"]
+    Daemon -.->|"Lazy IPC (L4)"| Bots["srx-bots (6 SDLC providers, srx-bots.db v2)"]
+    Daemon -.->|"Optional L4 (OQ-2)"| Cluster["srx-cluster (K8sJobTarget + StateSyncAdapter)"]
 ```
 
-* **Zero upward edges across all prefixes (`arch.rs`):** `tools/srx-xtask/src/arch.rs` keeps the exact `44`-crate `LAYER_MAP` (`[11, 10, 8, 5, 10]`) and adds `FORBIDDEN_SIBLING_PREFIXES = ["pn-", "sn-", "mn-"]` before the `dep.starts_with("srx")` filter so sibling crates cannot bypass `cargo xtask arch check --strict`.
-* **Lazy worker lifecycle:** `srxd` maps each `L2`–`L4` RPC range to a `WorkerPoolEntry { binary_name, idle_ttl_secs, max_rss_mib, state }`. Idle `L2`–`L4` workers consume `0 MiB` RAM and `0 ms` boot time in `Local Solo Mode`.
+* **Complete dependency check (`arch.rs`):** `tools/srx-xtask/src/arch.rs` scans `[dependencies]`, `[dev-dependencies]`, and `[build-dependencies]`. It blocks `FORBIDDEN_SIBLING_PREFIXES = ["pn-", "sn-", "mn-"]`, `FORBIDDEN_SIBLING_NAMES = ["srx-sn", "srx-sbc"]`, and path prefixes `mandrh/`, `prangri/`, and `shulni/`.
+* **Worker pool lifecycle:** `WorkerPoolEntry` specifies `{ binary_name, cli_args, idle_ttl_secs, max_rss_mib, spawn_timeout_ms, max_restarts, priority }`. Stopped workers use `0 MiB` of worker RSS after `idle_ttl_secs`.
+* **Active RSS and fault control:** `ResourceLeaseBroker` enforces one global active-worker RSS ceiling and priority order (`Interactive > Verification > Eval > BackgroundBot`). Exceeded `max_rss_mib` triggers graceful terminate-and-respawn. Repeated crashes use exponential backoff (`1 s` to `60 s`) and `srxd` reaps orphan child PIDs on startup.
 
-### 2. Wire Protocol Extensions, Capability Negotiation, and Trace Context
+### 2. Wire Protocol Extensions and Trace Context
 
-To stop `CapFlags` (`u64`, `48/64` bits used) exhaustion and keep all `rpc_kind` ranges disjoint, `crates/srx-proto/src/version.rs` adds one TLV extension tag and two disjoint `16`-opcode blocks:
+`crates/srx-proto/src/version.rs` adds one extension TLV tag and two disjoint `16`-opcode blocks (`16` opcodes stay free at `0x0DF0..=0x0DFF`):
 
-| Wire Constant | Value | Owner Crate | Purpose |
+| Wire Constant | Value | Owner | Status / Purpose |
 | :--- | :--- | :--- | :--- |
-| `EXT_TAG_CAP_EXT_V2` | `0x0009` | `srx-proto` | Carries a sorted list of UTF-8 capability tokens (`"review.v1"`, `"sdlc.v1"`, `"sandbox.tier1.v1"`, `"sync.pg.v1"`) so future capabilities never exhaust `CapFlags` (`u64`). Leaves `0x0008` open for `design/assurance.md`. |
-| `REVIEW_RANGE` | `0x0DD0..=0x0DDF` | `srx-proto`, `srxd` | `CMD_REVIEW_UNIT_GET` (`0x0DD0`), `CMD_REVIEW_UNIT_LIST` (`0x0DD1`), `CMD_REVIEW_DISMISS_FEEDBACK` (`0x0DD2`), `CMD_REVIEW_CONFLICTS_CHECK` (`0x0DD3`), `CMD_RECEIPT_FETCH` (`0x0DD4`), `CMD_EVAL_RUN_START` (`0x0DD5`), `CMD_EVAL_RUN_STATUS` (`0x0DD6`), `CMD_EVAL_RUN_COMPARE` (`0x0DD7`). |
-| `SDLC_RANGE` | `0x0DE0..=0x0DEF` | `srx-proto`, `srx-bots` | `CMD_SDLC_CONNECTOR_STATUS` (`0x0DE0`), `CMD_SDLC_WEBHOOK_INGEST` (`0x0DE1`), `CMD_SDLC_ISSUE_SYNC` (`0x0DE2`), `CMD_SDLC_RECEIPT_POST` (`0x0DE3`), `CMD_SDLC_CURSOR_RESET` (`0x0DE4`). |
+| `EXT_TAG_CAP_EXT_V2` | `0x0009` | `srx-proto` | Length-prefixed UTF-8 token list (`u16` count + `u16` len bytes; max `64` tokens, `4 KiB`). Leaves `0x0008` open for [design/assurance.md](./assurance.md). |
+| `MANDRH_RANGE` | `0x0D90..=0x0D9F` | `srx-proto`, `srxd` | Existing `0x0D90..=0x0D96` (`HostStatus`, `WorldFork`, `WorldCommit`, `WorldAbort`, `AttestQuote`, `UkiStatus`, `UkiBless`); new `HostStatusV2` (`0x0D97`), `WorldForkV2` (`0x0D98`); `0x0D99..=0x0D9F` reserved. |
+| `REVIEW_RANGE` | `0x0DD0..=0x0DDF` | `srx-proto`, `srxd` | Assigned `0x0DD0..=0x0DD7`; `0x0DD8..=0x0DDF` reserved. |
+| `SDLC_RANGE` | `0x0DE0..=0x0DEF` | `srx-proto`, `srx-bots` | Assigned `0x0DE0..=0x0DE4`; `0x0DE5..=0x0DEF` reserved. |
 
-* **Cross-pillar trace propagation (`Mandrh`):** `mandrh/crates/mn-abi/src/rpc.rs` and `mandrh/crates/mn-cli/src/rpc_router.rs` keep the `12`-byte `HostRpcFrameHeader` backward compatible and set flag bit `HOST_RPC_FLAG_TRACE_CTX = 0x0001` to append a `24`-byte `EXT_TAG_TRACE_CTX` trailer (`TraceId(16) || SpanId(8)`). `srxd` attaches the active turn trace context on every `0x0D90..=0x0D9F` call, and `Mandrh` echoes the same trace ID into `AttestationAuditRecord` and `IntentPatch`.
-* **Unified ABI manifest:** A single checked ledger (`.srx/abi-manifest.yaml`, validated by `cargo xtask docs check`) tracks all five ABI version counters (`PROTO_MAJOR/MINOR`, `SRX_MOBILE_ABI_VERSION`, `SRX_ABI_VERSION`, `PN_HOST_ABI_VERSION`, `mn-abi-v1`).
+* **Backward-compatible `Mandrh` TLV trailer:** `mandrh/crates/mn-abi/src/rpc.rs` keeps the `12 B` `HostRpcFrameHeader`. After capability negotiation, senders set `HOST_RPC_FLAG_EXT_TLV = 0x0001` and append a length-prefixed TLV trailer **after** the payload (excluded from `payload_len`). Tag `EXT_TAG_TRACE_CTX = 0x0001` carries `24 B` (`TraceId(16) || SpanId(8)`). Decoders reject `flags & !0x0001 != 0`. Older `N-1` peers receive `flags = 0` only.
+* **Strict DTO evolution:** All v1 wire structs use `#[serde(deny_unknown_fields)]`. Additive evolution uses new `EXT_TAG_CAP_EXT_V2` tokens and new opcodes, never new fields inside v1 DTOs.
+* **ABI counter verification:** `tools/srx-xtask/src/validate.rs` and existing C-header `_Static_assert` checks validate `PROTO_MAJOR/MINOR`, `SRX_MOBILE_ABI_VERSION`, `SRX_ABI_VERSION`, `PN_HOST_ABI_VERSION`, and `mn-abi-v1` directly (no `.srx/abi-manifest.yaml`).
 
-### 3. Unified `Receipt` (CAS + Frozen Audit v1) and Mutable `ReviewUnit` (`KERNEL_V15_DDL`)
+#### Opcode-to-DTO Mapping
 
-Sharbh separates immutable proof evidence from mutable review state so `srx-audit.db` stays frozen at `user_version = 1` with zero `ALTER TABLE` changes and zero `64 KiB` `ext_jcs` overflow risk:
+| Opcode | Name | Request DTO | Response DTO |
+| :--- | :--- | :--- | :--- |
+| `0x0DD0` | `CMD_REVIEW_UNIT_GET` | `ReviewUnitIdReq` | `ReviewUnitSummary` |
+| `0x0DD1` | `CMD_REVIEW_UNIT_LIST` | `ReviewUnitListReq` | `Vec<ReviewUnitSummary>` |
+| `0x0DD2` | `CMD_REVIEW_DISMISS_FEEDBACK` | `DismissedFeedbackRecord` | `DismissAck` |
+| `0x0DD3` | `CMD_REVIEW_CONFLICTS_CHECK` | `ConflictCheckReq` | `Vec<SemanticConflict>` |
+| `0x0DD4` | `CMD_RECEIPT_FETCH` | `CasDigestReq` | `ReceiptBlobV1` |
+| `0x0DD5` | `CMD_EVAL_RUN_START` | `EvalRunSpec` | `EvalRunStatusResp` |
+| `0x0DD6` | `CMD_EVAL_RUN_STATUS` | `EvalRunIdReq` | `EvalRunStatusResp` |
+| `0x0DD7` | `CMD_EVAL_RUN_COMPARE` | `EvalCompareReq` | `EvalRunReport` |
+| `0x0DE0` | `CMD_SDLC_CONNECTOR_STATUS` | `EmptyReq` | `Vec<SdlcSyncCursor>` |
+| `0x0DE1` | `CMD_SDLC_WEBHOOK_INGEST` | `SdlcWebhookEnvelope` | `WebhookIngestAck` |
+| `0x0DE2` | `CMD_SDLC_ISSUE_SYNC` | `SdlcIssueSyncReq` | `SdlcSyncCursor` |
+| `0x0DE3` | `CMD_SDLC_RECEIPT_POST` | `SdlcReceiptPostReq` | `SdlcPostAck` |
+| `0x0DE4` | `CMD_SDLC_CURSOR_RESET` | `SdlcCursorResetReq` | `SdlcSyncCursor` |
 
-1. **Immutable `Receipt` in CAS + `srx-audit.db` v1:** Every verified change writes one canonical `ReceiptBlobV1` (`receipt_id`, `task_id`, `session_id`, `snapshot_id`, `base_commit`, `diff_hash`, `trace_ctx`, `commands[]`, `test_summary`, `runtime_probes`, `semantic_conflicts[]`, `policy_audit`, `cost`) into `srxd` CAS addressed by `BLAKE3` digest. `srx-audit.db::verify_receipts` stores only a compact `<4 KiB` JCS summary pointer (`receipt_cas_digest`, `snapshot_id`, `diff_hash`, `verdict`, `trace_id`) inside `ext_jcs`.
-2. **Mutable `ReviewUnit` in `srx-kernel.db` (`KERNEL_V15_DDL`):** Advancing `KERNEL_SCHEMA_VERSION` from `14` (`80` tables) to `15` (`84` tables, guarded by OS CoW `.pre-v15.bak` backup) adds four `STRICT` tables:
-   * `review_units` (`review_id BLOB(16)`, `task_id`, `change_id`, `base_commit`, `intent_groups_cas_digest BLOB(32)`, `latest_receipt_digest BLOB(32)`, `conflict_state TEXT`, `updated_ns`).
-   * `review_dismissed_feedback` (`dismissal_id BLOB(16)`, `repo_id`, `rule_or_finder_id`, `symbol_fingerprint BLOB(32)`, `reason`, `actor_id`, `created_ns`, `UNIQUE(repo_id, rule_or_finder_id, symbol_fingerprint)`).
-   * `semantic_conflict_snapshots` (`conflict_id BLOB(16)`, `worktree_a`, `worktree_b`, `tier TEXT CHECK(tier IN ('tier0_merge','tier1_scip','tier2_refinery'))`, `symbol_key`, `severity`, `resolved_ns`).
-   * `eval_runs` (`eval_run_id BLOB(16)`, `suite_name`, `candidate_model`, `rules_sha256 BLOB(32)`, `cap_usd_micros`, `spent_usd_micros`, `tasks_total`, `tasks_passed`, `conflicts_count`, `report_cas_digest BLOB(32)`, `status`, `created_ns`).
-3. **Deterministic intent grouping (`0` LLM tokens default):** `srx-vcs` + `srx-index` group changed hunks into `intent_groups[]` by module, symbol call-graph cluster (`SCIP` connected components), and test-to-implementation linkage. Optional LLM phrasing sits behind an explicit user opt-in and `Bucket N` badge so review generation never adds a silent `5K–30K` token tax.
-4. **Cross-surface sync:** `srx-collab` replicates `review_units` and `review_dismissed_feedback` via `loro` CRDT and `SignedCobStore` (`CobKind::Review`) across desktop, CLI, mobile, web, and GitHub PR metadata.
+*(Client telemetry opcode for external `Prangri` peer error counters uses one slot in `0x0DD8..=0x0DDF` or an existing `srx-telemetry` frame assigned in `srx-proto/src/version.rs`.)*
 
-### 4. Turn-Boundary Semantic Conflict Guard (`ADE-02`)
+#### Core DTO Fields (`srx-proto/src/review.rs` and `sdlc.rs`)
 
-To prevent `O(N^2)` CPU and RAM spikes on `16 GiB` laptops (`srx-index` active LSP pool uses `400 MiB–2 GiB`), conflict detection runs strictly at turn and merge boundaries across three tiers:
+| DTO | Fields |
+| :--- | :--- |
+| `ReceiptBlobV1` | `receipt_id: [u8;16]`, `task_id: [u8;16]`, `session_id: [u8;16]`, `snapshot_id: [u8;32]`, `base_commit: [u8;32]`, `diff_blake3: [u8;32]`, `trace_ctx: Option<[u8;24]>`, `commands: Vec<ScrubbedCmd>`, `test_summary: TestSummary`, `semantic_conflicts: Vec<SemanticConflict>`, `policy_audit_id: [u8;16]`, `cost_usd_micros: u64` |
+| `ReviewUnitSummary` | `review_id: [u8;16]`, `task_id: [u8;16]`, `change_id: String`, `base_commit: [u8;32]`, `intent_groups_cas_blake3: [u8;32]`, `latest_receipt_blake3: Option<[u8;32]>`, `conflict_state: ConflictState`, `graph_completeness: GraphCompleteness`, `updated_ns: i64` |
+| `IntentGroup` | `group_id: [u8;16]`, `module_path: String`, `symbol_keys: Vec<String>`, `hunk_ids: Vec<String>`, `test_paths: Vec<String>`, `source: IntentSource` (`DeterministicAst`, `OptInLlm`) |
+| `SemanticConflict` | `conflict_id: [u8;16]`, `worktree_a: String`, `worktree_b: String`, `tier: ConflictTier` (`Tier0Merge`, `Tier1Scip`, `Tier2Refinery`), `symbol_key: String`, `severity: ConflictSeverity` (`Info`, `Warn`, `Block`), `completeness: GraphCompleteness`, `resolved_ns: Option<i64>` |
+| `DismissedFeedbackRecord` | `dismissal_id: [u8;16]`, `repo_id: String`, `rule_or_finding_id: String`, `symbol_fingerprint: [u8;32]`, `reason: String`, `actor_id: String`, `created_ns: i64` |
+| `EvalRunSpec` | `eval_run_id: [u8;16]`, `suite_name: String`, `candidate_model: String`, `rules_sha256: [u8;32]`, `cap_usd_micros: u64`, `exec_mode: ReplayExecMode`, `wasm_verifier_blake3: Option<[u8;32]>` |
+| `EvalRunReport` | `eval_run_id: [u8;16]`, `tasks_total: u32`, `tasks_passed: u32`, `conflicts_count: u32`, `spent_usd_micros: u64`, `report_cas_blake3: [u8;32]`, `status: EvalStatus` |
+| `SdlcProviderKind` | Enum: `Srx`, `GitHub`, `Slack`, `Stripe`, `Linear`, `Jira`, `Ci`, `Sentry`, `Datadog` |
+| `SdlcWebhookEnvelope` | `provider: SdlcProviderKind`, `delivery_id: String`, `origin_trace_id: [u8;16]`, `hop_count: u8`, `trust_rank: u8` (`0`), `payload_sha256: [u8;32]`, `body_cas_blake3: [u8;32]`, `received_ns: i64` |
+| `SdlcSyncCursor` | `provider: SdlcProviderKind`, `external_id: String`, `correlation_id: String`, `last_event_sha256: [u8;32]`, `updated_ns: i64` |
+| `SyncModeKind` | Enum: `LocalSolo`, `AlwaysOnTeamCi` |
+
+### 3. Unified Receipt and ReviewUnit (`KERNEL_V15_DDL`)
+
+1. **`BLAKE3` CAS receipts and frozen `srx-audit.db` v1:** Every verified change writes a `LinearSecretMatcher`-scrubbed `ReceiptBlobV1` to `srxd` CAS addressed by `32 B` `BLAKE3` digest. Note that `srx-audit.db` keeps its existing `SHA-256` `row_hash` and `SHA-384` tree hashes untouched. `verify_receipts.ext_jcs` stores only a `<4 KiB` pointer JSON (`receipt_cas_blake3`, `snapshot_id`, `diff_blake3`, `verdict`, `trace_id`) and fails closed on overflow above `4 KiB`.
+2. **Crash-safe 3-step commit order and GC pins:** Follow the `ADR-0038` order: (a) write CAS blob; (b) insert `srx-kernel.db` row plus `cas_pins` entry; (c) append `srx-audit.db::verify_receipts` row. CAS GC never evicts digests pinned by `verify_receipts`, `review_units`, or `eval_runs`. `AuditStore::export_verified` bundles referenced CAS blobs. Retention and erasure commands delete unpinned user blobs or crypto-shred encrypted payload envelopes while the audit hash chain stays intact.
+3. **Backup and migration (`v14 -> v15`):** Create `.pre-v15.bak` with OS CoW reflink first. Fall back to a synced regular file copy on filesystems without reflink (for example `ext4` or Windows). Keep `.pre-v15.bak` for at least `24 h`; prune it on the next `srxd` startup after `24 h`.
+4. **Additive `KERNEL_V15_DDL` (`80 -> 84` `STRICT` tables):**
+
+```sql
+CREATE TABLE IF NOT EXISTS review_units (
+    review_id BLOB PRIMARY KEY CHECK (length(review_id) = 16),
+    task_id BLOB NOT NULL CHECK (length(task_id) = 16),
+    change_id TEXT NOT NULL,
+    base_commit BLOB NOT NULL CHECK (length(base_commit) = 32),
+    intent_groups_cas_blake3 BLOB NOT NULL CHECK (length(intent_groups_cas_blake3) = 32),
+    latest_receipt_blake3 BLOB NULL CHECK (latest_receipt_blake3 IS NULL OR length(latest_receipt_blake3) = 32),
+    conflict_state TEXT NOT NULL CHECK (conflict_state IN ('Clean','Warn','Blocked','Unknown')),
+    graph_completeness TEXT NOT NULL CHECK (graph_completeness IN ('Exact','Partial','Truncated','UnsupportedLang')),
+    updated_ns INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_review_units_task ON review_units(task_id);
+
+CREATE TABLE IF NOT EXISTS review_dismissed_feedback (
+    dismissal_id BLOB PRIMARY KEY CHECK (length(dismissal_id) = 16),
+    repo_id TEXT NOT NULL,
+    rule_or_finding_id TEXT NOT NULL,
+    symbol_fingerprint BLOB NOT NULL CHECK (length(symbol_fingerprint) = 32),
+    reason TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    created_ns INTEGER NOT NULL,
+    UNIQUE(repo_id, rule_or_finding_id, symbol_fingerprint)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS semantic_conflict_snapshots (
+    conflict_id BLOB PRIMARY KEY CHECK (length(conflict_id) = 16),
+    worktree_a TEXT NOT NULL,
+    worktree_b TEXT NOT NULL,
+    tier TEXT NOT NULL CHECK (tier IN ('tier0_merge','tier1_scip','tier2_refinery')),
+    symbol_key TEXT NOT NULL,
+    severity TEXT NOT NULL CHECK (severity IN ('Info','Warn','Block')),
+    completeness TEXT NOT NULL CHECK (completeness IN ('Exact','Partial','Truncated','UnsupportedLang')),
+    resolved_ns INTEGER NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_conflicts_unresolved ON semantic_conflict_snapshots(resolved_ns);
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+    eval_run_id BLOB PRIMARY KEY CHECK (length(eval_run_id) = 16),
+    suite_name TEXT NOT NULL,
+    candidate_model TEXT NOT NULL,
+    rules_sha256 BLOB NOT NULL CHECK (length(rules_sha256) = 32),
+    cap_usd_micros INTEGER NOT NULL CHECK (cap_usd_micros > 0),
+    spent_usd_micros INTEGER NOT NULL DEFAULT 0 CHECK (spent_usd_micros >= 0),
+    tasks_total INTEGER NOT NULL CHECK (tasks_total >= 0),
+    tasks_passed INTEGER NOT NULL DEFAULT 0 CHECK (tasks_passed >= 0 AND tasks_passed <= tasks_total),
+    conflicts_count INTEGER NOT NULL DEFAULT 0 CHECK (conflicts_count >= 0),
+    resume_cursor INTEGER NOT NULL DEFAULT 0 CHECK (resume_cursor >= 0 AND resume_cursor <= tasks_total),
+    report_cas_blake3 BLOB NULL CHECK (report_cas_blake3 IS NULL OR length(report_cas_blake3) = 32),
+    status TEXT NOT NULL CHECK (status IN ('Queued','Running','PausedCap','Completed','Failed')),
+    created_ns INTEGER NOT NULL
+) STRICT;
+```
+
+5. **Normalized `symbol_fingerprint` and deterministic intent grouping:** Compute `symbol_fingerprint` as `BLAKE3(normalized_ast_kind || '\0' || normalized_name || '\0' || canonical_rel_path)` with whitespace removed so formatting edits do not resurrect dismissed notes. Group changed hunks inside `srx-vcs/src/hunk.rs` by module path and test-file name patterns (`0` LLM tokens; no `tree-sitter` dependency in `srx-vcs`). Optional LLM summaries sit behind a user opt-in and `Bucket N` badge.
+6. **Peer sync:** `srx-collab` replicates `review_units` and `review_dismissed_feedback` with its clean-room `LocalCrdtStore` (`crates/srx-collab/src/crdt.rs`, zero `loro`) and existing `CobKind::Review` (`crates/srx-collab/src/lib.rs:156-160`).
+
+### 4. Turn-Boundary Semantic Conflict Guard
 
 ```mermaid
 flowchart LR
-    Commit["Agent Turn Commit in CoW Worktree"] --> T0["Tier 0 (under 100 ms): git merge-tree + file_edit_intents"]
-    T0 -->|"Textual or Path Overlap"| Flag["Record SemanticConflict in ReviewUnit + SteerDelta"]
-    T0 -->|"Clean Textual Merge"| T1["Tier 1 (Lazy srx-index): SCIP Public Export-Hash Diff"]
-    T1 -->|"Signature or Caller Break"| Flag
-    T1 -->|"Export Hashes Compatible"| T2["Tier 2 (Pre-Merge): LocalRefineryQueue Speculative Build + VerifyLane 0/1"]
-    T2 -->|"Pass"| Ready["ReviewUnit Ready to Land"]
+    Commit["Agent Turn Commit in CoW Worktree"] --> T0["Tier 0 (L1 srx-vcs, under 100 ms): file_edit_intents + git merge-tree"]
+    T0 -->|"Textual or Path Overlap"| Flag["Record SemanticConflict + SteerDelta"]
+    T0 -->|"Clean Textual Merge"| T1["Tier 1 (srxd to L2 srx-index): Normalized SCIP Export Hashes"]
+    T1 -->|"Signature Break or Partial"| Flag
+    T1 -->|"Compatible (Exact)"| T2["Tier 2 (L1 LocalRefineryQueue): Speculative Build + VerifyLane 0/1"]
+    T2 -->|"Pass"| Ready["ReviewUnit Ready"]
     T2 -->|"Fail"| Flag
 ```
 
-* **Tier 0 (`L1` `srx-vcs`, `<100 ms`):** Checks `file_edit_intents` and runs `git merge-tree --write-tree` against active peer worktree heads.
-* **Tier 1 (`L2` `srx-index`, on turn commit):** Computes deterministic `BLAKE3` hashes of exported symbol signatures per modified file via `srx-index::scip::extract_scip_document` and compares against `scip_edges` callers modified in active peer worktrees (`O(changed_exports)` rather than `O(N^2)` full rebuilds).
-* **Tier 2 (`L1` `LocalRefineryQueue`):** Runs speculative merged-tree compile and test checks before human merge approval.
+* **Tier 0 (`L1` `srx-vcs`):** Checks `file_edit_intents` (`srx-kernel.db` existing intent lock records) and probes `git --version` for `git >= 2.38` (`GPL-2.0` `Interop`) with a `100 ms` timeout. Older or missing `git` falls back to `file_edit_intents` only and marks `completeness = Partial`.
+* **Tier 1 (`srxd` -> `L2` `srx-index`):** `srxd` coordinates `L1` to `L2` without any upward crate edge. `crates/srx-index/src/scip.rs` hashes normalized non-truncated signature spans (with zero `160 B` truncation) and propagates `GraphCompleteness` (`Exact`, `Partial`, `Truncated`, `UnsupportedLang`). Supported languages remain `.rs`, `.ts/.tsx`, `.js/.jsx`, `.py`, and `.go`. `Tier 1` is a heuristic early warning, not a substitute for `Tier 2`.
+* **Tier 2 (`L1` `LocalRefineryQueue`):** Runs speculative merged-tree compile and `VerifyLane 0/1` tests before human merge approval.
 
-### 5. Unified Out-of-Process `SandboxProvider` (`ADR-0008` Amended + `Mandrh` RPC)
+### 5. Unified Out-of-Process `SandboxCapabilities`
 
-`crates/srx-sandbox/src/provider.rs` replaces the unconditional `PlatformMismatch` stub for `SandboxTier::Tier1MicroVm` with `Tier1DispatchRouter`, keeping zero VMM crates inside `srxd`:
-
-| Host OS | `Tier1MicroVm` Out-of-Process Backend | `Tier2OsSandbox` Local Fallback | Snapshot & Egress Capability |
+| Host OS | `Tier1MicroVm` Backend | `Tier2OsSandbox` Fallback | Snapshot and Egress |
 | :--- | :--- | :--- | :--- |
-| **Linux (`x86_64` / `aarch64`)** | `MandrhRpcSandbox` (`0x0D90..=0x0D9F` over UDS/`virtio-vsock` to `mn-vmm` Firecracker `>= 1.19.0`) | `bwrap` + `Landlock` + `seccomp-bpf` + `netns` (`Strict`) | `TierA_MemoryFork` gated strictly on passing `DEF-MN-02` multi-libc `PRNG` reseed; `TierB_CowFs` otherwise. |
-| **macOS 26+ Apple Silicon** | `AppleContainerSandbox` (`Interop` CLI driver for `apple/containerization`, APFS `clonefile` CoW) | `Seatbelt` (`BestEffort`, explicit `srx doctor` note) | `TierB_CowFs` + host `srx-proxy` egress; `TierA_MemoryFork` unavailable. |
-| **Windows 10/11 (`x86_64`)** | `NvxSandbox` (`Interop` CLI driver for pinned `microsoft/nvx` on WHP per `ADR-0008` and `OQ-1`) | Job Objects + AppContainer (`BestEffort`) | `TierB_CowFs` + host `srx-proxy` egress; `TierA_MemoryFork` unavailable. |
+| Linux (`x86_64` / `aarch64`) | Optional `MandrhRpcSandbox` (`0x0D90..=0x0D98` over UDS `0600` + `SO_PEERCRED` to `mn-vmm` Firecracker `>= 1.19.0`) | `bwrap` + `Landlock` + `seccomp-bpf` + `netns` (`Strict`) | `ForkTier::TierA` blocked unless `HostStatusV2` reports `prng_reseed_verified == true`; `ForkTier::TierB` (`CoW FS`) otherwise. |
+| macOS 26+ Apple Silicon | `AppleContainerSandbox` (`Interop` CLI driver for `apple/containerization`, APFS `clonefile` CoW) | `Seatbelt` (`BestEffort`) | `ForkTier::TierB` + host `srx-proxy` egress; `TierA` unavailable. |
+| Windows 10/11 (`x86_64`) | `NvxSandbox` (`Interop` CLI driver pending `OQ-1`) | Job Objects + AppContainer (`BestEffort`) | `ForkTier::TierB` + host `srx-proxy` egress; `TierA` unavailable. |
 
-* **Explicit capability reporting:** `SandboxCapabilities` adds `memory_fork_verified: bool` and `backend_kind: SandboxBackendKind`. `srxd` routes `0x0D90..=0x0D96` through `rpc_lanes.rs` (`Lane::Sandbox`) to the out-of-process `Mandrh` socket without linking `mn-vmm`.
-* **Security gate (`DEF-MN-02`):** `CMD_MN_WORLD_FORK` refuses `ForkTier::TierA` unless `CMD_MN_HOST_STATUS` reports `prng_reseed_verified == true`. Hosts without verified `PRNG` reseed stay on `ForkTier::TierB` (CoW storage + fresh guest boot).
-* **Zero circular release cycle:** `sharbh` depends only on `srx-proto` wire definitions (`0x0D90..=0x0D9F`); `mandrh/sharbh-binaries.lock` updates strictly after `sharbh` releases.
+* **Honest capability probes:** Fix `crates/srx-sandbox/src/provider.rs::probe_capabilities()` so it never reports `Tier1MicroVm` or `Strict` unless an executable driver is present and reachable. Add `memory_fork_verified: bool` and `backend_kind: SandboxBackendKind` to `SandboxCapabilities` (`crates/srx-sandbox/src/types.rs`). Fail closed when a policy requests `Strict` and no `Strict` or `Tier1MicroVm` backend exists.
+* **IPC security and hygiene:** Require UDS mode `0600`, `SO_PEERCRED` peer-UID check, per-op timeouts (`5 s` status, `30 s` fork/commit), and orphan Firecracker cleanup on `srxd` restart. Remove `DEFAULT_LOCAL_RPC_PEER_ID` and `DEFAULT_SLOT_A_BACKUP` placeholders in `mandrh/crates/mn-cli/src/rpc_router.rs`.
+* **External CLI pinning:** Require fixed absolute paths, SHA-256 verification, and safe path-canonicalized CoW writeback (no symlink escape) for `apple/containerization` and Windows `nvx`.
 
-### 6. Deterministic Replay and `Shulni` `WASI 0.3` Eval Runner
+### 6. Deterministic Replay and MVP Wasm Eval Runner
 
-The built-in eval harness reuses live Track A replay primitives and executes `Shulni` `.sn` eval/verifier modules without C11/C23 host toolchains:
+* **Layer-clean coordinator:** Keep `srx-verify` strictly in `L1`. Place the `EvalRunner` coordinator in `srxd` (`L0` IPC orchestrator), calling `srx-verify` (`L1`), `srx-oracle` (`L2`), and `srx-wasm` (`L4`) over `srx-proto`.
+* **`ReplayTapeV2` and probe budgets:** Define `ReplayTapeV2` over existing `ReplayTurnRecordV2` (`crates/srx-proto/src/frontier.rs`). Reuse `shadow_outbox` before credential injection. Mint a distinct `campaign_id` per eval run so `srx-oracle`'s `<= 3` holdout probe cap never collides with interactive tasks or leaks holdout text.
+* **Spend limit and crash safety:** Enforce `EvalUsdCap` (`cap_usd_micros`, default `$10`) with `srx-llm::lease::SpendReservationGuard` with automatic drop-release on `SIGINT` and per-task `resume_cursor` checkpoints (`PausedCap`).
+* **Linear-memory MVP `.wasm` (`srx_eval_v1`):** Run optional verifier plugins inside `crates/srx-wasm/src/aot.rs` (`--features aot-wasmtime`, `wasmtime = "=48.0.12"`) with pure-Rust `ParsedWasmModule` fallback when `aot-wasmtime` is off. Freeze `srx_eval_v1` as two core MVP exports (`eval_check(ptr: u32, len: u32) -> u32`, `cabi_realloc`) with `0` ambient WASI imports, fuel limits, and linear-memory caps.
 
-* **Replay spine:** `srx eval` invokes `CMD_EVAL_RUN_START` (`0x0DD5`), which loads historical tasks from `srx-kernel.db::replay_turns_v2` (`0x0DB0..=0x0DBB`), checks out each task's `Restore Point` into a clean CoW worktree, replays recorded turns via `srx-verify/src/replay.rs` (`ReplayExecMode::StubReplayed` or `ReExecutedLive`), and traps non-reversible outbound calls in `shadow_outbox` before `srx-proxy` credential injection.
-* **Cost & thrash guard:** Every eval run requires an explicit `EvalUsdCap` (`cap_usd_micros`, default `$10`) enforced in `srx-llm::SpendLeaseLedger` so candidate sweeps cannot starve interactive quotas.
-* **Pure-Rust `Shulni` `.sn` WASI lane:** `.sn` verifier scripts, static policy checks, and eval workloads compile via `shulni/crates/srx-sn/src/wasm.rs` (`Backend Tier 2`) into content-addressed `.wasm` modules executed inside `L4` `srx-wasm` (`wasmtime = "=48.0.12"`). Standard `sharbh` builds stay `100%` pure Rust (`#![forbid(unsafe_code)]`, zero C23/`ar rcs` breakage on Windows MSVC).
+### 7. Two-Way SDLC Connectors and State Boundary
 
-### 7. Two-Way SDLC Connectors and Dual-Mode State Boundary
+* **Six SDLC providers within nine allowed names:** Keep existing `srx`, `slack`, and `stripe`; add `linear`, `jira`, `ci`, `sentry`, and `datadog` alongside `github` (`6` SDLC providers total). Reconcile `RelayBridgeKind::Discord` in `crates/srx-bots/src/connector.rs` separately.
+* **`srx-bots.db` `v1 -> v2` table-rebuild migration:** Bump `PRAGMA user_version` from `1` to `2` after backup. Rebuild `bot_webhook_seen` and `bot_webhook_dlq` with the expanded `CHECK (provider IN (...))` list (SQLite ignores `CREATE TABLE IF NOT EXISTS` on existing tables). Add:
 
-* **Six-provider SDLC connectors (`L4` `srx-bots`):** Extend `crates/srx-bots/src/lib.rs` (`BOT_STATE_DDL` and `validate_provider_name`) to allow `('srx','github','slack','stripe','linear','jira','ci','sentry','datadog')`, plus an additive `bot_sdlc_cursors` table (`provider`, `external_id`, `correlation_id`, `last_event_sha256`, `updated_ns`).
-* **Anti-injection & anti-loop walls:** Every inbound webhook or issue body enters at `TrustRank::UntrustedExternal` (`0`), crosses `LinearSecretMatcher`, and checks `correlation_id` against outbound `srx` comment digests before spawning a task (preventing infinite bot ping-pong loops). Outbound comments post compact `Proof Receipt` cards through `srx-proxy` allowlists only.
-* **Dual-mode state store (`Local Solo` vs. `Always-On Team/CI`):**
-  * **Local Solo Mode (default, zero Postgres):** `L0` `srxd` runs `100%` on local SQLite WAL (`srx-kernel.db`, frozen `srx-audit.db` v1) with `srx-relay`'s `14 d` zero-SQLite `BlindMailbox` for asynchronous mobile delivery. `srx bots` and `srx sdlc connect` explicitly state when host-online mode is active.
-  * **Always-On Team/CI Mode (optional `L4` `srx-cluster --features postgres-sync`):** Adds `crates/srx-cluster/src/sync.rs` defining `pub trait StateSyncAdapter` (syncing `TaskNode`, `ReviewUnit`, `dismissed_feedback`, `SpendLeaseV1`, `ApprovalReceipt` nonces, and `bot_sdlc_cursors` with linearizable transactions) backed by a pure-Rust TLS (`rustls`) PostgreSQL HA client (resolved under `OQ-2`). A `cargo tree` CI wall forbids any Postgres crate from entering `L0`–`L3`.
+```sql
+CREATE TABLE IF NOT EXISTS bot_sdlc_cursors (
+    provider TEXT NOT NULL CHECK (provider IN ('srx','github','slack','stripe','linear','jira','ci','sentry','datadog')),
+    external_id TEXT NOT NULL,
+    correlation_id TEXT NOT NULL,
+    origin_trace_id BLOB NOT NULL CHECK (length(origin_trace_id) = 16),
+    hop_count INTEGER NOT NULL CHECK (hop_count >= 0 AND hop_count <= 2),
+    last_event_sha256 BLOB NOT NULL CHECK (length(last_event_sha256) = 32),
+    updated_ns INTEGER NOT NULL,
+    PRIMARY KEY (provider, external_id)
+) STRICT;
+```
 
-### 8. Dual-Host `StranglerSeam`, Observability, UX Facade, and `vyuha-manifest.yaml`
+* **`CaMeL`-aligned webhook safety:** Inbound `TrustRank 0` payloads never drive control flow directly. Task dispatch requires a human-authored trusted trigger rule bound to allowlisted senders, per-provider `WebhookProviderProfile` HMAC-SHA256 verification, timestamp skew cap (`<= 300 s`), rate limits, and spend caps. Oversized payloads above `960 KiB` return HTTP `413` and log to DLQ. When `MAX_WEBHOOK_SEEN_NONCES` (`65_536`) fills, fail closed into DLQ. Track `origin_trace_id` and reject cycles with `hop_count > 2` (`LoopDetected` DLQ).
+* **State custody (`OQ-2`):** `Local Solo Mode` runs local SQLite WAL plus `srx-relay`'s `14 d` `BlindMailbox`. `Always-On Team/CI Mode` depends on `OQ-2` (`StateSyncAdapter` trait seam vs. `--features postgres-sync` with single-owner write partitioning: append-only facts in signed log; linearizable `SpendLeaseV1` and single-use `ApprovalReceipt` nonces owned strictly by `srx-cluster`).
 
-* **Dual-host desktop (`ADR-0001` preserved):** `srx-ui` keeps `gpui 0.3.x` as the default `120 Hz` GPU desktop workbench (triage inbox, intent-grouped `Review Bundle` view, inline mid-flight steering, and `gpui-headless` CI oracle). `Prangri` ships opt-in (`SRX_GUI_BACKEND=prangri`, `srx-sbc`, `pn-web`) over `srxd` IPC + `srx-kit`, promoting to default only in a `0.1.x` badge after passing `W1`–`W4`, `DESKTOP_ARENA` v2, CJK IME, and `VER-SURF-36`.
-* **Observability bridges:** Bridge `pn-ffi::RingTelemetrySink` into `SrxCapRing`/`srx-telemetry`, emit scrubbed `pn_ffi_panic_total` and `gpu_reset_total` counters on `srx_ffi_invoke_guarded` failures, and expose `vm_boot_ms`, `vm_uffd_fault_p99_us`, `vm_oom_kills_total`, and bounded stderr tails via `CMD_MN_HOST_STATUS` (`0x0D90`).
-* **Single-product UX facade:** End-user CLI `--help`, TUI chrome, desktop UI, and default error text expose only `srx` and six plain-English primitives (`Restore Point`, `Task`, `Session`, `Permission Scope`, `Proof Receipt`, `Review Bundle`). One unified `srx doctor` reports four clear status lines: **Sandbox**, **Secrets Vault**, **UI Renderer**, and **Sync Mode** (`Local Solo` vs. `Always-On Team/CI`), plus `Software-Oracle` vs. `Hardware-Certified` status per capability.
-* **Release train (`vyuha-manifest.yaml`):** Software `v0.1.0` GA gates on 3-OS CI, `cargo deny check`, `cargo xtask arch check --strict`, `<50 MiB` `srxd`, and signed `ADEMark` + `cagebench` Track B receipts. Physical hardware labs (`G14` Pi Zero 2 W, `RP2350`/`G2`, bare-metal KVM Firecracker UKI + `DEF-MN-02`, `120 Hz` GPU `Prangri`) publish signed `Hardware-Certified` `0.1.x` badges independently.
+### 8. Peer GUI Telemetry, Plain-English UX, and Release Receipts
 
---------------------------------------------------------------------------------
+* **Native `gpui` desktop and external `Prangri` peer:** Keep `srx-ui` native on `gpui 0.3.x` (`--features gpui-native` / `gpui-headless`; note `default = []`). `Prangri` (`srx-gui`, `srx-sbc`, `pn-web`) connects as an external `srx-proto` peer client and never adds a toolkit switch inside `srx-ui/src/backend.rs`.
+* **Observability bridges:** Expose `vm_boot_ms`, `vm_uffd_fault_p99_us`, `vm_oom_kills_total`, `prng_reseed_verified`, and a `4 KiB`-capped stderr tail in `HostStatusV2` (`0x0D97`). Inside `prangri`, emit scrubbed `pn_ffi_panic_total` and `gpu_reset_total` from `prangri/crates/pn-ffi/src/lib.rs::srx_ffi_invoke_guarded` and forward `FfiFaultRing` (`prangri/crates/pn-ffi/src/fault_ring.rs`) snapshots over a generic `srx-proto` client telemetry opcode.
+* **Plain-English UX and `srx doctor --json`:** User-facing help text exposes `srx` and the six primitives in `## Definitions`. `DoctorReport` (`#[serde(default)]` additions) exposes four status lines (`sandbox`, `secrets_vault`, `ui_renderer`, `sync_mode`) plus `certification` (`SoftwareOracle` or `HardwareCertified`).
+* **Release badges:** Record capability maturity and signed `0.1.x` hardware certifications in `features/ledger.yaml` and `tools/srx-xtask/src/package/manifests.rs`.
+
+---
 
 ## Alternatives Considered
 
-### Alternative A: Full Rescission of `ADR-0001`/`0009`/`0033`/`0034` and Direct 4-Repo Linking
+| Alternative | Scope | ADR Impact | Build / License Risk | GA Blocker |
+| :--- | :--- | :--- | :--- | :--- |
+| Direct 4-repo Cargo linking | Single workspace | Cascades across 4 repos | `deny.toml` collisions, `lock` cycle, optional `-std=c23` | 4 physical hardware labs |
+| Keep `ADR-0034` `21`-crate `v0.1.0` | `L0`+`L1` CLI/TUI | None | Lowest | `CUJ 1` receipts only |
+| Phased lockstep convergence (`M0 -> M3B`) | Merged Track A/B | Amends `P-06`, `P-11`, `P-12` | High 4-repo lockstep tax | Unbuilt GPU + `mandrh` split |
+| Zero-Postgres always-on SQLite | Single replica | None | Low | Offline webhooks + HA caps |
+| Continuous keystroke `SCIP` + LLM grouping | Live checks | None | High CPU/RAM + token cost | `16 GiB` laptop saturation |
 
-* **Pros:** Presents one unified workspace build and forces immediate adoption of `Prangri`, `Shulni`, and `Mandrh` inside `Sharbh` at `v0.1.0`.
-* **Cons:** Violates `P-01`, `P-06`, `P-11`, and `P-12`; cascades into `26+` ADRs across four repos; collides on `deny.toml` (`zlib-rs`, `zbus`, `Unicode-3.0`); breaks Windows MSVC (`pn-ffi/build.rs` `-std=c23` and Unix `ar rcs`); creates a circular `sharbh <-> mandrh/sharbh-binaries.lock` hash cycle; replaces working `gpui` with a blank CPU `softbuffer` window; links `srx-sn`/`sn-base` crates slated for deletion (`shulni/adr/0009`); and deadlocks GA on four physical hardware labs.
-* **Reason for Rejection:** Rejected by author after 7-lens Goldfish audit: direct Cargo coupling destroys proven isolation walls without delivering working GPU desktop or live hypervisor runtime any faster than wire/WASI seams.
+* **Direct 4-repo Cargo linking:** Couples `sharbh` and `mandrh/sharbh-binaries.lock` into a release cycle, hits `deny.toml` mismatches (`zlib-rs`, `zbus`, `Unicode-3.0`), pulls optional `pn-ffi/build.rs` `-std=c23` / `ar rcs` host steps, and replaces `gpui` with a CPU-only `softbuffer` backend without GPU compositing.
+* **Keep `ADR-0034` `21`-crate `v0.1.0`:** Ships fastest on `L0`+`L1` CLI/TUI (tracked under `OQ-3` if chosen), but defers desktop, code graph, MCP, holdouts, review, and SDLC features to `v0.2.0`–`v0.4.0`.
+* **Phased lockstep convergence (`M0 -> M3B`):** Amends constitutional principles `P-06`, `P-11`, and `P-12`, halts `shulni/adr/0009` cleanup, and splits `Tantrh/mandrh` before GA.
+* **Zero-Postgres always-on SQLite:** Cannot receive external webhooks on offline laptops or enforce linearizable spend caps across multi-replica Kubernetes pods.
+* **Continuous keystroke `SCIP` and LLM-default grouping:** Pairwise checks across `N` worktrees scale `O(N^2)` and exhaust memory on `16 GiB` laptops (estimated `400 MiB–2 GiB` LSP pool); LLM-default grouping adds an estimated `5K–30K` token cost per diff turn.
 
-### Alternative B: Keep `ADR-0034` `21`-Crate `v0.1.0` Cut Intact and Close Spec Gaps in `v0.2.0`–`v0.4.0` (Option A)
-
-* **Pros:** Ships `Sharbh v0.1.0` fastest on the already-measured `21`-crate `L0+L1` CLI/TUI core (`49 ms` cold start, `13 MiB` idle `srxd`) with zero amendment to `ADR-0034`.
-* **Cons:** Splits desktop (`srx-ui`), code graph (`srx-index`), on-demand MCP (`srx-mcp`), blind holdouts (`srx-oracle`), intent-grouped `ReviewUnit` (`ADE-06`), semantic merge (`ADE-02`), mobile/web, and two-way SDLC connectors across three later minor releases.
-* **Reason for Rejection:** Rejected by author: `v0.1.0` must deliver full functional parity against `next-gen-ade-v1-spec.md` across all `44` crates rather than shipping a CLI/TUI-only first release.
-
-### Alternative C: Phased Lockstep Convergence (`M0 -> M3B`) Merging Track A and Track B (Option C)
-
-* **Pros:** Retains the long-term goal of replacing `gpui` in `M2` and splitting `mandrh-libs` from `mandrh-os` before GA.
-* **Cons:** Requires amending constitutional principles `P-06`, `P-11`, and `P-12`, cancelling `shulni/adr/0009` oracle retirement, splitting `Tantrh/mandrh`, and maintaining synchronized 4-repo lockstep governance across every prerelease.
-* **Reason for Rejection:** Rejected by author: wire/WASI seam convergence achieves full functional parity at `v0.1.0` with much lower governance and maintenance cost.
-
-### Alternative D: Zero-Postgres OSS (`L4` Single-Replica SQLite or Host-Online Only)
-
-* **Pros:** Keeps zero PostgreSQL client crates anywhere in the workspace.
-* **Cons:** Host-online P2P `iroh` + `loro` cannot receive external SDLC webhooks or serve mobile approvals when developer laptops sleep, and single-replica SQLite blocks multi-replica K8s scaling and linearizable team spend/oracle caps in `srx-cluster`.
-* **Reason for Rejection:** Rejected by author: optional `L4`-only `--features postgres-sync` gives teams reliable always-on webhook and multi-replica durability while keeping `L0` `srxd` `100%` SQLite-only for solo laptops.
-
-### Alternative E: Continuous Keystroke Semantic Conflict Checks and LLM-Default Intent Clustering
-
-* **Pros:** Flags cross-branch conflicts seconds earlier and produces prose-rich review summaries.
-* **Cons:** Pairwise rebuilds across `N` active worktrees scale `O(N^2)` and saturate `16 GiB` laptops (`srx-index` active LSP pool uses `400 MiB–2 GiB`), while LLM intent clustering adds a hidden `5K–30K` token tax on every diff turn.
-* **Reason for Rejection:** Rejected by author: three-tier turn-boundary checks (`git merge-tree` -> `SCIP` export-hash diff -> `Refinery`) and deterministic AST/SCIP intent clustering deliver conflict protection and grouped review at `0` LLM tokens.
-
---------------------------------------------------------------------------------
+---
 
 ## Non-Functional Requirements
 
 ### Security and Privacy
 
-* **Zero ambient secrets:** Child tools, microVMs, WASI guests, and SDLC connectors never receive raw API keys, `.env` secrets, or SSH sockets. Host `srx-proxy` injects short-lived credentials only on pinned allowlists after `AgentPolicyGate` (`Cedar`) approves.
-* **Taint and webhook safety:** Every inbound GitHub, Linear, Jira, CI, Sentry, and Datadog payload enters at `TrustRank::UntrustedExternal` (`0`), crosses `LinearSecretMatcher`, and checks `correlation_id` to block webhook ping-pong loops. Non-reversible side effects trap in `shadow_outbox` during replay/eval.
-* **Hypervisor `PRNG` safety (`DEF-MN-02`):** `CMD_MN_WORLD_FORK` blocks `ForkTier::TierA` memory cloning unless `CMD_MN_HOST_STATUS` reports verified multi-libc guest `PRNG` reseed support.
-* **Supply-chain and license boundaries:** Core crates stay `Apache-2.0` (`#![forbid(unsafe_code)]` outside audited `*-sys` leaves), `rustls` only (`openssl-sys` forbidden), zero `GPL-2.0` guest kernels/UKIs bundled in release archives, and zero Postgres or K8s crates in `L0`–`L3` (verified by `cargo tree`).
+* **Zero ambient secrets:** Child tools, microVMs, Wasm plugins, and SDLC connectors receive zero raw API keys, `.env` values, or SSH sockets. Host `srx-proxy` injects short-lived credentials on pinned allowlists after `AgentPolicyGate` approves.
+* **Taint and replay safety:** Webhooks enter at `TrustRank 0`, pass `LinearSecretMatcher`, require trusted trigger rules, and cap cycles at `hop_count <= 2`. `ReceiptBlobV1` scrubs secrets before CAS write. Non-reversible replay actions trap in `shadow_outbox`.
+* **Hypervisor safety:** `WorldForkV2` rejects `ForkTier::TierA` unless `HostStatusV2` reports `prng_reseed_verified == true`.
+* **Supply-chain rules:** Core crates stay `Apache-2.0`, `rustls` only (`openssl-sys` banned), zero bundled `GPL-2.0` kernels/UKIs, and zero PostgreSQL or Kubernetes crates in `L0`–`L3` (`cargo xtask validate --all`).
 
 ### Performance, Memory, and Token Budgets
 
-* **Micro-kernel budgets (`ADEMark` strict `<`):** `srxd` (`L0`) stays `<50 MiB` idle RSS and `<150 ms` steady-state cold start; unused `L2`–`L4` workers consume `0 MiB` RAM and `0 ms` startup when idle; first-call lazy worker spawn stays `<= 50 ms`.
-* **Conflict guard and review budgets:** `Tier 0` `git merge-tree` + `file_edit_intents` runs in `<100 ms`; `Tier 1` `SCIP` export-hash diff scales `O(changed_exports)`; deterministic `ReviewUnit` intent grouping uses `0` LLM tokens.
-* **Eval cost ceilings:** Every `srx eval` invocation enforces a hard `EvalUsdCap` (`cap_usd_micros`, default `$10`) inside `SpendLeaseLedger` so candidate sweeps never starve interactive quotas.
-* **Desktop and observability overhead:** Default `gpui` desktop stays `<= 180 MiB` PSS (`<= 250 MiB` `VmRSS` @ `1440p`) and `0 Hz` dormant; `HostRpcFrameHeader` trace trailer adds `<= 24 B` per `0x0D90..=0x0D9F` call.
+* **`srxd` (`L0`):** Idle RSS `<50 MiB`; steady-state cold start `<150 ms` (`ADEMark` strict upper bound).
+* **Lazy workers:** Stopped workers use `0 MiB` of worker RSS after `idle_ttl_secs`. Fork plus IPC handshake targets `<= 50 ms`; heavy warm-up budgets (`wasmtime` Cranelift, LSP, `iroh`, SQLite WAL) track separately per worker.
+* **Conflict checks and evals:** `Tier 0` targets `<100 ms`; `Tier 1` scales `O(changed_exports)`; deterministic intent grouping uses `0` LLM tokens; `EvalUsdCap` defaults to `$10`.
+* **Desktop and RPC overhead:** `gpui` desktop stays `<= 180 MiB` PSS (`<= 250 MiB` `VmRSS` at `1440p`) and `0 Hz` dormant. `EXT_TAG_TRACE_CTX` adds `28 B` (`4 B` TLV header + `24 B` payload) on traced frames.
 
 ### Rollout, Compatibility, and Rollback
 
-* **Wire and DB compatibility:** `srx-audit.db` stays frozen at `user_version = 1` (`0` `ALTER TABLE` changes). `srx-kernel.db` advances additively `v14 -> v15` after an OS CoW `.pre-v15.bak` backup (`>= 24 h` hold). `EXT_TAG_CAP_EXT_V2` (`0x0009`) and `HOST_RPC_FLAG_TRACE_CTX` remain backward compatible with `N-1` peers.
-* **One-restart rollback switches:** Retain `SRX_GUI_BACKEND=gpui|prangri`, `SRX_SANDBOX_BACKEND=local|mandrh|interop`, and `SRX_SYNC_MODE=solo|postgres` so operators can isolate or roll back any subsystem in one daemon restart without losing sessions or `Restore Points`.
-* **Staged release gates:** Ship `0.1.0-alpha.1` (spine, wire, `KERNEL_V15_DDL`, `arch.rs`), `0.1.0-alpha.2` (44-crate parity, `WASI 0.3` `.sn` evals, 6 SDLC connectors, optional `L4` Postgres), `0.1.0` GA (3-OS CI + signed `ADEMark` + `cagebench` Track B receipts across `vyuha-manifest.yaml`), and `0.1.x` signed `Hardware-Certified` promotions.
+* **Compatibility:** `srx-audit.db` stays frozen at `user_version = 1`. `srx-kernel.db` migrates `v14 -> v15` after `.pre-v15.bak` (`>= 24 h` hold). `EXT_TAG_CAP_EXT_V2` and negotiated `HOST_RPC_FLAG_EXT_TLV` preserve `N-1` peers.
+* **Rollback switches:** `SRX_SANDBOX_BACKEND=local|mandrh|interop` swaps sandboxes (note: switching to `local` changes the isolation boundary). `SRX_SYNC_MODE=solo|postgres` changes sync mode; moving from `postgres` back to `solo` requires an explicit export and reconciliation step.
+* **Crash recovery:** On startup, `srxd` reaps orphan child PIDs and removes leaked temporary CoW worktrees recorded in `worktree_leases` after `SIGKILL`.
+* **Milestones:** `0.1.0-alpha.1` (ADRs, wire, `KERNEL_V15_DDL`, `arch.rs`/`validate.rs`, worker pool), `0.1.0-alpha.2` (sandboxes, evals, stubs closed, 6 SDLC providers, `OQ-1`/`OQ-2` resolved), `0.1.0 GA` (3-OS CI + signed `ADEMark` + `cagebench` Track B receipts).
 
-### Strategic Frameworks Crosswalk
+---
 
-| Framework | Canonical Owner | Option B `v0.1.0` Delta |
+## Risks & Limits
+
+| Risk / Limit | Failure Mode | Mitigation | Detection |
+| :--- | :--- | :--- | :--- |
+| State split-brain (`OQ-2`) | Nonce replay or stale spend cap across SQLite, `LocalCrdtStore`, and Postgres HA | Single owner per consistency class; fail closed on scarce resources during partitions | `postgres_sync_wall.rs` contract test |
+| `Mandrh` hang or skew | `srxd` blocks or sends `flags != 0` to `N-1` peer | Capability-negotiated `HOST_RPC_FLAG_EXT_TLV`, `0600` + `SO_PEERCRED`, per-op timeouts | `mandrh_rpc.rs` `N-1` test + timeouts |
+| `SCIP` false negatives | Unflagged break in >`5`-language repo, macro, or trait impl | Non-truncated span hashes, `GraphCompleteness` flag, mandatory `Tier 2` build/test | `ReviewUnit.graph_completeness` |
+| CAS orphan GC / PII | Missing audit proof blob or unredacted secret in CAS | `ADR-0038` 3-step commit order, `cas_pins`, `LinearSecretMatcher`, crypto-shred erasure | `kernel_v15.rs` pin & scrub tests |
+| Webhook DoS / injection | `TrustRank 0` issue triggers unwanted task or loop | Human-authored trigger rules, HMAC, rate/spend caps, `hop_count <= 2`, `CacheFull` DLQ | `sdlc_connectors.rs` + DLQ metrics |
+| Eval reward hacking | Candidate model reads holdout text or burns quota | Scoped `campaign_id`, `<= 3` probe cap, `shadow_outbox`, `EvalUsdCap` | `eval_runs` status + `SpendReservationGuard` |
+| Active-worker RAM spike | Multiple spawned workers exhaust `16 GiB` laptop | Global `ResourceLeaseBroker` RSS cap, priority preemption, `max_rss_mib` respawn | `sup_pool.rs` pressure test |
+| `44`-crate GA delay (`OQ-3`) | Late `L2`–`L4` bugs stall `v0.1.0` | Explicit `OQ-3` decision gate and phase exit checks | `alpha.1` / `alpha.2` CI gates |
+
+---
+
+## Strategic Frameworks Crosswalk
+
+| Framework | Canonical Owner | Planned Option Delta |
 | :--- | :--- | :--- |
-| SWOT Analysis | [design/sharbh.md](./sharbh.md) | Eliminates direct-linking deadlock while delivering full `44`-crate parity at `v0.1.0`. |
-| STRIDE Threat Model | [design/sharbh.md](./sharbh.md) | Adds `DEF-MN-02` `Tier A` fork gate, 6-provider `TrustRank 0` webhook walls, and `correlation_id` anti-loop guards. |
-| Competitive Positioning & TCO | [design/business.md](./business.md) | Matches all 12 sections of `next-gen-ade-v1-spec.md` at `$0` `Apache-2.0` core plus optional `L4` Postgres HA. |
-| JTBD, Personas, & Switching Costs | [design/gtm.md](./gtm.md) | Unifies onboarding behind one `srx` command and six plain-English primitives (`Local Solo` vs. `Always-On Team/CI`). |
-| FMEA | [design/landscape.md](./landscape.md) | Covers lazy worker spawn failures, `pn_ffi_panic_total`, Firecracker OOM tails, `.pre-v15.bak` rollback, and `EvalUsdCap` trips. |
-| Go-to-Market (GTM) Strategy | [design/gtm.md](./gtm.md) | Ships honest `Software-Oracle` vs. `Hardware-Certified` receipts in `vyuha-manifest.yaml` with zero unmeasured claims. |
+| SWOT Analysis | [sharbh.md](./sharbh.md) | Targets full parity without cross-repo Cargo cycles. |
+| STRIDE Threat Model | [sovereignty.md](./sovereignty.md) | Plans `DEF-MN-02` gate, `TrustRank 0` trigger rules, `SO_PEERCRED`, and `hop_count <= 2`. |
+| Competitive Positioning & TCO | [business.md](./business.md) | Plans `$0` `Apache-2.0` core covering all `12` sections of `next-gen-ade-v1-spec.md`. |
+| JTBD, Personas, & Switching Costs | [gtm.md](./gtm.md) | Plans one `srx` CLI and six plain-English primitives. |
+| FMEA | [architecture.md](./architecture.md) | Plans coverage for worker crashes, `pn_ffi_panic_total`, `.pre-v15.bak` fallback, and `EvalUsdCap`. |
+| Go-to-Market (GTM) Strategy | [gtm.md](./gtm.md) | Plans receipt-derived `Software-Oracle` and `Hardware-Certified` badges in `features/ledger.yaml`. |
 
---------------------------------------------------------------------------------
+---
 
-### Additional Resources
+## Additional Resources
 
-* `next-gen-ade-v1-spec.md` — Target v1 ADE technical specification benchmarked across all four pillars.
-* Option B EGM brainstorm brief (7-lens Goldfish synthesis) — Persistent Option B EGM brainstorm brief incorporating 7 parallel Goldfish reviews.
-* [design/rings.md](./rings.md), [design/roadmap.md](./roadmap.md), [design/frontier.md](./frontier.md), [design/vyuha.md](./vyuha.md) — Existing Sharbh architectural baselines.
-* [mandrh.md](./mandrh.md) ([Tantrh/mandrh](https://github.com/Tantrh/mandrh/blob/main/design/mandrh.md)), [gui.md](./gui.md) / [renderer.md](./renderer.md) ([Tantrh/prangri](https://github.com/Tantrh/prangri/blob/main/design/architecture.md)), and [shulini.md](./shulini.md) ([Tantrh/shulni](https://github.com/Tantrh/shulni/blob/main/design/shulni.md)) — Sibling pillar specifications.
+* `next-gen-ade-v1-spec.md` — External non-repository target ADE specification (`v1` four-phase roadmap).
+* [rings.md](./rings.md), [roadmap.md](./roadmap.md), [frontier.md](./frontier.md), [vyuha.md](./vyuha.md), [assurance.md](./assurance.md) — Sharbh architectural baselines.
+* [mandrh.md](./mandrh.md) ([Tantrh/mandrh](https://github.com/Tantrh/mandrh/blob/main/design/mandrh.md)), [gui.md](./gui.md) / [renderer.md](./renderer.md) ([Tantrh/prangri](https://github.com/Tantrh/prangri/blob/main/design/architecture.md)), [shulini.md](./shulini.md) ([Tantrh/shulni](https://github.com/Tantrh/shulni/blob/main/design/shulni.md)) — Sibling pillar specifications.
 
-### Future Improvements
+---
 
-* **Physical `0.1.x` Hardware-Certified Badges:** Promote `Prangri` (`120 Hz` GPU desktop + `G14` Pi Zero 2 W), `Mandrh` (bare-metal KVM Firecracker UKI + `DEF-MN-02` + `TPM PCR 11`), and `Shulni` (`RP2350` `G5` + `7B–14B` `G2`) as signed `0.1.x` badges once physical hardware labs publish measured receipts.
-* **Post-`0.1.0` `Prangri` Default Cutover:** Flip desktop default from `gpui` to `Prangri` via a future ADR once `Prangri` beats `gpui` on `W1`–`W4`, `DESKTOP_ARENA` v2, CJK IME, and `VER-SURF-36`.
-* **Native `Tree-Sitter` Structural 3-Way Merge:** Extend `Tier 1` `SCIP` conflict detection with clean-room structural auto-merge over workspace `tree-sitter 0.25`.
+## Future Improvements
 
---------------------------------------------------------------------------------
+* **`Prangri` GPU backend choice (post-`v0.1.0`):** `blade-graphics` versus `wgpu` plus `vello_hybrid` stays owned by `prangri`'s standalone spike.
+* **Post-`v0.1.0` `Prangri` default cutover:** Evaluate switching the desktop default only after `Prangri` passes `W1`–`W4`, `DESKTOP_ARENA` v2, CJK IME, `VER-SURF-36`, `<= 180 MiB` PSS, and `120 Hz` p99 frame time `<= 8.3 ms`.
+* **Full `WASI 0.3` Component Model:** Enable `wasmtime-wasi` and `component-model` in `srx-wasm` only after `Shulni` `sn-emit-wasm` passes `G10` (`10,000` differential fuzz programs).
+* **Physical `0.1.x` `Hardware-Certified` badges:** Publish signed badges for `G14` (Pi Zero 2 W), `RP2350` (`G5`), `7B–14B` (`G2`), and bare-metal KVM Firecracker UKI plus `DEF-MN-02` plus `TPM PCR 11`.
+
+---
 
 ## Detailed Implementation Plan
 
-All changes below sequence cleanly across `0.1.0-alpha.1` (wire, schema, lazy workers, `arch.rs`), `0.1.0-alpha.2` (44-crate parity, `WASI 0.3` evals, SDLC connectors, optional `L4` Postgres), and `0.1.0` GA (software train receipts). No Rust implementation code appears here; schemas and API signatures define exact contracts.
+Changes target three milestones: `0.1.0-alpha.1`, `0.1.0-alpha.2`, and `0.1.0 GA`. Each item lists its phase and prerequisites.
 
 ### Target Files to Create/Modify
 
-#### 1. `adr/0040-convergence.md` (Create) & `adr/0034-rings.md`, `adr/0008-microvm.md`, `adr/README.md` (Modify)
+#### 1. `adr/0040-convergence.md` (Create); `adr/0034-rings.md`, `adr/0008-microvm.md`, `adr/0038-frontier.md`, `adr/README.md` (Modify)
 * **Type / Scope:** Architecture Decision Records (`sharbh`).
-* **Proposed Changes:** Author `ADR-0040` amending only `ADR-0034` Decision #2 (`21 -> 44` crates at `v0.1.0` via lazy `L2`–`L4` workers), preserving `ADR-0001`, `ADR-0009`, `ADR-0033`, and `P-01`–`P-15`, and amending `ADR-0008` to unify `Mandrh` (`0x0D90..=0x0D9F` RPC), macOS `apple/containerization`, and Windows `nvx` behind `SandboxProvider`. Add amendment notices to `adr/0034-rings.md` and `adr/0008-microvm.md`, promote `adr/0038-frontier.md` to `Accepted`, and sync `adr/README.md`.
+* **Phase:** `0.1.0-alpha.1` (prereq: `OQ-3`).
+* **Proposed Changes:** Write `ADR-0040` with explicit links to every amended document. Add amendment notices to `adr/0034-rings.md` and `adr/0008-microvm.md`. Replace stale `MIT` wording in `adr/0008-microvm.md` with `Apache-2.0`. Update stale `KERNEL_V13_USER_VERSION = 13` text in `adr/0038-frontier.md` to `v14`. Keep `adr/0038-frontier.md` `Proposed` until its `CUJ 1` receipt exit trigger completes. Sync `adr/README.md`.
 
-#### 2. `crates/srx-proto/src/version.rs`, `crates/srx-proto/src/review.rs` (Create), `crates/srx-proto/src/sdlc.rs` (Create), `crates/srx-proto/src/lib.rs` (Modify)
-* **Type / Scope:** Leaf `#![no_std]` Wire Protocol Contract (`L0`).
-* **Proposed Changes:** Add `EXT_TAG_CAP_EXT_V2: u16 = 0x0009`, `REVIEW_RANGE` (`0x0DD0..=0x0DDF`), and `SDLC_RANGE` (`0x0DE0..=0x0DEF`) in `version.rs` with disjointness unit tests. Define `#[serde(deny_unknown_fields)]` DTOs in `review.rs` (`ReceiptBlobV1`, `ReviewUnitSummary`, `IntentGroup`, `SemanticConflict`, `DismissedFeedbackRecord`, `EvalRunSpec`, `EvalRunReport`) and `sdlc.rs` (`SdlcProviderKind`, `SdlcWebhookEnvelope`, `SdlcSyncCursor`, `SyncModeKind`).
+#### 2. `crates/srx-proto/src/version.rs`, `crates/srx-proto/src/lib.rs` (Modify); `crates/srx-proto/src/review.rs`, `crates/srx-proto/src/sdlc.rs` (Create)
+* **Type / Scope:** Leaf `#![no_std]` wire protocol (`L0`).
+* **Phase:** `0.1.0-alpha.1` (prereq: Item 1).
+* **Proposed Changes:** Add `EXT_TAG_CAP_EXT_V2 = 0x0009`, `HostStatusV2 = 0x0D97`, `WorldForkV2 = 0x0D98`, `REVIEW_RANGE` (`0x0DD0..=0x0DDF`), and `SDLC_RANGE` (`0x0DE0..=0x0DEF`). Mark unassigned tail opcodes reserved. Define the `11` `#[serde(deny_unknown_fields)]` wire structs listed in `### 2.`. Re-export `review` and `sdlc` in `lib.rs`.
 
-#### 3. `crates/srx-store/src/ddl.rs` & `crates/srx-store/src/kernel_db.rs` (Modify)
-* **Type / Scope:** Local SQLite Storage (`L0`).
-* **Proposed Changes:** Bump `KERNEL_SCHEMA_VERSION` from `14` (`80` tables) to `15` (`84` tables) via `KERNEL_V15_DDL` adding `STRICT` tables `review_units`, `review_dismissed_feedback`, `semantic_conflict_snapshots`, and `eval_runs` guarded by OS CoW `.pre-v15.bak` backup. Keep `srx-audit.db` (`audit_db.rs`) untouched at `user_version = 1`; add a `<4 KiB` `verify_receipts` CAS-pointer helper.
+#### 3. `crates/srx-store/src/ddl.rs`, `crates/srx-store/src/kernel_db.rs`, `crates/srx-store/src/audit_db.rs`, `crates/srx-store/src/lib.rs` (Modify)
+* **Type / Scope:** Local SQLite storage (`L0`).
+* **Phase:** `0.1.0-alpha.1` (prereq: Item 2).
+* **Proposed Changes:** Increase `KERNEL_SCHEMA_VERSION` from `14` (`80` tables) to `15` (`84` tables). Add the four `STRICT` tables in `### 3.` to `ddl.rs`. Implement `.pre-v15.bak` CoW backup with regular-copy fallback and `24 h` prune in `kernel_db.rs`. Add the `<4 KiB` `verify_receipts` CAS-pointer helper and blob-bundling export hook in `audit_db.rs` without schema changes. Export `KERNEL_V15_*` constants in `lib.rs`.
 
-#### 4. `crates/srx-sandbox/src/provider.rs`, `crates/srx-sandbox/src/types.rs`, `crates/srx-sandbox-sys/src/probe.rs` (Modify), `crates/srx-sandbox/src/tier1.rs` (Create)
-* **Type / Scope:** Cross-OS `SandboxProvider` & Out-of-Process `Tier1MicroVm` Router (`L0`).
-* **Proposed Changes:** Replace the unconditional `Tier1MicroVm` `PlatformMismatch` return in `provider.rs` with `Tier1DispatchRouter` in `tier1.rs`, dispatching to `MandrhRpcSandbox` (Linux `0x0D90..=0x0D9F` UDS/`vsock` with `HOST_RPC_FLAG_TRACE_CTX`), `AppleContainerSandbox` (macOS 26+ Apple Silicon `apple/containerization` `Interop`), or `NvxSandbox` (Windows WHP `nvx` `Interop`). Add `SandboxCapability` (`TierA_MemoryFork` gated on `prng_reseed_verified`, `TierB_CowFs`, `BestEffort`) in `types.rs` and add `nvx` CLI/WHP probe in `probe.rs`.
+#### 4. `crates/srx-sandbox/src/provider.rs`, `crates/srx-sandbox/src/types.rs`, `crates/srx-sandbox/src/lib.rs`, `crates/srx-sandbox-sys/src/probe.rs` (Modify); `crates/srx-sandbox/src/tier1.rs` (Create)
+* **Type / Scope:** Out-of-process `SandboxCapabilities` router (`L0`).
+* **Phase:** `0.1.0-alpha.2` (prereq: Item 2, Item 13 `mandrh`, `OQ-1`).
+* **Proposed Changes:** Fix `provider.rs::probe_capabilities()` to match live `spawn()` support. Wire `Tier1DispatchRouter` in `tier1.rs` for optional `MandrhRpcSandbox` (`0x0D90..=0x0D98`, UDS `0600` + `SO_PEERCRED`), `AppleContainerSandbox` (pinned path + SHA-256), and `NvxSandbox` (per `OQ-1`). Keep `suspend()`/`resume()` `PlatformMismatch` unless backend supports them. Add `memory_fork_verified` and `backend_kind` to `SandboxCapabilities` and `#[serde(default)]` fields to `DoctorReport` in `types.rs`. Export `tier1` in `lib.rs`. Add `WHP`/`nvx` fields to `HostSandboxProbe` and `probe_windows()` in `probe.rs`.
 
-#### 5. `crates/srxd/src/sup.rs`, `crates/srxd/src/rpc_lanes.rs`, `crates/srxd/src/lib.rs`, `crates/srxd/src/mandrh_viewport.rs` (Modify), `crates/srxd/src/review.rs` (Create)
-* **Type / Scope:** `L0` Micro-Kernel Daemon & Lazy Worker Supervisor.
-* **Proposed Changes:** Add `WorkerPoolEntry` lazy spawn and idle-TTL reaping in `sup.rs` so `L2`–`L4` workers (`srx-index`, `srx-mcp`, `srx-oracle`, `srx-collab`, `srx-dream`, `srx-bots`, `srx-wasm`, `srx-cluster`) stay at `0 MiB` when idle. Wire `rpc_lanes.rs` dispatch for `0x0D90..=0x0D96` (`Lane::Sandbox` to out-of-process `Mandrh` socket), `0x0DD0..=0x0DD7` (`review.rs`), and `0x0DE0..=0x0DE4` (forwarding to lazy `srx-bots`). Propagate `EXT_TAG_TRACE_CTX` end-to-end.
+#### 5. `crates/srxd/src/sup.rs`, `crates/srxd/src/rpc_lanes.rs`, `crates/srxd/src/lib.rs`, `crates/srxd/src/main.rs` (Modify); `crates/srxd/src/mandrh_rpc.rs`, `crates/srxd/src/review.rs`, `crates/srxd/src/eval.rs` (Create)
+* **Type / Scope:** `L0` daemon and lazy worker supervisor.
+* **Phase:** `0.1.0-alpha.1` (prereq: Items 2–3).
+* **Proposed Changes:** Add `WorkerPoolEntry` lazy spawn, `idle_ttl_secs`, `max_rss_mib` respawn, crash backoff, and orphan reaping in `sup.rs`. Keep `mandrh_viewport.rs` strictly on `0x0DA0..=0x0DA5`; put `0x0D90..=0x0D98` dispatch in `mandrh_rpc.rs`. Add `Lane::Sandbox` (`2` permits), `Lane::Review` (`2`), and `Lane::Sdlc` (`2`) in `rpc_lanes.rs`. Put `0x0DD0..=0x0DD4` handlers in `review.rs` and `EvalRunner` orchestration (`0x0DD5..=0x0DD7`) in `eval.rs`. Re-export modules in `lib.rs` and register CLI/startup orphan GC hooks in `main.rs`. *(Note: `srx-cluster` has no `[[bin]]` target today.)*
 
-#### 6. `crates/srx-vcs/src/refinery.rs`, `crates/srx-vcs/src/hunk.rs` (Modify), `crates/srx-index/src/scip.rs`, `crates/srx-index/src/graph.rs` (Modify)
-* **Type / Scope:** Turn-Boundary Semantic Conflict Guard & Deterministic Intent Clustering (`L1`/`L2`).
-* **Proposed Changes:** Add `Tier 0` (`git merge-tree` + `file_edit_intents`) and `Tier 2` (`LocalRefineryQueue`) structured `SemanticConflict` emission in `srx-vcs/src/refinery.rs`, plus deterministic AST/module hunk clustering in `hunk.rs`. Add `export_signature_hashes` and `diff_peer_worktree_exports` in `srx-index/src/scip.rs` and `graph.rs` for `Tier 1` `O(changed_exports)` turn-commit checks.
+#### 6. `crates/srx-vcs/src/refinery.rs`, `crates/srx-vcs/src/hunk.rs`, `crates/srx-vcs/src/lib.rs`, `crates/srx-index/src/scip.rs`, `crates/srx-index/src/store.rs`, `crates/srx-index/src/lib.rs` (Modify)
+* **Type / Scope:** Conflict guard and deterministic hunk grouping (`L1`/`L2`).
+* **Phase:** `0.1.0-alpha.2` (prereq: Item 5).
+* **Proposed Changes:** Add `Tier 0` (`git >= 2.38` probe, `100 ms` timeout, `file_edit_intents` fallback) and `Tier 2` `SemanticConflict` output in `refinery.rs`. Add module-path and test-link hunk grouping in `hunk.rs` without `tree-sitter`. Remove `160 B` truncation in `scip.rs` and add `export_signature_hashes` and `diff_peer_worktree_exports` backed by `store.rs` (not `graph.rs`, which indexes Markdown outliner graphs). Export updated functions in both `lib.rs` files.
 
-#### 7. `crates/srx-verify/src/replay.rs`, `crates/srx-verify/src/engine.rs` (Modify), `crates/srx-verify/src/eval.rs` (Create), `crates/srx-wasm/src/runtime.rs` (Modify)
-* **Type / Scope:** Deterministic Replay, Built-In Eval Runner, and `Shulni` `WASI 0.3` Execution Lane (`L1`/`L4`).
-* **Proposed Changes:** Implement `EvalRunner` in `srx-verify/src/eval.rs` consuming `replay_turns_v2`, `ReplayTapeV2`, and `shadow_outbox` behind mandatory `EvalUsdCap` checks in `SpendLeaseLedger`, emitting CAS `ReceiptBlobV1` comparison reports. Wire `srx-wasm/src/runtime.rs` to execute content-addressed `.wasm` modules emitted by `shulni/crates/srx-sn/src/wasm.rs` (`WASI 0.3`) for deterministic `.sn` verifier and eval workloads.
+#### 7. `crates/srx-verify/src/replay.rs`, `crates/srx-verify/src/lib.rs`, `crates/srx-wasm/Cargo.toml`, `crates/srx-wasm/src/aot.rs`, `crates/srx-wasm/src/main.rs` (Modify)
+* **Type / Scope:** `ReplayTapeV2` and optional linear-memory MVP `.wasm` (`L1`/`L4`).
+* **Phase:** `0.1.0-alpha.2` (prereq: Item 5).
+* **Proposed Changes:** Keep `srx-verify` strictly in `L1`. Define `ReplayTapeV2` over `ReplayTurnRecordV2` in `replay.rs` and export in `lib.rs`. Wire `srx_eval_v1` linear-memory MVP execution in `crates/srx-wasm/src/aot.rs` (`--features aot-wasmtime`) with pure-Rust `ParsedWasmModule` fallback in `main.rs`. Do not add `wasmtime-wasi` or `component-model` in `srx-wasm/Cargo.toml`.
 
-#### 8. `crates/srx-collab/src/worker.rs`, `crates/srx-collab/src/cob.rs`, `crates/srx-dream/src/worker.rs` (Modify)
-* **Type / Scope:** `L2` Stub Closure (`srx-collab-worker` and `srx-dream`).
-* **Proposed Changes:** Replace the `50 ms` hardcoded `[1u8; 32]` sleep loop in `srx-collab/src/worker.rs` with live `iroh` + `loro` CRDT replication of `review_units` and `review_dismissed_feedback` anchored in `cob.rs` (`CobKind::Review`). Replace `--self-test`-only execution in `srx-dream/src/worker.rs` with idle `.srx/taste.md` rule consolidation gated by `TrustRank` and `ResourceLeaseBroker`.
+#### 8. `crates/srx-collab/src/bin/srx-collab-worker.rs`, `crates/srx-dream/Cargo.toml`, `crates/srx-dream/src/lib.rs`, `crates/srx-dream/src/main.rs` (Modify)
+* **Type / Scope:** `L2` worker fixes (`srx-collab-worker` and `srx-dream`).
+* **Phase:** `0.1.0-alpha.2` (prereq: Item 3).
+* **Proposed Changes:** In `crates/srx-collab/src/bin/srx-collab-worker.rs` (`--features collab-live`), reject default `[1u8; 32]` identity key under `--iroh-p2p` and keep `LocalCrdtStore` (zero `loro`) with existing `CobKind::Review` (`crates/srx-collab/src/lib.rs:156-160`). In `srx-dream/src/main.rs`, replace `--self-test`-only CLI mode with idle `DreamWorker` dispatch writing rules to `$XDG_STATE_HOME/srx/rules/` (per [design/frontier.md](./frontier.md)), gated by `TrustRank` and `ResourceLeaseBroker`. Update `srx-dream/Cargo.toml` and `lib.rs` exports.
 
-#### 9. `crates/srx-bots/src/lib.rs`, `crates/srx-bots/src/webhook.rs`, `crates/srx-bots/src/connector.rs` (Modify), `crates/srx-bots/src/sdlc.rs` (Create)
-* **Type / Scope:** Two-Way Six-Provider SDLC Connectors (`L4`).
-* **Proposed Changes:** Expand `BOT_STATE_DDL` and `validate_provider_name` in `srx-bots/src/lib.rs` to allow `('srx','github','slack','stripe','linear','jira','ci','sentry','datadog')` and add `bot_sdlc_cursors`. Implement `sdlc.rs` and `webhook.rs` adapters enforcing `TrustRank::UntrustedExternal` (`0`), `LinearSecretMatcher`, outbound `srx-proxy` allowlists, and `correlation_id` loop suppression.
+#### 9. `crates/srx-bots/src/lib.rs`, `crates/srx-bots/src/webhook.rs`, `crates/srx-bots/src/connector.rs` (Modify); `crates/srx-bots/src/sdlc.rs` (Create)
+* **Type / Scope:** Six SDLC providers (`L4`).
+* **Phase:** `0.1.0-alpha.2` (prereq: Items 2, 5).
+* **Proposed Changes:** Add `v1 -> v2` `srx-bots.db` table-rebuild migration for `bot_webhook_seen` and `bot_webhook_dlq` (`CHECK` list with `9` names) plus `bot_sdlc_cursors` DDL in `lib.rs`. Add `WebhookProviderProfile` variants (`Linear`, `Jira`, `Ci`, `Sentry`, `Datadog`) with HMAC, skew cap, `960 KiB` oversize rejection, and `CacheFull` DLQ in `webhook.rs`. Reconcile `RelayBridgeKind::Discord` in `connector.rs`. Implement trusted trigger rule matching and `hop_count <= 2` guards in `sdlc.rs`.
 
-#### 10. `crates/srx-cluster/Cargo.toml`, `crates/srx-cluster/src/lib.rs` (Modify), `crates/srx-cluster/src/sync.rs` (Create)
-* **Type / Scope:** Optional `L4` PostgreSQL HA `StateSyncAdapter`.
-* **Proposed Changes:** Define `pub trait StateSyncAdapter` in `sync.rs` for linearizable `TaskNode`, `ReviewUnit`, `dismissed_feedback`, `SpendLeaseV1`, `ApprovalReceipt` nonce, and `bot_sdlc_cursors` replication. Gate the pure-Rust TLS (`rustls`) PostgreSQL HA client (resolved under `OQ-2`) strictly behind default-off `--features postgres-sync` so `L0`–`L3` stay Postgres-free.
+#### 10. `crates/srx-cluster/Cargo.toml`, `crates/srx-cluster/src/lib.rs` (Modify); `crates/srx-cluster/src/sync.rs` (Create)
+* **Type / Scope:** `L4` `StateSyncAdapter` seam (`OQ-2`).
+* **Phase:** `0.1.0-alpha.2` (prereq: `OQ-2`, Item 2).
+* **Proposed Changes:** Define `pub trait StateSyncAdapter` (methods: `put_fact`, `acquire_lease`, `consume_nonce`, `put_cursor`) in `sync.rs` and export in `lib.rs`. Keep `srx-cluster/Cargo.toml` dependency-free under `K-INV-15` unless `OQ-2` authorizes a feature-scoped `tokio-postgres` + `rustls` exception (`--features postgres-sync`).
 
-#### 11. `crates/srx/src/doctor.rs`, `crates/srx/src/main.rs` (Modify), `crates/srx/src/review.rs` (Create), `crates/srx/src/eval.rs` (Create), `crates/srx-ui/src/shell.rs`, `crates/srx-ui/src/backend.rs` (Modify)
-* **Type / Scope:** Single-Product Plain-English UX Facade (`L1`/`L2`).
-* **Proposed Changes:** Add `srx review`, `srx eval`, and `srx replay` commands (`review.rs`, `eval.rs`) using the six plain-English primitives (`Restore Point`, `Task`, `Session`, `Permission Scope`, `Proof Receipt`, `Review Bundle`). Update `doctor.rs` to print the four traffic-light status lines (**Sandbox**, **Secrets Vault**, **UI Renderer**, **Sync Mode**) plus `Software-Oracle` vs. `Hardware-Certified` status. Keep `gpui` default in `srx-ui/src/shell.rs` and `backend.rs` with `SRX_GUI_BACKEND=gpui|prangri` selection over `srx-kit`.
+#### 11. `crates/srx/src/doctor.rs`, `crates/srx/src/main.rs`, `crates/srx-ui/src/main.rs` (Modify); `crates/srx/src/review.rs`, `crates/srx/src/eval.rs`, `crates/srx/src/replay.rs` (Create)
+* **Type / Scope:** Plain-English CLI and native `gpui` desktop (`L1`/`L2`).
+* **Phase:** `0.1.0-alpha.2` (prereq: Items 5–7).
+* **Proposed Changes:** Add `srx review`, `srx eval`, and `srx replay` subcommands with `--json` output and register them in `crates/srx/src/main.rs`. Update `doctor.rs` to print the four status lines (`sandbox`, `secrets_vault`, `ui_renderer`, `sync_mode`) plus `SoftwareOracle` or `HardwareCertified`. Keep `srx-ui` native `gpui` (`--features gpui-native`) and note IPC endpoint flags in `crates/srx-ui/src/main.rs`. Do not add a `Prangri` switch to `srx-ui/src/backend.rs`.
 
-#### 12. `tools/srx-xtask/src/arch.rs`, `tools/srx-xtask/src/validate.rs`, `.srx/abi-manifest.yaml` (Create), `.srx/vyuha-manifest.yaml` (Create), `design/roadmap.md`, `AGENTS.md` (Modify)
-* **Type / Scope:** Build, Layer, ABI, and Release-Train Governance.
-* **Proposed Changes:** Add `FORBIDDEN_SIBLING_PREFIXES = ["pn-", "sn-", "mn-"]` in `arch.rs` before the `srx` filter and add a `cargo tree` wall in `validate.rs` banning Postgres crates in `L0`–`L3`. Create `.srx/abi-manifest.yaml` (5 ABI counters) and `.srx/vyuha-manifest.yaml` (software `v0.1.0` + `0.1.x` `Hardware-Certified` badges). Sync `design/roadmap.md` (promote all `44` crates from `21 + 8 + 5 + 10 = 44` into `v0.1.0` via lazy `L2`–`L4` workers) and `AGENTS.md` §6.
+#### 12. `tools/srx-xtask/src/arch.rs`, `tools/srx-xtask/src/validate.rs`, `tools/srx-xtask/src/main.rs`, `features/ledger.yaml`, `design/roadmap.md`, `AGENTS.md` (Modify)
+* **Type / Scope:** Dependency checks, ABI validation, and ledger sync.
+* **Phase:** `0.1.0-alpha.1` (prereq: Item 1).
+* **Proposed Changes:** In `arch.rs`, scan `[dependencies]`, `[dev-dependencies]`, and `[build-dependencies]` and block `pn-`, `sn-`, `mn-`, `srx-sn`, `srx-sbc`, and sibling path prefixes. In `validate.rs`, enforce `postgres`, `kube`, `k8s-openapi`, `openssl-sys`, and `libpq` bans in `L0`–`L3` plus the five ABI counter checks. Add `bench cuj1` to `print_usage` in `tools/srx-xtask/src/main.rs`. Record receipt-derived badges in `features/ledger.yaml`. Update `design/roadmap.md` and `AGENTS.md` §6 per `OQ-3`.
 
-#### 13. Sibling Repository Wire & Observability Seams (`mandrh/`, `prangri/`, `shulni/` — Zero Reverse Cargo Edges)
-* **`mandrh/crates/mn-abi/src/rpc.rs`, `mandrh/crates/mn-cli/src/rpc_router.rs`, `mandrh/crates/mn-vmm/src/fc_launch.rs` (Modify):** Add `HOST_RPC_FLAG_TRACE_CTX = 0x0001` (`24 B` trace trailer) while keeping `12 B` v1 headers valid; expose `prng_reseed_verified`, `vm_boot_ms`, `vm_uffd_fault_p99_us`, `vm_oom_kills_total`, and bounded stderr tails in `CMD_MN_HOST_STATUS`; enforce `ForkTier::TierA` refusal until `DEF-MN-02` passes.
-* **`prangri/crates/pn-ffi/src/fault_ring.rs`, `prangri/crates/pn-ffi/src/host_abi.rs` (Modify):** Emit scrubbed `pn_ffi_panic_total` and `gpu_reset_total` counters on `srx_ffi_invoke_guarded` failures and bridge `RingTelemetrySink` into `SrxCapRing` over IPC.
-* **`shulni/crates/srx-sn/src/wasm.rs` (Modify):** Freeze deterministic `WASI 0.3` eval/verifier export ABI for content-addressed `.sn` workloads loaded by `L4` `srx-wasm`.
+#### 13. Sibling Repository Wire and Telemetry Seams (`mandrh/`, `prangri/`, `shulni/`)
+* **Type / Scope:** Out-of-process sibling contracts (zero reverse Cargo edges in `sharbh`).
+* **Phase:** `0.1.0-alpha.2` (prereq: Item 2).
+* **Proposed Changes:**
+  * `mandrh/crates/mn-abi/src/rpc.rs` and `mn-cli/src/rpc_router.rs`: Add negotiated `HOST_RPC_FLAG_EXT_TLV = 0x0001`, `HostStatusV2 = 0x0D97` (`4 KiB` stderr cap), `WorldForkV2 = 0x0D98` (`ForkTier: u8`). Remove placeholder peer and backup constants.
+  * `prangri/crates/pn-ffi/src/lib.rs` and `fault_ring.rs`: Emit scrubbed `pn_ffi_panic_total` and `gpu_reset_total` in `srx_ffi_invoke_guarded`. Forward `FfiFaultRing` snapshots over the `srx-proto` client telemetry opcode.
+  * `shulni/crates/srx-sn/src/wasm.rs`: Optionally target `srx_eval_v1` MVP export ABI after `G10` passes.
 
-#### 14. Automated Test Suites (`crates/*/tests/` — Create/Modify)
-* `crates/srx-proto/tests/convergence_wire.rs` (Create): Verifies `EXT_TAG_CAP_EXT_V2`, `REVIEW_RANGE`, `SDLC_RANGE` disjointness and `N-1` compatibility.
-* `crates/srx-store/tests/kernel_v15.rs` (Create): Verifies `.pre-v15.bak` CoW backup, `KERNEL_V15_DDL` `STRICT` tables, `dismissed_feedback` uniqueness, and frozen `srx-audit.db` v1 hash chain.
-* `crates/srx-sandbox/tests/tier1_dispatch.rs` (Create): Verifies `MandrhRpcSandbox` `0x0D90..=0x0D96` + `EXT_TAG_TRACE_CTX`, `DEF-MN-02` `Tier A` block, and macOS/Windows `Interop` capability reporting.
-* `crates/srx-verify/tests/eval_and_conflicts.rs` (Create): Verifies `EvalUsdCap` cutoff, `shadow_outbox` trap, `WASI 0.3` `.sn` eval execution, and 3-tier semantic conflict detection.
-* `crates/srx-bots/tests/sdlc_connectors.rs` (Create): Verifies 6-provider intake, `TrustRank 0` taint wall, secret scrubbing, and `correlation_id` loop prevention.
-* `crates/srx-cluster/tests/postgres_sync_wall.rs` (Create): Verifies `StateSyncAdapter` contract tests and `cargo tree` zero-Postgres check for `L0`–`L3`.
+#### 14. Automated Test Suites (`crates/*/tests/` — Create)
+* **Type / Scope:** Unit, contract, and layer-compliant integration tests.
+* **Phase:** `0.1.0-alpha.1` / `0.1.0-alpha.2` (paired with each item above).
+* **Proposed Changes:**
+  * `crates/srx-proto/tests/convergence_wire.rs`: Tests `EXT_TAG_CAP_EXT_V2`, opcode range separation, `deny_unknown_fields`, and `N-1` framing.
+  * `crates/srx-store/tests/kernel_v15.rs`: Tests `KERNEL_V15_DDL`, `.pre-v15.bak` copy fallback, `cas_pins` GC protection, and `<4 KiB` `verify_receipts` overflow error.
+  * `crates/srx-sandbox/tests/tier1_dispatch.rs`: Tests `probe_capabilities()` honesty, `0x0D90..=0x0D98` RPC, `DEF-MN-02` `TierA` block, and pinned CLI driver validation.
+  * `crates/srxd/tests/sup_pool_and_eval.rs`: Tests lazy spawn, `idle_ttl_secs`, `max_rss_mib` respawn, `Lane::Sandbox` permits, `EvalRunner` orchestration, and `EvalUsdCap` cutoff.
+  * `crates/srx-vcs/tests/hunk_cluster.rs` and `crates/srx-index/tests/scip_exports.rs`: Tests module-path clustering, `git >= 2.38` fallback, non-truncated export hashes, and `GraphCompleteness`.
+  * `crates/srx-wasm/tests/eval_mvp.rs`: Tests `srx_eval_v1` fuel and linear-memory caps (with and without `aot-wasmtime`).
+  * `crates/srx-collab/tests/worker_identity.rs` and `crates/srx-dream/tests/idle_dispatch.rs`: Tests `[1u8; 32]` rejection under `--iroh-p2p` and `$XDG_STATE_HOME/srx/rules/` writes.
+  * `crates/srx-bots/tests/sdlc_connectors.rs`: Tests `v1 -> v2` rebuild migration, HMAC, `960 KiB` cap, `CacheFull` DLQ, trusted trigger rule, and `hop_count <= 2`.
+  * `crates/srx-cluster/tests/sync_wall.rs`: Tests `StateSyncAdapter` contract and `L0`–`L3` dependency check.
+  * `crates/srx/tests/convergence_cli.rs`: Tests `srx review`, `srx eval`, `srx replay`, and `srx doctor --json`.
 
 ### Verification Plan
 
-* **Compilation & Dependency Walls:**
-  * `cargo check --workspace` (macOS, Linux, Windows MSVC — zero C11/C23 compiler required).
-  * `cargo xtask arch check --strict` (`0` upward edges across all `44` crates; `0` `pn-`/`sn-`/`mn-` sibling edges).
-  * `cargo xtask validate` (`K-INV-15` green; zero `postgres`/`kube` crates in `L0`–`L3` via `cargo tree`).
-  * `cargo deny check` (zero banned licenses, zero `openssl-sys`, zero unapproved advisories).
-* **Unit, Property, & Contract Tests:**
-  * `cargo test --workspace` (all new `convergence_wire`, `kernel_v15`, `tier1_dispatch`, `eval_and_conflicts`, `sdlc_connectors`, and `postgres_sync_wall` suites pass; `srx-ui` `gpui-headless` suite stays green).
-  * Sibling contract checks: `cargo test --manifest-path mandrh/Cargo.toml`, `cargo test --manifest-path prangri/Cargo.toml`, `cargo test --manifest-path shulni/Cargo.toml`.
-* **Static Analysis, Docs, & Hygiene:**
+* **Compilation and dependency checks:**
+  * `cargo check --workspace` (macOS, Linux, Windows MSVC — zero C11/C23 compiler needed).
+  * `cargo xtask arch check --strict` (`0` upward edges; `0` sibling crate or path edges across all three dep tables).
+  * `cargo xtask validate --all` (`K-INV-15` `cargo tree` checks pass; zero `postgres`, `kube`, `k8s-openapi`, `openssl-sys`, `libpq` in `L0`–`L3`).
+  * `cargo deny check`.
+* **Test suites (including feature-gated targets):**
+  * `cargo test --workspace`.
+  * `cargo test -p srx-ui --features gpui-headless`.
+  * `cargo test -p srx-wasm --features aot-wasmtime`.
+  * `cargo test -p srx-collab --features collab-live`.
+  * `cargo test --manifest-path mandrh/Cargo.toml`.
+  * `cargo test --manifest-path prangri/Cargo.toml` and `cargo test --manifest-path prangri/crates/pn-ffi/Cargo.toml`.
+  * `cargo test --manifest-path shulni/Cargo.toml`.
+* **Repository checks:**
   * `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings`.
   * `cargo xtask docs check && cargo xtask version check && cargo xtask flow agents check`.
-* **Runtime Performance & Confinement Receipts (`0.1.0` GA Gate):**
-  * `cargo xtask bench cuj1`: `srxd` idle RSS `< 50 MiB`, cold start `< 150 ms`, `0` leaked secret bytes, `10/10` anti-gaming blocks, `0` leaked CoW worktrees after `SIGKILL`.
-  * `srx doctor --json`: verifies all four status lines and honest `Software-Oracle` vs. `Hardware-Certified` reporting against `.srx/vyuha-manifest.yaml`.
+* **GA receipt checks:**
+  * `cargo xtask bench cuj1`: `srxd` idle RSS `<50 MiB`, cold start `<150 ms`, `0` leaked secret bytes, `cagebench` Track B anti-gaming suite pass, `0` leaked CoW worktrees after `SIGKILL`.
+  * `srx doctor --json`: matches schema for `sandbox`, `secrets_vault`, `ui_renderer`, `sync_mode`, and `certification` against `features/ledger.yaml`.
 
---------------------------------------------------------------------------------
+---
 
 ## Research Evidence Base
 
-| Paper | Relation | Domain | Grounding in This Design |
+| Paper | Relation | Domain | Relevance to This Design |
 | :--- | :--- | :--- | :--- |
-| [`10.1145/224056.224075`](https://doi.org/10.1145/224056.224075) | `adopt` | [orchestration](../research/orchestration.md) | Minimal micro-kernel isolation grounds keeping `srxd` (`L0`) lean with lazy out-of-process `L2`–`L4` workers. |
-| [`10.1145/3649835`](https://doi.org/10.1145/3649835) | `adopt` | [security](../research/security.md) | `Cedar` supplies deny-wins authorization in `AgentPolicyGate` and `srx-proxy` allowlists. |
-| [`2503.18813v2`](https://arxiv.org/abs/2503.18813v2) | `adopt` | [security](../research/security.md) | `CaMeL` grounds capability separation and `TrustRank 0` taint walls for six-provider SDLC webhooks. |
-| [`2511.18397v1`](https://arxiv.org/abs/2511.18397v1) | `threat` | [security](../research/security.md) | Reward-hacking misalignment drives immutable `ReceiptBlobV1` proofs and deterministic `srx eval` holdouts. |
-| [`10.1109/proc.1975.9939`](https://doi.org/10.1109/proc.1975.9939) | `baseline` | [security](../research/security.md) | Fail-safe defaults ground `DEF-MN-02` `Tier A` fork blocking and zero ambient secrets across sandboxes. |
-| [`2409.14252v1`](https://arxiv.org/abs/2409.14252v1) | `adopt` | [crdt](../research/crdt.md) | `Eg-walker` (`loro`) grounds CRDT replication for `review_units` and `review_dismissed_feedback`. |
-
---------------------------------------------------------------------------------
-
-*Drafted with EGM*
+| [`10.1145/224056.224075`](https://doi.org/10.1145/224056.224075) | `adopt` | [orchestration](../research/orchestration.md) | Minimal micro-kernel isolation supports a lean `L0` `srxd` with lazy `L2`–`L4` workers. |
+| [`10.1145/3649835`](https://doi.org/10.1145/3649835) | `adopt` | [security](../research/security.md) | `Cedar` provides deny-wins authorization in `AgentPolicyGate` and `srx-proxy`. |
+| [`2503.18813v2`](https://arxiv.org/abs/2503.18813v2) | `adopt` | [security](../research/security.md) | `CaMeL` requires trusted control flow separate from `TrustRank 0` webhook payloads. |
+| [`2511.18397v1`](https://arxiv.org/abs/2511.18397v1) | `threat` | [security](../research/security.md) | Reward hacking drives immutable `ReceiptBlobV1` proofs and scoped `srx-oracle` holdouts. |
+| [`10.1109/proc.1975.9939`](https://doi.org/10.1109/proc.1975.9939) | `baseline` | [security](../research/security.md) | Fail-safe defaults justify the `DEF-MN-02` `TierA` block and zero ambient secrets. |
+| [`10.1016/j.jpdc.2017.08.003`](https://doi.org/10.1016/j.jpdc.2017.08.003) | `adopt` | [crdt](../research/crdt.md) | Delta-state CRDTs match `LocalCrdtStore` replication of `review_units` and `review_dismissed_feedback`. |
