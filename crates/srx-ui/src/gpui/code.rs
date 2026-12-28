@@ -1626,7 +1626,14 @@ pub fn render_code_pane(
                 .rename_preview
                 .iter()
                 .take(6)
-                .map(|r| (r.path.clone(), r.line, r.old_text.clone(), r.new_text.clone()))
+                .map(|r| {
+                    (
+                        r.path.clone(),
+                        r.line,
+                        r.old_text.clone(),
+                        r.new_text.clone(),
+                    )
+                })
                 .collect();
 
             let side_strip = if view.minimap_visible || view.outline_visible {
@@ -1831,8 +1838,7 @@ pub fn render_code_pane(
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.shell.ide_mut().lsp_overlay.completion_cursor = idx;
-                                    let res =
-                                        this.execute_palette_action("lsp: accept completion");
+                                    let res = this.execute_palette_action("lsp: accept completion");
                                     this.apply_action_status(res);
                                     cx.notify();
                                 }))
@@ -1867,15 +1873,13 @@ pub fn render_code_pane(
                         );
                     }
                     for (path, line, old_text, new_text) in lsp_rename_preview.clone() {
-                        popup = popup.child(
-                            div()
-                                .px_2()
-                                .text_color(rgba8(chrome.fg_secondary))
-                                .child(format!(
+                        popup =
+                            popup.child(div().px_2().text_color(rgba8(chrome.fg_secondary)).child(
+                                format!(
                                     "{path}:{} {old_text} -> {new_text}",
                                     line.saturating_add(1)
-                                )),
-                        );
+                                ),
+                            ));
                     }
                     el.child(popup)
                 })

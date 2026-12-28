@@ -152,9 +152,7 @@ fn render_oc_transcript_section(
                     el.when_some(reasoning_text, |el2, reasoning| {
                         el2.child(
                             div()
-                                .id(SharedString::from(format!(
-                                    "thread-oc-node-thinking-{idx}"
-                                )))
+                                .id(SharedString::from(format!("thread-oc-node-thinking-{idx}")))
                                 .debug_selector(move || format!("thread-oc-node-thinking-{idx}"))
                                 .text_xs()
                                 .text_color(rgba8(chrome.fg_muted))

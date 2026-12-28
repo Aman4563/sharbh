@@ -134,7 +134,9 @@ impl Drop for BgIpcDispatcher {
     }
 }
 
-pub(crate) fn extract_quota_updated_revision(events: &[srx_proto::DaemonEventFrame]) -> Option<u64> {
+pub(crate) fn extract_quota_updated_revision(
+    events: &[srx_proto::DaemonEventFrame],
+) -> Option<u64> {
     events
         .iter()
         .filter(|ev| matches!(ev.topic.as_str(), "quota.updated" | "quota"))
@@ -331,7 +333,8 @@ impl SharbhDesktopView {
             wakeup.notify();
         });
         let client = DesktopDaemonClient::new(dir);
-        let quota_sub = client.spawn_quota_event_subscriber(Some(std::sync::Arc::clone(&notify_cb)));
+        let quota_sub =
+            client.spawn_quota_event_subscriber(Some(std::sync::Arc::clone(&notify_cb)));
         let worker = client.spawn_worker_with_wakeup(Some(notify_cb));
         self.daemon_worker = Some(worker);
         self.quota_event_sub = Some(quota_sub);

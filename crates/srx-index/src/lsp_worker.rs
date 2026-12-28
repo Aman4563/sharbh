@@ -10,15 +10,15 @@ use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
     CMD_LSP_CODE_ACTIONS, CMD_LSP_COMPLETION, CMD_LSP_DEFINITION, CMD_LSP_DIAGNOSTICS,
     CMD_LSP_DID_CHANGE, CMD_LSP_DID_OPEN, CMD_LSP_DOC_SYMBOLS, CMD_LSP_FORMAT, CMD_LSP_HOVER,
-    CMD_LSP_INLAY_HINTS, CMD_LSP_REFERENCES, CMD_LSP_RENAME, CMD_LSP_SIGNATURE_HELP,
-    CMD_LSP_START, CMD_LSP_STOP, LspAckResp, LspCodeActionDto, LspCodeActionsReq,
-    LspCodeActionsResp, LspCompletionDto, LspCompletionReq, LspCompletionResp, LspDefinitionReq,
-    LspDefinitionResp, LspDiagnosticDto, LspDiagnosticsReq, LspDiagnosticsResp, LspDidChangeReq,
-    LspDidOpenReq, LspDocSymbolsReq, LspDocSymbolsResp, LspFileEditsDto, LspFormatReq,
-    LspFormatResp, LspHoverReq, LspHoverResp, LspInlayHintDto, LspInlayHintsReq, LspInlayHintsResp,
-    LspLocationDto, LspPosDto, LspRangeDto, LspReferencesReq, LspReferencesResp, LspRenameReq,
-    LspRenameResp, LspSignatureHelpReq, LspSignatureHelpResp, LspSignatureInfoDto, LspStartReq,
-    LspStartResp, LspStopReq, LspSymbolDto, LspTextEditDto, SandboxTier, is_invisible_or_control,
+    CMD_LSP_INLAY_HINTS, CMD_LSP_REFERENCES, CMD_LSP_RENAME, CMD_LSP_SIGNATURE_HELP, CMD_LSP_START,
+    CMD_LSP_STOP, LspAckResp, LspCodeActionDto, LspCodeActionsReq, LspCodeActionsResp,
+    LspCompletionDto, LspCompletionReq, LspCompletionResp, LspDefinitionReq, LspDefinitionResp,
+    LspDiagnosticDto, LspDiagnosticsReq, LspDiagnosticsResp, LspDidChangeReq, LspDidOpenReq,
+    LspDocSymbolsReq, LspDocSymbolsResp, LspFileEditsDto, LspFormatReq, LspFormatResp, LspHoverReq,
+    LspHoverResp, LspInlayHintDto, LspInlayHintsReq, LspInlayHintsResp, LspLocationDto, LspPosDto,
+    LspRangeDto, LspReferencesReq, LspReferencesResp, LspRenameReq, LspRenameResp,
+    LspSignatureHelpReq, LspSignatureHelpResp, LspSignatureInfoDto, LspStartReq, LspStartResp,
+    LspStopReq, LspSymbolDto, LspTextEditDto, SandboxTier, is_invisible_or_control,
 };
 use srx_sandbox::LocalSandboxProvider;
 use std::collections::{BTreeMap, VecDeque};

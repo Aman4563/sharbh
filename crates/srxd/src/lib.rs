@@ -4872,7 +4872,9 @@ impl DaemonRuntime {
             }
             rpc_kind::CMD_CACHE_LEASE_PIN => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_CACHE_LEASE_PIN));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_CACHE_LEASE_PIN,
+                    ));
                 }
                 let req: frontier::CacheLeasePinReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_cache_lease_pin(&req)?)
@@ -4904,7 +4906,9 @@ impl DaemonRuntime {
             }
             rpc_kind::CMD_RULE_QUARANTINE => {
                 if plane == SocketPlane::Worker {
-                    return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_RULE_QUARANTINE));
+                    return Err(DaemonError::UnauthorizedPlane(
+                        rpc_kind::CMD_RULE_QUARANTINE,
+                    ));
                 }
                 let req: frontier::RuleQuarantineReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_rule_quarantine(&req)?)

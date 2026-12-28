@@ -1576,7 +1576,10 @@ pub fn render_live_daemon_plugins_section(
                                         this.status_message = match res {
                                             Ok(t) => {
                                                 this.refresh_roam_from_daemon();
-                                                format!("Created thing {} ({})", t.thing_id, t.title)
+                                                format!(
+                                                    "Created thing {} ({})",
+                                                    t.thing_id, t.title
+                                                )
                                             }
                                             Err(e) => format!("Create thing failed: {e}"),
                                         };

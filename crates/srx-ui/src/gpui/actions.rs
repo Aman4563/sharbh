@@ -2081,19 +2081,22 @@ impl SharbhDesktopView {
                     let expr_req = expr.clone();
                     self.status_message = format!("Evaluating '{expr}'...");
                     let _ = self.dispatch_bg_ipc(move || {
-                        let res =
-                            DesktopDaemonClient::new(dir).dap_evaluate(&srx_proto::DapEvaluateReq {
+                        let res = DesktopDaemonClient::new(dir).dap_evaluate(
+                            &srx_proto::DapEvaluateReq {
                                 session_id: sid,
                                 expression: expr_req.clone(),
                                 frame_id,
                                 context: Some("watch".to_owned()),
                                 approval_granted: false,
-                            });
+                            },
+                        );
                         Box::new(move |view| match res {
                             Ok(resp) => {
                                 view.zed_dap.set_watch_result(&expr_req, &resp.result);
-                                view.zed_dap
-                                    .push_console_line(&format!("eval {expr_req} = {}", resp.result));
+                                view.zed_dap.push_console_line(&format!(
+                                    "eval {expr_req} = {}",
+                                    resp.result
+                                ));
                                 view.status_message =
                                     format!("Watch '{expr_req}' = {}", resp.result);
                             }

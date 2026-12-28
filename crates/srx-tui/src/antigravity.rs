@@ -531,8 +531,16 @@ mod tests {
             app.handle_slash_command("/btw why?", ctx.clone()),
             SlashCommandResult::SideQuestion("why?".to_owned())
         );
-        assert!(slash_completions("/med").iter().any(|s| s.command == "/media"));
-        assert!(slash_completions("/des").iter().any(|s| s.command == "/design"));
+        assert!(
+            slash_completions("/med")
+                .iter()
+                .any(|s| s.command == "/media")
+        );
+        assert!(
+            slash_completions("/des")
+                .iter()
+                .any(|s| s.command == "/design")
+        );
         assert_eq!(
             app.handle_slash_command("/media docs/spec.pdf 2", ctx.clone()),
             SlashCommandResult::MediaPreviewCmd("docs/spec.pdf 2".to_owned())

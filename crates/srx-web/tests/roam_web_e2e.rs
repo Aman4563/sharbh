@@ -343,7 +343,11 @@ mod unix_roam_web_e2e {
             &form_hdr,
             "display_name=WebOp&role=participant",
         );
-        assert_eq!(pr_post.status, 303, "presence/join: {} {}", pr_post.head, pr_post.body);
+        assert_eq!(
+            pr_post.status, 303,
+            "presence/join: {} {}",
+            pr_post.head, pr_post.body
+        );
         assert_eq!(location_header(&pr_post.head), Some("/places"));
         let pr_page = call(&server, addr, "GET", "/places", &auth_hdr, "");
         assert_zero_js(&pr_page, "/places after presence/join");

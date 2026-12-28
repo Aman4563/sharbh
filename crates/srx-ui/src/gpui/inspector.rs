@@ -2295,15 +2295,40 @@ fn render_debug_body(
             .when(!kiosk, |el| {
                 let buttons = [
                     ("insp-debug-start", "Start F4", "debugger: start", true),
-                    ("insp-debug-continue", "Continue F5", "debug: continue", false),
+                    (
+                        "insp-debug-continue",
+                        "Continue F5",
+                        "debug: continue",
+                        false,
+                    ),
                     ("insp-debug-pause", "Pause", "debug: pause", false),
-                    ("insp-debug-step-over", "Step Over", "debug: step over", false),
-                    ("insp-debug-step-into", "Step Into", "debug: step into", false),
+                    (
+                        "insp-debug-step-over",
+                        "Step Over",
+                        "debug: step over",
+                        false,
+                    ),
+                    (
+                        "insp-debug-step-into",
+                        "Step Into",
+                        "debug: step into",
+                        false,
+                    ),
                     ("insp-debug-step-out", "Step Out", "debug: step out", false),
                     ("insp-debug-stop", "Stop", "debug: stop", false),
-                    ("insp-debug-refresh", "Refresh", "debug: refresh stack", false),
+                    (
+                        "insp-debug-refresh",
+                        "Refresh",
+                        "debug: refresh stack",
+                        false,
+                    ),
                     ("insp-debug-eval", "Eval", "debug: evaluate", false),
-                    ("insp-debug-add-bp", "+ BP", "debug: toggle breakpoint", true),
+                    (
+                        "insp-debug-add-bp",
+                        "+ BP",
+                        "debug: toggle breakpoint",
+                        true,
+                    ),
                 ];
                 el.child(
                     div()
