@@ -12,18 +12,38 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 const MAX_CLI_VALUE_BYTES: usize = 4_096;
+const MAX_ERR_TOKEN_CHARS: usize = 128;
 
-fn is_bidi_override(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
+fn is_bidi_or_invisible(c: char) -> bool {
+    srx_proto::is_invisible_format(c)
+}
+
+fn sanitize_err_token(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(MAX_ERR_TOKEN_CHARS));
+    let mut truncated = false;
+    for (count, ch) in raw.chars().enumerate() {
+        if count >= MAX_ERR_TOKEN_CHARS {
+            truncated = true;
+            break;
+        }
+        if ch.is_control() || is_bidi_or_invisible(ch) {
+            out.push_str(&ch.escape_unicode().to_string());
+        } else {
+            out.push(ch);
+        }
+    }
+    if truncated {
+        out.push_str("...");
+    }
+    out
 }
 
 fn validate_cli_value(raw: &str, flag: &str) -> Result<(), String> {
     if raw.is_empty()
         || raw.len() > MAX_CLI_VALUE_BYTES
-        || raw.chars().any(|c| c.is_control() || is_bidi_override(c))
+        || raw
+            .chars()
+            .any(|c| c.is_control() || is_bidi_or_invisible(c))
     {
         return Err(format!(
             "invalid {flag} value: empty, oversized, or contains control/BiDi characters"
@@ -76,7 +96,8 @@ fn resolve_fidelity_and_backdrop(
             Some(p)
         } else {
             return Err(format!(
-                "invalid --fidelity-profile value '{norm}' (expected auto, f0..f5, plain, solid, flat, balanced, layered, optical)"
+                "invalid --fidelity-profile value '{}' (expected auto, f0..f5, plain, solid, flat, balanced, layered, optical)",
+                sanitize_err_token(&norm)
             ));
         };
         (
@@ -99,7 +120,8 @@ fn resolve_fidelity_and_backdrop(
             "opaque" => srx_kit::BackdropMode::Opaque,
             other => {
                 return Err(format!(
-                    "invalid --backdrop-mode value '{other}' (expected auto, vibrancy, opaque)"
+                    "invalid --backdrop-mode value '{}' (expected auto, vibrancy, opaque)",
+                    sanitize_err_token(other)
                 ));
             }
         }
@@ -117,6 +139,10 @@ fn level_pct_for_profile(profile: srx_proto::FidelityProfile) -> u8 {
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    run_with_args(&args)
+}
+
+fn run_with_args(args: &[String]) -> Result<(), String> {
     let mut smoke_render = false;
     let mut headless_bench = false;
     let mut native_bench = false;
@@ -141,10 +167,22 @@ fn run() -> Result<(), String> {
     while i < args.len() {
         match args[i].as_str() {
             "--help" | "-h" => {
+                if args.len() != 1 {
+                    return Err(format!(
+                        "{} must be passed standalone without additional arguments",
+                        args[i]
+                    ));
+                }
                 print_help();
                 return Ok(());
             }
             "--version" | "-V" => {
+                if args.len() != 1 {
+                    return Err(format!(
+                        "{} must be passed standalone without additional arguments",
+                        args[i]
+                    ));
+                }
                 println!("srx-ui {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
@@ -161,7 +199,7 @@ fn run() -> Result<(), String> {
                 };
                 width_px = raw
                     .parse::<u32>()
-                    .map_err(|_| format!("invalid --width value: {raw}"))?;
+                    .map_err(|_| format!("invalid --width value: {}", sanitize_err_token(raw)))?;
                 if !(320..=7680).contains(&width_px) {
                     return Err("--width must be between 320 and 7680".to_owned());
                 }
@@ -173,7 +211,7 @@ fn run() -> Result<(), String> {
                 };
                 height_px = raw
                     .parse::<u32>()
-                    .map_err(|_| format!("invalid --height value: {raw}"))?;
+                    .map_err(|_| format!("invalid --height value: {}", sanitize_err_token(raw)))?;
                 if !(240..=4320).contains(&height_px) {
                     return Err("--height must be between 240 and 4320".to_owned());
                 }
@@ -201,7 +239,7 @@ fn run() -> Result<(), String> {
                 };
                 frames = raw
                     .parse::<u64>()
-                    .map_err(|_| format!("invalid --frames value: {raw}"))?;
+                    .map_err(|_| format!("invalid --frames value: {}", sanitize_err_token(raw)))?;
                 if frames == 0 || frames > 1_000_000 {
                     return Err("--frames must be between 1 and 1000000".to_owned());
                 }
@@ -211,8 +249,9 @@ fn run() -> Result<(), String> {
                 let Some(slug) = args.get(i + 1) else {
                     return Err("missing value for --theme".to_owned());
                 };
+                validate_cli_value(slug, "--theme")?;
                 let _ = parse_theme_slug(slug)
-                    .ok_or_else(|| format!("unknown --theme slug: {slug}"))?;
+                    .ok_or_else(|| format!("unknown --theme slug: {}", sanitize_err_token(slug)))?;
                 cli_theme = Some(slug.clone());
                 i += 1;
             }
@@ -258,7 +297,7 @@ fn run() -> Result<(), String> {
                 i += 1;
             }
             other => {
-                return Err(format!("unknown argument: {other}"));
+                return Err(format!("unknown argument: {}", sanitize_err_token(other)));
             }
         }
         i += 1;
@@ -549,5 +588,79 @@ fn main() -> ExitCode {
             eprintln!("error: {msg}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_cli_value_blocks_expanded_invisibles_and_bounds() {
+        for bad in [
+            "",
+            "a\u{00AD}b",
+            "a\u{034F}b",
+            "a\u{180E}b",
+            "a\u{2028}b",
+            "a\u{2029}b",
+            "a\u{2065}b",
+            "a\u{206A}b",
+            "a\u{3164}b",
+            "a\u{E0041}b",
+        ] {
+            assert!(
+                validate_cli_value(bad, "--test").is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
+        let oversized = "x".repeat(MAX_CLI_VALUE_BYTES + 1);
+        assert!(validate_cli_value(&oversized, "--test").is_err());
+        assert!(validate_cli_value("valid-value", "--test").is_ok());
+    }
+
+    #[test]
+    fn sanitize_err_token_escapes_controls_and_truncates() {
+        let dirty = "bad\x1b[31m\n\u{202E}\u{E0041}ok";
+        let clean = sanitize_err_token(dirty);
+        assert!(
+            !clean
+                .chars()
+                .any(|c| c.is_control() || is_bidi_or_invisible(c))
+        );
+        assert!(clean.contains("\\u{1b}"));
+        assert!(clean.contains("\\u{a}"));
+        assert!(clean.contains("\\u{202e}"));
+        assert!(clean.contains("\\u{e0041}"));
+
+        let long = "z".repeat(MAX_ERR_TOKEN_CHARS + 20);
+        let trunc = sanitize_err_token(&long);
+        assert!(trunc.ends_with("..."));
+        assert_eq!(trunc.len(), MAX_ERR_TOKEN_CHARS + 3);
+    }
+
+    #[test]
+    fn run_with_args_enforces_standalone_help_version_and_sanitizes_unknown() {
+        for trailing in [
+            vec!["--help", "--extra"],
+            vec!["-h", "foo"],
+            vec!["--version", "bar"],
+            vec!["--kiosk-tv", "--help"],
+            vec!["--kiosk-tv", "--version"],
+        ] {
+            let owned: Vec<String> = trailing.into_iter().map(str::to_owned).collect();
+            assert!(
+                run_with_args(&owned).is_err(),
+                "expected standalone error for {owned:?}"
+            );
+        }
+        let err = run_with_args(&["--bad\x1b[31m\u{E0041}".to_owned()])
+            .err()
+            .unwrap_or_default();
+        assert!(
+            !err.chars()
+                .any(|c| c.is_control() || is_bidi_or_invisible(c))
+        );
+        assert!(err.contains("\\u{e0041}"));
     }
 }

@@ -19,6 +19,8 @@ use std::path::{Component, Path};
 
 /// Maximum attachment byte size accepted by desktop `/attach` (`10 MiB`).
 const MAX_ATTACHMENT_BYTES: u64 = 10 * 1024 * 1024;
+/// Maximum media attachments queued in a single composer message.
+pub const MAX_COMPOSER_ATTACHMENTS: usize = 32;
 /// Cycling list of model identifiers shown in the desktop chat header.
 const MODEL_CYCLE: &[&str] = &[
     "local-default",
@@ -834,14 +836,21 @@ impl AntigravityDeskState {
         }
     }
 
-    /// Attaches a workspace-confined file, rejecting `..`, absolute paths, symlinks, and > 10 MiB.
+    /// Attaches a workspace-confined file via `srx-sys`, rejecting traversal, symlinks, > 10 MiB, and cap overflow.
     pub fn attach_workspace_file(
         &mut self,
         workspace_root: &Path,
         rel_path: &str,
     ) -> Result<MediaAttachment, String> {
+        use std::io::Read;
         let clean = rel_path.trim();
-        if clean.is_empty() || clean.len() > 256 || clean.chars().any(char::is_control) {
+        if clean.is_empty()
+            || clean.len() > 256
+            || clean.contains('\\')
+            || clean
+                .chars()
+                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+        {
             return Err("Attachment path must be 1..=256 printable bytes.".to_owned());
         }
         let rel = Path::new(clean);
@@ -855,19 +864,13 @@ impl AntigravityDeskState {
         {
             return Err("Attachment path must stay inside the workspace.".to_owned());
         }
-        let mut cursor = workspace_root.to_path_buf();
-        for comp in rel.components() {
-            let Component::Normal(seg) = comp else {
-                return Err("Invalid attachment path component.".to_owned());
-            };
-            cursor.push(seg);
-            let meta = std::fs::symlink_metadata(&cursor)
-                .map_err(|e| format!("Attachment not accessible: {e}"))?;
-            if meta.file_type().is_symlink() {
-                return Err("Symlink attachments are blocked.".to_owned());
-            }
-        }
-        let meta = std::fs::symlink_metadata(&cursor)
+        let root = srx_sys::ConfinedDir::open(workspace_root)
+            .map_err(|e| format!("Workspace root not accessible: {e}"))?;
+        let file = srx_sys::NativeFs
+            .open_read_nofollow_under(&root, clean)
+            .map_err(|e| format!("Attachment rejected: {e}"))?;
+        let meta = file
+            .metadata()
             .map_err(|e| format!("Attachment metadata failed: {e}"))?;
         if !meta.is_file() {
             return Err("Attachment must be a regular file.".to_owned());
@@ -875,9 +878,15 @@ impl AntigravityDeskState {
         if meta.len() > MAX_ATTACHMENT_BYTES {
             return Err(format!("Attachment exceeds {MAX_ATTACHMENT_BYTES} bytes."));
         }
-        let bytes = std::fs::read(&cursor).map_err(|e| format!("Attachment read failed: {e}"))?;
+        let mut bytes = Vec::with_capacity(meta.len().min(64 * 1024) as usize);
+        file.take(MAX_ATTACHMENT_BYTES.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("Attachment read failed: {e}"))?;
+        if bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
+            return Err(format!("Attachment exceeds {MAX_ATTACHMENT_BYTES} bytes."));
+        }
         let digest = sha256_hex_lower(&bytes);
-        let mime_type = match cursor.extension().and_then(|s| s.to_str()).unwrap_or("") {
+        let mime_type = match rel.extension().and_then(|s| s.to_str()).unwrap_or("") {
             "png" => "image/png",
             "jpg" | "jpeg" => "image/jpeg",
             "webp" => "image/webp",
@@ -887,7 +896,7 @@ impl AntigravityDeskState {
             _ => "application/octet-stream",
         }
         .to_owned();
-        let file_name = cursor
+        let file_name = rel
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("file")
@@ -895,7 +904,7 @@ impl AntigravityDeskState {
         let att = MediaAttachment {
             file_name,
             mime_type,
-            byte_len: meta.len(),
+            byte_len: bytes.len() as u64,
             blake3_hex: digest,
         };
         if !self
@@ -904,6 +913,11 @@ impl AntigravityDeskState {
             .iter()
             .any(|a| a.blake3_hex == att.blake3_hex && a.file_name == att.file_name)
         {
+            if self.chat_composer.attachments.len() >= MAX_COMPOSER_ATTACHMENTS {
+                return Err(format!(
+                    "Attachment cap reached ({MAX_COMPOSER_ATTACHMENTS})."
+                ));
+            }
             self.chat_composer.attachments.push(att.clone());
         }
         Ok(att)
@@ -2443,5 +2457,61 @@ mod tests {
         assert_eq!(short_session_id_prefix("short"), "short");
         // Multi-byte UTF-8 spans byte index 8 ("🚀" = 4 bytes, "é" = 2 bytes -> 4 + 2 + 4 = 10).
         assert_eq!(short_session_id_prefix("🚀é🚀tail"), "🚀é");
+    }
+
+    #[test]
+    fn attach_workspace_file_enforces_confined_reads_caps_and_utf8_safety()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut state = AntigravityDeskState::default();
+        let base = std::env::temp_dir().join(format!("srx-ui-att-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("sub"))?;
+        std::fs::write(base.join("sub/file.txt"), b"ok")?;
+
+        for bad in [
+            "../escape.txt",
+            "/etc/passwd",
+            "sub\\file.txt",
+            "bad\u{E0041}.txt",
+            "bad\u{202E}.txt",
+        ] {
+            assert!(
+                state.attach_workspace_file(&base, bad).is_err(),
+                "expected attachment refusal for {bad:?}"
+            );
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(base.join("sub"), base.join("symdir"))?;
+            assert!(
+                state
+                    .attach_workspace_file(&base, "symdir/file.txt")
+                    .is_err()
+            );
+        }
+
+        for i in 0..MAX_COMPOSER_ATTACHMENTS {
+            let name = format!("f{i}.txt");
+            std::fs::write(base.join(&name), format!("content-{i}"))?;
+            assert!(state.attach_workspace_file(&base, &name).is_ok());
+        }
+        // Duplicate at cap still succeeds without increasing length.
+        assert!(state.attach_workspace_file(&base, "f0.txt").is_ok());
+        assert_eq!(
+            state.chat_composer.attachments.len(),
+            MAX_COMPOSER_ATTACHMENTS
+        );
+        // 33rd unique file fails closed.
+        std::fs::write(base.join("overflow.txt"), b"extra")?;
+        assert!(state.attach_workspace_file(&base, "overflow.txt").is_err());
+        let _ = std::fs::remove_dir_all(&base);
+
+        // Multibyte UTF-8 through composer slash and typeahead paths.
+        state.chat_composer.input = "/plan 🚀 日本語テスト".to_owned();
+        assert!(state.submit_chat_composer().contains("Plan"));
+        state.chat_composer.input = "🚀é @f".to_owned();
+        let _ = state.apply_chat_typeahead_top(&["foo.rs".to_owned()]);
+        assert!(state.chat_composer.input.contains("@foo.rs"));
+        Ok(())
     }
 }
