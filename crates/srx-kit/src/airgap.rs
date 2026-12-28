@@ -21,6 +21,14 @@ pub const PROXIMITY_CONTROLLER_POWER_DISCLOSURE: &str = "Stopping srx-proximity 
 
 /// Fallback CLI hint displayed for payloads exceeding the proximity transfer limit.
 pub const PROXIMITY_OVERSIZE_FALLBACK_HINT: &str = "srx bundle export --change <id>";
+/// Fixed binary wire length for DTN spool telemetry matching `shulni`, `prangri`, and `srx-collab`.
+pub const DTN_TELEMETRY_WIRE_BYTES: usize = 17;
+/// Binary wire byte for disabled proximity transport.
+pub const DTN_TRANSPORT_WIRE_DISABLED: u8 = 0;
+/// Binary wire byte for BLE GATT fallback transport.
+pub const DTN_TRANSPORT_WIRE_GATT: u8 = 1;
+/// Binary wire byte for BLE L2CAP CoC fast-path transport.
+pub const DTN_TRANSPORT_WIRE_L2CAP_COC: u8 = 2;
 
 const fn default_egress_tier() -> EgressTier {
     EgressTier::AirgapLocal
@@ -200,6 +208,87 @@ impl ProximitySurfaceView {
     pub fn for_airgap_override() -> Self {
         Self::disabled()
     }
+
+    /// Encodes DTN spool telemetry into the canonical 17-byte LE format shared across the Trinity.
+    pub fn to_dtn_telemetry_wire(&self) -> Result<[u8; DTN_TELEMETRY_WIRE_BYTES], String> {
+        if !self.radio_active {
+            return Ok([0u8; DTN_TELEMETRY_WIRE_BYTES]);
+        }
+        let mode = match self.transport_mode.as_deref() {
+            None => {
+                if (self.spool_queued
+                    | self.spool_control
+                    | self.spool_bulk
+                    | self.spool_tombstones)
+                    == 0
+                {
+                    return Ok([0u8; DTN_TELEMETRY_WIRE_BYTES]);
+                }
+                return Err("missing transport_mode for non-zero DTN counters".to_owned());
+            }
+            Some("gatt") => DTN_TRANSPORT_WIRE_GATT,
+            Some("l2cap_coc") => DTN_TRANSPORT_WIRE_L2CAP_COC,
+            Some(_) => return Err("unknown DTN transport_mode".to_owned()),
+        };
+        let sum = self
+            .spool_control
+            .checked_add(self.spool_bulk)
+            .ok_or_else(|| "DTN counter overflow".to_owned())?;
+        if self.spool_queued < sum {
+            return Err("spool_queued < control + bulk".to_owned());
+        }
+        let mut out = [0u8; DTN_TELEMETRY_WIRE_BYTES];
+        out[0] = mode;
+        out[1..5].copy_from_slice(&self.spool_queued.to_le_bytes());
+        out[5..9].copy_from_slice(&self.spool_control.to_le_bytes());
+        out[9..13].copy_from_slice(&self.spool_bulk.to_le_bytes());
+        out[13..17].copy_from_slice(&self.spool_tombstones.to_le_bytes());
+        Ok(out)
+    }
+
+    /// Decodes a 17-byte LE DTN telemetry frame onto this surface view fail-closed.
+    pub fn with_dtn_telemetry_wire(mut self, raw: &[u8]) -> Result<Self, String> {
+        if raw.len() != DTN_TELEMETRY_WIRE_BYTES {
+            return Err("invalid DTN telemetry wire length".to_owned());
+        }
+        let mode = raw[0];
+        if mode > DTN_TRANSPORT_WIRE_L2CAP_COC {
+            return Err("unknown DTN transport wire byte".to_owned());
+        }
+        let queued = u32::from_le_bytes([raw[1], raw[2], raw[3], raw[4]]);
+        let control = u32::from_le_bytes([raw[5], raw[6], raw[7], raw[8]]);
+        let bulk = u32::from_le_bytes([raw[9], raw[10], raw[11], raw[12]]);
+        let tombstones = u32::from_le_bytes([raw[13], raw[14], raw[15], raw[16]]);
+        if mode == DTN_TRANSPORT_WIRE_DISABLED {
+            if (queued | control | bulk | tombstones) != 0 {
+                return Err("disabled DTN telemetry must have zero counters".to_owned());
+            }
+        } else {
+            let sum = control
+                .checked_add(bulk)
+                .ok_or_else(|| "DTN counter overflow".to_owned())?;
+            if queued < sum {
+                return Err("spool_queued < control + bulk".to_owned());
+            }
+        }
+        if !self.radio_active {
+            return Ok(Self::disabled());
+        }
+        if mode == DTN_TRANSPORT_WIRE_DISABLED {
+            self.transport_mode = None;
+            self.spool_queued = 0;
+            self.spool_control = 0;
+            self.spool_bulk = 0;
+            self.spool_tombstones = 0;
+            return Ok(self);
+        }
+        let label = if mode == DTN_TRANSPORT_WIRE_GATT {
+            "gatt"
+        } else {
+            "l2cap_coc"
+        };
+        Ok(self.with_dtn_telemetry(Some(label.to_owned()), queued, control, bulk, tombstones))
+    }
 }
 
 const fn is_bidi_or_invisible(ch: char) -> bool {
@@ -374,5 +463,88 @@ mod tests {
         );
         assert_eq!(bad.transport_mode, None);
         assert_eq!(bad.spool_queued, 0);
+    }
+
+    #[test]
+    fn proximity_surface_view_binary_dtn_telemetry_wire_roundtrip_and_fail_closed()
+    -> Result<(), String> {
+        let disabled = super::ProximitySurfaceView::disabled();
+        assert_eq!(
+            disabled.to_dtn_telemetry_wire()?,
+            [0u8; super::DTN_TELEMETRY_WIRE_BYTES]
+        );
+
+        let l2cap = super::ProximitySurfaceView::active(600, None).with_dtn_telemetry(
+            Some("l2cap_coc".to_owned()),
+            5,
+            2,
+            3,
+            1,
+        );
+        let expected: [u8; super::DTN_TELEMETRY_WIRE_BYTES] =
+            [2, 5, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0];
+        assert_eq!(l2cap.to_dtn_telemetry_wire()?, expected);
+
+        let decoded =
+            super::ProximitySurfaceView::active(600, None).with_dtn_telemetry_wire(&expected)?;
+        assert_eq!(
+            decoded.dtn_spool_summary().as_deref(),
+            Some("[BLE:L2CAP] q=5 ctrl=2 bulk=3 tomb=1")
+        );
+
+        let mut gatt_wire = expected;
+        gatt_wire[0] = super::DTN_TRANSPORT_WIRE_GATT;
+        let gatt =
+            super::ProximitySurfaceView::active(600, None).with_dtn_telemetry_wire(&gatt_wire)?;
+        assert_eq!(
+            gatt.dtn_spool_summary().as_deref(),
+            Some("[BLE:GATT] q=5 ctrl=2 bulk=3 tomb=1")
+        );
+
+        // Inactive view stays disabled even when fed valid active bytes.
+        let inactive =
+            super::ProximitySurfaceView::disabled().with_dtn_telemetry_wire(&expected)?;
+        assert!(!inactive.radio_active);
+        assert_eq!(inactive.transport_mode, None);
+
+        // Disabled wire clears fields on active view.
+        let cleared = decoded.with_dtn_telemetry_wire(&[0u8; super::DTN_TELEMETRY_WIRE_BYTES])?;
+        assert_eq!(cleared.transport_mode, None);
+        assert_eq!(cleared.spool_queued, 0);
+        assert_eq!(cleared.spool_control, 0);
+        assert_eq!(cleared.spool_bulk, 0);
+        assert_eq!(cleared.spool_tombstones, 0);
+
+        // Missing transport_mode with non-zero counters fails closed.
+        let mut missing_mode = super::ProximitySurfaceView::active(600, None);
+        missing_mode.spool_queued = 1;
+        assert!(missing_mode.to_dtn_telemetry_wire().is_err());
+
+        // Fail-closed wire rejections.
+        let mut bad_mode = expected;
+        bad_mode[0] = 9;
+        let mut bad_disabled = [0u8; super::DTN_TELEMETRY_WIRE_BYTES];
+        bad_disabled[1..5].copy_from_slice(&1u32.to_le_bytes());
+        let mut bad_overflow = expected;
+        bad_overflow[5..9].copy_from_slice(&u32::MAX.to_le_bytes());
+        bad_overflow[9..13].copy_from_slice(&1u32.to_le_bytes());
+        let mut bad_queued = expected;
+        bad_queued[1..5].copy_from_slice(&4u32.to_le_bytes());
+        let trailing = [0u8; super::DTN_TELEMETRY_WIRE_BYTES + 1];
+        for bad in [
+            &expected[..16],
+            &trailing[..],
+            &bad_mode[..],
+            &bad_disabled[..],
+            &bad_overflow[..],
+            &bad_queued[..],
+        ] {
+            assert!(
+                super::ProximitySurfaceView::active(600, None)
+                    .with_dtn_telemetry_wire(bad)
+                    .is_err()
+            );
+        }
+        Ok(())
     }
 }
