@@ -2096,7 +2096,37 @@ fn run_demo_lab(
                     Ok(bytes) => sha256_hex_lower(&bytes) != commitment_sha256,
                 },
             };
-            let passed = fits_v40 && roundtrip_ok && tamper_detected;
+            let mut g175_wl = waterline.clone();
+            g175_wl.signature_hex = Some("cd".repeat(srx_sys::DEPOT_COMPSIG_BYTES));
+            let g175_frames = srx_sys::encode_frontier_optical_frames(&g175_wl)
+                .map_err(|e| format!("encode G17.5 optical frames failed: {e}"))?;
+            let g175_max_frame_chars = g175_frames.iter().map(String::len).max().unwrap_or(0);
+            let g175_fits_v40 = g175_max_frame_chars <= srx_sys::FRONTIER_QR_MAX_BASE45_CHARS;
+            let mut g175_rev = g175_frames.clone();
+            g175_rev.reverse();
+            let g175_decoded = srx_sys::decode_frontier_optical_frames(&g175_rev)
+                .map_err(|e| format!("decode reversed G17.5 optical frames failed: {e}"))?;
+            let g175_out_of_order_ok = g175_decoded == g175_wl;
+
+            let head_short: String = waterline.repo_head_oid_hex.chars().take(12).collect();
+            let frame_count_u8 = u8::try_from(frames.len())
+                .map_err(|_| "optical frame count exceeds u8 range".to_owned())?;
+            let summary_line = srx_kit::OpticalFrontierSurfaceView::try_new(
+                &waterline.workspace_id,
+                &head_short,
+                frame_count_u8,
+                false,
+                true,
+            )
+            .map_err(|e| format!("build optical summary view failed: {e}"))?
+            .summary_line();
+
+            let passed = fits_v40
+                && roundtrip_ok
+                && tamper_detected
+                && g175_frames.len() == 3
+                && g175_fits_v40
+                && g175_out_of_order_ok;
             json!({
                 "schema": "sharbh.proof-lab/v1",
                 "lab": "optical",
@@ -2108,6 +2138,10 @@ fn run_demo_lab(
                 "roundtrip_ok": roundtrip_ok,
                 "commitment_sha256": commitment_sha256,
                 "tamper_detected": tamper_detected,
+                "summary_line": summary_line,
+                "g17_5_frame_count": g175_frames.len(),
+                "g17_5_max_frame_chars": g175_max_frame_chars,
+                "g17_5_out_of_order_ok": g175_out_of_order_ok,
                 "signing_note": "Base45 carries no signature; detached ML-DSA-65+Ed25519 runs via srx bundle frontier export/import.",
                 "passed": passed,
             })
