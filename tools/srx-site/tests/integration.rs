@@ -4439,6 +4439,10 @@ fn antigravity_parity_pages_and_schemas_build_zero_js() {
                 .unwrap_or_else(|e| panic!("read antigravity/index.html: {e}"));
             assert!(ag_html.contains("schedule/toggle"));
             assert!(ag_html.contains("browser/logs"));
+            assert!(ag_html.contains("browser/resize"));
+            assert!(ag_html.contains("design/sourcemap"));
+            assert!(ag_html.contains("hayro"));
+            assert!(ag_html.contains("srx media preview"));
             assert!(ag_html.contains("srx import-antigravity"));
             assert!(ag_html.contains("srx-webview") && ag_html.contains("v0.2.0"));
             let migrate_ag_html = fs::read_to_string(out.join("migrate/antigravity/index.html"))

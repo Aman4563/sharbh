@@ -4193,27 +4193,33 @@ fn build_website(
 <tr><td><strong>5-Category @ Mentions</strong></td><td><code>@file</code>, <code>@conv:</code>, <code>@term:</code>, <code>@rule:</code>, <code>@mcp:</code></td><td>Context reference input</td><td>Chat context chips</td><td>TUI <code>@</code> picker</td></tr>\
 <tr><td><strong>Interactive AskQuestion</strong></td><td>Single &amp; multi-select card</td><td>Inline decision panel</td><td>Decision card model</td><td>TUI AskQuestion overlay</td></tr>\
 <tr><td><strong>IDE Modalities</strong></td><td>Tab, Supercomplete, Jump, Import, <code>Cmd+I</code>, Code Lenses, Auto-Fix</td><td>Syntax view &amp; diff review</td><td>Hash-anchored diff comments</td><td><code>srx acp</code> protocol</td></tr>\
-<tr><td><strong>Isolated Browser</strong></td><td><code>@eN</code> snapshots + OS browser handoff (<code>srx-webview</code> in <code>v0.2.0</code>)</td><td>Navigate &amp; Snapshot forms</td><td>Vault-blocked navigate &amp; snapshot</td><td><code>srx browser</code></td></tr>\
-<tr><td><strong>Settings &amp; Usage</strong></td><td>Global/Project scope, allowlists, usage card</td><td>Persisted ADE settings form</td><td>Tighten-only settings &amp; usage</td><td><code>srx settings show|set</code></td></tr>\
+<tr><td><strong>Isolated Browser</strong></td><td><code>@eN</code> snapshots + OS browser handoff (<code>srx-webview</code> in <code>v0.2.0</code>)</td><td>Navigate, History, Resize, Close &amp; Snapshot forms</td><td>Vault-blocked navigate, resize, history &amp; close guards</td><td><code>srx browser</code>, TUI <code>/browser</code></td></tr>\
+<tr><td><strong>Media &amp; PDF Worker</strong></td><td><code>hayro</code> pure-Rust PDF + <code>resvg</code> SVG canvas with zoom &amp; PDF paging</td><td>0 B JS worker preview form (<code>POST /workspace/daemon/media/preview</code>)</td><td>Confined media preview request builder</td><td><code>srx media</code>, TUI <code>/media</code></td></tr>\
+<tr><td><strong>Design Mode (A/G/D)</strong></td><td>Live <code>A</code>/<code>G</code>/<code>D</code> overlay chips &amp; <code>/design</code> sourcemap</td><td>0 B JS overlay &amp; sourcemap forms</td><td><code>MobileDesignOverlayState</code> &amp; guards</td><td><code>srx design</code>, TUI <code>/design</code></td></tr>\
+<tr><td><strong>Settings &amp; Usage</strong></td><td>Global/Project scope, <code>work_mode</code>, tab-mute, allowlists, usage card</td><td>Persisted ADE settings form</td><td>Tighten-only settings &amp; usage</td><td><code>srx settings show|set</code></td></tr>\
 </tbody></table></div>\n\
-<h2>ACP v2 JSON-RPC Reference (29 Methods)</h2>\n\
+<h2>ACP v2 JSON-RPC Reference (35 Methods)</h2>\n\
 <div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Group</th><th>Methods</th></tr></thead><tbody>\
 <tr><td>Session</td><td><code>initialize</code>, <code>session/new</code>, <code>session/prompt</code>, <code>session/set_mode</code>, <code>session/set_model</code>, <code>session/list</code>, <code>session/fork</code>, <code>session/cancel</code></td></tr>\
 <tr><td>Settings</td><td><code>settings/get</code>, <code>settings/update</code></td></tr>\
 <tr><td>Subagents</td><td><code>subagent/list</code>, <code>subagent/spawn</code>, <code>subagent/message</code>, <code>subagent/kill</code></td></tr>\
 <tr><td>Schedules</td><td><code>schedule/list</code>, <code>schedule/create</code>, <code>schedule/toggle</code>, <code>schedule/run_now</code>, <code>schedule/delete</code></td></tr>\
 <tr><td>Customizations &amp; /learn</td><td><code>customization/list</code>, <code>learn/draft</code>, <code>learn/apply</code></td></tr>\
-<tr><td>Browser</td><td><code>browser/open</code>, <code>browser/navigate</code>, <code>browser/snapshot</code>, <code>browser/act</code>, <code>browser/add_to_chat</code>, <code>browser/logs</code></td></tr>\
+<tr><td>Browser</td><td><code>browser/open</code>, <code>browser/navigate</code>, <code>browser/snapshot</code>, <code>browser/act</code>, <code>browser/add_to_chat</code>, <code>browser/logs</code>, <code>browser/resize</code>, <code>browser/input</code>, <code>browser/history</code>, <code>browser/close</code></td></tr>\
+<tr><td>Design Mode</td><td><code>design/overlay</code>, <code>design/sourcemap</code></td></tr>\
 <tr><td>Usage</td><td><code>usage/get</code></td></tr>\
 </tbody></table></div>\n\
 <h2>CLI Quick Reference</h2>\n\
 <pre><code>srx import-antigravity --workspace . --apply\n\
 srx workflows list\n\
 srx settings show --json\n\
+srx settings set --work-mode knowledge_work --browser-tab-muted true\n\
 srx agents spawn --type-name research --role &quot;Auditor&quot; --prompt &quot;Inspect auth&quot;\n\
 srx learn draft --kind rule --slug team-note --title &quot;Team Note&quot; --body &quot;Keep checks green.&quot;\n\
 srx schedule create --cron &quot;0 * * * *&quot; --prompt &quot;Run checks&quot;\n\
 srx browser open --profile default\n\
+srx media preview docs/spec.pdf --page 0\n\
+srx design overlay --toggle A\n\
 srx usage --json\n\
 srx acp --state-dir ~/.srx</code></pre>\n\
 <p><a class=\"btn\" href=\"{}\">Migrate from Antigravity {}</a> <a class=\"btn\" href=\"{}\">Customizations Guide {}</a> <a class=\"btn\" href=\"{}\">Workflows {}</a></p>\n",
@@ -4455,7 +4461,7 @@ srx acp --state-dir ~/.srx</code></pre>\n\
     );
     static_files.insert(
         "schema/antigravity-settings.json".to_owned(),
-        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Sharbh Antigravity ADE Settings\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"active_model\": { \"type\": \"string\", \"default\": \"local-default\" },\n    \"thinking_level\": { \"enum\": [\"low\", \"medium\", \"high\", \"xhigh\"], \"default\": \"high\" },\n    \"preset\": { \"enum\": [\"strict\", \"request_review\", \"proceed_in_sandbox\", \"auto\"], \"default\": \"request_review\" },\n    \"sandbox_enabled\": { \"type\": \"boolean\", \"default\": true },\n    \"non_workspace_file_access\": { \"enum\": [\"deny\", \"ask\", \"allow\"], \"default\": \"ask\" },\n    \"internet_access\": { \"enum\": [\"deny\", \"ask\", \"allow\"], \"default\": \"ask\" },\n    \"notifications_enabled\": { \"type\": \"boolean\", \"default\": true },\n    \"keep_awake\": { \"type\": \"boolean\", \"default\": false },\n    \"command_allowlist\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } },\n    \"command_denylist\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } },\n    \"browser_allowlist\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } }\n  }\n}\n".to_owned(),
+        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Sharbh Antigravity ADE Settings\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"active_model\": { \"type\": \"string\", \"default\": \"local-default\" },\n    \"thinking_level\": { \"enum\": [\"low\", \"medium\", \"high\", \"xhigh\"], \"default\": \"high\" },\n    \"preset\": { \"enum\": [\"strict\", \"request_review\", \"proceed_in_sandbox\", \"auto\"], \"default\": \"request_review\" },\n    \"sandbox_enabled\": { \"type\": \"boolean\", \"default\": true },\n    \"non_workspace_file_access\": { \"enum\": [\"deny\", \"ask\", \"allow\"], \"default\": \"ask\" },\n    \"internet_access\": { \"enum\": [\"deny\", \"ask\", \"allow\"], \"default\": \"ask\" },\n    \"notifications_enabled\": { \"type\": \"boolean\", \"default\": true },\n    \"keep_awake\": { \"type\": \"boolean\", \"default\": false },\n    \"command_allowlist\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } },\n    \"command_denylist\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } },\n    \"browser_allowlist\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } },\n    \"work_mode\": { \"enum\": [\"software_engineering\", \"knowledge_work\"], \"default\": \"software_engineering\" },\n    \"browser_tab_muted\": { \"type\": \"boolean\", \"default\": false }\n  }\n}\n".to_owned(),
     );
     static_files.insert(
         "schema/customizations.json".to_owned(),
