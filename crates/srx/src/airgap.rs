@@ -2233,12 +2233,35 @@ fn cmd_frontier(cmd: FrontierCommand) -> ExitCode {
                     }
                 }
             };
+            let frame_count_u8 = match u8::try_from(frames.len()) {
+                Ok(n) => n,
+                Err(_) => {
+                    eprintln!("error: optical frontier frame count exceeds u8 range");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let repo_head_short: String = waterline.repo_head_oid_hex.chars().take(12).collect();
+            let surface_view = match srx_kit::OpticalFrontierSurfaceView::try_new(
+                &waterline.workspace_id,
+                &repo_head_short,
+                frame_count_u8,
+                verified,
+                false,
+            ) {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("error: invalid optical frontier surface view: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
             print_output(
                 &serde_json::json!({
                     "workspace_id": waterline.workspace_id,
                     "repo_head_oid_hex": waterline.repo_head_oid_hex,
                     "crdt_frontier_blake3_hex": waterline.crdt_frontier_blake3_hex,
                     "created_unix_secs": waterline.created_unix_secs,
+                    "frame_count": frames.len(),
+                    "summary_line": surface_view.summary_line(),
                     "signature_verified": verified,
                 }),
                 json,

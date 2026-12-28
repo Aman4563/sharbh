@@ -1038,6 +1038,13 @@ fn bundle_frontier_optical_qr_unsigned_and_live_g17_5_signed() -> Result<(), Str
         serde_json::from_slice(&imp_u.stdout).map_err(|e| e.to_string())?;
     assert_eq!(imp_u_json["workspace_id"], "sharbh-w4");
     assert_eq!(imp_u_json["signature_verified"], false);
+    assert_eq!(imp_u_json["frame_count"], 1);
+    let unsigned_summary = imp_u_json["summary_line"].as_str().unwrap_or_default();
+    assert!(
+        unsigned_summary.starts_with("[QR:1/1 SIG:UNVERIFIED] ")
+            && unsigned_summary.contains("sharbh-w4"),
+        "unexpected unsigned summary: {unsigned_summary}"
+    );
 
     // --require-signature rejects unsigned frames.
     let req_fail = Command::new(SRX_BIN)
@@ -1114,6 +1121,13 @@ fn bundle_frontier_optical_qr_unsigned_and_live_g17_5_signed() -> Result<(), Str
         let imp_s_json: serde_json::Value =
             serde_json::from_slice(&imp_s.stdout).map_err(|e| e.to_string())?;
         assert_eq!(imp_s_json["signature_verified"], true);
+        assert_eq!(imp_s_json["frame_count"], 3);
+        let signed_summary = imp_s_json["summary_line"].as_str().unwrap_or_default();
+        assert!(
+            signed_summary.starts_with("[QR:3/3 SIG:VERIFIED] ")
+                && signed_summary.contains("sharbh-w4-signed"),
+            "unexpected signed summary: {signed_summary}"
+        );
 
         // Revoked verifying key rejected fail-closed.
         let vk_fp = sha256_lower_hex(&vk);
