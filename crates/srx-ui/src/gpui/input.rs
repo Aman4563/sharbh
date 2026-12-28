@@ -654,6 +654,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::reversed_empty_ranges)]
     fn clamp_preedit_cursor_and_crlf_line_1072() {
         let oversized = "é".repeat(MAX_INPUT_BUF_BYTES);
         let (capped, cur) = clamp_preedit_and_cursor(&oversized, Some(usize::MAX..4));

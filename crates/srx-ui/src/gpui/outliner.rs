@@ -3233,8 +3233,10 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         )
         .unwrap_or_else(|e| panic!("write logseq.toml: {e}"));
 
-        let mut st = DesktopOutlinerState::default();
-        st.vault_root = Some(dir.clone());
+        let mut st = DesktopOutlinerState {
+            vault_root: Some(dir.clone()),
+            ..Default::default()
+        };
         st.sync_vault_settings();
         assert!(st.preferred_workflow_later);
         assert_eq!(st.default_home.as_deref(), Some("Contents"));
@@ -3280,8 +3282,10 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         )
         .unwrap_or_else(|e| panic!("write tpl: {e}"));
 
-        let mut st = DesktopOutlinerState::default();
-        st.vault_root = Some(dir.clone());
+        let mut st = DesktopOutlinerState {
+            vault_root: Some(dir.clone()),
+            ..Default::default()
+        };
         st.load_document_from_disk("journals/2026_12_28.md", "- Log\n", true);
         let count = st
             .apply_template_from_vault("standup")

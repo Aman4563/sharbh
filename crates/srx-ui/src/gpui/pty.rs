@@ -1379,6 +1379,35 @@ pub fn render_terminal_pane(
     .bg(rgba8(ansi.terminal_bg))
 }
 
+/// Computes bounded terminal `(cols, rows)` from viewport pixel bounds, guarding non-finite inputs (`#1056`).
+pub(crate) fn terminal_grid_for_bounds(
+    width_px: f32,
+    height_px: f32,
+    inset_w: f32,
+    inset_h: f32,
+    cell_w: f32,
+    line_h: f32,
+) -> (u16, u16) {
+    if !width_px.is_finite()
+        || !height_px.is_finite()
+        || !inset_w.is_finite()
+        || !inset_h.is_finite()
+        || !cell_w.is_finite()
+        || !line_h.is_finite()
+        || cell_w <= 0.0
+        || line_h <= 0.0
+    {
+        return (MIN_TERM_COLS as u16, MIN_TERM_ROWS as u16);
+    }
+    let cols = ((width_px - inset_w).max(0.0) / cell_w)
+        .floor()
+        .clamp(MIN_TERM_COLS as f32, MAX_TERM_COLS as f32) as u16;
+    let rows = ((height_px - inset_h).max(0.0) / line_h)
+        .floor()
+        .clamp(MIN_TERM_ROWS as f32, MAX_TERM_ROWS as f32) as u16;
+    (cols, rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1494,33 +1523,4 @@ mod tests {
             (80, 20)
         );
     }
-}
-
-/// Computes bounded terminal `(cols, rows)` from viewport pixel bounds, guarding non-finite inputs (`#1056`).
-pub(crate) fn terminal_grid_for_bounds(
-    width_px: f32,
-    height_px: f32,
-    inset_w: f32,
-    inset_h: f32,
-    cell_w: f32,
-    line_h: f32,
-) -> (u16, u16) {
-    if !width_px.is_finite()
-        || !height_px.is_finite()
-        || !inset_w.is_finite()
-        || !inset_h.is_finite()
-        || !cell_w.is_finite()
-        || !line_h.is_finite()
-        || cell_w <= 0.0
-        || line_h <= 0.0
-    {
-        return (MIN_TERM_COLS as u16, MIN_TERM_ROWS as u16);
-    }
-    let cols = ((width_px - inset_w).max(0.0) / cell_w)
-        .floor()
-        .clamp(MIN_TERM_COLS as f32, MAX_TERM_COLS as f32) as u16;
-    let rows = ((height_px - inset_h).max(0.0) / line_h)
-        .floor()
-        .clamp(MIN_TERM_ROWS as f32, MAX_TERM_ROWS as f32) as u16;
-    (cols, rows)
 }
