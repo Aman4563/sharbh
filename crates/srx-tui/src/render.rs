@@ -34,9 +34,6 @@ pub const fn density_padding(area: Rect, spacing: srx_kit::TuiDensitySpacing) ->
     )
 }
 
-/// One-line bottom hint bar with four live actions (`/` cmd, palette, pane, `?` help).
-const BOTTOM_HINT_BAR: &str = "[/] cmd  [Ctrl+P] palette  [Tab] pane  [?] help";
-
 /// Maps the active adaptive fidelity profile onto `Plain` or `Rounded` Ratatui borders only.
 ///
 /// Never emits `BorderType::Double`.
@@ -434,7 +431,46 @@ fn render_hint_bar(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
         idx256_for_palette_role(spec, role),
         app.output_cap,
     );
-    frame.render_widget(Paragraph::new(Span::styled(BOTTOM_HINT_BAR, style)), area);
+    let entries = [
+        (
+            srx_kit::OverflowBarItem {
+                id: "cmd",
+                min_width_px: 7,
+                priority: 0,
+            },
+            "[/] cmd".to_owned(),
+            style,
+        ),
+        (
+            srx_kit::OverflowBarItem {
+                id: "palette",
+                min_width_px: 16,
+                priority: 1,
+            },
+            "[Ctrl+P] palette".to_owned(),
+            style,
+        ),
+        (
+            srx_kit::OverflowBarItem {
+                id: "pane",
+                min_width_px: 10,
+                priority: 2,
+            },
+            "[Tab] pane".to_owned(),
+            style,
+        ),
+        (
+            srx_kit::OverflowBarItem {
+                id: "help",
+                min_width_px: 8,
+                priority: 3,
+            },
+            "[?] help".to_owned(),
+            style,
+        ),
+    ];
+    let line = crate::widgets::render_overflow_bar_line(u32::from(area.width), 2, &entries);
+    frame.render_widget(Paragraph::new(line), area);
 }
 
 fn centered_column(area: Rect, max_width: u16) -> Rect {
@@ -3000,5 +3036,35 @@ mod plugin_render_tests {
         assert!(rendered.contains("Total tokens: 32000"));
         assert!(rendered.contains("Context Budget"));
         assert!(rendered.contains("["));
+    }
+
+    #[test]
+    fn hint_bar_overflow_drops_low_priority_hints_on_narrow_width() {
+        let app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+
+        let draw_width = |width: u16| -> String {
+            let backend = TestBackend::new(width, 1);
+            let mut terminal = match Terminal::new(backend) {
+                Ok(t) => t,
+                Err(e) => panic!("test terminal failed: {e}"),
+            };
+            let _ = terminal.draw(|f| render_hint_bar(f, f.area(), &app));
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        let wide = draw_width(80);
+        assert!(wide.contains("[/] cmd  [Ctrl+P] palette  [Tab] pane  [?] help"));
+
+        let narrow = draw_width(28);
+        assert!(narrow.contains("[/] cmd"));
+        assert!(narrow.contains("[Ctrl+P] palette"));
+        assert!(!narrow.contains("[?] help"));
     }
 }
