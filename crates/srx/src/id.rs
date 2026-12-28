@@ -167,6 +167,29 @@ fn ensure_identity_db_safe(db_path: &Path) -> Result<bool, String> {
     }
 }
 
+fn open_initialized_identity_store(
+    state_dir: &Path,
+    action_hint: &str,
+) -> Result<(IdentityStore, IdentityRootRow), String> {
+    let db_path = identity_db(state_dir);
+    if !ensure_identity_db_safe(&db_path)? {
+        return Err(ste_err(
+            "No local identity found",
+            "srx-identity.db does not exist",
+            action_hint,
+        ));
+    }
+    let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+    let root = store.root().map_err(|e| e.to_string())?.ok_or_else(|| {
+        ste_err(
+            "No local identity found",
+            "srx-identity.db has no root record",
+            action_hint,
+        )
+    })?;
+    Ok((store, root))
+}
+
 fn remove_regular_file_if_present(path: &Path) {
     let _ = srx_sys::remove_regular_file_nofollow(path, "identity file");
 }
@@ -1469,16 +1492,10 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     }
                     return Ok(());
                 }
-                let db_path = identity_db(&dir);
-                let _ = ensure_identity_db_safe(&db_path)?;
-                let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
-                let root = store.root().map_err(|e| e.to_string())?.ok_or_else(|| {
-                    ste_err(
-                        "No local identity found",
-                        "srx-identity.db has no root record",
-                        "Run srx id init before exporting recovery metadata",
-                    )
-                })?;
+                let (_store, root) = open_initialized_identity_store(
+                    &dir,
+                    "Run srx id init before exporting recovery metadata",
+                )?;
                 let srx_id = format_srx_id(&root.srx_id);
                 let warning = "Store your SRX-RK1- Recovery Kit offline. If you lose all devices and the kit, vault data stays unreadable.";
                 if json {
@@ -1506,6 +1523,7 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 json,
             } => {
                 let dir = state_dir.unwrap_or(default_dir);
+                validate_id_state_dir(&dir)?;
                 let seed = decode_recovery_kit(&kit).map_err(|e| {
                     ste_err(
                         "Recovery kit rejected",
@@ -1618,16 +1636,10 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     }
                     return Ok(());
                 }
-                let db_path = identity_db(&dir);
-                let _ = ensure_identity_db_safe(&db_path)?;
-                let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
-                let root = store.root().map_err(|e| e.to_string())?.ok_or_else(|| {
-                    ste_err(
-                        "No local identity found",
-                        "srx-identity.db has no root record",
-                        "Run srx id init before rotating the recovery key",
-                    )
-                })?;
+                let (store, root) = open_initialized_identity_store(
+                    &dir,
+                    "Run srx id init before rotating the recovery key",
+                )?;
                 store
                     .update_recovery_key(new_pk, min_envelope_ver)
                     .map_err(|e| {
@@ -1729,16 +1741,10 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     }
                     return Ok(());
                 }
-                let db_path = identity_db(&dir);
-                let _ = ensure_identity_db_safe(&db_path)?;
-                let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
-                if store.root().map_err(|e| e.to_string())?.is_none() {
-                    return Err(ste_err(
-                        "No local identity found",
-                        "srx-identity.db has no root record",
-                        "Run srx id init before purging vault chunks",
-                    ));
-                }
+                let (store, _root) = open_initialized_identity_store(
+                    &dir,
+                    "Run srx id init before purging vault chunks",
+                )?;
                 let ts = now_ns();
                 store
                     .record_purge_tombstone(hash_bytes, epoch, ts)
@@ -1823,16 +1829,10 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     }
                     return Ok(());
                 }
-                let db_path = identity_db(&dir);
-                let _ = ensure_identity_db_safe(&db_path)?;
-                let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
-                if store.root().map_err(|e| e.to_string())?.is_none() {
-                    return Err(ste_err(
-                        "No local identity found",
-                        "srx-identity.db has no root record",
-                        "Run srx id init before applying security policy updates",
-                    ));
-                }
+                let (_store, _root) = open_initialized_identity_store(
+                    &dir,
+                    "Run srx id init before applying security policy updates",
+                )?;
                 let approver_pk = load_or_create_admin_key(&dir)?.verifying_key().to_bytes();
                 let resp =
                     match verify_policy_vault_apply(&req, &expected_digest, &approver_pk, now_ns())
@@ -1912,16 +1912,10 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     }
                     return Ok(());
                 }
-                let db_path = identity_db(&dir);
-                let _ = ensure_identity_db_safe(&db_path)?;
-                let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
-                if store.root().map_err(|e| e.to_string())?.is_none() {
-                    return Err(ste_err(
-                        "No local identity found",
-                        "srx-identity.db has no root record",
-                        "Run srx id init before binding a federation attestation",
-                    ));
-                }
+                let (store, _root) = open_initialized_identity_store(
+                    &dir,
+                    "Run srx id init before binding a federation attestation",
+                )?;
                 let resp = match verify_oidc_jwt_with_jwks(
                     &req.jwt,
                     &req.jwks_json,
@@ -2059,9 +2053,10 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     )
                     .map_err(map_daemon_err)?
                 } else {
-                    let db_path = identity_db(&dir);
-                    let _ = ensure_identity_db_safe(&db_path)?;
-                    let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+                    let (store, _root) = open_initialized_identity_store(
+                        &dir,
+                        "Run srx id init before revoking a federation attestation",
+                    )?;
                     let revoked = store
                         .revoke_federated_binding(id_bytes)
                         .map_err(|e| e.to_string())?;
@@ -2984,16 +2979,7 @@ fn add_device(
         ));
     }
     let clean_label = validate_label(label)?;
-    let db_path = identity_db(state_dir);
-    let _ = ensure_identity_db_safe(&db_path)?;
-    let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
-    if store.root().map_err(|e| e.to_string())?.is_none() {
-        return Err(ste_err(
-            "Identity not initialized",
-            "No local SrxId found in state directory",
-            "Run srx id init first",
-        ));
-    }
+    let (store, _root) = open_initialized_identity_store(state_dir, "Run srx id init first")?;
     let entries = store.list_id_log().map_err(|e| e.to_string())?;
     let dag = merge_id_log_dag(&entries).map_err(|e| e.to_string())?;
     let admin_sk = load_or_create_admin_key(state_dir)?;
@@ -3068,16 +3054,7 @@ fn revoke_device(
         ));
     }
     let clean_reason = validate_reason(reason)?;
-    let db_path = identity_db(state_dir);
-    let _ = ensure_identity_db_safe(&db_path)?;
-    let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
-    if store.root().map_err(|e| e.to_string())?.is_none() {
-        return Err(ste_err(
-            "Identity not initialized",
-            "No local SrxId found in state directory",
-            "Run srx id init first",
-        ));
-    }
+    let (store, _root) = open_initialized_identity_store(state_dir, "Run srx id init first")?;
     let entries = store.list_id_log().map_err(|e| e.to_string())?;
     let dag = merge_id_log_dag(&entries).map_err(|e| e.to_string())?;
     let admin_sk = load_or_create_admin_key(state_dir)?;

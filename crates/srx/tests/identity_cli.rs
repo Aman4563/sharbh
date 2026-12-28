@@ -1435,3 +1435,175 @@ fn identity_cli_offline_revoke_rotates_v030_vaults_without_pqc_downgrade()
     let _ = fs::remove_dir_all(&state);
     Ok(())
 }
+
+#[test]
+fn identity_cli_offline_post_init_commands_fail_closed_and_guard_idlog_and_doctor_symlink()
+-> Result<(), Box<dyn std::error::Error>> {
+    let uninit = temp_dir("offline-uninit");
+    let uninit_s = uninit.to_str().ok_or("utf8 uninit")?;
+    let hex_aa = "aa".repeat(32);
+
+    for args in [
+        vec![
+            "id",
+            "recovery",
+            "export",
+            "--offline",
+            "--state-dir",
+            uninit_s,
+        ],
+        vec![
+            "id",
+            "recovery",
+            "rotate",
+            "--offline",
+            "--pk-rec-hex",
+            &hex_aa,
+            "--state-dir",
+            uninit_s,
+        ],
+        vec![
+            "id",
+            "vault",
+            "purge",
+            "--offline",
+            "--epoch",
+            "1",
+            "--chunk-hash",
+            &hex_aa,
+            "--state-dir",
+            uninit_s,
+        ],
+        vec![
+            "id",
+            "policy",
+            "apply",
+            "--offline",
+            "--epoch",
+            "1",
+            "--policy-digest",
+            &hex_aa,
+            "--state-dir",
+            uninit_s,
+        ],
+        vec![
+            "id",
+            "federation",
+            "revoke",
+            "--offline",
+            "--attestation-id",
+            &hex_aa,
+            "--state-dir",
+            uninit_s,
+        ],
+        vec![
+            "id",
+            "device",
+            "add",
+            "--offline",
+            "--label",
+            "Desk",
+            "--node-id",
+            &hex_aa,
+            "--state-dir",
+            uninit_s,
+        ],
+        vec![
+            "id",
+            "device",
+            "revoke",
+            "--offline",
+            "--node-id",
+            &hex_aa,
+            "--state-dir",
+            uninit_s,
+        ],
+    ] {
+        let out = Command::new(SRX_BIN).args(args).output()?;
+        assert!(!out.status.success(), "expected uninitialized failure");
+        assert!(
+            !uninit.join("srx-identity.db").exists(),
+            "stray srx-identity.db created on uninitialized offline command"
+        );
+    }
+
+    let state = temp_dir("offline-idlog-guard");
+    let sdir = state.to_str().ok_or("utf8 state")?;
+    let _ = run_srx(&[
+        "id",
+        "init",
+        "--offline",
+        "--label",
+        "Primary",
+        "--state-dir",
+        sdir,
+        "--json",
+    ])?;
+
+    let mut weak_pk = [0u8; 32];
+    weak_pk[0] = 1;
+    let weak_hex: String = weak_pk.iter().map(|b| format!("{b:02x}")).collect();
+    let root_hex = {
+        let store = srx_store::IdentityStore::open(&state.join("srx-identity.db"))?;
+        let root = store.root()?.ok_or("missing root row")?;
+        root.genesis_pk
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    for bad_args in [
+        vec![
+            "id",
+            "device",
+            "revoke",
+            "--offline",
+            "--node-id",
+            &"00".repeat(32),
+            "--state-dir",
+            sdir,
+        ],
+        vec![
+            "id",
+            "device",
+            "add",
+            "--offline",
+            "--label",
+            "Weak",
+            "--node-id",
+            &weak_hex,
+            "--state-dir",
+            sdir,
+        ],
+        vec![
+            "id",
+            "device",
+            "revoke",
+            "--offline",
+            "--node-id",
+            &root_hex,
+            "--state-dir",
+            sdir,
+        ],
+    ] {
+        let out = Command::new(SRX_BIN).args(bad_args).output()?;
+        assert!(!out.status.success(), "expected IdLog guard rejection");
+    }
+    let status = run_srx(&["id", "status", "--offline", "--state-dir", sdir, "--json"])?;
+    assert_eq!(status["active"], serde_json::json!(true));
+
+    #[cfg(unix)]
+    {
+        let link_root = temp_dir("doctor-dir-sym");
+        let link_path = link_root.join("linked-state");
+        std::os::unix::fs::symlink(&state, &link_path)?;
+        let lstr = link_path.to_str().ok_or("utf8 link_path")?;
+        let doc = run_srx(&["doctor", "--identity", "--state-dir", lstr, "--json"])?;
+        assert_eq!(doc["active"], serde_json::json!(false));
+        assert_eq!(doc["profile_count"], serde_json::json!(0));
+        let _ = fs::remove_dir_all(&link_root);
+    }
+
+    let _ = fs::remove_dir_all(&uninit);
+    let _ = fs::remove_dir_all(&state);
+    Ok(())
+}

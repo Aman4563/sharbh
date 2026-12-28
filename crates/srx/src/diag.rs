@@ -164,6 +164,12 @@ fn count_valid_isolated_profiles(state_dir: &Path, has_default_root: bool) -> us
 
 /// Collects secret-free Sharbh Identity health metadata for `srx doctor --identity`.
 pub fn collect_identity_doctor_summary(state_dir: &Path) -> DoctorIdentitySummary {
+    let Ok(dir_meta) = fs::symlink_metadata(state_dir) else {
+        return empty_identity_doctor_summary(None, 0);
+    };
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        return empty_identity_doctor_summary(None, 0);
+    }
     let db_path = state_dir.join("srx-identity.db");
     let Ok(meta) = fs::symlink_metadata(&db_path) else {
         return empty_identity_doctor_summary(
