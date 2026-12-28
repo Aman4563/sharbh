@@ -18,6 +18,7 @@ pub mod roam;
 pub mod scrub;
 mod secrets;
 pub mod sigstore;
+pub mod stream_scrub;
 
 pub use srx_proto::{is_bidi_override, is_invisible_format};
 
@@ -126,6 +127,7 @@ pub use sigstore::{
     sigstore_artifact_signing_bytes, verify_offline_sigstore_bundle,
     verify_rfc6962_inclusion_proof,
 };
+pub use stream_scrub::{StreamingSecretScrubber, StreamingTokenRedactor};
 
 #[cfg(test)]
 mod tests {
