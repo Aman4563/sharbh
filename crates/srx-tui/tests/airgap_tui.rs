@@ -490,3 +490,50 @@ fn tui_daemon_bridge_proximity_enable_disable_and_airgap_fail_closed() -> Result
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn tui_preserves_zero_rf_optical_frontier_across_airgap_and_rejects_invalid() -> Result<(), String>
+{
+    let mut app = TuiApp::new();
+    app.set_airgap_posture(EgressTier::LanVpnMesh, HostRadioAdvisory::Partial);
+    let sheet = srx_kit::OpticalFrontierSurfaceView::try_new(
+        "ws-airgap-23",
+        "aaaaaaaaaaaa",
+        3,
+        true,
+        false,
+    )?;
+    app.apply_optical_frontier(sheet)?;
+    assert_eq!(
+        app.optical_frontier_summary().as_deref(),
+        Some("[QR:3/3 SIG:VERIFIED] ws-airgap-23 @ aaaaaaaaaaaa")
+    );
+
+    app.set_airgap_posture(EgressTier::AirgapLocal, HostRadioAdvisory::Partial);
+    assert_eq!(
+        app.optical_frontier_summary().as_deref(),
+        Some("[QR:3/3 SIG:VERIFIED AIRGAP] ws-airgap-23 @ aaaaaaaaaaaa")
+    );
+
+    let bad_ws = srx_kit::OpticalFrontierSurfaceView {
+        workspace_id: "ws<script>".to_owned(),
+        repo_head_short: "deadbeef".to_owned(),
+        frame_count: 1,
+        signature_verified: true,
+        airgap_enforced: true,
+    };
+    assert!(app.apply_optical_frontier(bad_ws).is_err());
+    let zero_frames = srx_kit::OpticalFrontierSurfaceView {
+        workspace_id: "ws-01".to_owned(),
+        repo_head_short: "deadbeef".to_owned(),
+        frame_count: 0,
+        signature_verified: true,
+        airgap_enforced: true,
+    };
+    assert!(app.apply_optical_frontier(zero_frames).is_err());
+    assert!(app.optical_frontier.is_some());
+
+    app.clear_optical_frontier();
+    assert!(app.optical_frontier_summary().is_none());
+    Ok(())
+}

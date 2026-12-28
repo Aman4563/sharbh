@@ -1050,6 +1050,7 @@ pub struct TuiApp {
     pub(crate) last_active_quota_account: Option<(String, String)>,
     pub airgap_view: srx_kit::AirgapSurfaceView,
     pub proximity_view: srx_kit::ProximitySurfaceView,
+    pub optical_frontier: Option<srx_kit::OpticalFrontierSurfaceView>,
     pub mesh_banner: srx_kit::MeshBannerState,
     pub identity_view: srx_kit::IdentityStatusView,
     pub identity_detail: srx_kit::IdentityDetailView,
@@ -1323,6 +1324,7 @@ impl TuiApp {
             last_active_quota_account: None,
             airgap_view: srx_kit::AirgapSurfaceView::default(),
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
+            optical_frontier: None,
             mesh_banner: srx_kit::MeshBannerState::disabled(),
             identity_view: srx_kit::IdentityStatusView::inactive(),
             identity_detail: srx_kit::IdentityDetailView::inactive(),
@@ -1515,6 +1517,32 @@ impl TuiApp {
         } else {
             self.blob_view.egress_tier = egress_tier;
         }
+        if let Some(ref mut frontier) = self.optical_frontier {
+            frontier.airgap_enforced = egress_tier == srx_proto::EgressTier::AirgapLocal;
+        }
+    }
+
+    /// Stores a validated zero-RF optical `SyncFrontier` sheet synced to current air-gap state.
+    pub fn apply_optical_frontier(
+        &mut self,
+        mut sheet: srx_kit::OpticalFrontierSurfaceView,
+    ) -> Result<(), String> {
+        sheet.validate()?;
+        sheet.airgap_enforced = self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal;
+        self.optical_frontier = Some(sheet);
+        Ok(())
+    }
+
+    /// Clears any retained zero-RF optical `SyncFrontier` sheet.
+    pub fn clear_optical_frontier(&mut self) {
+        self.optical_frontier = None;
+    }
+
+    /// Returns the sanitized one-line summary for the active optical `SyncFrontier` sheet.
+    pub fn optical_frontier_summary(&self) -> Option<String> {
+        self.optical_frontier
+            .as_ref()
+            .map(srx_kit::OpticalFrontierSurfaceView::summary_line)
     }
 
     /// Updates the displayed Shared Artifacts view while enforcing `AirgapLocal` precedence.
