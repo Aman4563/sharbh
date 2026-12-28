@@ -1767,7 +1767,7 @@ fn dispatch(
                 .unwrap_or("journals/today.md");
             match validate_outliner_ssr_path(rel_path) {
                 Ok(safe_path) => {
-                    if let Some((state_dir, workspace_dir, vault_root, _, _)) =
+                    if let Some((state_dir, workspace_dir, vault_root, role, token)) =
                         authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
                     {
                         let markdown = read_redacted_vault_note(workspace_dir, safe_path)
@@ -1787,10 +1787,13 @@ fn dispatch(
                         .ok();
                         HttpResponse::html(
                             200,
-                            crate::outliner::render_journal_page(
+                            crate::outliner::render_journal_page_interactive(
                                 safe_path,
                                 &markdown,
                                 backlinks.as_ref(),
+                                Some(&token),
+                                None,
+                                role == "Operator",
                             ),
                         )
                     } else {
@@ -2011,26 +2014,36 @@ fn dispatch(
                 .unwrap_or("default");
             match validate_outliner_slug(slug) {
                 Ok(safe_slug) => {
-                    if let Some((state_dir, vault_root)) =
-                        authenticated_outliner_ctx(req, cfg, auth, now_ns)
-                        && let Ok(resp) = crate::daemon::load_daemon_whiteboard(
+                    if let Some((state_dir, _, vault_root, role, token)) =
+                        authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
+                    {
+                        let resp = crate::daemon::load_daemon_whiteboard(
                             state_dir,
                             &srx_proto::WhiteboardLoadReq {
                                 vault_root,
                                 slug: safe_slug.to_owned(),
                             },
                         )
-                        && resp.exists
-                        && let Ok(doc) = srx_kit::parse_whiteboard_yaml(&resp.yaml_body)
-                    {
-                        let digest = hex_blake3(&resp.blake3);
+                        .ok();
+                        let (doc, exists, digest) = match resp {
+                            Some(r) if r.exists => (
+                                srx_kit::parse_whiteboard_yaml(&r.yaml_body).ok(),
+                                true,
+                                hex_blake3(&r.blake3),
+                            ),
+                            Some(r) => (None, false, hex_blake3(&r.blake3)),
+                            None => (None, false, hex_blake3(&[0u8; 32])),
+                        };
                         HttpResponse::html(
                             200,
-                            crate::outliner::render_whiteboard_page(
+                            crate::outliner::render_whiteboard_page_interactive(
                                 safe_slug,
-                                Some(&doc),
-                                true,
+                                doc.as_ref(),
+                                exists,
                                 &digest,
+                                Some(&token),
+                                None,
+                                role == "Operator",
                             ),
                         )
                     } else {
@@ -2047,26 +2060,36 @@ fn dispatch(
             let stem = req.query.get("stem").map(String::as_str).unwrap_or("notes");
             match validate_outliner_slug(stem) {
                 Ok(safe_stem) => {
-                    if let Some((state_dir, vault_root)) =
-                        authenticated_outliner_ctx(req, cfg, auth, now_ns)
-                        && let Ok(resp) = crate::daemon::list_daemon_pdf_annotations(
+                    if let Some((state_dir, _, vault_root, role, token)) =
+                        authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
+                    {
+                        let resp = crate::daemon::list_daemon_pdf_annotations(
                             state_dir,
                             &srx_proto::PdfAnnotationListReq {
                                 vault_root,
                                 pdf_stem: safe_stem.to_owned(),
                             },
                         )
-                        && resp.exists
-                        && let Ok(sidecar) = srx_kit::parse_pdf_annot_yaml(&resp.yaml_body)
-                    {
-                        let digest = hex_blake3(&resp.blake3);
+                        .ok();
+                        let (sidecar, exists, digest) = match resp {
+                            Some(r) if r.exists => (
+                                srx_kit::parse_pdf_annot_yaml(&r.yaml_body).ok(),
+                                true,
+                                hex_blake3(&r.blake3),
+                            ),
+                            Some(r) => (None, false, hex_blake3(&r.blake3)),
+                            None => (None, false, hex_blake3(&[0u8; 32])),
+                        };
                         HttpResponse::html(
                             200,
-                            crate::outliner::render_pdf_notes_page(
+                            crate::outliner::render_pdf_notes_page_interactive(
                                 safe_stem,
-                                Some(&sidecar),
-                                true,
+                                sidecar.as_ref(),
+                                exists,
                                 &digest,
+                                Some(&token),
+                                None,
+                                role == "Operator",
                             ),
                         )
                     } else {
@@ -2544,6 +2567,578 @@ fn dispatch(
                 crate::outliner::render_srs_page_interactive(
                     cards,
                     due_total,
+                    Some(token),
+                    Some(&notice),
+                    true,
+                ),
+            )
+        }
+        ("POST", "/outliner/journal/append") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can modify outliner data."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let rel = form
+                .get("rel_path")
+                .map(String::as_str)
+                .unwrap_or("journals/today.md");
+            let safe_path = match validate_outliner_ssr_path(rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let bullet_text = form.get("text").map(String::as_str).unwrap_or("").trim();
+            if bullet_text.is_empty() {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Bullet text cannot be empty.".to_owned()),
+                );
+            }
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    bullet_text.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    safe_path,
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Secret detected in journal bullet.".to_owned()),
+                );
+            }
+            let (current, digest) =
+                match crate::outliner::safe_read_vault_note(workspace_dir, safe_path) {
+                    Ok(Some((t, d))) => (t, d),
+                    Ok(None) => (
+                        String::new(),
+                        srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str("")),
+                    ),
+                    Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                };
+            let needs_nl = !current.is_empty() && !current.ends_with('\n');
+            let addition = if needs_nl {
+                format!("\n- {bullet_text}\n")
+            } else {
+                format!("- {bullet_text}\n")
+            };
+            let mut updated = current.clone();
+            updated.push_str(&addition);
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let notice = match crate::daemon::patch_daemon_outliner_file(
+                state_dir,
+                &srx_proto::OutlinerPatchFileReq {
+                    vault_root: vault_root.clone(),
+                    rel_path: safe_path.to_owned(),
+                    expected_blake3: digest,
+                    edits: vec![srx_proto::OutlinerPatchOp {
+                        start_byte: current.len() as u64,
+                        end_byte: current.len() as u64,
+                        replacement: addition,
+                    }],
+                },
+            ) {
+                Ok(r) if !r.conflict && r.diagnostic.is_none() => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_patch",
+                        &session.role,
+                        safe_path,
+                        "OK",
+                    );
+                    "Appended bullet.".to_owned()
+                }
+                Ok(r) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_patch",
+                        &session.role,
+                        safe_path,
+                        "DENY",
+                    );
+                    let msg = r
+                        .diagnostic
+                        .unwrap_or_else(|| "CAS conflict on journal.".to_owned());
+                    return HttpResponse::html(
+                        409,
+                        crate::outliner::render_journal_page_interactive(
+                            safe_path,
+                            &current,
+                            None,
+                            Some(token),
+                            Some(&msg),
+                            true,
+                        ),
+                    );
+                }
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let backlinks = crate::daemon::query_daemon_graph_backlinks(
+                state_dir,
+                &srx_proto::GraphBacklinksReq {
+                    vault_root,
+                    target_slug: slug_from_rel_path(safe_path),
+                    include_unlinked: true,
+                    cursor: None,
+                    limit: 64,
+                },
+            )
+            .ok();
+            HttpResponse::html(
+                200,
+                crate::outliner::render_journal_page_interactive(
+                    safe_path,
+                    &updated,
+                    backlinks.as_ref(),
+                    Some(token),
+                    Some(&notice),
+                    true,
+                ),
+            )
+        }
+        ("POST", "/outliner/whiteboard/add") | ("POST", "/outliner/whiteboard/remove") => {
+            let is_add = req.path == "/outliner/whiteboard/add";
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_whiteboard_patch",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can modify whiteboards."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let slug = form.get("slug").map(String::as_str).unwrap_or("default");
+            let safe_slug = match validate_outliner_slug(slug) {
+                Ok(s) => s,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let expected_hex = form
+                .get("expected_blake3")
+                .map(String::as_str)
+                .unwrap_or("");
+            let Some(expected_blake3) = decode_hex_32(expected_hex) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid expected_blake3.".to_owned()),
+                );
+            };
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let loaded = match crate::daemon::load_daemon_whiteboard(
+                state_dir,
+                &srx_proto::WhiteboardLoadReq {
+                    vault_root: vault_root.clone(),
+                    slug: safe_slug.to_owned(),
+                },
+            ) {
+                Ok(r) => r,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let mut doc = if loaded.exists {
+                match srx_kit::parse_whiteboard_yaml(&loaded.yaml_body) {
+                    Ok(d) => d,
+                    Err(e) => return HttpResponse::err_html(cfg.egress, &WebError::BadRequest(e)),
+                }
+            } else {
+                srx_kit::WhiteboardDocument {
+                    version: 1,
+                    title: safe_slug.to_owned(),
+                    shapes: Vec::new(),
+                }
+            };
+            if loaded.blake3 != expected_blake3 {
+                let hex = hex_blake3(&loaded.blake3);
+                return HttpResponse::html(
+                    409,
+                    crate::outliner::render_whiteboard_page_interactive(
+                        safe_slug,
+                        Some(&doc),
+                        loaded.exists,
+                        &hex,
+                        Some(token),
+                        Some("CAS conflict on whiteboard; reload page."),
+                        true,
+                    ),
+                );
+            }
+            let notice = if is_add {
+                let label = form.get("label").map(String::as_str).unwrap_or("").trim();
+                let target = form.get("target").map(String::as_str).unwrap_or("").trim();
+                let kind_raw = form.get("kind").map(String::as_str).unwrap_or("rect");
+                let kind = match srx_kit::WhiteboardShapeKind::parse(kind_raw) {
+                    Ok(k) => k,
+                    Err(e) => return HttpResponse::err_html(cfg.egress, &WebError::BadRequest(e)),
+                };
+                if label.is_empty() || doc.shapes.len() >= 512 {
+                    return HttpResponse::err_html(
+                        cfg.egress,
+                        &WebError::BadRequest(
+                            "Invalid shape label or board capacity reached.".to_owned(),
+                        ),
+                    );
+                }
+                if matches!(
+                    srx_policy::SecretMatcher::scan(
+                        &srx_policy::LinearSecretMatcher::default(),
+                        label.as_bytes()
+                    ),
+                    srx_policy::ScrubStatus::SecretFound { .. }
+                ) {
+                    return HttpResponse::err_html(
+                        cfg.egress,
+                        &WebError::BadRequest(
+                            "Secret detected in whiteboard shape label.".to_owned(),
+                        ),
+                    );
+                }
+                let mut next_n = doc.shapes.len().saturating_add(1);
+                let id = loop {
+                    let cand = format!("s{next_n}");
+                    if !doc.shapes.iter().any(|s| s.id == cand) {
+                        break cand;
+                    }
+                    next_n = next_n.saturating_add(1);
+                };
+                let offset = ((doc.shapes.len() as u16) % 10).saturating_mul(400);
+                doc.shapes.push(srx_kit::WhiteboardShape {
+                    id: id.clone(),
+                    kind,
+                    x_bp: 500u16.saturating_add(offset),
+                    y_bp: 500u16.saturating_add(offset),
+                    w_bp: 1800,
+                    h_bp: 900,
+                    label: label.to_owned(),
+                    target: target.to_owned(),
+                    from_id: None,
+                    to_id: None,
+                    color: None,
+                });
+                format!("Added shape {id}.")
+            } else {
+                let shape_id = form.get("shape_id").map(String::as_str).unwrap_or("");
+                doc.shapes.retain(|s| s.id != shape_id);
+                format!("Removed shape {shape_id}.")
+            };
+            let yaml_body = match srx_kit::render_whiteboard_yaml(&doc) {
+                Ok(y) => y,
+                Err(e) => return HttpResponse::err_html(cfg.egress, &WebError::BadRequest(e)),
+            };
+            let patch = match crate::daemon::patch_daemon_whiteboard(
+                state_dir,
+                &srx_proto::WhiteboardPatchReq {
+                    vault_root,
+                    slug: safe_slug.to_owned(),
+                    expected_blake3: loaded.blake3,
+                    yaml_body,
+                },
+            ) {
+                Ok(r) if !r.conflict && !r.secret_blocked => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_whiteboard_patch",
+                        &session.role,
+                        safe_slug,
+                        "OK",
+                    );
+                    r
+                }
+                Ok(r) => {
+                    let hex = hex_blake3(&r.new_blake3);
+                    return HttpResponse::html(
+                        409,
+                        crate::outliner::render_whiteboard_page_interactive(
+                            safe_slug,
+                            Some(&doc),
+                            true,
+                            &hex,
+                            Some(token),
+                            Some("Whiteboard save rejected or conflicted."),
+                            true,
+                        ),
+                    );
+                }
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let next_hex = hex_blake3(&patch.new_blake3);
+            HttpResponse::html(
+                200,
+                crate::outliner::render_whiteboard_page_interactive(
+                    safe_slug,
+                    Some(&doc),
+                    true,
+                    &next_hex,
+                    Some(token),
+                    Some(&notice),
+                    true,
+                ),
+            )
+        }
+        ("POST", "/outliner/pdf/add") | ("POST", "/outliner/pdf/remove") => {
+            let is_add = req.path == "/outliner/pdf/add";
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_pdf_upsert",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can modify PDF annotations."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let stem = form.get("stem").map(String::as_str).unwrap_or("notes");
+            let safe_stem = match validate_outliner_slug(stem) {
+                Ok(s) => s,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let expected_hex = form
+                .get("expected_blake3")
+                .map(String::as_str)
+                .unwrap_or("");
+            let Some(expected_blake3) = decode_hex_32(expected_hex) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid expected_blake3.".to_owned()),
+                );
+            };
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let loaded = match crate::daemon::list_daemon_pdf_annotations(
+                state_dir,
+                &srx_proto::PdfAnnotationListReq {
+                    vault_root: vault_root.clone(),
+                    pdf_stem: safe_stem.to_owned(),
+                },
+            ) {
+                Ok(r) => r,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let mut sidecar = if loaded.exists {
+                match srx_kit::parse_pdf_annot_yaml(&loaded.yaml_body) {
+                    Ok(s) => s,
+                    Err(e) => return HttpResponse::err_html(cfg.egress, &WebError::BadRequest(e)),
+                }
+            } else {
+                srx_kit::PdfAnnotationSidecar {
+                    version: 1,
+                    pdf_stem: safe_stem.to_owned(),
+                    annotations: Vec::new(),
+                }
+            };
+            if loaded.blake3 != expected_blake3 {
+                let hex = hex_blake3(&loaded.blake3);
+                return HttpResponse::html(
+                    409,
+                    crate::outliner::render_pdf_notes_page_interactive(
+                        safe_stem,
+                        Some(&sidecar),
+                        loaded.exists,
+                        &hex,
+                        Some(token),
+                        Some("CAS conflict on PDF sidecar; reload page."),
+                        true,
+                    ),
+                );
+            }
+            let notice = if is_add {
+                let page = form
+                    .get("page")
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .unwrap_or(1)
+                    .max(1);
+                let kind_raw = form.get("kind").map(String::as_str).unwrap_or("highlight");
+                let kind = match srx_kit::PdfAnnotKind::parse(kind_raw) {
+                    Ok(k) => k,
+                    Err(e) => return HttpResponse::err_html(cfg.egress, &WebError::BadRequest(e)),
+                };
+                let note = form.get("note").map(String::as_str).unwrap_or("").trim();
+                if note.is_empty() || sidecar.annotations.len() >= 1_000 {
+                    return HttpResponse::err_html(
+                        cfg.egress,
+                        &WebError::BadRequest(
+                            "Invalid annotation note or capacity reached.".to_owned(),
+                        ),
+                    );
+                }
+                if matches!(
+                    srx_policy::SecretMatcher::scan(
+                        &srx_policy::LinearSecretMatcher::default(),
+                        note.as_bytes()
+                    ),
+                    srx_policy::ScrubStatus::SecretFound { .. }
+                ) {
+                    return HttpResponse::err_html(
+                        cfg.egress,
+                        &WebError::BadRequest("Secret detected in PDF annotation note.".to_owned()),
+                    );
+                }
+                let mut next_n = sidecar.annotations.len().saturating_add(1);
+                let id = loop {
+                    let cand = format!("a{next_n}");
+                    if !sidecar.annotations.iter().any(|a| a.id == cand) {
+                        break cand;
+                    }
+                    next_n = next_n.saturating_add(1);
+                };
+                sidecar.annotations.push(srx_kit::PdfAnnotation {
+                    id: id.clone(),
+                    page,
+                    kind,
+                    x_bp: 1_000,
+                    y_bp: 1_000,
+                    w_bp: 3_000,
+                    h_bp: 500,
+                    color: "#f5c542".to_owned(),
+                    note_redacted: note.to_owned(),
+                    quote_redacted: None,
+                    block_uuid: None,
+                });
+                format!("Added annotation {id}.")
+            } else {
+                let annot_id = form.get("annot_id").map(String::as_str).unwrap_or("");
+                sidecar.annotations.retain(|a| a.id != annot_id);
+                format!("Removed annotation {annot_id}.")
+            };
+            let yaml_body = match srx_kit::render_pdf_annot_yaml(&sidecar) {
+                Ok(y) => y,
+                Err(e) => return HttpResponse::err_html(cfg.egress, &WebError::BadRequest(e)),
+            };
+            let up = match crate::daemon::upsert_daemon_pdf_annotations(
+                state_dir,
+                &srx_proto::PdfAnnotationUpsertReq {
+                    vault_root,
+                    pdf_stem: safe_stem.to_owned(),
+                    expected_blake3: loaded.blake3,
+                    yaml_body,
+                },
+            ) {
+                Ok(r) if !r.conflict && !r.secret_blocked => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_pdf_upsert",
+                        &session.role,
+                        safe_stem,
+                        "OK",
+                    );
+                    r
+                }
+                Ok(r) => {
+                    let hex = hex_blake3(&r.new_blake3);
+                    return HttpResponse::html(
+                        409,
+                        crate::outliner::render_pdf_notes_page_interactive(
+                            safe_stem,
+                            Some(&sidecar),
+                            true,
+                            &hex,
+                            Some(token),
+                            Some("PDF annotation save rejected or conflicted."),
+                            true,
+                        ),
+                    );
+                }
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let next_hex = hex_blake3(&up.new_blake3);
+            HttpResponse::html(
+                200,
+                crate::outliner::render_pdf_notes_page_interactive(
+                    safe_stem,
+                    Some(&sidecar),
+                    true,
+                    &next_hex,
                     Some(token),
                     Some(&notice),
                     true,

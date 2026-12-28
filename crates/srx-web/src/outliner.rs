@@ -158,11 +158,36 @@ pub fn render_journal_page(
     markdown: &str,
     backlinks: Option<&GraphBacklinksResp>,
 ) -> String {
-    let mut body = format!(
-        "<h1>{}</h1><pre>{}</pre>",
-        html_escape(rel_path),
-        html_escape(markdown)
-    );
+    render_journal_page_interactive(rel_path, markdown, backlinks, None, None, false)
+}
+
+/// Renders the `0 B JS` interactive `/journal` view with an append-bullet form for Operators.
+pub fn render_journal_page_interactive(
+    rel_path: &str,
+    markdown: &str,
+    backlinks: Option<&GraphBacklinksResp>,
+    session_token: Option<&str>,
+    notice: Option<&str>,
+    is_operator: bool,
+) -> String {
+    let mut body = format!("<h1>{}</h1>", html_escape(rel_path));
+    if let Some(msg) = notice {
+        body.push_str(&format!("<p role=\"status\">{}</p>", html_escape(msg)));
+    }
+    if let Some(tok) = session_token
+        && is_operator
+    {
+        body.push_str(&format!(
+            "<form method=\"post\" action=\"/outliner/journal/append\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"text\" name=\"text\" placeholder=\"Quick capture bullet...\">\
+<button type=\"submit\">Append Bullet</button></form>",
+            html_escape(tok),
+            html_escape(rel_path)
+        ));
+    }
+    body.push_str(&format!("<pre>{}</pre>", html_escape(markdown)));
     if let Some(bl) = backlinks {
         body.push_str(&format!(
             "<section><h2>Backlinks ({})</h2><ul>",
@@ -422,11 +447,44 @@ pub fn render_whiteboard_page(
     exists: bool,
     blake3_hex: &str,
 ) -> String {
+    render_whiteboard_page_interactive(slug, doc, exists, blake3_hex, None, None, false)
+}
+
+/// Renders the `0 B JS` interactive `/whiteboard` page with add/remove forms for Operators.
+pub fn render_whiteboard_page_interactive(
+    slug: &str,
+    doc: Option<&srx_kit::WhiteboardDocument>,
+    exists: bool,
+    blake3_hex: &str,
+    session_token: Option<&str>,
+    notice: Option<&str>,
+    is_operator: bool,
+) -> String {
     let mut body = format!(
         "<h1>Whiteboard: {}</h1><form method=\"get\" action=\"/whiteboard\"><input type=\"text\" name=\"slug\" value=\"{}\" placeholder=\"whiteboard slug\"><button type=\"submit\">Load Board</button></form>",
         html_escape(slug),
         html_escape(slug)
     );
+    if let Some(msg) = notice {
+        body.push_str(&format!("<p role=\"status\">{}</p>", html_escape(msg)));
+    }
+    if let Some(tok) = session_token
+        && is_operator
+    {
+        body.push_str(&format!(
+            "<form method=\"post\" action=\"/outliner/whiteboard/add\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"slug\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<select name=\"kind\"><option value=\"rect\">rect</option><option value=\"text\">text</option><option value=\"page_embed\">page_embed</option><option value=\"block_embed\">block_embed</option></select>\
+<input type=\"text\" name=\"label\" placeholder=\"Shape label\">\
+<input type=\"text\" name=\"target\" placeholder=\"Optional target\">\
+<button type=\"submit\">Add Shape</button></form>",
+            html_escape(tok),
+            html_escape(slug),
+            html_escape(blake3_hex)
+        ));
+    }
     if exists && let Some(wb) = doc {
         body.push_str(&format!(
             "<p>{} · {} shape(s) · blake3 {}</p>",
@@ -451,13 +509,30 @@ pub fn render_whiteboard_page(
                 html_escape(&shape.label)
             ));
             rows.push_str(&format!(
-                "<li><strong>{}</strong> [{}] ({}, {}) — {}</li>",
+                "<li><strong>{}</strong> [{}] ({}, {}) — {}",
                 html_escape(&shape.id),
                 html_escape(shape.kind.as_str()),
                 shape.x_bp,
                 shape.y_bp,
                 html_escape(&shape.label)
             ));
+            if let Some(tok) = session_token
+                && is_operator
+            {
+                rows.push_str(&format!(
+                    " <form method=\"post\" action=\"/outliner/whiteboard/remove\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"slug\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"shape_id\" value=\"{}\">\
+<button type=\"submit\">Remove</button></form>",
+                    html_escape(tok),
+                    html_escape(slug),
+                    html_escape(blake3_hex),
+                    html_escape(&shape.id)
+                ));
+            }
+            rows.push_str("</li>");
         }
         svg.push_str("</svg>");
         rows.push_str("</ul>");
@@ -476,11 +551,44 @@ pub fn render_pdf_notes_page(
     exists: bool,
     blake3_hex: &str,
 ) -> String {
+    render_pdf_notes_page_interactive(stem, sidecar, exists, blake3_hex, None, None, false)
+}
+
+/// Renders the `0 B JS` interactive `/pdf` sidecar viewer with add/remove forms for Operators.
+pub fn render_pdf_notes_page_interactive(
+    stem: &str,
+    sidecar: Option<&srx_kit::PdfAnnotationSidecar>,
+    exists: bool,
+    blake3_hex: &str,
+    session_token: Option<&str>,
+    notice: Option<&str>,
+    is_operator: bool,
+) -> String {
     let mut body = format!(
         "<h1>PDF Notes: {}</h1><p>Source PDF read-only (annotations stored in sidecar YAML).</p><form method=\"get\" action=\"/pdf\"><input type=\"text\" name=\"stem\" value=\"{}\" placeholder=\"pdf stem\"><button type=\"submit\">Load PDF Notes</button></form>",
         html_escape(stem),
         html_escape(stem)
     );
+    if let Some(msg) = notice {
+        body.push_str(&format!("<p role=\"status\">{}</p>", html_escape(msg)));
+    }
+    if let Some(tok) = session_token
+        && is_operator
+    {
+        body.push_str(&format!(
+            "<form method=\"post\" action=\"/outliner/pdf/add\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"stem\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"number\" name=\"page\" value=\"1\" min=\"1\">\
+<select name=\"kind\"><option value=\"highlight\">highlight</option><option value=\"sticky_note\">sticky_note</option><option value=\"ink_stroke\">ink_stroke</option></select>\
+<input type=\"text\" name=\"note\" placeholder=\"Annotation note\">\
+<button type=\"submit\">Add Annotation</button></form>",
+            html_escape(tok),
+            html_escape(stem),
+            html_escape(blake3_hex)
+        ));
+    }
     if exists && let Some(sc) = sidecar {
         body.push_str(&format!(
             "<p>{} annotation(s) · blake3 {}</p><ul>",
@@ -489,12 +597,29 @@ pub fn render_pdf_notes_page(
         ));
         for a in &sc.annotations {
             body.push_str(&format!(
-                "<li><strong>{}</strong> p{} [{}] — {}</li>",
+                "<li><strong>{}</strong> p{} [{}] — {}",
                 html_escape(&a.id),
                 a.page,
                 html_escape(a.kind.as_str()),
                 html_escape(&a.note_redacted)
             ));
+            if let Some(tok) = session_token
+                && is_operator
+            {
+                body.push_str(&format!(
+                    " <form method=\"post\" action=\"/outliner/pdf/remove\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"stem\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"annot_id\" value=\"{}\">\
+<button type=\"submit\">Remove</button></form>",
+                    html_escape(tok),
+                    html_escape(stem),
+                    html_escape(blake3_hex),
+                    html_escape(&a.id)
+                ));
+            }
+            body.push_str("</li>");
         }
         body.push_str("</ul>");
     } else {

@@ -880,5 +880,183 @@ mod unix_web_outliner_live_e2e {
         );
         assert_eq!(op_srs.status, 200, "{}", op_srs.body);
         assert!(op_srs.body.contains("Reviewed"));
+
+        // 10. Verify POST /outliner/journal/append (Observer 403, Operator 200 persists to disk).
+        let obs_japp = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/journal/append",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path={}&text=Blocked",
+                percent_encode(&obs_tok),
+                percent_encode("journals/2026_12_27.md"),
+            ),
+        );
+        assert_eq!(obs_japp.status, 403);
+        let op_japp = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/journal/append",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path={}&text={}",
+                percent_encode(&op_tok),
+                percent_encode("journals/2026_12_27.md"),
+                percent_encode("Wave16 SSR append"),
+            ),
+        );
+        assert_strict_zero_js_csp(&op_japp, "POST /outliner/journal/append");
+        assert!(op_japp.body.contains("Wave16 SSR append"));
+        let disk_j = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read disk: {e}"));
+        assert!(disk_j.contains("- Wave16 SSR append"), "disk={disk_j:?}");
+
+        // 11. Verify POST /outliner/whiteboard/add & remove (Observer 403, Operator 200 CAS).
+        let wb_get = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/whiteboard?slug=arch",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&wb_get, "GET /whiteboard interactive");
+        assert!(wb_get.body.contains("action=\"/outliner/whiteboard/add\""));
+        let wb_hash_marker = "name=\"expected_blake3\" value=\"";
+        let wb_h_start = wb_get
+            .body
+            .find(wb_hash_marker)
+            .map(|i| i + wb_hash_marker.len())
+            .unwrap_or_else(|| panic!("missing wb expected_blake3"));
+        let wb_h_end = wb_get.body[wb_h_start..]
+            .find('"')
+            .map(|i| wb_h_start + i)
+            .unwrap_or(wb_h_start);
+        let wb_hex = wb_get.body[wb_h_start..wb_h_end].to_owned();
+
+        let obs_wb_add = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/whiteboard/add",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&slug=arch&expected_blake3={wb_hex}&kind=rect&label=No",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_wb_add.status, 403);
+        let op_wb_add = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/whiteboard/add",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&slug=arch&expected_blake3={wb_hex}&kind=rect&label=Wave16Box",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_wb_add, "POST /outliner/whiteboard/add");
+        assert!(op_wb_add.body.contains("Wave16Box"));
+
+        let wb_h2_start = op_wb_add
+            .body
+            .find(wb_hash_marker)
+            .map(|i| i + wb_hash_marker.len())
+            .unwrap_or(0);
+        let wb_h2_end = op_wb_add.body[wb_h2_start..]
+            .find('"')
+            .map(|i| wb_h2_start + i)
+            .unwrap_or(wb_h2_start);
+        let wb_hex2 = op_wb_add.body[wb_h2_start..wb_h2_end].to_owned();
+        let op_wb_rm = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/whiteboard/remove",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&slug=arch&expected_blake3={wb_hex2}&shape_id=s2",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_wb_rm, "POST /outliner/whiteboard/remove");
+        assert!(!op_wb_rm.body.contains("Wave16Box"));
+
+        // 12. Verify POST /outliner/pdf/add & remove (Observer 403, Operator 200 CAS).
+        let pdf_get = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/pdf?stem=paper",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&pdf_get, "GET /pdf interactive");
+        assert!(pdf_get.body.contains("action=\"/outliner/pdf/add\""));
+        let p_h_start = pdf_get
+            .body
+            .find(wb_hash_marker)
+            .map(|i| i + wb_hash_marker.len())
+            .unwrap_or_else(|| panic!("missing pdf expected_blake3"));
+        let p_h_end = pdf_get.body[p_h_start..]
+            .find('"')
+            .map(|i| p_h_start + i)
+            .unwrap_or(p_h_start);
+        let pdf_hex = pdf_get.body[p_h_start..p_h_end].to_owned();
+
+        let obs_pdf_add = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/pdf/add",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&stem=paper&expected_blake3={pdf_hex}&page=2&kind=sticky_note&note=No",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_pdf_add.status, 403);
+        let op_pdf_add = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/pdf/add",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&stem=paper&expected_blake3={pdf_hex}&page=2&kind=sticky_note&note=Wave16Annot",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_pdf_add, "POST /outliner/pdf/add");
+        assert!(op_pdf_add.body.contains("Wave16Annot"));
+
+        let p_h2_start = op_pdf_add
+            .body
+            .find(wb_hash_marker)
+            .map(|i| i + wb_hash_marker.len())
+            .unwrap_or(0);
+        let p_h2_end = op_pdf_add.body[p_h2_start..]
+            .find('"')
+            .map(|i| p_h2_start + i)
+            .unwrap_or(p_h2_start);
+        let pdf_hex2 = op_pdf_add.body[p_h2_start..p_h2_end].to_owned();
+        let op_pdf_rm = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/pdf/remove",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&stem=paper&expected_blake3={pdf_hex2}&annot_id=a2",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_pdf_rm, "POST /outliner/pdf/remove");
+        assert!(!op_pdf_rm.body.contains("Wave16Annot"));
     }
 }

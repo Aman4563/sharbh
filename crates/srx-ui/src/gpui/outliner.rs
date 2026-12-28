@@ -254,7 +254,60 @@ fn civil_ymd_from_unix_secs(secs: i64) -> (i32, u32, u32) {
     (year, m as u32, d as u32)
 }
 
+fn unix_days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+    let y_adj = i64::from(y) - i64::from(m <= 2);
+    let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
+    let yoe = (y_adj - era * 400) as u64;
+    let mp = u64::from(if m > 2 { m - 3 } else { m + 9 });
+    let doy = (153 * mp + 2) / 5 + u64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + (doe as i64) - 719_468
+}
+
 impl DesktopOutlinerState {
+    /// Parses `YYYY_MM_DD` or `YYYY-MM-DD` from a journal relative path stem.
+    pub fn parse_journal_ymd(rel_path: &str) -> Option<(i32, u32, u32)> {
+        let file = rel_path.rsplit('/').next()?;
+        let stem = file
+            .strip_suffix(".md")
+            .or_else(|| file.strip_suffix(".org"))?;
+        let bytes = stem.as_bytes();
+        if bytes.len() != 10 {
+            return None;
+        }
+        let sep = bytes[4];
+        if (sep != b'_' && sep != b'-') || bytes[7] != sep {
+            return None;
+        }
+        if !bytes[..4].iter().all(u8::is_ascii_digit)
+            || !bytes[5..7].iter().all(u8::is_ascii_digit)
+            || !bytes[8..10].iter().all(u8::is_ascii_digit)
+        {
+            return None;
+        }
+        let y = stem[..4].parse::<i32>().ok()?;
+        let m = stem[5..7].parse::<u32>().ok()?;
+        let d = stem[8..10].parse::<u32>().ok()?;
+        if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+            return None;
+        }
+        Some((y, m, d))
+    }
+
+    /// Returns a journal path shifted by `delta_days` from the active journal date (or today).
+    pub fn journal_rel_path_shifted(&self, delta_days: i64) -> String {
+        let (_, journals_dir) = read_configured_vault_dirs(self.vault_root.as_deref());
+        let base_days = Self::parse_journal_ymd(&self.active_rel_path)
+            .map(|(y, m, d)| unix_days_from_civil(y, m, d))
+            .unwrap_or_else(|| {
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|dur| (dur.as_secs() as i64).div_euclid(86_400))
+                    .unwrap_or(0)
+            });
+        let (y, m, d) = civil_ymd_from_unix_secs(base_days.saturating_add(delta_days) * 86_400);
+        format!("{journals_dir}/{y:04}_{m:02}_{d:02}.md")
+    }
     /// Returns `true` only when `root` holds a regular non-symlink vault marker.
     pub fn is_marked_vault(root: &Path) -> bool {
         let srx_marker = root.join(".srx").join("vault.toml");
@@ -1309,6 +1362,25 @@ pub fn render_outliner_stage(
                 )
                 .child(
                     div()
+                        .id("outliner-journal-prev-btn")
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let target = this.outliner.journal_rel_path_shifted(-1);
+                            this.open_outliner_page_by_rel_path(target, None);
+                            cx.notify();
+                        }))
+                        .child("< Prev"),
+                )
+                .child(
+                    div()
                         .id("outliner-journal-btn")
                         .px_2()
                         .py_0p5()
@@ -1323,7 +1395,26 @@ pub fn render_outliner_stage(
                             this.open_journal_view();
                             cx.notify();
                         }))
-                        .child("Journal"),
+                        .child("Today"),
+                )
+                .child(
+                    div()
+                        .id("outliner-journal-next-btn")
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let target = this.outliner.journal_rel_path_shifted(1);
+                            this.open_outliner_page_by_rel_path(target, None);
+                            cx.notify();
+                        }))
+                        .child("Next >"),
                 )
                 .child(
                     div()
@@ -2805,5 +2896,19 @@ mod tests {
         assert!(st.srs_answer_revealed);
         st.record_local_srs_rating(srx_proto::SrsRating::Good);
         assert!(!st.srs_answer_revealed);
+    }
+
+    #[test]
+    fn journal_date_shift_handles_month_leap_and_year_boundaries() {
+        let mut st = DesktopOutlinerState::default();
+        st.load_document_from_disk("journals/2026_12_31.md", "- NYE\n", true);
+        assert_eq!(st.journal_rel_path_shifted(1), "journals/2027_01_01.md");
+        assert_eq!(st.journal_rel_path_shifted(-1), "journals/2026_12_30.md");
+
+        st.load_document_from_disk("journals/2024_02_28.md", "- Pre-leap\n", true);
+        assert_eq!(st.journal_rel_path_shifted(1), "journals/2024_02_29.md");
+
+        st.load_document_from_disk("journals/2024_03_01.md", "- Post-leap\n", true);
+        assert_eq!(st.journal_rel_path_shifted(-1), "journals/2024_02_29.md");
     }
 }

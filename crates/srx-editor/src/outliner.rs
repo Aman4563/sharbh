@@ -1286,47 +1286,93 @@ fn transform_lines_indent(slice: &str, add: bool) -> Option<String> {
     if out == slice { None } else { Some(out) }
 }
 
-/// Produces a minimal two-space indent [`TextEdit`] for a `BulletOutliner` block.
-pub fn indent_block_edit(tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
-    if tree.grammar != DocumentGrammar::BulletOutliner {
-        return None;
+fn transform_org_headlines(slice: &str, demote: bool) -> Option<String> {
+    let mut out = String::with_capacity(slice.len() + if demote { 8 } else { 0 });
+    for seg in slice.split_inclusive('\n') {
+        let stars = seg.bytes().take_while(|&b| b == b'*').count();
+        if (1..=16).contains(&stars) && seg.as_bytes().get(stars) == Some(&b' ') {
+            if demote {
+                if stars >= 16 {
+                    return None;
+                }
+                out.push('*');
+                out.push_str(seg);
+            } else if stars > 1 {
+                out.push_str(&seg[1..]);
+            } else {
+                out.push_str(seg);
+            }
+        } else {
+            out.push_str(seg);
+        }
     }
-    let block = tree.blocks.get(block_idx)?;
-    let start = block.byte_range.start;
-    Some(TextEdit {
-        range: start..start,
-        replacement: String::from("  "),
-    })
+    if out == slice { None } else { Some(out) }
 }
 
-/// Produces a lossless indent [`TextEdit`] shifting a block and all descendants right by 2 spaces.
-pub fn indent_subtree_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
-    if tree.grammar != DocumentGrammar::BulletOutliner {
-        return None;
+/// Produces a minimal two-space indent [`TextEdit`] for a `BulletOutliner` block,
+/// or demotes an `OrgOutliner` headline by one `*`.
+pub fn indent_block_edit(tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
+    let block = tree.blocks.get(block_idx)?;
+    let start = block.byte_range.start;
+    match tree.grammar {
+        DocumentGrammar::BulletOutliner => Some(TextEdit {
+            range: start..start,
+            replacement: String::from("  "),
+        }),
+        DocumentGrammar::OrgOutliner => {
+            if usize::from(block.depth) + 1 >= 16 {
+                return None;
+            }
+            Some(TextEdit {
+                range: start..start,
+                replacement: String::from("*"),
+            })
+        }
+        DocumentGrammar::ProseSections => None,
     }
+}
+
+/// Produces a lossless indent [`TextEdit`] shifting a block and all descendants right by 2 spaces
+/// (`BulletOutliner`) or demoting headlines by one `*` (`OrgOutliner`).
+pub fn indent_subtree_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
     let (start, end) = subtree_byte_range(tree, block_idx)?;
     let slice = text.get(start..end)?;
-    let replacement = transform_lines_indent(slice, true)?;
+    let replacement = match tree.grammar {
+        DocumentGrammar::BulletOutliner => transform_lines_indent(slice, true)?,
+        DocumentGrammar::OrgOutliner => transform_org_headlines(slice, true)?,
+        DocumentGrammar::ProseSections => return None,
+    };
     Some(TextEdit {
         range: ByteOffset(start as u64)..ByteOffset(end as u64),
         replacement,
     })
 }
 
-/// Produces a minimal outdent [`TextEdit`] removing up to two leading spaces or one tab.
+/// Produces a minimal outdent [`TextEdit`] removing up to two leading spaces or one tab
+/// (`BulletOutliner`), or promoting an `OrgOutliner` headline by one `*`.
 pub fn outdent_block_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
-    if tree.grammar != DocumentGrammar::BulletOutliner {
-        return None;
-    }
     let block = tree.blocks.get(block_idx)?;
     let start = block.byte_range.start.0 as usize;
     let slice = text.get(start..)?;
-    let remove = if slice.starts_with("  ") {
-        2usize
-    } else if slice.starts_with('\t') || slice.starts_with(' ') {
-        1usize
-    } else {
-        return None;
+    let remove = match tree.grammar {
+        DocumentGrammar::BulletOutliner => {
+            if slice.starts_with("  ") {
+                2usize
+            } else if slice.starts_with('\t') || slice.starts_with(' ') {
+                1usize
+            } else {
+                return None;
+            }
+        }
+        DocumentGrammar::OrgOutliner => {
+            let stars = slice.bytes().take_while(|&b| b == b'*').count();
+            if stars >= 2 && slice.as_bytes().get(stars) == Some(&b' ') {
+                1usize
+            } else {
+                return None;
+            }
+        }
+        DocumentGrammar::ProseSections => return None,
     };
     Some(TextEdit {
         range: ByteOffset(start as u64)..ByteOffset((start + remove) as u64),
@@ -1334,18 +1380,27 @@ pub fn outdent_block_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Opt
     })
 }
 
-/// Produces a lossless outdent [`TextEdit`] shifting a block and all descendants left by up to 2 spaces.
+/// Produces a lossless outdent [`TextEdit`] shifting a block and all descendants left by up to 2 spaces
+/// (`BulletOutliner`) or promoting headlines by one `*` (`OrgOutliner`).
 pub fn outdent_subtree_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
-    if tree.grammar != DocumentGrammar::BulletOutliner {
-        return None;
-    }
     let root = tree.blocks.get(block_idx)?;
     let (start, end) = subtree_byte_range(tree, block_idx)?;
     let slice = text.get(start..end)?;
-    if !(slice.starts_with(' ') || slice.starts_with('\t')) && root.depth == 0 {
-        return None;
-    }
-    let replacement = transform_lines_indent(slice, false)?;
+    let replacement = match tree.grammar {
+        DocumentGrammar::BulletOutliner => {
+            if !(slice.starts_with(' ') || slice.starts_with('\t')) && root.depth == 0 {
+                return None;
+            }
+            transform_lines_indent(slice, false)?
+        }
+        DocumentGrammar::OrgOutliner => {
+            if root.depth == 0 {
+                return None;
+            }
+            transform_org_headlines(slice, false)?
+        }
+        DocumentGrammar::ProseSections => return None,
+    };
     Some(TextEdit {
         range: ByteOffset(start as u64)..ByteOffset(end as u64),
         replacement,
@@ -1354,7 +1409,10 @@ pub fn outdent_subtree_edit(text: &str, tree: &BlockTree, block_idx: usize) -> O
 
 /// Swaps a block subtree with the preceding sibling subtree at the same depth.
 pub fn move_subtree_up_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
-    if tree.grammar != DocumentGrammar::BulletOutliner {
+    if !matches!(
+        tree.grammar,
+        DocumentGrammar::BulletOutliner | DocumentGrammar::OrgOutliner
+    ) {
         return None;
     }
     let depth = tree.blocks.get(block_idx)?.depth;
@@ -1393,7 +1451,10 @@ pub fn move_subtree_up_edit(text: &str, tree: &BlockTree, block_idx: usize) -> O
 
 /// Swaps a block subtree with the following sibling subtree at the same depth.
 pub fn move_subtree_down_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
-    if tree.grammar != DocumentGrammar::BulletOutliner {
+    if !matches!(
+        tree.grammar,
+        DocumentGrammar::BulletOutliner | DocumentGrammar::OrgOutliner
+    ) {
         return None;
     }
     let depth = tree.blocks.get(block_idx)?.depth;
@@ -1405,24 +1466,21 @@ pub fn move_subtree_down_edit(text: &str, tree: &BlockTree, block_idx: usize) ->
     move_subtree_up_edit(text, tree, next_idx)
 }
 
-/// Inserts a new sibling bullet immediately after `block_idx`'s subtree.
+/// Inserts a new sibling bullet (`BulletOutliner`) or headline (`OrgOutliner`) after `block_idx`'s subtree.
 pub fn insert_sibling_block_edit(
     text: &str,
     tree: &BlockTree,
     block_idx: usize,
     initial_body: &str,
 ) -> Option<TextEdit> {
-    if tree.grammar != DocumentGrammar::BulletOutliner {
+    if !matches!(
+        tree.grammar,
+        DocumentGrammar::BulletOutliner | DocumentGrammar::OrgOutliner
+    ) {
         return None;
     }
     let root = tree.blocks.get(block_idx)?;
     let (_, sub_end) = subtree_byte_range(tree, block_idx)?;
-    let lead_bytes = root.byte_range.start.0 as usize;
-    let indent_len = text
-        .get(lead_bytes..)
-        .map(|s| s.bytes().take_while(|&b| b == b' ' || b == b'\t').count())
-        .unwrap_or(0);
-    let indent = text.get(lead_bytes..lead_bytes + indent_len).unwrap_or("");
     let needs_leading_nl = sub_end > 0
         && !text
             .as_bytes()
@@ -1432,8 +1490,26 @@ pub fn insert_sibling_block_edit(
     if needs_leading_nl {
         replacement.push('\n');
     }
-    replacement.push_str(indent);
-    replacement.push_str("- ");
+    match tree.grammar {
+        DocumentGrammar::BulletOutliner => {
+            let lead_bytes = root.byte_range.start.0 as usize;
+            let indent_len = text
+                .get(lead_bytes..)
+                .map(|s| s.bytes().take_while(|&b| b == b' ' || b == b'\t').count())
+                .unwrap_or(0);
+            let indent = text.get(lead_bytes..lead_bytes + indent_len).unwrap_or("");
+            replacement.push_str(indent);
+            replacement.push_str("- ");
+        }
+        DocumentGrammar::OrgOutliner => {
+            let stars = (usize::from(root.depth) + 1).clamp(1, 16);
+            for _ in 0..stars {
+                replacement.push('*');
+            }
+            replacement.push(' ');
+        }
+        DocumentGrammar::ProseSections => return None,
+    }
     replacement.push_str(initial_body);
     replacement.push('\n');
     Some(TextEdit {
@@ -1442,14 +1518,17 @@ pub fn insert_sibling_block_edit(
     })
 }
 
-/// Splits a focused bullet body at `split_body_byte` into two sibling bullets at the same indent.
+/// Splits a focused bullet or Org headline body at `split_body_byte` into two siblings.
 pub fn split_block_edit(
     text: &str,
     tree: &BlockTree,
     block_idx: usize,
     split_body_byte: usize,
 ) -> Option<TextEdit> {
-    if tree.grammar != DocumentGrammar::BulletOutliner {
+    if !matches!(
+        tree.grammar,
+        DocumentGrammar::BulletOutliner | DocumentGrammar::OrgOutliner
+    ) {
         return None;
     }
     let block = tree.blocks.get(block_idx)?;
@@ -1460,11 +1539,21 @@ pub fn split_block_edit(
     if !body.is_char_boundary(split) {
         return None;
     }
-    let indent = "  ".repeat(usize::from(block.depth));
     let tail = &body[split..];
+    let replacement = match tree.grammar {
+        DocumentGrammar::BulletOutliner => {
+            let indent = "  ".repeat(usize::from(block.depth));
+            format!("\n{indent}- {tail}")
+        }
+        DocumentGrammar::OrgOutliner => {
+            let stars = "*".repeat((usize::from(block.depth) + 1).clamp(1, 16));
+            format!("\n{stars} {tail}")
+        }
+        DocumentGrammar::ProseSections => return None,
+    };
     Some(TextEdit {
         range: ByteOffset((body_start + split) as u64)..ByteOffset(body_end as u64),
-        replacement: format!("\n{indent}- {tail}"),
+        replacement,
     })
 }
 
@@ -1474,7 +1563,11 @@ pub fn merge_with_previous_block_edit(
     tree: &BlockTree,
     block_idx: usize,
 ) -> Option<TextEdit> {
-    if tree.grammar != DocumentGrammar::BulletOutliner || block_idx == 0 {
+    if !matches!(
+        tree.grammar,
+        DocumentGrammar::BulletOutliner | DocumentGrammar::OrgOutliner
+    ) || block_idx == 0
+    {
         return None;
     }
     let prev = tree.blocks.get(block_idx - 1)?;
@@ -1508,7 +1601,10 @@ pub fn merge_with_previous_block_edit(
 
 /// Deletes a block and all its descendant blocks cleanly.
 pub fn delete_subtree_edit(tree: &BlockTree, block_idx: usize) -> Option<TextEdit> {
-    if tree.grammar != DocumentGrammar::BulletOutliner {
+    if !matches!(
+        tree.grammar,
+        DocumentGrammar::BulletOutliner | DocumentGrammar::OrgOutliner
+    ) {
         return None;
     }
     let (start, end) = subtree_byte_range(tree, block_idx)?;
@@ -1976,6 +2072,75 @@ mod tests {
                 .unwrap_or_default(),
             "- alpha beta\n  id:: u-123\n"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn org_outliner_structural_edits_demote_promote_split_merge_move_and_delete()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let apply = |src: &str, edit: TextEdit| -> Result<String, Box<dyn std::error::Error>> {
+            let mut b = RopeBuffer::from_str(src);
+            b.apply_batch(b.rev(), &[edit])?;
+            Ok(b.slice_utf8(ByteOffset(0)..b.len_bytes())
+                .unwrap_or_default())
+        };
+
+        let doc = "* First\n:PROPERTIES:\n:ID: u-1\n:END:\n** Child A\n* Second\n";
+        let tree = parse_outliner("pages/spec.org", true, doc);
+        assert_eq!(tree.grammar, DocumentGrammar::OrgOutliner);
+
+        let demoted = apply(doc, indent_subtree_edit(doc, &tree, 0).ok_or("demote")?)?;
+        assert!(
+            demoted.starts_with("** First\n:PROPERTIES:\n:ID: u-1\n:END:\n*** Child A\n* Second\n")
+        );
+
+        let dtree = parse_outliner("pages/spec.org", true, &demoted);
+        let promoted = apply(
+            &demoted,
+            outdent_subtree_edit(&demoted, &dtree, 0).ok_or("promote")?,
+        )?;
+        assert_eq!(promoted, doc);
+        assert!(outdent_subtree_edit(doc, &tree, 0).is_none());
+
+        let moved = apply(
+            doc,
+            move_subtree_down_edit(doc, &tree, 0).ok_or("move down")?,
+        )?;
+        assert!(moved.starts_with("* Second\n* First\n"));
+
+        let mtree = parse_outliner("pages/spec.org", true, &moved);
+        let moved_back = apply(
+            &moved,
+            move_subtree_up_edit(&moved, &mtree, 1).ok_or("move up")?,
+        )?;
+        assert_eq!(moved_back, doc);
+
+        let sib = apply(
+            doc,
+            insert_sibling_block_edit(doc, &tree, 0, "Middle").ok_or("sibling")?,
+        )?;
+        assert!(sib.contains("* Middle\n* Second\n"));
+
+        let deleted = apply(doc, delete_subtree_edit(&tree, 0).ok_or("delete")?)?;
+        assert_eq!(deleted, "* Second\n");
+
+        let pair = "** alpha beta\n";
+        let ptree = parse_outliner("pages/p.org", true, pair);
+        let split = apply(pair, split_block_edit(pair, &ptree, 0, 6).ok_or("split")?)?;
+        assert_eq!(split, "** alpha \n** beta\n");
+
+        let stree = parse_outliner("pages/p.org", true, &split);
+        let merged = apply(
+            &split,
+            merge_with_previous_block_edit(&split, &stree, 1).ok_or("merge")?,
+        )?;
+        assert_eq!(merged, "** alpha beta\n");
+
+        // 16-star heading refuses further demotion.
+        let deep = format!("{} Deep\n", "*".repeat(16));
+        let deep_tree = parse_outliner("pages/deep.org", true, &deep);
+        assert!(indent_block_edit(&deep_tree, 0).is_none());
+        assert!(indent_subtree_edit(&deep, &deep_tree, 0).is_none());
         Ok(())
     }
 }
