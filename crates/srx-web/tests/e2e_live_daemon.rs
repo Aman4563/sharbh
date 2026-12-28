@@ -4512,6 +4512,20 @@ done\n",
         assert_eq!(enc_json["airgap_allowed"], true);
         assert_eq!(enc_json["airgap_enforced"], true);
         assert_eq!(enc_json["frame_count"], 3);
+        assert_eq!(enc_json["signed"], true);
+        assert_eq!(
+            enc_json["summary_line"],
+            "[QR:3/3 SIG:UNVERIFIED AIRGAP] ws-airgap-01 @ aaaaaaaaaaaa"
+        );
+        let enc_card = enc_json["card_html"].as_str().unwrap_or_default();
+        assert!(
+            enc_card.contains("SIG:UNVERIFIED")
+                && enc_card.contains("AIRGAP")
+                && enc_card.contains("ws-airgap-01")
+                && !enc_card.contains("<script")
+                && !enc_card.contains("style=\""),
+            "unexpected encode card_html: {enc_card}"
+        );
         let mut frames: Vec<String> = enc_json["frames"]
             .as_array()
             .unwrap_or(&Vec::new())

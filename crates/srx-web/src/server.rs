@@ -14264,11 +14264,28 @@ fn dispatch(
             let res = serde_json::from_slice::<srx_sys::SyncFrontierWaterline>(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid SyncFrontier JSON: {e}")))
                 .and_then(|waterline| {
-                    srx_sys::encode_frontier_optical_frames(&waterline)
-                        .map_err(|e| WebError::BadRequest(e.to_string()))
+                    let frames = srx_sys::encode_frontier_optical_frames(&waterline)
+                        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+                    let frame_count_u8 = u8::try_from(frames.len()).map_err(|_| {
+                        WebError::BadRequest("Optical frame count exceeds u8 range.".to_owned())
+                    })?;
+                    let repo_head_short: String =
+                        waterline.repo_head_oid_hex.chars().take(12).collect();
+                    let view = srx_kit::OpticalFrontierSurfaceView::try_new(
+                        &waterline.workspace_id,
+                        &repo_head_short,
+                        frame_count_u8,
+                        false,
+                        cfg.egress == EgressTier::AirgapLocal,
+                    )
+                    .map_err(|e| WebError::BadRequest(format!("Invalid optical view: {e}")))?;
+                    let summary_line = view.summary_line();
+                    let card_html = crate::ui::render_optical_frontier_card_html(&view);
+                    let signed = waterline.signature_hex.is_some();
+                    Ok((frames, signed, summary_line, card_html))
                 });
             match res {
-                Ok(frames) => {
+                Ok((frames, signed, summary_line, card_html)) => {
                     let frame_count = frames.len();
                     record_audit(
                         auth,
@@ -14283,6 +14300,9 @@ fn dispatch(
                         json!({
                             "frames": frames,
                             "frame_count": frame_count,
+                            "signed": signed,
+                            "summary_line": summary_line,
+                            "card_html": card_html,
                             "airgap_allowed": true,
                             "airgap_enforced": cfg.egress == EgressTier::AirgapLocal,
                         }),
