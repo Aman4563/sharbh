@@ -212,12 +212,24 @@ pub struct PoolTelemetrySnapshot {
     pub cache_miss_on_account_rotation_total: u64,
 }
 
+/// Maximum in-memory prompt-cache prefix leases tracked by [`StickyCredentialPool`].
+pub const MAX_KV_PREFIX_LEASES: usize = 512;
+
+/// In-memory prompt-cache prefix lease entry with expiry and hit tracking (`ADR-0038` §4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KvPrefixLeaseEntry {
+    pub spec: srx_proto::KvPrefixLeaseSpec,
+    pub expires_ns: i64,
+    pub hit_count: u64,
+}
+
 struct PoolInner {
     providers: BTreeMap<String, Vec<AccountSlot>>,
     sticky_pins: BTreeMap<(String, BlobDigest), AccountHandle>,
     pin_order: VecDeque<(String, BlobDigest)>,
     thread_pins: BTreeMap<(String, String), AccountHandle>,
     thread_pin_order: VecDeque<(String, String)>,
+    kv_prefix_leases: BTreeMap<[u8; 16], KvPrefixLeaseEntry>,
     rotation_ledger: VecDeque<RotationDecisionRecord>,
     telemetry: PoolTelemetrySnapshot,
     rr_cursor: usize,
@@ -347,6 +359,7 @@ impl StickyCredentialPool {
                 pin_order: VecDeque::new(),
                 thread_pins: BTreeMap::new(),
                 thread_pin_order: VecDeque::new(),
+                kv_prefix_leases: BTreeMap::new(),
                 rotation_ledger: VecDeque::new(),
                 telemetry: PoolTelemetrySnapshot::default(),
                 rr_cursor: 0,
@@ -362,6 +375,69 @@ impl StickyCredentialPool {
     pub fn set_sync_sink(&self, sink: Arc<dyn PoolSyncSink>) {
         let mut guard = self.sync_sink.lock().unwrap_or_else(|e| e.into_inner());
         *guard = Some(sink);
+    }
+
+    /// Admits an in-memory prompt-cache prefix lease when TTL, token floor, taint wall,
+    /// and breakeven hit-rate gates pass (`ADR-0038` §4).
+    pub fn admit_kv_prefix_lease(
+        &self,
+        spec: srx_proto::KvPrefixLeaseSpec,
+        expected_hit_rate_bp: u32,
+    ) -> Result<KvPrefixLeaseEntry, LlmError> {
+        if !spec.should_admit_cache_write(expected_hit_rate_bp) {
+            return Err(LlmError::TransportFailed {
+                detail: format!(
+                    "kv prefix lease rejected by ADR-0038 gate (tokens={}, ttl_secs={}, expected_bp={expected_hit_rate_bp}, breakeven_bp={}, trust_rank={:?}, isolated={})",
+                    spec.prefix_tokens,
+                    spec.ttl_secs,
+                    spec.breakeven_hit_rate_bp(),
+                    spec.trust_rank,
+                    spec.isolated_cache_key
+                ),
+            });
+        }
+        let now_ns = (self.now_ns_fn)();
+        let expires_ns =
+            now_ns.saturating_add(i64::from(spec.ttl_secs).saturating_mul(1_000_000_000));
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner
+            .kv_prefix_leases
+            .retain(|_, entry| now_ns <= entry.expires_ns);
+        if inner.kv_prefix_leases.len() >= MAX_KV_PREFIX_LEASES
+            && !inner.kv_prefix_leases.contains_key(&spec.lease_id)
+            && let Some((&oldest_id, _)) = inner
+                .kv_prefix_leases
+                .iter()
+                .min_by_key(|(_, entry)| entry.expires_ns)
+        {
+            inner.kv_prefix_leases.remove(&oldest_id);
+        }
+        let entry = KvPrefixLeaseEntry {
+            spec,
+            expires_ns,
+            hit_count: 0,
+        };
+        inner
+            .kv_prefix_leases
+            .insert(entry.spec.lease_id, entry.clone());
+        Ok(entry)
+    }
+
+    /// Looks up a live prompt-cache prefix lease, pruning it if expired and incrementing `hit_count`.
+    pub fn lookup_kv_prefix_lease(&self, lease_id: [u8; 16]) -> Option<KvPrefixLeaseEntry> {
+        let now_ns = (self.now_ns_fn)();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let expired = inner
+            .kv_prefix_leases
+            .get(&lease_id)
+            .is_some_and(|entry| now_ns > entry.expires_ns);
+        if expired {
+            inner.kv_prefix_leases.remove(&lease_id);
+            return None;
+        }
+        let entry = inner.kv_prefix_leases.get_mut(&lease_id)?;
+        entry.hit_count = entry.hit_count.saturating_add(1);
+        Some(entry.clone())
     }
 
     fn emit_sync(&self, update: Option<PoolSyncUpdate>) {

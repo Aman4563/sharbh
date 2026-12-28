@@ -92,6 +92,14 @@ pub(crate) fn hex_lower_bytes(bytes: &[u8]) -> String {
     out
 }
 
+/// Maximum share of session spend budget reserved for speculative `ShadowEval` runs (`ADR-0038` §4).
+pub const SHADOW_EVAL_MAX_BUDGET_PCT: u64 = 10;
+
+/// Computes the ceiling in micro-USD for `ShadowEval` speculative runs (`<= 10%` of session budget).
+pub const fn shadow_eval_cap_micro_usd(session_budget_micro_usd: u64) -> u64 {
+    session_budget_micro_usd / SHADOW_EVAL_MAX_BUDGET_PCT
+}
+
 /// Process-local anti-burst spend ledger backed by an optional [`SpendReservationSink`].
 pub struct SpendLeaseLedger {
     lease: SpendLeaseV1,
@@ -219,6 +227,31 @@ impl SpendLeaseLedger {
             expires_ns: self.lease.expires_ns,
             allow_local_fallback: self.lease.allow_local_fallback,
         }
+    }
+
+    /// Reserves spend for a speculative `ShadowEval` run, enforcing `<= 10%` of session budget
+    /// and the caller's `max_shadow_micro_usd` ceiling (`ADR-0038` §4). Unsettled or aborted legs
+    /// auto-release via [`SpendReservationGuard`]'s `Drop` impl.
+    #[allow(clippy::too_many_arguments)]
+    pub fn reserve_shadow_eval(
+        self: &Arc<Self>,
+        leg_id: &str,
+        request_id: &str,
+        target_id: &str,
+        estimated_micro_usd: u64,
+        max_shadow_micro_usd: u64,
+        now_ns: i64,
+    ) -> Result<SpendReservationGuard, LlmError> {
+        let effective_cap =
+            max_shadow_micro_usd.min(shadow_eval_cap_micro_usd(self.lease.budget_micro_usd));
+        if estimated_micro_usd > effective_cap {
+            return Err(LlmError::SpendLeaseExceeded {
+                lease_id: self.lease.lease_id.clone(),
+                requested_micro_usd: estimated_micro_usd,
+                remaining_micro_usd: effective_cap,
+            });
+        }
+        self.reserve(leg_id, request_id, target_id, estimated_micro_usd, now_ns)
     }
 
     /// Atomically reserves `estimated_micro_usd` against the remaining lease budget.

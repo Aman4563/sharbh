@@ -86,8 +86,8 @@ pub use ipc::{
 #[cfg(feature = "local-infer")]
 pub use kv::KvQuant;
 pub use lease::{
-    SpendLeaseLedger, SpendLeaseSnapshot, SpendReservationGuard, SpendReservationSink,
-    estimate_max_request_cost_micros,
+    SHADOW_EVAL_MAX_BUDGET_PCT, SpendLeaseLedger, SpendLeaseSnapshot, SpendReservationGuard,
+    SpendReservationSink, estimate_max_request_cost_micros, shadow_eval_cap_micro_usd,
 };
 pub use pipeline::{
     ACTIVATION_WIRE_HEADER_LEN, FINAL_LOGITS_HEADER_LEN, FleetNodeSpec, FleetPipelineOptions,
@@ -99,11 +99,12 @@ pub use pipeline::{
     plan_pipeline_stages, quantize_activation_group_i8, read_srxt_frame, write_srxt_frame,
 };
 pub use pool::{
-    ACCOUNT_ID_DOMAIN, DEFAULT_REFRESH_TIMEOUT_MS, MAX_ACCOUNTS_PER_PROVIDER,
-    MAX_CONSECUTIVE_FAULTS, MAX_PROVIDERS, MAX_RETRY_ATTEMPTS, MAX_RETRY_WALL_MS,
-    MAX_ROTATION_LEDGER, MAX_STICKY_PINS, PoolSyncSink, PoolSyncUpdate, PoolTelemetrySnapshot,
-    RotationDecisionRecord, RotationTrigger, StickyCredentialPool, TokenRefresher, TrustRing,
-    account_fingerprint, canonical_account_id, derive_account_id, scrub_handle_label,
+    ACCOUNT_ID_DOMAIN, DEFAULT_REFRESH_TIMEOUT_MS, KvPrefixLeaseEntry, MAX_ACCOUNTS_PER_PROVIDER,
+    MAX_CONSECUTIVE_FAULTS, MAX_KV_PREFIX_LEASES, MAX_PROVIDERS, MAX_RETRY_ATTEMPTS,
+    MAX_RETRY_WALL_MS, MAX_ROTATION_LEDGER, MAX_STICKY_PINS, PoolSyncSink, PoolSyncUpdate,
+    PoolTelemetrySnapshot, RotationDecisionRecord, RotationTrigger, StickyCredentialPool,
+    TokenRefresher, TrustRing, account_fingerprint, canonical_account_id, derive_account_id,
+    scrub_handle_label,
 };
 pub use probe::{
     DEFAULT_PROBE_PORTS, DiscoveredLocalEngine, LocalEndpointProbe, MAX_HTTP_HEADER_BYTES,
