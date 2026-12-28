@@ -1263,6 +1263,77 @@ mod unix_web_outliner_live_e2e {
             after_tpl_disk.contains("Blockers"),
             "after_tpl_disk={after_tpl_disk:?}"
         );
+
+        // Wave 21: default_home link on GET /notes and Operator-only POST /outliner/favorite/toggle.
+        fs::write(
+            vault.0.join(".srx/logseq.toml"),
+            "[outliner]\ndefault_home = \"arch\"\n",
+        )
+        .unwrap_or_else(|e| panic!("write logseq.toml: {e}"));
+        let notes_home = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/notes",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&notes_home, "GET /notes with default_home");
+        assert!(
+            notes_home.body.contains("href=\"/notes/arch\""),
+            "notes_home={}",
+            notes_home.body
+        );
+
+        let obs_fav = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/favorite/toggle",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&slug=arch&rel_path=pages/arch.md",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_fav.status, 403);
+
+        let op_fav_add = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/favorite/toggle",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&slug=arch&rel_path=pages/arch.md",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_fav_add, "POST /outliner/favorite/toggle add");
+        assert!(
+            op_fav_add.body.contains("Added &#x27;arch&#x27;")
+                || op_fav_add.body.contains("Added 'arch'")
+        );
+        let toml_after_add = fs::read_to_string(vault.0.join(".srx/logseq.toml"))
+            .unwrap_or_else(|e| panic!("read logseq.toml: {e}"));
+        assert!(
+            toml_after_add.contains("favorites = [\"arch\"]"),
+            "{toml_after_add}"
+        );
+
+        let op_fav_rem = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/favorite/toggle",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&slug=arch&rel_path=pages/arch.md",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_fav_rem, "POST /outliner/favorite/toggle remove");
+        assert!(op_fav_rem.body.contains("Removed"));
     }
 
     #[test]

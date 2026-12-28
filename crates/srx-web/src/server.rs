@@ -1705,12 +1705,13 @@ fn dispatch(
                 let settings = crate::outliner::read_web_vault_settings(workspace_dir);
                 HttpResponse::html(
                     200,
-                    crate::outliner::render_notes_page_filtered(
+                    crate::outliner::render_notes_page_with_home(
                         &pages,
                         status.as_ref(),
                         &filter_q,
                         &ns_q,
                         &settings.favorites,
+                        settings.default_home.as_deref(),
                     ),
                 )
             } else {
@@ -1766,9 +1767,13 @@ fn dispatch(
                         )
                         .ok();
                         let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+                        let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                            .favorites
+                            .iter()
+                            .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
                         HttpResponse::html(
                             200,
-                            crate::outliner::render_journal_page_with_templates(
+                            crate::outliner::render_journal_page_full(
                                 safe_path,
                                 &markdown,
                                 backlinks.as_ref(),
@@ -1776,6 +1781,7 @@ fn dispatch(
                                 None,
                                 role == "Operator",
                                 &templates,
+                                is_fav,
                             ),
                         )
                     } else {
@@ -1811,9 +1817,13 @@ fn dispatch(
                         )
                         .ok();
                         let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+                        let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                            .favorites
+                            .iter()
+                            .any(|f| f.eq_ignore_ascii_case(safe_slug));
                         HttpResponse::html(
                             200,
-                            crate::outliner::render_journal_page_with_templates(
+                            crate::outliner::render_journal_page_full(
                                 &rel_path,
                                 &markdown,
                                 backlinks.as_ref(),
@@ -1821,6 +1831,7 @@ fn dispatch(
                                 None,
                                 role == "Operator",
                                 &templates,
+                                is_fav,
                             ),
                         )
                     } else {
@@ -2771,9 +2782,13 @@ fn dispatch(
             )
             .ok();
             let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+            let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                .favorites
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
             HttpResponse::html(
                 200,
-                crate::outliner::render_journal_page_with_templates(
+                crate::outliner::render_journal_page_full(
                     safe_path,
                     &updated,
                     backlinks.as_ref(),
@@ -2781,6 +2796,7 @@ fn dispatch(
                     Some(&notice),
                     true,
                     &templates,
+                    is_fav,
                 ),
             )
         }
@@ -3035,9 +3051,13 @@ fn dispatch(
             )
             .ok();
             let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+            let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                .favorites
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
             HttpResponse::html(
                 200,
-                crate::outliner::render_journal_page_with_templates(
+                crate::outliner::render_journal_page_full(
                     safe_path,
                     &updated,
                     backlinks.as_ref(),
@@ -3045,6 +3065,7 @@ fn dispatch(
                     Some(&notice),
                     true,
                     &templates,
+                    is_fav,
                 ),
             )
         }
@@ -3200,9 +3221,13 @@ fn dispatch(
             )
             .ok();
             let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+            let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                .favorites
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
             HttpResponse::html(
                 200,
-                crate::outliner::render_journal_page_with_templates(
+                crate::outliner::render_journal_page_full(
                     safe_path,
                     &updated,
                     backlinks.as_ref(),
@@ -3210,6 +3235,89 @@ fn dispatch(
                     Some(&notice),
                     true,
                     &templates,
+                    is_fav,
+                ),
+            )
+        }
+        ("POST", "/outliner/favorite/toggle") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_favorite",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can modify outliner data."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let rel = form.get("rel_path").map(String::as_str).unwrap_or("");
+            let safe_path = match validate_outliner_ssr_path(rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let raw_slug = form.get("slug").map(String::as_str).unwrap_or("");
+            let added = match crate::outliner::toggle_web_vault_favorite(workspace_dir, raw_slug) {
+                Ok(a) => a,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &WebError::BadRequest(err)),
+            };
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let markdown = read_redacted_vault_note(workspace_dir, safe_path)
+                .map(|(t, _, _)| t)
+                .unwrap_or_default();
+            let backlinks = crate::daemon::query_daemon_graph_backlinks(
+                state_dir,
+                &srx_proto::GraphBacklinksReq {
+                    vault_root,
+                    target_slug: slug_from_rel_path(safe_path),
+                    include_unlinked: true,
+                    cursor: None,
+                    limit: 64,
+                },
+            )
+            .ok();
+            let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+            let notice = format!(
+                "{} '{}' in favorites.",
+                if added { "Added" } else { "Removed" },
+                raw_slug.trim()
+            );
+            HttpResponse::html(
+                200,
+                crate::outliner::render_journal_page_full(
+                    safe_path,
+                    &markdown,
+                    backlinks.as_ref(),
+                    Some(token),
+                    Some(&notice),
+                    true,
+                    &templates,
+                    added,
                 ),
             )
         }

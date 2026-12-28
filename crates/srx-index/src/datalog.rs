@@ -35,6 +35,8 @@ pub enum DatalogClause {
     Priority(u8),
     Page(String),
     Ref(String),
+    ContentContains(String),
+    Namespace(String),
     PropertyEq {
         key: String,
         value: String,
@@ -45,6 +47,8 @@ pub enum DatalogClause {
         target_slug: Option<String>,
         target_uuid: Option<String>,
     },
+    And(Vec<DatalogClause>),
+    Or(Vec<DatalogClause>),
     Not(Vec<DatalogClause>),
 }
 
@@ -432,6 +436,52 @@ fn parse_where_groups(
                     ));
                 }
                 clauses.push(DatalogClause::Not(inner_clauses));
+            } else if let Some(rest) = trimmed.strip_prefix("or")
+                && rest.starts_with(|c: char| c.is_whitespace() || c == '[' || c == '(')
+            {
+                let nested = extract_groups(rest)?;
+                if nested.is_empty() {
+                    return Err(diag("DATALOG_SYNTAX", "empty (or ...) clause"));
+                }
+                check_clause_budget(clause_count)?;
+                let inner_clauses = parse_where_groups(
+                    &nested,
+                    depth_negation,
+                    max_strata,
+                    joins,
+                    clause_count,
+                    rec_depth,
+                )?;
+                if inner_clauses.is_empty() {
+                    return Err(diag(
+                        "DATALOG_SYNTAX",
+                        "(or ...) produced no filterable predicates",
+                    ));
+                }
+                clauses.push(DatalogClause::Or(inner_clauses));
+            } else if let Some(rest) = trimmed.strip_prefix("and")
+                && rest.starts_with(|c: char| c.is_whitespace() || c == '[' || c == '(')
+            {
+                let nested = extract_groups(rest)?;
+                if nested.is_empty() {
+                    return Err(diag("DATALOG_SYNTAX", "empty (and ...) clause"));
+                }
+                check_clause_budget(clause_count)?;
+                let inner_clauses = parse_where_groups(
+                    &nested,
+                    depth_negation,
+                    max_strata,
+                    joins,
+                    clause_count,
+                    rec_depth,
+                )?;
+                if inner_clauses.is_empty() {
+                    return Err(diag(
+                        "DATALOG_SYNTAX",
+                        "(and ...) produced no filterable predicates",
+                    ));
+                }
+                clauses.push(DatalogClause::And(inner_clauses));
             } else if let Some(rest) = trimmed.strip_prefix("ancestor")
                 && rest.starts_with(char::is_whitespace)
             {
@@ -592,6 +642,28 @@ fn parse_where_groups(
                         check_clause_budget(clause_count)?;
                         clauses.push(DatalogClause::Page(val.to_ascii_lowercase()));
                     }
+                    ":block/content" => {
+                        if !val.starts_with('?') {
+                            if val.is_empty() {
+                                return Err(diag("DATALOG_SYNTAX", "empty :block/content literal"));
+                            }
+                            check_clause_budget(clause_count)?;
+                            clauses.push(DatalogClause::ContentContains(val));
+                        }
+                    }
+                    ":block/namespace" => {
+                        if !val.starts_with('?') {
+                            if val.is_empty() {
+                                return Err(diag(
+                                    "DATALOG_SYNTAX",
+                                    "empty :block/namespace literal",
+                                ));
+                            }
+                            *joins += 1;
+                            check_clause_budget(clause_count)?;
+                            clauses.push(DatalogClause::Namespace(val.to_ascii_lowercase()));
+                        }
+                    }
                     _ => {
                         return Err(diag(
                             "DATALOG_UNSUPPORTED_ATTR",
@@ -749,6 +821,28 @@ fn compile_clause(clause: &DatalogClause, params: &mut Vec<Value>) -> String {
             format!(
                 "EXISTS (SELECT 1 FROM graph_links gl WHERE gl.vault_id = b.vault_id AND gl.src_block_id = b.block_id AND gl.dst_kind IN ('page','tag','alias') AND LOWER(gl.dst_key) = ?{p_idx})"
             )
+        }
+        DatalogClause::ContentContains(needle) => {
+            params.push(Value::Text(needle.clone()));
+            format!(
+                "instr(LOWER(b.body_redacted), LOWER(?{})) > 0",
+                params.len()
+            )
+        }
+        DatalogClause::Namespace(ns) => {
+            params.push(Value::Text(ns.clone()));
+            let idx = params.len();
+            format!(
+                "(LOWER(p.slug) = ?{idx} OR substr(LOWER(p.slug), 1, length(?{idx}) + 1) = (?{idx} || '/'))"
+            )
+        }
+        DatalogClause::And(items) => {
+            let parts: Vec<String> = items.iter().map(|c| compile_clause(c, params)).collect();
+            format!("({})", parts.join(" AND "))
+        }
+        DatalogClause::Or(items) => {
+            let parts: Vec<String> = items.iter().map(|c| compile_clause(c, params)).collect();
+            format!("({})", parts.join(" OR "))
         }
         DatalogClause::HasProperty(key) => {
             params.push(Value::Text(key.clone()));
@@ -1035,6 +1129,66 @@ mod tests {
         .unwrap_or_else(|e| panic!("count: {e}"));
         assert!(count_resp.rows.is_empty());
         assert_eq!(count_resp.total_count, 1);
+    }
+
+    #[test]
+    fn datalog_supports_or_and_content_and_namespace_clauses() {
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .unwrap_or_else(|e| panic!("open: {e}"));
+        let vault_id = *blake3::hash(b"datalog-ns-or-test").as_bytes();
+        let entries = [
+            ("pages/proj.md", "- TODO ship api\n"),
+            ("pages/proj___api.md", "- DOING design endpoint\n"),
+            ("pages/project.md", "- TODO unrelated namespace\n"),
+            ("pages/other.md", "- DONE archived item\n"),
+        ];
+        for (i, (rel, body)) in entries.iter().enumerate() {
+            index_vault_text(
+                &idx,
+                &vault_id,
+                rel,
+                true,
+                body,
+                i as i64 + 1,
+                *blake3::hash(body.as_bytes()).as_bytes(),
+                TrustRank::RepoUnverified,
+            )
+            .unwrap_or_else(|e| panic!("index {rel}: {e}"));
+        }
+
+        let q_or = "#+BEGIN_QUERY {:query [:find ?b :where (or [?b :block/marker \"TODO\"] [?b :block/marker \"DOING\"])]} #+END_QUERY";
+        let r_or = execute_datalog_query(
+            &idx,
+            &vault_id,
+            &GraphDatalogQueryReq {
+                vault_root: "/v".to_owned(),
+                query_expr: q_or.to_owned(),
+                preset: None,
+                limit: 20,
+                cursor: None,
+            },
+        )
+        .unwrap_or_else(|e| panic!("or query: {e}"));
+        assert!(r_or.diagnostic.is_none());
+        assert_eq!(r_or.rows.len(), 3);
+
+        let q_combo = "#+BEGIN_QUERY {:query [:find ?b :where (or (and [?b :block/marker \"TODO\"] [?b :block/content \"ship\"]) [?b :block/namespace \"proj\"])]} #+END_QUERY";
+        let r_combo = execute_datalog_query(
+            &idx,
+            &vault_id,
+            &GraphDatalogQueryReq {
+                vault_root: "/v".to_owned(),
+                query_expr: q_combo.to_owned(),
+                preset: None,
+                limit: 20,
+                cursor: None,
+            },
+        )
+        .unwrap_or_else(|e| panic!("combo query: {e}"));
+        assert!(r_combo.diagnostic.is_none());
+        let slugs: Vec<&str> = r_combo.rows.iter().map(|r| r.slug.as_str()).collect();
+        assert_eq!(slugs, vec!["proj", "proj/api"]);
+        assert!(!slugs.contains(&"project"));
     }
 
     #[test]

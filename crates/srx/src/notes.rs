@@ -205,6 +205,40 @@ pub enum NotesAction {
         #[command(subcommand)]
         action: TemplateAction,
     },
+    /// Show the configured `default_home` page (or today's journal fallback).
+    Home {
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List or toggle favorited pages in `.srx/logseq.toml`.
+    Favorites {
+        #[command(subcommand)]
+        action: FavoritesCliAction,
+    },
+}
+
+/// Subcommands for `srx notes favorites`.
+#[derive(Debug, Subcommand)]
+pub enum FavoritesCliAction {
+    /// List configured favorite pages from `.srx/logseq.toml`.
+    List {
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Toggle a page slug in `.srx/logseq.toml` `[outliner].favorites`.
+    Toggle {
+        slug: String,
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Subcommands for `srx notes template`.
@@ -405,14 +439,65 @@ fn local_tz_offset_secs() -> i64 {
     0
 }
 
-fn read_cli_vault_dirs(vault_root: &Path) -> (String, String, bool) {
-    let (mut pages, mut journals, mut is_org) = ("pages".to_owned(), "journals".to_owned(), false);
+struct CliVaultSettings {
+    pages_dir: String,
+    journals_dir: String,
+    is_org: bool,
+    default_home: Option<String>,
+    favorites: Vec<String>,
+}
+
+fn sanitize_cli_page_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('"').trim_matches('\'');
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 128
+        || trimmed.contains("..")
+        || trimmed.contains('\\')
+        || trimmed.starts_with('/')
+        || trimmed.ends_with('/')
+        || trimmed.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
+fn parse_cli_toml_array(raw: &str) -> Vec<String> {
+    let Some(inner) = raw
+        .trim()
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in inner.split(',') {
+        if let Some(clean) = sanitize_cli_page_name(item)
+            && !out.iter().any(|existing: &String| existing == &clean)
+        {
+            out.push(clean);
+            if out.len() >= 64 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn read_cli_vault_settings(vault_root: &Path) -> CliVaultSettings {
+    let mut settings = CliVaultSettings {
+        pages_dir: "pages".to_owned(),
+        journals_dir: "journals".to_owned(),
+        is_org: false,
+        default_home: None,
+        favorites: Vec::new(),
+    };
     let overlay = vault_root.join(".srx").join("logseq.toml");
     let Ok(bytes) = read_regular_capped(&overlay, 64 * 1024, "logseq.toml") else {
-        return (pages, journals, is_org);
+        return settings;
     };
     let Ok(text) = std::str::from_utf8(&bytes) else {
-        return (pages, journals, is_org);
+        return settings;
     };
     let mut in_outliner = false;
     for raw in text.lines() {
@@ -427,6 +512,11 @@ fn read_cli_vault_dirs(vault_root: &Path) -> (String, String, bool) {
         let Some((k, v)) = line.split_once('=') else {
             continue;
         };
+        let key = k.trim();
+        if key == "favorites" {
+            settings.favorites = parse_cli_toml_array(v);
+            continue;
+        }
         let val = v.trim().trim_matches('"').trim_matches('\'');
         if val.is_empty()
             || val.contains("..")
@@ -435,14 +525,140 @@ fn read_cli_vault_dirs(vault_root: &Path) -> (String, String, bool) {
         {
             continue;
         }
-        match k.trim() {
-            "pages_directory" => pages = val.trim_matches('/').to_owned(),
-            "journals_directory" => journals = val.trim_matches('/').to_owned(),
-            "preferred_format" => is_org = val.eq_ignore_ascii_case("org"),
+        match key {
+            "pages_directory" => settings.pages_dir = val.trim_matches('/').to_owned(),
+            "journals_directory" => settings.journals_dir = val.trim_matches('/').to_owned(),
+            "preferred_format" => settings.is_org = val.eq_ignore_ascii_case("org"),
+            "default_home" => settings.default_home = sanitize_cli_page_name(val),
             _ => {}
         }
     }
-    (pages, journals, is_org)
+    settings
+}
+
+fn read_cli_vault_dirs(vault_root: &Path) -> (String, String, bool) {
+    let s = read_cli_vault_settings(vault_root);
+    (s.pages_dir, s.journals_dir, s.is_org)
+}
+
+fn toggle_cli_vault_favorite(vault_root: &Path, slug: &str) -> Result<(bool, Vec<String>), String> {
+    let clean = sanitize_cli_page_name(slug)
+        .ok_or_else(|| format!("invalid favorite page name: '{slug}'"))?;
+    let srx_dir = vault_root.join(".srx");
+    match std::fs::symlink_metadata(&srx_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err("refusing non-directory or symlink .srx path".to_owned());
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir(&srx_dir).map_err(|err| format!("create .srx failed: {err}"))?;
+        }
+        Err(e) => return Err(format!("stat .srx failed: {e}")),
+    }
+    let cfg_path = srx_dir.join("logseq.toml");
+    let existing = match std::fs::symlink_metadata(&cfg_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err("refusing non-regular or symlink .srx/logseq.toml".to_owned());
+            }
+            let bytes = read_regular_capped(&cfg_path, 64 * 1024, "logseq.toml")?;
+            String::from_utf8(bytes).map_err(|e| format!("invalid utf-8 in logseq.toml: {e}"))?
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("stat logseq.toml failed: {e}")),
+    };
+
+    let mut next_favs = read_cli_vault_settings(vault_root).favorites;
+    let added = if let Some(pos) = next_favs
+        .iter()
+        .position(|f| f.eq_ignore_ascii_case(&clean))
+    {
+        next_favs.remove(pos);
+        false
+    } else {
+        if next_favs.len() >= 64 {
+            return Err("favorites limit (64) reached".to_owned());
+        }
+        next_favs.push(clean);
+        true
+    };
+
+    let fav_line = format!(
+        "favorites = [{}]",
+        next_favs
+            .iter()
+            .map(|f| {
+                let escaped = f.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("\"{escaped}\"")
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut seen_outliner = false;
+    let mut in_outliner = false;
+    let mut replaced = false;
+    for line in existing.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if in_outliner && !replaced {
+                out_lines.push(fav_line.clone());
+                replaced = true;
+            }
+            in_outliner = trimmed == "[outliner]";
+            if in_outliner {
+                seen_outliner = true;
+            }
+            out_lines.push(line.to_owned());
+            continue;
+        }
+        if in_outliner {
+            let key = line
+                .split('#')
+                .next()
+                .unwrap_or("")
+                .split_once('=')
+                .map(|(k, _)| k.trim());
+            if key == Some("favorites") {
+                if !replaced {
+                    out_lines.push(fav_line.clone());
+                    replaced = true;
+                }
+                continue;
+            }
+        }
+        out_lines.push(line.to_owned());
+    }
+    if in_outliner && !replaced {
+        out_lines.push(fav_line.clone());
+    }
+    if !seen_outliner {
+        if !out_lines.is_empty() && !out_lines.last().is_some_and(String::is_empty) {
+            out_lines.push(String::new());
+        }
+        out_lines.push("[outliner]".to_owned());
+        out_lines.push(fav_line);
+    }
+    let mut rendered = out_lines.join("\n");
+    rendered.push('\n');
+
+    let tmp_name = format!(
+        ".logseq.toml.tmp.{}.{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+    let tmp_path = srx_dir.join(tmp_name);
+    std::fs::write(&tmp_path, rendered.as_bytes())
+        .map_err(|e| format!("write temp logseq.toml failed: {e}"))?;
+    if let Err(e) = std::fs::rename(&tmp_path, &cfg_path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!("rename logseq.toml failed: {e}"));
+    }
+    Ok((added, next_favs))
 }
 
 fn journal_rel_path_for_vault(
@@ -1703,6 +1919,76 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
                 })
             }
         },
+        NotesAction::Home {
+            vault,
+            state_dir: _,
+            json,
+        } => {
+            let root = resolve_vault_root(vault)?;
+            let settings = read_cli_vault_settings(&root);
+            let rel_path = if let Some(ref home) = settings.default_home {
+                let slug = home.trim().to_ascii_lowercase().replace('/', "___");
+                let primary_ext = if settings.is_org { "org" } else { "md" };
+                let alt_ext = if settings.is_org { "md" } else { "org" };
+                let c1 = format!("{}/{slug}.{primary_ext}", settings.pages_dir);
+                let c2 = format!("{}/{slug}.{alt_ext}", settings.pages_dir);
+                if std::fs::symlink_metadata(root.join(&c1))
+                    .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+                {
+                    c1
+                } else if std::fs::symlink_metadata(root.join(&c2))
+                    .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+                {
+                    c2
+                } else {
+                    c1
+                }
+            } else {
+                journal_rel_path_for_vault(Some(&root), None)?
+            };
+            let exists = std::fs::symlink_metadata(root.join(&rel_path))
+                .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file());
+            let payload = serde_json::json!({
+                "vault_root": root.to_string_lossy(),
+                "default_home": settings.default_home,
+                "rel_path": rel_path,
+                "exists": exists,
+            });
+            let human = format!("home: {rel_path} (exists={exists})");
+            print_or_json(&payload, json || global_json, &human)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        NotesAction::Favorites { action } => match action {
+            FavoritesCliAction::List { vault, json } => {
+                let root = resolve_vault_root(vault)?;
+                let settings = read_cli_vault_settings(&root);
+                let payload = serde_json::json!({
+                    "vault_root": root.to_string_lossy(),
+                    "favorites": settings.favorites,
+                });
+                let human = if settings.favorites.is_empty() {
+                    "favorites: (none)".to_owned()
+                } else {
+                    format!("favorites: {}", settings.favorites.join(", "))
+                };
+                print_or_json(&payload, json || global_json, &human)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            FavoritesCliAction::Toggle { slug, vault, json } => {
+                let root = resolve_vault_root(vault)?;
+                let (added, favorites) = toggle_cli_vault_favorite(&root, &slug)?;
+                let payload = serde_json::json!({
+                    "vault_root": root.to_string_lossy(),
+                    "slug": slug.trim(),
+                    "added": added,
+                    "favorites": favorites,
+                });
+                let verb = if added { "added" } else { "removed" };
+                let human = format!("favorite {verb}: {}", slug.trim());
+                print_or_json(&payload, json || global_json, &human)?;
+                Ok(ExitCode::SUCCESS)
+            }
+        },
     }
 }
 
@@ -1724,5 +2010,83 @@ mod tests {
         );
         assert!(journal_rel_path(Some("../bad")).is_err());
         assert!(journal_rel_path(Some("2026-1-5")).is_err());
+    }
+
+    #[test]
+    fn cli_home_and_favorites_toggle_persist_and_run_cmd_notes() {
+        let dir = std::env::temp_dir().join(format!("srx-cli-fav-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".srx")).unwrap_or_else(|e| panic!("mkdir .srx: {e}"));
+        std::fs::create_dir_all(dir.join("pages")).unwrap_or_else(|e| panic!("mkdir pages: {e}"));
+        std::fs::write(dir.join(".srx/vault.toml"), "version = 1\n")
+            .unwrap_or_else(|e| panic!("write vault.toml: {e}"));
+        std::fs::write(
+            dir.join(".srx/logseq.toml"),
+            "[outliner]\ndefault_home = \"arch\"\n",
+        )
+        .unwrap_or_else(|e| panic!("write logseq.toml: {e}"));
+        std::fs::write(dir.join("pages/arch.md"), "- Arch\n")
+            .unwrap_or_else(|e| panic!("write arch.md: {e}"));
+
+        let settings = read_cli_vault_settings(&dir);
+        assert_eq!(settings.default_home.as_deref(), Some("arch"));
+        assert!(toggle_cli_vault_favorite(&dir, "../bad").is_err());
+
+        let home_rc = cmd_notes(
+            NotesAction::Home {
+                vault: Some(dir.clone()),
+                state_dir: None,
+                json: true,
+            },
+            false,
+        )
+        .unwrap_or_else(|e| panic!("cmd home: {e}"));
+        assert_eq!(home_rc, ExitCode::SUCCESS);
+
+        let add_rc = cmd_notes(
+            NotesAction::Favorites {
+                action: FavoritesCliAction::Toggle {
+                    slug: "arch".to_owned(),
+                    vault: Some(dir.clone()),
+                    json: true,
+                },
+            },
+            false,
+        )
+        .unwrap_or_else(|e| panic!("cmd toggle add: {e}"));
+        assert_eq!(add_rc, ExitCode::SUCCESS);
+
+        let raw = std::fs::read_to_string(dir.join(".srx/logseq.toml"))
+            .unwrap_or_else(|e| panic!("read logseq.toml: {e}"));
+        assert!(raw.contains("default_home = \"arch\""), "{raw}");
+        assert!(raw.contains("favorites = [\"arch\"]"), "{raw}");
+
+        let list_rc = cmd_notes(
+            NotesAction::Favorites {
+                action: FavoritesCliAction::List {
+                    vault: Some(dir.clone()),
+                    json: true,
+                },
+            },
+            false,
+        )
+        .unwrap_or_else(|e| panic!("cmd list: {e}"));
+        assert_eq!(list_rc, ExitCode::SUCCESS);
+
+        let rem_rc = cmd_notes(
+            NotesAction::Favorites {
+                action: FavoritesCliAction::Toggle {
+                    slug: "arch".to_owned(),
+                    vault: Some(dir.clone()),
+                    json: true,
+                },
+            },
+            false,
+        )
+        .unwrap_or_else(|e| panic!("cmd toggle remove: {e}"));
+        assert_eq!(rem_rc, ExitCode::SUCCESS);
+        assert!(read_cli_vault_settings(&dir).favorites.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

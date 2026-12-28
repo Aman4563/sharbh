@@ -127,6 +127,131 @@ pub fn read_web_vault_settings(vault_root: &std::path::Path) -> WebVaultSettings
     settings
 }
 
+/// Toggles `slug` inside `<vault_root>/.srx/logseq.toml` `[outliner].favorites` atomically.
+///
+/// Refuses symlinks on `.srx` and `logseq.toml`, preserves all other keys, and caps at 64 entries.
+pub fn toggle_web_vault_favorite(vault_root: &std::path::Path, slug: &str) -> Result<bool, String> {
+    let Some(clean_slug) = sanitize_web_page_name(slug) else {
+        return Err("invalid favorite page name".to_owned());
+    };
+    let srx_dir = vault_root.join(".srx");
+    match std::fs::symlink_metadata(&srx_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err("refusing non-directory or symlink .srx path".to_owned());
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir(&srx_dir).map_err(|err| format!("create .srx failed: {err}"))?;
+        }
+        Err(e) => return Err(format!("stat .srx failed: {e}")),
+    }
+    let cfg_path = srx_dir.join("logseq.toml");
+    let existing = match std::fs::symlink_metadata(&cfg_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err("refusing non-regular or symlink .srx/logseq.toml".to_owned());
+            }
+            let bytes = srx_sys::read_regular_file_capped(&cfg_path, 64 * 1024, "outliner config")
+                .map_err(|e| format!("read logseq.toml failed: {e}"))?;
+            String::from_utf8(bytes).map_err(|e| format!("invalid utf-8 in logseq.toml: {e}"))?
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("stat logseq.toml failed: {e}")),
+    };
+
+    let mut next_favs = read_web_vault_settings(vault_root).favorites;
+    let added = if let Some(pos) = next_favs
+        .iter()
+        .position(|f| f.eq_ignore_ascii_case(&clean_slug))
+    {
+        next_favs.remove(pos);
+        false
+    } else {
+        if next_favs.len() >= 64 {
+            return Err("favorites limit (64) reached".to_owned());
+        }
+        next_favs.push(clean_slug);
+        true
+    };
+
+    let fav_line = format!(
+        "favorites = [{}]",
+        next_favs
+            .iter()
+            .map(|f| {
+                let escaped = f.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("\"{escaped}\"")
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut seen_outliner = false;
+    let mut in_outliner = false;
+    let mut replaced = false;
+    for line in existing.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if in_outliner && !replaced {
+                out_lines.push(fav_line.clone());
+                replaced = true;
+            }
+            in_outliner = trimmed == "[outliner]";
+            if in_outliner {
+                seen_outliner = true;
+            }
+            out_lines.push(line.to_owned());
+            continue;
+        }
+        if in_outliner {
+            let key = line
+                .split('#')
+                .next()
+                .unwrap_or("")
+                .split_once('=')
+                .map(|(k, _)| k.trim());
+            if key == Some("favorites") {
+                if !replaced {
+                    out_lines.push(fav_line.clone());
+                    replaced = true;
+                }
+                continue;
+            }
+        }
+        out_lines.push(line.to_owned());
+    }
+    if in_outliner && !replaced {
+        out_lines.push(fav_line.clone());
+    }
+    if !seen_outliner {
+        if !out_lines.is_empty() && !out_lines.last().is_some_and(String::is_empty) {
+            out_lines.push(String::new());
+        }
+        out_lines.push("[outliner]".to_owned());
+        out_lines.push(fav_line);
+    }
+    let mut rendered = out_lines.join("\n");
+    rendered.push('\n');
+
+    let tmp_name = format!(
+        ".logseq.toml.tmp.{}.{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+    let tmp_path = srx_dir.join(tmp_name);
+    std::fs::write(&tmp_path, rendered.as_bytes())
+        .map_err(|e| format!("write temp logseq.toml failed: {e}"))?;
+    if let Err(e) = std::fs::rename(&tmp_path, &cfg_path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!("rename logseq.toml failed: {e}"));
+    }
+    Ok(added)
+}
+
 fn civil_ymd_from_unix_secs(secs: i64) -> (i32, u32, u32) {
     let days = secs.div_euclid(86_400);
     let z = days.saturating_add(719_468);
@@ -346,6 +471,18 @@ pub fn render_notes_page_filtered(
     namespace: &str,
     favorites: &[String],
 ) -> String {
+    render_notes_page_with_home(pages, status, query, namespace, favorites, None)
+}
+
+/// Renders the `0 B JS` SSR `/notes` page catalog with optional `Home` link, filter, quick-create, and Favorites.
+pub fn render_notes_page_with_home(
+    pages: &GraphPageListResp,
+    status: Option<&GraphStatusResp>,
+    query: &str,
+    namespace: &str,
+    favorites: &[String],
+    default_home: Option<&str>,
+) -> String {
     let mut body = String::from("<h1>Notes</h1>");
     if let Some(st) = status {
         body.push_str(&format!(
@@ -363,6 +500,13 @@ pub fn render_notes_page_filtered(
         ));
     } else {
         body.push_str("<p>Graph worker dormant (0 B browser storage).</p>");
+    }
+    if let Some(home) = default_home {
+        body.push_str(&format!(
+            "<p>Home: <a href=\"{}\">{}</a></p>",
+            note_href(&home.to_ascii_lowercase()),
+            html_escape(home)
+        ));
     }
     body.push_str(&format!(
         "<form method=\"get\" action=\"/notes\">\
@@ -682,6 +826,7 @@ pub fn render_journal_page_interactive(
 }
 
 /// Renders the `0 B JS` interactive `/journal` view including an Operator template selector form.
+/// Renders the `0 B JS` SSR `/journal` view with optional template insert form.
 pub fn render_journal_page_with_templates(
     rel_path: &str,
     markdown: &str,
@@ -690,6 +835,30 @@ pub fn render_journal_page_with_templates(
     notice: Option<&str>,
     is_operator: bool,
     templates: &[String],
+) -> String {
+    render_journal_page_full(
+        rel_path,
+        markdown,
+        backlinks,
+        session_token,
+        notice,
+        is_operator,
+        templates,
+        false,
+    )
+}
+
+/// Renders the `0 B JS` SSR `/journal` or `/notes/:slug` view with optional template and favorite forms.
+#[allow(clippy::too_many_arguments)]
+pub fn render_journal_page_full(
+    rel_path: &str,
+    markdown: &str,
+    backlinks: Option<&GraphBacklinksResp>,
+    session_token: Option<&str>,
+    notice: Option<&str>,
+    is_operator: bool,
+    templates: &[String],
+    is_favorite: bool,
 ) -> String {
     let digest = srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(markdown));
     let blake3_hex = bytes_to_hex(&digest);
@@ -724,6 +893,21 @@ pub fn render_journal_page_with_templates(
     if let Some(tok) = session_token
         && is_operator
     {
+        let fav_label = if is_favorite {
+            "★ Unfavorite"
+        } else {
+            "☆ Favorite"
+        };
+        body.push_str(&format!(
+            "<form method=\"post\" action=\"/outliner/favorite/toggle\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"slug\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<button type=\"submit\">{fav_label}</button></form>",
+            html_escape(tok),
+            html_escape(&slug),
+            html_escape(rel_path)
+        ));
         body.push_str(&format!(
             "<form method=\"post\" action=\"/outliner/journal/append\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{}\">\
@@ -1672,5 +1856,62 @@ mod tests {
         );
         assert_zero_js_zero_storage(&obs_html);
         assert!(!obs_html.contains("action=\"/outliner/template/apply\""));
+    }
+
+    #[test]
+    fn web_favorite_toggle_persists_and_renders_home_and_star_form() {
+        let dir = std::env::temp_dir().join(format!("srx-web-fav-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(dir.join(".srx"));
+        let _ = std::fs::write(
+            dir.join(".srx/logseq.toml"),
+            "[outliner]\ndefault_home = \"Home\"\npreferred_workflow = \"now\"\n",
+        );
+
+        let added =
+            toggle_web_vault_favorite(&dir, "arch").unwrap_or_else(|e| panic!("toggle add: {e}"));
+        assert!(added);
+        let settings = read_web_vault_settings(&dir);
+        assert_eq!(settings.default_home.as_deref(), Some("Home"));
+        assert!(settings.preferred_workflow_later);
+        assert_eq!(settings.favorites, vec!["arch".to_owned()]);
+
+        let notes = render_notes_page_with_home(
+            &GraphPageListResp {
+                graph_rev: 1,
+                pages: Vec::new(),
+                next_cursor: None,
+                has_more: false,
+                cas_overflow_digest: None,
+            },
+            None,
+            "",
+            "",
+            &settings.favorites,
+            settings.default_home.as_deref(),
+        );
+        assert_zero_js_zero_storage(&notes);
+        assert!(notes.contains("href=\"/notes/home\""));
+        assert!(notes.contains("Home"));
+
+        let starred = render_journal_page_full(
+            "pages/arch.md",
+            "- Arch\n",
+            None,
+            Some("op-tok"),
+            None,
+            true,
+            &[],
+            true,
+        );
+        assert_zero_js_zero_storage(&starred);
+        assert!(starred.contains("action=\"/outliner/favorite/toggle\""));
+        assert!(starred.contains("★ Unfavorite"));
+
+        let removed = toggle_web_vault_favorite(&dir, "arch")
+            .unwrap_or_else(|e| panic!("toggle remove: {e}"));
+        assert!(!removed);
+        assert!(read_web_vault_settings(&dir).favorites.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -315,6 +315,111 @@ pub(crate) fn read_configured_vault_settings(vault_root: Option<&Path>) -> Vault
     settings
 }
 
+fn persist_favorites_overlay(vault_root: &Path, favorites: &[String]) -> Result<(), String> {
+    let srx_dir = vault_root.join(".srx");
+    match std::fs::symlink_metadata(&srx_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err("refusing non-directory or symlink .srx path".to_owned());
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir(&srx_dir).map_err(|err| format!("create .srx failed: {err}"))?;
+        }
+        Err(e) => return Err(format!("stat .srx failed: {e}")),
+    }
+    let cfg_path = srx_dir.join("logseq.toml");
+    let existing = match std::fs::symlink_metadata(&cfg_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err("refusing non-regular or symlink .srx/logseq.toml".to_owned());
+            }
+            let bytes = srx_sys::read_regular_file_capped(&cfg_path, 64 * 1024, "outliner config")
+                .map_err(|e| format!("read logseq.toml failed: {e}"))?;
+            String::from_utf8(bytes).map_err(|e| format!("invalid utf-8 in logseq.toml: {e}"))?
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("stat logseq.toml failed: {e}")),
+    };
+
+    let fav_line = format!(
+        "favorites = [{}]",
+        favorites
+            .iter()
+            .take(64)
+            .map(|f| {
+                let escaped = f.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("\"{escaped}\"")
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut seen_outliner = false;
+    let mut in_outliner = false;
+    let mut replaced = false;
+    for line in existing.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if in_outliner && !replaced {
+                out_lines.push(fav_line.clone());
+                replaced = true;
+            }
+            in_outliner = trimmed == "[outliner]";
+            if in_outliner {
+                seen_outliner = true;
+            }
+            out_lines.push(line.to_owned());
+            continue;
+        }
+        if in_outliner {
+            let key = line
+                .split('#')
+                .next()
+                .unwrap_or("")
+                .split_once('=')
+                .map(|(k, _)| k.trim());
+            if key == Some("favorites") {
+                if !replaced {
+                    out_lines.push(fav_line.clone());
+                    replaced = true;
+                }
+                continue;
+            }
+        }
+        out_lines.push(line.to_owned());
+    }
+    if in_outliner && !replaced {
+        out_lines.push(fav_line.clone());
+    }
+    if !seen_outliner {
+        if !out_lines.is_empty() && !out_lines.last().is_some_and(String::is_empty) {
+            out_lines.push(String::new());
+        }
+        out_lines.push("[outliner]".to_owned());
+        out_lines.push(fav_line);
+    }
+    let mut rendered = out_lines.join("\n");
+    rendered.push('\n');
+
+    let tmp_name = format!(
+        ".logseq.toml.tmp.{}.{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+    let tmp_path = srx_dir.join(tmp_name);
+    std::fs::write(&tmp_path, rendered.as_bytes())
+        .map_err(|e| format!("write temp logseq.toml failed: {e}"))?;
+    if let Err(e) = std::fs::rename(&tmp_path, &cfg_path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!("rename logseq.toml failed: {e}"));
+    }
+    Ok(())
+}
+
 #[allow(dead_code)]
 fn read_configured_vault_dirs(vault_root: Option<&Path>) -> (String, String) {
     let settings = read_configured_vault_settings(vault_root);
@@ -497,35 +602,50 @@ impl DesktopOutlinerState {
         let settings = read_configured_vault_settings(self.vault_root.as_deref());
         self.preferred_workflow_later = settings.preferred_workflow_later;
         self.default_home = settings.default_home;
-        for fav in settings.favorites {
-            if self.favorites.len() < 64
-                && !self.favorites.iter().any(|f| f.eq_ignore_ascii_case(&fav))
-            {
-                self.favorites.push(fav);
+        let has_overlay = self.vault_root.as_deref().is_some_and(|root| {
+            std::fs::symlink_metadata(root.join(".srx").join("logseq.toml"))
+                .is_ok_and(|m| m.file_type().is_file())
+        });
+        if has_overlay {
+            self.favorites = settings.favorites;
+        } else {
+            for fav in settings.favorites {
+                if self.favorites.len() < 64
+                    && !self.favorites.iter().any(|f| f.eq_ignore_ascii_case(&fav))
+                {
+                    self.favorites.push(fav);
+                }
             }
         }
         self.refresh_available_templates();
     }
 
-    /// Toggles `self.active_slug` in the session favorites list (cap 64).
+    /// Toggles `self.active_slug` in favorites (cap 64) and persists to `.srx/logseq.toml` when vaulted.
     pub fn toggle_favorite_active_page(&mut self) -> bool {
         let slug = self.active_slug.trim().to_owned();
         if slug.is_empty() {
             return false;
         }
-        if let Some(pos) = self
+        let added = if let Some(pos) = self
             .favorites
             .iter()
             .position(|f| f.eq_ignore_ascii_case(&slug))
         {
             self.favorites.remove(pos);
-            return false;
+            false
+        } else {
+            if self.favorites.len() >= 64 {
+                return false;
+            }
+            self.favorites.push(slug);
+            true
+        };
+        if let Some(root) = self.vault_root.as_deref()
+            && let Err(err) = persist_favorites_overlay(root, &self.favorites)
+        {
+            self.last_error = Some(err);
         }
-        if self.favorites.len() >= 64 {
-            return false;
-        }
-        self.favorites.push(slug);
-        true
+        added
     }
 
     /// Safely reads a regular non-symlink vault file under `<= 600 KiB` cap.
@@ -3376,6 +3496,46 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         assert!(st.dirty);
         assert!(st.undo_outliner_edit());
         assert!(st.source_text.contains("Parent"));
+    }
+
+    #[test]
+    fn toggle_favorite_persists_to_logseq_toml_and_survives_resync() {
+        let dir = std::env::temp_dir().join(format!("srx-ui-fav-persist-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".srx")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        std::fs::write(
+            dir.join(".srx/logseq.toml"),
+            "[outliner]\ndefault_home = \"Home\"\npreferred_workflow = \"now\"\n",
+        )
+        .unwrap_or_else(|e| panic!("write logseq.toml: {e}"));
+
+        let mut st = DesktopOutlinerState {
+            vault_root: Some(dir.clone()),
+            ..Default::default()
+        };
+        st.sync_vault_settings();
+        assert_eq!(st.default_home.as_deref(), Some("Home"));
+        st.load_document_from_disk("pages/arch.md", "- Arch\n", true);
+
+        assert!(st.toggle_favorite_active_page());
+        assert_eq!(st.favorites, vec!["arch".to_owned()]);
+        let raw = std::fs::read_to_string(dir.join(".srx/logseq.toml"))
+            .unwrap_or_else(|e| panic!("read logseq.toml: {e}"));
+        assert!(raw.contains("default_home = \"Home\""), "{raw}");
+        assert!(raw.contains("preferred_workflow = \"now\""), "{raw}");
+        assert!(raw.contains("favorites = [\"arch\"]"), "{raw}");
+
+        st.sync_vault_settings();
+        assert_eq!(st.favorites, vec!["arch".to_owned()]);
+
+        assert!(!st.toggle_favorite_active_page());
+        assert!(st.favorites.is_empty());
+        st.sync_vault_settings();
+        assert!(
+            st.favorites.is_empty(),
+            "unstarred favorite must not resurrect"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

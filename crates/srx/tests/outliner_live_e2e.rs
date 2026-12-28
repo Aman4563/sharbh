@@ -492,5 +492,53 @@ mod unix_cli_outliner_live_e2e {
             .unwrap_or_else(|e| panic!("read after template apply: {e}"));
         assert!(disk_after_tpl.contains("Daily plan [["), "{disk_after_tpl}");
         assert!(disk_after_tpl.contains("Risks"), "{disk_after_tpl}");
+
+        // Wave 21: srx notes home & favorites list|toggle.
+        fs::write(
+            vault.0.join(".srx/logseq.toml"),
+            "[outliner]\ndefault_home = \"arch\"\n",
+        )
+        .unwrap_or_else(|e| panic!("write logseq.toml: {e}"));
+        let home_json = run_srx_json(&srx_bin, &["notes", "home", "--vault", &vault_s, "--json"]);
+        assert_eq!(home_json["default_home"], "arch", "{home_json}");
+        assert_eq!(home_json["rel_path"], "pages/arch.md", "{home_json}");
+        assert_eq!(home_json["exists"], true, "{home_json}");
+
+        let fav_add = run_srx_json(
+            &srx_bin,
+            &[
+                "notes",
+                "favorites",
+                "toggle",
+                "arch",
+                "--vault",
+                &vault_s,
+                "--json",
+            ],
+        );
+        assert_eq!(fav_add["added"], true, "{fav_add}");
+        let fav_list = run_srx_json(
+            &srx_bin,
+            &["notes", "favorites", "list", "--vault", &vault_s, "--json"],
+        );
+        assert!(
+            fav_list["favorites"]
+                .as_array()
+                .is_some_and(|arr| arr.iter().any(|v| v == "arch")),
+            "{fav_list}"
+        );
+        let fav_rem = run_srx_json(
+            &srx_bin,
+            &[
+                "notes",
+                "favorites",
+                "toggle",
+                "arch",
+                "--vault",
+                &vault_s,
+                "--json",
+            ],
+        );
+        assert_eq!(fav_rem["added"], false, "{fav_rem}");
     }
 }
