@@ -27,6 +27,7 @@ pub mod ui;
 pub mod viewport;
 pub mod wasm_abi;
 pub mod wasm_client;
+pub mod widgets;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod workspace;
 

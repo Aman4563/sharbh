@@ -1188,7 +1188,19 @@ pub fn build_app_css() -> String {
   :root:has(#view-workbench:checked) .ws-tab[for=\"view-workbench\"], :root:has(#view-threads:checked) .ws-tab[for=\"view-threads\"], :root:has(#view-workflows:checked) .ws-tab[for=\"view-workflows\"], :root:has(#view-diff:checked) .ws-tab[for=\"view-diff\"], :root:has(#view-control:checked) .ws-tab[for=\"view-control\"], :root:has(#view-plugins:checked) .ws-tab[for=\"view-plugins\"], :root:has(#view-settings:checked) .ws-tab[for=\"view-settings\"], :root:has(#view-all:checked) .ws-tab[for=\"view-all\"], :root:has(#plan-all:checked) .plan-tab[for=\"plan-all\"], :root:has(#plan-done:checked) .plan-tab[for=\"plan-done\"], :root:has(#plan-todo:checked) .plan-tab[for=\"plan-todo\"], :root:has(#plan-backlog:checked) .plan-tab[for=\"plan-backlog\"], :root:has(#density-compact:checked) .density-pill[for=\"density-compact\"], :root:has(#density-normal:checked) .density-pill[for=\"density-normal\"], :root:has(#density-comfortable:checked) .density-pill[for=\"density-comfortable\"], :root:has(#morph-auto:checked) .morph-opt[for=\"morph-auto\"], :root:has(#morph-f0:checked) .morph-opt[for=\"morph-f0\"], :root:has(#morph-f1:checked) .morph-opt[for=\"morph-f1\"], :root:has(#morph-f2:checked) .morph-opt[for=\"morph-f2\"], :root:has(#morph-f3:checked) .morph-opt[for=\"morph-f3\"], :root:has(#morph-f4:checked) .morph-opt[for=\"morph-f4\"], :root:has(#morph-f5:checked) .morph-opt[for=\"morph-f5\"] { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }\n\
 }\n\
 @media (pointer: coarse) { .btn, .fam-pill, .plan-tab, .mode-opt, .cvd-pill, .density-pill, .morph-opt, .ws-tab, .file-row, .plan-row, a.badge { min-height: 44px; min-width: 44px; } }\n\
-@media (prefers-reduced-motion: reduce) { .ws-tab, .morph-trigger, .morph-opt, .card { transition: none !important; animation: none !important; } }\n",
+@media (prefers-reduced-motion: reduce) { .ws-tab, .morph-trigger, .morph-opt, .card { transition: none !important; animation: none !important; } }\n\
+.srx-widget { font-size: 0.875rem; min-width: 0; }\n\
+.srx-widget-marker { font-family: var(--font-mono); margin-right: 0.25rem; }\n\
+.srx-widget-muted { color: var(--muted); }\n\
+.srx-widget-accent { color: var(--accent); }\n\
+.srx-widget-pass { color: var(--pass, var(--accent)); }\n\
+.srx-widget-warn { color: var(--warn, var(--accent-hi)); }\n\
+.srx-widget-fail { color: var(--fail, var(--accent)); }\n\
+.srx-widget-info { color: var(--muted); }\n\
+.srx-widget-status-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; padding: 0.35rem 0.6rem; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel); }\n\
+.srx-widget-progress { margin: 0.5rem 0; }\n\
+.srx-widget-progress-head { display: flex; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.25rem; }\n\
+.srx-widget-progress-bar { width: 100%; height: 0.5rem; }\n",
     );
     out
 }
@@ -1542,6 +1554,27 @@ pub fn render_mesh_status_card_html(egress: EgressTier, banner: &MeshBannerState
         None if banner.paused_until_ns.is_some() => "paused".to_owned(),
         None => "nominal".to_owned(),
     };
+    let mesh_sev = if banner.hold_reason.is_some() {
+        srx_kit::ToastSeverity::Warn
+    } else if banner.enabled && banner.paused_until_ns.is_none() {
+        srx_kit::ToastSeverity::Pass
+    } else {
+        srx_kit::ToastSeverity::Info
+    };
+    let status_bar = srx_kit::StatusToastBarModel::new(
+        1,
+        "Mesh Status",
+        vec![
+            srx_kit::StatusSegment::new(1, format!("state: {hold_text}"), mesh_sev),
+            srx_kit::StatusSegment::new(
+                2,
+                format!("peers: {}", banner.peers.len()),
+                srx_kit::ToastSeverity::Info,
+            ),
+        ],
+    );
+    let status_html =
+        crate::widgets::render_status_toast_bar_html("mesh-status", &status_bar, 0, false);
     format!(
         "<div class=\"card card-spacer\">\
 <h2>Compute &amp; Inference Mesh ({badge})</h2>\
@@ -1551,11 +1584,13 @@ pub fn render_mesh_status_card_html(egress: EgressTier, banner: &MeshBannerState
 <dt>state</dt><dd>{hold_text}</dd>\
 <dt>inspect</dt><dd><code>srx mesh status</code></dd>\
 </dl>\
+{status_html}\
 </div>\n",
         badge = html_escape(&badge),
         peer_count = banner.peers.len(),
         peers_list = peers_list,
         hold_text = html_escape(&hold_text),
+        status_html = status_html,
     )
 }
 
@@ -2016,6 +2051,15 @@ pub fn render_eval_gate_card_html(egress: EgressTier, view: &srx_kit::EvalGateVi
             .collect::<Vec<_>>()
             .join("")
     };
+    let total = view.cases.len();
+    let passed = view.cases.iter().filter(|c| c.passed).count();
+    let pass_bps = passed
+        .saturating_mul(usize::from(srx_kit::MAX_PROGRESS_BPS))
+        .checked_div(total)
+        .unwrap_or(0) as u16;
+    let meter = srx_kit::ProgressMeterModel::new(1, "Eval Pass Rate", pass_bps)
+        .with_status_tag(format!("{passed}/{total}"));
+    let progress_html = crate::widgets::render_progress_meter_html("eval-gate-progress", &meter);
     format!(
         "<div class=\"card card-spacer\" id=\"eval-gate-card\">\
 <h2>Structured Output &amp; Eval Gate</h2>\
@@ -2026,11 +2070,13 @@ pub fn render_eval_gate_card_html(egress: EgressTier, view: &srx_kit::EvalGateVi
 <dt>verdict</dt><dd><strong>{verdict}</strong></dd>\
 <dt>egress</dt><dd>{egress_label}</dd>\
 </dl>\
+{progress_html}\
 <ul>{rows}</ul>\
 </div>\n",
         grammar = html_escape(&view.grammar_id),
         digest = html_escape(&view.schema_digest_hex),
         badge = html_escape(&view.summary_badge()),
+        progress_html = progress_html,
     )
 }
 
