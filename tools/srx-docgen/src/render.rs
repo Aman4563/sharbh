@@ -158,6 +158,8 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/roam.md](./design/roam.md) — Pi Roam multiplayer workspace parity across Places, Things, RBAC, Chat Mode, Canvas, Widgets, and A2A.\n\
              * [design/protocols.md](./design/protocols.md) — Multi-protocol live runtime (`MCP`, `ACP`, `LSP`, `OTLP/HTTP`, `ADR-0035`).\n\
              * [design/toolkit.md](./design/toolkit.md) — Sharbh-to-Prangri GUI toolkit parity and post-`G14` trigger.\n\
+             * [design/bots.md](./design/bots.md) — Multi-profile bots and approval-gated automations (Phase 0 `L4` fixes and lean `v0.2`).\n\
+             * [design/frontier.md](./design/frontier.md) — Frontier-defeat ADE north-star architecture (`B1`–`B4`, five-plane closed loop).\n\
              * [brand/DESIGN.md](./brand/DESIGN.md) — Visual design system, OKLCH themes, typography, and Safety Capsule rules.\n\
              * [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md) — Brand rules, color tokens, first-party `Apache-2.0` vector IR icons, and TUI glyph fallbacks.\n\
              * [brand/VOICE.md](./brand/VOICE.md) — Verbal Identity Kit, locked surface copy, pronunciation, and Apache-2.0 copy guardrails.\n\
@@ -260,6 +262,8 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Pi Roam multiplayer workspace parity:** [design/roam.md](./design/roam.md)\n\
              * **Multi-protocol live runtime (`ADR-0035`):** [design/protocols.md](./design/protocols.md)\n\
              * **Sharbh-to-Prangri toolkit parity (`P-12`):** [design/toolkit.md](./design/toolkit.md)\n\
+             * **Multi-profile bots and automations:** [design/bots.md](./design/bots.md)\n\
+             * **Frontier-defeat ADE architecture:** [design/frontier.md](./design/frontier.md)\n\
              * **Visual design system:** [brand/DESIGN.md](./brand/DESIGN.md)\n\
              * **Brand and UI iconography:** [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md)\n\
              * **Verbal identity kit:** [brand/VOICE.md](./brand/VOICE.md)\n\

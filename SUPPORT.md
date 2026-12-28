@@ -77,6 +77,8 @@ Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the d
 * **Pi Roam multiplayer workspace parity:** [design/roam.md](./design/roam.md)
 * **Multi-protocol live runtime (`ADR-0035`):** [design/protocols.md](./design/protocols.md)
 * **Sharbh-to-Prangri toolkit parity (`P-12`):** [design/toolkit.md](./design/toolkit.md)
+* **Multi-profile bots and automations:** [design/bots.md](./design/bots.md)
+* **Frontier-defeat ADE architecture:** [design/frontier.md](./design/frontier.md)
 * **Visual design system:** [brand/DESIGN.md](./brand/DESIGN.md)
 * **Brand and UI iconography:** [brand/ICONOGRAPHY.md](./brand/ICONOGRAPHY.md)
 * **Verbal identity kit:** [brand/VOICE.md](./brand/VOICE.md)

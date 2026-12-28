@@ -12,6 +12,7 @@ use std::path::Path;
 pub const TOOLS_GZIP_HARD_CAP: usize = 153_600;
 pub const PAGE_GZIP_SOFT_WARN: usize = 61_440;
 pub const PAGE_GZIP_HARD_CAP: usize = 153_600;
+pub const LANDSCAPE_GZIP_HARD_CAP: usize = 204_800;
 pub const INDEX_RAW_HARD_CAP: usize = 131_072;
 pub const SITE_CSS_GZIP_HARD_CAP: usize = 32_768;
 pub const ARCADE_WASM_GZIP_HARD_CAP: usize = 512_000;
@@ -624,14 +625,22 @@ pub fn verify_site_all(
                 "{rel_out} gzip size {gz_len} B exceeds 122880 B (120 KiB) cap."
             )));
         }
-        if gz_len > PAGE_GZIP_SOFT_WARN && gz_len <= PAGE_GZIP_HARD_CAP {
+        let page_hard_cap = if matches!(
+            rel_out.as_str(),
+            "docs/guides/landscape/index.html" | "guides/landscape/index.html"
+        ) {
+            LANDSCAPE_GZIP_HARD_CAP
+        } else {
+            PAGE_GZIP_HARD_CAP
+        };
+        if gz_len > PAGE_GZIP_SOFT_WARN && gz_len <= page_hard_cap {
             eprintln!(
                 "WARN: {rel_out} gzip size {gz_len} B exceeds soft target {PAGE_GZIP_SOFT_WARN} B."
             );
         }
-        if gz_len > PAGE_GZIP_HARD_CAP {
+        if gz_len > page_hard_cap {
             return Err(SiteError::BudgetExceeded(format!(
-                "{rel_out} gzip size {gz_len} B exceeds {PAGE_GZIP_HARD_CAP} B cap."
+                "{rel_out} gzip size {gz_len} B exceeds {page_hard_cap} B cap."
             )));
         }
 

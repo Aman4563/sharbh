@@ -298,11 +298,12 @@ pub fn render_settings(
                             .text_xs()
                             .text_color(rgba8(chrome.fg_primary))
                             .when(!kiosk, |el| {
-                                el.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
-                                    let res = this.execute_palette_action(cmd);
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
+                                el.cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let res = this.execute_palette_action(cmd);
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
                             })
                             .child(label),
                     );
@@ -431,11 +432,12 @@ pub fn render_settings(
                             .border_color(rgba8(border))
                             .text_xs()
                             .when(!kiosk, |el| {
-                                el.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
-                                    let res = this.set_ide_setting_bool(&key_owned, !cur_bool);
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
+                                el.cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let res = this.set_ide_setting_bool(&key_owned, !cur_bool);
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
                             })
                             .child(div().text_color(rgba8(chrome.fg_primary)).child(
                                 if view.settings_raw_view {
@@ -672,836 +674,811 @@ pub fn render_settings(
                     )
                     .into_any_element()
             }
-            SettingsSection::Agent => {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba8(chrome.fg_muted))
-                            .child("AGENT & PERMISSIONS"),
-                    )
-                    .child(
-                        div()
-                            .id("set-cycle-preset")
-                            .px_3()
-                            .py_2()
-                            .rounded(px(card_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !this.shell.is_kiosk_tv() {
-                                    let next = this.settings_desk.cycle_permission_preset();
-                                    this.status_message = format!("Permission preset: {next:?}");
-                                    cx.notify();
-                                }
-                            }))
-                            .child(format!(
-                                "Permission Preset: {:?}",
-                                view.settings_desk.model.preset
-                            )),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .child(format!(
-                                "Sandbox: {}  ·  Internet: {:?}  ·  PR Base: {}",
-                                if view.settings_desk.model.sandbox_enabled {
-                                    "On"
-                                } else {
-                                    "Off"
-                                },
-                                view.settings_desk.model.internet_access,
-                                view.settings_desk.model.default_pr_base_branch
-                            )),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba8(chrome.fg_muted))
-                            .child("T3 CODE THREAD HUB DEFAULTS"),
-                    )
-                    .child(
-                        div()
-                            .id("set-t3-provider")
-                            .px_3()
-                            .py_2()
-                            .rounded(px(card_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !this.shell.is_kiosk_tv() {
-                                    const PROVIDERS: [&str; 7] = [
-                                        "claude",
-                                        "codex",
-                                        "opencode",
-                                        "cursor",
-                                        "grok",
-                                        "antigravity",
-                                        "local",
-                                    ];
-                                    let idx = PROVIDERS
-                                        .iter()
-                                        .position(|&p| {
-                                            p == this.settings_desk.model.default_thread_provider
-                                        })
-                                        .unwrap_or(0);
-                                    let next = PROVIDERS[(idx + 1) % PROVIDERS.len()];
-                                    this.settings_desk.model.default_thread_provider =
-                                        next.to_owned();
-                                    this.status_message =
-                                        format!("Default thread provider: {next}");
-                                    this.persist_settings_to_daemon();
-                                    cx.notify();
-                                }
-                            }))
-                            .child(format!(
-                                "Default Thread Provider: {}",
-                                view.settings_desk.model.default_thread_provider
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .id("set-t3-env")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            let next =
-                                                if this.settings_desk.model.default_thread_env_mode
-                                                    == "worktree"
-                                                {
-                                                    "local"
-                                                } else {
-                                                    "worktree"
-                                                };
-                                            this.settings_desk.model.default_thread_env_mode =
-                                                next.to_owned();
-                                            this.status_message =
-                                                format!("Default thread env: {next}");
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Env: {}",
-                                        view.settings_desk.model.default_thread_env_mode
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-t3-delivery")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            let next =
-                                                if this.settings_desk.model.default_prompt_delivery
-                                                    == "steer"
-                                                {
-                                                    "queue"
-                                                } else {
-                                                    "steer"
-                                                };
-                                            this.settings_desk.model.default_prompt_delivery =
-                                                next.to_owned();
-                                            this.status_message =
-                                                format!("Prompt delivery: {next}");
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Prompt Delivery: {}",
-                                        view.settings_desk.model.default_prompt_delivery
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-t3-autockpt")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.auto_checkpoint_per_turn =
-                                                !this.settings_desk.model.auto_checkpoint_per_turn;
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Auto Checkpoint: {}",
-                                        if view.settings_desk.model.auto_checkpoint_per_turn {
-                                            "On"
-                                        } else {
-                                            "Off"
-                                        }
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-t3-hooks")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.t3_untrusted_hooks_blocked =
-                                                !this
-                                                    .settings_desk
-                                                    .model
-                                                    .t3_untrusted_hooks_blocked;
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Untrusted t3.json Hooks: {}",
-                                        if view.settings_desk.model.t3_untrusted_hooks_blocked {
-                                            "Blocked (Fail-Closed)"
-                                        } else {
-                                            "Warn Only"
-                                        }
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-roam-all-things")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.roam_show_all_things =
-                                                !this.settings_desk.model.roam_show_all_things;
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Roam All Things: {}",
-                                        if view.settings_desk.model.roam_show_all_things {
-                                            "Shown"
-                                        } else {
-                                            "Content First"
-                                        }
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-roam-widgets-sandbox")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.roam_widgets_sandbox_only =
-                                                !this.settings_desk.model.roam_widgets_sandbox_only;
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Roam Widgets Sandbox: {}",
-                                        if view.settings_desk.model.roam_widgets_sandbox_only {
-                                            "Strict (0 B JS)"
-                                        } else {
-                                            "Relaxed"
-                                        }
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-roam-start-app")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.roam_start_app = if this
-                                                .settings_desk
-                                                .model
-                                                .roam_start_app
-                                                == "home"
+            SettingsSection::Agent => div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child("AGENT & PERMISSIONS"),
+                )
+                .child(
+                    div()
+                        .id("set-cycle-preset")
+                        .px_3()
+                        .py_2()
+                        .rounded(px(card_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if !this.shell.is_kiosk_tv() {
+                                let next = this.settings_desk.cycle_permission_preset();
+                                this.status_message = format!("Permission preset: {next:?}");
+                                cx.notify();
+                            }
+                        }))
+                        .child(format!(
+                            "Permission Preset: {:?}",
+                            view.settings_desk.model.preset
+                        )),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .child(format!(
+                            "Sandbox: {}  ·  Internet: {:?}  ·  PR Base: {}",
+                            if view.settings_desk.model.sandbox_enabled {
+                                "On"
+                            } else {
+                                "Off"
+                            },
+                            view.settings_desk.model.internet_access,
+                            view.settings_desk.model.default_pr_base_branch
+                        )),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child("T3 CODE THREAD HUB DEFAULTS"),
+                )
+                .child(
+                    div()
+                        .id("set-t3-provider")
+                        .px_3()
+                        .py_2()
+                        .rounded(px(card_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if !this.shell.is_kiosk_tv() {
+                                const PROVIDERS: [&str; 7] = [
+                                    "claude",
+                                    "codex",
+                                    "opencode",
+                                    "cursor",
+                                    "grok",
+                                    "antigravity",
+                                    "local",
+                                ];
+                                let idx = PROVIDERS
+                                    .iter()
+                                    .position(|&p| {
+                                        p == this.settings_desk.model.default_thread_provider
+                                    })
+                                    .unwrap_or(0);
+                                let next = PROVIDERS[(idx + 1) % PROVIDERS.len()];
+                                this.settings_desk.model.default_thread_provider = next.to_owned();
+                                this.status_message = format!("Default thread provider: {next}");
+                                this.persist_settings_to_daemon();
+                                cx.notify();
+                            }
+                        }))
+                        .child(format!(
+                            "Default Thread Provider: {}",
+                            view.settings_desk.model.default_thread_provider
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("set-t3-env")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        let next =
+                                            if this.settings_desk.model.default_thread_env_mode
+                                                == "worktree"
                                             {
+                                                "local"
+                                            } else {
+                                                "worktree"
+                                            };
+                                        this.settings_desk.model.default_thread_env_mode =
+                                            next.to_owned();
+                                        this.status_message = format!("Default thread env: {next}");
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Env: {}",
+                                    view.settings_desk.model.default_thread_env_mode
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-t3-delivery")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        let next =
+                                            if this.settings_desk.model.default_prompt_delivery
+                                                == "steer"
+                                            {
+                                                "queue"
+                                            } else {
+                                                "steer"
+                                            };
+                                        this.settings_desk.model.default_prompt_delivery =
+                                            next.to_owned();
+                                        this.status_message = format!("Prompt delivery: {next}");
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Prompt Delivery: {}",
+                                    view.settings_desk.model.default_prompt_delivery
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-t3-autockpt")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.auto_checkpoint_per_turn =
+                                            !this.settings_desk.model.auto_checkpoint_per_turn;
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Auto Checkpoint: {}",
+                                    if view.settings_desk.model.auto_checkpoint_per_turn {
+                                        "On"
+                                    } else {
+                                        "Off"
+                                    }
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-t3-hooks")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.t3_untrusted_hooks_blocked =
+                                            !this.settings_desk.model.t3_untrusted_hooks_blocked;
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Untrusted t3.json Hooks: {}",
+                                    if view.settings_desk.model.t3_untrusted_hooks_blocked {
+                                        "Blocked (Fail-Closed)"
+                                    } else {
+                                        "Warn Only"
+                                    }
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-roam-all-things")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.roam_show_all_things =
+                                            !this.settings_desk.model.roam_show_all_things;
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Roam All Things: {}",
+                                    if view.settings_desk.model.roam_show_all_things {
+                                        "Shown"
+                                    } else {
+                                        "Content First"
+                                    }
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-roam-widgets-sandbox")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.roam_widgets_sandbox_only =
+                                            !this.settings_desk.model.roam_widgets_sandbox_only;
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Roam Widgets Sandbox: {}",
+                                    if view.settings_desk.model.roam_widgets_sandbox_only {
+                                        "Strict (0 B JS)"
+                                    } else {
+                                        "Relaxed"
+                                    }
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-roam-start-app")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.roam_start_app =
+                                            if this.settings_desk.model.roam_start_app == "home" {
                                                 "coding".to_owned()
                                             } else {
                                                 "home".to_owned()
                                             };
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Roam Start App: {}",
-                                        view.settings_desk.model.roam_start_app
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-roam-chat-mode")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.roam_chat_mode_default =
-                                                match this
-                                                    .settings_desk
-                                                    .model
-                                                    .roam_chat_mode_default
-                                                    .as_str()
-                                                {
-                                                    "auto" => "people".to_owned(),
-                                                    "people" => "agent".to_owned(),
-                                                    _ => "auto".to_owned(),
-                                                };
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Roam Chat Mode: {}",
-                                        view.settings_desk.model.roam_chat_mode_default
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-roam-place-inherit")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.roam_place_inherit_default =
-                                                !this
-                                                    .settings_desk
-                                                    .model
-                                                    .roam_place_inherit_default;
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Roam Inherit Things: {}",
-                                        if view.settings_desk.model.roam_place_inherit_default {
-                                            "On"
-                                        } else {
-                                            "Off"
-                                        }
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-roam-a2a")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.roam_a2a_enabled =
-                                                !this.settings_desk.model.roam_a2a_enabled;
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Roam A2A: {}",
-                                        if view.settings_desk.model.roam_a2a_enabled {
-                                            "Enabled"
-                                        } else {
-                                            "Off (Fail-Closed)"
-                                        }
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-roam-canvas-follow")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.roam_canvas_follow_enabled =
-                                                !this
-                                                    .settings_desk
-                                                    .model
-                                                    .roam_canvas_follow_enabled;
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Roam Canvas Follow: {}",
-                                        if view.settings_desk.model.roam_canvas_follow_enabled {
-                                            "On"
-                                        } else {
-                                            "Off"
-                                        }
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-roam-detail-level")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            let cur = this
-                                                .settings_desk
-                                                .model
-                                                .roam_transcript_detail_level;
-                                            this.settings_desk.model.roam_transcript_detail_level =
-                                                if cur >= 4 { 1 } else { cur.saturating_add(1) };
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Roam Detail Level: {}",
-                                        view.settings_desk.model.roam_transcript_detail_level
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-roam-text-zoom")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.roam_text_zoom_pct =
-                                                match this.settings_desk.model.roam_text_zoom_pct {
-                                                    90 => 100,
-                                                    100 => 115,
-                                                    115 => 125,
-                                                    _ => 90,
-                                                };
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Roam Text Zoom: {}%",
-                                        view.settings_desk.model.roam_text_zoom_pct
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-t3-quota")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.show_byo_quota_telemetry =
-                                                !this.settings_desk.model.show_byo_quota_telemetry;
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "BYO Quota Telemetry: {}",
-                                        if view.settings_desk.model.show_byo_quota_telemetry {
-                                            "On"
-                                        } else {
-                                            "Off"
-                                        }
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-ag-work-mode")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.work_mode =
-                                                if this.settings_desk.model.work_mode
-                                                    == "knowledge_work"
-                                                {
-                                                    "software_engineering".to_owned()
-                                                } else {
-                                                    "knowledge_work".to_owned()
-                                                };
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Work Mode: {}",
-                                        if view.settings_desk.model.work_mode == "knowledge_work" {
-                                            "Knowledge Work"
-                                        } else {
-                                            "Software Engineering"
-                                        }
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-ag-browser-tab-muted")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk.model.browser_tab_muted =
-                                                !this.settings_desk.model.browser_tab_muted;
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Browser Tab Audio: {}",
-                                        if view.settings_desk.model.browser_tab_muted {
-                                            "Muted"
-                                        } else {
-                                            "On"
-                                        }
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-t3-pr-base")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            let next = match this
-                                                .settings_desk
-                                                .model
-                                                .default_pr_base_branch
-                                                .as_str()
-                                            {
-                                                "main" => "develop",
-                                                "develop" => "release",
-                                                _ => "main",
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Roam Start App: {}",
+                                    view.settings_desk.model.roam_start_app
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-roam-chat-mode")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.roam_chat_mode_default = match this
+                                            .settings_desk
+                                            .model
+                                            .roam_chat_mode_default
+                                            .as_str()
+                                        {
+                                            "auto" => "people".to_owned(),
+                                            "people" => "agent".to_owned(),
+                                            _ => "auto".to_owned(),
+                                        };
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Roam Chat Mode: {}",
+                                    view.settings_desk.model.roam_chat_mode_default
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-roam-place-inherit")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.roam_place_inherit_default =
+                                            !this.settings_desk.model.roam_place_inherit_default;
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Roam Inherit Things: {}",
+                                    if view.settings_desk.model.roam_place_inherit_default {
+                                        "On"
+                                    } else {
+                                        "Off"
+                                    }
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-roam-a2a")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.roam_a2a_enabled =
+                                            !this.settings_desk.model.roam_a2a_enabled;
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Roam A2A: {}",
+                                    if view.settings_desk.model.roam_a2a_enabled {
+                                        "Enabled"
+                                    } else {
+                                        "Off (Fail-Closed)"
+                                    }
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-roam-canvas-follow")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.roam_canvas_follow_enabled =
+                                            !this.settings_desk.model.roam_canvas_follow_enabled;
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Roam Canvas Follow: {}",
+                                    if view.settings_desk.model.roam_canvas_follow_enabled {
+                                        "On"
+                                    } else {
+                                        "Off"
+                                    }
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-roam-detail-level")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        let cur =
+                                            this.settings_desk.model.roam_transcript_detail_level;
+                                        this.settings_desk.model.roam_transcript_detail_level =
+                                            if cur >= 4 { 1 } else { cur.saturating_add(1) };
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Roam Detail Level: {}",
+                                    view.settings_desk.model.roam_transcript_detail_level
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-roam-text-zoom")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.roam_text_zoom_pct =
+                                            match this.settings_desk.model.roam_text_zoom_pct {
+                                                90 => 100,
+                                                100 => 115,
+                                                115 => 125,
+                                                _ => 90,
                                             };
-                                            this.settings_desk.model.default_pr_base_branch =
-                                                next.to_owned();
-                                            this.status_message =
-                                                format!("Default PR base branch: {next}");
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "PR Base: {}",
-                                        view.settings_desk.model.default_pr_base_branch
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-t3-port")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            let next =
-                                                match this.settings_desk.model.control_plane_port {
-                                                    3773 => 3873,
-                                                    3873 => 4773,
-                                                    _ => 3773,
-                                                };
-                                            this.settings_desk.model.control_plane_port = next;
-                                            let eff = next.saturating_add(
-                                                this.settings_desk.model.control_plane_port_offset,
-                                            );
-                                            this.status_message =
-                                                format!("Control-plane port: 127.0.0.1:{eff}");
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Base Port: {}",
-                                        view.settings_desk.model.control_plane_port
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-t3-port-offset")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            let next = match this
-                                                .settings_desk
-                                                .model
-                                                .control_plane_port_offset
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Roam Text Zoom: {}%",
+                                    view.settings_desk.model.roam_text_zoom_pct
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-t3-quota")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.show_byo_quota_telemetry =
+                                            !this.settings_desk.model.show_byo_quota_telemetry;
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "BYO Quota Telemetry: {}",
+                                    if view.settings_desk.model.show_byo_quota_telemetry {
+                                        "On"
+                                    } else {
+                                        "Off"
+                                    }
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-ag-work-mode")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.work_mode =
+                                            if this.settings_desk.model.work_mode
+                                                == "knowledge_work"
                                             {
-                                                0 => 10,
-                                                10 => 100,
-                                                _ => 0,
+                                                "software_engineering".to_owned()
+                                            } else {
+                                                "knowledge_work".to_owned()
                                             };
-                                            this.settings_desk.model.control_plane_port_offset =
-                                                next;
-                                            let eff = this
-                                                .settings_desk
-                                                .model
-                                                .control_plane_port
-                                                .saturating_add(next);
-                                            this.status_message =
-                                                format!("Control-plane port: 127.0.0.1:{eff}");
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Port Offset: +{} (:{})",
-                                        view.settings_desk.model.control_plane_port_offset,
-                                        view.settings_desk.model.control_plane_port.saturating_add(
-                                            view.settings_desk.model.control_plane_port_offset
-                                        )
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .id("set-t3-device-approval")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(chrome.bg_elevated))
-                                    .border_1()
-                                    .border_color(rgba8(border))
-                                    .text_xs()
-                                    .text_color(rgba8(chrome.fg_primary))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.shell.is_kiosk_tv() {
-                                            this.settings_desk
-                                                .model
-                                                .require_approval_for_new_devices = !this
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Work Mode: {}",
+                                    if view.settings_desk.model.work_mode == "knowledge_work" {
+                                        "Knowledge Work"
+                                    } else {
+                                        "Software Engineering"
+                                    }
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-ag-browser-tab-muted")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.browser_tab_muted =
+                                            !this.settings_desk.model.browser_tab_muted;
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Browser Tab Audio: {}",
+                                    if view.settings_desk.model.browser_tab_muted {
+                                        "Muted"
+                                    } else {
+                                        "On"
+                                    }
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-t3-pr-base")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        let next = match this
+                                            .settings_desk
+                                            .model
+                                            .default_pr_base_branch
+                                            .as_str()
+                                        {
+                                            "main" => "develop",
+                                            "develop" => "release",
+                                            _ => "main",
+                                        };
+                                        this.settings_desk.model.default_pr_base_branch =
+                                            next.to_owned();
+                                        this.status_message =
+                                            format!("Default PR base branch: {next}");
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "PR Base: {}",
+                                    view.settings_desk.model.default_pr_base_branch
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-t3-port")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        let next = match this.settings_desk.model.control_plane_port
+                                        {
+                                            3773 => 3873,
+                                            3873 => 4773,
+                                            _ => 3773,
+                                        };
+                                        this.settings_desk.model.control_plane_port = next;
+                                        let eff = next.saturating_add(
+                                            this.settings_desk.model.control_plane_port_offset,
+                                        );
+                                        this.status_message =
+                                            format!("Control-plane port: 127.0.0.1:{eff}");
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Base Port: {}",
+                                    view.settings_desk.model.control_plane_port
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-t3-port-offset")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        let next = match this
+                                            .settings_desk
+                                            .model
+                                            .control_plane_port_offset
+                                        {
+                                            0 => 10,
+                                            10 => 100,
+                                            _ => 0,
+                                        };
+                                        this.settings_desk.model.control_plane_port_offset = next;
+                                        let eff = this
+                                            .settings_desk
+                                            .model
+                                            .control_plane_port
+                                            .saturating_add(next);
+                                        this.status_message =
+                                            format!("Control-plane port: 127.0.0.1:{eff}");
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(format!(
+                                    "Port Offset: +{} (:{})",
+                                    view.settings_desk.model.control_plane_port_offset,
+                                    view.settings_desk.model.control_plane_port.saturating_add(
+                                        view.settings_desk.model.control_plane_port_offset
+                                    )
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("set-t3-device-approval")
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if !this.shell.is_kiosk_tv() {
+                                        this.settings_desk.model.require_approval_for_new_devices =
+                                            !this
                                                 .settings_desk
                                                 .model
                                                 .require_approval_for_new_devices;
-                                            this.persist_settings_to_daemon();
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(format!(
-                                        "Device Approval: {}",
-                                        if view.settings_desk.model.require_approval_for_new_devices
-                                        {
-                                            "Required (Fail-Closed)"
-                                        } else {
-                                            "Optional"
-                                        }
-                                    )),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("set-zed-agent-profile")
-                            .px_3()
-                            .py_2()
-                            .rounded(px(card_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .when(!kiosk, |el| {
-                                el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.execute_palette_action("agent: cycle profile");
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                            })
-                            .child(format!(
-                                "Zed Agent Profile: {}",
-                                view.oc.agent_profile.label()
-                            )),
-                    )
-                    .child(
-                        div()
-                            .id("set-zed-trust")
-                            .px_3()
-                            .py_2()
-                            .rounded(px(card_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .text_xs()
-                            .text_color(rgba8(if view.zed_delta.workspace_trusted {
-                                chrome.status_pass
-                            } else {
-                                chrome.status_warn
-                            }))
-                            .when(!kiosk, |el| {
-                                el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                    let k = this.shell.is_kiosk_tv();
-                                    let r1 = this.zed_delta.grant_workspace_trust(k);
-                                    if r1.is_ok() {
-                                        this.shell.set_workspace_trusted(true);
+                                        this.persist_settings_to_daemon();
+                                        cx.notify();
                                     }
-                                    let r2 = this.zed_repl.grant_trust("settings", k);
-                                    this.apply_action_status(r1.and(r2));
-                                    cx.notify();
                                 }))
-                            })
-                            .child(if view.zed_delta.workspace_trusted {
-                                "Workspace Trust: Trusted"
-                            } else {
-                                "Workspace Trust: Untrusted (Fail-Closed)"
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_muted))
-                            .child(format!(
-                                "Thread: {} · {} ops · Zero Zed/Delta Cloud",
-                                view.zed_delta.active_worktree_id,
-                                view.zed_delta.ops().len()
-                            )),
-                    )
-                    .into_any_element()
-            }
+                                .child(format!(
+                                    "Device Approval: {}",
+                                    if view.settings_desk.model.require_approval_for_new_devices {
+                                        "Required (Fail-Closed)"
+                                    } else {
+                                        "Optional"
+                                    }
+                                )),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("set-zed-agent-profile")
+                        .px_3()
+                        .py_2()
+                        .rounded(px(card_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .when(!kiosk, |el| {
+                            el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.execute_palette_action("agent: cycle profile");
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                        })
+                        .child(format!(
+                            "Zed Agent Profile: {}",
+                            view.oc.agent_profile.label()
+                        )),
+                )
+                .child(
+                    div()
+                        .id("set-zed-trust")
+                        .px_3()
+                        .py_2()
+                        .rounded(px(card_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(if view.zed_delta.workspace_trusted {
+                            chrome.status_pass
+                        } else {
+                            chrome.status_warn
+                        }))
+                        .when(!kiosk, |el| {
+                            el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                let k = this.shell.is_kiosk_tv();
+                                let r1 = this.zed_delta.grant_workspace_trust(k);
+                                if r1.is_ok() {
+                                    this.shell.set_workspace_trusted(true);
+                                }
+                                let r2 = this.zed_repl.grant_trust("settings", k);
+                                this.apply_action_status(r1.and(r2));
+                                cx.notify();
+                            }))
+                        })
+                        .child(if view.zed_delta.workspace_trusted {
+                            "Workspace Trust: Trusted"
+                        } else {
+                            "Workspace Trust: Untrusted (Fail-Closed)"
+                        }),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child(format!(
+                            "Thread: {} · {} ops · Zero Zed/Delta Cloud",
+                            view.zed_delta.active_worktree_id,
+                            view.zed_delta.ops().len()
+                        )),
+                )
+                .into_any_element(),
             SettingsSection::Appearance => {
                 let active_ref = view.shell.theme_ref();
                 let mut trinity_grid = div().flex().flex_wrap().gap_1();
@@ -2237,11 +2214,12 @@ pub fn render_settings(
                             .text_xs()
                             .text_color(rgba8(chrome.fg_primary))
                             .when(!kiosk, |el| {
-                                el.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
-                                    let res = this.set_ui_locale(tag);
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
+                                el.cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let res = this.set_ui_locale(tag);
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
                             })
                             .child(tag),
                     );
@@ -2476,13 +2454,13 @@ pub fn render_settings(
                                         el.cursor_pointer().on_click(cx.listener(
                                             |this, _, _, cx| {
                                                 let res = this
-                                                    .shell
-                                                    .dispatch_live_action(
-                                                        crate::daemon::DesktopLiveAction::MeshIntent(
-                                                            srx_kit::MeshUiIntent::EnableMesh,
-                                                        ),
-                                                    )
-                                                    .map(|_| ());
+                                                .shell
+                                                .dispatch_live_action(
+                                                    crate::daemon::DesktopLiveAction::MeshIntent(
+                                                        srx_kit::MeshUiIntent::EnableMesh,
+                                                    ),
+                                                )
+                                                .map(|_| ());
                                                 this.apply_action_status(res);
                                                 cx.notify();
                                             },
@@ -2503,15 +2481,15 @@ pub fn render_settings(
                                         el.cursor_pointer().on_click(cx.listener(
                                             |this, _, _, cx| {
                                                 let res = this
-                                                    .shell
-                                                    .dispatch_live_action(
-                                                        crate::daemon::DesktopLiveAction::MeshIntent(
-                                                            srx_kit::MeshUiIntent::PauseDonor {
-                                                                duration_secs: 1_800,
-                                                            },
-                                                        ),
-                                                    )
-                                                    .map(|_| ());
+                                                .shell
+                                                .dispatch_live_action(
+                                                    crate::daemon::DesktopLiveAction::MeshIntent(
+                                                        srx_kit::MeshUiIntent::PauseDonor {
+                                                            duration_secs: 1_800,
+                                                        },
+                                                    ),
+                                                )
+                                                .map(|_| ());
                                                 this.apply_action_status(res);
                                                 cx.notify();
                                             },
@@ -2532,13 +2510,13 @@ pub fn render_settings(
                                         el.cursor_pointer().on_click(cx.listener(
                                             |this, _, _, cx| {
                                                 let res = this
-                                                    .shell
-                                                    .dispatch_live_action(
-                                                        crate::daemon::DesktopLiveAction::MeshIntent(
-                                                            srx_kit::MeshUiIntent::CancelHold,
-                                                        ),
-                                                    )
-                                                    .map(|_| ());
+                                                .shell
+                                                .dispatch_live_action(
+                                                    crate::daemon::DesktopLiveAction::MeshIntent(
+                                                        srx_kit::MeshUiIntent::CancelHold,
+                                                    ),
+                                                )
+                                                .map(|_| ());
                                                 this.apply_action_status(res);
                                                 cx.notify();
                                             },
