@@ -1,8 +1,9 @@
 use serde_json::json;
 use srx_mcp::{
-    APP_CONTROL_SERVER_ID, AppControlCallContext, AppControlServer, InMemoryAppControlBackend,
-    JsonRpcRequest, McpError, McpMethod, SAFETY_CAPSULE_LOCKED_KEYS,
-    extract_tool_call_structured_content, is_locked_app_setting_key, tool_call_is_error,
+    APP_CONTROL_SERVER_ID, AppControlBackend, AppControlCallContext, AppControlServer,
+    InMemoryAppControlBackend, JsonRpcRequest, MAX_APP_CONTROL_ARGS_BYTES, McpError, McpMethod,
+    SAFETY_CAPSULE_LOCKED_KEYS, extract_tool_call_structured_content, is_locked_app_setting_key,
+    tool_call_is_error,
 };
 use srx_policy::{PolicyDecision, PolicyEngine, PolicyError, PolicyRequest, PolicyVerdict};
 use srx_proto::{
@@ -344,5 +345,93 @@ fn cli_app_control_serves_ndjson_initialize_list_and_policy_gated_calls() {
             .contains("inv-5a-airgap-forbid-egress"),
         "expected airgap forbid, got: {}",
         airgap_resps[1]
+    );
+}
+
+#[test]
+fn app_control_hardens_locked_reads_arg_caps_git_cron_digest_and_scrubbing() {
+    let server = AppControlServer::new(PermitAllPolicy, InMemoryAppControlBackend::new());
+    let approved = call_ctx(AgentMode::Build, TrustRank::OperatorSigned, false, true);
+
+    // Locked settings cannot be read through srx.settings.get.
+    for locked in ["auth.token", "safety.fail_closed", "ui.api_key", "safety"] {
+        assert!(
+            is_locked_app_setting_key(locked),
+            "expected locked: {locked}"
+        );
+        assert!(matches!(
+            server.call_tool("srx.settings.get", &json!({"key": locked}), &approved),
+            Err(McpError::PolicyDenied { .. })
+        ));
+    }
+
+    // Negative now_ns and oversized arguments fail closed.
+    let mut neg_ctx = approved.clone();
+    neg_ctx.now_ns = -1;
+    assert!(matches!(
+        server.call_tool("srx.session.list", &json!({}), &neg_ctx),
+        Err(McpError::FrameInvalid { .. })
+    ));
+    let huge_msg = "x".repeat(MAX_APP_CONTROL_ARGS_BYTES + 64);
+    assert!(matches!(
+        server.call_tool(
+            "srx.git.commit",
+            &json!({"worktree_id": "wt-1", "message": huge_msg}),
+            &approved
+        ),
+        Err(McpError::FrameInvalid { .. })
+    ));
+
+    // Malicious base_ref, invalid cron_expr, and all-zero skill digest fail closed.
+    for bad_ref in ["main;id", "origin//main", "main.lock", "refs/@{0}", "/main"] {
+        assert!(matches!(
+            server.call_tool(
+                "srx.worktree.create",
+                &json!({"slug": "ok-slug", "base_ref": bad_ref}),
+                &approved
+            ),
+            Err(McpError::FrameInvalid { .. })
+        ));
+    }
+    assert!(matches!(
+        server.call_tool(
+            "srx.schedule.create",
+            &json!({"name": "bad", "cron_expr": "not a cron", "prompt": "hi"}),
+            &approved
+        ),
+        Err(McpError::FrameInvalid { .. })
+    ));
+    assert!(matches!(
+        server.call_tool(
+            "srx.skill.install",
+            &json!({"skill_id": "review-helper", "source_digest_hex": "0".repeat(64)}),
+            &approved
+        ),
+        Err(McpError::FrameInvalid { .. })
+    ));
+
+    // Persisted backend entries and receipts never retain raw secrets.
+    let secret = "ghp_1234567890abcdef1234";
+    server
+        .call_tool(
+            "srx.session.create",
+            &json!({"name": format!("ok token={secret}")}),
+            &approved,
+        )
+        .unwrap_or_else(|e| panic!("session.create: {e}"));
+    let stored = server
+        .backend()
+        .list_sessions()
+        .unwrap_or_else(|e| panic!("list_sessions: {e}"));
+    assert!(stored.iter().all(|s| !s.name.contains(secret)));
+
+    let _ = server.call_tool(&format!("srx.unknown.{secret}"), &json!({}), &approved);
+    let receipts = server
+        .receipts()
+        .unwrap_or_else(|e| panic!("receipts: {e}"));
+    assert!(
+        receipts
+            .iter()
+            .all(|r| !r.tool_name.contains(secret) && !r.reason.contains(secret))
     );
 }

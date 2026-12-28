@@ -33,7 +33,10 @@ pub const MAX_APP_CONTROL_VALUE_BYTES: usize = 4_096;
 pub const MAX_APP_CONTROL_LABEL_BYTES: usize = 128;
 /// Maximum audit receipts retained by [`AppControlServer`].
 pub const MAX_APP_CONTROL_RECEIPTS: usize = 1_024;
+/// Maximum serialized JSON byte size permitted for one tool invocation's `arguments`.
+pub const MAX_APP_CONTROL_ARGS_BYTES: usize = 16 * 1024;
 
+const MAX_APP_CONTROL_RECEIPT_REASON_BYTES: usize = 256;
 const JSONRPC_ERR_METHOD_NOT_FOUND: i32 = -32601;
 const JSONRPC_ERR_INVALID_PARAMS: i32 = -32602;
 const JSONRPC_ERR_POLICY_DENIED: i32 = -32001;
@@ -121,6 +124,12 @@ pub fn is_locked_app_setting_key(key: &str) -> bool {
     if key.is_empty()
         || key != key.trim()
         || key.len() > MAX_APP_CONTROL_LABEL_BYTES
+        || key.starts_with('.')
+        || key.ends_with('.')
+        || key.contains("..")
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
         || key
             .chars()
             .any(|c| c.is_control() || is_invisible_format(c) || c.is_whitespace())
@@ -131,9 +140,89 @@ pub fn is_locked_app_setting_key(key: &str) -> bool {
     if crate::plugin::SAFETY_CAPSULE_LOCKED_KEYS.contains(&lower.as_str()) {
         return true;
     }
-    LOCKED_SETTING_PREFIXES
-        .iter()
-        .any(|prefix| lower.starts_with(prefix))
+    if LOCKED_SETTING_PREFIXES.iter().any(|prefix| {
+        let stem = prefix.trim_end_matches('.');
+        lower == stem || lower.starts_with(prefix)
+    }) {
+        return true;
+    }
+    lower.split('.').any(|seg| {
+        matches!(
+            seg,
+            "secret"
+                | "secrets"
+                | "token"
+                | "tokens"
+                | "password"
+                | "passwd"
+                | "api_key"
+                | "apikey"
+                | "private_key"
+                | "credential"
+                | "credentials"
+        )
+    })
+}
+
+fn scrub_text(raw: &str) -> String {
+    let (val, _) = scrub_mcp_json_value(&Value::String(raw.to_owned()));
+    val.as_str().map(str::to_owned).unwrap_or_default()
+}
+
+fn sanitize_bounded_text(raw: &str, max_bytes: usize) -> String {
+    let scrubbed = scrub_text(raw);
+    let cleaned: String = scrubbed
+        .chars()
+        .filter(|c| !c.is_control() && !is_invisible_format(*c))
+        .collect();
+    if cleaned.len() <= max_bytes {
+        return cleaned;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !cleaned.is_char_boundary(end) {
+        end -= 1;
+    }
+    cleaned[..end].to_owned()
+}
+
+fn validate_git_ref(field: &str, value: &str) -> Result<(), McpError> {
+    validate_text(field, value, MAX_APP_CONTROL_LABEL_BYTES)?;
+    if value.starts_with('-')
+        || value.starts_with('/')
+        || value.ends_with('/')
+        || value.starts_with('.')
+        || value.ends_with('.')
+        || value.ends_with(".lock")
+        || value.contains("..")
+        || value.contains("//")
+        || value.contains("@{")
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
+    {
+        return Err(McpError::FrameInvalid {
+            reason: format!("{field} is not a valid safe Git ref"),
+        });
+    }
+    Ok(())
+}
+
+fn validate_cron_expr(value: &str) -> Result<(), McpError> {
+    validate_text("cron_expr", value, MAX_APP_CONTROL_LABEL_BYTES)?;
+    let fields: Vec<&str> = value.split_ascii_whitespace().collect();
+    if fields.len() != 5
+        || fields.iter().any(|f| {
+            f.is_empty()
+                || !f
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || matches!(b, b'*' | b'/' | b',' | b'-'))
+        })
+    {
+        return Err(McpError::FrameInvalid {
+            reason: "cron_expr must contain 5 standard cron fields".to_owned(),
+        });
+    }
+    Ok(())
 }
 
 fn validate_text(field: &str, value: &str, max_bytes: usize) -> Result<(), McpError> {
@@ -169,9 +258,12 @@ fn validate_identifier(field: &str, value: &str) -> Result<(), McpError> {
 }
 
 fn validate_digest_hex(value: &str) -> Result<(), McpError> {
-    if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if value.len() != 64
+        || !value.bytes().all(|b| b.is_ascii_hexdigit())
+        || value.bytes().all(|b| b == b'0')
+    {
         return Err(McpError::FrameInvalid {
-            reason: "source_digest_hex must be 64 ASCII hex characters".to_owned(),
+            reason: "source_digest_hex must be 64 non-zero ASCII hex characters".to_owned(),
         });
     }
     Ok(())
@@ -363,7 +455,7 @@ impl AppControlBackend for InMemoryAppControlBackend {
         Self::check_cap(st.sessions.len(), "sessions")?;
         let item = AppControlSessionInfo {
             session_id: Self::next_id(&mut st, "sess"),
-            name: name.to_owned(),
+            name: scrub_text(name),
         };
         st.sessions.push(item.clone());
         Ok(item)
@@ -405,7 +497,7 @@ impl AppControlBackend for InMemoryAppControlBackend {
         let item = AppControlCommitResult {
             worktree_id: worktree_id.to_owned(),
             commit_id: id,
-            message: message.to_owned(),
+            message: scrub_text(message),
         };
         st.commits.push(item.clone());
         Ok(item)
@@ -421,7 +513,7 @@ impl AppControlBackend for InMemoryAppControlBackend {
         Self::check_cap(st.schedules.len(), "schedules")?;
         let item = AppControlScheduleInfo {
             schedule_id: Self::next_id(&mut st, "sched"),
-            name: name.to_owned(),
+            name: scrub_text(name),
             cron_expr: cron_expr.to_owned(),
         };
         st.schedules.push(item.clone());
@@ -445,6 +537,11 @@ impl AppControlBackend for InMemoryAppControlBackend {
     }
 
     fn get_setting(&self, key: &str) -> Result<AppControlSettingEntry, McpError> {
+        if is_locked_app_setting_key(key) {
+            return Err(McpError::PolicyDenied {
+                reason: format!("setting '{key}' is locked by SafetyCapsuleLock"),
+            });
+        }
         let st = self.lock_state()?;
         Ok(AppControlSettingEntry {
             key: key.to_owned(),
@@ -462,10 +559,11 @@ impl AppControlBackend for InMemoryAppControlBackend {
         if !st.settings.contains_key(key) {
             Self::check_cap(st.settings.len(), "settings")?;
         }
-        st.settings.insert(key.to_owned(), value.to_owned());
+        let scrubbed_value = scrub_text(value);
+        st.settings.insert(key.to_owned(), scrubbed_value.clone());
         Ok(AppControlSettingEntry {
             key: key.to_owned(),
-            value: Some(value.to_owned()),
+            value: Some(scrubbed_value),
         })
     }
 }
@@ -618,10 +716,10 @@ where
         let receipt_id = self.next_receipt_id.fetch_add(1, Ordering::SeqCst);
         let receipt = AppControlReceipt {
             receipt_id,
-            tool_name: tool_name.to_owned(),
+            tool_name: sanitize_bounded_text(tool_name, MAX_APP_CONTROL_LABEL_BYTES),
             action_risk,
             allowed,
-            reason: reason.to_owned(),
+            reason: sanitize_bounded_text(reason, MAX_APP_CONTROL_RECEIPT_REASON_BYTES),
             args_digest,
             timestamp_ns,
         };
@@ -766,15 +864,7 @@ where
             "srx.worktree.create" => {
                 let parsed: CreateWorktreeArgs = parse_args(args)?;
                 validate_identifier("slug", &parsed.slug)?;
-                validate_text("base_ref", &parsed.base_ref, MAX_APP_CONTROL_LABEL_BYTES)?;
-                if parsed.base_ref.contains("..")
-                    || parsed.base_ref.starts_with('-')
-                    || parsed.base_ref.contains('\\')
-                {
-                    return Err(McpError::FrameInvalid {
-                        reason: "base_ref contains forbidden sequence".to_owned(),
-                    });
-                }
+                validate_git_ref("base_ref", &parsed.base_ref)?;
                 to_value(
                     &self
                         .backend
@@ -794,7 +884,7 @@ where
             "srx.schedule.create" => {
                 let parsed: CreateScheduleArgs = parse_args(args)?;
                 validate_text("name", &parsed.name, MAX_APP_CONTROL_LABEL_BYTES)?;
-                validate_text("cron_expr", &parsed.cron_expr, MAX_APP_CONTROL_LABEL_BYTES)?;
+                validate_cron_expr(&parsed.cron_expr)?;
                 validate_text("prompt", &parsed.prompt, MAX_APP_CONTROL_VALUE_BYTES)?;
                 to_value(&self.backend.create_schedule(
                     &parsed.name,
@@ -816,6 +906,11 @@ where
             }
             "srx.settings.get" => {
                 let parsed: GetSettingArgs = parse_args(args)?;
+                if is_locked_app_setting_key(&parsed.key) {
+                    return Err(McpError::PolicyDenied {
+                        reason: format!("setting '{}' is locked by SafetyCapsuleLock", parsed.key),
+                    });
+                }
                 validate_text("key", &parsed.key, MAX_APP_CONTROL_LABEL_BYTES)?;
                 to_value(&self.backend.get_setting(&parsed.key)?)
             }
@@ -848,6 +943,28 @@ where
             reason: format!("failed to encode tool args: {e}"),
         })?;
         let args_digest = hex_digest_bytes(&raw_bytes);
+        if ctx.now_ns < 0 {
+            return self.fail_with_receipt(
+                tool_name,
+                ActionRisk::DestructiveOrPrivilege,
+                args_digest,
+                0,
+                McpError::FrameInvalid {
+                    reason: "now_ns must be non-negative".to_owned(),
+                },
+            );
+        }
+        if raw_bytes.len() > MAX_APP_CONTROL_ARGS_BYTES {
+            return self.fail_with_receipt(
+                tool_name,
+                ActionRisk::DestructiveOrPrivilege,
+                args_digest,
+                ctx.now_ns,
+                McpError::FrameInvalid {
+                    reason: format!("tool arguments exceed {MAX_APP_CONTROL_ARGS_BYTES} bytes"),
+                },
+            );
+        }
         if let Err(err) = check_json_depth(args, MAX_JSON_NESTING_DEPTH) {
             return self.fail_with_receipt(
                 tool_name,
@@ -943,13 +1060,26 @@ where
                 JsonRpcResponse::ok(req.id, json!({ "tools": tools }))
             }
             McpMethod::ToolsCall => {
+                if let Err(err) = check_json_depth(&req.params, MAX_JSON_NESTING_DEPTH) {
+                    return JsonRpcResponse::err(
+                        req.id,
+                        JSONRPC_ERR_INVALID_PARAMS,
+                        sanitize_bounded_text(
+                            &err.to_string(),
+                            MAX_APP_CONTROL_RECEIPT_REASON_BYTES,
+                        ),
+                    );
+                }
                 let params: ToolsCallParams = match serde_json::from_value(req.params.clone()) {
                     Ok(p) => p,
                     Err(e) => {
                         return JsonRpcResponse::err(
                             req.id,
                             JSONRPC_ERR_INVALID_PARAMS,
-                            format!("invalid tools/call params: {e}"),
+                            sanitize_bounded_text(
+                                &format!("invalid tools/call params: {e}"),
+                                MAX_APP_CONTROL_RECEIPT_REASON_BYTES,
+                            ),
                         );
                     }
                 };
@@ -961,15 +1091,30 @@ where
                             "structuredContent": structured,
                         }),
                     ),
-                    Err(err @ McpError::PolicyDenied { .. }) => {
-                        JsonRpcResponse::err(req.id, JSONRPC_ERR_POLICY_DENIED, err.to_string())
-                    }
-                    Err(err @ McpError::ToolNotFound { .. }) => {
-                        JsonRpcResponse::err(req.id, JSONRPC_ERR_METHOD_NOT_FOUND, err.to_string())
-                    }
-                    Err(err) => {
-                        JsonRpcResponse::err(req.id, JSONRPC_ERR_INVALID_PARAMS, err.to_string())
-                    }
+                    Err(err @ McpError::PolicyDenied { .. }) => JsonRpcResponse::err(
+                        req.id,
+                        JSONRPC_ERR_POLICY_DENIED,
+                        sanitize_bounded_text(
+                            &err.to_string(),
+                            MAX_APP_CONTROL_RECEIPT_REASON_BYTES,
+                        ),
+                    ),
+                    Err(err @ McpError::ToolNotFound { .. }) => JsonRpcResponse::err(
+                        req.id,
+                        JSONRPC_ERR_METHOD_NOT_FOUND,
+                        sanitize_bounded_text(
+                            &err.to_string(),
+                            MAX_APP_CONTROL_RECEIPT_REASON_BYTES,
+                        ),
+                    ),
+                    Err(err) => JsonRpcResponse::err(
+                        req.id,
+                        JSONRPC_ERR_INVALID_PARAMS,
+                        sanitize_bounded_text(
+                            &err.to_string(),
+                            MAX_APP_CONTROL_RECEIPT_REASON_BYTES,
+                        ),
+                    ),
                 }
             }
             other => JsonRpcResponse::err(
