@@ -1,6 +1,6 @@
 use srx_remote::{
-    MAX_SYNC_ENV_TOTAL_BYTES, MAX_SYNC_ENV_VALUE_BYTES, MAX_SYNC_ENV_VARS, RemoteError,
-    SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy, TransactionalSshEnvSyncer,
+    MAX_SYNC_ENV_TOTAL_BYTES, MAX_SYNC_ENV_VALUE_BYTES, MAX_SYNC_ENV_VARS, MAX_SYNC_TARGETS,
+    RemoteError, SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy, TransactionalSshEnvSyncer,
     diff_env_snapshots, is_forbidden_ssh_env_key,
 };
 use std::collections::BTreeMap;
@@ -148,4 +148,92 @@ fn env_sync_diff_renders_safe_posix_and_rolls_back_transactional_apply() {
         .apply_with_rollback(&plan, &policy)
         .unwrap_or_else(|e| panic!("final apply: {e}"));
     assert_eq!(final_snap, desired);
+}
+
+#[test]
+fn env_sync_hardens_forbidden_keys_digests_policy_overlap_and_target_cap() {
+    for forbidden in [
+        "PATH",
+        "SSL_CERT_FILE",
+        "GIT_CONFIG_GLOBAL",
+        "CARGO_HOME",
+        "GITHUB_ACTOR",
+    ] {
+        assert!(
+            is_forbidden_ssh_env_key(forbidden),
+            "expected forbidden: {forbidden}"
+        );
+        assert!(matches!(
+            SshEnvSyncPolicy::with_allowed_keys([forbidden], false),
+            Err(RemoteError::InvalidInput(_))
+        ));
+    }
+
+    // Deserialized policy containing a forbidden key fails closed.
+    let poisoned_policy = SshEnvSyncPolicy {
+        allowed_keys: ["PATH".to_owned()].into_iter().collect(),
+        allow_remove: false,
+    };
+    let empty = SshEnvSnapshot::empty();
+    assert!(matches!(
+        SshEnvSnapshot::from_entries(BTreeMap::new(), &poisoned_policy),
+        Err(RemoteError::InvalidInput(_))
+    ));
+
+    // Forged snapshot digest rejected by SshEnvSyncPlan::build.
+    let policy = SshEnvSyncPolicy::with_allowed_keys(["RUST_LOG"], true)
+        .unwrap_or_else(|e| panic!("policy: {e}"));
+    let mut forged = empty.clone();
+    forged.digest_sha256[0] ^= 0xff;
+    assert!(matches!(
+        SshEnvSyncPlan::build("node-2", &forged, &empty, &policy, 1),
+        Err(RemoteError::DigestMismatch(_))
+    ));
+
+    // Overlapping diff keys rejected on render and apply.
+    let mut desired_map = BTreeMap::new();
+    desired_map.insert("RUST_LOG".to_owned(), "info".to_owned());
+    let desired =
+        SshEnvSnapshot::from_entries(desired_map, &policy).unwrap_or_else(|e| panic!("{e}"));
+    let mut overlap_plan = SshEnvSyncPlan::build("node-2", &empty, &desired, &policy, 1)
+        .unwrap_or_else(|e| panic!("{e}"));
+    overlap_plan.diff.removed.push("RUST_LOG".to_owned());
+    assert!(matches!(
+        overlap_plan.render_posix_exports(),
+        Err(RemoteError::InvalidInput(_))
+    ));
+    let syncer = TransactionalSshEnvSyncer::new();
+    assert!(matches!(
+        syncer.apply_with_rollback(&overlap_plan, &policy),
+        Err(RemoteError::InvalidInput(_))
+    ));
+
+    // Failed bootstrap probe does not leak a phantom entry into target state.
+    let boot_plan = SshEnvSyncPlan::build("ghost-node", &empty, &desired, &policy, 1)
+        .unwrap_or_else(|e| panic!("{e}"));
+    syncer
+        .set_probe_should_fail(true)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(matches!(
+        syncer.apply_with_rollback(&boot_plan, &policy),
+        Err(RemoteError::HealthProbeFailed(_))
+    ));
+    syncer
+        .set_probe_should_fail(false)
+        .unwrap_or_else(|e| panic!("{e}"));
+
+    // Enforces MAX_SYNC_TARGETS cap (ghost-node did not consume a slot).
+    for i in 0..MAX_SYNC_TARGETS {
+        let p = SshEnvSyncPlan::build(format!("host-{i}"), &empty, &desired, &policy, 1)
+            .unwrap_or_else(|e| panic!("{e}"));
+        syncer
+            .apply_with_rollback(&p, &policy)
+            .unwrap_or_else(|e| panic!("host-{i}: {e}"));
+    }
+    let overflow = SshEnvSyncPlan::build("host-overflow", &empty, &desired, &policy, 1)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(matches!(
+        syncer.apply_with_rollback(&overflow, &policy),
+        Err(RemoteError::InvalidInput(_))
+    ));
 }

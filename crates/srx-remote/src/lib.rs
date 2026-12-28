@@ -45,8 +45,9 @@ pub use dispatch::{
 };
 pub use env_sync::{
     MAX_SYNC_ENV_KEY_BYTES, MAX_SYNC_ENV_TOTAL_BYTES, MAX_SYNC_ENV_VALUE_BYTES, MAX_SYNC_ENV_VARS,
-    SshEnvDiff, SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy, TransactionalSshEnvSyncer,
-    diff_env_snapshots, is_forbidden_ssh_env_key, validate_ssh_env_key, validate_ssh_env_value,
+    MAX_SYNC_TARGETS, SshEnvDiff, SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy,
+    TransactionalSshEnvSyncer, diff_env_snapshots, is_forbidden_ssh_env_key, validate_ssh_env_key,
+    validate_ssh_env_value,
 };
 pub use forward::{
     MAX_FORWARD_TTL_SECS, MAX_WILDCARD_FORWARDS, MIN_FORWARD_PORT, RemoteForwardLease,

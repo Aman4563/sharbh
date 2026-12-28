@@ -14,8 +14,44 @@ pub const MAX_SYNC_ENV_KEY_BYTES: usize = 128;
 pub const MAX_SYNC_ENV_VALUE_BYTES: usize = 4_096;
 /// Maximum combined byte length permitted across all keys and values in one snapshot.
 pub const MAX_SYNC_ENV_TOTAL_BYTES: usize = 64 * 1024;
+/// Maximum number of target hosts retained by one [`TransactionalSshEnvSyncer`].
+pub const MAX_SYNC_TARGETS: usize = 256;
 
 const ENV_SNAPSHOT_DOMAIN: &[u8] = b"SRX-SSH-ENV-SNAPSHOT-V1\0";
+
+fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn validate_diff_disjoint(diff: &SshEnvDiff) -> Result<(), RemoteError> {
+    let mut seen = BTreeSet::new();
+    for k in &diff.removed {
+        if !seen.insert(k.as_str()) {
+            return Err(RemoteError::InvalidInput(format!(
+                "duplicate key '{k}' in SSH env diff removed list"
+            )));
+        }
+    }
+    for k in diff.added.keys() {
+        if !seen.insert(k.as_str()) {
+            return Err(RemoteError::InvalidInput(format!(
+                "overlapping key '{k}' in SSH env diff"
+            )));
+        }
+    }
+    for k in diff.updated.keys() {
+        if !seen.insert(k.as_str()) {
+            return Err(RemoteError::InvalidInput(format!(
+                "overlapping key '{k}' in SSH env diff"
+            )));
+        }
+    }
+    Ok(())
+}
 
 const FORBIDDEN_EXACT_KEYS: &[&str] = &[
     "BASH_ENV",
@@ -44,9 +80,54 @@ const FORBIDDEN_EXACT_KEYS: &[&str] = &[
     "HTTP_PROXY",
     "HTTPS_PROXY",
     "ALL_PROXY",
+    "NO_PROXY",
+    "PATH",
+    "HOME",
+    "SHELL",
+    "USER",
+    "LOGNAME",
+    "TMPDIR",
+    "ZDOTDIR",
+    "FPATH",
+    "JAVA_TOOL_OPTIONS",
+    "_JAVA_OPTIONS",
+    "GCONV_PATH",
+    "HOSTALIASES",
+    "LOCPATH",
+    "NLSPATH",
+    "RES_OPTIONS",
+    "LOCALDOMAIN",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "CURL_CA_BUNDLE",
+    "REQUESTS_CA_BUNDLE",
+    "NODE_EXTRA_CA_CERTS",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_TEMPLATE_DIR",
+    "GIT_PAGER",
+    "EDITOR",
+    "VISUAL",
+    "PAGER",
 ];
 
-const FORBIDDEN_PREFIXES: &[&str] = &["LD_", "DYLD_", "AWS_", "ANTHROPIC_", "OPENAI_", "GEMINI_"];
+const FORBIDDEN_PREFIXES: &[&str] = &[
+    "LD_",
+    "DYLD_",
+    "AWS_",
+    "ANTHROPIC_",
+    "OPENAI_",
+    "GEMINI_",
+    "CARGO_REGISTRIES_",
+    "GITHUB_",
+    "GH_",
+    "AZURE_",
+    "GCP_",
+    "HF_",
+];
 
 const FORBIDDEN_SUBSTRINGS: &[&str] = &[
     "TOKEN",
@@ -198,6 +279,19 @@ impl SshEnvSyncPolicy {
         })
     }
 
+    /// Validates that a policy (including deserialized ones) respects size and key allowlists.
+    pub fn validate(&self) -> Result<(), RemoteError> {
+        if self.allowed_keys.len() > MAX_SYNC_ENV_VARS {
+            return Err(RemoteError::InvalidInput(format!(
+                "allowlist exceeds {MAX_SYNC_ENV_VARS} keys"
+            )));
+        }
+        for key in &self.allowed_keys {
+            validate_ssh_env_key(key)?;
+        }
+        Ok(())
+    }
+
     fn require_allowed(&self, key: &str) -> Result<(), RemoteError> {
         validate_ssh_env_key(key)?;
         if !self.allowed_keys.contains(key) {
@@ -229,11 +323,23 @@ impl SshEnvSnapshot {
         }
     }
 
+    /// Verifies that `digest_sha256` matches the canonical digest of `entries` in constant time.
+    pub fn verify_digest(&self) -> Result<(), RemoteError> {
+        let expected = compute_snapshot_digest(&self.entries);
+        if !ct_eq_32(&self.digest_sha256, &expected) {
+            return Err(RemoteError::DigestMismatch(
+                "SSH env snapshot digest mismatch".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Validates `entries` against `policy` and bounds, returning a hashed snapshot.
     pub fn from_entries(
         entries: BTreeMap<String, String>,
         policy: &SshEnvSyncPolicy,
     ) -> Result<Self, RemoteError> {
+        policy.validate()?;
         if entries.len() > MAX_SYNC_ENV_VARS {
             return Err(RemoteError::InvalidInput(format!(
                 "env snapshot exceeds {MAX_SYNC_ENV_VARS} variables"
@@ -335,7 +441,11 @@ impl SshEnvSyncPlan {
                 "epoch_ns must be positive".to_owned(),
             ));
         }
+        policy.validate()?;
+        current.verify_digest()?;
+        desired.verify_digest()?;
         let diff = diff_env_snapshots(current, desired, policy.allow_remove);
+        validate_diff_disjoint(&diff)?;
         for (k, v) in diff.added.iter().chain(diff.updated.iter()) {
             policy.require_allowed(k)?;
             validate_ssh_env_value(k, v)?;
@@ -347,11 +457,11 @@ impl SshEnvSyncPlan {
         for (k, v) in diff.added.iter().chain(diff.updated.iter()) {
             next.insert(k.clone(), v.clone());
         }
-        let target_digest = compute_snapshot_digest(&next);
+        let next_snap = SshEnvSnapshot::from_entries(next, policy)?;
         Ok(Self {
             target_id,
             base_digest: current.digest_sha256,
-            target_digest,
+            target_digest: next_snap.digest_sha256,
             diff,
             epoch_ns,
         })
@@ -359,6 +469,8 @@ impl SshEnvSyncPlan {
 
     /// Renders deterministic POSIX `export`/`unset` commands using strict single-quote escaping.
     pub fn render_posix_exports(&self) -> Result<String, RemoteError> {
+        validate_cli_identifier("target_id", &self.target_id, 128)?;
+        validate_diff_disjoint(&self.diff)?;
         let mut lines = Vec::new();
         for k in &self.diff.removed {
             validate_ssh_env_key(k)?;
@@ -416,6 +528,7 @@ impl TransactionalSshEnvSyncer {
 
     /// Returns the active snapshot and epoch for `target_id`.
     pub fn active_snapshot(&self, target_id: &str) -> Result<(SshEnvSnapshot, i64), RemoteError> {
+        validate_cli_identifier("target_id", target_id, 128)?;
         let st = self
             .state
             .lock()
@@ -434,10 +547,22 @@ impl TransactionalSshEnvSyncer {
         policy: &SshEnvSyncPolicy,
     ) -> Result<SshEnvSnapshot, RemoteError> {
         validate_cli_identifier("target_id", &plan.target_id, 128)?;
+        policy.validate()?;
+        if plan.epoch_ns <= 0 {
+            return Err(RemoteError::InvalidInput(
+                "epoch_ns must be positive".to_owned(),
+            ));
+        }
+        validate_diff_disjoint(&plan.diff)?;
         let mut st = self
             .state
             .lock()
             .map_err(|_| RemoteError::Storage("env syncer lock poisoned".to_owned()))?;
+        if !st.targets.contains_key(&plan.target_id) && st.targets.len() >= MAX_SYNC_TARGETS {
+            return Err(RemoteError::InvalidInput(
+                "SSH env sync target capacity exceeded".to_owned(),
+            ));
+        }
         let (active_snap, active_epoch) = st
             .targets
             .get(&plan.target_id)
@@ -449,7 +574,7 @@ impl TransactionalSshEnvSyncer {
                 candidate_epoch_ns: plan.epoch_ns,
             });
         }
-        if plan.base_digest != active_snap.digest_sha256 {
+        if !ct_eq_32(&plan.base_digest, &active_snap.digest_sha256) {
             return Err(RemoteError::DigestMismatch(
                 "SSH env sync base digest mismatch".to_owned(),
             ));
@@ -470,16 +595,13 @@ impl TransactionalSshEnvSyncer {
             next_entries.insert(k.clone(), v.clone());
         }
         let next_snap = SshEnvSnapshot::from_entries(next_entries, policy)?;
-        if next_snap.digest_sha256 != plan.target_digest {
+        if !ct_eq_32(&next_snap.digest_sha256, &plan.target_digest) {
             return Err(RemoteError::DigestMismatch(
                 "SSH env sync target digest mismatch".to_owned(),
             ));
         }
         if st.probe_should_fail {
-            // Keep previous snapshot and epoch intact on rollback.
-            st.targets
-                .entry(plan.target_id.clone())
-                .or_insert((active_snap, active_epoch));
+            // Keep existing target state intact and avoid leaking phantom entries on bootstrap failure.
             return Err(RemoteError::HealthProbeFailed(format!(
                 "post-apply env probe failed for '{}'",
                 plan.target_id
