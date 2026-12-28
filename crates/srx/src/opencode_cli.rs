@@ -19,7 +19,10 @@ use srx_proto::{
     MachineManageReq, MachineRecord, PairCreateReq, PairedDeviceRecord, PinSyncAction, PinSyncReq,
     PinSyncResp, RevertPhaseDto, SocketPlane, UsageSummaryResp, VoiceSessionReq, VoiceSessionResp,
 };
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Duration;
 
 /// Subcommands for `srx sessions`.
 #[derive(Debug, Subcommand)]
@@ -250,6 +253,10 @@ pub fn run_chat_prompt(
     state_dir: Option<PathBuf>,
 ) -> Result<(), String> {
     let dir = default_state_dir(state_dir);
+    let trimmed = prompt.trim();
+    if trimmed == "/undo" || trimmed == "/redo" {
+        return run_chat_restore(trimmed, session_id, continue_last, json, dir);
+    }
     let sid = match session_id {
         Some(id) => id,
         None if continue_last => {
@@ -287,18 +294,90 @@ pub fn run_chat_prompt(
         "queue" => InboxDeliveryMode::Queue,
         _ => InboxDeliveryMode::Steer,
     };
-    let resp: ChatPromptResp = client::rpc_call(
+    let req = ChatPromptReq {
+        session_id: sid.clone(),
+        prompt,
+        delivery: mode,
+        agent_mode,
+        model_id,
+        attachments: Vec::new(),
+        btw,
+    };
+    let (tx, rx) = mpsc::channel();
+    let dir_thread = dir.clone();
+    std::thread::spawn(move || {
+        let result: Result<ChatPromptResp, String> =
+            client::rpc_call(&dir_thread, SocketPlane::Client, CMD_CHAT_PROMPT, &req);
+        let _ = tx.send(result);
+    });
+    let stream_path = dir.join("cuj1").join(&sid).join("stream.txt");
+    let mut shown = 0usize;
+    let resp = loop {
+        if !json
+            && let Ok(text) = std::fs::read_to_string(&stream_path)
+            && text.len() > shown
+        {
+            print!("{}", &text[shown..]);
+            let _ = std::io::stdout().flush();
+            shown = text.len();
+        }
+        match rx.try_recv() {
+            Ok(result) => break result?,
+            Err(mpsc::TryRecvError::Empty) => {
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                return Err("chat prompt worker disconnected".to_owned());
+            }
+        }
+    };
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
+        );
+    } else if shown == 0 {
+        println!("{}", resp.assistant_text);
+    } else {
+        println!();
+    }
+    Ok(())
+}
+
+fn run_chat_restore(
+    command: &str,
+    session_id: Option<String>,
+    continue_last: bool,
+    json: bool,
+    dir: PathBuf,
+) -> Result<(), String> {
+    let sid = match session_id {
+        Some(id) => id,
+        None if continue_last => {
+            let list: Vec<ChatSessionRecord> =
+                client::rpc_call_empty(&dir, SocketPlane::Client, CMD_CHAT_SESSION_LIST)?;
+            list.first()
+                .map(|row| row.session_id.clone())
+                .ok_or_else(|| "no durable chat session to restore".to_owned())?
+        }
+        None => {
+            return Err("pass --session or --continue before /undo or /redo".to_owned());
+        }
+    };
+    let phase = if command == "/redo" {
+        RevertPhaseDto::Redo
+    } else {
+        RevertPhaseDto::Undo
+    };
+    let resp: ChatRevertResp = client::rpc_call(
         &dir,
         SocketPlane::Client,
-        CMD_CHAT_PROMPT,
-        &ChatPromptReq {
+        CMD_CHAT_REVERT,
+        &ChatRevertReq {
             session_id: sid,
-            prompt,
-            delivery: mode,
-            agent_mode,
-            model_id,
-            attachments: Vec::new(),
-            btw,
+            phase,
+            target_node_id: None,
+            expected_worktree_digest: None,
         },
     )?;
     if json {
@@ -307,9 +386,25 @@ pub fn run_chat_prompt(
             serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())?
         );
     } else {
-        println!("{}", resp.assistant_text);
+        println!(
+            "Restore Point {} -> {} (affected_turns={})",
+            resp.phase, resp.status, resp.affected_turns
+        );
     }
     Ok(())
+}
+
+fn session_action_bucket(state_dir: &Path, rec: &ChatSessionRecord) -> &'static str {
+    if rec.tainted {
+        return "blocked";
+    }
+    let path = state_dir.join("cuj1").join(&rec.session_id).join("bucket");
+    match std::fs::read_to_string(path).ok().as_deref().map(str::trim) {
+        Some("active") => "active",
+        Some("failed") => "failed",
+        Some("blocked") => "blocked",
+        _ => "ready",
+    }
 }
 
 /// Dispatches `srx sessions`.
@@ -356,29 +451,39 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                     serde_json::to_string_pretty(&rows).map_err(|e| e.to_string())?
                 );
             } else {
-                for r in &rows {
-                    let parent_tag = r
-                        .parent_session_id
-                        .as_deref()
-                        .filter(|p| !p.is_empty())
-                        .map(|p| format!("  parent={}", &p[..p.len().min(8)]))
-                        .unwrap_or_default();
-                    let arch_tag = if r.archived { "  [archived]" } else { "" };
-                    let title_tag = if r.title.is_empty() {
-                        String::new()
-                    } else {
-                        format!("  \"{}\"", r.title)
-                    };
-                    println!(
-                        "{}  [{}]{}  {}  tainted={}{}{}",
-                        r.session_id,
-                        r.agent_mode,
-                        title_tag,
-                        r.repo_id,
-                        r.tainted,
-                        parent_tag,
-                        arch_tag
-                    );
+                for bucket in ["blocked", "ready", "active", "failed"] {
+                    let grouped: Vec<_> = rows
+                        .iter()
+                        .filter(|r| session_action_bucket(&dir, r) == bucket)
+                        .collect();
+                    if grouped.is_empty() {
+                        continue;
+                    }
+                    println!("{bucket}:");
+                    for r in grouped {
+                        let parent_tag = r
+                            .parent_session_id
+                            .as_deref()
+                            .filter(|p| !p.is_empty())
+                            .map(|p| format!("  parent={}", &p[..p.len().min(8)]))
+                            .unwrap_or_default();
+                        let arch_tag = if r.archived { "  [archived]" } else { "" };
+                        let title_tag = if r.title.is_empty() {
+                            String::new()
+                        } else {
+                            format!("  \"{}\"", r.title)
+                        };
+                        println!(
+                            "  {}  [{}]{}  {}  tainted={}{}{}",
+                            r.session_id,
+                            r.agent_mode,
+                            title_tag,
+                            r.repo_id,
+                            r.tainted,
+                            parent_tag,
+                            arch_tag
+                        );
+                    }
                 }
                 if rows.is_empty() {
                     println!("No active chat sessions.");

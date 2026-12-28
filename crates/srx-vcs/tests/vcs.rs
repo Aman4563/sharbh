@@ -364,3 +364,58 @@ fn runner_audit_remote_url_and_plain_folder_hardening() -> Result<(), Box<dyn st
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn refinery_rejects_merge_tree_conflict_before_review() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = temp_dir("merge-tree");
+    let _ = std::fs::remove_dir_all(&dir);
+    let writer = HardenedGitWriter::new(dir.clone());
+    writer.init_repo(&dir, RepoHashAlgo::Sha1, false)?;
+    let git = |args: &[&str]| -> Result<(), Box<dyn std::error::Error>> {
+        let status = Command::new("git")
+            .current_dir(&dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                if cfg!(windows) { "NUL" } else { "/dev/null" },
+            )
+            .args(args)
+            .status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("git {args:?} failed").into())
+        }
+    };
+    git(&["config", "user.name", "Test"])?;
+    git(&["config", "user.email", "test@example.com"])?;
+    git(&["config", "commit.gpgsign", "false"])?;
+    std::fs::write(dir.join("conflict.txt"), b"base\n")?;
+    git(&["add", "conflict.txt"])?;
+    git(&["commit", "-m", "base"])?;
+    let reader = GixVcsReader::open(&dir)?;
+    let Some(base) = reader.resolve_ref("HEAD")? else {
+        panic!("expected base HEAD");
+    };
+    git(&["checkout", "-b", "left"])?;
+    std::fs::write(dir.join("conflict.txt"), b"left\n")?;
+    git(&["add", "conflict.txt"])?;
+    git(&["commit", "-m", "left"])?;
+    let reader = GixVcsReader::open(&dir)?;
+    let Some(left) = reader.resolve_ref("HEAD")? else {
+        panic!("expected left HEAD");
+    };
+    git(&["checkout", "-b", "right", &srx_vcs::oid_to_hex(&base)])?;
+    std::fs::write(dir.join("conflict.txt"), b"right\n")?;
+    git(&["add", "conflict.txt"])?;
+    git(&["commit", "-m", "right"])?;
+    let reader = GixVcsReader::open(&dir)?;
+    let Some(right) = reader.resolve_ref("HEAD")? else {
+        panic!("expected right HEAD");
+    };
+    let queue = LocalRefineryQueue::new();
+    let err = queue.preflight_merge_tree(&writer, &left, &right);
+    assert!(err.is_err(), "conflict must fail closed before review");
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

@@ -50,7 +50,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_CLI_FILES: usize = 256;
@@ -135,7 +135,9 @@ fn print_help() {
     println!(
         "  srx-verify pqc --emit-manifest --release-version <semver> --artifacts-dir <dir> --sha256sums <path> --out-manifest <path> --out-signer-key <path> --out-trust-root <path> (--ed25519-seed-env <VAR> --mldsa65-seed-env <VAR> | --ephemeral-test-key) [--key-id <id>] [--context <ctx>] [--nonce <nonce>] [--eval-utc <rfc3339>] [--eval-now-ns <i64>] [--trust-root-version <u64>] [--json]"
     );
-    println!("  srx-verify quick-check --workspace <dir> [--diff <path>] [--json]");
+    println!(
+        "  srx-verify quick-check --workspace <dir> [--diff <path>] [--skip-file <path>] [--json]"
+    );
     println!("  srx-verify --self-test");
     println!("  srx-verify --help");
     println!("  srx-verify --version");
@@ -2135,9 +2137,176 @@ fn run_cli_lane2(args: &[String]) -> Result<ExitCode, String> {
     })
 }
 
+fn resolve_quick_check_program(name: &str) -> Result<String, String> {
+    let candidate = PathBuf::from(name);
+    if candidate.is_absolute() {
+        return Ok(candidate.to_string_lossy().into_owned());
+    }
+    if name.contains('/') || name.contains('\\') {
+        return Err("quick-check program path is not absolute".to_owned());
+    }
+    let path = env::var_os("PATH").unwrap_or_default();
+    for dir in env::split_paths(&path) {
+        let joined = dir.join(name);
+        if joined.is_file() {
+            return Ok(joined.to_string_lossy().into_owned());
+        }
+        #[cfg(windows)]
+        {
+            let exe = dir.join(format!("{name}.exe"));
+            if exe.is_file() {
+                return Ok(exe.to_string_lossy().into_owned());
+            }
+        }
+    }
+    Err(format!("quick-check program '{name}' is missing from PATH"))
+}
+
+fn push_existing_dir(out: &mut Vec<String>, path: PathBuf) {
+    if path.is_dir()
+        && let Ok(canon) = fs::canonicalize(&path)
+    {
+        let text = canon.to_string_lossy().into_owned();
+        if !out.iter().any(|seen| seen == &text) {
+            out.push(text);
+        }
+    }
+}
+
+fn quick_check_clean_env(workspace: &Path) -> BTreeMap<String, String> {
+    let mut env_map = BTreeMap::new();
+    for key in [
+        "PATH",
+        "HOME",
+        "TMPDIR",
+        "LANG",
+        "CARGO_HOME",
+        "RUSTUP_HOME",
+        "CARGO_TARGET_DIR",
+    ] {
+        if let Ok(val) = env::var(key)
+            && !val.is_empty()
+        {
+            env_map.insert(key.to_owned(), val);
+        }
+    }
+    env_map.insert("CARGO_NET_OFFLINE".to_owned(), "true".to_owned());
+    env_map.insert("PWD".to_owned(), workspace.to_string_lossy().into_owned());
+    env_map
+}
+
+fn run_confined_quick_check(
+    workspace: &Path,
+    command: &[String],
+    timeout: Duration,
+    skip_file: Option<&Path>,
+) -> Result<bool, String> {
+    let workspace = fs::canonicalize(workspace).map_err(|e| format!("workspace: {e}"))?;
+    if !workspace.is_dir() {
+        return Err("quick-check workspace is not a directory".to_owned());
+    }
+    let mut argv = command.to_vec();
+    argv[0] = resolve_quick_check_program(&argv[0])?;
+    let mut read_only = Vec::new();
+    let mut writable = Vec::new();
+    if let Ok(home) = env::var("HOME") {
+        push_existing_dir(&mut read_only, PathBuf::from(&home).join(".rustup"));
+        push_existing_dir(&mut read_only, PathBuf::from(&home).join(".cargo"));
+    }
+    if let Ok(rustup) = env::var("RUSTUP_HOME") {
+        push_existing_dir(&mut read_only, PathBuf::from(rustup));
+    }
+    if let Ok(cargo_home) = env::var("CARGO_HOME") {
+        push_existing_dir(&mut read_only, PathBuf::from(cargo_home));
+    }
+    push_existing_dir(&mut read_only, PathBuf::from("/opt/homebrew"));
+    push_existing_dir(&mut read_only, PathBuf::from("/usr/local"));
+    push_existing_dir(&mut writable, workspace.clone());
+    if let Ok(target) = env::var("CARGO_TARGET_DIR") {
+        let target_path = PathBuf::from(&target);
+        fs::create_dir_all(&target_path).map_err(|e| format!("CARGO_TARGET_DIR: {e}"))?;
+        push_existing_dir(&mut writable, target_path);
+    }
+    if let Ok(tmp) = env::var("TMPDIR") {
+        push_existing_dir(&mut writable, PathBuf::from(tmp));
+    }
+    let plan = srx_sandbox_sys::JailPlan {
+        worktree_root: workspace.to_string_lossy().into_owned(),
+        read_only_mounts: read_only,
+        writable_dirs: writable,
+        command: argv,
+        clean_env: quick_check_clean_env(&workspace),
+        deny_network: true,
+        allow_loopback_port: None,
+        allow_loopback_bind: false,
+        allow_network_bind: false,
+        allow_network_inbound: false,
+        allow_udp: false,
+        allow_unix_socket_dir: None,
+        allow_metal: false,
+        metal_cache_dir: None,
+        restrict_socket_umask: true,
+        stdio_piped: true,
+        use_seatbelt_if_available: true,
+        inherit_handles: Vec::new(),
+    };
+    let mut child = srx_sandbox_sys::spawn_confined_process(&plan)
+        .map_err(|e| format!("spawn confined quick-check: {e}"))?;
+    let _ = child.take_stdin();
+    let stdout = child.take_stdout();
+    let stderr = child.take_stderr();
+    let stdout_handle = stdout.map(|mut out| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut out, &mut buf);
+        })
+    });
+    let stderr_handle = stderr.map(|mut err| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut err, &mut buf);
+        })
+    });
+    let start = Instant::now();
+    let code = loop {
+        if skip_file.is_some_and(Path::is_file) {
+            let _ = srx_sandbox_sys::terminate_process_group(&mut child, Duration::from_millis(50));
+            if let Some(h) = stdout_handle {
+                let _ = h.join();
+            }
+            if let Some(h) = stderr_handle {
+                let _ = h.join();
+            }
+            return Err("quick-check skipped".to_owned());
+        }
+        match child.try_wait() {
+            Ok(Some(code)) => break code,
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = srx_sandbox_sys::terminate_process_group(
+                        &mut child,
+                        Duration::from_millis(50),
+                    );
+                    return Err("quick-check timed out".to_owned());
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => return Err(format!("wait quick-check: {e}")),
+        }
+    };
+    if let Some(h) = stdout_handle {
+        let _ = h.join();
+    }
+    if let Some(h) = stderr_handle {
+        let _ = h.join();
+    }
+    Ok(code == 0)
+}
+
 fn run_cli_quick_check(args: &[String]) -> Result<ExitCode, String> {
     let mut workspace = PathBuf::from(".");
     let mut diff_path: Option<PathBuf> = None;
+    let mut skip_file: Option<PathBuf> = None;
     let mut json = false;
     let mut i = 0;
     while i < args.len() {
@@ -2156,10 +2325,32 @@ fn run_cli_quick_check(args: &[String]) -> Result<ExitCode, String> {
                         .ok_or_else(|| "missing value for --diff".to_owned())?,
                 ));
             }
+            "--skip-file" => {
+                i += 1;
+                skip_file = Some(PathBuf::from(
+                    args.get(i)
+                        .ok_or_else(|| "missing value for --skip-file".to_owned())?,
+                ));
+            }
             "--json" => json = true,
             other => return Err(format!("unknown quick-check flag '{other}'")),
         }
         i += 1;
+    }
+    if skip_file.as_ref().is_some_and(|path| path.is_file()) {
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "passed": true,
+                    "skipped": true,
+                    "esc_skip_enabled": true,
+                })
+            );
+        } else {
+            println!("quick-check skipped");
+        }
+        return Ok(ExitCode::SUCCESS);
     }
     if let Some(path) = diff_path.as_ref() {
         let diff = fs::read_to_string(path).map_err(|e| format!("read --diff: {e}"))?;
@@ -2182,35 +2373,33 @@ fn run_cli_quick_check(args: &[String]) -> Result<ExitCode, String> {
     if plan.command.is_empty() {
         return Err("quick-check plan has an empty command".to_owned());
     }
-    let mut cmd = Command::new(&plan.command[0]);
-    cmd.args(&plan.command[1..])
-        .current_dir(&workspace)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| format!("spawn quick-check: {e}"))?;
     let timeout = Duration::from_millis(plan.timeout_ms.min(QUICK_CHECK_MAX_MS));
-    let start = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) => {
-                if start.elapsed() >= timeout {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err("quick-check timed out".to_owned());
+    let passed =
+        match run_confined_quick_check(&workspace, &plan.command, timeout, skip_file.as_deref()) {
+            Ok(ok) => ok,
+            Err(err) if err == "quick-check skipped" => {
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "passed": true,
+                            "skipped": true,
+                            "esc_skip_enabled": true,
+                        })
+                    );
+                } else {
+                    println!("quick-check skipped");
                 }
-                std::thread::sleep(Duration::from_millis(20));
+                return Ok(ExitCode::SUCCESS);
             }
-            Err(e) => return Err(format!("wait quick-check: {e}")),
-        }
-    };
-    let passed = status.success();
+            Err(err) => return Err(err),
+        };
     if json {
         println!(
             "{}",
             serde_json::json!({
                 "passed": passed,
+                "skipped": false,
                 "tier": format!("{:?}", plan.tier),
                 "timeout_ms": plan.timeout_ms,
                 "esc_skip_enabled": plan.esc_skip_enabled,

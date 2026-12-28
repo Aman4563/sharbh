@@ -25,6 +25,117 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
+fn session_action_bucket(state_dir: &Path, rec: &srx_proto::ChatSessionRecord) -> &'static str {
+    if rec.tainted {
+        return "blocked";
+    }
+    let path = state_dir.join("cuj1").join(&rec.session_id).join("bucket");
+    match std::fs::read_to_string(path).ok().as_deref().map(str::trim) {
+        Some("active") => "active",
+        Some("failed") => "failed",
+        Some("blocked") => "blocked",
+        _ => "ready",
+    }
+}
+
+fn start_live_chat(app: &mut TuiApp, bridge: &DaemonBridge, prompt: &str) {
+    let session_id = match bridge.list_chat_sessions() {
+        Ok(rows) => rows
+            .first()
+            .map(|row| row.session_id.clone())
+            .unwrap_or_default(),
+        Err(_) => String::new(),
+    };
+    if !session_id.is_empty() {
+        app.active_chat_session_id = Some(session_id.clone());
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let state_dir = bridge.state_dir().to_path_buf();
+    let prompt = prompt.to_owned();
+    std::thread::spawn(move || {
+        let worker = DaemonBridge::new(state_dir);
+        let _ =
+            tx.send(worker.send_chat_prompt(&prompt, srx_proto::InboxDeliveryMode::Steer, false));
+    });
+    app.live_chat = Some(crate::app::LiveChatWait {
+        session_id,
+        shown: 0,
+        rx,
+    });
+}
+
+fn poll_live_chat(app: &mut TuiApp, bridge: Option<&DaemonBridge>) -> bool {
+    let Some(live) = app.live_chat.as_mut() else {
+        return false;
+    };
+    let mut dirty = false;
+    if let Some(b) = bridge {
+        let session_id = if live.session_id.is_empty() {
+            b.list_chat_sessions()
+                .ok()
+                .and_then(|rows| rows.first().map(|row| row.session_id.clone()))
+                .unwrap_or_default()
+        } else {
+            live.session_id.clone()
+        };
+        if !session_id.is_empty() {
+            live.session_id = session_id.clone();
+            app.active_chat_session_id = Some(session_id.clone());
+            let path = b
+                .state_dir()
+                .join("cuj1")
+                .join(&session_id)
+                .join("stream.txt");
+            if let Ok(text) = std::fs::read_to_string(path)
+                && text.len() > live.shown
+            {
+                let delta = text[live.shown..].to_owned();
+                live.shown = text.len();
+                if !delta.is_empty() {
+                    if live.shown == delta.len() {
+                        app.push_chat_line(&delta);
+                    } else if let Some(last) = app.chat_lines.last_mut() {
+                        last.push_str(&delta);
+                    } else {
+                        app.push_chat_line(&delta);
+                    }
+                    dirty = true;
+                }
+            }
+        }
+    }
+    match app.live_chat.as_ref().map(|live| live.rx.try_recv()) {
+        Some(Ok(Ok(resp))) => {
+            let streamed = app.live_chat.as_ref().is_some_and(|live| live.shown > 0);
+            app.live_chat = None;
+            if !streamed {
+                app.push_chat_line(&resp.assistant_text);
+            } else if resp.assistant_text != "Steered immediately" {
+                // Keep the streamed tokens. Append apply notes that arrived after the stream.
+                if let Some(extra) = resp
+                    .assistant_text
+                    .strip_prefix(app.chat_lines.last().map(String::as_str).unwrap_or(""))
+                    && !extra.is_empty()
+                {
+                    app.push_chat_line(extra.trim_start());
+                }
+            }
+            true
+        }
+        Some(Ok(Err(err))) => {
+            app.live_chat = None;
+            app.push_chat_line(&format!("[chat error] {err}"));
+            true
+        }
+        Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => {
+            app.live_chat = None;
+            app.push_chat_line("[chat error] chat worker disconnected");
+            true
+        }
+        _ => dirty,
+    }
+}
+
 /// Maximum UTF-8 bytes accepted in the interactive composer buffer (`4 KiB`).
 pub const MAX_COMPOSER_BUF_BYTES: usize = 4_096;
 const MAX_REPORT_TITLE_BYTES: usize = 256;
@@ -1126,6 +1237,20 @@ pub fn handle_key_event(
             }
         }
         (KeyCode::Esc, _) => {
+            if app.live_chat.is_some() {
+                if let Some(b) = bridge
+                    && let Some(sid) = app
+                        .live_chat
+                        .as_ref()
+                        .map(|live| live.session_id.as_str())
+                        .filter(|sid| !sid.is_empty())
+                        .or(app.active_chat_session_id.as_deref())
+                {
+                    let _ = b.interrupt_chat(sid);
+                }
+                app.push_chat_line("Quick Check skipped.");
+                return TuiLoopAction::Continue;
+            }
             if let Some(SubmitAction::CancelTurn) = app.composer.tap_escape() {
                 if let Some(b) = bridge
                     && let Some(sid) = app.active_chat_session_id.as_deref()
@@ -1465,9 +1590,13 @@ pub fn dispatch_submitted_line(
     if !trimmed.starts_with('/') {
         app.push_chat_line(&format!("> {trimmed}"));
         if let Some(b) = bridge {
-            match b.send_chat_prompt(trimmed, srx_proto::InboxDeliveryMode::Steer, false) {
-                Ok(resp) => app.push_chat_line(&resp.assistant_text),
-                Err(err) => app.push_chat_line(&format!("[chat error] {err}")),
+            if app.live_chat.is_some() {
+                match b.send_chat_prompt(trimmed, srx_proto::InboxDeliveryMode::Steer, false) {
+                    Ok(resp) => app.push_chat_line(&resp.assistant_text),
+                    Err(err) => app.push_chat_line(&format!("[chat error] {err}")),
+                }
+            } else {
+                start_live_chat(app, b, trimmed);
             }
         }
         return TuiLoopAction::Continue;
@@ -2761,28 +2890,39 @@ pub fn dispatch_submitted_line(
                             filtered.len()
                         ));
                     }
-                    for row in filtered.into_iter().take(16) {
-                        let parent_tag = row
-                            .parent_session_id
-                            .as_deref()
-                            .filter(|p| !p.is_empty())
-                            .map(|p| format!(" forked_from={}", &p[..p.len().min(8)]))
-                            .unwrap_or_default();
-                        let arch_tag = if row.archived { " [archived]" } else { "" };
-                        let title_tag = if row.title.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" \"{}\"", app.scrub_text(&row.title))
-                        };
-                        app.push_chat_line(&format!(
-                            "  {} ({}){} [{}]{}{}",
-                            app.scrub_text(&row.session_id),
-                            app.scrub_text(&row.agent_mode),
-                            title_tag,
-                            app.scrub_text(&row.repo_id),
-                            app.scrub_text(&parent_tag),
-                            arch_tag,
-                        ));
+                    for bucket in ["blocked", "ready", "active", "failed"] {
+                        let grouped: Vec<_> = filtered
+                            .iter()
+                            .copied()
+                            .filter(|row| session_action_bucket(b.state_dir(), row) == bucket)
+                            .collect();
+                        if grouped.is_empty() {
+                            continue;
+                        }
+                        app.push_chat_line(&format!("  {bucket}:"));
+                        for row in grouped.into_iter().take(16) {
+                            let parent_tag = row
+                                .parent_session_id
+                                .as_deref()
+                                .filter(|p| !p.is_empty())
+                                .map(|p| format!(" forked_from={}", &p[..p.len().min(8)]))
+                                .unwrap_or_default();
+                            let arch_tag = if row.archived { " [archived]" } else { "" };
+                            let title_tag = if row.title.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" \"{}\"", app.scrub_text(&row.title))
+                            };
+                            app.push_chat_line(&format!(
+                                "    {} ({}){} [{}]{}{}",
+                                app.scrub_text(&row.session_id),
+                                app.scrub_text(&row.agent_mode),
+                                title_tag,
+                                app.scrub_text(&row.repo_id),
+                                app.scrub_text(&parent_tag),
+                                arch_tag,
+                            ));
+                        }
                     }
                 }
                 Err(e) => app.push_chat_line(&format!("[sessions] {e}")),
@@ -6660,11 +6800,16 @@ pub fn run_interactive(opts: &TuiRunOptions) -> io::Result<()> {
             }
             last_sync = Instant::now();
         }
+        if poll_live_chat(&mut app, bridge.as_ref()) {
+            dirty = true;
+        }
         if dirty {
             terminal.draw(|f| render_app(f, &app))?;
             dirty = false;
         }
-        let wait_event = if bridge.is_some() {
+        let wait_event = if app.live_chat.is_some() {
+            event::poll(Duration::from_millis(40))?
+        } else if bridge.is_some() {
             let remaining = Duration::from_secs(2).saturating_sub(last_sync.elapsed());
             event::poll(remaining)?
         } else {

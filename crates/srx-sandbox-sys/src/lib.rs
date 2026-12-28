@@ -6,6 +6,7 @@
 mod env;
 #[cfg(feature = "keychain")]
 pub mod keychain;
+mod keyring;
 mod memory;
 #[cfg(feature = "pqc-compsig")]
 pub mod pqc;
@@ -24,6 +25,7 @@ pub use env::{
 pub use keychain::{
     InMemoryKeychainStore, KeychainError, KeychainRef, KeychainStore, OsKeychainStore,
 };
+pub use keyring::{parse_os_keyring_ref, read_os_keyring_secret};
 pub use memory::{
     MappedWeightFile, apply_nocache_hint, available_memory_bytes, current_euid,
     flush_and_drop_page_cache, listener_pid_for_port, proc_pidpath, total_memory_bytes,

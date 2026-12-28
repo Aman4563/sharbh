@@ -675,6 +675,7 @@ mod unix_desktop_tests {
                                     patch_utf8: String::new(),
                                     cached: false,
                                     reverse: false,
+                                    session_id: None,
                                 });
                                 let maybe_path = {
                                     let guard = orch_state

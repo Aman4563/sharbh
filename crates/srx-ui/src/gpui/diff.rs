@@ -41,6 +41,7 @@ impl SharbhDesktopView {
                     patch_utf8,
                     cached,
                     reverse,
+                    session_id: None,
                 },
             ))?;
         match res {

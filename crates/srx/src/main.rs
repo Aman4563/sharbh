@@ -23,6 +23,7 @@ mod ide_cli;
 mod init;
 mod mcp;
 mod mesh;
+mod models_cli;
 mod notes;
 mod open_cli;
 mod opencode_cli;
@@ -632,6 +633,20 @@ enum OpsCommands {
 }
 
 #[derive(Debug, Subcommand)]
+enum ModelsAction {
+    /// Discover a loopback engine or start `llama-server` from a local GGUF.
+    Pull {
+        /// Local `.gguf` path. Network download stays closed.
+        #[arg(long)]
+        from: Option<PathBuf>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum AgentCommands {
     /// Fork an active or completed session into the same folder or an isolated worktree.
     Fork {
@@ -702,8 +717,10 @@ enum AgentCommands {
         #[arg(long)]
         json: bool,
     },
-    /// List offline curated models across all 42 providers.
+    /// List offline curated models, or pull a local GGUF onto loopback.
     Models {
+        #[command(subcommand)]
+        action: Option<ModelsAction>,
         #[arg(long)]
         provider: Option<String>,
         #[arg(long)]
@@ -2422,6 +2439,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 state_dir,
                 json,
             } => {
+                let sd = state_dir
+                    .clone()
+                    .or_else(|| cli.state_dir.clone())
+                    .unwrap_or_else(default_state_dir);
+                let interactive_tty =
+                    std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+                if interactive_tty {
+                    let _ = init::resolve_first_run_mode(cli.cloud, cli.offline, true, &sd)?;
+                }
+                let _ = init::harvest_and_isolate_provider_keys(&sd);
                 let text = prompt.join(" ");
                 let use_json = json || cli.output_format.eq_ignore_ascii_case("json");
                 opencode_cli::run_chat_prompt(
@@ -2446,9 +2473,26 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 opencode_cli::run_stats(state_dir.or(cli.state_dir), use_json)?;
                 Ok(ExitCode::SUCCESS)
             }
-            AgentCommands::Models { provider, json } => {
+            AgentCommands::Models {
+                action,
+                provider,
+                json,
+            } => {
                 let use_json = json || cli.output_format.eq_ignore_ascii_case("json");
-                opencode_cli::run_models(provider, use_json)?;
+                match action {
+                    Some(ModelsAction::Pull {
+                        from,
+                        state_dir,
+                        json: pull_json,
+                    }) => {
+                        models_cli::run_models_pull(
+                            from,
+                            state_dir.or(cli.state_dir),
+                            pull_json || use_json,
+                        )?;
+                    }
+                    None => opencode_cli::run_models(provider, use_json)?,
+                }
                 Ok(ExitCode::SUCCESS)
             }
             AgentCommands::Auth { action } => {

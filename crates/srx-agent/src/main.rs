@@ -21,7 +21,7 @@ use srx_proto::{
 };
 use std::collections::BTreeMap;
 use std::env;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -112,7 +112,7 @@ fn print_help() {
         "  srx-agent mode-check <build|plan|general|explore> <tool_name> [--path <rel>] [--tainted] [--json]"
     );
     println!(
-        "  srx-agent run --workspace <dir> --port <p> --model <m> --prompt <text> [--host 127.0.0.1] [--protocol openai|anthropic|srx] [--upstream-host <host>] [--receipt-stdin] [--steer-file <path>] [--cancel-file <path>] [--max-turns 8] [--json]"
+        "  srx-agent run --workspace <dir> --port <p> --model <m> --prompt <text> [--host 127.0.0.1] [--protocol openai|anthropic|srx] [--upstream-host <host>] [--receipt-stdin] [--steer-file <path>] [--cancel-file <path>] [--stream-file <path>] [--max-turns 8] [--json]"
     );
     println!("  srx-agent hyperplan --stdin-json [--llm-port <p> --model <m> [--host 127.0.0.1]]");
     println!("  srx-agent work-wave --stdin-json");
@@ -350,6 +350,7 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
         .map_err(|_| "invalid --max-turns".to_owned())?;
     let steer_file = parse_flag(args, "--steer-file")?.map(PathBuf::from);
     let cancel_file = parse_flag(args, "--cancel-file")?.map(PathBuf::from);
+    let stream_file = parse_flag(args, "--stream-file")?.map(PathBuf::from);
     let upstream_host = parse_flag(args, "--upstream-host")?;
     let receipt_stdin = args.iter().any(|a| a == "--receipt-stdin");
 
@@ -407,8 +408,22 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
                     let _ = std::fs::remove_file(path);
                 }
             }
-            if !as_json && let AgentTurnEvent::AssistantDelta { text, .. } = ev {
-                print!("{text}");
+            if let AgentTurnEvent::AssistantDelta { text, .. } = ev {
+                if !as_json {
+                    print!("{text}");
+                }
+                if let Some(path) = stream_file.as_ref() {
+                    if let Some(parent) = path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    if let Ok(mut file) = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(path)
+                    {
+                        let _ = file.write_all(text.as_bytes());
+                    }
+                }
             }
         })
         .await

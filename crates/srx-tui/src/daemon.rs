@@ -1285,6 +1285,46 @@ impl DaemonBridge {
                 lines.push(app.scrub_text(&format!("pty:{} ({state})", s.program)));
             }
         }
+        if let Ok(bytes) = client.call_raw(srx_proto::CMD_CHAT_SESSION_LIST, Vec::new())
+            && let Ok(sessions) =
+                serde_json::from_slice::<Vec<srx_proto::ChatSessionRecord>>(&bytes)
+        {
+            for bucket in ["blocked", "ready", "active", "failed"] {
+                for row in &sessions {
+                    if lines.len() >= MAX_TUI_SESSIONS {
+                        break;
+                    }
+                    let bucket_now = if row.tainted {
+                        "blocked"
+                    } else {
+                        match std::fs::read_to_string(
+                            self.state_dir
+                                .join("cuj1")
+                                .join(&row.session_id)
+                                .join("bucket"),
+                        )
+                        .ok()
+                        .as_deref()
+                        .map(str::trim)
+                        {
+                            Some("active") => "active",
+                            Some("failed") => "failed",
+                            Some("blocked") => "blocked",
+                            _ => "ready",
+                        }
+                    };
+                    if bucket_now != bucket {
+                        continue;
+                    }
+                    lines.push(
+                        app.scrub_text(&format!(
+                            "{bucket}:{} [{}]",
+                            row.session_id, row.agent_mode
+                        )),
+                    );
+                }
+            }
+        }
         if !lines.is_empty() {
             app.sessions = lines;
         }
@@ -1461,11 +1501,11 @@ impl DaemonBridge {
         if let Ok(bytes) = client.call_raw(srx_proto::rpc_kind::CMD_QUOTA_SUMMARY, Vec::new())
             && let Ok(q) = serde_json::from_slice::<srx_proto::QuotaSummaryResp>(&bytes)
         {
-            let cached_pool = self
-                .quota_pool_cache
-                .lock()
-                .ok()
-                .and_then(|g| g.as_ref().filter(|(rev, _)| *rev == q.quota_revision).map(|(_, p)| p.clone()));
+            let cached_pool = self.quota_pool_cache.lock().ok().and_then(|g| {
+                g.as_ref()
+                    .filter(|(rev, _)| *rev == q.quota_revision)
+                    .map(|(_, p)| p.clone())
+            });
             let pool = if cached_pool.is_some() {
                 cached_pool
             } else if let Ok(pbytes) =

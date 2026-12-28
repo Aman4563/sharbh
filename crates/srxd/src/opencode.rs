@@ -1433,6 +1433,11 @@ impl DaemonRuntime {
                 }
             }
         };
+        if matches!(req.phase, RevertPhaseDto::Undo) {
+            let _ = self.cuj1_undo_restore_point(&req.session_id);
+        } else if matches!(req.phase, RevertPhaseDto::Redo) {
+            let _ = self.cuj1_redo_restore_point(&req.session_id);
+        }
         Ok(ChatRevertResp {
             session_id: req.session_id.clone(),
             phase: req.phase.as_str().to_owned(),

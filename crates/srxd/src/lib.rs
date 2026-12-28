@@ -2406,6 +2406,7 @@ impl DaemonRuntime {
                 let req: WorktreeCreateReq = decode_json(&env.body_bytes)?;
                 let rec = self.orch.worktree_create(&req)?;
                 cuj1::acquire_lease_public(self, &rec.path);
+                cuj1::bind_worktree_isolation(self, &rec.id);
                 encode_json(&rec)
             }
             CMD_WORKTREE_LIST => encode_json(&self.orch.worktree_list()?),
@@ -2419,7 +2420,15 @@ impl DaemonRuntime {
             }
             CMD_WORKTREE_REMOVE => {
                 let req: WorktreeRemoveReq = decode_json(&env.body_bytes)?;
+                let rec = self
+                    .orch
+                    .worktree_list()?
+                    .into_iter()
+                    .find(|row| row.id == req.id || row.slug == req.id);
                 self.orch.worktree_remove(&req)?;
+                if let Some(rec) = rec {
+                    cuj1::release_worktree_isolation(self, &rec.id);
+                }
                 Ok((b"{\"removed\":true}".to_vec(), false))
             }
             CMD_WORKTREE_DIFF => {
@@ -11414,6 +11423,16 @@ pub(crate) fn run_worker_json(
     stdin_bytes: Option<&[u8]>,
     timeout: std::time::Duration,
 ) -> Result<Vec<u8>, DaemonError> {
+    run_worker_json_with_env(bin, args, stdin_bytes, timeout, &[])
+}
+
+pub(crate) fn run_worker_json_with_env(
+    bin: &Path,
+    args: &[String],
+    stdin_bytes: Option<&[u8]>,
+    timeout: std::time::Duration,
+    extra_env: &[(String, String)],
+) -> Result<Vec<u8>, DaemonError> {
     use std::io::{Read, Write};
     use std::process::{Command, Stdio};
 
@@ -11448,6 +11467,11 @@ pub(crate) fn run_worker_json(
         "LANG",
     ] {
         if let Some(val) = std::env::var_os(key) {
+            cmd.env(key, val);
+        }
+    }
+    for (key, val) in extra_env {
+        if key == "CARGO_TARGET_DIR" || key.starts_with("SRX_PORT_") {
             cmd.env(key, val);
         }
     }

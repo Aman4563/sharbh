@@ -997,6 +997,13 @@ pub struct McpAppManifest {
     pub schema_digest: ContentDigest,
 }
 
+/// In-flight chat turn that streams tokens from `srxd` state.
+pub struct LiveChatWait {
+    pub session_id: String,
+    pub shown: usize,
+    pub rx: std::sync::mpsc::Receiver<Result<srx_proto::ChatPromptResp, String>>,
+}
+
 /// Complete state container for the `srx-tui` application.
 pub struct TuiApp {
     pub active_pane: TuiPane,
@@ -1023,6 +1030,7 @@ pub struct TuiApp {
     pub sessions: Vec<String>,
     pub active_chat_session_id: Option<String>,
     pub chat_lines: Vec<String>,
+    pub live_chat: Option<LiveChatWait>,
     pub dag_lines: Vec<String>,
     pub swarm_events: Vec<srx_proto::SwarmPushEvent>,
     pub worker_diag: WorkerDiagState,
@@ -1292,6 +1300,7 @@ impl TuiApp {
             sessions: vec!["session-main (PairXp)".to_owned()],
             active_chat_session_id: None,
             chat_lines: vec!["Sharbh ready. Press Tab to switch panes.".to_owned()],
+            live_chat: None,
             dag_lines: vec!["[done] 0A  [done] 0B  [active] 0C".to_owned()],
             swarm_events: Vec::new(),
             worker_diag: WorkerDiagState::default(),

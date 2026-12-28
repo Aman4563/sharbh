@@ -2,7 +2,7 @@
 
 use crate::DaemonError;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
+use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher, is_protected_path};
 use srx_proto::{
     ApprovalDecideReq, DispatchRecord, GateCreateReq, GateListReq, GateRecord, GateResolveReq,
     GateResolveResp, GateStatus, MailboxCheckReq, MailboxMessage, MailboxSendReq, OrchTaskStatus,
@@ -580,7 +580,54 @@ impl OrchestrationStore {
             }
             return Err(err);
         }
+        self.isolate_worktree_target(&rec)?;
         Ok(rec)
+    }
+
+    fn state_root(&self) -> &Path {
+        self.worktrees_dir
+            .parent()
+            .unwrap_or(self.worktrees_dir.as_path())
+    }
+
+    fn isolate_worktree_target(&self, rec: &WorktreeRecord) -> Result<(), DaemonError> {
+        let target_dir = self.state_root().join("worktree-targets").join(&rec.id);
+        std::fs::create_dir_all(&target_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        let env_dir = self.state_root().join("worktree-env");
+        std::fs::create_dir_all(&env_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        let body = format!("CARGO_TARGET_DIR={}\n", target_dir.display());
+        std::fs::write(env_dir.join(&rec.id), body).map_err(|e| DaemonError::Io(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Records the owning session for `worktree_id`.
+    pub fn set_worktree_owner(
+        &self,
+        worktree_id: &str,
+        session_id: &str,
+    ) -> Result<(), DaemonError> {
+        let dir = self.state_root().join("worktree-owners");
+        std::fs::create_dir_all(&dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        std::fs::write(dir.join(worktree_id), session_id.as_bytes())
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        Ok(())
+    }
+
+    fn worktree_owner(&self, worktree_id: &str) -> Option<String> {
+        let path = self.state_root().join("worktree-owners").join(worktree_id);
+        let meta = std::fs::symlink_metadata(&path).ok()?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return None;
+        }
+        std::fs::read_to_string(path)
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    }
+
+    /// Returns the isolated `CARGO_TARGET_DIR` for `worktree_id`.
+    pub fn worktree_target_dir(&self, worktree_id: &str) -> PathBuf {
+        self.state_root().join("worktree-targets").join(worktree_id)
     }
 
     pub fn worktree_list(&self) -> Result<Vec<WorktreeRecord>, DaemonError> {
@@ -766,6 +813,16 @@ impl OrchestrationStore {
     ) -> Result<WorktreeApplyPatchResp, DaemonError> {
         validate_patch_payload(&req.patch_utf8)?;
         let record = self.find_worktree(&req.id)?;
+        if let Some(owner) = self.worktree_owner(&record.id) {
+            match req.session_id.as_deref().map(str::trim) {
+                Some(sid) if sid == owner => {}
+                _ => {
+                    return Err(DaemonError::BadRequest(
+                        "worktree owner hook refused a write from another session".to_owned(),
+                    ));
+                }
+            }
+        }
         let path = Path::new(&record.path);
         if path.parent() != Some(self.worktrees_dir.as_path()) {
             return Err(DaemonError::BadRequest(
@@ -895,6 +952,10 @@ impl OrchestrationStore {
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         conn.execute("DELETE FROM worktrees WHERE id = ?1", params![rec.id])
             .map_err(store_err)?;
+        drop(conn);
+        let _ = std::fs::remove_file(self.state_root().join("worktree-owners").join(&rec.id));
+        let _ = std::fs::remove_file(self.state_root().join("worktree-env").join(&rec.id));
+        let _ = std::fs::remove_dir_all(self.worktree_target_dir(&rec.id));
         Ok(())
     }
 
@@ -2667,6 +2728,11 @@ fn validate_patch_path(raw: &str) -> Result<(), DaemonError> {
             )));
         }
     }
+    if is_protected_path(stripped) {
+        return Err(DaemonError::BadRequest(format!(
+            "patch targets protected path: {raw}"
+        )));
+    }
     Ok(())
 }
 
@@ -3712,6 +3778,7 @@ mod tests {
                 patch_utf8: stage_patch.to_owned(),
                 cached: true,
                 reverse: false,
+                session_id: None,
             })
             .unwrap_or_else(|e| panic!("stage patch: {e}"));
         assert!(staged.applied);
@@ -3732,6 +3799,7 @@ mod tests {
                 patch_utf8: rev_patch.to_owned(),
                 cached: false,
                 reverse: true,
+                session_id: None,
             })
             .unwrap_or_else(|e| panic!("reverse patch: {e}"));
         assert!(reversed.applied);
@@ -3747,11 +3815,13 @@ mod tests {
             "--- a/../outside.txt\n+++ b/../outside.txt\n@@ -1,1 +1,1 @@\n-a\n+b\n",
             "--- a/.githooks/pre-commit\n+++ b/.githooks/pre-commit\n@@ -1,1 +1,1 @@\n-a\n+b\n",
             "--- a/.GIT/config\n+++ b/.GIT/config\n@@ -1,1 +1,1 @@\n-a\n+b\n",
+            "--- a/Cargo.toml\n+++ b/Cargo.toml\n@@ -1,1 +1,1 @@\n-a\n+b\n",
         ] {
             assert!(
                 store
                     .worktree_apply_patch(&WorktreeApplyPatchReq {
                         id: "wt-p1".to_owned(),
+                        session_id: None,
                         patch_utf8: bad.to_owned(),
                         cached: false,
                         reverse: false,
@@ -3767,6 +3837,22 @@ mod tests {
                     patch_utf8: "x".repeat(MAX_WORKTREE_APPLY_PATCH_BYTES + 1),
                     cached: false,
                     reverse: false,
+                    session_id: None,
+                })
+                .is_err()
+        );
+
+        store
+            .set_worktree_owner("wt-p1", "session-owner")
+            .unwrap_or_else(|e| panic!("owner: {e}"));
+        assert!(
+            store
+                .worktree_apply_patch(&WorktreeApplyPatchReq {
+                    id: "wt-p1".to_owned(),
+                    patch_utf8: stage_patch.to_owned(),
+                    cached: true,
+                    reverse: false,
+                    session_id: Some("other-session".to_owned()),
                 })
                 .is_err()
         );

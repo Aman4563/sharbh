@@ -10,7 +10,7 @@ description = "Risk-tiered verification lanes, epistemic subordination lattice, 
 
 [features]
 default = []
-pqc-archive = ["dep:srx-sandbox-sys", "srx-sandbox-sys/pqc-compsig"]
+pqc-archive = ["srx-sandbox-sys/pqc-compsig"]
 
 [[bin]]
 name = "srx-verify"
@@ -25,7 +25,7 @@ srx-policy.workspace = true
 srx-store.workspace = true
 srx-sys.workspace = true
 srx-lint.workspace = true
-srx-sandbox-sys = { workspace = true, optional = true }
+srx-sandbox-sys.workspace = true
 rusqlite.workspace = true
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true

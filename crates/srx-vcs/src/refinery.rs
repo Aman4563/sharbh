@@ -116,6 +116,26 @@ impl LocalRefineryQueue {
         Arc::clone(&self.taste_feed)
     }
 
+    /// Rejects a text conflict from `git merge-tree` before human review (`ADE-02`).
+    pub fn preflight_merge_tree(
+        &self,
+        writer: &crate::HardenedGitWriter,
+        base: &Oid,
+        head: &Oid,
+    ) -> Result<MergeTreeOutcome, VcsError> {
+        let outcome = writer.merge_tree_check(base, head)?;
+        if let MergeTreeOutcome::Conflict {
+            conflicting_paths, ..
+        } = &outcome
+        {
+            return Err(VcsError::Io(format!(
+                "refinery merge-tree conflict before review: {}",
+                conflicting_paths.join(",")
+            )));
+        }
+        Ok(outcome)
+    }
+
     /// Returns the stored [`RefineryBatch`] for `batch_id`, if present.
     pub fn get_batch(&self, batch_id: u64) -> Result<Option<RefineryBatch>, VcsError> {
         let guard = self

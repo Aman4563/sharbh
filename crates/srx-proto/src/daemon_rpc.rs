@@ -420,6 +420,9 @@ pub struct WorktreeApplyPatchReq {
     pub cached: bool,
     #[serde(default)]
     pub reverse: bool,
+    /// Optional caller session. Owned worktrees refuse a mismatched session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
 }
 
 /// Response confirming a unified patch was applied inside a worktree.
