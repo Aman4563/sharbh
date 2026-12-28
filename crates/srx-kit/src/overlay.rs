@@ -261,14 +261,49 @@ pub struct Unbind {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SafetyCapsuleLock;
 
+/// Maximum number of keybinding rules accepted by [`KeybindingResolver`] (`#538`).
+pub const MAX_KEYBINDING_RULES: usize = 1_024;
+
+/// Minimum clamped interactive refresh rate in millihertz (`1 Hz`, `#538`).
+pub const MIN_PACING_REFRESH_MHZ: u32 = 1_000;
+
+/// Maximum clamped interactive refresh rate in millihertz (`1000 Hz`, `#538`).
+pub const MAX_PACING_REFRESH_MHZ: u32 = 1_000_000;
+
 impl SafetyCapsuleLock {
-    /// Returns `true` when `chord` matches a reserved safety chord that cannot be overridden.
+    /// Returns `true` when `chord` contains a reserved safety stroke that cannot be overridden.
     pub fn is_reserved_safety_chord(chord: &str) -> bool {
-        let norm = chord.trim().to_ascii_lowercase().replace(' ', "");
-        matches!(
-            norm.as_str(),
-            "esc" | "escape" | "alt+a" | "shift+esc" | "shift+escape"
-        )
+        let cleaned: String = chord
+            .chars()
+            .filter(|c| {
+                (!c.is_control() || c.is_whitespace())
+                    && !crate::secret_compat::is_bidi_or_invisible_control(*c)
+                    && !('\u{E0000}'..='\u{E007F}').contains(c)
+            })
+            .collect();
+        cleaned.split_whitespace().any(|stroke| {
+            let mut parts: Vec<String> = stroke
+                .replace('-', "+")
+                .split('+')
+                .filter(|p| !p.is_empty())
+                .map(|p| {
+                    let lower = p.to_ascii_lowercase();
+                    if lower == "option" {
+                        "alt".to_owned()
+                    } else if lower == "escape" {
+                        "esc".to_owned()
+                    } else {
+                        lower
+                    }
+                })
+                .collect();
+            if parts.is_empty() {
+                return false;
+            }
+            parts.sort();
+            let norm = parts.join("+");
+            matches!(norm.as_str(), "esc" | "a+alt" | "esc+shift")
+        })
     }
 }
 
@@ -445,12 +480,33 @@ impl KeybindingResolver {
         });
     }
 
-    /// Adds a user keybinding rule while rejecting reserved safety chord overrides.
+    /// Adds a user keybinding rule while rejecting reserved safety chords, controls, blanks, and overflow.
     pub fn add_user_rule(&mut self, rule: KeybindingRule) -> Result<(), SurfaceError> {
+        let has_unsafe = |s: &str| {
+            s.chars().any(|c| {
+                c.is_control()
+                    || crate::secret_compat::is_bidi_or_invisible_control(c)
+                    || ('\u{E0000}'..='\u{E007F}').contains(&c)
+            })
+        };
+        if rule.chord.trim().is_empty()
+            || rule.command_id.trim().is_empty()
+            || has_unsafe(&rule.chord)
+            || has_unsafe(&rule.command_id)
+        {
+            return Err(SurfaceError::Platform(
+                "invalid keybinding rule chord or command_id".to_owned(),
+            ));
+        }
         if SafetyCapsuleLock::is_reserved_safety_chord(&rule.chord) {
             return Err(SurfaceError::Platform(format!(
                 "reserved safety chord cannot be overridden: {}",
                 rule.chord
+            )));
+        }
+        if self.rules.len() >= MAX_KEYBINDING_RULES {
+            return Err(SurfaceError::Platform(format!(
+                "keybinding rule cap exceeded ({MAX_KEYBINDING_RULES})"
             )));
         }
         self.rules.push(rule);
@@ -905,11 +961,14 @@ impl PacingTier {
             Self::InteractiveNative { refresh_mhz } => {
                 let eff = if refresh_mhz == 0 {
                     60_000
+                } else if refresh_mhz < MIN_PACING_REFRESH_MHZ {
+                    MIN_PACING_REFRESH_MHZ
+                } else if refresh_mhz > MAX_PACING_REFRESH_MHZ {
+                    MAX_PACING_REFRESH_MHZ
                 } else {
                     refresh_mhz
                 };
-                let hz = eff / 1_000;
-                if hz == 0 { 1 } else { hz }
+                eff / 1_000
             }
             Self::BackgroundStream15Hz => 15,
             Self::TvWallboard2Hz => 2,
@@ -923,6 +982,10 @@ impl PacingTier {
             Self::InteractiveNative { refresh_mhz } => {
                 let eff = if refresh_mhz == 0 {
                     60_000
+                } else if refresh_mhz < MIN_PACING_REFRESH_MHZ {
+                    MIN_PACING_REFRESH_MHZ
+                } else if refresh_mhz > MAX_PACING_REFRESH_MHZ {
+                    MAX_PACING_REFRESH_MHZ
                 } else {
                     refresh_mhz
                 };
@@ -1146,6 +1209,105 @@ mod overlay_phase8_tests {
         assert_eq!(
             resolve_outliner_tab(false, TabArbitrationPolicy::LspFirst, true, false),
             TabOwner::LspMenu
+        );
+    }
+
+    #[test]
+    fn overlay_safety_chord_norm_rule_caps_and_interval_538() {
+        for chord in [
+            "Esc",
+            "Escape",
+            "Alt+A",
+            "a+alt",
+            "Alt-A",
+            "Option+A",
+            "Shift+Escape",
+            "Ctrl+K Esc",
+            "Alt\u{200B}+A",
+        ] {
+            assert!(
+                SafetyCapsuleLock::is_reserved_safety_chord(chord),
+                "expected reserved: {chord:?}"
+            );
+        }
+        assert!(!SafetyCapsuleLock::is_reserved_safety_chord("Ctrl+K"));
+
+        let mut resolver = KeybindingResolver::with_defaults();
+        assert!(
+            resolver
+                .add_user_rule(KeybindingRule {
+                    chord: "  ".to_owned(),
+                    mode: None,
+                    when: None,
+                    command_id: "x".to_owned(),
+                })
+                .is_err()
+        );
+        assert!(
+            resolver
+                .add_user_rule(KeybindingRule {
+                    chord: "Ctrl+J\x07".to_owned(),
+                    mode: None,
+                    when: None,
+                    command_id: "x".to_owned(),
+                })
+                .is_err()
+        );
+        assert!(
+            resolver
+                .add_user_rule(KeybindingRule {
+                    chord: "Ctrl+J".to_owned(),
+                    mode: None,
+                    when: None,
+                    command_id: "cmd\u{E0041}".to_owned(),
+                })
+                .is_err()
+        );
+        while resolver.rules.len() < MAX_KEYBINDING_RULES {
+            let n = resolver.rules.len();
+            assert!(
+                resolver
+                    .add_user_rule(KeybindingRule {
+                        chord: format!("Ctrl+Alt+{n}"),
+                        mode: None,
+                        when: None,
+                        command_id: format!("custom.{n}"),
+                    })
+                    .is_ok()
+            );
+        }
+        assert!(
+            resolver
+                .add_user_rule(KeybindingRule {
+                    chord: "Ctrl+Alt+Overflow".to_owned(),
+                    mode: None,
+                    when: None,
+                    command_id: "custom.overflow".to_owned(),
+                })
+                .is_err()
+        );
+
+        assert_eq!(
+            PacingTier::InteractiveNative { refresh_mhz: 0 }.frame_interval_us(),
+            Some(16_666)
+        );
+        assert_eq!(
+            PacingTier::InteractiveNative { refresh_mhz: 1 }.frame_interval_us(),
+            Some(1_000_000)
+        );
+        assert_eq!(
+            PacingTier::InteractiveNative {
+                refresh_mhz: u32::MAX
+            }
+            .frame_interval_us(),
+            Some(1_000)
+        );
+        assert_eq!(
+            PacingTier::InteractiveNative {
+                refresh_mhz: u32::MAX
+            }
+            .target_hz(),
+            1_000
         );
     }
 }
