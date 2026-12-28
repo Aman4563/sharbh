@@ -300,6 +300,7 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `deislabs/oras` | [oras](./oras/README.md) | Transferred to `oras-project/oras` (verified 2026-12-27) |
 | `vmware-tanzu/carvel-kapp-controller` | [kapp-controller](./kapp-controller/README.md) | Transferred to `carvel-dev/kapp-controller` (verified 2026-12-27) |
 | `vmware-tanzu/carvel-imgpkg` | [imgpkg](./imgpkg/README.md) | Transferred to `carvel-dev/imgpkg` (verified 2026-12-27) |
+| `vmware-tanzu/carvel-vendir` | [vendir](./vendir/README.md) | Transferred to `carvel-dev/vendir` (verified 2026-12-28) |
 
 ---
 

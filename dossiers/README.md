@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 996 (7 manual source-level audits + 989 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 537 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1004 (7 manual source-level audits + 997 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 545 | `Disqualified`: 120
 * **Roadmap Partition:** `38 + 3 + 0 + 3 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 35 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1205,3 +1205,11 @@
 | cloud-provider-kind | [cloud-provider-kind](./cloud-provider-kind/README.md) | Open-source, **Apache-2.0** *(kind LoadBalancer controller)* | **Interop** |
 | Carvel kapp-controller | [kapp-controller](./kapp-controller/README.md) | Open-source, **Apache-2.0** *(Kubernetes CD & package controller)* | **Interop** |
 | Carvel imgpkg | [imgpkg](./imgpkg/README.md) | Open-source, **Apache-2.0** *(OCI config bundle CLI)* | **Interop** |
+| Kubetail | [kubetail](./kubetail/README.md) | Open-source, **Apache-2.0** *(K8s CLI, desktop, & web log viewer)* | **Interop** |
+| K8sGPT Operator | [k8sgpt-operator](./k8sgpt-operator/README.md) | Open-source, **Apache-2.0** *(in-cluster K8sGPT diagnostic operator)* | **Interop** |
+| CSI external-provisioner | [external-provisioner](./external-provisioner/README.md) | Open-source, **Apache-2.0** *(CSI dynamic volume provisioning sidecar)* | **Interop** |
+| Carvel vendir | [vendir](./vendir/README.md) | Open-source, **Apache-2.0** *(declarative directory sync CLI)* | **Interop** |
+| OpenFeature Operator | [open-feature-operator](./open-feature-operator/README.md) | Open-source, **Apache-2.0** *(K8s feature-flag injection operator)* | **Interop** |
+| Cluster API Operator | [cluster-api-operator](./cluster-api-operator/README.md) | Open-source, **Apache-2.0** *(Cluster API provider lifecycle operator)* | **Interop** |
+| cert-manager CSI Driver | [cert-manager-csi-driver](./cert-manager-csi-driver/README.md) | Open-source, **Apache-2.0** *(ephemeral pod X.509 CSI driver)* | **Interop** |
+| cmctl | [cmctl](./cmctl/README.md) | Open-source, **Apache-2.0** *(cert-manager companion CLI)* | **Interop** |

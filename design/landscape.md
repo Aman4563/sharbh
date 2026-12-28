@@ -1174,6 +1174,14 @@
 | **cloud-provider-kind** (`cloud-provider-kind`) | Open-source, **Apache-2.0** | Go host CLI | `kind` LoadBalancer (`v0.12.0`, `4` issues, `518` stars). | **Interop** | Ephemeral dev/CI test helper only (see [cloud-provider-kind](../dossiers/cloud-provider-kind/README.md)). |
 | **Carvel kapp-controller** (`kapp-controller`) | Open-source, **Apache-2.0** | Go controller + `cli/` | K8s CD & packaging (`v0.61.2`, `vendor/`, `148` issues, `327` stars). | **Interop** | Remote cluster CD controller only (see [kapp-controller](../dossiers/kapp-controller/README.md)). |
 | **Carvel imgpkg** (`imgpkg`) | Open-source, **Apache-2.0** | Go CLI | OCI config bundles (`v0.49.2`, `vendor/`, `283` stars). | **Interop** | External OCI bundle CLI only (see [imgpkg](../dossiers/imgpkg/README.md)). |
+| **Kubetail** (`kubetail`) | Open-source, **Apache-2.0** | Go + Web/Desktop | K8s log viewer (`desktop/v0.1.2`, `cli/v0.18.3`, `CVE-2026-44514`, `1,820` stars). | **Interop** | External K8s log viewer only (see [kubetail](../dossiers/kubetail/README.md)). |
+| **K8sGPT Operator** (`k8sgpt-operator`) | Open-source, **Apache-2.0** | Go operator | Cluster AI diagnostics (`v0.2.29`, ~4.5mo gap, `495` stars). | **Interop** | Remote diagnostic operator only (see [k8sgpt-operator](../dossiers/k8sgpt-operator/README.md)). |
+| **CSI external-provisioner** (`external-provisioner`) | Open-source, **Apache-2.0** | Go CSI sidecar | Dynamic PV sidecar (`v6.4.1`, `SECURITY_CONTACTS`, `401` forks, `421` stars). | **Interop** | Remote CSI sidecar only (see [external-provisioner](../dossiers/external-provisioner/README.md)). |
+| **Carvel vendir** (`vendir`) | Open-source, **Apache-2.0** | Go CLI | Directory sync (`v0.47.0`, `vendor/`, `420` stars). | **Interop** | External manifest-sync CLI only (see [vendir](../dossiers/vendir/README.md)). |
+| **OpenFeature Operator** (`open-feature-operator`) | Open-source, **Apache-2.0** | Go operator | K8s feature flags (`v0.9.4`, `CVE-2026-54495`, `CVE-2023-29018`, `323` stars). | **Interop** | Remote flag operator only (see [open-feature-operator](../dossiers/open-feature-operator/README.md)). |
+| **Cluster API Operator** (`cluster-api-operator`) | Open-source, **Apache-2.0** | Go operator + plugin | CAPI providers (`v0.30.1`, `.krew.yaml`, `11` issues, `294` stars). | **Interop** | Remote mgmt-cluster operator only (see [cluster-api-operator](../dossiers/cluster-api-operator/README.md)). |
+| **cert-manager CSI Driver** (`cert-manager-csi-driver`) | Open-source, **Apache-2.0** | Go DaemonSet | Ephemeral TLS CSI (`v0.16.1`, `LICENSES/`, `252` stars). | **Interop** | Remote node TLS driver only (see [cert-manager-csi-driver](../dossiers/cert-manager-csi-driver/README.md)). |
+| **cmctl** (`cmctl`) | Open-source, **Apache-2.0** | Go CLI | `cert-manager` CLI (`v2.7.0`, no `SECURITY.md`, `5` issues, `112` stars). | **Interop** | External TLS CLI only (see [cmctl](../dossiers/cmctl/README.md)). |
 
 ---
 
