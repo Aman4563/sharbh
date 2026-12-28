@@ -905,10 +905,10 @@ fn page_shell_with_meta(
 <label class=\"density-opt\" for=\"density-comfortable\">Comfortable</label></div></div>\
 {}\
 <label class=\"cvd-toggle mobile-cvd-btn\" for=\"cvd-safe\" aria-label=\"Color vision palette\">{}<span>Vision</span></label></nav>\n",
-        crate::theme::community_theme_mobile_block(),
         icon("sun"),
         icon("sun-moon"),
         icon("moon"),
+        crate::theme::community_theme_mobile_block(),
         icon("eye"),
     );
 
