@@ -77,11 +77,13 @@ These measured values update pending Phase 0A items from live CI runs and local 
 | :--- | :--- | :--- |
 | `supply-chain` `cargo deny` (`srx-ui --features gpui-headless` and `4` excluded arcade/island crates) | Pass | All checks passed on `ubuntu-latest` (runs `51954706683`, `52059352979`, and post-`zbus 6.9.0` run `52163059428`, job `161300367685`) |
 | `tdd-replay` (`merge_base + ΔT` replay) | Pass | Passed on `ubuntu-latest` (runs `52107509824`, `52163059428`, job `161300367554`) |
+| `audit-main.yml` (push audit) | Pass | `15/15` consecutive passes on `ubuntu-latest` (`0` failures, `23–38s`) |
 | `cargo xtask validate --k-inv-15` (`4740bbbf7`) | Pass | `0` errors across all `44` workspace crates |
 | `cargo xtask tdd clippy-ratchet --offline` (`6a1d82f16`) | Pass | `live=790`, `baseline=817`, `headroom=27` (`17s` warm) |
 | `cargo-mutants` `srx-policy` (`52107542027`, `8/8` shards, `38–44 min`) | Measured | `1,129` caught, `419` missed, `80` unviable, `18` timeouts (`1,646` tested, `72.9%` caught/(caught+missed)) |
 | `cargo-mutants` `srx-proto` (`52107542027`, `6/6` shards, `36–49 min`) | Measured | `823` caught, `463` missed, `72` unviable, `6` timeouts (`1,364` tested, `64.0%` caught/(caught+missed)) |
 | `cargo-mutants` `srx-sandbox` (`52107542027`, `4/4` shards, `8–18 min`, default features) | Measured | `467` caught, `1,392` missed, `39` unviable, `3` timeouts (`1,901` tested, `25.1%` caught/(caught+missed)) |
+| `cargo-mutants` `srx-sandbox` (`52176056513`, shard `0/6`, `24 min`, `proxy,jail,oci-fetch`) | Measured | `154` caught, `153` missed, `13` unviable, `3` timeouts (`50.2%` caught/(caught+missed)); SSRF reserved-range mutants killed in `crates/srx-sandbox/tests/ssrf_blob.rs` |
 
-Workflow `nightly-mutants.yml` now runs `30` shards across all `4` Tier-0 security crates (`srx-sandbox` with `proxy,jail,oci-fetch` and `srxd` security-boundary modules).
+Workflow `nightly-mutants.yml` now runs `36` shards across all `4` Tier-0 security crates (`srx-sandbox` `10`, `srx-proto` `8`, `srx-policy` `8`, `srxd` `10` with `--cargo-arg` and `-- -- --skip`).
 Linux `gpui-headless` and `journeys_desktop` timings remain pending until `ubuntu-latest` clears upstream format drift and completes Step 33.

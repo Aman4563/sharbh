@@ -16,23 +16,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Per-crate shard counts calibrated from live 18/18 run 52107542027.
-        # srx-sandbox enables proxy,jail,oci-fetch (6 shards).
-        # srxd scopes -f to 8 security-boundary files (10,315 LOC across 10 shards)
-        # and runs 109 unit + core integration tests, skipping the 3 srx-webview binary tests.
+        # Per-crate shard counts calibrated from live run 52176056513 (4/30 hit 60 min timeout).
+        # srx-sandbox enables proxy,jail,oci-fetch (10 shards).
+        # srxd scopes -f to 8 security-boundary files (10,315 LOC across 10 shards),
+        # passes --cargo-arg to skip unrelated integration binaries, and passes
+        # `-- -- --skip` so cargo-mutants v27.1.0 forwards skips to cargo test.
         include:
-          - { crate: srx-sandbox, shard: 0, shards: 6, features: "proxy,jail,oci-fetch" }
-          - { crate: srx-sandbox, shard: 1, shards: 6, features: "proxy,jail,oci-fetch" }
-          - { crate: srx-sandbox, shard: 2, shards: 6, features: "proxy,jail,oci-fetch" }
-          - { crate: srx-sandbox, shard: 3, shards: 6, features: "proxy,jail,oci-fetch" }
-          - { crate: srx-sandbox, shard: 4, shards: 6, features: "proxy,jail,oci-fetch" }
-          - { crate: srx-sandbox, shard: 5, shards: 6, features: "proxy,jail,oci-fetch" }
-          - { crate: srx-proto, shard: 0, shards: 6 }
-          - { crate: srx-proto, shard: 1, shards: 6 }
-          - { crate: srx-proto, shard: 2, shards: 6 }
-          - { crate: srx-proto, shard: 3, shards: 6 }
-          - { crate: srx-proto, shard: 4, shards: 6 }
-          - { crate: srx-proto, shard: 5, shards: 6 }
+          - { crate: srx-sandbox, shard: 0, shards: 10, features: "proxy,jail,oci-fetch" }
+          - { crate: srx-sandbox, shard: 1, shards: 10, features: "proxy,jail,oci-fetch" }
+          - { crate: srx-sandbox, shard: 2, shards: 10, features: "proxy,jail,oci-fetch" }
+          - { crate: srx-sandbox, shard: 3, shards: 10, features: "proxy,jail,oci-fetch" }
+          - { crate: srx-sandbox, shard: 4, shards: 10, features: "proxy,jail,oci-fetch" }
+          - { crate: srx-sandbox, shard: 5, shards: 10, features: "proxy,jail,oci-fetch" }
+          - { crate: srx-sandbox, shard: 6, shards: 10, features: "proxy,jail,oci-fetch" }
+          - { crate: srx-sandbox, shard: 7, shards: 10, features: "proxy,jail,oci-fetch" }
+          - { crate: srx-sandbox, shard: 8, shards: 10, features: "proxy,jail,oci-fetch" }
+          - { crate: srx-sandbox, shard: 9, shards: 10, features: "proxy,jail,oci-fetch" }
+          - { crate: srx-proto, shard: 0, shards: 8 }
+          - { crate: srx-proto, shard: 1, shards: 8 }
+          - { crate: srx-proto, shard: 2, shards: 8 }
+          - { crate: srx-proto, shard: 3, shards: 8 }
+          - { crate: srx-proto, shard: 4, shards: 8 }
+          - { crate: srx-proto, shard: 5, shards: 8 }
+          - { crate: srx-proto, shard: 6, shards: 8 }
+          - { crate: srx-proto, shard: 7, shards: 8 }
           - { crate: srx-policy, shard: 0, shards: 8 }
           - { crate: srx-policy, shard: 1, shards: 8 }
           - { crate: srx-policy, shard: 2, shards: 8 }
@@ -41,16 +48,16 @@ jobs:
           - { crate: srx-policy, shard: 5, shards: 8 }
           - { crate: srx-policy, shard: 6, shards: 8 }
           - { crate: srx-policy, shard: 7, shards: 8 }
-          - { crate: srxd, shard: 0, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_test_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
-          - { crate: srxd, shard: 1, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_test_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
-          - { crate: srxd, shard: 2, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_test_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
-          - { crate: srxd, shard: 3, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_test_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
-          - { crate: srxd, shard: 4, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_test_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
-          - { crate: srxd, shard: 5, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_test_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
-          - { crate: srxd, shard: 6, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_test_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
-          - { crate: srxd, shard: 7, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_test_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
-          - { crate: srxd, shard: 8, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_test_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
-          - { crate: srxd, shard: 9, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_test_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
+          - { crate: srxd, shard: 0, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
+          - { crate: srxd, shard: 1, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
+          - { crate: srxd, shard: 2, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
+          - { crate: srxd, shard: 3, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
+          - { crate: srxd, shard: 4, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
+          - { crate: srxd, shard: 5, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
+          - { crate: srxd, shard: 6, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
+          - { crate: srxd, shard: 7, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
+          - { crate: srxd, shard: 8, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
+          - { crate: srxd, shard: 9, shards: 10, files: "crates/srxd/src/ptc_crypto.rs,crates/srxd/src/rpc_lanes.rs,crates/srxd/src/identity.rs,crates/srxd/src/mesh.rs,crates/srxd/src/mcp_diag.rs,crates/srxd/src/ptc_mcp.rs,crates/srxd/src/pty_mgr.rs,crates/srxd/src/server.rs", cargo_args: "--lib,--test,hardening,--test,handshake_caps,--test,identity_rpc", test_skips: "live_webview_ipc_roundtrip_and_vault_block,media_webview_worker_live_roundtrip_serves_svg_and_denies_browser_ops,cmd_media_render_preview_live_tagged_0x01_0x02_svg_and_png_roundtrip" }
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -79,7 +86,7 @@ jobs:
           SHARDS: ${{ matrix.shards }}
           FEATURES: ${{ matrix.features || '' }}
           FILES: ${{ matrix.files || '' }}
-          CARGO_TEST_ARGS: ${{ matrix.cargo_test_args || '' }}
+          CARGO_ARGS: ${{ matrix.cargo_args || '' }}
           TEST_SKIPS: ${{ matrix.test_skips || '' }}
         run: |
           set -euo pipefail
@@ -94,14 +101,14 @@ jobs:
               args+=(-f "$f")
             done
           fi
-          if [ -n "$CARGO_TEST_ARGS" ]; then
-            IFS=',' read -r -a cta_list <<< "$CARGO_TEST_ARGS"
-            for a in "${cta_list[@]}"; do
-              args+=("--cargo-test-arg=${a}")
+          if [ -n "$CARGO_ARGS" ]; then
+            IFS=',' read -r -a ca_list <<< "$CARGO_ARGS"
+            for a in "${ca_list[@]}"; do
+              args+=("--cargo-arg=${a}")
             done
           fi
           if [ -n "$TEST_SKIPS" ]; then
-            args+=(--)
+            args+=(-- --)
             IFS=',' read -r -a skip_list <<< "$TEST_SKIPS"
             for s in "${skip_list[@]}"; do
               args+=(--skip "$s")
