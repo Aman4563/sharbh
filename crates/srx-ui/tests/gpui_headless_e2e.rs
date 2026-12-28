@@ -2103,6 +2103,151 @@ fn orca_wave13_rail_cow_and_inspector_preview_mailbox_headless_e2e() {
 }
 
 #[test]
+fn orca_wave16_mailbox_composer_click_cycle_cancel_and_kiosk_guard_headless_e2e() {
+    let make_live = || srx_ui::daemon::DesktopLiveState {
+        runs: vec![srx_proto::RunRecord {
+            id: "run-1".to_owned(),
+            name: "orca-w16".to_owned(),
+            worktree_id: Some("wt-1".to_owned()),
+            max_depth: 1,
+            status: "active".to_owned(),
+            created_ns: 1,
+        }],
+        worktrees: vec![srx_proto::WorktreeRecord {
+            id: "wt-1".to_owned(),
+            slug: "feat-1".to_owned(),
+            branch: "task/feat-1".to_owned(),
+            path: "/tmp/wt-1".to_owned(),
+            base_ref: "HEAD".to_owned(),
+            card_state: srx_proto::WorktreeCardState::InProgress,
+            created_ns: 1,
+            updated_ns: 1,
+        }],
+        ..srx_ui::daemon::DesktopLiveState::default()
+    };
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    view.update(vcx, |v, cx| {
+        v.inspector_open = true;
+        v.active_drawer_tool = srx_kit::ToolId::BackgroundTasks;
+        v.selected_worktree = Some("wt-1".to_owned());
+        let _ = v.shell.apply_live_state_snapshot(make_live());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+
+    let toggle_btn = must_some(
+        vcx.debug_bounds("insp-orca-send-toggle"),
+        "insp-orca-send-toggle",
+    );
+    assert_non_zero_bounds(toggle_btn, "insp-orca-send-toggle");
+    assert!(vcx.debug_bounds("insp-orca-send-composer").is_none());
+
+    // Open composer via real click -> focuses OrcaMailboxBody and renders all controls.
+    vcx.simulate_click(bounds_center(toggle_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert_non_zero_bounds(
+        must_some(
+            vcx.debug_bounds("insp-orca-send-composer"),
+            "insp-orca-send-composer",
+        ),
+        "insp-orca-send-composer",
+    );
+    let recip_btn = must_some(
+        vcx.debug_bounds("insp-orca-send-recipient"),
+        "insp-orca-send-recipient",
+    );
+    assert_non_zero_bounds(recip_btn, "insp-orca-send-recipient");
+    assert_non_zero_bounds(
+        must_some(
+            vcx.debug_bounds("insp-orca-send-input"),
+            "insp-orca-send-input",
+        ),
+        "insp-orca-send-input",
+    );
+    assert_non_zero_bounds(
+        must_some(
+            vcx.debug_bounds("insp-orca-send-submit"),
+            "insp-orca-send-submit",
+        ),
+        "insp-orca-send-submit",
+    );
+    let cancel_btn = must_some(
+        vcx.debug_bounds("insp-orca-send-cancel"),
+        "insp-orca-send-cancel",
+    );
+    assert_non_zero_bounds(cancel_btn, "insp-orca-send-cancel");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.active_input, InputTarget::OrcaMailboxBody);
+        assert_eq!(v.orca_mailbox_recipient, "@all");
+    });
+
+    // Cycle recipient: @all -> @idle -> @worktree:wt-1 -> @all.
+    for expected in ["@idle", "@worktree:wt-1", "@all"] {
+        vcx.simulate_click(bounds_center(recip_btn), Modifiers::none());
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| {
+            assert_eq!(v.orca_mailbox_recipient, expected);
+        });
+    }
+
+    // Cancel clears draft, closes composer, and releases focus.
+    view.update(vcx, |v, cx| {
+        v.orca_mailbox_draft = "discard draft".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let cancel_btn = must_some(
+        vcx.debug_bounds("insp-orca-send-cancel"),
+        "insp-orca-send-cancel",
+    );
+    vcx.simulate_click(bounds_center(cancel_btn), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert!(vcx.debug_bounds("insp-orca-send-composer").is_none());
+    view.read_with(vcx, |v, _| {
+        assert!(v.orca_mailbox_draft.is_empty());
+        assert_eq!(v.active_input, InputTarget::None);
+    });
+
+    // TV kiosk hides composer toggle and rejects every composer mutator.
+    let mut kcx = TestAppContext::single();
+    let (kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
+        v.set_focus_handle(handle.clone());
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    let _ = kvcx.refresh();
+    assert!(kvcx.debug_bounds("insp-orca-send-toggle").is_none());
+    kview.update(kvcx, |v, _| {
+        assert_eq!(
+            v.focus_input(InputTarget::OrcaMailboxBody),
+            Err(srx_kit::SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            v.orca_open_mailbox_composer(),
+            Err(srx_kit::SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            v.orca_cycle_mailbox_recipient(),
+            Err(srx_kit::SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            v.orca_submit_mailbox_message(),
+            Err(srx_kit::SurfaceError::TvKioskReadOnly)
+        );
+    });
+}
+
+#[test]
 fn kiosk_tv_hides_mutating_code_tab_and_proposal_controls() {
     let mut kcx = TestAppContext::single();
     let (_kview, kvcx) = kcx.add_window_view(|window, cx| {

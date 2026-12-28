@@ -1546,6 +1546,7 @@ fn render_agents_body(
             div()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .gap_1()
                 .child(
@@ -1588,6 +1589,144 @@ fn render_agents_body(
                             cx.notify();
                         }))
                         .child("Preview orca.yaml"),
+                )
+                .child(
+                    div()
+                        .id("insp-orca-send-toggle")
+                        .debug_selector(|| "insp-orca-send-toggle".to_owned())
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(if view.orca_mailbox_composer_open {
+                            chrome.bg_selection
+                        } else {
+                            chrome.bg_elevated
+                        }))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(if view.orca_mailbox_composer_open {
+                            chrome.accent_primary
+                        } else {
+                            chrome.fg_secondary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.orca_mailbox_composer_open {
+                                this.orca_close_mailbox_composer();
+                            } else {
+                                let res = this.orca_open_mailbox_composer();
+                                this.apply_action_status(res);
+                            }
+                            cx.notify();
+                        }))
+                        .child("Send Mailbox"),
+                ),
+        );
+    }
+    if view.orca_mailbox_composer_open && !kiosk {
+        let draft_empty = view.orca_mailbox_draft.is_empty();
+        let draft_text = if draft_empty {
+            "Type Orca mailbox message...".to_owned()
+        } else {
+            view.orca_mailbox_draft.clone()
+        };
+        let input_focused = view.active_input == crate::gpui_app::InputTarget::OrcaMailboxBody;
+        col = col.child(
+            div()
+                .id("insp-orca-send-composer")
+                .debug_selector(|| "insp-orca-send-composer".to_owned())
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_2()
+                .py_1()
+                .rounded(px(card_r))
+                .bg(rgba8(chrome.bg_elevated))
+                .text_xs()
+                .child(
+                    div()
+                        .id("insp-orca-send-recipient")
+                        .debug_selector(|| "insp-orca-send-recipient".to_owned())
+                        .px_1()
+                        .py(px(1.0))
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let res = this.orca_cycle_mailbox_recipient().map(|_| ());
+                            this.apply_action_status(res);
+                            cx.notify();
+                        }))
+                        .child(format!("To: {}", view.orca_mailbox_recipient)),
+                )
+                .child(
+                    div()
+                        .id("insp-orca-send-input")
+                        .debug_selector(|| "insp-orca-send-input".to_owned())
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(if input_focused {
+                            chrome.accent_primary
+                        } else {
+                            chrome.border_subtle
+                        }))
+                        .text_color(rgba8(if draft_empty {
+                            chrome.fg_muted
+                        } else {
+                            chrome.fg_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.focus_input(crate::gpui_app::InputTarget::OrcaMailboxBody);
+                            cx.notify();
+                        }))
+                        .child(draft_text),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("insp-orca-send-submit")
+                                .debug_selector(|| "insp-orca-send-submit".to_owned())
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.accent_primary))
+                                .text_color(rgba8(chrome.accent_on_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this.orca_submit_mailbox_message().map(|_| ());
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Send"),
+                        )
+                        .child(
+                            div()
+                                .id("insp-orca-send-cancel")
+                                .debug_selector(|| "insp-orca-send-cancel".to_owned())
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.orca_close_mailbox_composer();
+                                    cx.notify();
+                                }))
+                                .child("Cancel"),
+                        ),
                 ),
         );
     }

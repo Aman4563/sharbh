@@ -1553,6 +1553,7 @@ impl SharbhDesktopView {
                     | InputTarget::SchedulePrompt
                     | InputTarget::ScheduleCron
                     | InputTarget::OcDiffComment
+                    | InputTarget::OrcaMailboxBody
             )
         {
             return Err(SurfaceError::TvKioskReadOnly);
@@ -1901,6 +1902,7 @@ impl SharbhDesktopView {
             InputTarget::OcSessionSearch => Some(&mut self.oc.session_query),
             InputTarget::OcTimelineFind => Some(&mut self.oc.timeline_find),
             InputTarget::OcDiffComment => Some(&mut self.oc.diff_comment_draft),
+            InputTarget::OrcaMailboxBody => Some(&mut self.orca_mailbox_draft),
             InputTarget::OutlinerDatalog => Some(&mut self.outliner.datalog_query_input),
         }
     }

@@ -1367,12 +1367,13 @@ impl OrchestrationStore {
                 "mailbox body exceeds {MAX_MAILBOX_BODY_BYTES} bytes"
             )));
         }
+        let (clean_body, _) = LinearSecretMatcher::new().redact(&req.body);
         let msg = MailboxMessage {
             id: uuid::Uuid::now_v7().to_string(),
             run_id: req.run_id.clone(),
             sender: req.sender.clone(),
             recipient: req.recipient.clone(),
-            body: req.body.clone(),
+            body: clean_body,
             read: false,
             created_ns: SystemClock.now_ns(),
         };
@@ -4441,6 +4442,46 @@ mod tests {
         assert!(!wt_path.join(".srx/keys.bin").exists());
         assert!(!wt_path.join(".env.local").exists());
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mailbox_send_redacts_secrets_before_sqlite_persistence() {
+        let dir =
+            std::env::temp_dir().join(format!("srxd-orch-mailbox-redact-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let db = dir.join("orch.sqlite");
+        let repo = dir.join("repo");
+        std::fs::create_dir_all(&repo).unwrap_or_else(|e| panic!("mkdir repo: {e}"));
+        let store = OrchestrationStore::open(&db, repo)
+            .unwrap_or_else(|e| panic!("OrchestrationStore::open: {e}"));
+        let run = store
+            .run_create(&RunCreateReq {
+                name: "redact-run".to_owned(),
+                worktree_id: None,
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("run_create: {e}"));
+        let secret = "sk-1234567890abcdefghijklmnop";
+        let sent = store
+            .mailbox_send(&MailboxSendReq {
+                run_id: run.id.clone(),
+                sender: "op".to_owned(),
+                recipient: "@all".to_owned(),
+                body: format!("token {secret}"),
+            })
+            .unwrap_or_else(|e| panic!("mailbox_send: {e}"));
+        assert!(!sent.body.contains(secret), "sent body leaked secret");
+        let msgs = store
+            .mailbox_check(&MailboxCheckReq {
+                run_id: run.id,
+                recipient: "@all".to_owned(),
+                mark_read: false,
+            })
+            .unwrap_or_else(|e| panic!("mailbox_check: {e}"));
+        assert_eq!(msgs.len(), 1);
+        assert!(!msgs[0].body.contains(secret), "stored body leaked secret");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

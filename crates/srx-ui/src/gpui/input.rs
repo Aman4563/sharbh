@@ -221,6 +221,7 @@ impl SharbhDesktopView {
             InputTarget::OcSessionSearch => Some(self.oc.session_query.clone()),
             InputTarget::OcTimelineFind => Some(self.oc.timeline_find.clone()),
             InputTarget::OcDiffComment => Some(self.oc.diff_comment_draft.clone()),
+            InputTarget::OrcaMailboxBody => Some(self.orca_mailbox_draft.clone()),
             InputTarget::OutlinerBlock => self.outliner.focused_block_content().map(str::to_owned),
             InputTarget::OutlinerDatalog => Some(self.outliner.datalog_query_input.clone()),
             InputTarget::EditorCanvas => {
@@ -291,6 +292,9 @@ impl SharbhDesktopView {
             InputTarget::OcDiffComment => Some(ActiveInputAdapter::StringBuf(
                 &mut self.oc.diff_comment_draft,
             )),
+            InputTarget::OrcaMailboxBody => {
+                Some(ActiveInputAdapter::StringBuf(&mut self.orca_mailbox_draft))
+            }
             InputTarget::OutlinerBlock => Some(ActiveInputAdapter::OutlinerBlock),
             InputTarget::OutlinerDatalog => Some(ActiveInputAdapter::StringBuf(
                 &mut self.outliner.datalog_query_input,

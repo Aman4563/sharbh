@@ -339,6 +339,69 @@ impl SharbhDesktopView {
         Ok(msgs)
     }
 
+    /// Opens the inline Orca mailbox composer (blocked in TV kiosk mode).
+    pub fn orca_open_mailbox_composer(&mut self) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.orca_mailbox_composer_open = true;
+        self.focus_input(crate::gpui_app::InputTarget::OrcaMailboxBody)
+    }
+
+    /// Closes the inline Orca mailbox composer and clears its draft buffer.
+    pub fn orca_close_mailbox_composer(&mut self) {
+        self.orca_mailbox_composer_open = false;
+        self.orca_mailbox_draft.clear();
+        if self.active_input == crate::gpui_app::InputTarget::OrcaMailboxBody {
+            self.active_input = crate::gpui_app::InputTarget::None;
+        }
+    }
+
+    /// Cycles the Orca mailbox target selector (`@all` -> `@idle` -> `@worktree:<id>` -> `@all`).
+    pub fn orca_cycle_mailbox_recipient(&mut self) -> Result<String, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let next = match self.orca_mailbox_recipient.as_str() {
+            "@all" => "@idle".to_owned(),
+            "@idle" => {
+                if let Some(wt) = self.selected_worktree.as_deref() {
+                    format!("@worktree:{wt}")
+                } else {
+                    "@all".to_owned()
+                }
+            }
+            _ => "@all".to_owned(),
+        };
+        self.orca_mailbox_recipient = next.clone();
+        Ok(next)
+    }
+
+    /// Submits the inline Orca mailbox composer draft via `srxd` (blocked in TV kiosk mode).
+    pub fn orca_submit_mailbox_message(&mut self) -> Result<MailboxMessage, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let body = self.orca_mailbox_draft.trim().to_owned();
+        if body.is_empty() {
+            return Err(SurfaceError::Platform(
+                "Enter a mailbox message first.".to_owned(),
+            ));
+        }
+        let run_id = self
+            .selected_run
+            .clone()
+            .or_else(|| self.shell.live_state().runs.first().map(|r| r.id.clone()))
+            .ok_or_else(|| {
+                SurfaceError::Platform(
+                    "Select or start a run before sending a mailbox message.".to_owned(),
+                )
+            })?;
+        let msg = self.send_orca_mailbox(run_id, self.orca_mailbox_recipient.clone(), body)?;
+        self.orca_close_mailbox_composer();
+        Ok(msg)
+    }
+
     /// Previews an `orca.yaml` import passively with `auto_run_denied = true`.
     pub fn preview_orca_yaml_import(
         &mut self,

@@ -1694,6 +1694,11 @@ impl SharbhDesktopView {
                         self.apply_action_status(res);
                         return true;
                     }
+                    InputTarget::OrcaMailboxBody => {
+                        let res = self.orca_submit_mailbox_message().map(|_| ());
+                        self.apply_action_status(res);
+                        return true;
+                    }
                     InputTarget::OutlinerDatalog => {
                         self.request_outliner_datalog_query();
                         self.mark_region_dirty(srx_kit::PartRegion::MainStage);
