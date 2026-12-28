@@ -82,6 +82,9 @@ fn print_usage() {
         "  bench proof [--json] [--skip-build] [--bin-dir <dir>] [--out <path>] [--keep-evidence <dir>]  Run offline srx verify drill"
     );
     println!(
+        "  bench cuj1 [--release] [--skip-build] [--bin-dir <dir>] [--with-drill] [--out <path>] [--json]  Run CUJ 1 verified workflow receipt benchmark"
+    );
+    println!(
         "  bench soak [--mode smoke|soak-72h] [flags...]  Run multi-surface soak and RSS slope harness"
     );
     println!(

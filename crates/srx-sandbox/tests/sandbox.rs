@@ -545,7 +545,7 @@ fn tier1_microvm_spawn_fails_closed_and_never_stamps_tier1_on_local_process()
 
     assert_eq!(
         provider.probe_capabilities().tier,
-        SandboxTier::Tier1MicroVm
+        SandboxTier::Tier2OsSandbox
     );
     let err = provider.spawn(&base_spec(SandboxTier::Tier1MicroVm));
     assert!(matches!(
@@ -573,7 +573,7 @@ fn tier1_microvm_spawn_fails_closed_and_never_stamps_tier1_on_local_process()
 
     assert_eq!(
         kvm_only_provider.probe_capabilities().tier,
-        SandboxTier::Tier1MicroVm
+        SandboxTier::Tier3WorktreeOnly
     );
     let err = kvm_only_provider.spawn(&base_spec(SandboxTier::Tier1MicroVm));
     assert!(matches!(

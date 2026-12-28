@@ -82,6 +82,8 @@ fn print_help() {
     println!("  srx-collab-worker --version");
 }
 
+const DEFAULT_LOCAL_NODE_ID: [u8; 32] = [1u8; 32];
+
 fn parse_args() -> Result<Option<WorkerCli>, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut egress = EgressTier::AirgapLocal;
@@ -89,7 +91,8 @@ fn parse_args() -> Result<Option<WorkerCli>, String> {
     let mut room_id = "default".to_owned();
     let mut idle_timeout_s = DEFAULT_WORKER_IDLE_TTL_SECS;
     let mut stdio_ipc = false;
-    let mut local_node_id = [1u8; 32];
+    let mut local_node_id = DEFAULT_LOCAL_NODE_ID;
+    let mut local_node_id_explicit = false;
     let mut iroh_p2p = false;
     let mut peer_addrs_json = Vec::new();
 
@@ -129,6 +132,7 @@ fn parse_args() -> Result<Option<WorkerCli>, String> {
                 let val = args.get(i + 1).ok_or("missing value for --local-node-id")?;
                 validate_clean_arg(val, "--local-node-id")?;
                 local_node_id = parse_node_id_hex(val)?;
+                local_node_id_explicit = true;
                 i += 2;
             }
             "--egress" => {
@@ -170,6 +174,15 @@ fn parse_args() -> Result<Option<WorkerCli>, String> {
                 i += 2;
             }
             _ => return Err("unexpected argument".to_owned()),
+        }
+    }
+
+    if iroh_p2p {
+        if !local_node_id_explicit {
+            return Err("--iroh-p2p requires an explicit non-default --local-node-id".to_owned());
+        }
+        if local_node_id == DEFAULT_LOCAL_NODE_ID || local_node_id == [0u8; 32] {
+            return Err("--iroh-p2p rejects default or all-zero --local-node-id".to_owned());
         }
     }
 
@@ -737,6 +750,12 @@ fn main() -> ExitCode {
 
     if cli.stdio_ipc {
         if cli.iroh_p2p {
+            if cli.local_node_id == DEFAULT_LOCAL_NODE_ID || cli.local_node_id == [0u8; 32] {
+                eprintln!(
+                    "srx-collab-worker: --iroh-p2p rejects default or all-zero --local-node-id"
+                );
+                return ExitCode::from(2);
+            }
             let sk = iroh::SecretKey::from_bytes(&cli.local_node_id);
             let pub_id = *sk.public().as_bytes();
             return run_stdio_ipc(&cli, pub_id, Some(sk));

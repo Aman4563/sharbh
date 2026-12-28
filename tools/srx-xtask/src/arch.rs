@@ -79,6 +79,15 @@ pub const L0_L1_FORBIDDEN_CRATES: &[&str] = &[
     "librqbit",
 ];
 
+/// Sibling-repository crate prefixes prohibited across all Cargo dependency sections (`ADR-0040`).
+pub const FORBIDDEN_SIBLING_PREFIXES: &[&str] = &["pn-", "sn-", "mn-"];
+
+/// Sibling-repository crate names prohibited across all Cargo dependency sections (`ADR-0040`).
+pub const FORBIDDEN_SIBLING_NAMES: &[&str] = &["srx-sn", "srx-sbc"];
+
+/// Sibling-repository relative path prefixes prohibited across all Cargo dependency sections (`ADR-0040`).
+pub const FORBIDDEN_SIBLING_PATH_PREFIXES: &[&str] = &["mandrh/", "prangri/", "shulni/"];
+
 /// Crate-scoped forbidden normal dependencies (`(owner_crate, forbidden_dep)`).
 pub const CRATE_FORBIDDEN_DEPS: &[(&str, &str)] = &[
     ("srx-relay", "rusqlite"),
@@ -216,11 +225,14 @@ pub fn evaluate(
             continue;
         };
         let deps = parse_normal_deps(src);
+        let mut crate_forbidden_seen: BTreeSet<String> = BTreeSet::new();
         for dep in deps {
             if (from_layer <= 1 && forbidden_set.contains(dep.as_str()))
                 || crate_forbidden_set.contains(&(crate_name.as_str(), dep.as_str()))
             {
-                forbidden_deps.push((crate_name.clone(), dep.clone()));
+                if crate_forbidden_seen.insert(dep.clone()) {
+                    forbidden_deps.push((crate_name.clone(), dep.clone()));
+                }
             }
             if !dep.starts_with("srx") {
                 continue;
@@ -239,6 +251,20 @@ pub fn evaluate(
                     seen_ratchet.insert((crate_name.clone(), dep));
                 } else {
                     new_violations.push((crate_name.clone(), dep, edge_kind));
+                }
+            }
+        }
+        let (all_deps, all_paths) = parse_all_deps_and_paths(src);
+        for dep in all_deps {
+            if is_forbidden_sibling_dep(&dep) && crate_forbidden_seen.insert(dep.clone()) {
+                forbidden_deps.push((crate_name.clone(), dep));
+            }
+        }
+        for path in all_paths {
+            if is_forbidden_sibling_path(&path) {
+                let tag = format!("path:{path}");
+                if crate_forbidden_seen.insert(tag.clone()) {
+                    forbidden_deps.push((crate_name.clone(), tag));
                 }
             }
         }
@@ -375,13 +401,47 @@ fn parse_dep_subtable_name(header: &str) -> Option<String> {
     None
 }
 
-fn parse_package_override(rhs: &str) -> Option<String> {
-    let needle = "package";
+fn is_any_deps_header(header: &str) -> bool {
+    if matches!(
+        header,
+        "[dependencies]" | "[dev-dependencies]" | "[build-dependencies]"
+    ) {
+        return true;
+    }
+    header.starts_with("[target.")
+        && (header.ends_with(".dependencies]")
+            || header.ends_with(".dev-dependencies]")
+            || header.ends_with(".build-dependencies]"))
+}
+
+fn parse_any_dep_subtable_name(header: &str) -> Option<String> {
+    let inner = header.strip_prefix('[')?.strip_suffix(']')?;
+    for section in ["dependencies.", "dev-dependencies.", "build-dependencies."] {
+        if let Some(rest) = inner.strip_prefix(section) {
+            return Some(rest.trim_matches('"').trim_matches('\'').to_owned());
+        }
+    }
+    if inner.starts_with("target.") {
+        for marker in [
+            ".dependencies.",
+            ".dev-dependencies.",
+            ".build-dependencies.",
+        ] {
+            if let Some(idx) = inner.rfind(marker) {
+                let rest = &inner[idx + marker.len()..];
+                return Some(rest.trim_matches('"').trim_matches('\'').to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn parse_inline_string_field(rhs: &str, needle: &str) -> Option<String> {
     let mut rest = rhs;
     while let Some(idx) = rest.find(needle) {
         let before_ok = idx == 0
-            || !rest.as_bytes()[idx - 1].is_ascii_alphanumeric()
-                && rest.as_bytes()[idx - 1] != b'_';
+            || (!rest.as_bytes()[idx - 1].is_ascii_alphanumeric()
+                && rest.as_bytes()[idx - 1] != b'_');
         let after = rest[idx + needle.len()..].trim_start();
         if before_ok && let Some(after_eq) = after.strip_prefix('=') {
             let mut vals = Vec::new();
@@ -393,6 +453,130 @@ fn parse_package_override(rhs: &str) -> Option<String> {
         rest = &rest[idx + needle.len()..];
     }
     None
+}
+
+fn parse_package_override(rhs: &str) -> Option<String> {
+    parse_inline_string_field(rhs, "package")
+}
+
+fn parse_path_field(rhs: &str) -> Option<String> {
+    parse_inline_string_field(rhs, "path")
+}
+
+fn is_forbidden_sibling_dep(dep: &str) -> bool {
+    FORBIDDEN_SIBLING_NAMES.contains(&dep)
+        || FORBIDDEN_SIBLING_PREFIXES
+            .iter()
+            .any(|prefix| dep.starts_with(prefix))
+}
+
+fn is_forbidden_sibling_path(path: &str) -> bool {
+    let normalized = path.replace('\\', "/");
+    let mut trimmed = normalized.as_str();
+    loop {
+        if let Some(rest) = trimmed.strip_prefix("./") {
+            trimmed = rest;
+        } else if let Some(rest) = trimmed.strip_prefix("../") {
+            trimmed = rest;
+        } else {
+            break;
+        }
+    }
+    FORBIDDEN_SIBLING_PATH_PREFIXES.iter().any(|prefix| {
+        let needle = format!("/{prefix}");
+        let bare = prefix.trim_end_matches('/');
+        trimmed == bare || trimmed.starts_with(prefix) || normalized.contains(&needle)
+    })
+}
+
+/// Parses normalized package names and `path` values across `[dependencies]`,
+/// `[dev-dependencies]`, `[build-dependencies]`, `[target.*.*dependencies]`, and subtables.
+pub fn parse_all_deps_and_paths(cargo_toml: &str) -> (BTreeSet<String>, Vec<String>) {
+    let mut deps = BTreeSet::new();
+    let mut paths = Vec::new();
+    let mut in_dep_table = false;
+    let mut active_subtable: Option<String> = None;
+    let mut subtable_pkg: Option<String> = None;
+
+    for raw in cargo_toml.lines() {
+        let line = strip_toml_comment(raw).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            if let Some(prev) = active_subtable.take() {
+                deps.insert(subtable_pkg.take().unwrap_or(prev));
+            }
+            if is_any_deps_header(line) {
+                in_dep_table = true;
+            } else if let Some(sub) = parse_any_dep_subtable_name(line) {
+                in_dep_table = false;
+                active_subtable = Some(sub);
+            } else {
+                in_dep_table = false;
+            }
+            continue;
+        }
+        if let Some((key_raw, rhs_raw)) = line.split_once('=') {
+            let key = key_raw.trim();
+            let rhs = rhs_raw.trim();
+            if active_subtable.is_some() {
+                if key == "package" {
+                    let mut vals = Vec::new();
+                    extract_quoted_strings(rhs, &mut vals);
+                    if let Some(first) = vals.into_iter().next() {
+                        subtable_pkg = Some(first);
+                    }
+                } else if key == "path" {
+                    let mut vals = Vec::new();
+                    extract_quoted_strings(rhs, &mut vals);
+                    if let Some(first) = vals.into_iter().next() {
+                        paths.push(first);
+                    }
+                }
+                continue;
+            }
+            if in_dep_table {
+                let mut key_parts = key.split('.');
+                let dep_key = key_parts.next().unwrap_or(key).trim();
+                let dep_field = key_parts.next().map(str::trim);
+                let dep_name = dep_key.trim_matches('"').trim_matches('\'');
+                match dep_field {
+                    Some("package") => {
+                        let mut vals = Vec::new();
+                        extract_quoted_strings(rhs, &mut vals);
+                        if let Some(first) = vals.into_iter().next() {
+                            deps.insert(first);
+                        }
+                    }
+                    Some("path") => {
+                        let mut vals = Vec::new();
+                        extract_quoted_strings(rhs, &mut vals);
+                        if let Some(first) = vals.into_iter().next() {
+                            paths.push(first);
+                        }
+                        if !dep_name.is_empty() {
+                            deps.insert(dep_name.to_owned());
+                        }
+                    }
+                    _ => {
+                        let resolved =
+                            parse_package_override(rhs).unwrap_or_else(|| dep_name.to_owned());
+                        if !resolved.is_empty() {
+                            deps.insert(resolved);
+                        }
+                        if let Some(p) = parse_path_field(rhs) {
+                            paths.push(p);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(prev) = active_subtable {
+        deps.insert(subtable_pkg.unwrap_or(prev));
+    }
+    (deps, paths)
 }
 
 /// Parses normalized package names from `[dependencies]` and `[target.*.dependencies]`.
@@ -674,5 +858,81 @@ srx-cluster = { workspace = true }
         assert!(!rep3.is_ok(false));
         assert!(!rep3.is_ok(true));
         assert_eq!(rep3.forbidden_deps.len(), 6);
+    }
+
+    #[test]
+    fn evaluate_blocks_sibling_deps_and_paths_in_all_sections() {
+        let layers = &[("srx-a", 1)];
+
+        // dev-dependencies: pn-core, mn-abi, srx-sbc
+        let mut dev_m = BTreeMap::new();
+        dev_m.insert(
+            "srx-a".to_owned(),
+            "[dev-dependencies]\npn-core = \"0.1\"\nmn-abi = \"0.1\"\nsrx-sbc = \"0.1\"\n"
+                .to_owned(),
+        );
+        let rep = evaluate(&dev_m, layers, &[]);
+        assert!(!rep.is_ok(false));
+        assert_eq!(
+            rep.forbidden_deps,
+            vec![
+                ("srx-a".to_owned(), "mn-abi".to_owned()),
+                ("srx-a".to_owned(), "pn-core".to_owned()),
+                ("srx-a".to_owned(), "srx-sbc".to_owned()),
+            ]
+        );
+
+        // build-dependencies: sn-base, srx-sn (plus renamed package)
+        let mut build_m = BTreeMap::new();
+        build_m.insert(
+            "srx-a".to_owned(),
+            "[build-dependencies]\nsn-base = \"0.1\"\nfoo = { package = \"srx-sn\", version = \"0.1\" }\n"
+                .to_owned(),
+        );
+        let rep2 = evaluate(&build_m, layers, &[]);
+        assert!(!rep2.is_ok(false));
+        assert_eq!(
+            rep2.forbidden_deps,
+            vec![
+                ("srx-a".to_owned(), "sn-base".to_owned()),
+                ("srx-a".to_owned(), "srx-sn".to_owned()),
+            ]
+        );
+
+        // path dependencies into mandrh/, prangri/, shulni/ across normal/dev/build subtables
+        let mut path_m = BTreeMap::new();
+        path_m.insert(
+            "srx-a".to_owned(),
+            r#"
+[dependencies]
+helper_a = { path = "../../mandrh/crates/mn-abi" }
+
+[dev-dependencies.helper_b]
+path = "../prangri/crates/pn-ffi"
+
+[target.'cfg(unix)'.build-dependencies]
+helper_c = { path = "../shulni/crates/srx-sn" }
+"#
+            .to_owned(),
+        );
+        let rep3 = evaluate(&path_m, layers, &[]);
+        assert!(!rep3.is_ok(false));
+        assert_eq!(
+            rep3.forbidden_deps,
+            vec![
+                (
+                    "srx-a".to_owned(),
+                    "path:../../mandrh/crates/mn-abi".to_owned()
+                ),
+                (
+                    "srx-a".to_owned(),
+                    "path:../prangri/crates/pn-ffi".to_owned()
+                ),
+                (
+                    "srx-a".to_owned(),
+                    "path:../shulni/crates/srx-sn".to_owned()
+                ),
+            ]
+        );
     }
 }

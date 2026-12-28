@@ -148,24 +148,10 @@ fn locate_srx_wasm_bin_from(
 
 impl SandboxProvider for LocalSandboxProvider {
     fn probe_capabilities(&self) -> SandboxCapabilities {
+        // `LocalSandboxProvider::spawn()` only executes local OS sandboxes or worktree-only fallback.
+        // Never advertise `Tier1MicroVm` or `Strict` without an executable Tier-1 driver.
         let (backend_id, tier, egress_enforcement, fs_mode, max_latency_class) =
-            if self.probe.has_kvm {
-                (
-                    "linux-kvm-tier1".to_owned(),
-                    SandboxTier::Tier1MicroVm,
-                    EgressEnforcement::Strict,
-                    FsMode::IsolatedCopyWithDiffWriteback,
-                    LatencyClass::MicroVmBoot,
-                )
-            } else if self.probe.has_apple_container {
-                (
-                    "macos-containerization".to_owned(),
-                    SandboxTier::Tier1MicroVm,
-                    EgressEnforcement::Strict,
-                    FsMode::IsolatedCopyWithDiffWriteback,
-                    LatencyClass::MicroVmBoot,
-                )
-            } else if self.probe.landlock_abi.is_some_and(|v| v >= 4) || self.probe.has_bwrap {
+            if self.probe.landlock_abi.is_some_and(|v| v >= 4) || self.probe.has_bwrap {
                 (
                     "linux-landlock-seccomp".to_owned(),
                     SandboxTier::Tier2OsSandbox,
@@ -403,28 +389,17 @@ impl LocalSandboxProvider {
             None
         };
         let instance_id = format!("sbx-{pid}");
-        let has_os_sandbox = self.probe.landlock_abi.is_some()
-            || self.probe.has_bwrap
-            || self.probe.has_seatbelt
-            || self.probe.windows_job_objects;
-        // `spawn_confined_process` never launches a microVM; cap reported `tier_used` fail-closed.
-        let downgraded_from_tier1 = caps.tier == SandboxTier::Tier1MicroVm;
+        let microvm_detected_but_unwired = self.probe.has_kvm || self.probe.has_apple_container;
         let actual_tier = if spec.requested_tier == SandboxTier::Tier3WorktreeOnly {
             SandboxTier::Tier3WorktreeOnly
-        } else if downgraded_from_tier1 {
-            if has_os_sandbox {
-                SandboxTier::Tier2OsSandbox
-            } else {
-                SandboxTier::Tier3WorktreeOnly
-            }
         } else {
             caps.tier
         };
         let residual_risk_note = if actual_tier == SandboxTier::Tier3WorktreeOnly
             || caps.egress_enforcement != EgressEnforcement::Strict
-            || downgraded_from_tier1
+            || microvm_detected_but_unwired
         {
-            let suffix = if downgraded_from_tier1 {
+            let suffix = if microvm_detected_but_unwired {
                 "; microvm_backend=unavailable"
             } else {
                 ""
