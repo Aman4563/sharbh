@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1012 (7 manual source-level audits + 1005 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 275 | `Foundation`: 64 | `Interop`: 553 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1013 (7 manual source-level audits + 1006 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 553 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 39 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -173,6 +173,7 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | OpenAI Codex App | [openai-codex-app](./openai-codex-app/README.md) | **Proprietary** Electron app | **Supersede** |
 | Crystal / Nimbalyst | [crystal-nimbalyst](./crystal-nimbalyst/README.md) | **MIT** *(deprecated Feb 2026)* | **Disqualified** |
 | Conductor | [conductor](./conductor/README.md) | **Proprietary** *(Meta acq. Nov 2026)* | **Supersede** |
+| Octron | [octron](./octron/README.md) | **Proprietary** (Quattrobit Inc.; source not public) | **Supersede** |
 | Claude Desktop / Cowork | [claude-desktop-cowork](./claude-desktop-cowork/README.md) | **Proprietary** *(Dispatch retired Dec 2026)* | **Supersede** |
 | Kodu AI | [kodu-ai](./kodu-ai/README.md) | **MIT** *(VS Code extension)* | **Disqualified** |
 | Kodo IDE | [kodo-ide](./kodo-ide/README.md) | **Proprietary** / .NET | **Disqualified** |

@@ -30,14 +30,14 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 
 | Metric | Count |
 | :--- | ---: |
-| Total `dossiers/` entries | 1012 |
-| Sources with GitHub `owner/repo` | 932 |
-| Verdict `Supersede` | 275 |
+| Total `dossiers/` entries | 1013 |
+| Sources with GitHub `owner/repo` | 933 |
+| Verdict `Supersede` | 276 |
 | Verdict `Foundation` | 64 |
 | Verdict `Interop` | 553 |
 | Verdict `Disqualified` | 120 |
 | Poll tier `tier1-submodule` | 0 |
-| Poll tier `tier2-supersede` | 242 |
+| Poll tier `tier2-supersede` | 243 |
 | Poll tier `tier3-foundation` | 58 |
 | Poll tier `tier4-interop` | 513 |
 | Poll tier `none` | 199 |
@@ -46,17 +46,17 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 
 | Kind | Pending | Approved | In Progress | Implemented | Deferred | Rejected | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `feature` | 9655 | 3597 | 0 | 0 | 1875 | 158 | 15285 |
-| `pain-point` | 3548 | 4821 | 0 | 0 | 1 | 39 | 8409 |
+| `feature` | 9671 | 3597 | 0 | 0 | 1875 | 158 | 15301 |
+| `pain-point` | 3559 | 4821 | 0 | 0 | 1 | 39 | 8420 |
 | `feature-request` | 0 | 160 | 0 | 0 | 85 | 18 | 263 |
 | `anti-feature` | 0 | 0 | 0 | 0 | 0 | 18 | 18 |
-| **Total** | **13203** | **8578** | **0** | **0** | **1961** | **233** | **23975** |
+| **Total** | **13230** | **8578** | **0** | **0** | **1961** | **233** | **24002** |
 
 ---
 
 ## 2. Pending Approval Queue
 
-13203 items wait for maintainer approval before implementation.
+13230 items wait for maintainer approval before implementation.
 Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track reject <ID> --note <reason>` to reject it.
 
 | ID | Kind | Source | Title | Origin | Approve Command |
@@ -1341,6 +1341,22 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `FEAT-NIMBALYST-016` | `feature` | [nimbalyst](../dossiers/nimbalyst/README.md) | Replaces messy terminal tabs with a crisp Session Kanban board (2,209 stars, v0.86.4, M... | `dossier` | `cargo xtask track approve FEAT-NIMBALYST-016` |
 | `FEAT-NIMBALYST-017` | `feature` | [nimbalyst](../dossiers/nimbalyst/README.md) | Combines one-click Git worktrees with Monaco and WYSIWYG Markdown, mockup, Mermaid, and... | `dossier` | `cargo xtask track approve FEAT-NIMBALYST-017` |
 | `FEAT-NIMBALYST-018` | `feature` | [nimbalyst](../dossiers/nimbalyst/README.md) | Keeps specs in local-first files and extends session checks to iOS/Android companions. | `dossier` | `cargo xtask track approve FEAT-NIMBALYST-018` |
+| `FEAT-OCTRON-001` | `feature` | [octron](../dossiers/octron/README.md) | Spire and Host Runtime | `dossier` | `cargo xtask track approve FEAT-OCTRON-001` |
+| `FEAT-OCTRON-002` | `feature` | [octron](../dossiers/octron/README.md) | Account service | `dossier` | `cargo xtask track approve FEAT-OCTRON-002` |
+| `FEAT-OCTRON-003` | `feature` | [octron](../dossiers/octron/README.md) | Agent roster | `dossier` | `cargo xtask track approve FEAT-OCTRON-003` |
+| `FEAT-OCTRON-004` | `feature` | [octron](../dossiers/octron/README.md) | Built-in browser | `dossier` | `cargo xtask track approve FEAT-OCTRON-004` |
+| `FEAT-OCTRON-005` | `feature` | [octron](../dossiers/octron/README.md) | Groups | `dossier` | `cargo xtask track approve FEAT-OCTRON-005` |
+| `FEAT-OCTRON-006` | `feature` | [octron](../dossiers/octron/README.md) | Plugin folder | `dossier` | `cargo xtask track approve FEAT-OCTRON-006` |
+| `FEAT-OCTRON-007` | `feature` | [octron](../dossiers/octron/README.md) | Consent card | `dossier` | `cargo xtask track approve FEAT-OCTRON-007` |
+| `FEAT-OCTRON-008` | `feature` | [octron](../dossiers/octron/README.md) | Plugin process boundary | `dossier` | `cargo xtask track approve FEAT-OCTRON-008` |
+| `FEAT-OCTRON-009` | `feature` | [octron](../dossiers/octron/README.md) | Cross-agent hooks | `dossier` | `cargo xtask track approve FEAT-OCTRON-009` |
+| `FEAT-OCTRON-010` | `feature` | [octron](../dossiers/octron/README.md) | MCP servers | `dossier` | `cargo xtask track approve FEAT-OCTRON-010` |
+| `FEAT-OCTRON-011` | `feature` | [octron](../dossiers/octron/README.md) | Script client | `dossier` | `cargo xtask track approve FEAT-OCTRON-011` |
+| `FEAT-OCTRON-012` | `feature` | [octron](../dossiers/octron/README.md) | Program identity | `dossier` | `cargo xtask track approve FEAT-OCTRON-012` |
+| `FEAT-OCTRON-013` | `feature` | [octron](../dossiers/octron/README.md) | Credits | `dossier` | `cargo xtask track approve FEAT-OCTRON-013` |
+| `FEAT-OCTRON-014` | `feature` | [octron](../dossiers/octron/README.md) | Puts Maya 1.0 and several local code CLIs in one desktop with a live file and browser v... | `dossier` | `cargo xtask track approve FEAT-OCTRON-014` |
+| `FEAT-OCTRON-015` | `feature` | [octron](../dossiers/octron/README.md) | Shows a consent card before a plugin runs, and blocks a hook from a permission grant. | `dossier` | `cargo xtask track approve FEAT-OCTRON-015` |
+| `FEAT-OCTRON-016` | `feature` | [octron](../dossiers/octron/README.md) | Publishes octron run, octron plugin, and a local protocol with a length prefix for scri... | `dossier` | `cargo xtask track approve FEAT-OCTRON-016` |
 | `FEAT-OH-MY-HERMES-008` | `feature` | [oh-my-hermes](../dossiers/oh-my-hermes/README.md) | Non-invasive host layering | `dossier` | `cargo xtask track approve FEAT-OH-MY-HERMES-008` |
 | `FEAT-OH-MY-HERMES-009` | `feature` | [oh-my-hermes](../dossiers/oh-my-hermes/README.md) | /dag-ulw task graph | `dossier` | `cargo xtask track approve FEAT-OH-MY-HERMES-009` |
 | `FEAT-OH-MY-HERMES-010` | `feature` | [oh-my-hermes](../dossiers/oh-my-hermes/README.md) | Separate validation node | `dossier` | `cargo xtask track approve FEAT-OH-MY-HERMES-010` |
@@ -2493,6 +2509,17 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `PAIN-NEOVATE-CODE-006` | `pain-point` | [neovate-code](../dossiers/neovate-code/README.md) | Plaintext .env secret configuration patterns. | `dossier` | `cargo xtask track approve PAIN-NEOVATE-CODE-006` |
 | `PAIN-NIMBALYST-010` | `pain-point` | [nimbalyst](../dossiers/nimbalyst/README.md) | Unsandboxed wrappers around external CLI binaries lacking capability policy planes. | `dossier` | `cargo xtask track approve PAIN-NIMBALYST-010` |
 | `PAIN-NIMBALYST-011` | `pain-point` | [nimbalyst](../dossiers/nimbalyst/README.md) | Absence of SSH TUI, standalone Web, and structured proof gates. | `dossier` | `cargo xtask track approve PAIN-NIMBALYST-011` |
+| `PAIN-OCTRON-001` | `pain-point` | [octron](../dossiers/octron/README.md) | Closed binary | `dossier` | `cargo xtask track approve PAIN-OCTRON-001` |
+| `PAIN-OCTRON-002` | `pain-point` | [octron](../dossiers/octron/README.md) | Account required | `dossier` | `cargo xtask track approve PAIN-OCTRON-002` |
+| `PAIN-OCTRON-003` | `pain-point` | [octron](../dossiers/octron/README.md) | Host-equivalent plugins | `dossier` | `cargo xtask track approve PAIN-OCTRON-003` |
+| `PAIN-OCTRON-004` | `pain-point` | [octron](../dossiers/octron/README.md) | bypass mode | `dossier` | `cargo xtask track approve PAIN-OCTRON-004` |
+| `PAIN-OCTRON-005` | `pain-point` | [octron](../dossiers/octron/README.md) | Vendor CLI coupling | `dossier` | `cargo xtask track approve PAIN-OCTRON-005` |
+| `PAIN-OCTRON-006` | `pain-point` | [octron](../dossiers/octron/README.md) | No TUI, IDE, or TV | `dossier` | `cargo xtask track approve PAIN-OCTRON-006` |
+| `PAIN-OCTRON-007` | `pain-point` | [octron](../dossiers/octron/README.md) | Managed Spire not live | `dossier` | `cargo xtask track approve PAIN-OCTRON-007` |
+| `PAIN-OCTRON-008` | `pain-point` | [octron](../dossiers/octron/README.md) | A closed Host Runtime with no public source and a reverse-engineer limit in the terms. | `dossier` | `cargo xtask track approve PAIN-OCTRON-008` |
+| `PAIN-OCTRON-009` | `pain-point` | [octron](../dossiers/octron/README.md) | An account service as a requirement for local download and local runs. | `dossier` | `cargo xtask track approve PAIN-OCTRON-009` |
+| `PAIN-OCTRON-010` | `pain-point` | [octron](../dossiers/octron/README.md) | Plugin programs that run with the full user rights after one consent prompt. | `dossier` | `cargo xtask track approve PAIN-OCTRON-010` |
+| `PAIN-OCTRON-011` | `pain-point` | [octron](../dossiers/octron/README.md) | Clean-room boundary | `dossier` | `cargo xtask track approve PAIN-OCTRON-011` |
 | `PAIN-OH-MY-HERMES-008` | `pain-point` | [oh-my-hermes](../dossiers/oh-my-hermes/README.md) | Soft prompt-only write-scope and completion rules without OS sandboxes or cryptographic... | `dossier` | `cargo xtask track approve PAIN-OH-MY-HERMES-008` |
 | `PAIN-OH-MY-OPENCODE-SLIM-001` | `pain-point` | [oh-my-opencode-slim](../dossiers/oh-my-opencode-slim/README.md) | Unsandboxed host plugin execution with zero Cedar policy gates. | `dossier` | `cargo xtask track approve PAIN-OH-MY-OPENCODE-SLIM-001` |
 | `PAIN-OH-MY-OPENCODE-SLIM-002` | `pain-point` | [oh-my-opencode-slim](../dossiers/oh-my-opencode-slim/README.md) | Missing persistent spend reservations, attempt breakers, and blind holdout verification. | `dossier` | `cargo xtask track approve PAIN-OH-MY-OPENCODE-SLIM-002` |
@@ -15372,7 +15399,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-ZENTERM-009` | [zenterm](../dossiers/zenterm/README.md) | [v2.1.0] Add a Linux machine over SSH, and work in its workspaces, panes and agents fro... | `Supersede` | `approved` | `srx-ui` |
 | `FEAT-ZENTERM-010` | [zenterm](../dossiers/zenterm/README.md) | [v2.1.0] Open a site, a local dev server or a file as a page in a pane, tab, drawer or ... | `Supersede` | `approved` | `srx-ui` |
 
-### 3.3 Multi-Agent Orchestration (1240 features)
+### 3.3 Multi-Agent Orchestration (1256 features)
 
 | ID | Source | Feature | Verdict | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -16220,6 +16247,22 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-NIMBALYST-013` | [nimbalyst](../dossiers/nimbalyst/README.md) | Heavy JS editor stack | `Supersede` | `pending-approval` | `srx-oracle` |
 | `FEAT-NIMBALYST-016` | [nimbalyst](../dossiers/nimbalyst/README.md) | Replaces messy terminal tabs with a crisp Session Kanban board (2,209 stars, v0.86.4, M... | `Supersede` | `pending-approval` | `srx-oracle` |
 | `FEAT-NIMBALYST-018` | [nimbalyst](../dossiers/nimbalyst/README.md) | Keeps specs in local-first files and extends session checks to iOS/Android companions. | `Supersede` | `pending-approval` | `srx-oracle` |
+| `FEAT-OCTRON-001` | [octron](../dossiers/octron/README.md) | Spire and Host Runtime | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-002` | [octron](../dossiers/octron/README.md) | Account service | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-003` | [octron](../dossiers/octron/README.md) | Agent roster | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-004` | [octron](../dossiers/octron/README.md) | Built-in browser | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-005` | [octron](../dossiers/octron/README.md) | Groups | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-006` | [octron](../dossiers/octron/README.md) | Plugin folder | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-007` | [octron](../dossiers/octron/README.md) | Consent card | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-008` | [octron](../dossiers/octron/README.md) | Plugin process boundary | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-009` | [octron](../dossiers/octron/README.md) | Cross-agent hooks | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-010` | [octron](../dossiers/octron/README.md) | MCP servers | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-011` | [octron](../dossiers/octron/README.md) | Script client | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-012` | [octron](../dossiers/octron/README.md) | Program identity | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-013` | [octron](../dossiers/octron/README.md) | Credits | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-014` | [octron](../dossiers/octron/README.md) | Puts Maya 1.0 and several local code CLIs in one desktop with a live file and browser v... | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-015` | [octron](../dossiers/octron/README.md) | Shows a consent card before a plugin runs, and blocks a hook from a permission grant. | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-OCTRON-016` | [octron](../dossiers/octron/README.md) | Publishes octron run, octron plugin, and a local protocol with a length prefix for scri... | `Supersede` | `pending-approval` | `srx-sandbox` |
 | `FEAT-OH-MY-HERMES-001` | [oh-my-hermes](../dossiers/oh-my-hermes/README.md) | Non-invasive operating layer | `Supersede` | `approved` | `srx-oracle` |
 | `FEAT-OH-MY-HERMES-002` | [oh-my-hermes](../dossiers/oh-my-hermes/README.md) | Per-lane specialization | `Supersede` | `approved` | `srx-oracle` |
 | `FEAT-OH-MY-HERMES-003` | [oh-my-hermes](../dossiers/oh-my-hermes/README.md) | One-command dag-ulw fan-out | `Supersede` | `approved` | `srx-kernel` |
@@ -28635,7 +28678,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 
 ## 4. Unified ADE Pain-Points Register
 
-This register lists 8409 pain points across analyzed ADEs, community reports, and upstream bug issues.
+This register lists 8420 pain points across analyzed ADEs, community reports, and upstream bug issues.
 
 | ID | Source | Pain Point | Status | Sharbh Owner |
 | :--- | :--- | :--- | :--- | :--- |
@@ -33872,6 +33915,17 @@ This register lists 8409 pain points across analyzed ADEs, community reports, an
 | `PAIN-OCM-004` | [ocm](../dossiers/ocm/README.md) | Auto-approving unknown spoke cluster registrations without manual or cryptographic review. | `pending-approval` | `srx-verify` |
 | `PAIN-OCM-005` | [ocm](../dossiers/ocm/README.md) | Granting unrestricted cluster-admin blast radius to every hub-managed agent. | `pending-approval` | `srx-verify` |
 | `PAIN-OCM-006` | [ocm](../dossiers/ocm/README.md) | Embedding multi-cluster hub controllers inside local developer ADE binaries. | `pending-approval` | `srx-verify` |
+| `PAIN-OCTRON-001` | [octron](../dossiers/octron/README.md) | Closed binary | `pending-approval` | `srx-sandbox` |
+| `PAIN-OCTRON-002` | [octron](../dossiers/octron/README.md) | Account required | `pending-approval` | `srx-sandbox` |
+| `PAIN-OCTRON-003` | [octron](../dossiers/octron/README.md) | Host-equivalent plugins | `pending-approval` | `srx-sandbox` |
+| `PAIN-OCTRON-004` | [octron](../dossiers/octron/README.md) | bypass mode | `pending-approval` | `srx-sandbox` |
+| `PAIN-OCTRON-005` | [octron](../dossiers/octron/README.md) | Vendor CLI coupling | `pending-approval` | `srx-sandbox` |
+| `PAIN-OCTRON-006` | [octron](../dossiers/octron/README.md) | No TUI, IDE, or TV | `pending-approval` | `srx-sandbox` |
+| `PAIN-OCTRON-007` | [octron](../dossiers/octron/README.md) | Managed Spire not live | `pending-approval` | `srx-sandbox` |
+| `PAIN-OCTRON-008` | [octron](../dossiers/octron/README.md) | A closed Host Runtime with no public source and a reverse-engineer limit in the terms. | `pending-approval` | `srx-sandbox` |
+| `PAIN-OCTRON-009` | [octron](../dossiers/octron/README.md) | An account service as a requirement for local download and local runs. | `pending-approval` | `srx-sandbox` |
+| `PAIN-OCTRON-010` | [octron](../dossiers/octron/README.md) | Plugin programs that run with the full user rights after one consent prompt. | `pending-approval` | `srx-sandbox` |
+| `PAIN-OCTRON-011` | [octron](../dossiers/octron/README.md) | Clean-room boundary | `pending-approval` | `srx-sandbox` |
 | `PAIN-OFFICIAL-MCP-REGISTRY-001` | [official-mcp-registry](../dossiers/official-mcp-registry/README.md) | Metadata only | `approved` | `srxd` |
 | `PAIN-OFFICIAL-MCP-REGISTRY-002` | [official-mcp-registry](../dossiers/official-mcp-registry/README.md) | Heavy reference server footprint | `approved` | `srxd` |
 | `PAIN-OFFICIAL-MCP-REGISTRY-003` | [official-mcp-registry](../dossiers/official-mcp-registry/README.md) | No built-in trust enforcement | `approved` | `srxd` |
@@ -37350,7 +37404,7 @@ Sharbh rejects these 18 patterns based on developer feedback and security rules.
 
 ---
 
-## 7. Complete 1012-Tool Design Coverage Matrix
+## 7. Complete 1013-Tool Design Coverage Matrix
 
 Every analyzed dossier in `dossiers/` has one row below with live counts from `features/ledger.yaml`.
 
@@ -38009,6 +38063,7 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [oathkeeper](../dossiers/oathkeeper/README.md) | `Interop` | [ory/oathkeeper](https://github.com/ory/oathkeeper) | `tier4-interop` | 12 | 5 | 0 | 17 | 0 |
 | [oauth2-proxy](../dossiers/oauth2-proxy/README.md) | `Interop` | [oauth2-proxy/oauth2-proxy](https://github.com/oauth2-proxy/oauth2-proxy) | `tier4-interop` | 12 | 5 | 0 | 17 | 0 |
 | [ocm](../dossiers/ocm/README.md) | `Interop` | [open-cluster-management-io/ocm](https://github.com/open-cluster-management-io/ocm) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
+| [octron](../dossiers/octron/README.md) | `Supersede` | [Quattrobit-io/octron](https://github.com/Quattrobit-io/octron) | `tier2-supersede` | 16 | 11 | 0 | 27 | 0 |
 | [official-mcp-registry](../dossiers/official-mcp-registry/README.md) | `Supersede` | [modelcontextprotocol/registry](https://github.com/modelcontextprotocol/registry) | `tier2-supersede` | 20 | 15 | 0 | 0 | 34 |
 | [oh-my-hermes](../dossiers/oh-my-hermes/README.md) | `Supersede` | [rlaope/oh-my-hermes](https://github.com/rlaope/oh-my-hermes) | `tier2-supersede` | 17 | 8 | 0 | 11 | 13 |
 | [oh-my-opencode-slim](../dossiers/oh-my-opencode-slim/README.md) | `Supersede` | [alvinunreal/oh-my-opencode-slim](https://github.com/alvinunreal/oh-my-opencode-slim) | `tier2-supersede` | 9 | 4 | 0 | 13 | 0 |

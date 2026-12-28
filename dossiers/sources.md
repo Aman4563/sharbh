@@ -111,6 +111,7 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `opensquilla/opensquilla` | [opensquilla](./opensquilla/README.md) | Renamed to `TokenRhythm/opensquilla` (verified 2026-12-21) |
 | `paoloanzn/free-code` | [free-code](./free-code/README.md) | Renamed to `freecodexyz/free-code` (verified 2026-12-21) |
 | `getcursor/cursor` | [cursor](./cursor/README.md) | Cursor public issue/metadata repository alias |
+| `Quattrobit-io/octron` | [octron](./octron/README.md) | Octron public issue and release-note repository alias |
 | `sst/opencode`, `opencode-ai/opencode` | [opencode](./opencode/README.md) | Legacy org slugs prior to `anomalyco/opencode` |
 | `All-Hands-AI/OpenHands` | [openhands](./openhands/README.md) | Legacy org slug prior to `OpenHands/OpenHands` |
 | `JetBrains/Junie` | [jetbrains-junie](./jetbrains-junie/README.md) | Canonical JetBrains Junie dossier alias |

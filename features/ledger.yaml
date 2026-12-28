@@ -7836,6 +7836,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: octron
+    name: Octron
+    track: Section 2. Multi-Agent Orchestrators & Worktree Control Planes
+    verdict: Supersede
+    license: Proprietary / Closed-Source (all rights reserved; GitHub repo holds issues and release notes only)
+    dossier_path: dossiers/octron/README.md
+    local_checkout: null
+    upstream_repo: Quattrobit-io/octron
+    poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: official-mcp-registry
     name: Official MCP Registry
     track: "Section 9. Observability, Tracing, Evals & MCP/LLM Gateways (Domain A)"
@@ -207205,6 +207217,326 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 2a59dae7ffffddb8
+  - id: FEAT-OCTRON-001
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Spire and Host Runtime
+    summary: "A Spire is a computer or server on the account. The Host Runtime on that Spire owns files, terminals, agents, and local credentials."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3a34337e46835e8e
+  - id: FEAT-OCTRON-002
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Account service
+    summary: "Quattrobit keeps identity, entitlements, and Spire references. The account service is not general storage for project files."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f4c22efd7cdebf4e
+  - id: FEAT-OCTRON-003
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Agent roster
+    summary: "The desktop UI shows Maya 1.0 plus Claude Code, Codex, Grok Build, Copilot, and Antigravity. A coordinator can assign workers."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d9a33d682f3d8b9e
+  - id: FEAT-OCTRON-004
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Built-in browser
+    summary: Each chat can open a browser that keeps sign-ins between launches. Version 0.2.36 syncs browser state across computers.
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 73a89715205ade85
+  - id: FEAT-OCTRON-005
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Groups
+    summary: The price page lists Groups with other people and their agents on the Max plan. Terms describe invite discounts and bonus Credits.
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 97d3f40be3de092e
+  - id: FEAT-OCTRON-006
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Plugin folder
+    summary: "plugin.json follows https://agent-plugins.org/schemas/1.1.0/plugin.schema.json. Parts live in skills/, commands/, agents/, hooks.json, and mcp.json."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a7355f3f749bf847
+  - id: FEAT-OCTRON-007
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Consent card
+    summary: "octron plugin add prints hosts, programs, and secret variable names. Nothing from the plugin runs before y."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L46
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ef4453d7823cb106
+  - id: FEAT-OCTRON-008
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Plugin process boundary
+    summary: "The docs say a plugin program \"can do everything you can, and nothing here holds it in.\""
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L47
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 39d1b651b98f69fe
+  - id: FEAT-OCTRON-009
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Cross-agent hooks
+    summary: "tool_profile names shell, file.read, file.modify, web.fetch, and web.search. A hook cannot grant a permission."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L48
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2cf4b10d656f63bb
+  - id: FEAT-OCTRON-010
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: MCP servers
+    summary: mcp.json starts stdio or calls streamable-http and sse. Tool names look like mcpplugin_shop-database_orderslist_orders.
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L49
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 44222a80506071b6
+  - id: FEAT-OCTRON-011
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Script client
+    summary: "octron connect speaks UTF-8 JSON with a length prefix. Each frame is at most 16,384 bytes. runtime.ping must arrive about every 10 seconds."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L50
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 69fba08826e8d1a0
+  - id: FEAT-OCTRON-012
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Program identity
+    summary: "chat.program names the caller. A program that an agent starts cannot approve, and a wider permission_mode returns origin_refused."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L51
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ff2052cd9efc8e08
+  - id: FEAT-OCTRON-013
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Credits
+    summary: "Desktop stays free. Maya 1.0 spends Credits. 100 Credits equal $1. Lite, Pro, and Max are $20, $50, and $100 per month."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L52
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c3e39f4fb0328b68
+  - id: FEAT-OCTRON-014
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Puts Maya 1.0 and several local code CLIs in one desktop with a live file and browser v...
+    summary: Puts Maya 1.0 and several local code CLIs in one desktop with a live file and browser view.
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L229
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ca40aaa48b9973cc
+  - id: FEAT-OCTRON-015
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "Shows a consent card before a plugin runs, and blocks a hook from a permission grant."
+    summary: "Shows a consent card before a plugin runs, and blocks a hook from a permission grant."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L230
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 49f612c88d95b531
+  - id: FEAT-OCTRON-016
+    kind: feature
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "Publishes octron run, octron plugin, and a local protocol with a length prefix for scri..."
+    summary: "Publishes octron run, octron plugin, and a local protocol with a length prefix for scripts."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L231
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c8d93e807d7aa745
   - id: FEAT-OFFICIAL-MCP-REGISTRY-001
     kind: feature
     source_slug: official-mcp-registry
@@ -422505,6 +422837,226 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 116d0524ff956bed
+  - id: PAIN-OCTRON-001
+    kind: pain-point
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Closed binary
+    summary: Terms forbid reverse-engineer of proprietary parts except where law blocks that limit. Sharbh can study public docs and UX only.
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L128
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f594c8475988b412
+  - id: PAIN-OCTRON-002
+    kind: pain-point
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Account required
+    summary: Download and octron run need a Quattrobit account even when the desktop price is $0.
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L129
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f86b1a544ff5aebd
+  - id: PAIN-OCTRON-003
+    kind: pain-point
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Security and Sandboxing
+    title: Host-equivalent plugins
+    summary: "A trusted plugin can run any command the user can run. Consent is a prompt, not a sandbox."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L130
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7b85f93dd74389fd
+  - id: PAIN-OCTRON-004
+    kind: pain-point
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: bypass mode
+    summary: "--permission-mode bypass never asks. Settings can forbid it with bypass_disabled."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L131
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e1cbb760a76c7ab0
+  - id: PAIN-OCTRON-005
+    kind: pain-point
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Vendor CLI coupling
+    summary: "Claude Code, Codex, Copilot, Antigravity, and Grok Build stay external programs. Their flags can change without an Octron release."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L132
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: "6444099606733868"
+  - id: PAIN-OCTRON-006
+    kind: pain-point
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: "No TUI, IDE, or TV"
+    summary: SSH-only work and in-app code edits need other tools.
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L133
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0fd28a0efd504e1d
+  - id: PAIN-OCTRON-007
+    kind: pain-point
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Terminal and Multiplexer
+    title: Managed Spire not live
+    summary: The privacy policy reserves hosted Spires. That provider list is empty until the service ships.
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L134
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 250af6fa21386d7e
+  - id: PAIN-OCTRON-008
+    kind: pain-point
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: A closed Host Runtime with no public source and a reverse-engineer limit in the terms.
+    summary: A closed Host Runtime with no public source and a reverse-engineer limit in the terms.
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L244
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eaeb0bb82c594826
+  - id: PAIN-OCTRON-009
+    kind: pain-point
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: An account service as a requirement for local download and local runs.
+    summary: An account service as a requirement for local download and local runs.
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L245
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 714451fbd7f29a32
+  - id: PAIN-OCTRON-010
+    kind: pain-point
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Plugin programs that run with the full user rights after one consent prompt.
+    summary: Plugin programs that run with the full user rights after one consent prompt.
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L246
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 681ffcd80b094787
+  - id: PAIN-OCTRON-011
+    kind: pain-point
+    source_slug: octron
+    source_name: Octron
+    verdict: Supersede
+    domain: Multi-Agent Orchestration
+    title: Clean-room boundary
+    summary: "Sharbh copies zero Octron source, prompts, templates, or protocol schemas."
+    origin: dossier
+    origin_ref: dossiers/octron/README.md#L247
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: high
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2bebb842f9570fd
   - id: PAIN-OFFICIAL-MCP-REGISTRY-001
     kind: pain-point
     source_slug: official-mcp-registry
