@@ -2133,6 +2133,55 @@ mod unix {
         Ok(super::ProximitySurfaceView::disabled())
     }
 
+    pub fn pair_proximity(
+        state_dir: &Path,
+        peer_short_fingerprint: &str,
+        foreground_manual: bool,
+    ) -> Result<serde_json::Value, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(&serde_json::json!({
+            "peer_short_fingerprint": peer_short_fingerprint,
+            "foreground_manual": foreground_manual,
+        }))
+        .map_err(|e| WebError::BadRequest(format!("Invalid proximity pair payload: {e}")))?;
+        let raw = client
+            .call_raw(rpc_kind::CMD_PROXIMITY_PAIR, body)
+            .map_err(|e| {
+                let msg = LinearSecretMatcher::new().redact(&e.to_string()).0;
+                WebError::BadRequest(format!(
+                    "srxd RPC error ({:#06x}): {msg}",
+                    rpc_kind::CMD_PROXIMITY_PAIR
+                ))
+            })?;
+        serde_json::from_slice(&raw)
+            .map_err(|e| WebError::BadRequest(format!("Invalid proximity pair response: {e}")))
+    }
+
+    pub fn enqueue_proximity(
+        state_dir: &Path,
+        byte_len: u64,
+        confirm_large: bool,
+        change_id: Option<&str>,
+    ) -> Result<super::ProximitySurfaceView, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(&serde_json::json!({
+            "byte_len": byte_len,
+            "confirm_large": confirm_large,
+            "change_id": change_id,
+        }))
+        .map_err(|e| WebError::BadRequest(format!("Invalid proximity enqueue payload: {e}")))?;
+        let bytes = client
+            .call_raw(rpc_kind::CMD_PROXIMITY_ENQUEUE, body)
+            .map_err(|e| {
+                let msg = LinearSecretMatcher::new().redact(&e.to_string()).0;
+                WebError::BadRequest(format!(
+                    "srxd RPC error ({:#06x}): {msg}",
+                    rpc_kind::CMD_PROXIMITY_ENQUEUE
+                ))
+            })?;
+        Ok(super::decode_proximity_status_bytes(&bytes))
+    }
+
     pub fn query_identity_status(
         state_dir: &Path,
         egress: super::EgressTier,
@@ -4381,6 +4430,76 @@ pub fn disable_daemon_proximity(
     #[cfg(not(unix))]
     {
         let _ = (state_dir, valid_reason);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Pairs one foreground manual BLE 5 proximity peer on `srxd`, failing closed under `AirgapLocal`.
+pub fn pair_daemon_proximity(
+    state_dir: &Path,
+    egress: EgressTier,
+    peer_short_fingerprint: &str,
+    foreground_manual: bool,
+) -> Result<serde_json::Value, WebError> {
+    if egress == EgressTier::AirgapLocal {
+        return Err(WebError::Forbidden(
+            "BLE proximity pairing is blocked under AirgapLocal.".to_owned(),
+        ));
+    }
+    if !foreground_manual {
+        return Err(WebError::BadRequest(
+            "Proximity pairing requires foreground_manual=true.".to_owned(),
+        ));
+    }
+    if !(4..=64).contains(&peer_short_fingerprint.len())
+        || !peer_short_fingerprint
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err(WebError::BadRequest(
+            "peer_short_fingerprint must be 4..=64 ASCII alphanumeric or '-' chars.".to_owned(),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        unix::pair_proximity(state_dir, peer_short_fingerprint, foreground_manual)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, peer_short_fingerprint, foreground_manual);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Enqueues a bounded proximity payload on `srxd`, failing closed under `AirgapLocal`.
+pub fn enqueue_daemon_proximity(
+    state_dir: &Path,
+    egress: EgressTier,
+    byte_len: u64,
+    confirm_large: bool,
+    change_id: Option<&str>,
+) -> Result<ProximitySurfaceView, WebError> {
+    if egress == EgressTier::AirgapLocal {
+        return Err(WebError::Forbidden(
+            "BLE proximity enqueue is blocked under AirgapLocal.".to_owned(),
+        ));
+    }
+    if byte_len == 0 {
+        return Err(WebError::BadRequest(
+            "Proximity payload byte_len must be > 0.".to_owned(),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        unix::enqueue_proximity(state_dir, byte_len, confirm_large, change_id)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, byte_len, confirm_large, change_id);
         Err(WebError::Forbidden(
             "Local Unix IPC unavailable on this target.".to_owned(),
         ))

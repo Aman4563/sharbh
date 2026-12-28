@@ -4672,6 +4672,77 @@ done\n",
             .unwrap_or_else(|e| panic!("parse status json: {e}"));
         assert_eq!(st_val["radio_active"], true);
 
+        // Pair rejects foreground_manual=false (400) and accepts foreground_manual=true (200).
+        let bad_pair = {
+            let h = spawn_one_shot(Arc::clone(&lan_server));
+            let resp = send_http(
+                lan_addr,
+                "POST",
+                "/api/v1/daemon/proximity/pair",
+                &[
+                    ("Authorization", &auth_hdr),
+                    ("Content-Type", "application/json"),
+                ],
+                r#"{"peer_short_fingerprint":"ab12cd34","foreground_manual":false}"#,
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(bad_pair.status, 400);
+        let ok_pair = {
+            let h = spawn_one_shot(Arc::clone(&lan_server));
+            let resp = send_http(
+                lan_addr,
+                "POST",
+                "/api/v1/daemon/proximity/pair",
+                &[
+                    ("Authorization", &auth_hdr),
+                    ("Content-Type", "application/json"),
+                ],
+                r#"{"peer_short_fingerprint":"ab12cd34","foreground_manual":true}"#,
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(ok_pair.status, 200, "pair body={}", ok_pair.body);
+        let pair_val: Value =
+            serde_json::from_str(&ok_pair.body).unwrap_or_else(|e| panic!("parse pair json: {e}"));
+        assert_eq!(pair_val["paired"], true);
+
+        // Enqueue rejects 80 KiB without confirm_large (400) and accepts with confirm_large=true (200).
+        let bad_enq = {
+            let h = spawn_one_shot(Arc::clone(&lan_server));
+            let resp = send_http(
+                lan_addr,
+                "POST",
+                "/api/v1/daemon/proximity/enqueue",
+                &[
+                    ("Authorization", &auth_hdr),
+                    ("Content-Type", "application/json"),
+                ],
+                r#"{"byte_len":81920,"confirm_large":false,"change_id":"chg-w16"}"#,
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(bad_enq.status, 400);
+        let ok_enq = {
+            let h = spawn_one_shot(Arc::clone(&lan_server));
+            let resp = send_http(
+                lan_addr,
+                "POST",
+                "/api/v1/daemon/proximity/enqueue",
+                &[
+                    ("Authorization", &auth_hdr),
+                    ("Content-Type", "application/json"),
+                ],
+                r#"{"byte_len":81920,"confirm_large":true,"change_id":"chg-w16"}"#,
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(ok_enq.status, 200, "enqueue body={}", ok_enq.body);
+
         let dis_http = {
             let h = spawn_one_shot(Arc::clone(&lan_server));
             let resp = send_http(
