@@ -314,7 +314,7 @@ fn build_header_line<'a>(
         };
         p4_meta.push((badge, style));
     }
-    if include_usage && let Some((badge, alert)) = format_tui_quota_header_badge(app) {
+    if let Some((badge, alert)) = format_tui_quota_header_badge(app) {
         let style = if alert {
             safety_badge_style_for_palette(spec, false, app.output_cap)
         } else {
@@ -2176,7 +2176,7 @@ pub(crate) fn format_tui_quota_header_badge(app: &TuiApp) -> Option<(String, boo
         && pool
             .accounts
             .iter()
-            .all(|a| a.status != "active" || a.draining)
+            .all(|a| !matches!(a.status.as_str(), "active" | "healthy") || a.draining)
     {
         return Some(("[QUOTA:EXHAUSTED]".to_owned(), true));
     }

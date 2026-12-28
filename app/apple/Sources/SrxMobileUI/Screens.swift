@@ -2971,7 +2971,7 @@ struct QuotaScreen: View {
                     ForEach(pool.accounts, id: \.accountFp) { acct in
                         let drainLabel = acct.draining ? "Undrain" : "Drain"
                         let drainAction = acct.draining ? "undrain" : "drain"
-                        let resetLabel = (acct.status != "active" || acct.consecutiveFaults > 0) ? "Test & Restore" : "Reset"
+                        let resetLabel = ((acct.status != "active" && acct.status != "healthy") || acct.consecutiveFaults > 0) ? "Test & Restore" : "Reset"
                         VStack(alignment: .leading, spacing: 6) {
                             Text("\(acct.provider) · \(acct.handleLabel) (\(acct.accountFp))")
                                 .font(.subheadline.bold())

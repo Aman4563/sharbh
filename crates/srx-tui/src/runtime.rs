@@ -7188,7 +7188,7 @@ fn format_pool_exhaustion_line(
             .any(|w| is_window_actively_exhausted(w, now_ns));
         let in_future_cooldown = acct.cooldown_until_ns.is_some_and(|cd| cd > now_ns);
 
-        if acct.status == "active" && !acct.draining && !any_window_exhausted && !in_future_cooldown
+        if matches!(acct.status.as_str(), "active" | "healthy") && !acct.draining && !any_window_exhausted && !in_future_cooldown
         {
             return None;
         }
@@ -7197,7 +7197,7 @@ fn format_pool_exhaustion_line(
                 quarantined += 1;
                 true
             }
-            "reauth_required" => {
+            "reauth_required" | "auth_expired" => {
                 reauth += 1;
                 true
             }

@@ -1082,7 +1082,7 @@ impl SharbhDesktopView {
                     reason.to_owned()
                 } else if acct.status == "quarantined" {
                     "403 permanent quarantine".to_owned()
-                } else if acct.status == "reauth_required" {
+                } else if matches!(acct.status.as_str(), "reauth_required" | "auth_expired") {
                     "401 re-auth required".to_owned()
                 } else if acct.status == "cooldown" {
                     "rate-limit cooldown".to_owned()

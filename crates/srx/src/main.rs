@@ -6925,7 +6925,7 @@ fn format_pool_exhaustion_summary(
                     .collect()
             })
             .unwrap_or_default();
-        let all_windows_empty = !acct_windows.is_empty() && acct_windows.iter().all(|w| {
+        let any_window_empty = acct_windows.iter().any(|w| {
             let req_empty =
                 matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
             let tok_empty =
@@ -6933,13 +6933,13 @@ fn format_pool_exhaustion_summary(
             req_empty || tok_empty
         });
 
-        if acct.status == "active" && !acct.draining && !all_windows_empty {
+        if matches!(acct.status.as_str(), "active" | "healthy") && !acct.draining && !any_window_empty {
             return None;
         }
         match acct.status.as_str() {
             "quarantined" => quarantined += 1,
             "cooldown" => cooldown += 1,
-            "reauth_required" => reauth += 1,
+            "reauth_required" | "auth_expired" => reauth += 1,
             _ if acct.draining => draining += 1,
             _ => exhausted += 1,
         }

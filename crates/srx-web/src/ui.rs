@@ -8898,7 +8898,7 @@ fn pool_exhaustion_summary(
                     .collect()
             })
             .unwrap_or_default();
-        let all_windows_empty = !acct_windows.is_empty() && acct_windows.iter().all(|w| {
+        let any_window_empty = acct_windows.iter().any(|w| {
             let req_empty =
                 matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
             let tok_empty =
@@ -8906,13 +8906,13 @@ fn pool_exhaustion_summary(
             req_empty || tok_empty
         });
 
-        if acct.status == "active" && !acct.draining && !all_windows_empty {
+        if matches!(acct.status.as_str(), "active" | "healthy") && !acct.draining && !any_window_empty {
             return None;
         }
         match acct.status.as_str() {
             "quarantined" => quarantined += 1,
             "cooldown" => cooldown += 1,
-            "reauth_required" => reauth += 1,
+            "reauth_required" | "auth_expired" => reauth += 1,
             _ if acct.draining => draining += 1,
             _ => exhausted += 1,
         }
@@ -9048,7 +9048,7 @@ fn render_quota_pool_card(
         let drain_lbl = if acct.draining { "draining" } else { "nominal" };
         let status_cls = match acct.status.as_str() {
             "quarantined" => "badge badge-bad",
-            "cooldown" | "reauth_required" => "badge badge-warn",
+            "cooldown" | "reauth_required" | "auth_expired" => "badge badge-warn",
             _ if acct.draining => "badge badge-warn",
             _ => "badge badge-ok",
         };
@@ -9073,7 +9073,7 @@ fn render_quota_pool_card(
         } else {
             ("drain", "Drain")
         };
-        let reset_btn_lbl = if acct.status != "active" || acct.consecutive_faults > 0 {
+        let reset_btn_lbl = if !matches!(acct.status.as_str(), "active" | "healthy") || acct.consecutive_faults > 0 {
             "Test &amp; Restore"
         } else {
             "Reset"

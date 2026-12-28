@@ -2548,18 +2548,18 @@ object QuotaFormatting {
 
         for (acct in pool.accounts) {
             val acctWindows = summary?.windows?.filter { it.accountFp == acct.accountFp } ?: emptyList()
-            val allEmpty = acctWindows.isNotEmpty() && acctWindows.all { w ->
+            val anyEmpty = acctWindows.any { w ->
                 val reqEmpty = w.remainingRequests == 0L && (w.limitRequests ?: 0L) > 0L
                 val tokEmpty = w.remainingTokens == 0L && (w.limitTokens ?: 0L) > 0L
                 reqEmpty || tokEmpty
             }
-            if (acct.status == "active" && !acct.draining && !allEmpty) {
+            if ((acct.status == "active" || acct.status == "healthy") && !acct.draining && !anyEmpty) {
                 return null
             }
             when (acct.status) {
                 "quarantined" -> quarantined += 1
                 "cooldown" -> cooldown += 1
-                "reauth_required" -> reauth += 1
+                "reauth_required", "auth_expired" -> reauth += 1
                 else -> if (acct.draining) draining += 1 else exhausted += 1
             }
             val cd = acct.cooldownUntilNs

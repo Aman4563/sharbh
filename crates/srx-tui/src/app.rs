@@ -2721,8 +2721,8 @@ impl TuiApp {
                         code
                     } else if acct.status == "quarantined" {
                         "quarantined"
-                    } else if acct.status == "reauth_required" {
-                        "reauth_required"
+                    } else if matches!(acct.status.as_str(), "reauth_required" | "auth_expired") {
+                        acct.status.as_str()
                     } else if acct.status == "cooldown" {
                         "cooldown"
                     } else if acct.draining {

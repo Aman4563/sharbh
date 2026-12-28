@@ -2751,18 +2751,18 @@ public enum QuotaFormatting {
 
         for acct in pool.accounts {
             let acctWindows = summary?.windows.filter { $0.accountFp == acct.accountFp } ?? []
-            let allEmpty = !acctWindows.isEmpty && acctWindows.allSatisfy { w in
+            let anyEmpty = acctWindows.contains { w in
                 let reqEmpty = (w.remainingRequests == 0 && (w.limitRequests ?? 0) > 0)
                 let tokEmpty = (w.remainingTokens == 0 && (w.limitTokens ?? 0) > 0)
                 return reqEmpty || tokEmpty
             }
-            if acct.status == "active" && !acct.draining && !allEmpty {
+            if (acct.status == "active" || acct.status == "healthy") && !acct.draining && !anyEmpty {
                 return nil
             }
             switch acct.status {
             case "quarantined": quarantined += 1
             case "cooldown": cooldown += 1
-            case "reauth_required": reauth += 1
+            case "reauth_required", "auth_expired": reauth += 1
             default:
                 if acct.draining {
                     draining += 1
