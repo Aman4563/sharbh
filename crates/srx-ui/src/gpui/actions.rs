@@ -320,7 +320,12 @@ impl SharbhDesktopView {
             ("Debug: Refresh Stack & Variables", "Refresh", "refresh"),
             ("REPL: Grant Trust", "Trust", "shield"),
             ("REPL: Run Active Cell", "REPL", "terminal"),
+            ("REPL: Interrupt Kernel", "REPL", "x"),
+            ("REPL: Restart Kernel", "REPL", "refresh"),
             ("Remote: List Sessions", "SSH/WSL", "globe"),
+            ("Remote: Connect Session", "Remote", "globe"),
+            ("Remote: Disconnect Session", "Remote", "x"),
+            ("Remote: Forward Port", "Remote", "globe"),
             ("Extensions: Manage WASI Plugins", "WASI", "layers"),
             ("Collab: Follow / Unfollow Peer", "P2P", "users"),
             ("Collab: Toggle Call Mute", "Audio", "mic"),
@@ -1341,8 +1346,28 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("repl: run cell");
                 self.apply_action_status(res);
             }
+            "REPL: Interrupt Kernel" => {
+                let res = self.execute_palette_action("repl: interrupt");
+                self.apply_action_status(res);
+            }
+            "REPL: Restart Kernel" => {
+                let res = self.execute_palette_action("repl: restart");
+                self.apply_action_status(res);
+            }
             "Remote: List Sessions" => {
                 let res = self.execute_palette_action("remote: list");
+                self.apply_action_status(res);
+            }
+            "Remote: Connect Session" => {
+                let res = self.execute_palette_action("remote: connect");
+                self.apply_action_status(res);
+            }
+            "Remote: Disconnect Session" => {
+                let res = self.execute_palette_action("remote: disconnect");
+                self.apply_action_status(res);
+            }
+            "Remote: Forward Port" => {
+                let res = self.execute_palette_action("remote: forward port");
                 self.apply_action_status(res);
             }
             "Extensions: Manage WASI Plugins" => {
@@ -2582,6 +2607,15 @@ impl SharbhDesktopView {
                     self.status_message = format!("Queued REPL cell #{cell_id}.");
                 }
             }
+            "repl: interrupt" => {
+                self.zed_repl.interrupt(kiosk)?;
+                self.status_message = "Interrupted REPL kernel.".to_owned();
+            }
+            "repl: restart" => {
+                self.zed_repl.restart(kiosk)?;
+                self.zed_repl.session_id = None;
+                self.status_message = "Restarted REPL kernel.".to_owned();
+            }
             "remote: list" => {
                 self.inspector_open = true;
                 self.active_drawer_tool = srx_kit::ToolId::BackgroundTasks;
@@ -2619,6 +2653,65 @@ impl SharbhDesktopView {
                         "Remote sessions: {connected}/{total} connected (SSH, WSL 2 vsock, DevContainer)."
                     );
                 }
+            }
+            "remote: connect" => {
+                let entry = self
+                    .zed_remote
+                    .sessions()
+                    .iter()
+                    .find(|s| !s.connected)
+                    .cloned()
+                    .unwrap_or_else(|| crate::zed_runtime::RemoteSessionEntry {
+                        id: "ssh-local".to_owned(),
+                        label: "ssh-local".to_owned(),
+                        kind: crate::zed_runtime::RemoteTargetKind::Ssh,
+                        transport: "ssh".to_owned(),
+                        trusted: true,
+                        connected: false,
+                        forwarded_ports: Vec::new(),
+                    });
+                let label = entry.label.clone();
+                self.zed_remote.connect(entry, kiosk)?;
+                self.status_message = format!("Connected remote session '{label}'.");
+            }
+            "remote: disconnect" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let id = self
+                    .zed_remote
+                    .sessions()
+                    .iter()
+                    .find(|s| s.connected)
+                    .map(|s| s.id.clone())
+                    .ok_or_else(|| {
+                        SurfaceError::Platform("no connected remote session".to_owned())
+                    })?;
+                self.zed_remote.disconnect(&id, kiosk)?;
+                self.status_message = format!("Disconnected remote session '{id}'.");
+            }
+            "remote: forward port" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let raw = self.editor_line_buf.trim();
+                let port: u16 = if raw.is_empty() {
+                    8080
+                } else {
+                    raw.parse::<u16>().map_err(|_| {
+                        SurfaceError::Platform(format!("invalid port '{raw}'"))
+                    })?
+                };
+                let id = self
+                    .zed_remote
+                    .sessions()
+                    .first()
+                    .map(|s| s.id.clone())
+                    .ok_or_else(|| {
+                        SurfaceError::Platform("no remote session available".to_owned())
+                    })?;
+                self.zed_remote.forward_port(&id, port, kiosk)?;
+                self.status_message = format!("Forwarded port {port} on '{id}'.");
             }
             "extensions: manage" => {
                 let _ = self.open_tool(srx_kit::ToolId::Plugins);

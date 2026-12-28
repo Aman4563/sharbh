@@ -8626,3 +8626,88 @@ fn zed_phase28_inline_assistant_start_regenerate_accept_and_kiosk_guard() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase28_repl_remote_and_delta_workbench_controls() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p28b-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("main.rs"), "fn main() {}\n");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+
+    // 1. REPL lifecycle: trust -> run cell -> interrupt -> restart.
+    assert!(view.execute_palette_action("repl: grant trust").is_ok());
+    assert!(view.execute_palette_action("repl: run cell").is_ok());
+    assert_eq!(view.zed_repl.cells().len(), 1);
+    assert!(view.execute_palette_action("repl: interrupt").is_ok());
+    assert!(view.zed_repl.interrupted);
+    assert!(view.execute_palette_action("repl: restart").is_ok());
+    assert!(!view.zed_repl.interrupted);
+    assert!(view.zed_repl.cells().is_empty());
+    assert!(view.zed_repl.session_id.is_none());
+
+    // 2. Remote lifecycle: connect -> forward port (3000 ok, 0 rejected) -> disconnect.
+    assert!(view.execute_palette_action("remote: connect").is_ok());
+    assert_eq!(view.zed_remote.sessions().len(), 1);
+    assert!(view.zed_remote.sessions()[0].connected);
+    view.editor_line_buf = "3000".to_owned();
+    assert!(view.execute_palette_action("remote: forward port").is_ok());
+    assert_eq!(view.zed_remote.sessions()[0].forwarded_ports, vec![3000]);
+    view.editor_line_buf = "0".to_owned();
+    assert!(view.execute_palette_action("remote: forward port").is_err());
+    assert!(view.execute_palette_action("remote: disconnect").is_ok());
+    assert!(!view.zed_remote.sessions()[0].connected);
+
+    // 3. Delta provenance: fork -> switch -> share link.
+    let wt_before = view.zed_delta.worktrees().len();
+    assert!(view.execute_palette_action("delta: fork worktree").is_ok());
+    assert!(view.zed_delta.worktrees().len() > wt_before);
+    assert!(
+        view.execute_palette_action("delta: switch worktree")
+            .is_ok()
+    );
+    assert!(
+        view.execute_palette_action("delta: share thread link")
+            .is_ok()
+    );
+
+    // 4. TV kiosk blocks all mutating REPL, Remote, and Delta controls.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    for act in [
+        "repl: interrupt",
+        "repl: restart",
+        "remote: connect",
+        "remote: disconnect",
+        "remote: forward port",
+        "delta: fork worktree",
+    ] {
+        assert!(
+            matches!(
+                kiosk.execute_palette_action(act),
+                Err(SurfaceError::TvKioskReadOnly)
+            ),
+            "expected TV kiosk refusal for {act}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

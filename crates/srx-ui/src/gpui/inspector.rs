@@ -2214,13 +2214,95 @@ fn render_agents_body(
                 view.zed_delta.settings.theme.mode.label(),
                 view.zed_delta.snippets.entries().len()
             )))
-            .child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
-                "Thread: {} · {} ops · {} vwt · {} comments",
-                view.zed_delta.settings.layout_style.label(),
-                view.zed_delta.ops().len(),
-                view.zed_delta.worktrees().len(),
-                view.zed_delta.open_comments_for_active_thread().len()
-            )))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
+                        "Thread: {} · {} ops · {} vwt · {} comments",
+                        view.zed_delta.settings.layout_style.label(),
+                        view.zed_delta.ops().len(),
+                        view.zed_delta.worktrees().len(),
+                        view.zed_delta.open_comments_for_active_thread().len()
+                    )))
+                    .when(!kiosk, |el| {
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id("insp-zed-delta-fork")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this
+                                                .execute_palette_action("delta: fork worktree");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Fork"),
+                                )
+                                .child(
+                                    div()
+                                        .id("insp-zed-delta-switch")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this
+                                                .execute_palette_action("delta: switch worktree");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Switch"),
+                                )
+                                .child(
+                                    div()
+                                        .id("insp-zed-delta-rewind")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this
+                                                .execute_palette_action("delta: rewind worktree");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Rewind"),
+                                )
+                                .child(
+                                    div()
+                                        .id("insp-zed-delta-share")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this.execute_palette_action(
+                                                "delta: share thread link",
+                                            );
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Share"),
+                                ),
+                        )
+                    }),
+            )
             .child(
                 div()
                     .flex()
@@ -2331,6 +2413,38 @@ fn render_agents_body(
                                         }))
                                         .child("Run"),
                                 )
+                                .child(
+                                    div()
+                                        .id("insp-zed-repl-interrupt")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res =
+                                                this.execute_palette_action("repl: interrupt");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Int"),
+                                )
+                                .child(
+                                    div()
+                                        .id("insp-zed-repl-restart")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res =
+                                                this.execute_palette_action("repl: restart");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Restart"),
+                                )
                             })
                             .child(
                                 div()
@@ -2349,12 +2463,94 @@ fn render_agents_body(
                             ),
                     ),
             )
-            .children(view.zed_remote.sessions().iter().take(4).map(|s| {
-                let state = if s.connected { "connected" } else { "idle" };
+            .children(view.zed_repl.cells().iter().rev().take(3).map(|c| {
+                let summary: String = c.output.chars().take(48).collect();
                 div()
                     .text_color(rgba8(chrome.fg_muted))
-                    .child(format!("  {} · {} · {state}", s.label, s.transport))
+                    .child(format!("  #{} {summary}", c.id))
             }))
+            .children(
+                view.zed_remote
+                    .sessions()
+                    .iter()
+                    .take(4)
+                    .enumerate()
+                    .map(|(idx, s)| {
+                        let state = if s.connected { "connected" } else { "idle" };
+                        let ports_suffix = if s.forwarded_ports.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" (+{} ports)", s.forwarded_ports.len())
+                        };
+                        let toggle_label = if s.connected { "Disconnect" } else { "Connect" };
+                        let toggle_entry = s.clone();
+                        let toggle_id = s.id.clone();
+                        let was_connected = s.connected;
+                        let port_id = s.id.clone();
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(div().text_color(rgba8(chrome.fg_muted)).child(format!(
+                                "  {} · {} · {state}{ports_suffix}",
+                                s.label, s.transport
+                            )))
+                            .when(!kiosk, |el| {
+                                el.child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "insp-zed-remote-toggle-{idx}"
+                                                )))
+                                                .px_1()
+                                                .rounded(px(chip_r))
+                                                .hover(|st| st.bg(rgba8(chrome.bg_hover)))
+                                                .text_color(rgba8(chrome.accent_primary))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let k = this.shell.is_kiosk_tv();
+                                                    let res = if was_connected {
+                                                        this.zed_remote.disconnect(&toggle_id, k)
+                                                    } else {
+                                                        this.zed_remote
+                                                            .connect(toggle_entry.clone(), k)
+                                                    };
+                                                    this.apply_action_status(res);
+                                                    cx.notify();
+                                                }))
+                                                .child(toggle_label),
+                                        )
+                                        .child(
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "insp-zed-remote-port-{idx}"
+                                                )))
+                                                .px_1()
+                                                .rounded(px(chip_r))
+                                                .hover(|st| st.bg(rgba8(chrome.bg_hover)))
+                                                .text_color(rgba8(chrome.accent_primary))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let k = this.shell.is_kiosk_tv();
+                                                    let res = this
+                                                        .zed_remote
+                                                        .forward_port(&port_id, 8080, k);
+                                                    this.apply_action_status(res);
+                                                    cx.notify();
+                                                }))
+                                                .child("+8080"),
+                                        ),
+                                )
+                            })
+                    }),
+            )
             .child(
                 div()
                     .flex()
