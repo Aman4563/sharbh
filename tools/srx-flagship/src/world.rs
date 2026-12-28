@@ -3,7 +3,7 @@
 use crate::core::sim::{
     BowlMutator, BreakerMutator, CrossMutator, CycleMutator, DriftMutator, GolfMutator,
     HockeyMutator, Match3Mutator, MazeMutator, PinballMutator, PoolMutator, RollMutator,
-    RunnerMutator, StackMutator, StarMutator, TowerMutator, WorldPack,
+    RunnerMutator, StackMutator, StarMutator, TankMutator, TowerMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -75,6 +75,10 @@ impl WorldPack for SharbhWorld {
         "CYBER CROSS"
     }
 
+    fn tank_title(self) -> &'static str {
+        "CYBER TANK"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -137,6 +141,10 @@ impl WorldPack for SharbhWorld {
 
     fn cross_mutator(self) -> CrossMutator {
         CrossMutator::CedarFreeze
+    }
+
+    fn tank_mutator(self) -> TankMutator {
+        TankMutator::CedarShield
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -272,6 +280,10 @@ impl WorldPack for SharbhWorld {
 
     fn cross_caption_start(self) -> &'static str {
         "WASD/Arrows hop lanes, Space/B triggers Cedar Freeze to halt traffic. Reach sanctuary."
+    }
+
+    fn tank_caption_start(self) -> &'static str {
+        "Arrows/WASD drive and steer, Space/click fires ricochet shell, B raises Cedar Shield."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

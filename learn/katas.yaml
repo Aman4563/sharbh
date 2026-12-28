@@ -32,3 +32,5 @@ kata: 15-roll-tilt-clamp|architect|intermediate|rustc_test|main.rs|clamps_non_fi
 hint: 15-roll-tilt-clamp|Check tx.is_finite() and ty.is_finite(), compute tx.hypot(ty), and divide by mag when mag > 1.0.
 kata: 16-cross-lane-guard|developer|beginner|rustc_test|main.rs|guards_lane_bounds_and_stasis_override|Guard Lane Step and Stasis Window|Reject out-of-bounds lanes and vehicle collisions unless stasis is active.
 hint: 16-cross-lane-guard|Return lane < lanes && (!vehicle_hit || stasis_active).
+kata: 17-tank-ricochet-cap|developer|beginner|rustc_test|main.rs|caps_ricochet_bounces_and_shell_ttl|Cap Shell Ricochet Bounces and TTL|Reject shells that exceed max_bounces or expire with zero remaining TTL.
+hint: 17-tank-ricochet-cap|Return bounces <= max_bounces && ttl_ms > 0.
