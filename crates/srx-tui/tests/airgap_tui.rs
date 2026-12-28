@@ -276,3 +276,133 @@ fn tui_daemon_bridge_syncs_egress_and_proximity_badges_live()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn tui_daemon_bridge_proximity_enable_disable_and_airgap_fail_closed() -> Result<(), String> {
+    use srx_proto::{
+        FrameFlags, KIND_CLIENT_HELLO, KIND_SERVER_HELLO, ProtoVersion, RpcEnvelope, SocketPlane,
+        StreamSeqTracker, read_wire_frame, rpc_kind, write_wire_frame,
+    };
+    use srx_tui::DaemonBridge;
+    use std::os::unix::net::UnixListener;
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("srx-tui-prox-w15-{nanos}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let sock = dir.join("client.sock");
+    let listener = UnixListener::bind(&sock).map_err(|e| e.to_string())?;
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_srv = std::sync::Arc::clone(&stop);
+
+    let bridge = DaemonBridge::new(dir.clone());
+    // AirgapLocal and invalid TTL fail closed before touching the socket.
+    assert!(
+        bridge
+            .enable_proximity(EgressTier::AirgapLocal, Some(60))
+            .is_err()
+    );
+    assert!(
+        bridge
+            .enable_proximity(EgressTier::LanVpnMesh, Some(0))
+            .is_err()
+    );
+    assert!(
+        bridge
+            .enable_proximity(EgressTier::LanVpnMesh, Some(86_401))
+            .is_err()
+    );
+
+    let server = std::thread::spawn(move || {
+        while !stop_srv.load(std::sync::atomic::Ordering::Relaxed) {
+            let Ok((mut s, _)) = listener.accept() else {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                continue;
+            };
+            let _ = s.set_nonblocking(false);
+            let mut rx = StreamSeqTracker::new();
+            let Ok((_h, hello)) = read_wire_frame(&mut s, true, &mut rx) else {
+                continue;
+            };
+            if hello.kind != KIND_CLIENT_HELLO {
+                continue;
+            }
+            let mut sh_bytes = Vec::with_capacity(36);
+            sh_bytes.extend_from_slice(&[1u8, 0u8]);
+            sh_bytes.extend_from_slice(&[3u8; 32]);
+            sh_bytes.extend_from_slice(&[0u8, 0u8]);
+            let sh = RpcEnvelope {
+                proto_version: ProtoVersion::CURRENT,
+                kind: KIND_SERVER_HELLO,
+                body_bytes: sh_bytes,
+                ext_bytes: Vec::new(),
+            };
+            if write_wire_frame(
+                &mut s,
+                SocketPlane::Client,
+                FrameFlags::empty(),
+                0,
+                &sh,
+                true,
+            )
+            .is_err()
+            {
+                continue;
+            }
+            if read_wire_frame(&mut s, true, &mut rx).is_err() {
+                continue;
+            }
+            let mut tx_seq = 1u64;
+            while let Ok((_hdr, req)) = read_wire_frame(&mut s, false, &mut rx) {
+                let body_bytes = match req.kind {
+                    k if k == rpc_kind::CMD_PROXIMITY_ENABLE => {
+                        br#"{"active":true,"remaining_ttl_secs":600,"transport_mode":"l2cap_coc","spool_queued":4,"spool_control":1,"spool_bulk":3,"spool_tombstones":2}"#.to_vec()
+                    }
+                    k if k == rpc_kind::CMD_PROXIMITY_DISABLE => br#"{"active":false}"#.to_vec(),
+                    _ => b"{}".to_vec(),
+                };
+                let resp = RpcEnvelope {
+                    proto_version: ProtoVersion::CURRENT,
+                    kind: req.kind,
+                    body_bytes,
+                    ext_bytes: Vec::new(),
+                };
+                if write_wire_frame(
+                    &mut s,
+                    SocketPlane::Client,
+                    FrameFlags::empty(),
+                    tx_seq,
+                    &resp,
+                    false,
+                )
+                .is_err()
+                {
+                    break;
+                }
+                tx_seq += 1;
+            }
+        }
+    });
+
+    let enabled = bridge.enable_proximity(EgressTier::LanVpnMesh, Some(600))?;
+    assert!(enabled.radio_active);
+    assert_eq!(enabled.ttl_remaining_secs, 600);
+    assert_eq!(
+        enabled.dtn_spool_summary().as_deref(),
+        Some("[BLE:L2CAP] q=4 ctrl=1 bulk=3 tomb=2")
+    );
+
+    let disabled = bridge.disable_proximity(Some("wave15_test"))?;
+    assert!(!disabled.radio_active);
+
+    drop(bridge);
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = server.join();
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

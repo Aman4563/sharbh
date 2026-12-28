@@ -3047,6 +3047,65 @@ impl DaemonBridge {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
+    /// Enables a foreground BLE 5 proximity session (`CMD_PROXIMITY_ENABLE`), failing closed under `AirgapLocal`.
+    #[cfg(unix)]
+    pub fn enable_proximity(
+        &self,
+        egress: srx_proto::EgressTier,
+        ttl_secs: Option<u64>,
+    ) -> Result<srx_kit::ProximitySurfaceView, String> {
+        if egress == srx_proto::EgressTier::AirgapLocal {
+            return Err("BLE proximity is blocked under AirgapLocal".to_owned());
+        }
+        if matches!(ttl_secs, Some(0) | Some(86_401..)) {
+            return Err("Proximity TTL must be within 1..=86400 seconds".to_owned());
+        }
+        #[derive(serde::Serialize)]
+        struct EnableBody {
+            ttl_secs: Option<u64>,
+        }
+        let wire: ProximityStatusWire =
+            self.call_json(rpc_kind::CMD_PROXIMITY_ENABLE, &EnableBody { ttl_secs })?;
+        Ok(proximity_wire_to_view(&wire))
+    }
+
+    #[cfg(not(unix))]
+    pub fn enable_proximity(
+        &self,
+        egress: srx_proto::EgressTier,
+        ttl_secs: Option<u64>,
+    ) -> Result<srx_kit::ProximitySurfaceView, String> {
+        if egress == srx_proto::EgressTier::AirgapLocal {
+            return Err("BLE proximity is blocked under AirgapLocal".to_owned());
+        }
+        if matches!(ttl_secs, Some(0) | Some(86_401..)) {
+            return Err("Proximity TTL must be within 1..=86400 seconds".to_owned());
+        }
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Disables the active foreground BLE 5 proximity session (`CMD_PROXIMITY_DISABLE`).
+    #[cfg(unix)]
+    pub fn disable_proximity(
+        &self,
+        reason: Option<&str>,
+    ) -> Result<srx_kit::ProximitySurfaceView, String> {
+        #[derive(serde::Serialize)]
+        struct DisableBody<'a> {
+            reason: Option<&'a str>,
+        }
+        self.call_raw_ack(rpc_kind::CMD_PROXIMITY_DISABLE, &DisableBody { reason })?;
+        Ok(srx_kit::ProximitySurfaceView::disabled())
+    }
+
+    #[cfg(not(unix))]
+    pub fn disable_proximity(
+        &self,
+        _reason: Option<&str>,
+    ) -> Result<srx_kit::ProximitySurfaceView, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
     /// Queries `CMD_MESH_STATUS` (`0x0B02`) and `CMD_MESH_LIST_PEERS` (`0x0B0D`) from `srxd`.
     #[cfg(unix)]
     pub fn query_mesh_status(&self) -> Result<srx_kit::MeshBannerState, String> {
