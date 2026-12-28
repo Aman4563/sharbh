@@ -186,6 +186,85 @@ impl FoldIndex {
         true
     }
 
+    /// Collapses the innermost fold range covering `line` (or starting on `line`).
+    ///
+    /// Returns `Some(true)` if a range changed to collapsed, `Some(false)` if already collapsed,
+    /// or `None` if no range covers `line`.
+    pub fn fold_at_line(&mut self, line: u64) -> Option<bool> {
+        let idx = self
+            .ranges
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.start_line <= line && line <= r.end_line)
+            .min_by_key(|(_, r)| r.end_line.saturating_sub(r.start_line))
+            .map(|(i, _)| i)?;
+        let changed = !self.ranges[idx].collapsed;
+        self.ranges[idx].collapsed = true;
+        if changed {
+            self.rebuild_hidden();
+        }
+        Some(changed)
+    }
+
+    /// Expands the innermost collapsed fold range covering `line` (or starting on `line`).
+    ///
+    /// Returns `Some(true)` if a range changed to expanded, `Some(false)` if none were collapsed,
+    /// or `None` if no range covers `line`.
+    pub fn unfold_at_line(&mut self, line: u64) -> Option<bool> {
+        if !self
+            .ranges
+            .iter()
+            .any(|r| r.start_line <= line && line <= r.end_line)
+        {
+            return None;
+        }
+        let idx = self
+            .ranges
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.collapsed && r.start_line <= line && line <= r.end_line)
+            .min_by_key(|(_, r)| r.end_line.saturating_sub(r.start_line))
+            .map(|(i, _)| i);
+        let Some(idx) = idx else {
+            return Some(false);
+        };
+        self.ranges[idx].collapsed = false;
+        self.rebuild_hidden();
+        Some(true)
+    }
+
+    /// Collapses ranges at nesting depth `>= level` (1-based) and expands shallower ranges.
+    ///
+    /// Depth `1` is a top-level fold range; depth `2` is directly nested inside depth `1`.
+    /// Returns the number of collapsed ranges after updating.
+    pub fn fold_level(&mut self, level: usize) -> usize {
+        let target = level.max(1);
+        let depths: Vec<usize> = self
+            .ranges
+            .iter()
+            .map(|cur| {
+                let enclosing = self
+                    .ranges
+                    .iter()
+                    .filter(|other| {
+                        other.start_line < cur.start_line && other.end_line >= cur.end_line
+                    })
+                    .count();
+                enclosing.saturating_add(1)
+            })
+            .collect();
+        let mut collapsed_count = 0usize;
+        for (r, depth) in self.ranges.iter_mut().zip(depths) {
+            let collapse = depth >= target;
+            r.collapsed = collapse;
+            if collapse {
+                collapsed_count = collapsed_count.saturating_add(1);
+            }
+        }
+        self.rebuild_hidden();
+        collapsed_count
+    }
+
     /// Collapses every fold range.
     pub fn fold_all(&mut self) {
         for r in &mut self.ranges {
@@ -379,5 +458,44 @@ pub const fn auto_close_pair(ch: char) -> Option<char> {
         '\'' => Some('\''),
         '`' => Some('`'),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wave5m_fold_level_and_line_controls() {
+        let src = "fn outer() {\n    if true {\n        let x = 1;\n    }\n}\n";
+        let buf = RopeBuffer::from_str(src);
+        let mut idx = FoldIndex::new();
+        idx.recompute(&buf);
+        assert_eq!(idx.ranges().len(), 2);
+
+        // Level 2 collapses only the inner `if true` block (depth 2).
+        assert_eq!(idx.fold_level(2), 1);
+        assert!(!idx.is_collapsed(0));
+        assert!(idx.is_collapsed(1));
+        assert!(idx.is_line_hidden(2));
+
+        // Fold innermost block covering line 2 (already collapsed -> Some(false)).
+        assert_eq!(idx.fold_at_line(2), Some(false));
+        // Unfold innermost block covering line 2.
+        assert_eq!(idx.unfold_at_line(2), Some(true));
+        assert!(!idx.is_collapsed(1));
+        assert!(!idx.is_line_hidden(2));
+
+        // Fold level 1 collapses both outer and inner blocks.
+        assert_eq!(idx.fold_level(1), 2);
+        assert!(idx.is_collapsed(0));
+        assert!(idx.is_collapsed(1));
+        // Unfold innermost first, then outer.
+        assert_eq!(idx.unfold_at_line(2), Some(true));
+        assert!(!idx.is_collapsed(1));
+        assert!(idx.is_collapsed(0));
+        assert_eq!(idx.unfold_at_line(2), Some(true));
+        assert!(!idx.is_collapsed(0));
+        assert_eq!(idx.unfold_at_line(2), Some(false));
     }
 }

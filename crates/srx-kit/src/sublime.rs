@@ -127,6 +127,15 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "toggle_setting" => Some("view.toggle_word_wrap"),
         "toggle_minimap" => Some("view.toggle_minimap"),
         "toggle_side_bar" => Some("view.toggle_sidebar"),
+        "fold" => Some("editor.fold_current"),
+        "unfold" => Some("editor.unfold_current"),
+        "fold_all" => Some("editor.fold_all"),
+        "unfold_all" => Some("editor.unfold_all"),
+        "fold_by_level" => Some("editor.fold_level_2"),
+        "close" => Some("editor.close_tab"),
+        "reopen_last_file" => Some("editor.reopen_closed_tab"),
+        "next_view" => Some("editor.next_tab"),
+        "prev_view" => Some("editor.prev_tab"),
         _ => None,
     }
 }
@@ -193,6 +202,15 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "view.toggle_word_wrap"
             | "view.toggle_minimap"
             | "view.toggle_sidebar"
+            | "editor.fold_current"
+            | "editor.unfold_current"
+            | "editor.fold_all"
+            | "editor.unfold_all"
+            | "editor.fold_level_2"
+            | "editor.close_tab"
+            | "editor.reopen_closed_tab"
+            | "editor.next_tab"
+            | "editor.prev_tab"
     )
 }
 
@@ -2286,5 +2304,24 @@ command = "editor.add_next_match"
             }
         );
         Ok(())
+    }
+
+    #[test]
+    fn wave5m_fold_and_tab_command_mappings() {
+        let cases = [
+            ("fold", "editor.fold_current"),
+            ("unfold", "editor.unfold_current"),
+            ("fold_all", "editor.fold_all"),
+            ("unfold_all", "editor.unfold_all"),
+            ("fold_by_level", "editor.fold_level_2"),
+            ("close", "editor.close_tab"),
+            ("reopen_last_file", "editor.reopen_closed_tab"),
+            ("next_view", "editor.next_tab"),
+            ("prev_view", "editor.prev_tab"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
     }
 }
