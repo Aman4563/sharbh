@@ -259,6 +259,12 @@ fn lsp_live_lifecycle_and_secret_scrubbing_via_srx_index_worker() {
     );
     assert_eq!(actions.actions.len(), 1);
     assert!(actions.actions[0].is_preferred);
+    assert_eq!(actions.actions[0].edits.len(), 1);
+    assert!(
+        actions.actions[0].edits[0].edits[0]
+            .new_text
+            .contains("use crate::compute_delta_hash;")
+    );
 
     let syms: LspDocSymbolsResp = call_json(
         &rt,

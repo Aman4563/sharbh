@@ -366,10 +366,31 @@ impl LspSessionManager {
         Ok(LspCodeActionsResp {
             actions: actions
                 .into_iter()
-                .map(|a| LspCodeActionDto {
-                    title: self.scrub(&a.title),
-                    kind: a.kind.map(|k| self.scrub(&k)),
-                    is_preferred: a.is_preferred,
+                .map(|a| {
+                    let edits = a
+                        .edit
+                        .map(|we| {
+                            we.changes
+                                .into_iter()
+                                .map(|(uri, file_edits)| LspFileEditsDto {
+                                    uri,
+                                    edits: file_edits
+                                        .into_iter()
+                                        .map(|e| LspTextEditDto {
+                                            range: from_range(e.range),
+                                            new_text: e.new_text,
+                                        })
+                                        .collect(),
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    LspCodeActionDto {
+                        title: self.scrub(&a.title),
+                        kind: a.kind.map(|k| self.scrub(&k)),
+                        is_preferred: a.is_preferred,
+                        edits,
+                    }
                 })
                 .collect(),
         })

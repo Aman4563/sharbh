@@ -113,11 +113,29 @@ fn main() -> ExitCode {
                     "message": "leaked token=ghp_1234567890abcdefghijklmnopqrstuvwx"
                 }]
             }),
-            "textDocument/codeAction" => json!([{
-                "title": "Import compute_delta_hash",
-                "kind": "quickfix",
-                "isPreferred": true
-            }]),
+            "textDocument/codeAction" => {
+                let uri = params
+                    .and_then(|p| p.get("textDocument"))
+                    .and_then(|t| t.get("uri"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("file:///src/lib.rs");
+                json!([{
+                    "title": "Import compute_delta_hash",
+                    "kind": "quickfix",
+                    "isPreferred": true,
+                    "edit": {
+                        "changes": {
+                            uri: [{
+                                "range": {
+                                    "start": { "line": 0, "character": 0 },
+                                    "end": { "line": 0, "character": 0 }
+                                },
+                                "newText": "use crate::compute_delta_hash;\n"
+                            }]
+                        }
+                    }
+                }])
+            }
             "textDocument/documentSymbol" => json!([{
                 "name": "compute_delta_hash",
                 "kind": 12,

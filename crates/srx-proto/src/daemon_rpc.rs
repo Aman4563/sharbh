@@ -6170,6 +6170,8 @@ pub struct LspCodeActionDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     pub is_preferred: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<LspFileEditsDto>,
 }
 
 /// Document symbol DTO returned by `CMD_LSP_DOC_SYMBOLS` (`0x0838`).
@@ -6679,5 +6681,25 @@ mod dap_rpc_tests {
             serde_json::from_str::<LspInlayHintsResp>(&encoded).ok(),
             Some(hints)
         );
+        let action_with_edits = LspCodeActionDto {
+            title: String::from("Add import"),
+            kind: Some(String::from("quickfix")),
+            is_preferred: true,
+            edits: alloc::vec![LspFileEditsDto {
+                uri: String::from("file:///repo/src/lib.rs"),
+                edits: alloc::vec![LspTextEditDto {
+                    range: LspRangeDto::default(),
+                    new_text: String::from("use crate::foo;\n"),
+                }],
+            }],
+        };
+        let encoded = serde_json::to_string(&action_with_edits).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<LspCodeActionDto>(&encoded).ok(),
+            Some(action_with_edits)
+        );
+        let legacy =
+            serde_json::from_str::<LspCodeActionDto>(r#"{"title":"Legacy","is_preferred":false}"#);
+        assert!(legacy.is_ok_and(|a| a.edits.is_empty()));
     }
 }
