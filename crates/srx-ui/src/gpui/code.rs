@@ -1611,12 +1611,13 @@ pub fn render_code_pane(
                 .enumerate()
                 .map(|(i, c)| (i, c.label.clone(), c.detail.clone()))
                 .collect();
-            let lsp_code_actions: Vec<(String, bool)> = if lsp_completions.is_empty() {
+            let lsp_code_actions: Vec<(usize, String, bool)> = if lsp_completions.is_empty() {
                 lsp_overlay
                     .code_actions
                     .iter()
                     .take(6)
-                    .map(|a| (a.title.clone(), a.is_preferred))
+                    .enumerate()
+                    .map(|(i, a)| (i, a.title.clone(), a.is_preferred))
                     .collect()
             } else {
                 Vec::new()
@@ -1838,16 +1839,30 @@ pub fn render_code_pane(
                                 .child(text),
                         );
                     }
-                    for (title, preferred) in lsp_code_actions.clone() {
+                    for (idx, title, preferred) in lsp_code_actions.clone() {
                         let prefix = if preferred { "★ " } else { "" };
                         popup = popup.child(
                             div()
+                                .id(SharedString::from(format!("code-lsp-act-{idx}")))
                                 .px_2()
+                                .rounded(px(chip_r))
                                 .text_color(rgba8(if preferred {
                                     chrome.accent_primary
                                 } else {
                                     chrome.fg_secondary
                                 }))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .when(!kiosk, |el| {
+                                    el.cursor_pointer().on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            let res = this
+                                                .apply_lsp_code_action(idx)
+                                                .map(|_| ());
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        },
+                                    ))
+                                })
                                 .child(format!("{prefix}{title}")),
                         );
                     }

@@ -131,6 +131,7 @@ impl SharbhDesktopView {
             ("LSP: Accept Completion", "Enter", "check"),
             ("LSP: Refresh Diagnostics", "Problems", "alert"),
             ("LSP: Code Actions", "Cmd+.", "check"),
+            ("LSP: Apply Code Action", "Apply", "check"),
             ("LSP: Document Symbols", "Cmd+Shift+O", "list"),
             ("LSP: Format Document", "Shift+Alt+F", "code"),
             ("LSP: Dismiss Popups", "LSP", "x"),
@@ -275,6 +276,7 @@ impl SharbhDesktopView {
             ("Debug: Toggle Breakpoint", "F9", "alert"),
             ("Debug: Evaluate Expression", "Eval", "code"),
             ("Debug: Refresh Stack & Variables", "Refresh", "refresh"),
+            ("REPL: Grant Trust", "Trust", "shield"),
             ("REPL: Run Active Cell", "REPL", "terminal"),
             ("Remote: List Sessions", "SSH/WSL", "globe"),
             ("Extensions: Manage WASI Plugins", "WASI", "layers"),
@@ -618,6 +620,10 @@ impl SharbhDesktopView {
             }
             "LSP: Code Actions" => {
                 let res = self.execute_palette_action("lsp: code actions");
+                self.apply_action_status(res);
+            }
+            "LSP: Apply Code Action" => {
+                let res = self.execute_palette_action("lsp: apply code action");
                 self.apply_action_status(res);
             }
             "LSP: Document Symbols" => {
@@ -1151,6 +1157,10 @@ impl SharbhDesktopView {
             }
             "Debug: Refresh Stack & Variables" => {
                 let res = self.execute_palette_action("debug: refresh stack");
+                self.apply_action_status(res);
+            }
+            "REPL: Grant Trust" => {
+                let res = self.execute_palette_action("repl: grant trust");
                 self.apply_action_status(res);
             }
             "REPL: Run Active Cell" => {
@@ -2169,6 +2179,10 @@ impl SharbhDesktopView {
                     );
                 }
             }
+            "repl: grant trust" => {
+                self.zed_repl.grant_trust("local-user", kiosk)?;
+                self.status_message = "Granted interactive REPL trust for workspace.".to_owned();
+            }
             "repl: run cell" => {
                 if kiosk {
                     return Err(SurfaceError::TvKioskReadOnly);
@@ -2325,7 +2339,14 @@ impl SharbhDesktopView {
                             Box::new(|_| {})
                         });
                     }
-                    if let Some((doc, line, _col)) = self.zed_collab.synced_cursor() {
+                    if let Some((doc, line, _col)) = self
+                        .zed_collab
+                        .synced_cursor()
+                        .map(|(d, l, c)| (d.to_owned(), l, c))
+                    {
+                        if !doc.is_empty() {
+                            self.jump_to_followed_peer(&doc, line);
+                        }
                         self.status_message =
                             format!("Following P2P peer {peer_id} ({doc}:{line}).");
                     } else {
@@ -3524,6 +3545,7 @@ impl SharbhDesktopView {
                                         title: a.title,
                                         kind: a.kind,
                                         is_preferred: a.is_preferred,
+                                        edits: a.edits,
                                     })
                                     .collect();
                                 view.status_message = format!("Loaded {count} code action(s).");
@@ -3534,9 +3556,57 @@ impl SharbhDesktopView {
                         })
                     });
                 } else {
-                    self.status_message =
-                        "LSP code actions unavailable (daemon offline).".to_owned();
+                    let mut actions = Vec::new();
+                    if let Some(doc) = self.workspace.active_doc.as_ref() {
+                        let line_txt = doc.buffer.line_utf8(line as u64).unwrap_or_default();
+                        let body = line_txt
+                            .strip_suffix("\r\n")
+                            .or_else(|| line_txt.strip_suffix('\n'))
+                            .unwrap_or(&line_txt);
+                        let trimmed = body.trim_end_matches([' ', '\t']);
+                        if trimmed.len() < body.len() {
+                            let start_u16 = trimmed.encode_utf16().count();
+                            let end_u16 = body.encode_utf16().count();
+                            actions.push(crate::ide::LspOverlayCodeAction {
+                                title: "Trim trailing whitespace".to_owned(),
+                                kind: Some("quickfix".to_owned()),
+                                is_preferred: true,
+                                edits: vec![srx_proto::LspFileEditsDto {
+                                    uri: format!("file://{rel_path}"),
+                                    edits: vec![srx_proto::LspTextEditDto {
+                                        range: srx_proto::LspRangeDto {
+                                            start: srx_proto::LspPosDto {
+                                                line: u32::try_from(line).unwrap_or(u32::MAX),
+                                                character: u32::try_from(start_u16)
+                                                    .unwrap_or(u32::MAX),
+                                            },
+                                            end: srx_proto::LspPosDto {
+                                                line: u32::try_from(line).unwrap_or(u32::MAX),
+                                                character: u32::try_from(end_u16)
+                                                    .unwrap_or(u32::MAX),
+                                            },
+                                        },
+                                        new_text: String::new(),
+                                    }],
+                                }],
+                            });
+                        }
+                    }
+                    let count = actions.len();
+                    self.shell.ide_mut().lsp_overlay.code_actions = actions;
+                    self.status_message = format!("Loaded {count} local code action(s).");
                 }
+            }
+            "lsp: apply code action" => {
+                let idx = self
+                    .shell
+                    .ide()
+                    .lsp_overlay
+                    .code_actions
+                    .iter()
+                    .position(|a| a.is_preferred)
+                    .unwrap_or(0);
+                let _ = self.apply_lsp_code_action(idx)?;
             }
             "lsp: document symbols" => {
                 let Some((rel_path, full_text)) = self.workspace.active_doc.as_ref().map(|d| {
@@ -4674,6 +4744,59 @@ fn trim_trailing_whitespace(text: &str) -> String {
 }
 
 impl SharbhDesktopView {
+    /// Applies an LSP code action's workspace edits confined to the workspace root.
+    pub(crate) fn apply_lsp_code_action(&mut self, index: usize) -> Result<usize, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some((title, files)) = self
+            .shell
+            .ide()
+            .lsp_overlay
+            .code_actions
+            .get(index)
+            .map(|a| (a.title.clone(), a.edits.clone()))
+        else {
+            return Err(SurfaceError::Platform("code action not found".to_owned()));
+        };
+        let active_rel = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone());
+        let ws_root = self.workspace.root.clone();
+        let mut applied = 0usize;
+        for file in files {
+            let target_rel = if let Some(root) = ws_root.as_ref()
+                && let Some(rel) = rel_path_from_workspace_file_uri(root, &file.uri)
+            {
+                rel
+            } else if let Some(rel) = active_rel.as_deref()
+                && file.uri == format!("file://{rel}")
+            {
+                rel.to_owned()
+            } else {
+                return Err(SurfaceError::Platform(
+                    "blocked code action edit outside workspace root".to_owned(),
+                ));
+            };
+            if active_rel.as_deref() == Some(target_rel.as_str())
+                && let Some(doc) = self.workspace.active_doc.as_mut()
+            {
+                applied = applied.saturating_add(apply_lsp_text_edits(doc, &file.edits));
+            }
+        }
+        self.shell.ide_mut().lsp_overlay.code_actions.clear();
+        if applied > 0 {
+            self.workspace.sync_active_doc_into_map();
+            self.notify_lsp_did_change_if_active();
+            self.status_message = format!("Applied code action '{title}' ({applied} edit(s)).");
+        } else {
+            self.status_message = format!("Code action '{title}' had no active-file edits.");
+        }
+        Ok(applied)
+    }
+
     /// Forwards full `textDocument/didChange` over background IPC when a live LSP server is active.
     pub(crate) fn notify_lsp_did_change_if_active(&mut self) {
         if self.shell.is_kiosk_tv() {

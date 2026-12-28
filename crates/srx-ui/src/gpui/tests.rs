@@ -7062,3 +7062,115 @@ fn gpui_sublime_wave5k_copy_cut_paste_history_find_replace_and_goto() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase25_code_action_apply_repl_trust_and_collab_follow_jump() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-phase25-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(std::fs::write(dir.join("main.rs"), "fn main() {}   \n").is_ok());
+    assert!(std::fs::write(dir.join("other.rs"), "fn one() {}\nfn two() {}\n").is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+
+    // 1. Offline code action detects trailing whitespace and applies cleanly.
+    assert!(view.execute_palette_action("lsp: code actions").is_ok());
+    assert_eq!(view.shell.ide().lsp_overlay.code_actions.len(), 1);
+    assert!(view.execute_palette_action("lsp: apply code action").is_ok());
+    let l0 = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| d.buffer.line_utf8(0))
+        .unwrap_or_default();
+    assert_eq!(l0, "fn main() {}\n");
+    assert!(view.shell.ide().lsp_overlay.code_actions.is_empty());
+
+    // 2. Code action targeting outside workspace root is refused.
+    view.shell.ide_mut().lsp_overlay.code_actions = vec![crate::ide::LspOverlayCodeAction {
+        title: "Evil".to_owned(),
+        kind: Some("quickfix".to_owned()),
+        is_preferred: true,
+        edits: vec![srx_proto::LspFileEditsDto {
+            uri: "file:///etc/passwd".to_owned(),
+            edits: vec![],
+        }],
+    }];
+    assert!(view.apply_lsp_code_action(0).is_err());
+
+    // 3. REPL grant trust flips trust state; TV kiosk rejects mutating actions.
+    assert!(matches!(
+        view.zed_repl.trust,
+        crate::zed_runtime::ReplTrustState::Untrusted
+    ));
+    assert!(view.execute_palette_action("repl: grant trust").is_ok());
+    assert!(matches!(
+        view.zed_repl.trust,
+        crate::zed_runtime::ReplTrustState::Trusted { .. }
+    ));
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(matches!(
+        kiosk.execute_palette_action("repl: grant trust"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.execute_palette_action("lsp: apply code action"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    // 4. Collab follow jumps across workspace files both on toggle and subsequent cursor sync.
+    let peer_node = [0xabu8; 32];
+    let _ = view.apply_collab_peer_cursors(vec![srx_proto::CollabPeerCursorDto {
+        node_id: peer_node,
+        device_label: "peer-a".to_owned(),
+        doc_id: "other.rs".to_owned(),
+        line: 2,
+        col: 1,
+        updated_lamport: 1,
+    }]);
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.rel_path.as_str()),
+        Some("main.rs")
+    );
+    assert!(view.execute_palette_action("collab: toggle follow").is_ok());
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.rel_path.as_str()),
+        Some("other.rs")
+    );
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(1)
+    );
+    let _ = view.apply_collab_peer_cursors(vec![srx_proto::CollabPeerCursorDto {
+        node_id: peer_node,
+        device_label: "peer-a".to_owned(),
+        doc_id: "main.rs".to_owned(),
+        line: 1,
+        col: 1,
+        updated_lamport: 2,
+    }]);
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.rel_path.as_str()),
+        Some("main.rs")
+    );
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(0)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

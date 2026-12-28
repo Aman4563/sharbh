@@ -80,6 +80,8 @@ pub struct LspOverlayCodeAction {
     pub title: String,
     pub kind: Option<String>,
     pub is_preferred: bool,
+    #[serde(default)]
+    pub edits: Vec<srx_proto::LspFileEditsDto>,
 }
 
 /// Hierarchy node used for both Call Hierarchy and Type Hierarchy overlays.

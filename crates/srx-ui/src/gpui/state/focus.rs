@@ -1284,6 +1284,21 @@ impl SharbhDesktopView {
         self.status_message = "Cancelled thread join.".to_owned();
     }
 
+    pub(crate) fn jump_to_followed_peer(&mut self, doc_path: &str, line_1based: usize) {
+        if doc_path.trim().is_empty() {
+            return;
+        }
+        let same_file = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| d.rel_path == doc_path);
+        if !same_file && self.open_workspace_file(doc_path).is_err() {
+            return;
+        }
+        let _ = self.select_editor_line(line_1based.saturating_sub(1));
+    }
+
     pub(crate) fn apply_collab_peer_cursors(
         &mut self,
         cursors: Vec<srx_proto::CollabPeerCursorDto>,
@@ -1307,6 +1322,14 @@ impl SharbhDesktopView {
             if self.zed_collab.upsert_peer_presence(presence).is_ok() {
                 applied = applied.saturating_add(1);
             }
+        }
+        if self.zed_collab.following_peer.is_some()
+            && let Some((doc, line)) = self
+                .zed_collab
+                .synced_cursor()
+                .map(|(d, l, _)| (d.to_owned(), l))
+        {
+            self.jump_to_followed_peer(&doc, line);
         }
         applied
     }

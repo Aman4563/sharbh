@@ -1900,11 +1900,81 @@ fn render_agents_body(
                         )
                     }),
             )
-            .child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
-                "REPL: {repl_trust} ({} cells) · Remote: {} sessions",
-                view.zed_repl.cells().len(),
-                view.zed_remote.sessions().len()
-            )))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
+                        "REPL: {repl_trust} ({} cells) · Remote: {} sessions",
+                        view.zed_repl.cells().len(),
+                        view.zed_remote.sessions().len()
+                    )))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .when(!kiosk, |el| {
+                                el.child(
+                                    div()
+                                        .id("insp-zed-repl-trust")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res =
+                                                this.execute_palette_action("repl: grant trust");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Trust"),
+                                )
+                                .child(
+                                    div()
+                                        .id("insp-zed-repl-run")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res =
+                                                this.execute_palette_action("repl: run cell");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Run"),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .id("insp-zed-remote-sync")
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let res = this.execute_palette_action("remote: list");
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Sync"),
+                            ),
+                    ),
+            )
+            .children(view.zed_remote.sessions().iter().take(4).map(|s| {
+                let state = if s.connected { "connected" } else { "idle" };
+                div()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .child(format!("  {} · {} · {state}", s.label, s.transport))
+            }))
             .child(
                 div()
                     .flex()

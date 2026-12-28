@@ -1102,7 +1102,8 @@ pub fn render_terminal_pane(
                     for (idx, d) in diags.into_iter().enumerate() {
                         let d_path = d.path.clone();
                         let d_line = d.line as usize;
-                        let can_jump = active_rel.as_deref() == Some(d_path.as_str());
+                        let can_jump = !d_path.is_empty();
+                        let active_rel_row = active_rel.clone();
                         body = body.child(
                             div()
                                 .id(SharedString::from(format!("prob-row-{idx}")))
@@ -1114,6 +1115,9 @@ pub fn render_terminal_pane(
                                 .when(can_jump, |el| {
                                     el.cursor_pointer().on_click(cx.listener(
                                         move |this, _, _, cx| {
+                                            if active_rel_row.as_deref() != Some(d_path.as_str()) {
+                                                let _ = this.open_workspace_file(&d_path);
+                                            }
                                             let res = this.select_editor_line(d_line);
                                             this.apply_action_status(res);
                                             cx.notify();
@@ -1215,15 +1219,24 @@ pub fn render_terminal_pane(
                 }
             }
             BottomPanelTab::DebugConsole => {
-                let lines = &view.shell.subsystems().debug.console_lines;
-                if lines.is_empty() {
+                let dap_lines = view.zed_dap.console();
+                let sub_lines = &view.shell.subsystems().debug.console_lines;
+                if dap_lines.is_empty() && sub_lines.is_empty() {
                     body = body.child(
                         div()
                             .text_color(rgba8(chrome.fg_muted))
                             .child("Debug console empty (outputs are secret-scrubbed)."),
                     );
+                } else if !dap_lines.is_empty() {
+                    for line in dap_lines.iter().rev().take(24) {
+                        body = body.child(
+                            div()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .child(line.clone()),
+                        );
+                    }
                 } else {
-                    for line in lines.iter().rev().take(24) {
+                    for line in sub_lines.iter().rev().take(24) {
                         body = body.child(
                             div()
                                 .text_color(rgba8(chrome.fg_primary))
