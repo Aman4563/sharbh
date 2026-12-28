@@ -1371,28 +1371,13 @@ impl Render for SharbhDesktopView {
         self.sync_tab_strip_guards();
         if !self.distraction_free {
             if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
-                let tab_labels: Vec<String> = if self.oc.sessions.is_empty() {
-                    vec!["Session".to_owned()]
-                } else {
-                    self.oc
-                        .sessions
-                        .iter()
-                        .take(12)
-                        .map(|s| s.title.clone())
-                        .collect()
-                };
-                let active_idx = self
-                    .oc
-                    .active_session_id
-                    .as_deref()
-                    .and_then(|sid| self.oc.sessions.iter().position(|s| s.session_id == sid))
-                    .unwrap_or(0);
+                let (tabs, active_idx) = crate::gpui::tabs::build_top_bar_tabs(&self.oc);
                 root = root.child(crate::gpui::tabs::render_integrated_top_bar(
                     self,
                     viewport_w_f32,
                     window.is_fullscreen(),
                     self.tab_strip.orientation,
-                    &tab_labels,
+                    &tabs,
                     active_idx,
                     cx,
                 ));

@@ -128,6 +128,41 @@ pub fn toggle_strip_shortcut(strip: &mut TabStripState) -> bool {
     }
 }
 
+/// Builds the ordered `(session_id, label)` tab list and active index for the integrated top bar.
+pub fn build_top_bar_tabs(
+    oc: &crate::opencode_desk::OpenCodeDeskState,
+) -> (Vec<(String, String)>, usize) {
+    let filtered = oc.filtered_sessions();
+    let tabs: Vec<(String, String)> = if filtered.is_empty() {
+        vec![(String::new(), "Session".to_owned())]
+    } else {
+        filtered
+            .into_iter()
+            .take(12)
+            .map(|s| {
+                let raw = if s.title.trim().is_empty() {
+                    s.session_id.as_str()
+                } else {
+                    s.title.trim()
+                };
+                let label = if raw.chars().count() > 20 {
+                    let prefix: String = raw.chars().take(19).collect();
+                    format!("{prefix}…")
+                } else {
+                    raw.to_owned()
+                };
+                (s.session_id.clone(), label)
+            })
+            .collect()
+    };
+    let active_idx = oc
+        .active_session_id
+        .as_deref()
+        .and_then(|sid| tabs.iter().position(|(id, _)| id == sid))
+        .unwrap_or(0);
+    (tabs, active_idx)
+}
+
 /// Renders the quiet integrated `40 px` top bar with drag corridor, pill collapse,
 /// width-isolated Approval Beacon slot, and `Files`/`Diff`/`Terminal` drawer toggles.
 pub fn render_integrated_top_bar(
@@ -135,7 +170,7 @@ pub fn render_integrated_top_bar(
     viewport_width_px: f32,
     is_fullscreen: bool,
     orientation: TabStripOrientation,
-    tab_labels: &[String],
+    tabs: &[(String, String)],
     active_idx: usize,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
@@ -150,12 +185,12 @@ pub fn render_integrated_top_bar(
     let layout = ChromeLayoutSolver::solve(ChromeLayoutInput {
         viewport_width_px,
         rail_width_px: view.rail_width_px,
-        fixed_right_chrome_px: APPROVAL_BEACON_SLOT_PX + 360.0,
+        fixed_right_chrome_px: APPROVAL_BEACON_SLOT_PX + 420.0,
         dynamic_type_scale: 1.0,
         is_macos: cfg!(target_os = "macos"),
         is_fullscreen,
         main_stage_is_split: false,
-        tab_count: tab_labels.len(),
+        tab_count: tabs.len(),
         orientation,
         visibility: view.tab_strip.visibility,
     });
@@ -163,13 +198,14 @@ pub fn render_integrated_top_bar(
 
     let mut tabs_row = div().flex().flex_row().items_center().gap_1().min_w_0();
     if layout.collapsed_to_pill {
-        let active_label = tab_labels
+        let active_label = tabs
             .get(active_idx)
-            .map(String::as_str)
+            .map(|(_, label)| label.as_str())
             .unwrap_or("Session");
         tabs_row = tabs_row.child(
             div()
                 .id("top-bar-pill-tab")
+                .debug_selector(|| "top-bar-pill-tab".to_owned())
                 .px_2()
                 .py_1()
                 .rounded(px(6.0))
@@ -187,15 +223,17 @@ pub fn render_integrated_top_bar(
                 }))
                 .child(SharedString::from(format!(
                     "{active_label} ({})",
-                    tab_labels.len()
+                    tabs.len()
                 ))),
         );
     } else {
-        for (idx, label) in tab_labels.iter().take(layout.visible_tabs).enumerate() {
+        for (idx, (sid, label)) in tabs.iter().take(layout.visible_tabs).enumerate() {
             let is_active = idx == active_idx;
+            let click_sid = sid.clone();
             tabs_row = tabs_row.child(
                 div()
                     .id(SharedString::from(format!("top-bar-tab-{idx}")))
+                    .debug_selector(move || format!("top-bar-tab-{idx}"))
                     .px_2()
                     .py_1()
                     .rounded(px(6.0))
@@ -217,12 +255,12 @@ pub fn render_integrated_top_bar(
                         chrome.fg_secondary
                     }))
                     .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(sid) = this.oc.sessions.get(idx).map(|s| s.session_id.clone()) {
-                            this.oc_switch_session(sid);
+                    .when(!click_sid.is_empty(), |el| {
+                        el.on_click(cx.listener(move |this, _, _, cx| {
+                            this.oc_switch_session(click_sid.clone());
                             cx.notify();
-                        }
-                    }))
+                        }))
+                    })
                     .child(SharedString::from(label.clone())),
             );
         }
@@ -239,6 +277,7 @@ pub fn render_integrated_top_bar(
         tabs_row = tabs_row.child(
             div()
                 .id("top-bar-new-session")
+                .debug_selector(|| "top-bar-new-session".to_owned())
                 .px_2()
                 .py_1()
                 .rounded(px(6.0))
@@ -397,12 +436,20 @@ pub fn render_integrated_top_bar(
         .child(
             div()
                 .id("top-bar-toggle-files")
+                .debug_selector(|| "top-bar-toggle-files".to_owned())
                 .px_1p5()
                 .py_1()
                 .rounded(px(6.0))
+                .when(!view.sidebar_collapsed, |el| {
+                    el.bg(rgba8(chrome.bg_selection))
+                })
                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                 .text_xs()
-                .text_color(rgba8(chrome.fg_secondary))
+                .text_color(rgba8(if !view.sidebar_collapsed {
+                    chrome.accent_primary
+                } else {
+                    chrome.fg_secondary
+                }))
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.sidebar_collapsed = !this.sidebar_collapsed;
@@ -416,12 +463,18 @@ pub fn render_integrated_top_bar(
         .child(
             div()
                 .id("top-bar-toggle-diff")
+                .debug_selector(|| "top-bar-toggle-diff".to_owned())
                 .px_1p5()
                 .py_1()
                 .rounded(px(6.0))
+                .when(view.inspector_open, |el| el.bg(rgba8(chrome.bg_selection)))
                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                 .text_xs()
-                .text_color(rgba8(chrome.fg_secondary))
+                .text_color(rgba8(if view.inspector_open {
+                    chrome.accent_primary
+                } else {
+                    chrome.fg_secondary
+                }))
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.toggle_inspector(Some(srx_kit::ToolId::Review));
@@ -433,12 +486,20 @@ pub fn render_integrated_top_bar(
             el.child(
                 div()
                     .id("top-bar-toggle-terminal")
+                    .debug_selector(|| "top-bar-toggle-terminal".to_owned())
                     .px_1p5()
                     .py_1()
                     .rounded(px(6.0))
+                    .when(view.terminal_drawer_open, |el| {
+                        el.bg(rgba8(chrome.bg_selection))
+                    })
                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                     .text_xs()
-                    .text_color(rgba8(chrome.fg_secondary))
+                    .text_color(rgba8(if view.terminal_drawer_open {
+                        chrome.accent_primary
+                    } else {
+                        chrome.fg_secondary
+                    }))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.toggle_terminal_drawer();

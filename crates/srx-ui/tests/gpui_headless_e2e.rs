@@ -3869,3 +3869,140 @@ fn prangri_m3b_batch6_presenters_render_in_settings() {
     assert_non_zero_bounds(wizard, "stepper-wizard:import-vscode-steps");
     assert_horiz_contained(wizard, card, "stepper-wizard:import-vscode-steps");
 }
+
+#[test]
+fn wave16_integrated_top_bar_session_tab_switch_pill_and_kiosk_headless_e2e() {
+    fn seed_session(id: &str, title: &str, archived: bool) -> srx_proto::ChatSessionRecord {
+        srx_proto::ChatSessionRecord {
+            session_id: id.to_owned(),
+            parent_session_id: None,
+            repo_id: "sharbh".to_owned(),
+            title: title.to_owned(),
+            agent_mode: "Build".to_owned(),
+            autonomy_mode: "Manual".to_owned(),
+            sandbox_tier: "Standard".to_owned(),
+            egress_tier: "AirgapLocal".to_owned(),
+            tainted: false,
+            archived,
+            created_ns: 0,
+            updated_ns: 0,
+            worktree_id: None,
+            terminal_session_id: None,
+            browser_profile_id: None,
+        }
+    }
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    view.update(vcx, |v, cx| {
+        v.shell.layout.mode = srx_kit::WorkspaceMode::ThreadFirst;
+        v.sidebar_collapsed = true;
+        v.inspector_open = false;
+        v.terminal_drawer_open = false;
+        v.oc.sessions = vec![
+            seed_session("sess-a", "Alpha", false),
+            seed_session("sess-b", "Beta", false),
+            seed_session("sess-arch", "Archived", true),
+        ];
+        v.oc_toggle_pin("sess-b".to_owned());
+        cx.notify();
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    // Pinned-first order places sess-b at index 0, sess-a at index 1, and excludes archived.
+    assert!(vcx.debug_bounds("top-bar-tab-0").is_some());
+    let tab1 = must_some(vcx.debug_bounds("top-bar-tab-1"), "top-bar-tab-1");
+    assert!(vcx.debug_bounds("top-bar-tab-2").is_none());
+    assert!(vcx.debug_bounds("top-bar-new-session").is_some());
+
+    // Clicking tab 1 switches active session to sess-a with stale-mutation lock armed.
+    vcx.simulate_click(bounds_center(tab1), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.active_session_id.as_deref(), Some("sess-a"));
+        assert!(!v.oc.can_mutate_active_session(None));
+    });
+
+    // Files, Diff, and Term toggles operate orthogonally.
+    let files_btn = must_some(
+        vcx.debug_bounds("top-bar-toggle-files"),
+        "top-bar-toggle-files",
+    );
+    vcx.simulate_click(bounds_center(files_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    let diff_btn = must_some(
+        vcx.debug_bounds("top-bar-toggle-diff"),
+        "top-bar-toggle-diff",
+    );
+    vcx.simulate_click(bounds_center(diff_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    let term_btn = must_some(
+        vcx.debug_bounds("top-bar-toggle-terminal"),
+        "top-bar-toggle-terminal",
+    );
+    vcx.simulate_click(bounds_center(term_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    view.read_with(vcx, |v, _| {
+        assert!(!v.sidebar_collapsed);
+        assert!(v.inspector_open);
+        assert!(v.terminal_drawer_open);
+    });
+
+    // Narrow viewport collapses 6 sessions into top-bar-pill-tab and toggles orientation on click.
+    view.update(vcx, |v, cx| {
+        v.tab_strip.orientation = srx_kit::TabStripOrientation::Horizontal;
+        v.oc.sessions = (0..6)
+            .map(|i| seed_session(&format!("sess-{i}"), &format!("Session {i}"), false))
+            .collect();
+        cx.notify();
+    });
+    vcx.simulate_resize(size(px(880.0), px(560.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    let pill = must_some(vcx.debug_bounds("top-bar-pill-tab"), "top-bar-pill-tab");
+    vcx.simulate_click(bounds_center(pill), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.tab_strip.orientation,
+            srx_kit::TabStripOrientation::Vertical
+        );
+    });
+
+    // TV Kiosk renders wallboard exclusively without top-bar controls.
+    let (kview, kvcx) = cx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace_deferred(
+            None,
+            None,
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        v.set_focus_handle(handle.clone());
+        v.oc.sessions = vec![
+            seed_session("sess-a", "Alpha", false),
+            seed_session("sess-b", "Beta", false),
+        ];
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    assert!(kvcx.debug_bounds("top-bar-new-session").is_none());
+    assert!(kvcx.debug_bounds("top-bar-tab-0").is_none());
+    let _ = kview;
+}
