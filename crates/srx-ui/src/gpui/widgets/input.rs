@@ -32,7 +32,7 @@ pub struct SrxTextInput<'a> {
 
 impl SrxTextInput<'_> {
     /// Renders the input with element-local bounds tracking and a painted caret (no literal `|`).
-    pub fn render(self) -> impl IntoElement {
+    pub fn render(self) -> impl IntoElement + use<> {
         let safe_text = sanitize_text_for_input(self.guard, self.text);
         let is_empty = safe_text.is_empty();
         let display = if is_empty {

@@ -2220,3 +2220,70 @@ fn t3code_thread_hub_renders_interactive_controls_and_locks_kiosk() {
         );
     });
 }
+
+#[test]
+fn modals_use_clamped_widget_and_sanitized_text_inputs() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+
+    vcx.simulate_resize(size(px(1280.0), px(800.0)));
+    view.update(vcx, |v, cx| {
+        v.open_palette();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let root = must_some(vcx.debug_bounds("sharbh-desktop-root"), "root 1280x800");
+    let pal = must_some(vcx.debug_bounds("palette-card"), "palette-card 1280x800");
+    let pal_in = must_some(
+        vcx.debug_bounds("input:palette-query"),
+        "input:palette-query 1280x800",
+    );
+    assert_non_zero_bounds(pal, "palette-card 1280x800");
+    assert_non_zero_bounds(pal_in, "input:palette-query 1280x800");
+    assert_bounds_contained(pal, root, eps, "palette-card 1280x800");
+    assert_bounds_contained(pal_in, pal, eps, "input:palette-query 1280x800");
+
+    view.update(vcx, |v, cx| {
+        for ch in ["t", "h", "e", "m", "e"] {
+            assert!(v.handle_key_input_full(ch, Some(ch), false, false, false, false));
+        }
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let (query, has_bounds) = view.read_with(vcx, |v, _| {
+        (
+            v.palette_query.clone(),
+            v.ime_state.bounds_cell().get().is_some(),
+        )
+    });
+    assert_eq!(query, "theme");
+    assert!(has_bounds, "palette input must record IME bounds");
+
+    vcx.simulate_resize(size(px(640.0), px(420.0)));
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let root_sm = must_some(vcx.debug_bounds("sharbh-desktop-root"), "root 640x420");
+    let pal_sm = must_some(vcx.debug_bounds("palette-card"), "palette-card 640x420");
+    assert_non_zero_bounds(pal_sm, "palette-card 640x420");
+    assert_bounds_contained(pal_sm, root_sm, eps, "palette-card 640x420");
+
+    view.update(vcx, |v, cx| {
+        v.close_overlays();
+        v.open_settings();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let set_sm = must_some(vcx.debug_bounds("settings-card"), "settings-card 640x420");
+    let set_in = must_some(
+        vcx.debug_bounds("input:settings-search"),
+        "input:settings-search 640x420",
+    );
+    assert_non_zero_bounds(set_sm, "settings-card 640x420");
+    assert_non_zero_bounds(set_in, "input:settings-search 640x420");
+    assert_bounds_contained(set_sm, root_sm, eps, "settings-card 640x420");
+    assert_bounds_contained(set_in, set_sm, eps, "input:settings-search 640x420");
+}

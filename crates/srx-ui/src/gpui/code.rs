@@ -6,7 +6,9 @@ use crate::gpui::tokens::{
     morph_chip_radius_px, morph_chrome_bg_palette, pane_border_ref, resolve_mono_font, rgba8,
     zone1_accent_border_ref,
 };
+use crate::gpui::widgets::SrxTextInput;
 use crate::gpui_app::{InputTarget, SharbhDesktopView};
+use crate::security::DropPasteGuard;
 use crate::workspace::GutterMarkKind;
 use gpui::{
     Context, FontStyle, FontWeight, HighlightStyle, InteractiveElement, IntoElement, ParentElement,
@@ -663,24 +665,47 @@ pub fn render_code_pane(
                     .bg(rgba8(chrome.bg_elevated))
                     .border_b_1()
                     .border_color(rgba8(chrome.accent_primary))
-                    .child(
+                    .child({
+                        let cursor_count = doc.cursors.selections.len();
+                        let guard = DropPasteGuard::new();
                         div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
                             .flex_1()
+                            .min_w_0()
+                            .gap_1()
                             .font_family(mono.clone())
                             .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .child({
-                                let cursor_count = doc.cursors.selections.len();
-                                if cursor_count > 1 {
-                                    format!(
-                                        "L{}: {line_display}| ({cursor_count} cursors)",
-                                        cursor_line + 1
-                                    )
-                                } else {
-                                    format!("L{}: {line_display}|", cursor_line + 1)
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .child(format!("L{}:", cursor_line + 1)),
+                            )
+                            .child(
+                                SrxTextInput {
+                                    id: "editor-line",
+                                    guard: &guard,
+                                    text: &line_display,
+                                    placeholder: "",
+                                    focused: true,
+                                    fg: rgba8(chrome.fg_primary),
+                                    muted: rgba8(chrome.fg_muted),
+                                    caret_bg: rgba8(chrome.accent_primary),
+                                    bounds_slot: view.ime_state.bounds_cell(),
                                 }
-                            }),
-                    )
+                                .render(),
+                            )
+                            .when(cursor_count > 1, |el| {
+                                el.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_color(rgba8(chrome.fg_muted))
+                                        .child(format!("({cursor_count} cursors)")),
+                                )
+                            })
+                    })
                     .child(
                         div()
                             .id("code-btn-apply-line")

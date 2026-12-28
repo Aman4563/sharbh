@@ -7,12 +7,16 @@ use crate::gpui::tokens::{
     chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg_palette,
     pane_border_ref, rgba8, zone1_accent_border_ref,
 };
+use crate::gpui::widgets::SrxTextInput;
 use crate::gpui_app::{InputTarget, SharbhDesktopView};
+use crate::security::DropPasteGuard;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use srx_kit::{ChatMode, ThreadCardKind, WorkspaceMode};
+use std::cell::Cell;
+use std::rc::Rc;
 
 fn card_kind_meta(kind: ThreadCardKind) -> (&'static str, &'static str) {
     match kind {
@@ -347,13 +351,6 @@ pub fn render_thread_stage(
             .display_with_preedit(&view.oc.chat_composer.input)
     } else {
         view.oc.chat_composer.input.clone()
-    };
-    let composer_text = if composer_display.is_empty() {
-        "Write a prompt, /plan, /fast, or /btw ...".to_owned()
-    } else if composer_focused {
-        format!("{composer_display}|")
-    } else {
-        composer_display
     };
 
     let open_comments = view.zed_delta.open_comments_for_active_thread();
@@ -1236,17 +1233,31 @@ pub fn render_thread_stage(
                             .rounded(px(chip_r))
                             .bg(rgba8(chrome.bg_canvas))
                             .text_xs()
-                            .text_color(rgba8(if view.oc.chat_composer.input.is_empty() {
-                                chrome.fg_muted
-                            } else {
-                                chrome.fg_primary
-                            }))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let _ = this.focus_input(InputTarget::ChatComposer);
                                 cx.notify();
                             }))
-                            .child(composer_text),
+                            .child({
+                                let guard = DropPasteGuard::new();
+                                let bounds_slot = if composer_focused {
+                                    view.ime_state.bounds_cell()
+                                } else {
+                                    Rc::new(Cell::new(None))
+                                };
+                                SrxTextInput {
+                                    id: "chat-composer",
+                                    guard: &guard,
+                                    text: &composer_display,
+                                    placeholder: "Write a prompt, /plan, /fast, or /btw ...",
+                                    focused: composer_focused,
+                                    fg: rgba8(chrome.fg_primary),
+                                    muted: rgba8(chrome.fg_muted),
+                                    caret_bg: rgba8(chrome.accent_primary),
+                                    bounds_slot,
+                                }
+                                .render()
+                            }),
                     )
                     .when(view.oc.active_thread_id.is_some(), |el| {
                         el.child(

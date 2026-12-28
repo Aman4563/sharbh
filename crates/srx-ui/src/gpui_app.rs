@@ -1169,6 +1169,7 @@ impl Render for SharbhDesktopView {
 
         let viewport_w_f32 = f32::from(window.bounds().size.width);
         let viewport_w_u32 = viewport_w_f32.max(0.0).round() as u32;
+        let viewport_h_u32 = f32::from(window.bounds().size.height).max(0.0).round() as u32;
         if viewport_w_u32 >= 320 {
             let _ = self.shell.update_viewport_width(viewport_w_u32);
         }
@@ -1278,10 +1279,20 @@ impl Render for SharbhDesktopView {
                 root = root.child(crate::gpui::capsule::render_approval_capsule(self, cx));
             }
             Some(OverlayKind::Palette) => {
-                root = root.child(crate::gpui::palette::render_palette(self, cx));
+                root = root.child(crate::gpui::palette::render_palette(
+                    self,
+                    viewport_w_u32,
+                    viewport_h_u32,
+                    cx,
+                ));
             }
             Some(OverlayKind::Modal) => {
-                root = root.child(crate::gpui::palette::render_settings(self, cx));
+                root = root.child(crate::gpui::palette::render_settings(
+                    self,
+                    viewport_w_u32,
+                    viewport_h_u32,
+                    cx,
+                ));
             }
             Some(OverlayKind::MorphPopover) => {
                 root = root.child(crate::gpui::palette::render_morph_popover(self, cx));

@@ -6,7 +6,9 @@ use crate::gpui::tokens::{
     cedar_capsule_palette, chrome_border_ref, morph_card_radius_px, morph_chip_radius_px,
     morph_chrome_bg_palette, morph_control_radius_px, rgba8, zone1_accent_border_ref,
 };
+use crate::gpui::widgets::SrxTextInput;
 use crate::gpui_app::{ReviewSubTab, SharbhDesktopView};
+use crate::security::DropPasteGuard;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px, uniform_list,
@@ -17,7 +19,9 @@ use srx_kit::{
     standardized_risk_label,
 };
 use srx_proto::GateStatus;
+use std::cell::Cell;
 use std::ops::Range;
+use std::rc::Rc;
 
 /// Renders the collapsible 328 px right contextual inspector panel.
 pub fn render_inspector(
@@ -443,22 +447,30 @@ fn render_diff_comments_section(
                             border
                         }))
                         .text_xs()
-                        .text_color(rgba8(if draft_display.is_empty() {
-                            chrome.fg_muted
-                        } else {
-                            chrome.fg_primary
-                        }))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
                             let _ = this.focus_input(crate::gpui_app::InputTarget::OcDiffComment);
                             cx.notify();
                         }))
-                        .child(if draft_display.is_empty() {
-                            "Add hash-anchored review comment...".to_owned()
-                        } else if input_focused {
-                            format!("{draft_display}|")
-                        } else {
-                            draft_display
+                        .child({
+                            let guard = DropPasteGuard::new();
+                            let bounds_slot = if input_focused {
+                                view.ime_state.bounds_cell()
+                            } else {
+                                Rc::new(Cell::new(None))
+                            };
+                            SrxTextInput {
+                                id: "diff-comment",
+                                guard: &guard,
+                                text: &draft_display,
+                                placeholder: "Add hash-anchored review comment...",
+                                focused: input_focused,
+                                fg: rgba8(chrome.fg_primary),
+                                muted: rgba8(chrome.fg_muted),
+                                caret_bg: rgba8(chrome.accent_primary),
+                                bounds_slot,
+                            }
+                            .render()
                         }),
                 )
                 .child(

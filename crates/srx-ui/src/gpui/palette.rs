@@ -6,17 +6,23 @@ use crate::gpui::tokens::{
     UiDensity, allows_elevation_shadow_for_intent_ref, chrome_border_ref, morph_card_radius_px,
     morph_chip_radius_px, rgba8, zone1_accent_border_ref, zone1_overlay_bg_palette,
 };
+use crate::gpui::widgets::{ModalConfig, SrxTextInput, render_clamped_modal};
 use crate::gpui_app::{MainStageOverlay, SettingsSection, SharbhDesktopView};
+use crate::security::DropPasteGuard;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
-use srx_kit::BackdropMode;
+use srx_kit::{BackdropMode, ModalLayoutModel};
 use srx_proto::FidelityProfile;
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// Renders the centered `Cmd+K` Command Palette overlay.
 pub fn render_palette(
     view: &SharbhDesktopView,
+    viewport_w: u32,
+    viewport_h: u32,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
     let theme_id = view.shell.theme_ref();
@@ -91,84 +97,76 @@ pub fn render_palette(
         );
     }
 
-    div()
-        .id("palette-scrim")
-        .absolute()
-        .inset_0()
-        .p_4()
+    let guard = DropPasteGuard::new();
+    let header = div()
         .flex()
-        .flex_col()
+        .flex_row()
         .items_center()
-        .pt(px(28.0))
-        .bg(gpui::Rgba {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 0.55,
-        })
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.close_overlays();
-            cx.notify();
-        }))
+        .gap_2()
+        .px_4()
+        .py_3()
+        .border_b_1()
+        .border_color(rgba8(chrome.focus_ring))
+        .child(icon("search", 14.0, chrome.accent_primary))
+        .child(
+            div().flex_1().min_w_0().text_sm().child(
+                SrxTextInput {
+                    id: "palette-query",
+                    guard: &guard,
+                    text: &pal_display,
+                    placeholder: "Type a command or file name...",
+                    focused: true,
+                    fg: rgba8(chrome.fg_primary),
+                    muted: rgba8(chrome.fg_muted),
+                    caret_bg: rgba8(chrome.accent_primary),
+                    bounds_slot: view.ime_state.bounds_cell(),
+                }
+                .render(),
+            ),
+        )
         .child(
             div()
-                .id("palette-card")
-                .debug_selector(|| "palette-card".to_owned())
-                .flex()
-                .flex_col()
-                .w(px(560.0))
-                .max_w_full()
-                .max_h_full()
-                .rounded(px(morph_card_radius_px(intent)))
-                .bg(zone1_overlay_bg_palette(spec, intent))
-                .when(hc, |el| el.border_2())
-                .when(!hc, |el| el.border_1())
-                .border_color(rgba8(zone1_accent_border_ref(theme_id, chrome, intent)))
-                .when(shadows_allowed, |el| el.shadow_lg())
-                .overflow_hidden()
-                .on_click(|_, _, cx| {
-                    cx.stop_propagation();
-                })
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .px_4()
-                        .py_3()
-                        .border_b_1()
-                        .border_color(rgba8(chrome.focus_ring))
-                        .child(icon("search", 14.0, chrome.accent_primary))
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_sm()
-                                .text_color(rgba8(if pal_display.is_empty() {
-                                    chrome.fg_muted
-                                } else {
-                                    chrome.fg_primary
-                                }))
-                                .child(if pal_display.is_empty() {
-                                    "Type a command or file name...".to_owned()
-                                } else {
-                                    format!("{pal_display}|")
-                                }),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgba8(chrome.fg_muted))
-                                .child("ESC"),
-                        ),
-                )
-                .child(list),
-        )
+                .text_xs()
+                .text_color(rgba8(chrome.fg_muted))
+                .child("ESC"),
+        );
+
+    render_clamped_modal(
+        ModalConfig {
+            id: "palette",
+            card_selector: Some("palette-card"),
+            layout: ModalLayoutModel {
+                desired_w: 560,
+                desired_h: 460,
+                margin_px: 16,
+                dismissible_by_scrim: true,
+            },
+            viewport_w,
+            viewport_h,
+            bg: zone1_overlay_bg_palette(spec, intent),
+            border: rgba8(zone1_accent_border_ref(theme_id, chrome, intent)),
+            border_px: if hc { 2.0 } else { 1.0 },
+            radius_px: morph_card_radius_px(intent),
+            shadow: shadows_allowed,
+            top_padding_px: Some(28.0),
+            fixed_height: false,
+            body_scrollable: false,
+            on_dismiss: Some("palette"),
+        },
+        header.into_any_element(),
+        list.into_any_element(),
+        cx.listener(|this, _, _, cx| {
+            this.close_overlays();
+            cx.notify();
+        }),
+    )
 }
 
 /// Renders the `Settings` modal containing themes, fonts, CVD, pairing, diagnostics, and report.
 pub fn render_settings(
     view: &SharbhDesktopView,
+    viewport_w: u32,
+    viewport_h: u32,
     cx: &mut Context<'_, SharbhDesktopView>,
 ) -> impl IntoElement {
     let theme_id = view.shell.theme_ref();
@@ -2565,123 +2563,126 @@ pub fn render_settings(
     let search_display = view
         .ime_state
         .display_with_preedit(&view.settings_desk.search);
+    let search_focused = view.active_input == crate::gpui_app::InputTarget::SettingsSearch;
+    let search_bounds = if search_focused {
+        view.ime_state.bounds_cell()
+    } else {
+        Rc::new(Cell::new(None))
+    };
+    let guard = DropPasteGuard::new();
 
-    div()
-        .id("settings-scrim")
-        .absolute()
-        .inset_0()
+    let header = div()
         .flex()
-        .items_center()
-        .justify_center()
-        .bg(gpui::Rgba {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 0.55,
-        })
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.close_overlays();
-            cx.notify();
-        }))
+        .flex_col()
+        .flex_shrink_0()
         .child(
             div()
-                .id("settings-card")
-                .debug_selector(|| "settings-card".to_owned())
                 .flex()
-                .flex_col()
-                .w(px(680.0))
-                .h(px(440.0))
-                .max_w_full()
-                .max_h_full()
-                .rounded(px(morph_card_radius_px(intent)))
-                .bg(zone1_overlay_bg_palette(spec, intent))
-                .when(hc, |el| el.border_2())
-                .when(!hc, |el| el.border_1())
-                .border_color(rgba8(zone1_accent_border_ref(theme_id, chrome, intent)))
-                .when(shadows_allowed, |el| el.shadow_lg())
-                .overflow_hidden()
-                .on_click(|_, _, cx| {
-                    cx.stop_propagation();
-                })
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .px_4()
+                .py_3()
+                .border_b_1()
+                .border_color(rgba8(border))
                 .child(
                     div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .px_4()
-                        .py_3()
-                        .border_b_1()
-                        .border_color(rgba8(border))
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgba8(chrome.fg_primary))
-                                .child("Settings"),
-                        )
-                        .child(
-                            div()
-                                .id("settings-close")
-                                .p_1()
-                                .rounded(px(chip_r))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.close_overlays();
-                                    cx.notify();
-                                }))
-                                .child(icon("x", 14.0, chrome.fg_muted)),
-                        ),
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child("Settings"),
                 )
                 .child(
                     div()
-                        .id("settings-search-box")
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .px_4()
-                        .py_2()
-                        .border_b_1()
-                        .border_color(rgba8(chrome.focus_ring))
-                        .bg(rgba8(chrome.bg_canvas))
+                        .id("settings-close")
+                        .p_1()
+                        .rounded(px(chip_r))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            let _ = this.focus_input(crate::gpui_app::InputTarget::SettingsSearch);
+                            this.close_overlays();
                             cx.notify();
                         }))
-                        .child(icon("search", 13.0, chrome.accent_primary))
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_xs()
-                                .text_color(rgba8(if search_display.is_empty() {
-                                    chrome.fg_muted
-                                } else {
-                                    chrome.fg_primary
-                                }))
-                                .child(if search_display.is_empty() {
-                                    "Search settings (theme, sandbox, keymap)...".to_owned()
-                                } else {
-                                    format!("{search_display}|")
-                                }),
-                        ),
-                )
-                .child(
-                    div().flex().flex_row().flex_1().min_h_0().child(nav).child(
-                        div()
-                            .id("settings-body-scroll")
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .p(px(dm.card_pad_px as f32))
-                            .child(body),
-                    ),
+                        .child(icon("x", 14.0, chrome.fg_muted)),
                 ),
         )
+        .child(
+            div()
+                .id("settings-search-box")
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_4()
+                .py_2()
+                .border_b_1()
+                .border_color(rgba8(chrome.focus_ring))
+                .bg(rgba8(chrome.bg_canvas))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let _ = this.focus_input(crate::gpui_app::InputTarget::SettingsSearch);
+                    cx.notify();
+                }))
+                .child(icon("search", 13.0, chrome.accent_primary))
+                .child(
+                    div().flex_1().min_w_0().text_xs().child(
+                        SrxTextInput {
+                            id: "settings-search",
+                            guard: &guard,
+                            text: &search_display,
+                            placeholder: "Search settings (theme, sandbox, keymap)...",
+                            focused: search_focused,
+                            fg: rgba8(chrome.fg_primary),
+                            muted: rgba8(chrome.fg_muted),
+                            caret_bg: rgba8(chrome.accent_primary),
+                            bounds_slot: search_bounds,
+                        }
+                        .render(),
+                    ),
+                ),
+        );
+
+    let content = div().flex().flex_row().flex_1().min_h_0().child(nav).child(
+        div()
+            .id("settings-body-scroll")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p(px(dm.card_pad_px as f32))
+            .child(body),
+    );
+
+    render_clamped_modal(
+        ModalConfig {
+            id: "settings",
+            card_selector: Some("settings-card"),
+            layout: ModalLayoutModel {
+                desired_w: 680,
+                desired_h: 440,
+                margin_px: 16,
+                dismissible_by_scrim: true,
+            },
+            viewport_w,
+            viewport_h,
+            bg: zone1_overlay_bg_palette(spec, intent),
+            border: rgba8(zone1_accent_border_ref(theme_id, chrome, intent)),
+            border_px: if hc { 2.0 } else { 1.0 },
+            radius_px: morph_card_radius_px(intent),
+            shadow: shadows_allowed,
+            top_padding_px: None,
+            fixed_height: true,
+            body_scrollable: false,
+            on_dismiss: Some("settings"),
+        },
+        header.into_any_element(),
+        content.into_any_element(),
+        cx.listener(|this, _, _, cx| {
+            this.close_overlays();
+            cx.notify();
+        }),
+    )
 }
 
 #[derive(Clone, Copy)]
