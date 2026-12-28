@@ -605,6 +605,305 @@ pub fn render_thread_stage(
             })
     });
 
+    let active_thread_hub_bar = {
+        let active_thread = view
+            .oc
+            .active_thread_id
+            .as_deref()
+            .and_then(|id| view.oc.threads.iter().find(|t| t.id == id));
+        let pr_draft = view.oc.last_pr_draft.as_ref();
+        (active_thread.is_some() || pr_draft.is_some()).then(|| {
+            let mut panel = div()
+                .id("thread-hub-active-bar")
+                .debug_selector(|| "thread-hub-active-bar".to_owned())
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px(px(pad))
+                .py_2()
+                .rounded(px(card_r))
+                .bg(rgba8(chrome.bg_elevated))
+                .border_1()
+                .border_color(rgba8(border));
+            if let Some(t) = active_thread {
+                let tid = t.id.as_str();
+                let mut row = div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .child(t.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .id("thread-hub-provider-chip")
+                                    .debug_selector(|| "thread-hub-provider-chip".to_owned())
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_selection))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .when(!kiosk, |el| {
+                                        el.cursor_pointer().on_click(cx.listener(
+                                            |this, _, _, cx| {
+                                                let res =
+                                                    this.cycle_active_thread_provider().map(|_| ());
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            },
+                                        ))
+                                    })
+                                    .child(format!("{}/{}", t.provider, t.model)),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .child(format!("t{}", t.turn_count)),
+                            ),
+                    );
+                if !kiosk && view.selected_worktree.is_some() {
+                    row = row.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("thread-wt-commit")
+                                    .debug_selector(|| "thread-wt-commit".to_owned())
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_recessed))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_secondary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let res = this
+                                            .commit_selected_worktree(
+                                                "feat: checkpoint worktree changes".to_owned(),
+                                            )
+                                            .map(|_| ());
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Commit"),
+                            )
+                            .child(
+                                div()
+                                    .id("thread-wt-push")
+                                    .debug_selector(|| "thread-wt-push".to_owned())
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_recessed))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_secondary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let res = this
+                                            .push_selected_worktree("origin".to_owned())
+                                            .map(|_| ());
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Push"),
+                            )
+                            .child(
+                                div()
+                                    .id("thread-wt-pr-draft")
+                                    .debug_selector(|| "thread-wt-pr-draft".to_owned())
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_recessed))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_secondary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let res = this.draft_selected_worktree_pr().map(|_| ());
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("PR Draft"),
+                            ),
+                    );
+                }
+                panel = panel.child(row);
+
+                for (idx, cp) in view
+                    .oc
+                    .thread_checkpoints
+                    .iter()
+                    .filter(|c| c.thread_id == tid)
+                    .take(4)
+                    .enumerate()
+                {
+                    let cp_id = cp.id.clone();
+                    let short_oid: String = cp.tree_oid.chars().take(8).collect();
+                    panel = panel.child(
+                        div()
+                            .id(SharedString::from(format!("thread-cp-{idx}")))
+                            .debug_selector(move || format!("thread-cp-{idx}"))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_secondary))
+                                    .child(format!(
+                                        "t{} {} · {}",
+                                        cp.turn_index, cp.label, short_oid
+                                    )),
+                            )
+                            .when(!kiosk, |el| {
+                                el.child(
+                                    div()
+                                        .id(SharedString::from(format!("thread-cp-revert-{idx}")))
+                                        .debug_selector(move || format!("thread-cp-revert-{idx}"))
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_elevated))
+                                        .border_1()
+                                        .border_color(rgba8(border))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this
+                                                .revert_thread_checkpoint(cp_id.clone(), None)
+                                                .map(|_| ());
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Revert"),
+                                )
+                            }),
+                    );
+                }
+
+                for (idx, item) in view
+                    .oc
+                    .thread_queue
+                    .iter()
+                    .filter(|q| q.thread_id == tid && !q.delivered)
+                    .take(4)
+                    .enumerate()
+                {
+                    panel = panel.child(
+                        div()
+                            .id(SharedString::from(format!("thread-q-{idx}")))
+                            .debug_selector(move || format!("thread-q-{idx}"))
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child(format!("[{}] {}", item.mode.as_str(), item.prompt)),
+                    );
+                }
+            }
+            if let Some(draft) = pr_draft {
+                panel = panel.child(
+                    div()
+                        .id("thread-pr-draft-card")
+                        .debug_selector(|| "thread-pr-draft-card".to_owned())
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(rgba8(chrome.fg_primary))
+                                        .child(draft.title.clone()),
+                                )
+                                .child(div().text_xs().text_color(rgba8(chrome.fg_muted)).child(
+                                    format!(
+                                        "{} -> {} · {} files (+{}/-{})",
+                                        draft.head_branch,
+                                        draft.base_branch,
+                                        draft.files_changed,
+                                        draft.insertions,
+                                        draft.deletions
+                                    ),
+                                )),
+                        )
+                        .when(!kiosk, |el| {
+                            el.child(
+                                div()
+                                    .id("thread-pr-draft-dismiss")
+                                    .debug_selector(|| "thread-pr-draft-dismiss".to_owned())
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.oc.last_pr_draft = None;
+                                        cx.notify();
+                                    }))
+                                    .child("Dismiss"),
+                            )
+                        }),
+                );
+            }
+            panel
+        })
+    };
+
     div()
         .flex()
         .flex_col()
@@ -614,6 +913,7 @@ pub fn render_thread_stage(
         .gap(px(gap))
         .child(header)
         .when_some(blocked_banner, |el, banner| el.child(banner))
+        .when_some(active_thread_hub_bar, |el, bar| el.child(bar))
         .child(delta_bar)
         .when(!open_comments.is_empty(), |el| el.child(delta_comments_box))
         .child(artifacts_strip)
@@ -948,6 +1248,58 @@ pub fn render_thread_stage(
                             }))
                             .child(composer_text),
                     )
+                    .when(view.oc.active_thread_id.is_some(), |el| {
+                        el.child(
+                            div()
+                                .id("thread-composer-steer")
+                                .debug_selector(|| "thread-composer-steer".to_owned())
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this
+                                        .submit_composer_to_active_thread(
+                                            srx_proto::ThreadQueueMode::Steer,
+                                        )
+                                        .map(|_| ());
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Steer"),
+                        )
+                        .child(
+                            div()
+                                .id("thread-composer-queue")
+                                .debug_selector(|| "thread-composer-queue".to_owned())
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this
+                                        .submit_composer_to_active_thread(
+                                            srx_proto::ThreadQueueMode::Queue,
+                                        )
+                                        .map(|_| ());
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Queue"),
+                        )
+                    })
                     .child(
                         div()
                             .id("thread-composer-send")

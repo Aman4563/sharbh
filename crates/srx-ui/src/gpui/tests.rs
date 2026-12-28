@@ -1766,6 +1766,71 @@ fn t3code_palette_entries_and_offline_actions_work() {
 }
 
 #[test]
+fn t3code_thread_hub_select_filter_composer_queue_and_revert_helpers() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.create_t3_thread(
+        "First".to_owned(),
+        "claude".to_owned(),
+        "default".to_owned(),
+    )
+    .unwrap_or_else(|e| panic!("create first: {e}"));
+    let first_id = view.oc.threads[0].id.clone();
+    view.oc.threads[0].worktree_id = Some("wt-alpha".to_owned());
+
+    view.create_t3_thread(
+        "Second".to_owned(),
+        "codex".to_owned(),
+        "default".to_owned(),
+    )
+    .unwrap_or_else(|e| panic!("create second: {e}"));
+    let second_id = view.oc.threads[1].id.clone();
+    assert_eq!(
+        view.oc.active_thread_id.as_deref(),
+        Some(second_id.as_str())
+    );
+
+    view.select_t3_thread(first_id.clone());
+    assert_eq!(view.oc.active_thread_id.as_deref(), Some(first_id.as_str()));
+    assert_eq!(view.selected_worktree.as_deref(), Some("wt-alpha"));
+
+    assert_eq!(view.cycle_thread_provider_filter(), "claude");
+    assert_eq!(view.cycle_thread_provider_filter(), "codex");
+    assert_eq!(view.cycle_thread_provider_filter(), "opencode");
+    assert_eq!(view.cycle_thread_provider_filter(), "local");
+    assert_eq!(view.cycle_thread_provider_filter(), "all");
+
+    assert!(
+        view.submit_composer_to_active_thread(srx_proto::ThreadQueueMode::Steer)
+            .is_err()
+    );
+    view.oc.chat_composer.input = "Keep public API".to_owned();
+    view.submit_composer_to_active_thread(srx_proto::ThreadQueueMode::Steer)
+        .unwrap_or_else(|e| panic!("steer: {e}"));
+    assert!(view.oc.chat_composer.input.is_empty());
+    assert_eq!(view.oc.thread_queue.len(), 1);
+    assert_eq!(
+        view.oc.thread_queue[0].mode,
+        srx_proto::ThreadQueueMode::Steer
+    );
+
+    view.oc.chat_composer.input = "Run tests after".to_owned();
+    view.submit_composer_to_active_thread(srx_proto::ThreadQueueMode::Queue)
+        .unwrap_or_else(|e| panic!("queue: {e}"));
+    assert_eq!(view.oc.thread_queue.len(), 2);
+    assert_eq!(
+        view.oc.thread_queue[1].mode,
+        srx_proto::ThreadQueueMode::Queue
+    );
+
+    view.checkpoint_active_thread("before edit".to_owned())
+        .unwrap_or_else(|e| panic!("checkpoint: {e}"));
+    let cp_id = view.oc.thread_checkpoints[0].id.clone();
+    view.revert_thread_checkpoint(cp_id, None)
+        .unwrap_or_else(|e| panic!("revert: {e}"));
+    assert!(view.status_message.contains("Reverted thread"));
+}
+
+#[test]
 fn live_plugin_slots_and_settings_sections_work() {
     let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
     view.open_palette();

@@ -423,6 +423,49 @@ impl SharbhDesktopView {
         Ok(self.status_message.clone())
     }
 
+    /// Selects an active Thread Hub thread and syncs its worktree selection when present.
+    pub fn select_t3_thread(&mut self, thread_id: String) {
+        let Some(thread) = self.oc.threads.iter().find(|t| t.id == thread_id).cloned() else {
+            return;
+        };
+        self.oc.active_thread_id = Some(thread.id);
+        if let Some(wt_id) = thread.worktree_id {
+            self.selected_worktree = Some(wt_id);
+        }
+        self.status_message = format!("Selected thread {}.", thread.title);
+    }
+
+    /// Cycles the Thread Hub provider filter (`all -> claude -> codex -> opencode -> local`).
+    pub fn cycle_thread_provider_filter(&mut self) -> String {
+        const FILTERS: [&str; 5] = ["all", "claude", "codex", "opencode", "local"];
+        let cur = if self.oc.thread_provider_filter.is_empty() {
+            "all"
+        } else {
+            self.oc.thread_provider_filter.as_str()
+        };
+        let idx = FILTERS.iter().position(|&p| p == cur).unwrap_or(0);
+        let next = FILTERS[(idx + 1) % FILTERS.len()].to_owned();
+        self.oc.thread_provider_filter = next.clone();
+        self.status_message = format!("Thread filter: {next}.");
+        next
+    }
+
+    /// Submits the current chat composer text into the active thread as `Steer` or `Queue`.
+    pub fn submit_composer_to_active_thread(
+        &mut self,
+        mode: srx_proto::ThreadQueueMode,
+    ) -> Result<String, SurfaceError> {
+        let prompt = self.oc.chat_composer.input.trim().to_owned();
+        if prompt.is_empty() {
+            return Err(SurfaceError::Platform(
+                "composer prompt is empty".to_owned(),
+            ));
+        }
+        let msg = self.queue_active_thread_prompt(mode, prompt)?;
+        self.oc.chat_composer.input.clear();
+        Ok(msg)
+    }
+
     /// Cycles the active thread's provider/model through the T3 Code provider roster.
     pub fn cycle_active_thread_provider(&mut self) -> Result<String, SurfaceError> {
         if self.shell.is_kiosk_tv() {

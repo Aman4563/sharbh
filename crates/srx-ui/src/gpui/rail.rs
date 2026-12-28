@@ -510,6 +510,141 @@ pub fn render_rail(
         }
     }
 
+    let thread_filter = if view.oc.thread_provider_filter.is_empty() {
+        "all"
+    } else {
+        view.oc.thread_provider_filter.as_str()
+    };
+    let visible_threads: Vec<&srx_proto::ThreadRecord> = view
+        .oc
+        .threads
+        .iter()
+        .filter(|t| view.oc.show_archived || t.status != srx_proto::ThreadStatus::Archived)
+        .filter(|t| thread_filter == "all" || t.provider.eq_ignore_ascii_case(thread_filter))
+        .collect();
+    let total_threads = visible_threads.len();
+    let mut thread_list = div().flex().flex_col().gap_1();
+    if visible_threads.is_empty() {
+        thread_list = thread_list.child(
+            div()
+                .px_2()
+                .py_1()
+                .text_xs()
+                .text_color(rgba8(chrome.fg_muted))
+                .child("No threads"),
+        );
+    } else {
+        for (idx, thread) in visible_threads.into_iter().take(16).enumerate() {
+            let tid = thread.id.clone();
+            let is_sel = view.oc.active_thread_id.as_deref() == Some(tid.as_str());
+            let bg = if is_sel {
+                chrome.bg_selection
+            } else {
+                chrome.bg_recessed
+            };
+            let title = if thread.title.is_empty() {
+                tid.clone()
+            } else {
+                thread.title.clone()
+            };
+            let meta = format!(
+                "{}/{} · t{} · q{}",
+                thread.provider, thread.model, thread.turn_count, thread.queued_count
+            );
+            thread_list = thread_list.child(
+                div()
+                    .id(SharedString::from(format!("rail-thread-{idx}")))
+                    .debug_selector(move || format!("rail-thread-{idx}"))
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .px(px(row_px))
+                    .py(px(row_py))
+                    .rounded(px(morph_card_radius_px(intent).min(8.0)))
+                    .bg(rgba8(bg))
+                    .when(is_sel, |el| {
+                        el.border_l_2().border_color(rgba8(chrome.accent_primary))
+                    })
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_t3_thread(tid.clone());
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_xs()
+                            .when(is_sel, |el| el.font_weight(FontWeight::MEDIUM))
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child(meta),
+                    ),
+            );
+        }
+    }
+    let show_thread_actions =
+        !kiosk && (!view.oc.threads.is_empty() || view.selected_worktree.is_some());
+    let thread_quick_strip = show_thread_actions.then(|| {
+        let mut strip = div()
+            .id("rail-thread-actions")
+            .debug_selector(|| "rail-thread-actions".to_owned())
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap_1()
+            .px_1();
+        for (id, label, kind) in [
+            ("rail-thread-swap", "Swap", 0u8),
+            ("rail-thread-ckpt", "Ckpt", 1u8),
+            ("rail-thread-handoff", "Handoff", 2u8),
+            ("rail-thread-archive", "Archive", 3u8),
+            ("rail-thread-pr", "PR", 4u8),
+        ] {
+            strip = strip.child(
+                div()
+                    .id(id)
+                    .debug_selector(move || id.to_owned())
+                    .px_1()
+                    .py_0p5()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let res = match kind {
+                            0 => this.cycle_active_thread_provider().map(|_| ()),
+                            1 => this
+                                .checkpoint_active_thread("manual checkpoint".to_owned())
+                                .map(|_| ()),
+                            2 => {
+                                let next = this.next_t3_provider().to_owned();
+                                this.handoff_active_thread(next).map(|_| ())
+                            }
+                            3 => this.archive_active_thread().map(|_| ()),
+                            _ => this.draft_selected_worktree_pr().map(|_| ()),
+                        };
+                        this.apply_action_status(res);
+                        cx.notify();
+                    }))
+                    .child(label),
+            );
+        }
+        strip
+    });
+
     let scroll_body = div()
         .id("rail-scroll-area")
         .flex()
@@ -520,6 +655,92 @@ pub fn render_rail(
         .p(px(item_gap))
         .overflow_y_scroll()
         .track_scroll(&view.rail_scroll)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .px_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(chrome.fg_muted))
+                                .child(if total_threads > 0 {
+                                    format!("THREADS ({total_threads})")
+                                } else {
+                                    "THREADS".to_owned()
+                                }),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id("rail-thread-filter")
+                                        .debug_selector(|| "rail-thread-filter".to_owned())
+                                        .px_1()
+                                        .py_0p5()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_recessed))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_xs()
+                                        .text_color(rgba8(if thread_filter == "all" {
+                                            chrome.fg_muted
+                                        } else {
+                                            chrome.accent_primary
+                                        }))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let _ = this.cycle_thread_provider_filter();
+                                            cx.notify();
+                                        }))
+                                        .child(thread_filter.to_owned()),
+                                )
+                                .when(!kiosk, |el| {
+                                    el.child(
+                                        div()
+                                            .id("rail-new-thread")
+                                            .debug_selector(|| "rail-new-thread".to_owned())
+                                            .p_1()
+                                            .rounded(px(chip_r))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let provider = this
+                                                    .settings_desk
+                                                    .model
+                                                    .default_thread_provider
+                                                    .clone();
+                                                let title =
+                                                    format!("Thread {}", this.oc.threads.len() + 1);
+                                                let res = this
+                                                    .create_t3_thread(
+                                                        title,
+                                                        provider,
+                                                        "default".to_owned(),
+                                                    )
+                                                    .map(|_| ());
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child(icon("plus", 12.0, chrome.fg_secondary)),
+                                    )
+                                }),
+                        ),
+                )
+                .when_some(thread_quick_strip, |el, strip| el.child(strip))
+                .child(thread_list),
+        )
         .child(
             div()
                 .flex()

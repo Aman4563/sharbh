@@ -3992,6 +3992,13 @@ pub fn dispatch_submitted_line(
                     for line in matches {
                         app.push_chat_line(&line);
                     }
+                } else if let Some(query) = trimmed
+                    .strip_prefix("use ")
+                    .or_else(|| trimmed.strip_prefix("select "))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    select_thread_by_query(app, query);
                 } else {
                     #[cfg(unix)]
                     if let Some(b) = bridge {
@@ -4144,10 +4151,13 @@ pub fn dispatch_submitted_line(
                             model: model.to_owned(),
                             reason: Some("tui /model".to_owned()),
                         }) {
-                            Ok(t) => app.push_chat_line(&format!(
-                                "[model] {} -> {}/{}",
-                                t.id, t.provider, t.model
-                            )),
+                            Ok(t) => {
+                                sync_thread_model_local(app, &t);
+                                app.push_chat_line(&format!(
+                                    "[model] {} -> {}/{}",
+                                    t.id, t.provider, t.model
+                                ));
+                            }
                             Err(e) => app.push_chat_line(&format!("[model] {e}")),
                         }
                     } else {
@@ -4408,7 +4418,7 @@ pub fn dispatch_submitted_line(
                             create_worktree: false,
                         }) {
                             Ok(resp) => {
-                                app.active_thread_id = Some(resp.target_thread.id.clone());
+                                sync_thread_handoff_local(app, &resp.target_thread);
                                 app.push_chat_line(&format!(
                                     "[handoff] {} -> {} [{}/{}]",
                                     resp.source_thread_id,
@@ -4443,10 +4453,13 @@ pub fn dispatch_submitted_line(
                             turn_index,
                             label,
                         }) {
-                            Ok(cp) => app.push_chat_line(&format!(
-                                "[checkpoint] saved {} (turn={}) tree={}",
-                                cp.id, cp.turn_index, cp.tree_oid
-                            )),
+                            Ok(cp) => {
+                                sync_thread_checkpoint_local(app, &cp);
+                                app.push_chat_line(&format!(
+                                    "[checkpoint] saved {} (turn={}) tree={}",
+                                    cp.id, cp.turn_index, cp.tree_oid
+                                ));
+                            }
                             Err(e) => app.push_chat_line(&format!("[checkpoint] {e}")),
                         }
                     } else {
@@ -6122,6 +6135,58 @@ fn crossterm_key_to_sublime_chord(key: KeyEvent) -> Option<String> {
     Some(chord)
 }
 
+fn select_thread_by_query(app: &mut TuiApp, query: &str) {
+    if let Some(exact) = app.threads.iter().find(|t| t.id == query).cloned() {
+        app.active_thread_id = Some(exact.id.clone());
+        app.push_chat_line(&format!(
+            "[thread] active -> {} [{}/{}] {}",
+            exact.id, exact.provider, exact.model, exact.title
+        ));
+        return;
+    }
+    let matches: Vec<&srx_proto::ThreadRecord> = app
+        .threads
+        .iter()
+        .filter(|t| t.id.starts_with(query))
+        .collect();
+    match matches.as_slice() {
+        [only] => {
+            let id = only.id.clone();
+            let line = format!(
+                "[thread] active -> {} [{}/{}] {}",
+                only.id, only.provider, only.model, only.title
+            );
+            app.active_thread_id = Some(id);
+            app.push_chat_line(&line);
+        }
+        [] => app.push_chat_line(&format!("[thread] no thread matches '{query}'")),
+        many => app.push_chat_line(&format!(
+            "[thread] ambiguous prefix '{query}' ({} matches)",
+            many.len()
+        )),
+    }
+}
+
+fn sync_thread_model_local(app: &mut TuiApp, updated: &srx_proto::ThreadRecord) {
+    if let Some(slot) = app.threads.iter_mut().find(|t| t.id == updated.id) {
+        slot.provider = updated.provider.clone();
+        slot.model = updated.model.clone();
+    }
+}
+
+fn sync_thread_handoff_local(app: &mut TuiApp, target: &srx_proto::ThreadRecord) {
+    if !app.threads.iter().any(|t| t.id == target.id) {
+        app.threads.push(target.clone());
+    }
+    app.active_thread_id = Some(target.id.clone());
+}
+
+fn sync_thread_checkpoint_local(app: &mut TuiApp, cp: &srx_proto::ThreadCheckpointRecord) {
+    if let Some(slot) = app.threads.iter_mut().find(|t| t.id == cp.thread_id) {
+        slot.turn_count = slot.turn_count.max(cp.turn_index);
+    }
+}
+
 #[cfg(test)]
 mod sublime_runtime_tests {
     use super::*;
@@ -6211,6 +6276,83 @@ mod sublime_runtime_tests {
         assert_eq!(app.thread_provider_filter, "codex");
         let _ = dispatch_submitted_line(&mut app, "/thread filter all", &ctx, None, None);
         assert_eq!(app.thread_provider_filter, "all");
+    }
+
+    #[test]
+    fn tui_thread_use_and_local_state_sync_helpers() {
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+        let make_thread = |id: &str, title: &str, provider: &str| srx_proto::ThreadRecord {
+            id: id.to_owned(),
+            title: title.to_owned(),
+            provider: provider.to_owned(),
+            model: "default".to_owned(),
+            env_mode: srx_proto::ThreadEnvMode::Worktree,
+            worktree_id: None,
+            session_id: None,
+            status: srx_proto::ThreadStatus::Active,
+            turn_count: 1,
+            queued_count: 0,
+            created_ns: 0,
+            updated_ns: 0,
+        };
+        app.threads = vec![
+            make_thread("thr-alpha-111", "Alpha", "claude"),
+            make_thread("thr-beta-222", "Beta", "codex"),
+            make_thread("thr-alpha-999", "Alpha 2", "local"),
+        ];
+
+        // Ambiguous prefix fails closed without changing selection.
+        let _ = dispatch_submitted_line(&mut app, "/thread use thr-alpha", &ctx, None, None);
+        assert!(app.active_thread_id.is_none());
+        assert!(
+            app.chat_lines
+                .last()
+                .is_some_and(|l| l.contains("ambiguous"))
+        );
+
+        // Unique prefix selects exact thread.
+        let _ = dispatch_submitted_line(&mut app, "/thread use thr-beta", &ctx, None, None);
+        assert_eq!(app.active_thread_id.as_deref(), Some("thr-beta-222"));
+        assert!(
+            app.chat_lines
+                .last()
+                .is_some_and(|l| l.contains("[thread] active -> thr-beta-222"))
+        );
+
+        // Model swap updates cached provider/model immediately.
+        let mut swapped = app.threads[1].clone();
+        swapped.provider = "opencode".to_owned();
+        swapped.model = "qwen".to_owned();
+        sync_thread_model_local(&mut app, &swapped);
+        assert_eq!(app.threads[1].provider, "opencode");
+        assert_eq!(app.threads[1].model, "qwen");
+
+        // Handoff inserts target thread and selects it.
+        let target = make_thread("thr-handoff-333", "Beta -> local", "local");
+        sync_thread_handoff_local(&mut app, &target);
+        assert_eq!(app.active_thread_id.as_deref(), Some("thr-handoff-333"));
+        assert!(app.threads.iter().any(|t| t.id == "thr-handoff-333"));
+
+        // Checkpoint bumps turn_count on matching thread.
+        let cp = srx_proto::ThreadCheckpointRecord {
+            id: "cp-1".to_owned(),
+            thread_id: "thr-handoff-333".to_owned(),
+            turn_index: 4,
+            label: "after tests".to_owned(),
+            tree_oid: "0123456789abcdef".to_owned(),
+            diff_summary: "clean".to_owned(),
+            created_ns: 0,
+            reverted: false,
+        };
+        sync_thread_checkpoint_local(&mut app, &cp);
+        assert_eq!(
+            app.threads
+                .iter()
+                .find(|t| t.id == "thr-handoff-333")
+                .map(|t| t.turn_count),
+            Some(4)
+        );
     }
 
     #[test]

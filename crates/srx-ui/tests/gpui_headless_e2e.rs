@@ -1992,3 +1992,102 @@ fn kiosk_tv_hides_mutating_code_tab_and_proposal_controls() {
     assert!(kvcx.debug_bounds("insp-plan-prop-all").is_none());
     assert!(kvcx.debug_bounds("insp-plan-prop-none").is_none());
 }
+
+#[test]
+fn t3code_thread_hub_renders_interactive_controls_and_locks_kiosk() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    view.update(vcx, |v, cx| {
+        v.sidebar_collapsed = false;
+        v.selected_worktree = Some("wt-demo".to_owned());
+        let _ = v.create_t3_thread(
+            "Hub Demo".to_owned(),
+            "claude".to_owned(),
+            "default".to_owned(),
+        );
+        let _ = v.checkpoint_active_thread("turn-1".to_owned());
+        let _ = v.queue_active_thread_prompt(
+            srx_proto::ThreadQueueMode::Steer,
+            "Stay concise".to_owned(),
+        );
+        let _ = v.draft_selected_worktree_pr();
+        cx.notify();
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    assert!(vcx.debug_bounds("rail-thread-filter").is_some());
+    assert!(vcx.debug_bounds("rail-new-thread").is_some());
+    assert!(vcx.debug_bounds("rail-thread-actions").is_some());
+    assert!(vcx.debug_bounds("rail-thread-0").is_some());
+    assert!(vcx.debug_bounds("thread-hub-active-bar").is_some());
+    assert!(vcx.debug_bounds("thread-cp-0").is_some());
+    assert!(vcx.debug_bounds("thread-cp-revert-0").is_some());
+    assert!(vcx.debug_bounds("thread-q-0").is_some());
+    assert!(vcx.debug_bounds("thread-pr-draft-card").is_some());
+    assert!(vcx.debug_bounds("thread-composer-steer").is_some());
+    assert!(vcx.debug_bounds("thread-composer-queue").is_some());
+
+    // TV Kiosk renders read-only thread state and hides mutating controls.
+    let mut kcx = TestAppContext::single();
+    let (kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
+        v.set_focus_handle(handle.clone());
+        v.sidebar_collapsed = false;
+        v.oc.threads.push(srx_proto::ThreadRecord {
+            id: "thr-tv-1".to_owned(),
+            title: "TV Read Only".to_owned(),
+            provider: "claude".to_owned(),
+            model: "default".to_owned(),
+            env_mode: srx_proto::ThreadEnvMode::Worktree,
+            worktree_id: None,
+            session_id: None,
+            status: srx_proto::ThreadStatus::Active,
+            turn_count: 1,
+            queued_count: 0,
+            created_ns: 0,
+            updated_ns: 0,
+        });
+        v.oc.active_thread_id = Some("thr-tv-1".to_owned());
+        v.oc.thread_checkpoints
+            .push(srx_proto::ThreadCheckpointRecord {
+                id: "cp-tv-1".to_owned(),
+                thread_id: "thr-tv-1".to_owned(),
+                turn_index: 1,
+                label: "snap".to_owned(),
+                tree_oid: "0123456789abcdef".to_owned(),
+                diff_summary: "clean".to_owned(),
+                created_ns: 0,
+                reverted: false,
+            });
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    assert!(kvcx.debug_bounds("rail-thread-0").is_none());
+    assert!(kvcx.debug_bounds("rail-new-thread").is_none());
+    assert!(kvcx.debug_bounds("rail-thread-actions").is_none());
+    assert!(kvcx.debug_bounds("thread-cp-revert-0").is_none());
+    assert!(kvcx.debug_bounds("thread-composer-steer").is_none());
+    assert!(kvcx.debug_bounds("thread-composer-queue").is_none());
+    kview.update(kvcx, |v, _| {
+        assert_eq!(
+            v.create_t3_thread(
+                "Blocked".to_owned(),
+                "claude".to_owned(),
+                "default".to_owned()
+            ),
+            Err(srx_kit::SurfaceError::TvKioskReadOnly)
+        );
+        assert_eq!(
+            v.revert_thread_checkpoint("cp-tv-1".to_owned(), None),
+            Err(srx_kit::SurfaceError::TvKioskReadOnly)
+        );
+    });
+}
