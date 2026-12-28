@@ -949,6 +949,7 @@ pub trait RelayPushTransport: Send + Sync {
 | ID | Component | Test / Fault Case | Pass Criterion |
 | :--- | :--- | :--- | :--- |
 | `RLY-05` | `srx-relay` | Replay claimed `/r/<slug>`, claim expired `121 s` slug, exceed `10 req/min`, open `17th` tunnel for one `NodeID`, and dial unpinned host | Rejects replay, expiry (`SRX-WEB-E02`), flood, excess tunnel, and unpinned destination before forward. |
+| `RLY-06` | `srx-relay` | Stream `4 MiB` media in `64 KiB` slices, truncate file mid-body, exhaust `8` SVG permits, fan out to `32` SSE clients, and flood P-256 nonces | Media completes under `10 s` idle / `120 s` max; truncation drops TCP without `shutdown()`; `9th` SVG returns `503`; `SseFanoutHub` inside `GatewayRuntimeState` encodes once and caps ring at `1 MiB`; P-256 returns `429` + `Retry-After: 5` at `256` active pending nonces. |
 
 ### 6.6 Orthogonal BLE 5 Proximity Mesh (`ADR-0018`, `FF-200`–`FF-202`)
 

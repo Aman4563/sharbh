@@ -822,6 +822,7 @@ These rules align `srx-pty` with Section 3.3.1, `PTY-18`, and [features/freeze.m
 | :--- | :--- | :--- | :--- | :--- |
 | `PTY-23` | `srx-pty` | Send `OSC 52;?`, `OSC 10/11/12`, `OSC 633`, `OSC 7`, `OSC 99`, and `5 KiB` `DA`/`DSR` burst | Disables `OSC 52;?` and `10/11/12`; caps `DA`/`DSR` at `4 KiB`; sanitizes `OSC 7/99`. | `VerifyLane::Lane2` |
 | `PTY-24` | `srx-pty`, `srxd` | Hibernate `20` idle sessions; drop agent hook heartbeats for `121 s` | Base RSS stays below `15 MB`; status falls back cleanly to `OSC 7501`. | `VerifyLane::Lane1` |
+| `PTY-25` | `srx-pty`, `srxd`, `srx-kit` | Split UTF-8 across chunks, restart daemon epoch, exceed `seen_keys` capacity, and read via `CMD_SESSION_READ_V2` (`0x0046`) | Plane A keeps `PackedViewportFrameV1`. Plane B uses `0x0046` with `SessionBuffer` UTF-8 carry and `TerminalCursorTracker` reset. `seen_keys` retires below watermark before `advance()`. | `VerifyLane::Lane1` |
 
 ---
 

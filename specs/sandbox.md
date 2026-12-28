@@ -985,8 +985,11 @@ In `v0.1.0` `0G`, `srx-ptc` (`PtcVmRunner`) is read-only ([ADR-0029](../adr/0029
 `srx-sandbox` runs an ephemeral loopback preview proxy per active worktree.
 
 * Bind listener sockets strictly to `127.0.0.1` or `::1`. Never bind wildcard or LAN interfaces.
-* Format `loopback_host` as flat single-label `<branch>-<short-hash>.localhost` (RFC 6761 cross-site cookie isolation).
-* Require a per-route 128-bit `__Host-srx_preview` cookie (`HttpOnly; SameSite=Strict; Path=/`) plus strict `Origin` and `Sec-Fetch-Site: same-origin` checks on mutations and WebSockets.
+* Construct `LoopbackPreviewProxy` with `try_new()` (no `Default` or `new()`) using `getrandom` CSPRNG secret keys and non-zero `forward_uuid: [u8; 16]` (`V-33`).
+* Format `loopback_host` as flat single-label `<branch>-<12hex>.localhost` (RFC 6761 cross-site cookie isolation, prefix capped at `50` chars, trailing `-` trimmed).
+* Require a per-route 128-bit `__Host-srx_preview` cookie (`HttpOnly; SameSite=Strict; Path=/`) bound to `forward_uuid`, plus strict `Origin` and `Sec-Fetch-Site: same-origin` checks on mutations and WebSockets.
+* Strip `x-forwarded-*`, `forwarded`, and `service-worker-allowed` in `ssrf.rs` (`strip_anti_spoof_headers`) and block spoofed `x-srx-*` (preserving only the 9 canonical `HDR_SRX_*` gateway response headers) plus `__Host-srx_preview` `Set-Cookie` values (fail-closed on non-ASCII) in `proxy_server.rs`.
+* Reserve no connection pool across preview routes. Defer wildcard HTTPS preview certificates to `v0.4.0`.
 * Bind per-worktree `0600` UDS where supported (RPC range `0x0210..=0x0214`) to remove TCP port-reuse races.
 * Route requests strictly to active `leased_port` rows in `worktree_ports` inside `srx-kernel.db`.
 * Reject unleased ports, expired `expires_ns` routes, and non-loopback upstream targets with `SandboxError::SsrfBlocked`.

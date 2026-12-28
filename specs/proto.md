@@ -2147,6 +2147,12 @@ CI executes every gate below before any commit lands on `main`.
 | `0x081E` | `CMD_PDF_ANNOTATION_LIST` | `client -> srxd` | Read `assets/<stem>.pdf.annot.yaml` sidecar; source PDF stays read-only. |
 | `0x081F` | `CMD_PDF_ANNOTATION_UPSERT` | `client -> srxd` | CAS and secret-checked PDF sidecar write (`<= 1 MiB`, `<= 1,000` items). |
 
+### 5.6 PTY Cursor Capability (`PTY-25`)
+
+* **Capability gate:** `CapFlags::PTY_CURSOR_V1 = 1u64 << 45` gates `CMD_SESSION_READ_V2` (`0x0046`). Bits `1 << 39..=40` belong to `PROTOCOL_WAVE1_V1` and `PROTOCOL_WAVE2_V1`. Bits `1 << 41..=44` stay reserved.
+* **Client handshake:** `LocalRpcClient::connect_with_caps` negotiates `session_caps`. Legacy `N-1` to `N-4` peers call `connect` (`client_caps = 0`) and keep `CMD_SESSION_READ` (`0x0043`).
+* **Request and response:** `SessionReadV2Req` carries `session_id`, `after_seq`, `expected_generation: Option<u64>`, and `max_bytes: Option<u32>`. `SessionReadV2Resp` returns `generation`, `next_seq`, `oldest_available_seq`, `truncated`, `data_utf8`, `alive`, and `exit_code`.
+
 ---
 
 ## Research Evidence Base

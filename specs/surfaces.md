@@ -777,7 +777,7 @@ pub struct CssTokenControl { pub token_name: String, pub css_var: String, pub va
 pub struct NavHistory { pub entries: Vec<String>, pub cursor: usize }
 ```
 
-### 2.6 `srx-web` (`v0.3.0`) and Unified `srx-mobile` (`v0.1.0` `0E`) Contracts
+### 2.6 `srx-web` (`v0.1.0` `0I`) and Unified `srx-mobile` (`v0.1.0` `0E`) Contracts
 
 ```rust
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1318,7 +1318,7 @@ pub trait ComputerControl: Send + Sync {
 * **`PlanProposalBatch` review UX (`v0.1.0`):** Present `apply all`, `select` or `edit`, and `discard` with `tainted_sources`, expanded alias text, and `DeclassificationReceipt` confirmation. Interactive `select` or `edit` re-runs `PlanEngine::validate_graph`, `SecretMatcher`, and computes a fresh `bundle_blake3`.
 * **Live DAG and council panes (`v0.2.0`):** Subscribe strictly to push `ProviderRelay` (`OSC 7501`, `AdeSpanEvent`, `K-INV-16`) with zero SQLite polling.
 
-### 6.8 Origin-Isolated `srx-web` (`app.sharbh.dev`, `v0.3.0`)
+### 6.8 Origin-Isolated `srx-web` (`app.sharbh.dev`, `v0.1.0` `0I`)
 
 `srx-web` runs on its own origin (`https://app.sharbh.dev/` or loopback `http://127.0.0.1` via `srx web serve`). Static surfaces (`sharbh.dev` and `tantrh.github.io/sharbh/`) share zero cookies, Web Storage, `ServiceWorker`, or `rpId` with `app.sharbh.dev`, and reject `/r/` routes.
 
