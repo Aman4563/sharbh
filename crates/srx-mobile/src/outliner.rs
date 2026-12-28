@@ -87,15 +87,49 @@ fn eval_mobile_clause(slug: &str, block: &str, clause: &str, depth: usize) -> bo
     let block_lower = block.to_ascii_lowercase();
     match head {
         "task" | "todo" => {
-            let lead = block_upper
+            let lead_raw = block_upper
                 .trim_start_matches('-')
                 .trim_start_matches('*')
                 .trim_start();
-            args.iter().any(|kw| {
-                let target = kw.to_ascii_uppercase();
-                lead == target || lead.starts_with(&format!("{target} "))
-            })
+            let norm = |s: &str| {
+                if s == "CANCELED" {
+                    "CANCELLED".to_owned()
+                } else {
+                    s.to_owned()
+                }
+            };
+            let lead_kw = lead_raw.split_whitespace().next().unwrap_or("");
+            let lead_norm = norm(lead_kw);
+            args.iter()
+                .any(|kw| lead_norm == norm(&kw.to_ascii_uppercase()))
         }
+        "has-property" => args
+            .first()
+            .is_some_and(|k| block_lower.contains(&format!("{}::", k.to_ascii_lowercase()))),
+        "property" | "page-property" => match args.as_slice() {
+            [k] => block_lower.contains(&format!("{}::", k.to_ascii_lowercase())),
+            [k, rest @ ..] => {
+                let prefix = format!("{}::", k.to_ascii_lowercase());
+                let want = rest.join(" ").to_ascii_lowercase();
+                block_lower.lines().any(|line| {
+                    line.trim().strip_prefix(&prefix).is_some_and(|v| {
+                        let vt = v.trim();
+                        vt == want || vt.contains(&want)
+                    })
+                })
+            }
+            [] => false,
+        },
+        "page-tags" | "page-tag" => args.first().is_some_and(|t| {
+            let tag_l = t.trim_start_matches('#').to_ascii_lowercase();
+            block_lower.contains(&format!("#{tag_l}"))
+                || block_lower.lines().any(|line| {
+                    line.trim().strip_prefix("tags::").is_some_and(|v| {
+                        v.split(',')
+                            .any(|p| p.trim().trim_start_matches('#') == tag_l)
+                    })
+                })
+        }),
         "tag" => args.first().is_some_and(|t| {
             let tag_l = t.trim_start_matches('#').to_ascii_lowercase();
             block_lower.contains(&format!("#{tag_l}"))
@@ -708,6 +742,40 @@ mod tests {
             "project",
             "- TODO Ship",
             "{{query (namespace proj)}}"
+        ));
+    }
+
+    #[test]
+    fn mobile_canceled_property_and_page_tag_queries_work() {
+        assert!(matches_mobile_query(
+            "tasks",
+            "- CANCELED Dropped",
+            "{{query (task CANCELLED)}}"
+        ));
+        assert!(matches_mobile_query(
+            "tasks",
+            "- CANCELLED Dropped",
+            "{{query (task CANCELED)}}"
+        ));
+        assert!(matches_mobile_query(
+            "proj",
+            "owner:: sarvex\nstatus:: Active\ntags:: rust, core\n- TODO Ship",
+            "{{query (has-property owner)}}"
+        ));
+        assert!(matches_mobile_query(
+            "proj",
+            "status:: Active\ntype:: Project",
+            "{{query (property status active)}}"
+        ));
+        assert!(matches_mobile_query(
+            "proj",
+            "type:: Project",
+            "{{query (page-property type project)}}"
+        ));
+        assert!(matches_mobile_query(
+            "proj",
+            "tags:: rust, core",
+            "{{query (page-tags rust)}}"
         ));
     }
 }

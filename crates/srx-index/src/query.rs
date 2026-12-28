@@ -41,6 +41,11 @@ pub enum QueryClause {
         key: String,
         value: String,
     },
+    PageProperty {
+        key: String,
+        value: Option<String>,
+    },
+    PageTag(String),
     Between {
         field: String,
         start: String,
@@ -142,8 +147,10 @@ pub fn parse_flat_query(raw: &str) -> Result<QueryPlan, GraphQueryDiagnostic> {
     for raw_clause in clause_strs {
         let parsed = parse_single_clause(&raw_clause)?;
         match parsed {
-            QueryClause::Tag(_) => needs_links_join = true,
-            QueryClause::HasProperty(_) | QueryClause::PropertyEq { .. } => {
+            QueryClause::Tag(_) | QueryClause::PageTag(_) => needs_links_join = true,
+            QueryClause::HasProperty(_)
+            | QueryClause::PropertyEq { .. }
+            | QueryClause::PageProperty { .. } => {
                 needs_props_join = true;
             }
             QueryClause::Page(_)
@@ -288,6 +295,17 @@ fn parse_single_clause(raw: &str) -> Result<QueryClause, GraphQueryDiagnostic> {
             key: args[0].to_ascii_lowercase(),
             value: args[1..].join(" "),
         }),
+        "page-property" if args.len() == 1 => Ok(QueryClause::PageProperty {
+            key: args[0].to_ascii_lowercase(),
+            value: None,
+        }),
+        "page-property" if args.len() >= 2 => Ok(QueryClause::PageProperty {
+            key: args[0].to_ascii_lowercase(),
+            value: Some(args[1..].join(" ")),
+        }),
+        "page-tags" | "page-tag" if args.len() == 1 => Ok(QueryClause::PageTag(
+            args[0].trim_start_matches('#').to_ascii_lowercase(),
+        )),
         "between" if args.len() == 2 => Ok(QueryClause::Between {
             field: "due".to_owned(),
             start: args[0].to_owned(),
@@ -543,6 +561,32 @@ pub fn execute_flat_query_paged(
                 let val_idx = bind.len();
                 predicates.push(format!(
                     "EXISTS (SELECT 1 FROM graph_props pr WHERE pr.vault_id = ?{v_idx} AND pr.block_id = b.block_id AND pr.prop_key = ?{k_idx} AND pr.text_val = ?{val_idx})"
+                ));
+            }
+            QueryClause::PageProperty { key, value } => {
+                bind.push(Value::Blob(vault_id.to_vec()));
+                let v_idx = bind.len();
+                bind.push(Value::Text(key.clone()));
+                let k_idx = bind.len();
+                if let Some(val) = value {
+                    bind.push(Value::Text(val.to_ascii_lowercase()));
+                    let val_idx = bind.len();
+                    predicates.push(format!(
+                        "EXISTS (SELECT 1 FROM graph_blocks pb JOIN graph_props pr ON pr.vault_id = pb.vault_id AND pr.block_id = pb.block_id WHERE pb.vault_id = ?{v_idx} AND pb.page_id = b.page_id AND pb.ord = 0 AND pr.prop_key = ?{k_idx} AND LOWER(pr.text_val) = ?{val_idx})"
+                    ));
+                } else {
+                    predicates.push(format!(
+                        "EXISTS (SELECT 1 FROM graph_blocks pb JOIN graph_props pr ON pr.vault_id = pb.vault_id AND pr.block_id = pb.block_id WHERE pb.vault_id = ?{v_idx} AND pb.page_id = b.page_id AND pb.ord = 0 AND pr.prop_key = ?{k_idx})"
+                    ));
+                }
+            }
+            QueryClause::PageTag(tag) => {
+                bind.push(Value::Blob(vault_id.to_vec()));
+                let v_idx = bind.len();
+                bind.push(Value::Text(tag.clone()));
+                let t_idx = bind.len();
+                predicates.push(format!(
+                    "EXISTS (SELECT 1 FROM graph_blocks pb JOIN graph_links gl ON gl.vault_id = pb.vault_id AND gl.src_block_id = pb.block_id WHERE pb.vault_id = ?{v_idx} AND pb.page_id = b.page_id AND pb.ord = 0 AND gl.dst_kind = 'tag' AND gl.dst_key = ?{t_idx})"
                 ));
             }
             QueryClause::Between { field, start, end } => {
@@ -854,5 +898,59 @@ mod tests {
         assert!(ns.diagnostic.is_none());
         assert_eq!(ns.rows.len(), 2);
         assert!(ns.rows.iter().all(|r| r.slug.starts_with("eng/")));
+    }
+
+    #[test]
+    fn page_property_and_page_tags_queries_match_all_blocks_on_matching_pages() {
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .unwrap_or_else(|e| panic!("in-memory index: {e}"));
+        let vault = [9u8; 32];
+        let _ = index_vault_text(
+            &idx,
+            &vault,
+            "pages/alpha.md",
+            true,
+            "type:: Project\nstatus:: Active\ntags:: architecture, rust\n- First block\n- TODO Ship alpha\n",
+            10,
+            [1u8; 32],
+            TrustRank::OperatorSigned,
+        );
+        let _ = index_vault_text(
+            &idx,
+            &vault,
+            "pages/beta.md",
+            true,
+            "type:: Note\n- TODO Read beta\n",
+            10,
+            [2u8; 32],
+            TrustRank::OperatorSigned,
+        );
+
+        let by_val = execute_flat_query(&idx, &vault, "{{query (page-property type project)}}", 50)
+            .unwrap_or_else(|e| panic!("page-property val: {e}"));
+        assert!(by_val.diagnostic.is_none());
+        assert_eq!(by_val.rows.len(), 2);
+        assert!(by_val.rows.iter().all(|r| r.slug == "alpha"));
+
+        let by_key = execute_flat_query(&idx, &vault, "{{query (page-property status)}}", 50)
+            .unwrap_or_else(|e| panic!("page-property key: {e}"));
+        assert!(by_key.diagnostic.is_none());
+        assert_eq!(by_key.rows.len(), 2);
+
+        let by_tag = execute_flat_query(&idx, &vault, "{{query (page-tags architecture)}}", 50)
+            .unwrap_or_else(|e| panic!("page-tags: {e}"));
+        assert!(by_tag.diagnostic.is_none());
+        assert_eq!(by_tag.rows.len(), 2);
+
+        let combo = execute_flat_query(
+            &idx,
+            &vault,
+            "{{query (and (page-property type project) (task TODO))}}",
+            50,
+        )
+        .unwrap_or_else(|e| panic!("combo: {e}"));
+        assert!(combo.diagnostic.is_none());
+        assert_eq!(combo.rows.len(), 1);
+        assert!(combo.rows[0].body_redacted.contains("Ship alpha"));
     }
 }

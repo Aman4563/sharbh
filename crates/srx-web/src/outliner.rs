@@ -721,14 +721,54 @@ pub fn render_outliner_blocks_html(
     }
     let collapsed_set = srx_editor::outliner::initial_collapsed_indices(&tree);
     out.push_str("<ul class=\"outliner-blocks\">");
+    let mut hidden_below_depth: Option<u16> = None;
     for (idx, block) in tree.blocks.iter().enumerate() {
-        if collapsed_set.contains(&idx) {
+        if let Some(d) = hidden_below_depth {
+            if block.depth > d {
+                continue;
+            }
+            hidden_below_depth = None;
+        }
+        let is_collapsed = collapsed_set.contains(&idx);
+        let has_children = tree
+            .blocks
+            .get(idx + 1)
+            .is_some_and(|n| n.depth > block.depth);
+        let mut hidden_count = 0usize;
+        if is_collapsed {
+            for later in &tree.blocks[idx + 1..] {
+                if later.depth > block.depth {
+                    hidden_count += 1;
+                } else {
+                    break;
+                }
+            }
+            hidden_below_depth = Some(block.depth);
+        }
+        if is_collapsed {
             out.push_str(&format!(
                 "<li data-depth=\"{}\" data-collapsed=\"true\">",
                 block.depth
             ));
         } else {
             out.push_str(&format!("<li data-depth=\"{}\">", block.depth));
+        }
+        if let Some(tok) = session_token
+            && is_operator
+            && (has_children || is_collapsed)
+        {
+            let fold_glyph = if is_collapsed { "▸" } else { "▾" };
+            out.push_str(&format!(
+                "<form method=\"post\" action=\"/outliner/block/collapse\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
+<button type=\"submit\">{fold_glyph}</button></form> ",
+                html_escape(tok),
+                html_escape(rel_path),
+                html_escape(blake3_hex)
+            ));
         }
         if let Some(tok) = session_token
             && is_operator
@@ -748,6 +788,11 @@ pub fn render_outliner_blocks_html(
             ));
         }
         out.push_str(&render_inline_spans_html(&block.spans));
+        if is_collapsed && hidden_count > 0 {
+            out.push_str(&format!(
+                " <span class=\"collapsed-count\">(+{hidden_count} hidden)</span>"
+            ));
+        }
         if let Some(due_ns) = block.due_ns() {
             let (y, m, d) = civil_ymd_from_unix_secs(due_ns / 1_000_000_000);
             out.push_str(&format!(
@@ -1923,7 +1968,7 @@ mod tests {
 
     #[test]
     fn rich_blocks_render_wikilinks_tags_safe_urls_and_operator_task_toggles() {
-        let md = "alias:: mvp\n- TODO Review [[Arch]] #core SCHEDULED: <2026-12-28 Mon> javascript:alert(1) https://sharbh.dev [Sharbh Docs](https://sharbh.dev) [bad](javascript:alert(1))\n  collapsed:: true\n  - Child note\n";
+        let md = "alias:: mvp\n- TODO Review [[Arch]] #core SCHEDULED: <2026-12-28 Mon> javascript:alert(1) https://sharbh.dev [Sharbh Docs](https://sharbh.dev) [bad](javascript:alert(1))\n  collapsed:: true\n  - Child note\n- Open parent\n  - Open child\n";
         let op_html = render_journal_page_interactive(
             "journals/2026_12_28.md",
             md,
@@ -1936,6 +1981,12 @@ mod tests {
         assert!(op_html.contains("<dl class=\"page-props\">"));
         assert!(op_html.contains("<dt>alias</dt><dd>mvp</dd>"));
         assert!(op_html.contains("data-collapsed=\"true\""));
+        assert!(op_html.contains("(+1 hidden)"));
+        assert!(op_html.contains("action=\"/outliner/block/collapse\""));
+        let blocks_only =
+            render_outliner_blocks_html("journals/2026_12_28.md", md, "00", Some("op-tok"), true);
+        assert!(!blocks_only.contains("Child note"));
+        assert!(blocks_only.contains("(+1 hidden)"));
         assert!(op_html.contains("due 2026-12-28"));
         assert!(op_html.contains("href=\"/notes/arch\""));
         assert!(op_html.contains("href=\"/agenda?q=%28tag%20core%29\""));
@@ -1963,6 +2014,8 @@ mod tests {
         assert_zero_js_zero_storage(&obs_html);
         assert!(obs_html.contains("<dl class=\"page-props\">"));
         assert!(obs_html.contains("data-collapsed=\"true\""));
+        assert!(obs_html.contains("(+1 hidden)"));
+        assert!(!obs_html.contains("action=\"/outliner/block/collapse\""));
         assert!(obs_html.contains("due 2026-12-28"));
         assert!(!obs_html.contains("action=\"/outliner/task/toggle\""));
         assert!(!obs_html.contains("action=\"/outliner/priority/cycle\""));

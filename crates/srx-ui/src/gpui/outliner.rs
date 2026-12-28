@@ -913,6 +913,27 @@ impl DesktopOutlinerState {
         self.rebuild_heights();
     }
 
+    /// Toggles persistent `collapsed:: true` property on `idx` (falling back to session fold for prose).
+    pub fn toggle_collapse_persisted(&mut self, idx: usize) -> Result<bool, String> {
+        if idx >= self.block_tree.blocks.len() {
+            return Ok(false);
+        }
+        if let Some(edit) = srx_editor::outliner::toggle_collapsed_property_edit(
+            &self.source_text,
+            &self.block_tree,
+            idx,
+        ) {
+            self.apply_outliner_edit(edit)?;
+            self.collapsed_blocks =
+                srx_editor::outliner::initial_collapsed_indices(&self.block_tree);
+            self.rebuild_heights();
+            Ok(self.collapsed_blocks.contains(&idx))
+        } else {
+            self.toggle_collapse(idx);
+            Ok(self.collapsed_blocks.contains(&idx))
+        }
+    }
+
     /// Zooms the view into block `idx`'s subtree.
     pub fn zoom_to_block(&mut self, idx: usize) {
         if idx < self.block_tree.blocks.len() {
@@ -2496,7 +2517,11 @@ pub fn render_outliner_stage(
                     .text_color(rgba8(chrome.fg_muted))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.outliner.toggle_collapse(idx);
+                        if this.shell.is_kiosk_tv() {
+                            this.outliner.toggle_collapse(idx);
+                        } else {
+                            let _ = this.outliner.toggle_collapse_persisted(idx);
+                        }
                         cx.stop_propagation();
                         cx.notify();
                     }))
@@ -3672,5 +3697,23 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         let vis = st.visible_block_indices();
         assert!(!vis.contains(&1), "hidden child must be collapsed: {vis:?}");
         assert!(vis.contains(&2));
+    }
+
+    #[test]
+    fn toggle_collapse_persisted_updates_markdown_heights_and_undo() {
+        let mut st = DesktopOutlinerState::default();
+        st.load_document_from_disk("pages/fold.md", "- Parent\n  - Hidden child\n", true);
+        let full_h = st.heights.total_height_px();
+        assert_eq!(st.toggle_collapse_persisted(0), Ok(true));
+        assert!(st.dirty);
+        assert!(st.source_text.contains("collapsed:: true"));
+        assert!(st.heights.total_height_px() < full_h);
+
+        assert_eq!(st.toggle_collapse_persisted(0), Ok(false));
+        assert!(!st.source_text.contains("collapsed:: true"));
+        assert_eq!(st.heights.total_height_px(), full_h);
+
+        assert!(st.undo_outliner_edit());
+        assert!(st.source_text.contains("collapsed:: true"));
     }
 }

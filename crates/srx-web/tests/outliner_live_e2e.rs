@@ -1618,6 +1618,73 @@ mod unix_web_outliner_live_e2e {
             "<a href=\"https://sharbh.dev\" rel=\"noreferrer noopener\">Sharbh Docs</a>"
         ));
         assert!(!ext_res.body.contains("href=\"javascript:"));
+
+        // Wave 26: Operator-only 0 B JS POST /outliner/block/collapse round-trip.
+        let fold_initial = "- Parent\n  - Hidden child\n";
+        fs::write(vault.0.join("pages/collapse_e2e.md"), fold_initial)
+            .unwrap_or_else(|e| panic!("write collapse_e2e: {e}"));
+        let f_hash =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(fold_initial));
+        let mut f_hex = String::with_capacity(64);
+        for b in f_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut f_hex, "{b:02x}");
+        }
+        let obs_fold = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/collapse",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/collapse_e2e.md&expected_blake3={f_hex}&block_idx=0",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_fold.status, 403);
+
+        let op_fold = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/collapse",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/collapse_e2e.md&expected_blake3={f_hex}&block_idx=0",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_fold, "POST /outliner/block/collapse fold");
+        assert!(op_fold.body.contains("Collapsed block."));
+        assert!(op_fold.body.contains("data-collapsed=\"true\""));
+        assert!(op_fold.body.contains("(+1 hidden)"));
+        let disk_folded = fs::read_to_string(vault.0.join("pages/collapse_e2e.md"))
+            .unwrap_or_else(|e| panic!("read after fold: {e}"));
+        assert!(disk_folded.contains("collapsed:: true"));
+
+        let uf_hash =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(&disk_folded));
+        let mut uf_hex = String::with_capacity(64);
+        for b in uf_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut uf_hex, "{b:02x}");
+        }
+        let op_unfold = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/collapse",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/collapse_e2e.md&expected_blake3={uf_hex}&block_idx=0",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_unfold, "POST /outliner/block/collapse unfold");
+        assert!(op_unfold.body.contains("Expanded block."));
+        let disk_unfolded = fs::read_to_string(vault.0.join("pages/collapse_e2e.md"))
+            .unwrap_or_else(|e| panic!("read after unfold: {e}"));
+        assert_eq!(disk_unfolded, fold_initial);
     }
 
     #[test]

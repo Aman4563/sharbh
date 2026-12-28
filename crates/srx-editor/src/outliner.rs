@@ -1915,6 +1915,136 @@ pub fn cycle_priority_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Op
     })
 }
 
+/// Toggles persistent `collapsed:: true` (Markdown) or `:collapsed: true` (Org) on `block_idx`.
+pub fn toggle_collapsed_property_edit(
+    text: &str,
+    tree: &BlockTree,
+    block_idx: usize,
+) -> Option<TextEdit> {
+    if tree.grammar == DocumentGrammar::ProseSections {
+        return None;
+    }
+    let block = tree.blocks.get(block_idx)?;
+    let start = (block.byte_range.start.0 as usize).min(text.len());
+    let end = (block.byte_range.end.0 as usize).min(text.len());
+    let slice = text.get(start..end)?;
+    if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+        return None;
+    }
+
+    match tree.grammar {
+        DocumentGrammar::BulletOutliner => {
+            let mut off = 0usize;
+            for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
+                let line_end = off + raw_line.len();
+                if line_idx > 0 {
+                    let (body, nl) = if let Some(s) = raw_line.strip_suffix("\r\n") {
+                        (s, "\r\n")
+                    } else if let Some(s) = raw_line.strip_suffix('\n') {
+                        (s, "\n")
+                    } else {
+                        (raw_line, "")
+                    };
+                    let trimmed = body.trim();
+                    if let Some(prop) = parse_property_line(trimmed)
+                        && prop.key.eq_ignore_ascii_case("collapsed")
+                    {
+                        if prop.value.trim().eq_ignore_ascii_case("true") {
+                            return Some(TextEdit {
+                                range: ByteOffset((start + off) as u64)
+                                    ..ByteOffset((start + line_end) as u64),
+                                replacement: String::new(),
+                            });
+                        }
+                        let ws_len = body.len() - body.trim_start().len();
+                        let ws = &body[..ws_len];
+                        return Some(TextEdit {
+                            range: ByteOffset((start + off) as u64)
+                                ..ByteOffset((start + line_end) as u64),
+                            replacement: format!("{ws}collapsed:: true{nl}"),
+                        });
+                    }
+                }
+                off = line_end;
+            }
+            let indent = "  ".repeat(usize::from(block.depth) + 1);
+            let needs_nl = end > 0 && text.as_bytes().get(end - 1) != Some(&b'\n');
+            let mut replacement = String::new();
+            if needs_nl {
+                replacement.push('\n');
+            }
+            replacement.push_str(&indent);
+            replacement.push_str("collapsed:: true\n");
+            Some(TextEdit {
+                range: ByteOffset(end as u64)..ByteOffset(end as u64),
+                replacement,
+            })
+        }
+        DocumentGrammar::OrgOutliner => {
+            let mut off = 0usize;
+            let mut in_props = false;
+            let mut end_drawer_off: Option<(usize, String)> = None;
+            for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
+                let line_end = off + raw_line.len();
+                if line_idx > 0 {
+                    let (body, nl) = if let Some(s) = raw_line.strip_suffix("\r\n") {
+                        (s, "\r\n")
+                    } else if let Some(s) = raw_line.strip_suffix('\n') {
+                        (s, "\n")
+                    } else {
+                        (raw_line, "")
+                    };
+                    let trimmed = body.trim();
+                    if !in_props && trimmed.eq_ignore_ascii_case(":PROPERTIES:") {
+                        in_props = true;
+                    } else if in_props && trimmed.eq_ignore_ascii_case(":END:") {
+                        let ws_len = body.len() - body.trim_start().len();
+                        end_drawer_off = Some((off, body[..ws_len].to_owned()));
+                        break;
+                    } else if in_props && trimmed.len() >= 11 {
+                        let (head, rest) = trimmed.split_at(11);
+                        if head.eq_ignore_ascii_case(":collapsed:") {
+                            if rest.trim().eq_ignore_ascii_case("true") {
+                                return Some(TextEdit {
+                                    range: ByteOffset((start + off) as u64)
+                                        ..ByteOffset((start + line_end) as u64),
+                                    replacement: String::new(),
+                                });
+                            }
+                            let ws_len = body.len() - body.trim_start().len();
+                            let ws = &body[..ws_len];
+                            return Some(TextEdit {
+                                range: ByteOffset((start + off) as u64)
+                                    ..ByteOffset((start + line_end) as u64),
+                                replacement: format!("{ws}:collapsed: true{nl}"),
+                            });
+                        }
+                    }
+                }
+                off = line_end;
+            }
+            if let Some((drawer_end_off, ws)) = end_drawer_off {
+                let pos = start + drawer_end_off;
+                return Some(TextEdit {
+                    range: ByteOffset(pos as u64)..ByteOffset(pos as u64),
+                    replacement: format!("{ws}:collapsed: true\n"),
+                });
+            }
+            let needs_nl = end > 0 && text.as_bytes().get(end - 1) != Some(&b'\n');
+            let mut replacement = String::new();
+            if needs_nl {
+                replacement.push('\n');
+            }
+            replacement.push_str(":PROPERTIES:\n:collapsed: true\n:END:\n");
+            Some(TextEdit {
+                range: ByteOffset(end as u64)..ByteOffset(end as u64),
+                replacement,
+            })
+        }
+        DocumentGrammar::ProseSections => None,
+    }
+}
+
 /// Inserts an indented `id:: <uuid_str>` property line under `block_idx` if missing.
 pub fn ensure_block_uuid_edit(
     text: &str,
@@ -2663,5 +2793,64 @@ mod tests {
         let collapsed = initial_collapsed_indices(&tree);
         assert!(collapsed.contains(&0));
         assert!(!collapsed.contains(&2));
+    }
+
+    #[test]
+    fn toggle_collapsed_property_edit_roundtrips_markdown_and_org()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let apply = |src: &str, edit: TextEdit| {
+            let mut out = src.to_owned();
+            out.replace_range(
+                edit.range.start.0 as usize..edit.range.end.0 as usize,
+                &edit.replacement,
+            );
+            out
+        };
+
+        // Markdown add -> remove restores original text.
+        let md = "- Parent\n  - Child\n";
+        let t1 = parse_outliner("pages/fold.md", true, md);
+        let e1 = toggle_collapsed_property_edit(md, &t1, 0).ok_or("add collapsed")?;
+        let md_folded = apply(md, e1);
+        assert_eq!(md_folded, "- Parent\n  collapsed:: true\n  - Child\n");
+        let t2 = parse_outliner("pages/fold.md", true, &md_folded);
+        assert!(initial_collapsed_indices(&t2).contains(&0));
+        let e2 = toggle_collapsed_property_edit(&md_folded, &t2, 0).ok_or("remove collapsed")?;
+        assert_eq!(apply(&md_folded, e2), md);
+
+        // Markdown collapsed:: false flips to true.
+        let md_false = "- Open\n  collapsed:: false\n";
+        let tf = parse_outliner("pages/fold.md", true, md_false);
+        let ef = toggle_collapsed_property_edit(md_false, &tf, 0).ok_or("flip false to true")?;
+        assert_eq!(apply(md_false, ef), "- Open\n  collapsed:: true\n");
+
+        // Org without drawer inserts drawer, second toggle removes property line.
+        let org = "* Heading\n** Child\n";
+        let to1 = parse_outliner("pages/fold.org", true, org);
+        let eo1 = toggle_collapsed_property_edit(org, &to1, 0).ok_or("org add drawer")?;
+        let org_folded = apply(org, eo1);
+        assert!(org_folded.contains(":PROPERTIES:\n:collapsed: true\n:END:\n"));
+        let to2 = parse_outliner("pages/fold.org", true, &org_folded);
+        let eo2 = toggle_collapsed_property_edit(&org_folded, &to2, 0).ok_or("org remove")?;
+        assert!(!apply(&org_folded, eo2).contains(":collapsed:"));
+
+        // Org with existing drawer inserts before :END:.
+        let org_d = "* Heading\n:PROPERTIES:\n:ID: abc\n:END:\n";
+        let td1 = parse_outliner("pages/fold.org", true, org_d);
+        let ed1 = toggle_collapsed_property_edit(org_d, &td1, 0).ok_or("insert inside drawer")?;
+        let org_df = apply(org_d, ed1);
+        assert_eq!(
+            org_df,
+            "* Heading\n:PROPERTIES:\n:ID: abc\n:collapsed: true\n:END:\n"
+        );
+        let td2 = parse_outliner("pages/fold.org", true, &org_df);
+        let ed2 = toggle_collapsed_property_edit(&org_df, &td2, 0).ok_or("remove inside drawer")?;
+        assert_eq!(apply(&org_df, ed2), org_d);
+
+        // ProseSections returns None.
+        let prose = "Ordinary paragraph.\n";
+        let tp = parse_outliner("README.md", true, prose);
+        assert!(toggle_collapsed_property_edit(prose, &tp, 0).is_none());
+        Ok(())
     }
 }

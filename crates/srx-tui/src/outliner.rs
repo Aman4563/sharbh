@@ -686,9 +686,18 @@ impl TuiOutlinerState {
         }
     }
 
-    /// Toggles collapse state on the focused block.
+    /// Toggles persistent collapse state on the focused block (falling back in memory for prose/secret pause).
     pub fn toggle_collapse(&mut self) {
         if self.focused_block >= self.block_tree.blocks.len() {
+            return;
+        }
+        if let Some(edit) = srx_editor::outliner::toggle_collapsed_property_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block,
+        ) && self.apply_text_edit(edit).is_ok()
+        {
+            self.collapsed = srx_editor::outliner::initial_collapsed_indices(&self.block_tree);
             return;
         }
         if !self.collapsed.remove(&self.focused_block) {
@@ -2430,5 +2439,22 @@ favorites = ["Arch", "Roadmap"]
         let vis = st.visible_block_indices();
         assert!(!vis.contains(&1), "hidden child must be collapsed: {vis:?}");
         assert!(vis.contains(&2));
+    }
+
+    #[test]
+    fn toggle_collapse_persists_collapsed_property_with_undo() {
+        let mut st = TuiOutlinerState::default();
+        st.load_document_from_disk("pages/fold.md", "- Parent\n  - Hidden child\n");
+        st.focused_block = 0;
+        st.toggle_collapse();
+        assert!(st.source_text.contains("collapsed:: true"));
+        assert!(!st.visible_block_indices().contains(&1));
+
+        st.toggle_collapse();
+        assert!(!st.source_text.contains("collapsed:: true"));
+        assert!(st.visible_block_indices().contains(&1));
+
+        assert!(st.undo());
+        assert!(st.source_text.contains("collapsed:: true"));
     }
 }
