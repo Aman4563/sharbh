@@ -2987,9 +2987,26 @@ fn add_device(
     let db_path = identity_db(state_dir);
     let _ = ensure_identity_db_safe(&db_path)?;
     let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+    if store.root().map_err(|e| e.to_string())?.is_none() {
+        return Err(ste_err(
+            "Identity not initialized",
+            "No local SrxId found in state directory",
+            "Run srx id init first",
+        ));
+    }
     let entries = store.list_id_log().map_err(|e| e.to_string())?;
     let dag = merge_id_log_dag(&entries).map_err(|e| e.to_string())?;
     let admin_sk = load_or_create_admin_key(state_dir)?;
+    if dag
+        .revoked_nodes
+        .contains(&admin_sk.verifying_key().to_bytes())
+    {
+        return Err(ste_err(
+            "DeviceAdmin key revoked",
+            "Local DeviceAdmin key is revoked in the IdLog DAG",
+            "Enroll a new device from the offline root key",
+        ));
+    }
     let vault_mask = if surface_kind == SurfaceKind::TvKiosk {
         VAULT_MASK_DISPLAY
     } else {
@@ -3010,6 +3027,9 @@ fn add_device(
         serde_json::to_string(&payload).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
+    let mut candidate = entries;
+    candidate.push(entry.clone());
+    merge_id_log_dag(&candidate).map_err(|e| e.to_string())?;
     store.append_id_log(&entry).map_err(|e| e.to_string())?;
     if json {
         println!(
@@ -3040,13 +3060,37 @@ fn revoke_device(
     json: bool,
 ) -> Result<(), String> {
     validate_id_state_dir(state_dir)?;
+    if node_id == [0u8; 32] {
+        return Err(ste_err(
+            "Invalid node ID",
+            "node_id must not be all-zero",
+            "Pass a non-zero 64-character hex --node-id value",
+        ));
+    }
     let clean_reason = validate_reason(reason)?;
     let db_path = identity_db(state_dir);
     let _ = ensure_identity_db_safe(&db_path)?;
     let store = IdentityStore::open(&db_path).map_err(|e| e.to_string())?;
+    if store.root().map_err(|e| e.to_string())?.is_none() {
+        return Err(ste_err(
+            "Identity not initialized",
+            "No local SrxId found in state directory",
+            "Run srx id init first",
+        ));
+    }
     let entries = store.list_id_log().map_err(|e| e.to_string())?;
     let dag = merge_id_log_dag(&entries).map_err(|e| e.to_string())?;
     let admin_sk = load_or_create_admin_key(state_dir)?;
+    if dag
+        .revoked_nodes
+        .contains(&admin_sk.verifying_key().to_bytes())
+    {
+        return Err(ste_err(
+            "DeviceAdmin key revoked",
+            "Local DeviceAdmin key is revoked in the IdLog DAG",
+            "Revoke devices from the offline root key",
+        ));
+    }
     let payload = DeviceRevokePayload {
         node_id_hex: encode_hex(&node_id),
         reason: clean_reason,
@@ -3059,6 +3103,9 @@ fn revoke_device(
         serde_json::to_string(&payload).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
+    let mut candidate = entries;
+    candidate.push(entry.clone());
+    merge_id_log_dag(&candidate).map_err(|e| e.to_string())?;
     store.append_id_log(&entry).map_err(|e| e.to_string())?;
     let min_ver = store
         .root()

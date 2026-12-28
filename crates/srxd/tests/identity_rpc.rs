@@ -1804,3 +1804,116 @@ fn identity_post_init_rpcs_fail_closed_uninitialized_and_reject_rk_and_unicode_t
     let _ = fs::remove_dir_all(&workspace);
     Ok(())
 }
+
+#[test]
+fn identity_rpcs_never_brick_append_only_id_log_and_enforce_bounds()
+-> Result<(), Box<dyn std::error::Error>> {
+    let state_dir = temp_dir("idlog-no-brick");
+    let workspace = temp_dir("idlog-no-brick-ws");
+    let mut rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+    rt.axes.egress = EgressTier::LanVpnMesh;
+
+    let ok_init = serde_json::to_vec(&IdInitReq {
+        device_label: "Primary".to_owned(),
+        export_recovery_kit: false,
+        source_trust_rank: 4,
+    })?;
+    let _ = rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_INIT, ok_init))?;
+
+    // 1. Weak Ed25519 identity point must fail without poisoning append-only IdLog.
+    let mut weak_pk = [0u8; 32];
+    weak_pk[0] = 1;
+    let weak_hex: String = weak_pk.iter().map(|b| format!("{b:02x}")).collect();
+    let weak_add = serde_json::to_vec(&IdDeviceAddReq {
+        node_id_hex: weak_hex,
+        device_label: "Weak".to_owned(),
+        surface_kind: SurfaceKind::DesktopGui,
+        vault_mask: None,
+    })?;
+    assert!(
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_ADD, weak_add))
+            .is_err()
+    );
+    assert!(
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_STATUS, vec![]))
+            .is_ok()
+    );
+    assert!(
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_LIST, vec![]))
+            .is_ok()
+    );
+
+    // 2. Revoking OfflineRoot genesis key must fail without poisoning append-only IdLog.
+    let root_pk = {
+        let store = IdentityStore::open(&state_dir.join("srx-identity.db"))?;
+        let root = store.root()?.ok_or("missing root row after CMD_ID_INIT")?;
+        root.genesis_pk
+    };
+    let root_hex: String = root_pk.iter().map(|b| format!("{b:02x}")).collect();
+    let rev_root = serde_json::to_vec(&IdDeviceRevokeReq {
+        node_id_hex: root_hex,
+        reason: Some("coup".to_owned()),
+    })?;
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &rpc_env(CMD_ID_DEVICE_REVOKE, rev_root)
+        )
+        .is_err()
+    );
+    assert!(
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_STATUS, vec![]))
+            .is_ok()
+    );
+    assert!(
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_DEVICE_LIST, vec![]))
+            .is_ok()
+    );
+
+    // 3. Zero policy_digest_hex rejected.
+    let zero_policy = serde_json::to_vec(&PolicyVaultApplyReq {
+        vault_epoch: 1,
+        policy_digest_hex: "00".repeat(32),
+        approval_receipt: None,
+    })?;
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &rpc_env(CMD_ID_POLICY_APPLY, zero_policy)
+        )
+        .is_err()
+    );
+
+    // 4. Oversized active_secret_providers (> 256) rejected.
+    let too_many_providers = serde_json::to_vec(&IdRecoveryRotateReq {
+        new_pk_rec_x25519_hex: "ab".repeat(32),
+        min_envelope_ver: 1,
+        active_secret_providers: (0..257).map(|i| format!("p{i}")).collect(),
+    })?;
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &rpc_env(CMD_ID_RECOVERY_ROTATE, too_many_providers)
+        )
+        .is_err()
+    );
+
+    // 5. Recovery-kit-shaped pairing code rejected on CMD_ID_LINK_TV.
+    let rk_tv = serde_json::to_vec(&IdLinkTvReq {
+        pairing_code: "SRX-RK1-AAAA".to_owned(),
+        device_label: "TV".to_owned(),
+        tv_node_id_hex: None,
+    })?;
+    assert!(
+        rt.handle_rpc(SocketPlane::Client, &rpc_env(CMD_ID_LINK_TV, rk_tv))
+            .is_err()
+    );
+
+    drop(rt);
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&workspace);
+    Ok(())
+}

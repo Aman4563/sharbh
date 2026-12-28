@@ -743,6 +743,14 @@ impl DaemonRuntime {
             .map_err(|e| DaemonError::Store(e.to_string()))?;
         let dag = merge_id_log_dag(&entries).map_err(|e| DaemonError::Policy(e.to_string()))?;
         let admin_sk = host_admin_key(&self.config.state_dir)?;
+        if dag
+            .revoked_nodes
+            .contains(&admin_sk.verifying_key().to_bytes())
+        {
+            return Err(DaemonError::Policy(
+                "local DeviceAdmin key is revoked".to_owned(),
+            ));
+        }
         let vault_mask = match req.surface_kind {
             SurfaceKind::TvKiosk => VAULT_MASK_DISPLAY,
             _ => req.vault_mask.unwrap_or(VAULT_MASK_ALL_V020) & VAULT_MASK_ALL_V020,
@@ -762,6 +770,9 @@ impl DaemonRuntime {
             serde_json::to_string(&payload).map_err(|e| DaemonError::Io(e.to_string()))?,
         )
         .map_err(|e| DaemonError::Policy(e.to_string()))?;
+        let mut candidate = entries;
+        candidate.push(entry.clone());
+        merge_id_log_dag(&candidate).map_err(|e| DaemonError::BadRequest(e.to_string()))?;
         store
             .append_id_log(&entry)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
@@ -807,6 +818,14 @@ impl DaemonRuntime {
             .map_err(|e| DaemonError::Store(e.to_string()))?;
         let dag = merge_id_log_dag(&entries).map_err(|e| DaemonError::Policy(e.to_string()))?;
         let admin_sk = host_admin_key(&self.config.state_dir)?;
+        if dag
+            .revoked_nodes
+            .contains(&admin_sk.verifying_key().to_bytes())
+        {
+            return Err(DaemonError::Policy(
+                "local DeviceAdmin key is revoked".to_owned(),
+            ));
+        }
         let payload = DeviceRevokePayload {
             node_id_hex: encode_hex(&node_id),
             reason,
@@ -819,6 +838,9 @@ impl DaemonRuntime {
             serde_json::to_string(&payload).map_err(|e| DaemonError::Io(e.to_string()))?,
         )
         .map_err(|e| DaemonError::Policy(e.to_string()))?;
+        let mut candidate = entries;
+        candidate.push(entry.clone());
+        merge_id_log_dag(&candidate).map_err(|e| DaemonError::BadRequest(e.to_string()))?;
         store
             .append_id_log(&entry)
             .map_err(|e| DaemonError::Store(e.to_string()))?;
@@ -1050,6 +1072,11 @@ impl DaemonRuntime {
                 "new_pk_rec_x25519_hex must not be all-zero".to_owned(),
             ));
         }
+        if req.active_secret_providers.len() > 256 {
+            return Err(DaemonError::BadRequest(
+                "active_secret_providers exceeds 256 entries".to_owned(),
+            ));
+        }
         let (store, root) = open_initialized_identity_store(&self.config.state_dir)?;
         store
             .update_recovery_key(new_pk, req.min_envelope_ver)
@@ -1132,6 +1159,11 @@ impl DaemonRuntime {
             ));
         }
         let expected_digest = decode_hex_32(&req.policy_digest_hex)?;
+        if expected_digest == [0u8; 32] {
+            return Err(DaemonError::BadRequest(
+                "policy_digest_hex must not be all-zero".to_owned(),
+            ));
+        }
         let (_store, _root) = open_initialized_identity_store(&self.config.state_dir)?;
         let allowed = self.eval_identity_cedar(
             "Peer",
