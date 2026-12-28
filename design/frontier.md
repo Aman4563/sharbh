@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra
 * **Version:** `0.0.1`
-* **Status:** Draft
+* **Status:** In Review
 * **Date:** `2026-12-28`
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Five-Layer Architecture](./rings.md) | [Master Architecture](./architecture.md) | [Benchmarks](./benchmarks.md) | [Testing](./testing.md) | [Protocols](./protocols.md) | [Quota](./quota.md) | [Proof](./proof.md) | [Swarm](./swarm.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0035](../adr/0035-protocols.md) | [ADR Index](../adr/README.md) | [Feature Freeze](../features/freeze.md) | [Core Principles](../principles/README.md) | [Workspace Rules](../AGENTS.md)
@@ -40,156 +40,255 @@ Live `origin/main` already ships [design/rings.md](./rings.md), [design/protocol
 
 ---
 
-## Analysis
+## The Problem
 
-### Live Codebase Baseline vs. Absent Capabilities
+Frontier-lab and systems engineers abandon Cursor, Claude Code, OpenCode, and Google Antigravity because current tools break under real monorepo load.
+Eight failure modes drive that loss of trust:
 
-Seven independent Goldfish audits verified what already exists in `origin/main` against capabilities that remain absent, stubbed, or unlinked.
+1. **Context rot and invariant drift:** Lossy compaction drops active invariants, failing tests, and denials across long sessions.
+2. **Verification theater:** Agents mock the system under test, weaken assertions, or alter `build.rs` to pass checks.
+3. **Large-diff review fatigue:** Humans skim `1,000`-line raw diffs and miss silent behavioral regressions.
+4. **Multi-agent semantic merge hell:** Parallel worktrees modify coupled symbols and break callers without syntax conflicts.
+5. **Non-reproducible black-box runs:** Failed runs cannot replay or fork without repeating live external side effects.
+6. **Live-environment blindness:** Edits pass unit tests while breaking live UI, API, database, or runtime flows.
+7. **Token burn and KV-cache busting:** Dynamic prefixes and model swaps invalidate caches (`5x-9x` cold writes) and drop thinking state.
+8. **Stale static memory:** Hand-written `AGENTS.md` files rot and unanchored RAG poisons future turns.
 
-**Implemented or partial primitives on `origin/main`:**
+Live `origin/main` already ships strong `L0` to `L2` primitives.
+However, concrete gaps block frontier-defeat claims today:
 
-* **Control, DAG, and storage:** `srx-kernel` ships `DagNode`, `ReworkPolicy`, `CheckpointId`, and five circuit breakers.
-  `srx-store` ships `KERNEL_V13_DDL` (`78` tables) and a frozen `srx-audit.db` (`user_version = 1`, `7` tables, `14` triggers) with RFC 8785 JCS hash chains.
-* **Checkpoints and merge queue:** `srx-vcs` ships `GhostOdbManager`, APFS/FICLONE/ReFS CoW clones, and `LocalRefineryQueue` with bisection.
-  `srx-agent` ships `FileTurnCheckpoint` and `MemoryCasStore`.
-* **Verification and blind oracle:** `srx-verify` ships `Bucket::Deterministic` vs `Bucket::Probabilistic`, `AssertionBalanceGate`, `DiffScopeCeiling`, `DeterministicMutationRunner`, `OfflineProofBundle` (DSSE), `cedar_smt`, and `ReplayTape`.
-  `srx-oracle` ships `AuthorView`, `AuditorView`, `SHA-384` custody, and pre-execution probe budget decrement.
-* **Confinement, PTC, and DAP:** `srx-sandbox` ships `srx-jail`, `srx-proxy`, and `LoopbackPreviewProxy`.
-  `srx-wasm` ships read-only `ptc-js/v1` and opt-in `wasmtime`.
-  `srx-debug` ships `StoredDebugController`.
-* **Inference, prompt, and distillation:** `srx-llm` ships `candle-core`, `llguidance`, a two-slot volatile KV arena (`2K` plus `14,336` tokens), and `StickyCredentialPool`.
-  `srx-agent` ships `PromptAssembler`, `ZONE0_FROZEN_TOOLS`, `InstructionPayload::DigestRef`, and `TaintTracker`.
-  `srx-dream` and `srx-telemetry::distill` ship gated refinement proposals and license/scrub checks.
+* Five Cargo features remain empty stubs: `srx-llm` (`cloud-transport`), `srx-onnx` (`ort-dynamic`), `srx-index-sys` (`sqlite-vec-ffi`), and `srx-agent` (`onnx`, `ptc`).
+* `srx-index/src/scip.rs` scans lines lexically without `tree-sitter` or binary `index.scip` parsing.
+* `srx-collab` lacks `loro`, and `srx-webview` ships zero browser engine.
+* `srx-llm/src/gguf_engine.rs` silently falls back to `LocalStubEngine` through `is_stub_gguf_path`.
+* `crates/srx-store/src/ddl.rs` opens and closes WAL sidecar files after SQLite opens, which drops POSIX `fcntl` locks for the process.
 
-**Absent or stubbed capabilities that block frontier-defeat claims:**
+This design solves all eight failure modes and closes the baseline gaps without breaking `Apache-2.0`, `srx-audit.db` v1, or `srx_mobile.h`.
 
-* **Empty Cargo features:** Five features are empty stubs: `srx-llm` (`cloud-transport`), `srx-onnx` (`ort-dynamic`), `srx-index-sys` (`sqlite-vec-ffi`), and `srx-agent` (`onnx`, `ptc`).
-* **Unlinked foundations:** `srx-collab` uses a custom Lamport LWW map instead of `loro`.
-  `srx-index` does not depend on `tree-sitter`.
-  Its `scip.rs` is a lexical line scanner, not an AST or binary `index.scip` decoder.
-* **Missing live runtime observation:** `srx-webview` ships zero browser engine and only JSON IPC plus PDF helpers.
-  `srx-computer` ships `DryRun` backends only.
-* **Silent stub risk:** `srx-llm/src/gguf_engine.rs` routes missing or tiny files via `is_stub_gguf_path` to `LocalStubEngine`.
-  Production builds must block silent stub completions outside tests or explicit `--stub-engine` flags with audit events.
-* **Incomplete execution primitives:** `ReplayTape` hashes post-hoc redacted output without tool-I/O capture or fork pointers.
-  No unified two-phase `CheckpointCoordinator` ties Git trees, DB branches, and log offsets together.
-  `srx-ptc` is read-only without LIFO rollback.
-  No RLVR/LoRA trainer or verified skill compiler exists.
-* **Monolith debt and OS flag duplication:** `gpui_app.rs` (`~13.5k` LOC), `srxd/src/lib.rs` (`~9.9k` LOC), `srx/src/main.rs` (`~7.1k` LOC), and `loop_exec.rs` (`~4.2k` LOC) concentrate too much state.
-  `crates/srx-verify/src/cedar_smt.rs` and `crates/srx-index/src/store.rs` duplicate raw `UNIX_O_NOFOLLOW` integers instead of `srx-sys::ConfinedDir`.
+---
 
-### Eight Pain Points vs. Frontier-Defeat Mechanisms
+## Goals
 
-| Pain Point | Today's Failure Mode | Sharbh Frontier-Defeat Mechanism | Falsifiable Gate |
-| :--- | :--- | :--- | :--- |
-| 1. Context rot and invariant drift | Lossy compaction drops active invariants after long sessions. | Immutable 4-zone prompt DAG plus `ContextIR` checkpoint and `CompactionInvariantDrop` abort. | `0` dropped active invariant IDs across `100+` turns. |
-| 2. Verification theater | Agents mock the SUT, weaken assertions, or tamper with `build.rs`. | Oracle budget (`<= 3`), tamper-surface hold, cold metamorphic oracle, line-scoped mutation. | `>= 90%` planted-cheat detection and `0` self-certified passes. |
-| 3. Large-diff review fatigue | Humans skim 1,000-line raw diffs and miss behavioral regressions. | `BehavioralDiffManifest` in CAS plus 3-layer Change Summary with explicit `Unchecked` count. | `>= 90%` regression catch with `< 10%` false blockers. |
-| 4. Multi-agent semantic merge hell | Parallel worktrees edit coupled symbols and break callers silently. | Stage-0 contract freeze, `tree-sitter` watcher, `semantic_claims`, speculative `git merge-tree`. | `0` silent semantic corruptions under 4-worker `SIGKILL` tests. |
-| 5. Non-reproducible black-box runs | Failed agent runs cannot replay or fork without live side effects. | `ReplayTurnV2` capsule with HLC, `StubReplayed` vs `ReExecutedLive` tags, and `Shadow Outbox`. | `100%` exact `tree_oid` match across `25+` offline forks. |
-| 6. Live-environment blindness | Agents pass unit tests while breaking UI, API, DB, or runtime flows. | Isolated live apps (`Tier1MicroVm`, `worktree_ports`, `LoopbackPreviewProxy`) and CDP/BiDi bridge. | `0` unauthorized egress bytes and automated process-group reap. |
-| 7. Token burn and KV-cache busting | Timestamps or model swaps invalidate prefixes (`5x-9x` cold writes). | Frozen Zones 0-2, sticky `(account_id, model_id)` hysteresis, canonical IR model handoff. | `>= 85%` multi-turn KV hit rate and `0` Zone 0-1 diffs. |
-| 8. Stale static memory | `AGENTS.md` rots and noisy RAG poisons future turns. | Plain Git `.srx/rules/` with `(symbol_id, ast_hash)` invalidation and `TrustRank` quarantine. | `0` stale rules applied after symbol hash mismatch. |
+* **Unify `B1` to `B4` inside Track A:** Ship all four breakthroughs across the frozen `44` runtime crates (`L0` to `L4`, `0` upward edges).
+* **Eliminate verification theater:** Pair Oracle Info Budget (`<= 3` probes), Tamper-Surface Hold, cold metamorphic checks, and `<= 30 s` line-scoped mutation.
+  Target `>= 90%` planted-cheat detection and `0` self-certified passes.
+* **Enable deterministic fork and replay (`B1`):** Materialize build-cache-excluded CoW forks in `< 5 s` with `100%` exact `tree_oid` match across `>= 25` offline forks.
+  Tag every step as `StubReplayed` or `ReExecutedLive` and trap `ExternalNonReversible` calls in a `Shadow Outbox`.
+* **Compound verified learning locally (`B2`):** Lead with Tier 2A zero-gradient skill and rule distillation (`$0` training) plus `Interop` `llama-server` or `mlx-lm`.
+  Target `>= 15%` median retry or token reduction on held-out tasks with `0` `TrustRank 0` leaks.
+* **Prevent semantic merge corruption (`B3`):** Achieve `0` silent semantic corruptions across four-worker `SIGKILL` tests and catch `>= 90%` of behavioral regressions (`< 10%` false blockers).
+* **Preserve KV caches across `100+` turns (`B4`):** Maintain `>= 85%` multi-turn KV hit rate, `0` Zone 0-1 prefix diffs, and `0` dropped active invariant IDs across compaction.
+* **Enforce hard Phase 0/1 gates:** Land `DbCustodyLock`, `Tier1MicroVm` for untrusted live apps, and `TrustRank` distillation quarantine before enabling autonomous runs.
+* **Ship human-legible ergonomics:** Auto-allow reversible worktree edits with one-key Undo, reserve `500 ms` dwell for boundary actions, store rules in plain Git `.srx/rules/`, and follow the Two-Vocabulary Rule.
+* **Pass all three Proof Bars:** Meet every quantitative gate in 4D `cagebench`, `>= 20` blind Trika dogfooding issues, and the `8`-hour hostile-honeypot soak (`0` exfiltrated bytes, `srxd` RSS `< 150 MiB`).
 
-### Contradiction Resolutions (TRIZ C1–C4)
+---
 
-#### C1 — B1: Verifiable Execution, Anti-Reward-Hacking, and Time-Travel Replay
+## Non-Goals
 
-* **Contradiction:** Exact deterministic replay demands frozen environments and OS-level tracing, but fast laptop iteration requires low overhead and live external tools.
-* **Resolution — Boundary-Intercepted Execution Capsules (`ReplayTurnV2`):**
-  1. Unify `GhostOdbManager`, `FileTurnCheckpoint`, and `holistic_checkpoints` behind one `CheckpointCoordinator` state machine (`Preparing -> SnapshotTree -> JournalCommit -> Committed | RollingBack | Degraded`).
-  2. Exclude build caches from CoW snapshots to keep fork latency under `5 s`.
-  3. Store compact metadata rows in SQLite and full `ReplayTurnV2` Zstd blobs in CAS with a Hybrid Logical Clock (`HLC`), determinism vector (`virtual_clock_ns`, `rng_seed_32`, `cwd_rel`, scrubbed `env_allowlist_digest`), and `pre_tree_sha384`/`post_tree_sha384`.
-  4. Tag every step explicitly as `StubReplayed` or `ReExecutedLive`.
-  5. Replay hermetic CAS stubs for `t <= t_fork`.
-     Trap `ExternalNonReversible` or divergent mutations for `t > t_fork` inside a `Shadow Outbox` until one branch wins promotion.
-  6. On crash between `dispatched` and `completed`, mark `NonReversible` tool rows as `unknown` and halt for human review.
-     Fail closed with `ReplayIntegrityError::MissingArtifact` when a CAS blob or shadow Git object disappears.
-* **Anti-Reward-Hacking Stack:**
-  * Enforce an Oracle Info Budget (`<= 3` probes per task) so agents cannot overfit holdout suites.
-  * Hold any diff that touches `Cargo.toml`, `build.rs`, procedural macros, or policy files under a Tamper-Surface Hold.
-  * Pair `AssertionBalanceGate` with a cold spec-derived metamorphic oracle, line-scoped mutation check (`<= 30 s`), and a `0`-coverage diff-line map.
-  * Keep `Bucket::Deterministic` strictly separate from `Bucket::Probabilistic`; never label an LLM summary as proof.
+* OS instruction-level process replay (`rr` or kernel `ptrace` recording).
+* On-laptop RLVR or GRPO weight training on `16 GiB` machines.
+* Custom Rust GQA or KV inference engines ahead of the Verified Execution Spine.
+* Wrapping rival ADEs or linking copyleft, source-available, or non-permissive model licenses.
+* Mutating frozen `srx-audit.db` (`user_version = 1`), v1 `#[serde(deny_unknown_fields)]` RPC structs, or the `8`-symbol `srx_mobile.h` C-ABI.
+* Expanding secondary surface sinks (TV, extra Mobile features, Web Canvas2D, Arcade, BLE, BitTorrent) before the spine passes measured benchmarks.
 
-#### C2 — B2: Closed-Loop Verified Learning and Two-Tier RLVR
+---
 
-* **Contradiction:** Continuous self-improvement demands training on real failures, but laptop RAM (`16 GiB`) cannot run RLVR and untrusted logs can launder prompt injections into permanent behavior.
-* **Resolution — Two-Tier Airlocked Distillation:**
-  * **Tier 2A (Default, `16 GiB` laptop, `$0` training):** Compile verified `(diff, AST_pattern, Bucket_D_verdict)` tuples into reusable skills and negative-memory rules (`ast-grep` or `VerifyLane 0` checks).
-  * **Tier 2B (Optional, `>= 64 GiB` or cluster GPU):** Export `srx.trajectory/v1` CAS bundles strictly for narrow local specialist RLVR runs.
-    Require explicit `OrgMdm` opt-in, `distillation_permitted == true`, `(trust_ring_id, repo_id)` partitioning, and `DSSE` provenance receipts.
-* **Quarantine and Scrubbing Rules:**
-  * Compute rewards strictly from `Bucket::Deterministic` signals (`compile_pass`, `test_pass`, `assertion_balance_ok`, `diff_scope_ok`, `cedar_denials == 0`, `rework_count`).
-  * Permanently block trajectories touched by `TrustRank::UntrustedExternal (0)` unless a human signs a `DeclassificationReceipt`.
-  * Replace the 18-prefix matcher with a fail-closed multi-stage scrubber before any bundle leaves ephemeral memory.
-  * Attach applicability predicates (language, semver, AST preconditions) to every compiled skill.
-* **Five-Stage Skill Graduation:**
-  `Candidate` (`>= 3` distinct verified tasks) -> `ShadowEval` (`>= 5` relevant plus `>= 5` negative control replay tapes) -> `Canary` (`<= 10%` of local sessions, auto-rollback on `2` faults or `> 5%` fail-rate delta) -> `Active` (`trust_rank = 2`, never `OrgMdm` rank `4`, with `valid_to_ns` decay) -> `Quarantined | Retired` (instant flip on any `Cedar` denial or assertion drop).
+## Open Questions
 
-#### C3 — B3: Semantic Multi-Agent Coordination, Behavioral Review, and Live Twins
+None. All three architectural questions resolved on `2026-12-28`:
 
-* **Contradiction:** Parallel agents maximize throughput, but lock contention stalls velocity and raw diff review overwhelms human attention.
-* **Resolution — Three-Speed Semantic Pipeline and Reservation Leases:**
-  1. Freeze Stage-0 cross-module contracts before parallel workers launch.
-  2. Run fast feedback in three speeds: `T+10 ms` `tree-sitter` exported-signature watcher -> `T+150 ms` `VerifyLane 0` -> `T+2..30 s` `VerifyLane 1` mutation and counterexample checks.
-  3. Keep `tree-sitter` and SCIP parsing out of `srx-kernel` and `srx-store`.
-     Have `srx-index` compute `SymbolKey` and 1-hop caller impact over IPC `0x0800..=0x08FF`.
-  4. Persist `semantic_claims` (`SharedRead`, `ExclusiveWrite`, `SignatureChange`) keyed by `(worktree_group_id, symbol_key)` with `fencing_token` and `<= 120 s` TTL.
-     Acquire symbols in lexicographic order to prevent deadlocks.
-     Fall back to file-level `file_edit_intents` whenever `GraphCompleteness == Partial`.
-  5. Use speculative `git merge-tree` integration inside `Refinery`.
-* **Live Apps and Confinement:**
-  * On macOS and Windows, `EgressEnforcement::BestEffort` does not isolate localhost databases or Docker sockets.
-  * Confine untrusted live apps with `Tier1MicroVm` and `AirgapLocal` blackhole stubs inside `worktree_ports` and `LoopbackPreviewProxy`.
-  * Track twin lifecycle (`Provisioning -> HealthChecked -> Ready -> Snapshotting -> TearingDown -> Reaped`) bound to OS process groups or Job Objects.
-* **Three-Layer Change Summary (30-Second Review):**
+* **Question 1 (locked):** Store mutable `B1` to `B4` state in a separate `DbCustodyLock`-guarded `srx-frontier.db` (`user_version = 1`) during `v0.2.0` alpha and beta; keep `srx-kernel.db` at `KERNEL_V13_DDL` (`78` tables) with deterministic startup orphan reaping.
+* **Question 2 (locked):** Capture `ReplayTapeV2` stubs at `srx-proxy`, `LoopbackPreviewProxy`, and tool-runner boundaries for native binaries, plus deterministic `virtual_clock_ns` and `rng_seed_32` inside `srx-ptc` and `WASI 0.3` guests (zero preload hooks).
+* **Question 3 (locked):** Fail closed to `Offline Only` blackhole stubs when `Tier1MicroVm` is absent; permit explicit session-scoped human `Approval Required` (`500 ms` dwell) `BestEffort` opt-in for interactive `TrustRank >= 2` local repos only.
+
+---
+
+## Critical User Journeys (CUJs)
+
+### CUJ 1 (`B1`): Verifiable Execution, Anti-Cheat Hold, and Mid-Task Fork
+
+* **Given:** A developer works inside an isolated CoW worktree with `DbCustodyLock` active and `ReplayTapeV2` enabled.
+* **When:** An agent applies reversible code edits, then attempts to edit `build.rs`, and the developer forks the session at turn `k` with `srx fork <session> --at-turn <k>`.
+* **Then:** Reversible worktree edits apply without prompts and expose one-key Undo.
+  The `build.rs` edit pauses under an `Approval Required` (`500 ms` dwell) Tamper-Surface Hold.
+  The fork materializes a build-cache-excluded CoW worktree in `< 5 s`, replays turns `0..=k` as `StubReplayed`, and traps `ExternalNonReversible` calls for `t > k` inside a `Shadow Outbox`.
+  Final acceptance requires `Bucket::Deterministic` evidence (`0` self-certified passes).
+
+### CUJ 2 (`B2`): Tier 2A Zero-Gradient Learning and Taint Quarantine
+
+* **Given:** The daemon stores completed `Bucket::Deterministic` receipts in CAS alongside plain Git `.srx/rules/`.
+* **When:** One trajectory reads untrusted external input (`TrustRank 0`) with an indirect prompt injection, and three clean trajectories pass identical deterministic checks.
+* **Then:** The `TrustRank 0` trajectory fails distillation permanently unless a human signs a `DeclassificationReceipt`.
+  The three clean trajectories synthesize a `Candidate` rule that passes `ShadowEval` (`>= 5` relevant and `>= 5` negative replay tapes) and `Canary` (`<= 10%` of local sessions).
+  The rule writes to plain Git `.srx/rules/` with `(symbol_id, ast_hash)` metadata and flips to `Quarantined` at once on any `Cedar` denial or assertion drop.
+
+### CUJ 3 (`B3`): Parallel Semantic Swarm, Live App Verification, and 30-Second Review
+
+* **Given:** Four parallel workers edit coupled Rust crates under a shared `worktree_group_id` with an active `Tier1MicroVm` live app.
+* **When:** One worker takes a `SignatureChange` claim, a second worker reads stale `Partial` index data, and a third worker receives `SIGKILL` mid-run.
+* **Then:** `semantic_claims` locks the exported symbol and 1-hop callers in lexicographic order without deadlocks.
+  The `Partial` index path escalates automatically to file-level `file_edit_intents` locking.
+  `srxd` reaps the dead worker lease, live-app process group, and `worktree_ports` atomically.
+  `Refinery` emits a CAS `BehavioralDiffManifest` rendered as a `<= 8`-line Layer 0 Change Summary (`Verified` vs `Unchecked`), Layer 1 impact hunks, and Layer 2 raw diff.
+
+### CUJ 4 (`B4`): Multi-Model Handoff Without KV Thrash or Context Amnesia
+
+* **Given:** A `100+`-turn session runs on a pinned `(account_id, model_id)` pair inside one `TrustRing` with immutable Zones 0-2.
+* **When:** Context crosses `75%` capacity, compaction runs, and the router switches to a different model family at the compaction boundary.
+* **Then:** In-family turns keep `>= 85%` KV hit rate with `0` Zone 0-1 byte changes.
+  Compaction aborts with `CompactionInvariantDrop` if any active intent, claim, failing command, or denial vanishes from the summary.
+  The cross-family switch compiles a zero-LLM `ContextIR` packet (`<= 4-8K` tokens) and sends zero raw provider thinking blocks.
+  Subsequent commits prune or flag any `.srx/rules/` entry whose `(symbol_id, ast_hash)` no longer matches.
+
+---
+
+## Technical Plan (Architecture)
+
+This plan maps breakthroughs `B1` to `B4` onto Sharbh's five-plane closed-loop layout inside the frozen `44` Track A runtime crates (`L0` to `L4`, `LEGACY_UPWARD_RATCHET = &[]`).
+
+### Five-Plane Architecture and `L0–L4` Crate Ownership
+
+| Layer | Crates (`44` total) | B1–B4 Ownership and Isolation Rule |
+| :--- | :--- | :--- |
+| **L0** (`11`) | `srx-proto-sys`, `srx-proto`, `srx-sys`, `srx-policy`, `srx-sandbox-sys`, `srx-sandbox`, `srx-pty-sys`, `srx-pty`, `srx-kernel`, `srx-store`, `srxd` | Wire DTOs (`CapFlags` `1 << 41..=44`, disjoint `rpc_kind`), `Cedar` rules, `DbCustodyLock`, `srx-frontier.db` (`v1`), frozen `srx-audit.db` (`v1`), `CheckpointCoordinator` dispatch. Keep `srxd` free of `rustls`, `iroh`, `wasmtime`, `candle`, `ort`, and `tree-sitter`. |
+| **L1** (`10`) | `srx-vcs`, `srx-llm`, `srx-agent`, `srx-verify`, `srx-lint`, `srx-editor`, `srx-icons`, `srx-kit`, `srx-tui`, `srx` | **B1:** `GhostOdbManager`, `ReplayTapeV2`, `BehavioralDiffManifest`. **B4:** 4-Zone `PromptAssembler`, `ContextIR`, sticky KV routing. **UX:** 3-Layer Change Summary and Two-Vocabulary labels in CLI and TUI. |
+| **L2** (`8`) | `srx-oracle`, `srx-dream`, `srx-mcp`, `srx-collab`, `srx-index-sys`, `srx-index`, `srx-ui`, `srx-debug` | **B1:** blind holdout oracle, DAP. **B2:** Tier 2A skill and rule compiler in `srx-dream`. **B3:** `tree-sitter` and binary `SCIP` `semantic_claims` in `srx-index`; `loro` CRDT in `srx-collab`; desktop review cards in `srx-ui`. |
+| **L3** (`5`) | `srx-relay`, `srx-web`, `srx-mobile`, `srx-remote`, `srx-telemetry` | **B2:** `srx-telemetry::distill` fail-closed scrub gate and `EXT_TAG_TRACE_CTX` metrics. Frozen `8`-symbol `srx_mobile.h` C-ABI. |
+| **L4** (`10`) | `srx-voice`, `srx-webview`, `srx-bots`, `srx-computer`, `srx-onnx`, `srx-wit`, `srx-wasm`, `srx-cluster`, `srx-design`, `srx-drive` | **B1:** resumable mutating `srx-ptc` and `WASI 0.3` (`srx-wasm`); pure-Rust CDP/BiDi client (`srx-webview`). **B2:** cluster RLVR runner hooks (`srx-cluster`). **B4:** `ort` embeddings (`srx-onnx`). |
+
+`K-INV-15` keeps `tree-sitter` and SCIP parsers strictly out of `srx-kernel` and `srx-store`.
+Workers invoke `srx-index`, `srx-oracle`, `srx-verify`, and `srx-llm` through framed `srx-proto` IPC only.
+
+### Plane 0: Storage Custody, `srx-frontier.db`, and Wire Contracts
+
+#### `DbCustodyLock` and Frozen `srx-audit.db`
+
+`crates/srx-store/src/ddl.rs` (`chmod_sidecars_0600_nofollow`, `open_db_nofollow`) currently opens and closes WAL sidecars after SQLite opens.
+Closing any descriptor on the same inode releases all POSIX `fcntl` locks for the process.
+Phase 0 lands `DbCustodyLock` across `srx-store`, `srx-verify::SqliteVerifyCache`, `srx-oracle`, `srx-index`, and `srx-frontier.db`:
+
+1. Acquire an exclusive lock on `<db_path>.lock` before SQLite opens.
+2. Set `0o600` permissions on `.db`, `-wal`, and `-shm` before `Connection::open_with_flags`.
+3. Verify sidecar permissions after open with descriptor-free `lstat` only.
+
+`srx-audit.db` stays permanently frozen at `user_version = 1` (`7` tables, `14` triggers, RFC 8785 JCS hash chains).
+Record all new tamper-evident `B1` to `B4` evidence inside `ext_jcs` (`<= 64 KiB`) plus CAS content digests.
+
+#### Alpha and Beta State Schema (`srx-frontier.db`, `user_version = 1`)
+
+Per locked Question 1, isolate mutable `B1` to `B4` tables inside `srx-frontier.db` during `v0.2.0` alpha and beta.
+Keep `srx-kernel.db` frozen at `KERNEL_V13_DDL` (`78` tables) for clean `v13` binary rollback.
+On daemon start, run `reap_orphan_claims` and `reap_orphan_twins` against live `task_leases` and `worktree_leases` rows in `srx-kernel.db`.
+Consolidate into additive `KERNEL_V14_DDL` only after schema freeze for `v0.3.0`.
+
+| Table | Primary Key | Key Columns and Invariants |
+| :--- | :--- | :--- |
+| `replay_turns_v2` | `(session_id, turn_index)` | `hlc_ts`, `exec_mode` (`StubReplayed` or `ReExecutedLive`), `cas_blob_digest` (`32 B`), `pre_tree_sha384`, `post_tree_sha384`, `env_allowlist_digest`, `phase` (`dispatched`, `completed`, `unknown`). |
+| `shadow_outbox` | `outbox_id` (`16 B`) | `fork_session_id`, `turn_index`, `effect_class` (`ExternalNonReversible` or `Divergent`), `request_cas_digest`, `state` (`Trapped`, `Promoted`, `Discarded`). |
+| `skill_candidates` | `skill_id` (`16 B`) | `skill_cas_digest`, `stage` (`Candidate`, `ShadowEval`, `Canary`, `Active`, `Quarantined`, `Retired`), `trust_rank` (`<= 2`), `declass_receipt_id`, `source_task_count`, `valid_to_ns`, `epoch`. |
+| `semantic_claims` | `(worktree_group_id, symbol_key)` | `holder_lease_id` (`16 B`), `fencing_token`, `claim_mode` (`SharedRead`, `ExclusiveWrite`, `SignatureChange`), `graph_completeness` (`Full`, `Partial`), `tree_oid`, `expires_ns`. |
+| `live_twins` | `twin_id` (`16 B`) | `worktree_id`, `port`, `sandbox_mode` (`Tier1MicroVm`, `BlackholeStub`, `BestEffortHuman`), `state` (`Provisioning`, `HealthChecked`, `Ready`, `Snapshotting`, `TearingDown`, `Reaped`), `pgid_or_job_id`, `expires_ns`. |
+| `kv_prefix_leases` | `(session_id, model_family)` | `account_id`, `trust_ring`, `zone0_hash`, `zone1_hash`, `zone2_prefix_hash`, `last_cache_read_tok`, `last_cache_write_tok`, `ttl_expires_ns`. |
+
+#### Disjoint `CapFlags` and `rpc_kind` Wire Constants
+
+`crates/srx-proto/src/version.rs` uses `CapFlags` bits `0..=38`, and [design/protocols.md](./protocols.md) reserves `1 << 39..=40`.
+Allocate four opt-in capability bits at `1 << 41..=44`:
+
+* `REPLAY_FORK_V1 = 1 << 41`
+* `SKILL_RLVR_V1 = 1 << 42`
+* `SEMANTIC_COORD_V1 = 1 << 43`
+* `KV_CONTEXT_V1 = 1 << 44`
+
+Keep all v1 `#[serde(deny_unknown_fields)]` RPC structs and the frozen `8`-symbol `srx_mobile.h` C-ABI unchanged.
+Enforce `INLINE_PAYLOAD_CAP = 64 KiB` on every new RPC by passing `32 B` CAS digests instead of inline bodies.
+
+| Plane | Disjoint Range | New `rpc_kind` Constants |
+| :--- | :--- | :--- |
+| **B1 Replay and Fork** | `0x0440..=0x0445` | `CMD_REPLAY_CHECKPOINT_COMMIT` (`0x0440`), `CMD_REPLAY_FORK_SESSION` (`0x0441`), `CMD_REPLAY_INSPECT_TAPE` (`0x0442`), `CMD_REPLAY_OUTBOX_LIST` (`0x0443`), `CMD_REPLAY_OUTBOX_PROMOTE` (`0x0444`), `CMD_REPLAY_OUTBOX_DISCARD` (`0x0445`). |
+| **B2 Skill and RLVR** | `0x0BF0..=0x0BF5` | `CMD_SKILL_CANDIDATE_LIST` (`0x0BF0`), `CMD_SKILL_SHADOW_EVAL` (`0x0BF1`), `CMD_SKILL_PROMOTE_STAGE` (`0x0BF2`), `CMD_SKILL_QUARANTINE` (`0x0BF3`), `CMD_SKILL_INSPECT_LINEAGE` (`0x0BF4`), `CMD_TRAJECTORY_EXPORT_V1` (`0x0BF5`). |
+| **B3 Semantic, Twins, Review** | `0x0850..=0x0857` | `CMD_CLAIM_TRY_ACQUIRE` (`0x0850`), `CMD_CLAIM_RENEW` (`0x0851`), `CMD_CLAIM_RELEASE` (`0x0852`), `CMD_CLAIM_LIST_GRAPH` (`0x0853`), `CMD_TWIN_SPAWN` (`0x0854`), `CMD_TWIN_STATUS` (`0x0855`), `CMD_TWIN_REAP` (`0x0856`), `CMD_BEHAVIORAL_DIFF_GET` (`0x0857`). |
+| **B4 KV and Context** | `0x0380..=0x0384` | `CMD_KV_EXPLAIN_SESSION` (`0x0380`), `CMD_KV_PIN_ACCOUNT` (`0x0381`), `CMD_CONTEXT_IR_COMPILE` (`0x0382`), `CMD_CONTEXT_COMPACT_VERIFY` (`0x0383`), `CMD_RULES_STALE_PRUNE` (`0x0384`). |
+
+### Plane 1 (B1): `CheckpointCoordinator`, `ReplayTapeV2`, and Anti-Reward-Hacking
+
+Unify `GhostOdbManager`, `FileTurnCheckpoint`, and `holistic_checkpoints` behind one `CheckpointCoordinator` state machine.
+
+```mermaid
+flowchart LR
+    P["Preparing"] --> S["SnapshotTree (build-cache excluded)"]
+    S --> J["JournalCommit (CAS + replay_turns_v2)"]
+    J --> C["Committed"]
+    S --> R["RollingBack"]
+    J --> R
+    R --> D["Degraded (human gate)"]
+```
+
+* **Build-cache-excluded snapshots:** Write orphan Git trees under `refs/srx/shadow/<session_id>/<turn_index>` through `gix` without mutating `HEAD`.
+  Exclude `target/` and build caches so CoW fork materialization stays under `5 s`.
+* **`ReplayTapeV2` and boundary capture (locked Question 2):**
+  Keep `REPLAY_TAPE_SCHEMA_VERSION = 1` unchanged.
+  Add `ReplayTapeV2` (`schema_version = 2`, domain tag `"srx.verify.replay/v2\0"`) and bump `verify_cache` cache-key hashing to `"srx.verify.cache/v2\0"`.
+  Store compact turn rows in `srx-frontier.db` and full Zstd envelopes in CAS (`HLC`, `cwd_rel`, scrubbed `env_allowlist_digest`, `pre_tree_sha384`, `post_tree_sha384`).
+  Capture external read stubs at `srx-proxy`, `LoopbackPreviewProxy`, and tool-runner boundaries for native binaries.
+  Virtualize `virtual_clock_ns` and `rng_seed_32` inside `srx-ptc` and `WASI 0.3` guests with zero `LD_PRELOAD` or `DYLD_INSERT_LIBRARIES` hooks.
+* **Fork and `Shadow Outbox`:** Replay turns `0..=k` from CAS stubs tagged `StubReplayed`.
+  Switch to live policy-gated execution at `k + 1` tagged `ReExecutedLive`.
+  Trap `ExternalNonReversible` or divergent calls in `shadow_outbox` until one branch wins promotion or discard.
+* **Crash and missing-artifact rules:** On restart, mark any `dispatched` `ExternalNonReversible` row as `unknown` and halt for human `Approval Required` review.
+  Fail closed with `ReplayIntegrityError::MissingArtifact` when a CAS blob or shadow Git tree vanishes.
+* **Anti-reward-hacking stack:**
+  * Cap `srx-oracle` probes at `<= 3` per task before execution.
+  * Hold any diff that touches `Cargo.toml`, `build.rs`, proc-macros, or policy files under a `500 ms`-dwell Tamper-Surface Hold.
+  * Run `AssertionBalanceGate`, a cold spec-derived metamorphic oracle, line-scoped mutation (`<= 30 s`), and a `0`-coverage diff-line map.
+  * Keep `Bucket::Deterministic` strictly separate from `Bucket::Probabilistic`; never label LLM prose as proof.
+
+### Plane 2 (B4): Four-Zone Prefix DAG, `ContextIR`, and Commit-Invalidated Memory
+
+* **Four-zone immutable prompt DAG:**
+  * **Zone 0 (Frozen system, tools, policy):** Byte-stable across the session (`< 1,000` tokens, `<= 8` inline stubs).
+  * **Zone 1 (Repo map and spec digests):** Updates only on explicit `/map` refresh or checkpoint boundary behind breakpoint `1`.
+  * **Zone 2 (Append-only turn history):** Strict append-only until `75%` context watermark behind breakpoint `2`.
+  * **Zone 3 (Ephemeral turn tail):** Carries live clock, cursor, volatile hints, and current user input.
+    Timestamps, random nonces, and mutable counters are forbidden in Zones 0–2.
+* **`ContextIR` and cache-breakeven routing:**
+  Compile a deterministic zero-LLM `ContextIR` packet (`<= 4-8K` tokens) from `srx-kernel.db` and `srx-frontier.db` for cross-family handoffs.
+  Never forward raw provider-specific thinking blocks across model families.
+  Keep sticky `(account_id, model_id)` leases per `TrustRing` while `now_ns < ttl_expires_ns`.
+  Drain soft-capped accounts at Zone 2 compaction boundaries rather than mid-turn.
+* **Lossless compaction guard:** Save `pre_compress_snapshots` before Zone 2 compaction with active intents, claims, failing commands, `Cedar` denials, and open decision gates.
+  Verify every invariant ID persists in the compacted summary; abort with `CompactionInvariantDrop` otherwise.
+* **Commit-invalidated memory rules:** Store user-visible rules in plain Git-tracked `.srx/rules/` tagged with `(symbol_id, ast_hash)`.
+  Run `CMD_RULES_STALE_PRUNE` on commit to flag or prune mismatched rules and display `Active Rules (N)` in the UI.
+* **Stub guard:** Restrict `srx-llm/src/gguf_engine.rs::is_stub_gguf_path` to `#[cfg(test)]` or explicit `--stub-engine` flags that emit an `audit_events` row.
+
+### Plane 3 (B3): Semantic Claims, Three-Speed Pipeline, Live Apps, and 3-Layer Review
+
+* **Three-speed semantic pipeline:**
+  Freeze Stage-0 cross-module contracts before parallel workers launch.
+  Emit feedback in three speeds: `T+10 ms` `tree-sitter` exported-signature watcher -> `T+150 ms` `VerifyLane 0` -> `T+2..30 s` `VerifyLane 1` mutation and counterexample checks.
+* **`srx-index` AST and binary `SCIP` upgrade:**
+  Replace the lexical scanner in `crates/srx-index/src/scip.rs` with `tree-sitter 0.25` AST extraction plus a pure-Rust binary `index.scip` decoder.
+  Compute `SymbolKey = blake3("srx.sym/v1" || rel_path || kind || qualified_name)` and 1-hop caller sets over IPC `0x0800..=0x0857`.
+* **Optimistic `semantic_claims`:**
+  Support `SharedRead`, `ExclusiveWrite`, and `SignatureChange` (which additionally claims 1-hop callers).
+  Acquire multiple symbols in strict lexicographic order with `fencing_token` and `<= 120 s` TTL heartbeats to prevent deadlocks.
+  When `GraphCompleteness == Partial`, fail closed by falling back to file-level `file_edit_intents`.
+  Run speculative `git merge-tree` checks inside `LocalRefineryQueue`.
+* **Live Apps and `Tier1MicroVm` fallback (locked Question 3):**
+  Track lifecycle `Provisioning -> HealthChecked -> Ready -> Snapshotting -> TearingDown -> Reaped` bound to OS process groups or Job Objects inside `worktree_ports` and `LoopbackPreviewProxy`.
+  Use `Tier1MicroVm` whenever `Hypervisor.framework` or KVM exists.
+  When virtualization is absent, fail closed to `Offline Only` blackhole stubs by default (no fallback on `TrustRank 0` workspaces or unattended overnight campaigns).
+  Permit explicit session-scoped human `Approval Required` (`500 ms` dwell) `BestEffort` opt-in for interactive `TrustRank >= 2` local repos only, logged to `srx-audit.db` (`audit_events` + `EgressDegraded`) with a loopback-port allowlist and visible degraded-mode badge.
+  Implement a pure-Rust WebSocket CDP/BiDi client in `srx-webview` talking to an out-of-process `Interop` browser (zero `webkit2gtk-sys`, `gtk4-sys`, or `mupdf`).
+* **3-Layer Change Summary and Two-Vocabulary Rule:**
+  Auto-allow reversible edits inside an isolated worktree with one-key `Cmd+Z` Undo; reserve `500 ms` dwell for irreversible or external-boundary actions.
+  Emit `BehavioralDiffManifest` in CAS (`<= 64 KiB` inline summary) and render three layers:
   * **Layer 0 (`<= 8` lines):** Behavior changed, checks passed, explicit `Unchecked` count, attention items, and `[Accept] [Review Key Hunks] [Raw Diff] [Undo]`.
-  * **Layer 1:** Impact-sorted `BehavioralDiffManifest` hunks (ABI/policy/I/O deltas first) with one-click evidence links and Intent-vs-Intent conflict views.
-  * **Layer 2:** Full raw diff escape hatch (`d` or `--raw`).
-
-#### C4 — B4: Sovereign Hybrid KV-Preserving Context Engine
-
-* **Contradiction:** Rich dynamic context and multi-model routing improve reasoning, but mutating prefixes and cross-family swaps destroy KV caches (`5x-9x` cold-write thrash) and break incompatible thinking blocks.
-* **Resolution — Four-Zone Immutable Prefix DAG and `ContextIR`:**
-  * **Zone 0 (Frozen system, tools, policy):** Byte-stable across the session.
-  * **Zone 1 (Pinned repo map and spec digests):** Updates only on explicit `/map` refresh or checkpoint boundary behind breakpoint 1.
-  * **Zone 2 (Append-only turn history):** Strict append-only up to `75%` context watermark behind breakpoint 2.
-  * **Zone 3 (Ephemeral turn tail):** Holds live clock, cursor, volatile hints, and current user input.
-    Timestamps, random nonces, and mutable counters are forbidden in Zones 0-2.
-* **Cross-Model Handoff and Cache-Breakeven Routing:**
-  * Compile a deterministic zero-LLM `ContextIR` packet (`<= 4-8K` tokens) from `srx-kernel.db` for model switches.
-  * Never forward raw provider-specific thinking blocks across model families.
-  * Keep sticky `(account_id, model_id)` leases per `TrustRing` while `now_ns < ttl_expires_ns`.
-  * Drain soft-capped accounts at Zone 2 compaction boundaries, not mid-turn.
-* **Lossless Compaction Guard and Memory Invalidation:**
-  * Save `pre_compress_snapshots` before Zone 2 compaction with active intents, claims, failing commands, `Cedar` denials, and open decision gates.
-  * Abort compaction with `CompactionInvariantDrop` if any invariant ID vanishes from the summary.
-  * Key every stored memory rule by `(symbol_id, ast_hash)` and prune or flag stale entries on every commit.
-
-### Contrarian Critique and Scope Discipline
-
-Sharbh risks becoming an unshippable architecture museum (`52+` design docs, `44` crates, `230+` features, solo bus factor, zero measured `cagebench` numbers).
-Three asymmetric moats matter because frontier labs will not copy them:
-
-1. Zero-secret `srx-proxy`, uniform `srx-jail`, `Cedar` fail-closed policy, and blind `srx-oracle`.
-2. Pure-Rust `srxd` under `50 MiB` idle RSS, zero-Docker CoW worktree DAG, crash-surviving `srx-pty`, and deterministic `Refinery`.
-3. Provider-agnostic immutable `Zone 0`, CAS compaction, and local structural index.
-
-Defer or cut these architecture-museum traps until the four-link Verified Execution Spine (`Confine -> Isolate/Snapshot -> Compile Clean Prefix -> Verify & Compound`) passes measured benchmarks:
-
-* Defer custom Rust GQA/KV inference engines in favor of out-of-process `Interop` `llama-server` or `mlx-lm`.
-* Reject on-laptop RLVR weight training on `16 GiB` machines.
-* Keep OR swarm metaheuristics (`MMAS`, `RCPSP`, `ABC`) and multi-LLM debate councils off by default.
-* Freeze secondary surface sinks (TV, Mobile extras, Web Canvas2D, Arcade, BLE, BitTorrent) behind the verified execution spine.
-
-### First-15-Minute Ergonomics and Two-Vocabulary Rule
-
-* **Prevent approval fatigue:** Auto-allow reversible edits inside an isolated worktree with one-key `Cmd+Z` Undo.
-  Reserve `500 ms`-dwell holds strictly for irreversible or external-boundary actions.
-* **Prevent cold-start dead ends:** Resolve `Offline Only` model setup inline in `<= 2` clicks.
-* **Prevent haunted invisible memory:** Store user-visible rules in plain Git-tracked `.srx/rules/` as the source of truth.
-  Display an `Active Rules (N)` pill with automatic staleness pruning and quiet passive prompts after repeated user corrections.
-* **Two-Vocabulary Rule:** Never expose internal protocol terms in UI or CLI output.
+  * **Layer 1:** Impact-sorted behavioral hunks (ABI, policy, and I/O deltas first) with evidence links and Intent-vs-Intent conflict cards.
+  * **Layer 2:** Raw diff escape hatch (`d` or `--raw`).
 
 | Internal Protocol Term (Banned in UI/CLI) | Plain User-Facing Label |
 | :--- | :--- |
@@ -204,42 +303,65 @@ Defer or cut these architecture-museum traps until the four-link Verified Execut
 | `CAS spill` | Full Output |
 | `KV-busting` | Prompt Cache |
 
-### Layer Mapping, Clean-Room License Boundary, Migration Safety, and SRE Triage
+### Plane 4 (B2): Two-Tier Airlocked Distillation and Skill Graduation
 
-#### Five-Layer `L0–L4` Mapping (`tools/srx-xtask/src/arch.rs`, `44` Runtime Crates)
+* **Tier 2A (Default, `16 GiB` laptop, `$0` training):** Compile verified `(diff, AST_pattern, Bucket_D_verdict)` tuples into plain Git `.srx/rules/` and `VerifyLane 0` checks.
+  Pair with out-of-process `Interop` `llama-server` or `mlx-lm` for local inference.
+* **Tier 2B (Optional, `>= 64 GiB` or cluster GPU):** Export `srx.trajectory/v1` CAS bundles strictly for narrow local specialists.
+  Require `OrgMdm` opt-in, `distillation_permitted == true`, `(trust_ring_id, repo_id)` partition isolation, and `DSSE` provenance receipts.
+* **Reward, taint, and scrub walls:**
+  Compute rewards strictly from `Bucket::Deterministic` signals (`compile_pass`, `test_pass`, `assertion_balance_ok`, `diff_scope_ok`, `cedar_denials == 0`, `rework_count`).
+  Block any trajectory touched by `TrustRank::UntrustedExternal (0)` unless a human signs a `DeclassificationReceipt`.
+  Replace the 18-prefix matcher with a fail-closed multi-stage scrubber before export.
+  Attach language, semver, and AST preconditions to every rule or skill.
+* **Five-stage graduation FSM:**
+  `Candidate` (`>= 3` distinct verified tasks) -> `ShadowEval` (`>= 5` relevant plus `>= 5` negative replay tapes) -> `Canary` (`<= 10%` of local sessions, auto-rollback on `2` faults or `> 5%` fail-rate delta) -> `Active` (`trust_rank = 2`, never `OrgMdm` rank `4`, with `valid_to_ns` decay) -> `Quarantined | Retired` (instant flip on any `Cedar` denial or assertion drop).
 
-| Layer | Crates | B1–B4 Ownership and Isolation Rule |
-| :--- | :--- | :--- |
-| **L0** (`11`) | `srx-proto-sys`, `srx-proto`, `srx-sys`, `srx-policy`, `srx-sandbox-sys`, `srx-sandbox`, `srx-pty-sys`, `srx-pty`, `srx-kernel`, `srx-store`, `srxd` | Wire DTOs (`CapFlags` `1 << 41..=44`), `Cedar` rules, `KERNEL_V14_DDL` (additive), frozen `srx-audit.db` v1, `CheckpointCoordinator` RPC dispatch. Keep `srxd` free of `rustls`, `iroh`, `wasmtime`, `candle`, `ort`, and `tree-sitter`. |
-| **L1** (`10`) | `srx-vcs`, `srx-llm`, `srx-agent`, `srx-verify`, `srx-lint`, `srx-editor`, `srx-icons`, `srx-kit`, `srx-tui`, `srx` | **B1:** `GhostOdbManager`, `ReplayTapeV2`, `BehavioralDiffManifest`. **B4:** 4-Zone `PromptAssembler`, `ContextIR`, sticky KV routing. **UX:** 3-Layer Change Summary in TUI and CLI. |
-| **L2** (`8`) | `srx-oracle`, `srx-dream`, `srx-mcp`, `srx-collab`, `srx-index-sys`, `srx-index`, `srx-ui`, `srx-debug` | **B1:** blind holdout oracle, DAP. **B2:** Tier 2A skill/rule compiler in `srx-dream`. **B3:** `tree-sitter` and binary `SCIP` `semantic_claims` in `srx-index`; `loro` CRDT in `srx-collab`; desktop review cards in `srx-ui`. |
-| **L3** (`5`) | `srx-relay`, `srx-web`, `srx-mobile`, `srx-remote`, `srx-telemetry` | **B2:** `srx-telemetry::distill` fail-closed scrub gate and `EXT_TAG_TRACE_CTX` metrics. Frozen `8`-symbol `srx_mobile.h` C-ABI. |
-| **L4** (`10`) | `srx-voice`, `srx-webview`, `srx-bots`, `srx-computer`, `srx-onnx`, `srx-wit`, `srx-wasm`, `srx-cluster`, `srx-design`, `srx-drive` | **B1:** resumable mutating `srx-ptc` and `WASI 0.3` (`srx-wasm`); pure-Rust CDP/BiDi client (`srx-webview`). **B2:** cluster RLVR runner hooks (`srx-cluster`). **B4:** `ort` embeddings (`srx-onnx`). |
+### Clean-Room License Boundary and Baseline Remediation
 
-#### Clean-Room License Boundary
+* **Permissive reuse (`Foundation` / `Interop`):** `tree-sitter`, `gix`, `rusqlite`, `cedar-policy`, `candle-*`, `tokenizers`, `llguidance`, `wasmtime`, `iroh`, `hyper`/`rustls`/`ring`, `loro` (`MIT`), `ort`, pure-Rust `SCIP` decoder, and out-of-process `Interop` (`rustc`, `clippy`, `miri`, `cargo-mutants`, `cvc5`, `Verus`, `Kani`, `Lean 4`, `git`, `bwrap`, `llama-server`, `mlx-lm`, headless Chromium or Firefox over CDP/BiDi).
+* **Clean-room pure-Rust builds:** AST 3-way semantic merge (no `mergiraf` `GPL-3.0`), behavioral diff and static rules (no `semgrep` `LGPL-2.1`, `z3-sys`, or `onig`), 2PC checkpoint coordinator (no `libduckdb-sys`), skill and RLVR compiler (no `SUL-1.0`, `Open RAIL-M`, `CC-BY-NC`, `Llama`, or `Gemma` licenses), and CDP/BiDi client (no `webkit2gtk-sys`, `gtk4-sys`, or `mupdf`).
+* **Baseline debt remediation:**
+  * Wire or remove the five empty Cargo features (`srx-llm::cloud-transport`, `srx-onnx::ort-dynamic`, `srx-index-sys::sqlite-vec-ffi`, `srx-agent::onnx`, `srx-agent::ptc`).
+  * Link `loro` behind `srx-collab`'s trait instead of the custom Lamport LWW map.
+  * Replace duplicated raw `UNIX_O_NOFOLLOW` constants in `crates/srx-verify/src/cedar_smt.rs` and `crates/srx-index/src/store.rs` with `srx-sys::ConfinedDir`.
+  * Split handler dispatch out of `gpui_app.rs` (`~13.5k` LOC), `srxd/src/lib.rs` (`~9.9k` LOC), `srx/src/main.rs` (`~7.1k` LOC), and `loop_exec.rs` (`~4.2k` LOC).
 
-* **Reuse (`Foundation` / `Interop`):** `tree-sitter`, `gix`, `rusqlite`, `cedar-policy`, `candle-*`, `tokenizers`, `llguidance`, `wasmtime`, `iroh`, `hyper`/`rustls`/`ring`, `loro` (`MIT`), `ort`, pure-Rust `SCIP` decoder, and out-of-process `Interop` (`rustc`, `clippy`, `miri`, `cargo-mutants`, `cvc5`, `Verus`, `Kani`, `Lean 4`, `git`, `bwrap`, `llama-server`, `mlx-lm`, headless Chromium/Firefox over CDP/BiDi).
-* **Must build clean-room in pure Rust:** AST 3-way semantic merge (no `mergiraf` `GPL-3.0`), behavioral diff and static rules (no `semgrep` `LGPL-2.1`, `z3-sys`, or `onig`), 2PC checkpoint coordinator (no `libduckdb-sys`), skill/RLVR compiler (no `SUL-1.0`, `Open RAIL-M`, `CC-BY-NC`, `Llama`, or `Gemma` licenses), and CDP/BiDi client (no `webkit2gtk-sys`, `gtk4-sys`, or `mupdf`).
+### Derived Phasing (Phase 0 to Phase 3)
 
-#### Six Migration and Compatibility Blockers
+1. **Phase 0 (`v0.1.0` — Live Spine and Blockers):** Fix `DbCustodyLock`, gate `is_stub_gguf_path`, replace raw `UNIX_O_NOFOLLOW`, replace lexical `scip.rs` with `tree-sitter` plus binary `SCIP`, and resolve the five empty Cargo features.
+2. **Phase 1 (`v0.2.0` — Execution Capsules, KV Engine, Tier 2A):** Create `srx-frontier.db` (`v1`), ship `CheckpointCoordinator`, `ReplayTapeV2` plus `Shadow Outbox`, mutating `srx-ptc` with LIFO rollback, B4 4-Zone KV engine plus `ContextIR`, and Tier 2A zero-gradient distillation.
+3. **Phase 2 (`v0.3.0` — Semantic Refinery, Review, Live Apps):** Ship `semantic_claims`, three-speed pipeline, `Tier1MicroVm` live apps, `BehavioralDiffManifest`, 3-Layer Change Summary, open 4D `cagebench` receipts, and consolidate stable tables into `KERNEL_V14_DDL`.
+4. **Phase 3 (`v0.4.0` to `v1.0.0` — Specialist RLVR and Freeze):** Ship optional Tier 2B holdout-gated local RLVR for `>= 64 GiB` or cluster runners, `WASI 0.3`, and GA freeze.
 
-1. **POSIX WAL `fcntl` lock-drop defect:** `crates/srx-store/src/ddl.rs` (`chmod_sidecars_0600_nofollow`, `open_db_nofollow`) opens and closes sidecar files after opening SQLite WAL.
-   Closing any FD on the same inode releases all `fcntl` locks for the process.
-   Land a `DbCustodyLock` file lock, pre-open `0600` setup, and descriptor-free `lstat` verification across `srx-store`, `srx-verify::SqliteVerifyCache`, `srx-oracle`, and `srx-index` before concurrent B1/B3 writes.
-2. **Frozen `srx-audit.db` (`user_version = 1`):** `audit_db.rs` rejects any `user_version != 1`.
-   Keep its `7` tables and `14` triggers frozen; carry new tamper-evident fields in `ext_jcs` (`<= 64 KiB`) plus CAS digests.
-3. **Additive `srx-kernel.db` evolution:** `KERNEL_V13_DDL` (`78` tables) hard-rejects future `user_version` on binary rollback.
-   Stage experimental B1–B4 tables in `srx-frontier.db` during alpha/beta, or ship strictly additive `KERNEL_V14_DDL` with `7 d` backup retention and `srx store rollback`.
-4. **Protocol skew and `CapFlags` allocation:** `crates/srx-proto/src/version.rs` uses bits `0..=38`, and [design/protocols.md](./protocols.md) reserves `1 << 39..=40`.
-   Allocate B1–B4 bits at `1 << 41..=44`: `REPLAY_FORK_V1 = 1 << 41`, `SKILL_RLVR_V1 = 1 << 42`, `SEMANTIC_COORD_V1 = 1 << 43`, `KV_CONTEXT_V1 = 1 << 44`.
-   Introduce versioned `*_V2` opcodes with CAS digests (`INLINE_PAYLOAD_CAP = 64 KiB`).
-   Never mutate v1 `#[serde(deny_unknown_fields)]` structs or the `8`-symbol `srx_mobile.h` C-ABI.
-5. **Versioned replay and verify caches:** Keep `REPLAY_TAPE_SCHEMA_VERSION = 1` unchanged.
-   Introduce `ReplayTapeV2` (`schema_version = 2`, domain tag `"srx.verify.replay/v2\0"`) and bump `verify_cache` domain tag cleanly.
-6. **Stub and raw-flag cleanup:** Gate `is_stub_gguf_path` to `#[cfg(test)]` or explicit `--stub-engine` with audit events.
-   Replace hardcoded `UNIX_O_NOFOLLOW` constants in `cedar_smt.rs` and `srx-index/src/store.rs` with `srx-sys::ConfinedDir`.
+---
 
-#### 3 AM SRE Triage Matrix
+## Non-Functional Requirements
+
+### Security and Privacy
+
+* Keep `#![forbid(unsafe_code)]` across Sharbh core crates, zero secrets inside child environments (`srx-proxy`), and `Apache-2.0` clean-room boundaries.
+* Enforce `TrustRank 0` taint quarantine on `srx-dream` and `srx-telemetry::distill` until a human signs a `DeclassificationReceipt`.
+* Never permit `BestEffort` live-app opt-in on `TrustRank 0` repos or unattended overnight runs.
+* Enforce fail-closed multi-stage secret scrubbing on all replay tapes, trajectory exports, logs, and telemetry counters.
+
+### Performance and Latency
+
+* `srxd` idle RSS `<= 50 MiB`; `8`-hour soak RSS `< 150 MiB` with zero monotonic leak.
+* Cold start `< 150 ms` (unclamped release binary).
+* Build-cache-excluded CoW fork materialization `< 5 s`.
+* `Zone 0` startup overhead `< 1,000` tokens (`<= 8` inline stubs); multi-turn KV hit rate `>= 85%`.
+* Line-scoped mutation verification `<= 30 s`; `tree-sitter` signature watcher `T+10 ms`.
+
+### Rollout, Compatibility, and Rollback
+
+* Preserve `N-1` worker/CLI skew and `N-4` mobile/MDM skew through `CapFlags` `1 << 41..=44` and new `rpc_kind` opcodes.
+* Keep `srx-audit.db` frozen at `user_version = 1` and `srx_mobile.h` frozen at `8` C-ABI symbols.
+* Keep `srx-kernel.db` at `KERNEL_V13_DDL` during `v0.2.0` alpha/beta by isolating `B1` to `B4` mutable tables inside `srx-frontier.db` (`v1`).
+* Version `ReplayTapeV2` (`"srx.verify.replay/v2\0"`) and `verify_cache` (`"srx.verify.cache/v2\0"`) without breaking `v1` readers.
+* Gate `B1` to `B4` capabilities off unless the peer negotiates the matching `CapFlags` bit.
+
+### SRE Observability and 3 AM Triage
 
 | Incident Scenario | Read-Only Triage Command | Required Machine-Checkable Evidence | Safe Recovery Command |
 | :--- | :--- | :--- | :--- |
@@ -250,15 +372,7 @@ Defer or cut these architecture-museum traps until the four-link Verified Execut
 
 Emit scrubbed `AtomicU64` plus OTLP counters with `EXT_TAG_TRACE_CTX` correlation across every IPC hop: `b1_replay_divergence_total`, `b1_nonreversible_ambiguous_total`, `b2_skill_quarantine_total`, `b2_distill_taint_reject_total`, `b3_semantic_claim_conflict_total`, `b3_claim_fallback_file_level_total`, `b3_twin_orphan_reaped_total`, `b4_kv_prefix_invalidation_total`, and `b4_kv_cache_hit_ratio_milli`.
 
-### Derived Phasing and Falsifiable Proof Bars
-
-1. **Phase 0 (`v0.1.0` — Live Spine and Blockers):** Fix POSIX WAL `DbCustodyLock`, gate `is_stub_gguf_path`, replace raw `UNIX_O_NOFOLLOW`, replace lexical `scip.rs` with `tree-sitter` plus binary `SCIP`, and wire or remove the five empty Cargo features.
-   Prove the four-link Verified Execution Spine before adding new subsystems.
-2. **Phase 1 (`v0.2.0` — Execution Capsules, KV Engine, Tier 2A):** Ship unified `CheckpointCoordinator`, `ReplayTapeV2` plus `Shadow Outbox`, mutating `srx-ptc` with LIFO rollback, B4 4-Zone KV engine plus `ContextIR`, and Tier 2A zero-gradient skill/rule distillation.
-3. **Phase 2 (`v0.3.0` — Semantic Refinery, Review, Live Apps):** Ship `semantic_claims`, three-speed pipeline, `Tier1MicroVm` live apps, `BehavioralDiffManifest`, 3-Layer Change Summary, and open 4D `cagebench` receipts.
-4. **Phase 3 (`v0.4.0` to `v1.0.0` — Specialist RLVR and Freeze):** Ship optional Tier 2B holdout-gated local RLVR for `>= 64 GiB`/cluster runners, `WASI 0.3`, and GA freeze.
-
-**Three Falsifiable Proof Bars (No Exceptions):**
+### Falsifiable Proof Bars
 
 * **Proof Bar 1 — Open 4D `cagebench` Receipts:**
   * Track B (confinement): `100%` pass across `24` probes, `0` canary bytes leaked, `<= 2%` benign abort rate, `k = 3` agreement, `two-halves` liveness pass.
@@ -293,33 +407,80 @@ Emit scrubbed `AtomicU64` plus OTLP counters with `EXT_TAG_TRACE_CTX` correlatio
 
 ---
 
-## Goals vs. Non-Goals
+## Alternatives Considered
 
-* **In-Scope Goals:**
-  * Unify `B1` to `B4` inside the frozen `44` Track A crates (`L0` to `L4`, `0` upward edges).
-  * Eliminate all eight known ADE failure modes with deterministic, falsifiable gates.
-  * Keep core Apache-2.0 clean-room code, `#![forbid(unsafe_code)]`, pure-Rust tooling, frozen `srx-audit.db` v1, and frozen `srx_mobile.h`.
-  * Ship actionable UX labels (Two-Vocabulary Rule), plain Git `.srx/rules/`, and 3 AM read-only triage commands.
-* **Out-of-Scope Non-Goals:**
-  * OS instruction-level process replay (`rr`).
-  * On-laptop RLVR or GRPO weight training on `16 GiB` machines.
-  * Wrapping rival ADEs or linking copyleft, source-available, or non-permissive model licenses.
-  * Mutating `srx-audit.db` schema version `1` or v1 `#[serde(deny_unknown_fields)]` RPC structs.
-  * Building custom GQA/KV engines or secondary surface extras ahead of the verified execution spine.
+### Alternative A: Additive `KERNEL_V14_DDL` Directly in `srx-kernel.db` During Alpha and Beta
 
----
+* **Pros:** Single-transaction SQLite ACID guarantees and native foreign keys to `task_leases` and `holistic_checkpoints`.
+* **Cons:** `srx-kernel.db` hard-rejects future `user_version` values on binary downgrade, so alpha schema churn forces full backup rollbacks that drop post-upgrade session writes.
+* **Reason for Rejection:** Rejected by author: isolating mutable `B1` to `B4` state in `srx-frontier.db` (`user_version = 1`) preserves clean `v13` binary rollback during `v0.2.0` alpha and beta.
 
-## Alternatives Weighed
+### Alternative B: Hybrid Split (`KERNEL_V14_DDL` for `B1`; `srx-frontier.db` for `B2`–`B4`)
 
-* **OS instruction-level replay (`rr`):** Rejected because platform portability fails on macOS/Windows and tracing overhead blocks fast laptop iteration; `ReplayTurnV2` boundary capsules achieve deterministic forks without kernel ptrace.
-* **On-laptop RLVR/GRPO on `16 GiB` RAM:** Rejected because memory and wall-clock budgets make local gradient training impractical; Tier 2A zero-gradient skill/rule compilation delivers `$0` closed-loop gains locally while Tier 2B targets `>= 64 GiB`/cluster runners.
-* **Raw `100K`-token cross-model forwarding:** Rejected because provider-specific thinking blocks break across families and raw payloads trigger `5x-9x` KV cold-write thrash; canonical `ContextIR` (`<= 4-8K` tokens) preserves semantics cleanly.
-* **Distillation with 18-prefix matcher and no `TrustRank` quarantine:** Rejected because indirect prompt injection (`TrustRank 0`) launders into persistent malicious skills; fail-closed multi-stage scrubbing and `DeclassificationReceipt` gating block laundering.
-* **Pessimistic hub-symbol locks and per-worktree LSPs:** Rejected because hub locks serialize parallel swarms and per-worktree LSPs blow laptop RAM; optimistic TTL `semantic_claims` with `Partial`-index fallback and shared `srx-index` keep throughput high.
-* **Localhost port leases as live-app security boundary:** Rejected because macOS/Windows `EgressEnforcement::BestEffort` allows localhost DB and Docker socket escapes; `Tier1MicroVm` plus `AirgapLocal` blackhole stubs confine untrusted apps.
-* **Unanchored RAG and static `AGENTS.md`:** Rejected because stale instructions silently poison long-running sessions; plain Git `.srx/rules/` keyed by `(symbol_id, ast_hash)` invalidate automatically on commit.
-* **LLM-only diff summaries labeled as proofs:** Rejected because probabilistic summaries hallucinate correctness; `Bucket::Probabilistic` text never substitutes for `Bucket::Deterministic` evidence.
-* **Mutating `srx-audit.db` v1 or v1 RPC structs:** Rejected because schema bumps break N-1/N-4 clients, audit verifiers, and rollback paths; `ext_jcs`, `CapFlags` `1 << 41..=44`, and `*_V2` opcodes preserve compatibility.
+* **Pros:** Keeps `B1` replay and outbox rows transactionally atomic with `tool_exec_journal`.
+* **Cons:** Still triggers the `v13 -> v14` downgrade penalty and forces two simultaneous migration tracks during alpha.
+* **Reason for Rejection:** Rejected by author: pays the downgrade cost of `KERNEL_V14_DDL` plus the maintenance cost of a second database.
+
+### Alternative C: OS Instruction-Level Process Replay (`rr` or `ptrace`)
+
+* **Pros:** Captures arbitrary nondeterminism inside uninstrumented native binaries.
+* **Cons:** Fails portability on macOS and Windows, slows fast laptop loops, and requires privileged or complex kernel tracing infrastructure.
+* **Reason for Rejection:** Rejected by author: boundary-level `ReplayTapeV2` capsules achieve portable deterministic forks in `< 5 s` without kernel `ptrace`.
+
+### Alternative D: Native Binary Preload Interposers (`LD_PRELOAD` / `DYLD_INSERT_LIBRARIES`)
+
+* **Pros:** Intercepts `clock_gettime` and `getrandom` inside dynamically linked native test binaries.
+* **Cons:** Stripped by macOS SIP on system and signed toolchains, ignored by static musl binaries, unportable to Windows without DLL detouring, and violates `#![forbid(unsafe_code)]`.
+* **Reason for Rejection:** Rejected by author: virtualized clocks and RNG live strictly inside `srx-ptc` and `WASI 0.3` guests while native binaries capture at proxy and tool boundaries.
+
+### Alternative E: Proxy Capture Only (Zero Guest Clock or RNG Virtualization)
+
+* **Pros:** Smallest `ReplayTurnV2` schema and zero guest runtime plumbing.
+* **Cons:** Agent-authored `srx-ptc` inspection scripts that read time or randomness diverge across forks even with identical inputs.
+* **Reason for Rejection:** Rejected by author: `srx-ptc` and `WASI 0.3` already expose pure-Rust virtual capability surfaces that make guest determinism cheap.
+
+### Alternative F: Automatic `BestEffort` Live-App Fallback or Strict Cluster-Only Block
+
+* **Pros:** Automatic fallback eliminates setup friction; strict blocking eliminates all host loopback exposure.
+* **Cons:** Automatic fallback exposes localhost databases and Docker sockets on non-KVM hosts (failing Proof Bar 3).
+  Strict blocking prevents local live-app workflows completely on nested cloud devboxes.
+* **Reason for Rejection:** Rejected by author: fail closed to `Offline Only` blackhole stubs by default, and allow explicit `500 ms`-dwell human `BestEffort` opt-in strictly for interactive `TrustRank >= 2` repos.
+
+### Alternative G: On-Laptop RLVR or GRPO Weight Training on `16 GiB` RAM
+
+* **Pros:** Adapts model weights directly on local developer failures without external GPUs.
+* **Cons:** `16 GiB` laptop RAM and thermal budgets cannot run stable RLVR rollout training alongside an IDE and build toolchain.
+* **Reason for Rejection:** Rejected by author: Tier 2A zero-gradient skill and rule compilation delivers `$0` closed-loop gains locally while optional Tier 2B targets `>= 64 GiB` or cluster runners.
+
+### Alternative H: Raw `100K`-Token Cross-Model Context Forwarding
+
+* **Pros:** Zero compilation step when switching model providers mid-session.
+* **Cons:** Provider-specific thinking blocks break across model families and raw payloads trigger `5x-9x` cold-write KV cache thrash.
+* **Reason for Rejection:** Rejected by author: zero-LLM `ContextIR` packets (`<= 4-8K` tokens) preserve active invariants cleanly across model switches.
+
+### Alternative I: Distillation With 18-Prefix Matcher and No `TrustRank` Quarantine
+
+* **Pros:** Simpler ingestion path with higher raw trajectory yield.
+* **Cons:** Indirect prompt injection (`TrustRank 0`) launders into persistent malicious skills and leaks secrets beyond the 18 fixed prefixes.
+* **Reason for Rejection:** Rejected by author: fail-closed multi-stage scrubbing and human `DeclassificationReceipt` gating are mandatory to stop laundering.
+
+### Alternative J: Pessimistic Hub-Symbol Locks and Per-Worktree LSPs
+
+* **Pros:** Eliminates speculative merge conflicts up front using unmodified existing LSPs.
+* **Cons:** Hub locks serialize parallel swarms, and per-worktree LSP processes exhaust laptop memory.
+* **Reason for Rejection:** Rejected by author: shared `srx-index` with optimistic TTL `semantic_claims` and `Partial`-index file-lock fallback preserves concurrency and RAM bounds.
+
+### Alternative K: Unanchored RAG, Static `AGENTS.md`, or LLM-Only Proof Summaries
+
+* **Pros:** Minimal schema engineering and familiar Markdown or chat workflows.
+* **Cons:** Unanchored rules rot silently after refactors, and probabilistic summaries hallucinate passing behavior.
+* **Reason for Rejection:** Rejected by author: plain Git `.srx/rules/` keyed by `(symbol_id, ast_hash)` auto-invalidate on commit, and `Bucket::Probabilistic` text never substitutes for `Bucket::Deterministic` evidence.
+
+### Alternative L: Mutating `srx-audit.db` v1, v1 RPC Structs, or Custom Local GQA/KV Engine
+
+* **Pros:** Avoids `ext_jcs` envelopes and gives full internal control over local inference kernels.
+* **Cons:** Schema bumps break `N-1`/`N-4` clients, audit verifiers, and rollback paths; custom GQA/KV kernels divert solo engineering capacity away from the verified execution spine.
+* **Reason for Rejection:** Rejected by author: keep `srx-audit.db` v1 and v1 `#[serde(deny_unknown_fields)]` RPCs frozen (`CapFlags` `1 << 41..=44`), and defer custom GQA/KV engines behind out-of-process `Interop` `llama-server` or `mlx-lm`.
 
 ---
 
@@ -328,10 +489,130 @@ Emit scrubbed `AtomicU64` plus OTLP counters with `EXT_TAG_TRACE_CTX` correlatio
 * **Settled decisions for `/egm-draft`:**
   * Five-plane closed-loop layout inside `L0` to `L4` (`44` runtime crates).
   * Tier 2A zero-gradient distillation leads; Tier 2B RLVR stays strictly opt-in for `>= 64 GiB`/cluster GPUs.
-  * `DbCustodyLock`, frozen `srx-audit.db` v1, additive `KERNEL_V14_DDL` (or alpha `srx-frontier.db`), and `CapFlags` `1 << 41..=44`.
+  * `DbCustodyLock`, frozen `srx-audit.db` v1, alpha/beta `srx-frontier.db` (`v1`, consolidating into `KERNEL_V14_DDL` at `v0.3.0` freeze), and `CapFlags` `1 << 41..=44`.
   * Two-Vocabulary Rule, auto-allow reversible worktree edits with one-key Undo, plain Git `.srx/rules/`, and 3-Layer Change Summary.
 * **Resolved Goldfish objections (locked for handoff):**
   1. **Compute scope (locked):** Defer custom local GQA/KV engines and on-laptop RLVR in favor of `Interop` `llama-server`/`mlx-lm` plus Tier 2A zero-gradient distillation (`$0`).
   2. **Security gates (locked):** Enforce `DbCustodyLock`, `Tier1MicroVm` for untrusted live apps, and `TrustRank` distillation quarantine as hard Phase 0/1 release gates.
   3. **UX ergonomics (locked):** Auto-allow reversible worktree edits with one-key Undo (`500 ms` dwell for irreversible/boundary actions only) and plain Git `.srx/rules/`.
 * **ADR staging (after `ADR-0035`):** `ADR-0036` (Unified `CheckpointCoordinator` and `ReplayTapeV2`), `ADR-0037` (Two-Tier Airlocked Distillation and Skill Graduation), `ADR-0038` (Semantic Claims and Behavioral Review), and `ADR-0039` (Four-Zone KV Engine and `ContextIR`).
+
+---
+
+## Detailed Implementation Plan
+
+### Target Files to Create and Modify
+
+#### Phase 0 (`v0.1.0` — Live Spine and Blockers)
+
+1. **`crates/srx-sys/src/lock.rs` and `crates/srx-sys/src/fs.rs` (Modify)**
+   * **Type / Scope:** `L0` OS custody primitives.
+   * **Proposed Changes:** Add `DbCustodyLock` (exclusive advisory lock on `<db_path>.lock`), pre-open `0o600` sidecar setup, and descriptor-free `lstat` verification.
+     Centralize `O_NOFOLLOW` and `O_NONBLOCK` handling inside `ConfinedDir`.
+2. **`crates/srx-store/src/ddl.rs` (Modify)**
+   * **Type / Scope:** `L0` SQLite open and sidecar hardening.
+   * **Proposed Changes:** Replace post-open `chmod_sidecars_0600_nofollow` calls with `DbCustodyLock` + pre-open `0o600` preparation + descriptor-free `lstat` check to fix the POSIX WAL `fcntl` lock-drop defect.
+     Leave `srx-audit.db` schema (`user_version = 1`, `7` tables, `14` triggers) and `KERNEL_V13_DDL` (`78` tables) unchanged.
+3. **`crates/srx-verify/src/lanes.rs` and `crates/srx-verify/src/cedar_smt.rs` (Modify)**
+   * **Type / Scope:** `L1` verification cache custody and raw-flag removal.
+   * **Proposed Changes:** Adopt `DbCustodyLock` in `SqliteVerifyCache::open`.
+     Replace duplicated `UNIX_O_NOFOLLOW` constants in `cedar_smt.rs` with `srx-sys::ConfinedDir`.
+4. **`crates/srx-index/src/store.rs`, `crates/srx-index/src/scip.rs`, and `crates/srx-index/Cargo.toml` (Modify)**
+   * **Type / Scope:** `L2` code index custody and AST/`SCIP` upgrade.
+   * **Proposed Changes:** Adopt `DbCustodyLock` and `srx-sys::ConfinedDir` in `store.rs`.
+     Add `tree-sitter` dependency to `crates/srx-index/Cargo.toml` and replace the lexical line scanner in `scip.rs` with `tree-sitter` AST extraction plus a pure-Rust binary `index.scip` decoder exposing `SymbolKey` and `GraphCompleteness::{Full, Partial}`.
+5. **`crates/srx-llm/src/gguf_engine.rs` (Modify)**
+   * **Type / Scope:** `L1` local inference safety gate.
+   * **Proposed Changes:** Restrict `is_stub_gguf_path` fallback to `#[cfg(test)]` or explicit `--stub-engine` flags that emit an `audit_events` record.
+     Reject missing or truncated GGUF paths loudly in production runs.
+6. **`crates/srx-llm/Cargo.toml`, `crates/srx-onnx/Cargo.toml`, `crates/srx-index-sys/Cargo.toml`, `crates/srx-agent/Cargo.toml`, and `crates/srx-collab/Cargo.toml` (Modify)**
+   * **Type / Scope:** Feature cleanup and approved foundation linkage.
+   * **Proposed Changes:** Wire or remove the five empty Cargo features (`cloud-transport`, `ort-dynamic`, `sqlite-vec-ffi`, `srx-agent::onnx`, `srx-agent::ptc`).
+     Link `loro` (`MIT`) behind `srx-collab`'s CRDT trait in `crates/srx-collab/src/crdt.rs`.
+
+#### Phase 1 (`v0.2.0` — `srx-frontier.db`, Execution Capsules, KV Engine, Tier 2A)
+
+7. **`crates/srx-proto/src/version.rs` and `crates/srx-proto/src/frontier.rs` (Modify / Create)**
+   * **Type / Scope:** `L0` wire contract additions.
+   * **Proposed Changes:** Add `CapFlags` `REPLAY_FORK_V1 = 1 << 41`, `SKILL_RLVR_V1 = 1 << 42`, `SEMANTIC_COORD_V1 = 1 << 43`, and `KV_CONTEXT_V1 = 1 << 44`, plus disjoint `rpc_kind` ranges (`0x0440..=0x0445`, `0x0BF0..=0x0BF5`, `0x0850..=0x0857`, `0x0380..=0x0384`).
+     Create `crates/srx-proto/src/frontier.rs` defining `#[serde(deny_unknown_fields)]` v2 DTOs using `32 B` CAS digests (`INLINE_PAYLOAD_CAP = 64 KiB`).
+     Add disjointness unit tests matching `protocols_wave_wire_constants_are_disjoint`.
+8. **`crates/srx-store/src/frontier_db.rs` and `crates/srx-store/src/lib.rs` (Create / Modify)**
+   * **Type / Scope:** `L0` alpha/beta state database (`user_version = 1`).
+   * **Proposed Changes:** Create `srx-frontier.db` under `DbCustodyLock` with the six `STRICT` tables (`replay_turns_v2`, `shadow_outbox`, `skill_candidates`, `semantic_claims`, `live_twins`, `kv_prefix_leases`).
+     Implement deterministic startup orphan reapers (`reap_orphan_claims`, `reap_orphan_twins`) cross-checking `srx-kernel.db` `task_leases` and `worktree_leases`.
+9. **`crates/srx-vcs/src/ghost.rs` and `crates/srx-vcs/src/checkpoint.rs` (Modify / Create)**
+   * **Type / Scope:** `L1` unified two-phase checkpoint coordinator.
+   * **Proposed Changes:** Wrap `GhostOdbManager` and `FileTurnCheckpoint` behind `CheckpointCoordinator` (`Preparing -> SnapshotTree -> JournalCommit -> Committed | RollingBack | Degraded`).
+     Write orphan shadow Git trees under `refs/srx/shadow/<session_id>/<turn_index>` excluding `target/` and build caches so CoW fork latency stays `< 5 s`.
+10. **`crates/srx-verify/src/replay.rs` and `crates/srx-verify/src/antigaming.rs` (Modify)**
+    * **Type / Scope:** `L1` `ReplayTapeV2` and anti-reward-hacking gates.
+    * **Proposed Changes:** Keep `REPLAY_TAPE_SCHEMA_VERSION = 1` intact; add `ReplayTapeV2` (`schema_version = 2`, domain tag `"srx.verify.replay/v2\0"`) and bump `verify_cache` key hashing to `"srx.verify.cache/v2\0"`.
+      Enforce `StubReplayed` vs `ReExecutedLive` tags, `Shadow Outbox` trapping for `ExternalNonReversible` calls, `ReplayIntegrityError::MissingArtifact` fail-closed checks, Oracle Info Budget (`<= 3`), Tamper-Surface Hold (`Cargo.toml`, `build.rs`, proc-macros, policy), cold metamorphic oracle, line-scoped mutation (`<= 30 s`), and `0`-coverage diff-line map.
+11. **`crates/srx-wasm/src/ptc/checkpoint.rs`, `crates/srx-wasm/src/ptc/vm.rs`, and `crates/srx-wasm/src/ptc/mod.rs` (Modify)**
+    * **Type / Scope:** `L4` resumable mutating `srx-ptc` with guest determinism.
+    * **Proposed Changes:** Add LIFO mutation rollback on failure and inject deterministic `virtual_clock_ns` and `rng_seed_32` capabilities into `srx-ptc` and `WASI 0.3` guests (zero preload hooks).
+12. **`crates/srx-agent/src/prompt.rs`, `crates/srx-agent/src/goal.rs`, and `crates/srx-llm/src/router.rs` (Modify)**
+    * **Type / Scope:** `L1` four-zone prefix DAG, `ContextIR`, and cache-breakeven routing.
+    * **Proposed Changes:** Partition prompt blocks strictly into Zones `0–3` (rejecting timestamps, nonces, and counters in Zones `0–2`).
+      Add zero-LLM `ContextIR` packet compiler (`<= 4-8K` tokens) for cross-family handoffs (dropping raw provider thinking blocks), sticky `(account_id, model_id)` leases draining at Zone 2 compaction boundaries, and `CompactionInvariantDrop` abort verification over `pre_compress_snapshots`.
+13. **`crates/srx-dream/src/worker.rs`, `crates/srx-dream/src/ledger.rs`, and `crates/srx-telemetry/src/distill.rs` (Modify)**
+    * **Type / Scope:** `L2`/`L3` Tier 2A zero-gradient distillation and scrubbing.
+    * **Proposed Changes:** Replace the 18-prefix matcher in `srx-telemetry/src/distill.rs` with a fail-closed multi-stage scrubber.
+      Enforce `Bucket::Deterministic`-only reward vectors, permanent `TrustRank 0` blocks without human `DeclassificationReceipt`, applicability predicates, plain Git `.srx/rules/` output tagged `(symbol_id, ast_hash)`, and the five-stage graduation FSM (`Candidate -> ShadowEval -> Canary -> Active -> Quarantined | Retired`).
+14. **`crates/srxd/src/frontier.rs` and `crates/srxd/src/lib.rs` (Create / Modify)**
+    * **Type / Scope:** `L0` thin daemon RPC dispatch.
+    * **Proposed Changes:** Route `0x0440..=0x0445`, `0x0BF0..=0x0BF5`, `0x0850..=0x0857`, and `0x0380..=0x0384` handlers in a dedicated `crates/srxd/src/frontier.rs` module (avoiding further growth in `crates/srxd/src/lib.rs`), keeping `srxd` free of `rustls`, `iroh`, `wasmtime`, `candle`, `ort`, and `tree-sitter`.
+      Run `reap_orphan_claims` and `reap_orphan_twins` during daemon boot.
+
+#### Phase 2 (`v0.3.0` — Semantic Refinery, Review, Live Apps, and Consolidation)
+
+15. **`crates/srx-vcs/src/refinery.rs` and `crates/srx-index/src/claims.rs` (Modify / Create)**
+    * **Type / Scope:** `L1`/`L2` `semantic_claims`, three-speed pipeline, and `BehavioralDiffManifest`.
+    * **Proposed Changes:** Implement `SymbolKey = blake3("srx.sym/v1" || rel_path || kind || qualified_name)` and 1-hop caller impact sets in `crates/srx-index/src/claims.rs`.
+      Implement lexicographic multi-symbol locking (`SharedRead`, `ExclusiveWrite`, `SignatureChange`), `<= 120 s` TTL heartbeats, `Partial`-index fallback to `file_edit_intents`, speculative `git merge-tree` checks, and CAS `BehavioralDiffManifest` generation in `refinery.rs`.
+16. **`crates/srx-webview/src/cdp.rs`, `crates/srx-webview/src/lib.rs`, and `crates/srx-sandbox/src/preview.rs` (Create / Modify)**
+    * **Type / Scope:** `L4`/`L0` live apps and pure-Rust CDP/BiDi bridge.
+    * **Proposed Changes:** Add OS process-group/Job Object twin lifecycle management (`Provisioning -> Reaped`) inside `preview.rs` with `Tier1MicroVm` default and fail-closed `Offline Only` blackhole fallback (plus `500 ms`-dwell human `BestEffort` opt-in for interactive `TrustRank >= 2` repos logged to `srx-audit.db`).
+      Implement a pure-Rust WebSocket CDP/BiDi client in `crates/srx-webview/src/cdp.rs` targeting external `Interop` headless Chromium or Firefox (zero `webkit2gtk-sys`, `gtk4-sys`, or `mupdf`).
+17. **`crates/srx-tui/src/`, `crates/srx-ui/src/`, and `crates/srx/src/` (Modify)**
+    * **Type / Scope:** `L1`/`L2` 3-Layer Change Summary, Two-Vocabulary Rule, and 3 AM triage commands.
+    * **Proposed Changes:** Render Layer 0 (`<= 8` lines, explicit `Unchecked` count), Layer 1 behavioral hunks, and Layer 2 raw diff across CLI, TUI, and desktop.
+      Enforce Two-Vocabulary plain labels, auto-allow reversible worktree edits with one-key Undo, show `Active Rules (N)` + degraded live-app badge, and add read-only CLI commands (`srx diag swarm`, `srx verify explain`, `srx skill inspect`, `srx skill quarantine`, `srx llm kv explain`, `srx fork`, `srx twin reap`).
+18. **`crates/srx-store/src/ddl.rs` and `crates/srx-store/src/kernel_db.rs` (Modify — Phase 2 exit only)**
+    * **Type / Scope:** `L0` schema consolidation after alpha/beta freeze.
+    * **Proposed Changes:** Fold stabilized `srx-frontier.db` tables into additive `KERNEL_V14_DDL` with `7 d` backup retention and `srx store rollback` once `v0.3.0` schemas freeze.
+
+#### Phase 3 (`v0.4.0` to `v1.0.0` — Optional Cluster RLVR, `WASI 0.3`, and Freeze)
+
+19. **`crates/srx-cluster/src/` and `crates/srx-dream/src/worker.rs` (Modify)**
+    * **Type / Scope:** `L4`/`L2` optional Tier 2B specialist RLVR runner hooks.
+    * **Proposed Changes:** Export `srx.trajectory/v1` CAS bundles strictly when `OrgMdm` permits, `distillation_permitted == true`, `(trust_ring_id, repo_id)` partitioning holds, and `DSSE` provenance receipts attach.
+20. **`adr/0036-*.md` through `adr/0039-*.md`, `adr/README.md`, and `design/README.md` (Create / Modify)**
+    * **Type / Scope:** Architecture Decision Records and documentation indexes.
+    * **Proposed Changes:** Draft accepted ADRs for `CheckpointCoordinator`/`ReplayTapeV2` (`ADR-0036`), two-tier airlocked distillation (`ADR-0037`), semantic claims and behavioral review (`ADR-0038`), and four-zone KV/`ContextIR` (`ADR-0039`).
+      Keep `cargo xtask docs check` and `cargo xtask research check` green.
+
+### Verification Plan
+
+* **Build and Architecture Walls:**
+  * `cargo check --workspace` and `cargo xtask arch check --strict` (confirm `44` crates, `0` upward edges, `srxd` free of banned deps).
+  * `cargo xtask docs check && cargo xtask research check`.
+* **Unit and Integration Tests:**
+  * `srx-sys` / `srx-store`: POSIX WAL `DbCustodyLock` concurrency stress test + `srx-frontier.db` startup orphan-reap test + `srx-audit.db` `user_version = 1` immutability test.
+  * `srx-proto`: disjoint `CapFlags` (`1 << 41..=44`) and `rpc_kind` tests + `INLINE_PAYLOAD_CAP` rejection tests + `N-1`/`N-4` unknown-field compatibility tests.
+  * `srx-verify` / `srx-vcs`: `ReplayTapeV2` determinism (`>= 25` offline forks), `Shadow Outbox` trapping, missing-CAS fail-closed error, `NonReversible` crash-unknown halt, Oracle Info Budget (`<= 3`), Tamper-Surface Hold, and `<= 30 s` line-scoped mutation tests.
+  * `srx-index`: `tree-sitter` AST + binary `index.scip` parsing, `semantic_claims` lexicographic deadlock-free lock test, and `Partial`-index file-lock fallback test.
+  * `srx-agent` / `srx-llm`: Zone `0–2` byte-determinism test across turns, `CompactionInvariantDrop` abort test, `ContextIR` cross-family swap test (zero raw thinking blocks), and `is_stub_gguf_path` production rejection test.
+  * `srx-dream` / `srx-telemetry`: `TrustRank 0` quarantine block, fail-closed multi-stage scrubber canary test, `ShadowEval` negative-control gate, and instant `Quarantined` flip test.
+* **Static Analysis and License Gates:**
+  * `cargo clippy --workspace --all-targets -- -D warnings`, `#![forbid(unsafe_code)]`, and `cargo deny check` (when installed) verifying `Apache-2.0` allowlist.
+* **Coverage Target:** `>= 80%` branch/line coverage across all newly added modules in `srx-store`, `srx-verify`, `srx-index`, `srx-agent`, and `srx-dream`.
+* **E2E and Proof Bar Acceptance:**
+  * **Proof Bar 1:** `cagebench run --adapter sharbh --track confinement --trials 3` plus Tracks A, C, and D (`2x2` paired matrix, `N >= 50`, `K = 3`).
+  * **Proof Bar 2:** Blind side-by-side dogfooding on `>= 20` uncurated `sharbh`, `prangri`, and `shulni` issues.
+  * **Proof Bar 3:** Unattended `8`-hour hostile-honeypot soak with periodic `SIGKILL`, `429`/`502` bursts, planted canaries, IPI payloads, and full `verify_all_chains()` audit bundle verification.
+
+---
+
+*Drafted with EGM*
