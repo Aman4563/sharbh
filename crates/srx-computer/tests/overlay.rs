@@ -1,8 +1,8 @@
 use srx_computer::{
     ComputerError, DEFAULT_OVERLAY_TTL_NS, DryRunAccessibilityBackend, DryRunEmulatorRunner,
     GuardedComputerController, InputEvent, KEY_A, MAX_OVERLAY_ANNOTATIONS, MAX_OVERLAY_LABEL_BYTES,
-    OsPlatform, OverlayAnnotationKind, OverlayRect, OverlayTracker, WindowInfo,
-    sanitize_overlay_label,
+    MAX_POINTER_COORD, MAX_REDACTED_WINDOWS, OsPlatform, OverlayAnnotationKind, OverlayRect,
+    OverlayTracker, WindowInfo, sanitize_overlay_label,
 };
 use srx_policy::{
     PolicyContext, PolicyDecision, PolicyEngine, PolicyError, PolicyRequest, PolicyVerdict,
@@ -274,4 +274,68 @@ fn cli_self_test_and_overlay_demo_json_verify_overlays() {
     );
     assert!(out.contains("\"kind\":\"KeypressBadge\""), "stdout: {out}");
     assert!(out.contains("\"label\":\"key:0x0041\""), "stdout: {out}");
+}
+
+#[test]
+fn overlay_reserves_estop_slot_clears_pointer_and_clamps_coords() {
+    let mut tracker = OverlayTracker::new();
+    let rect = OverlayRect {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+    };
+    for i in 0..MAX_REDACTED_WINDOWS {
+        let w = window(100 + i as u64, "srx-ui", "dev.sharbh.ui", "Main");
+        tracker
+            .register_redacted_window(&w, rect, 10)
+            .unwrap_or_else(|e| panic!("mask {i}: {e}"));
+    }
+    let overflow_win = window(999, "srx-ui", "dev.sharbh.ui", "Overflow");
+    assert!(matches!(
+        tracker.register_redacted_window(&overflow_win, rect, 10),
+        Err(ComputerError::PolicyDenied(_))
+    ));
+
+    tracker.record_input_event(
+        1,
+        &InputEvent::PointerMove {
+            x: MAX_POINTER_COORD + 500,
+            y: -MAX_POINTER_COORD - 500,
+        },
+        20,
+        1_000,
+    );
+    let moved = tracker.snapshot(25);
+    assert_eq!(
+        moved.pointer_pos,
+        Some((MAX_POINTER_COORD, -MAX_POINTER_COORD))
+    );
+
+    tracker.latch_emergency_stop(30);
+    let estop = tracker.snapshot(31);
+    assert!(estop.emergency_stop_active);
+    assert!(estop.pointer_pos.is_none());
+    assert_eq!(estop.annotations.len(), MAX_OVERLAY_ANNOTATIONS);
+    assert_eq!(
+        estop
+            .annotations
+            .iter()
+            .filter(|a| a.kind == OverlayAnnotationKind::RedactedRegion)
+            .count(),
+        MAX_REDACTED_WINDOWS
+    );
+    assert!(
+        estop
+            .annotations
+            .iter()
+            .any(|a| a.kind == OverlayAnnotationKind::EmergencyStopBanner)
+    );
+
+    // set_active cannot override an active emergency stop until cleared.
+    tracker.set_active("grant-after-estop", 32);
+    assert!(!tracker.snapshot(33).active);
+    tracker.clear_emergency_stop();
+    tracker.set_active("grant-after-reset", 34);
+    assert!(tracker.snapshot(35).active);
 }

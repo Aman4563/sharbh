@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 
 /// Maximum concurrent annotations retained inside one [`OverlayTracker`].
 pub const MAX_OVERLAY_ANNOTATIONS: usize = 32;
+/// Maximum persistent redaction masks retained so `EmergencyStopBanner` always has a reserved slot.
+pub const MAX_REDACTED_WINDOWS: usize = MAX_OVERLAY_ANNOTATIONS - 1;
 /// Maximum byte length allowed for one sanitized overlay label.
 pub const MAX_OVERLAY_LABEL_BYTES: usize = 128;
 /// Default lifetime for transient input annotations (`3 s`).
@@ -170,6 +172,11 @@ impl OverlayTracker {
 
     /// Marks computer control active and records the sanitized grant badge plus border.
     pub fn set_active(&mut self, grant_id: &str, now_ns: i64) {
+        self.prune_expired(now_ns);
+        if self.emergency_stop_active {
+            self.active = false;
+            return;
+        }
         self.active = true;
         self.grant_badge = Some(sanitize_overlay_label(grant_id));
         self.annotations
@@ -208,22 +215,18 @@ impl OverlayTracker {
 
     /// Latches the persistent emergency-stop banner overlay.
     pub fn latch_emergency_stop(&mut self, now_ns: i64) {
+        self.prune_expired(now_ns);
         self.emergency_stop_active = true;
         self.active = false;
         self.grant_badge = None;
+        self.pointer_pos = None;
         self.annotations.retain(|a| a.kind.is_persistent());
         if !self
             .annotations
             .iter()
             .any(|a| a.kind == OverlayAnnotationKind::EmergencyStopBanner)
+            && self.annotations.len() < MAX_OVERLAY_ANNOTATIONS
         {
-            if self.annotations.len() >= MAX_OVERLAY_ANNOTATIONS {
-                let _ = self
-                    .annotations
-                    .iter()
-                    .position(|a| !a.kind.is_persistent())
-                    .map(|idx| self.annotations.remove(idx));
-            }
             let id = self.alloc_id();
             self.annotations.push(OverlayAnnotation {
                 id,
@@ -253,6 +256,7 @@ impl OverlayTracker {
         rect: OverlayRect,
         now_ns: i64,
     ) -> Result<u64, ComputerError> {
+        self.prune_expired(now_ns);
         rect.validate()?;
         let label = if is_blocked_window(window).is_some() {
             "redacted:inv-gui-10".to_owned()
@@ -268,6 +272,16 @@ impl OverlayTracker {
             let id = existing.id;
             self.bump_revision();
             return Ok(id);
+        }
+        let redacted_count = self
+            .annotations
+            .iter()
+            .filter(|a| a.kind == OverlayAnnotationKind::RedactedRegion)
+            .count();
+        if redacted_count >= MAX_REDACTED_WINDOWS {
+            return Err(ComputerError::PolicyDenied(format!(
+                "redacted window limit {MAX_REDACTED_WINDOWS} reached"
+            )));
         }
         if !self.make_room_for_transient() {
             return Err(ComputerError::PolicyDenied(format!(
@@ -312,10 +326,12 @@ impl OverlayTracker {
         let expires_ns = now_ns.saturating_add(clamped_ttl);
         let (kind, label) = match event {
             InputEvent::PointerMove { x, y } => {
-                self.pointer_pos = Some((*x, *y));
+                let cx = (*x).clamp(-MAX_POINTER_COORD, MAX_POINTER_COORD);
+                let cy = (*y).clamp(-MAX_POINTER_COORD, MAX_POINTER_COORD);
+                self.pointer_pos = Some((cx, cy));
                 (
                     OverlayAnnotationKind::PointerTarget,
-                    format!("move:({x},{y})"),
+                    format!("move:({cx},{cy})"),
                 )
             }
             InputEvent::PointerClick { button } => (

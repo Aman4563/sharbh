@@ -26,8 +26,8 @@ pub use guard::{
 };
 pub use overlay::{
     DEFAULT_OVERLAY_TTL_NS, MAX_OVERLAY_ANNOTATIONS, MAX_OVERLAY_LABEL_BYTES, MAX_OVERLAY_TTL_NS,
-    OverlayAnnotation, OverlayAnnotationKind, OverlayRect, OverlayScene, OverlayTracker,
-    sanitize_overlay_label,
+    MAX_REDACTED_WINDOWS, OverlayAnnotation, OverlayAnnotationKind, OverlayRect, OverlayScene,
+    OverlayTracker, sanitize_overlay_label,
 };
 pub use types::{
     ComputerControl, ComputerError, EmulatorKind, InputEvent, KEY_A, KEY_DELETE, KEY_ESC, KEY_F4,
