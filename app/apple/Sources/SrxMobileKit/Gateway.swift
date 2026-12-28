@@ -2335,4 +2335,49 @@ public final class GatewayClient: @unchecked Sendable {
             ]
         )
     }
+
+    /// Creates a Roam place (`POST /api/v1/roam/places`, blocked in TV kiosk mode).
+    public func createRoamPlace(placeId: String, title: String, parentId: String = "global") async throws -> Data {
+        try ensureWritable()
+        return try await postData("/api/v1/roam/places", body: [
+            "place_id": placeId, "parent_id": parentId, "kind": 1, "title": title,
+            "private_flag": false, "inherit_things": true, "pinned": false, "archived": false, "updated_ns": 0,
+        ])
+    }
+
+    /// Archives or restores a Roam place (`POST /api/v1/roam/places/archive`, blocked in TV kiosk mode).
+    public func archiveRoamPlace(placeId: String, restore: Bool = false) async throws -> Data {
+        try ensureWritable()
+        return try await postData("/api/v1/roam/places/archive", body: [
+            "place_id": placeId, "restore": restore, "is_tv_kiosk": false,
+        ])
+    }
+
+    /// Creates or updates a Roam thing (`POST /api/v1/roam/things`, blocked in TV kiosk mode).
+    public func upsertRoamThing(thingId: String, placeId: String, title: String, kind: String = "document") async throws -> Data {
+        try ensureWritable()
+        let kindCode: Int = kind == "widget" ? 2 : (kind == "canvas" ? 1 : 0)
+        return try await postData("/api/v1/roam/things", body: [
+            "thing_id": thingId, "place_id": placeId, "kind": kindCode, "inherit_mode": 1,
+            "title": title, "payload_json": "{}", "updated_ns": 0,
+        ])
+    }
+
+    /// Records a Roam read mark (`POST /api/v1/roam/read-mark`, blocked in TV kiosk mode).
+    public func markRoamRead(sessionId: String = "default", principalId: String = "mobile-ios") async throws -> Data {
+        try ensureWritable()
+        let ns = Int64(Date().timeIntervalSince1970 * 1_000_000_000)
+        return try await postData("/api/v1/roam/read-mark", body: [
+            "session_id": sessionId, "principal_id": principalId, "last_answered_ns": ns,
+        ])
+    }
+
+    /// Checks this mobile participant out of Roam presence (`POST /api/v1/roam/presence`, blocked in TV kiosk mode).
+    public func leaveRoamPresence(sessionId: String = "default", principalId: String = "mobile-ios") async throws -> Data {
+        try ensureWritable()
+        return try await postData("/api/v1/roam/presence", body: [
+            "session_id": sessionId,
+            "member": ["principal_id": principalId, "display_name": "", "is_agent": false, "role": 2, "last_seen_ns": -1],
+        ])
+    }
 }

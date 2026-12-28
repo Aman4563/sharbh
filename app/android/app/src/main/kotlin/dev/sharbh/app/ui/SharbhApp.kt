@@ -5037,6 +5037,8 @@ fun RoamParitySheetScreen(client: GatewayClient) {
     var presence by remember { mutableStateOf<List<RoamPresenceDto>>(emptyList()) }
     var docPreview by remember { mutableStateOf<RoamDocsRespDto?>(null) }
     var docTitle by remember { mutableStateOf<String?>(null) }
+    var docOutline by remember { mutableStateOf(false) }
+    var newPlaceTitle by remember { mutableStateOf("") }
     var inboxTitle by remember { mutableStateOf("") }
     var handoffSummary by remember { mutableStateOf("") }
     var refreshTick by remember { mutableStateOf(0) }
@@ -5197,7 +5199,57 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                             .onFailure { notice = it.message }
                     }
                 }) { Text("Check In") }
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { client.leaveRoamPresence() }
+                            .onSuccess {
+                                notice = "Checked out"
+                                refreshTick++
+                            }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("Check Out") }
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { client.markRoamRead() }
+                            .onSuccess { notice = "Marked read" }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("Mark Read") }
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        val tid = "thing-and-${System.currentTimeMillis()}"
+                        runCatching { client.upsertRoamThing(tid, "global", "Mobile note") }
+                            .onSuccess {
+                                notice = "Created thing"
+                                refreshTick++
+                            }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("+ Thing") }
                 OutlinedButton(onClick = { refreshTick++ }) { Text("Refresh") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = newPlaceTitle,
+                    onValueChange = { newPlaceTitle = it },
+                    label = { Text("New place title") },
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(onClick = {
+                    val title = newPlaceTitle.trim()
+                    if (title.isEmpty()) return@OutlinedButton
+                    newPlaceTitle = ""
+                    val pid = "place-and-${places.size + 1}"
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { client.createRoamPlace(pid, title) }
+                            .onSuccess {
+                                notice = "Created place $title"
+                                refreshTick++
+                            }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("+ Place") }
             }
         } else {
             Text("TV kiosk mode is read-only", style = MaterialTheme.typography.bodySmall)
@@ -5205,7 +5257,24 @@ fun RoamParitySheetScreen(client: GatewayClient) {
         if (places.isNotEmpty()) {
             Text("Places (${places.size})", style = MaterialTheme.typography.titleMedium)
             places.forEach { p ->
-                Text("${p.title} (${p.placeId})", style = MaterialTheme.typography.bodySmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("${p.title} (${p.placeId})", style = MaterialTheme.typography.bodySmall)
+                    if (!client.tvKiosk && p.placeId != "global") {
+                        OutlinedButton(onClick = {
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { client.archiveRoamPlace(p.placeId) }
+                                    .onSuccess {
+                                        notice = "Archived ${p.placeId}"
+                                        refreshTick++
+                                    }
+                                    .onFailure { notice = it.message }
+                            }
+                        }) { Text("Archive") }
+                    }
+                }
             }
         }
         if (invites.isNotEmpty()) {
@@ -5322,6 +5391,7 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                                 runCatching { client.fetchRoamDocs(plugin.name, false) }
                                     .onSuccess {
                                         docTitle = plugin.name
+                                        docOutline = false
                                         docPreview = it
                                     }
                                     .onFailure { notice = it.message }
@@ -5342,7 +5412,24 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 }
             }
             docPreview?.let { doc ->
-                Text(docTitle ?: "Docs", style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(docTitle ?: "Docs", style = MaterialTheme.typography.titleSmall)
+                    OutlinedButton(onClick = {
+                        val title = docTitle ?: return@OutlinedButton
+                        val next = !docOutline
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { client.fetchRoamDocs(title, next) }
+                                .onSuccess {
+                                    docOutline = next
+                                    docPreview = it
+                                }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text(if (docOutline) "Full" else "Outline") }
+                }
                 Text(doc.body.take(400), style = MaterialTheme.typography.bodySmall)
             }
         }

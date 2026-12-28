@@ -3134,6 +3134,7 @@ public struct RoamSheetView: View {
     @State private var inboxTitle: String = ""
     @State private var redeemPrincipal: String = "mobile-user"
     @State private var handoffSummary: String = ""
+    @State private var newPlaceTitle: String = ""
 
     public init(store: SharbhStore) {
         self.store = store
@@ -3208,8 +3209,40 @@ public struct RoamSheetView: View {
                     Text("Global Place (inherited defaults)")
                 } else {
                     ForEach(store.roamPlaces) { place in
-                        Text("\(place.title) (\(place.placeId))")
-                            .font(.subheadline)
+                        HStack {
+                            Text("\(place.title) (\(place.placeId))")
+                                .font(.subheadline)
+                            Spacer()
+                            if !store.client.tvKiosk && place.placeId != "global" {
+                                Button("Archive") {
+                                    Task { await store.archiveRoamPlace(placeId: place.placeId) }
+                                }
+                            }
+                        }
+                    }
+                }
+                if !store.client.tvKiosk {
+                    HStack {
+                        TextField("New place title", text: $newPlaceTitle)
+                        Button("+ Place") {
+                            let title = newPlaceTitle.trimmingCharacters(in: .whitespaces)
+                            guard !title.isEmpty else { return }
+                            newPlaceTitle = ""
+                            let pid = "place-ios-\(store.roamPlaces.count + 1)"
+                            Task { await store.createRoamPlace(placeId: pid, title: title) }
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        Button("+ Thing") {
+                            let tid = "thing-ios-\(Int(Date().timeIntervalSince1970))"
+                            Task { await store.upsertRoamThing(thingId: tid, placeId: "global", title: "Mobile note") }
+                        }
+                        Button("Check Out") {
+                            Task { await store.leaveRoamPresence() }
+                        }
+                        Button("Mark Read") {
+                            Task { await store.markRoamRead() }
+                        }
                     }
                 }
                 Text("Active view: \(selectedChip) · Presence: \(store.roamPresence.count)")
@@ -3300,7 +3333,16 @@ public struct RoamSheetView: View {
                 }
                 if let doc = store.roamDocPreview {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(store.roamDocTitle ?? "Docs").font(.caption).bold()
+                        HStack {
+                            Text(store.roamDocTitle ?? "Docs").font(.caption).bold()
+                            Spacer()
+                            Button(store.roamDocOutline ? "Full" : "Outline") {
+                                if let title = store.roamDocTitle {
+                                    Task { await store.loadRoamDoc(doc: title, outline: !store.roamDocOutline) }
+                                }
+                            }
+                            .font(.caption2)
+                        }
                         Text(String(doc.body.prefix(400))).font(.caption2)
                     }
                 }

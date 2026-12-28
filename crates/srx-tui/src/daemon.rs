@@ -2371,6 +2371,12 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn roam_read_mark(&self, req: &srx_proto::RoamReadMarkReq) -> Result<(), String> {
+        self.call_json::<_, serde_json::Value>(srx_proto::CMD_ROAM_READ_MARK, req)
+            .map(|_| ())
+    }
+
+    #[cfg(unix)]
     pub fn thread_archive(
         &self,
         req: &srx_proto::ThreadArchiveReq,

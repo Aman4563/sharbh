@@ -2286,8 +2286,8 @@ impl TuiApp {
             "/pr" => SlashCommandResult::PrDraftCmd(rest.to_owned()),
             "/connect" => SlashCommandResult::ConnectCmd(rest.to_owned()),
             "/place" | "/thing" | "/invite" | "/roles" | "/inbox" | "/steps" | "/info"
-            | "/chatmode" | "/presence" | "/roam-handoff" | "/search-msg" | "/onboard"
-            | "/apply" | "/plugins" | "/docs" | "/canvas" => {
+            | "/chatmode" | "/presence" | "/read-mark" | "/roam-handoff" | "/search-msg"
+            | "/onboard" | "/apply" | "/plugins" | "/docs" | "/canvas" => {
                 SlashCommandResult::RoamCmd(format!("{cmd} {rest}").trim().to_owned())
             }
             "/zed" => {
@@ -3242,6 +3242,10 @@ foreground = "#f0f0f8"
         assert_eq!(
             app.handle_slash_command("/presence default", ctx.clone()),
             SlashCommandResult::RoamCmd("/presence default".to_owned())
+        );
+        assert_eq!(
+            app.handle_slash_command("/read-mark default", ctx.clone()),
+            SlashCommandResult::RoamCmd("/read-mark default".to_owned())
         );
         assert_eq!(
             app.handle_slash_command("/roam-handoff s1 done", ctx),

@@ -99,6 +99,7 @@ public final class SharbhStore: ObservableObject {
     @Published public var roamPresence: [RoamPresenceDto] = []
     @Published public var roamDocPreview: RoamDocsRespDto?
     @Published public var roamDocTitle: String?
+    @Published public var roamDocOutline: Bool = false
 
     public var pendingDeviceApprovalCount: Int {
         pairs.filter { !$0.revoked && !$0.approved }.count
@@ -1738,6 +1739,7 @@ public final class SharbhStore: ObservableObject {
         do {
             roamDocPreview = try await client.fetchRoamDocs(doc: doc, outline: outline)
             roamDocTitle = doc
+            roamDocOutline = outline
         } catch {
             lastErrorMessage = error.localizedDescription
         }
@@ -1758,6 +1760,60 @@ public final class SharbhStore: ObservableObject {
         do {
             let _ = try await client.joinRoamPresence(displayName: displayName)
             orcaNotice = "Checked in as \(displayName)."
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func createRoamPlace(placeId: String, title: String, parentId: String = "global") async {
+        guard !client.tvKiosk, !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        do {
+            let _ = try await client.createRoamPlace(placeId: placeId, title: title, parentId: parentId)
+            orcaNotice = "Created place \(title)."
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func archiveRoamPlace(placeId: String, restore: Bool = false) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let _ = try await client.archiveRoamPlace(placeId: placeId, restore: restore)
+            orcaNotice = restore ? "Restored place \(placeId)." : "Archived place \(placeId)."
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func upsertRoamThing(thingId: String, placeId: String, title: String, kind: String = "document") async {
+        guard !client.tvKiosk else { return }
+        do {
+            let _ = try await client.upsertRoamThing(thingId: thingId, placeId: placeId, title: title, kind: kind)
+            orcaNotice = "Saved thing \(title)."
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func markRoamRead(sessionId: String = "default", principalId: String = "mobile-ios") async {
+        guard !client.tvKiosk else { return }
+        do {
+            let _ = try await client.markRoamRead(sessionId: sessionId, principalId: principalId)
+            orcaNotice = "Marked \(sessionId) read."
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func leaveRoamPresence(sessionId: String = "default", principalId: String = "mobile-ios") async {
+        guard !client.tvKiosk else { return }
+        do {
+            let _ = try await client.leaveRoamPresence(sessionId: sessionId, principalId: principalId)
+            orcaNotice = "Checked out."
             await refreshRoam()
         } catch {
             lastErrorMessage = error.localizedDescription

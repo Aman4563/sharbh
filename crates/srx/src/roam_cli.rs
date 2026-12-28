@@ -9,14 +9,16 @@ use srx_proto::{
     CMD_ROAM_INBOX_RESPOND, CMD_ROAM_INVITE_CREATE, CMD_ROAM_INVITE_LIST, CMD_ROAM_INVITE_REVOKE,
     CMD_ROAM_ONBOARDING_SYNC, CMD_ROAM_PLACE_ARCHIVE, CMD_ROAM_PLACE_LIST, CMD_ROAM_PLACE_MOVE,
     CMD_ROAM_PLACE_UPSERT, CMD_ROAM_PLUGIN_APPLY, CMD_ROAM_PLUGIN_LIST, CMD_ROAM_PLUGIN_TOGGLE,
-    CMD_ROAM_PRESENCE_SYNC, CMD_ROAM_ROLE_SET, CMD_ROAM_SEARCH_MESSAGES, CMD_ROAM_STEPS_INFO,
+    CMD_ROAM_PRESENCE_SYNC, CMD_ROAM_READ_MARK, CMD_ROAM_ROLE_SET, CMD_ROAM_SEARCH_MESSAGES,
+    CMD_ROAM_STEPS_INFO,
     CMD_ROAM_THING_UPSERT, RoamCanvasOpDto, RoamCanvasOpReq, RoamCanvasTool, RoamDocsReq,
     RoamDocsResp, RoamHandoffResetReq, RoamHandoffResetResp, RoamInboxItemDto, RoamInboxRespondReq,
     RoamInheritMode, RoamInviteCreateReq, RoamInviteDto, RoamInviteListResp, RoamInviteRevokeReq,
     RoamOnboardingDto, RoamPlaceArchiveReq, RoamPlaceArchiveResp, RoamPlaceDto, RoamPlaceKind,
     RoamPlaceListReq, RoamPlaceListResp, RoamPlaceMoveReq, RoamPlaceMoveResp, RoamPluginApplyResp,
     RoamPluginListResp, RoamPluginToggleReq, RoamPluginToggleResp, RoamPresenceSyncReq,
-    RoamPresenceSyncResp, RoamRequestKind, RoamRole, RoamRoleSetReq, RoamRoleSetResp,
+    RoamPresenceSyncResp, RoamReadMarkReq, RoamRequestKind, RoamRole, RoamRoleSetReq,
+    RoamRoleSetResp,
     RoamSearchMessagesReq, RoamSearchMessagesResp, RoamStepsInfoReq, RoamStepsInfoResp,
     RoamThingDto, RoamThingKind, SocketPlane,
 };
@@ -172,12 +174,27 @@ pub enum RoamAction {
         #[arg(long)]
         json: bool,
     },
-    /// List live Presence participants in a session or check in via `--join`.
+    /// List live Presence participants in a session, check in via `--join`, or leave via `--leave`.
     Presence {
         #[arg(long, default_value = "default")]
         session: String,
         #[arg(long)]
         join: Option<String>,
+        #[arg(long)]
+        leave: Option<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Record a read mark for a session and principal.
+    ReadMark {
+        #[arg(long, default_value = "default")]
+        session: String,
+        #[arg(long, default_value = "cli-operator")]
+        principal: String,
+        #[arg(long)]
+        ts: Option<i64>,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -1112,26 +1129,42 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
         RoamAction::Presence {
             session,
             join,
+            leave,
             state_dir,
             json,
         } => {
             let sd = state_dir.unwrap_or_else(default_state_dir);
-            let member = join.map(|name| {
-                let slug: String = name
-                    .to_ascii_lowercase()
-                    .chars()
-                    .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-                    .collect();
-                srx_proto::RoamPresenceDto {
-                    principal_id: format!("cli-{}", if slug.is_empty() { "user" } else { &slug }),
-                    display_name: name,
+            let member = if let Some(principal_id) = leave {
+                Some(srx_proto::RoamPresenceDto {
+                    principal_id,
+                    display_name: String::new(),
                     is_agent: false,
                     role: RoamRole::Participant,
                     cursor_x: None,
                     cursor_y: None,
-                    last_seen_ns: 0,
-                }
-            });
+                    last_seen_ns: -1,
+                })
+            } else {
+                join.map(|name| {
+                    let slug: String = name
+                        .to_ascii_lowercase()
+                        .chars()
+                        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                        .collect();
+                    srx_proto::RoamPresenceDto {
+                        principal_id: format!(
+                            "cli-{}",
+                            if slug.is_empty() { "user" } else { &slug }
+                        ),
+                        display_name: name,
+                        is_agent: false,
+                        role: RoamRole::Participant,
+                        cursor_x: None,
+                        cursor_y: None,
+                        last_seen_ns: 0,
+                    }
+                })
+            };
             let resp: RoamPresenceSyncResp = rpc_call(
                 &sd,
                 SocketPlane::Client,
@@ -1145,6 +1178,42 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                 json || global_json,
                 &resp,
                 &format!("{} participant(s) present", resp.members.len()),
+            )
+        }
+        RoamAction::ReadMark {
+            session,
+            principal,
+            ts,
+            state_dir,
+            json,
+        } => {
+            let sd = state_dir.unwrap_or_else(default_state_dir);
+            let last_answered_ns = ts.unwrap_or_else(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos() as i64)
+                    .unwrap_or(0)
+            });
+            let _resp: serde_json::Value = rpc_call(
+                &sd,
+                SocketPlane::Client,
+                CMD_ROAM_READ_MARK,
+                &RoamReadMarkReq {
+                    session_id: session.clone(),
+                    principal_id: principal.clone(),
+                    last_answered_ns,
+                },
+            )?;
+            let out = serde_json::json!({
+                "ok": true,
+                "session_id": session,
+                "principal_id": principal,
+                "last_answered_ns": last_answered_ns,
+            });
+            emit_roam(
+                json || global_json,
+                &out,
+                &format!("Read mark saved: {session} ({principal}) @ {last_answered_ns}"),
             )
         }
         RoamAction::RoleSet {
@@ -1478,5 +1547,45 @@ mod roam_cli_tests {
 
         let _ = std::fs::remove_dir_all(&root);
         Ok(())
+    }
+
+    #[test]
+    fn roam_cli_parses_presence_leave_and_read_mark() {
+        use clap::Parser;
+        #[derive(Parser)]
+        struct Wrap {
+            #[command(subcommand)]
+            action: RoamAction,
+        }
+        let leave = Wrap::try_parse_from(["roam", "presence", "--leave", "cli-op"])
+            .unwrap_or_else(|e| panic!("presence --leave parse failed: {e}"));
+        match leave.action {
+            RoamAction::Presence { leave, .. } => assert_eq!(leave.as_deref(), Some("cli-op")),
+            other => panic!("unexpected action: {other:?}"),
+        }
+        let rm = Wrap::try_parse_from([
+            "roam",
+            "read-mark",
+            "--session",
+            "s1",
+            "--principal",
+            "u1",
+            "--ts",
+            "99",
+        ])
+        .unwrap_or_else(|e| panic!("read-mark parse failed: {e}"));
+        match rm.action {
+            RoamAction::ReadMark {
+                session,
+                principal,
+                ts,
+                ..
+            } => {
+                assert_eq!(session, "s1");
+                assert_eq!(principal, "u1");
+                assert_eq!(ts, Some(99));
+            }
+            other => panic!("unexpected action: {other:?}"),
+        }
     }
 }

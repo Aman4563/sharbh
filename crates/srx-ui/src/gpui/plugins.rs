@@ -917,6 +917,7 @@ pub fn render_live_daemon_plugins_section(
                                                 move |this, res| match res {
                                                     Ok(resp) => {
                                                         this.roam.active_doc_outline = next_outline;
+                                                        this.roam.active_doc_section = None;
                                                         this.roam.active_doc_resp = Some(resp);
                                                     }
                                                     Err(e) => {
@@ -946,6 +947,7 @@ pub fn render_live_daemon_plugins_section(
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.roam.active_doc_id = None;
+                                        this.roam.active_doc_section = None;
                                         this.roam.active_doc_resp = None;
                                         cx.notify();
                                     }))
@@ -953,11 +955,108 @@ pub fn render_live_daemon_plugins_section(
                             ),
                     ),
             );
-        for h in doc_resp.headings.iter().take(8) {
+        if !doc_resp.docs.is_empty() {
+            let mut idx_row = div().flex().flex_row().flex_wrap().gap_1();
+            for (d_idx, entry) in doc_resp.docs.iter().take(8).enumerate() {
+                let target_id = entry.id.clone();
+                let target_label = entry.id.clone();
+                let is_active = view.roam.active_doc_id.as_deref() == Some(entry.id.as_str());
+                idx_row = idx_row.child(
+                    div()
+                        .id(SharedString::from(format!("roam-doc-idx-{d_idx}")))
+                        .px_2()
+                        .py(gpui::px(1.0))
+                        .rounded(px(chip_r))
+                        .bg(rgba8(if is_active {
+                            chrome.bg_selection
+                        } else {
+                            chrome.bg_elevated
+                        }))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(if is_active {
+                            chrome.accent_primary
+                        } else {
+                            chrome.fg_secondary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(dir) = this.shell.daemon_state_dir() {
+                                let req = srx_proto::RoamDocsReq {
+                                    doc: Some(target_id.clone()),
+                                    outline: false,
+                                    section: None,
+                                };
+                                let chosen = target_id.clone();
+                                spawn_plugin_rpc(
+                                    cx,
+                                    move || {
+                                        crate::daemon::DesktopDaemonClient::new(dir)
+                                            .roam_docs_read(&req)
+                                    },
+                                    move |this, res| match res {
+                                        Ok(resp) => {
+                                            this.roam.active_doc_id = Some(chosen);
+                                            this.roam.active_doc_outline = false;
+                                            this.roam.active_doc_section = None;
+                                            this.roam.active_doc_resp = Some(resp);
+                                        }
+                                        Err(e) => {
+                                            this.status_message =
+                                                format!("Roam doc load failed: {e}");
+                                        }
+                                    },
+                                );
+                            }
+                        }))
+                        .child(target_label),
+                );
+            }
+            doc_card = doc_card.child(idx_row);
+        }
+        for (h_idx, h) in doc_resp.headings.iter().take(8).enumerate() {
+            let sec_text = h.trim_start_matches('#').trim().to_owned();
+            let doc_for_sec = doc_label.clone();
+            let sec_active = view.roam.active_doc_section.as_deref() == Some(sec_text.as_str());
             doc_card = doc_card.child(
                 div()
+                    .id(SharedString::from(format!("roam-doc-sec-{h_idx}")))
                     .text_xs()
-                    .text_color(rgba8(chrome.fg_secondary))
+                    .text_color(rgba8(if sec_active {
+                        chrome.accent_primary
+                    } else {
+                        chrome.fg_secondary
+                    }))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(dir) = this.shell.daemon_state_dir() {
+                            let req = srx_proto::RoamDocsReq {
+                                doc: Some(doc_for_sec.clone()),
+                                outline: false,
+                                section: Some(sec_text.clone()),
+                            };
+                            let chosen_sec = sec_text.clone();
+                            spawn_plugin_rpc(
+                                cx,
+                                move || {
+                                    crate::daemon::DesktopDaemonClient::new(dir)
+                                        .roam_docs_read(&req)
+                                },
+                                move |this, res| match res {
+                                    Ok(resp) => {
+                                        this.roam.active_doc_outline = false;
+                                        this.roam.active_doc_section = Some(chosen_sec);
+                                        this.roam.active_doc_resp = Some(resp);
+                                    }
+                                    Err(e) => {
+                                        this.status_message =
+                                            format!("Roam doc section load failed: {e}");
+                                    }
+                                },
+                            );
+                        }
+                    }))
                     .child(h.clone()),
             );
         }
@@ -1185,7 +1284,48 @@ pub fn render_live_daemon_plugins_section(
                     .child("+ Place"),
             )
             .when(view.roam.workspace.active_place_id != "global", |el| {
+                let active_place_move = active_place.clone();
                 el.child(
+                    div()
+                        .id("roam-place-preview-move-btn")
+                        .px_2()
+                        .py(gpui::px(1.0))
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(dir) = this.shell.daemon_state_dir() {
+                                let req = srx_proto::RoamPlaceMoveReq {
+                                    place_id: active_place_move.clone(),
+                                    target_parent_id: "global".to_owned(),
+                                    dry_run: true,
+                                    is_tv_kiosk: false,
+                                };
+                                spawn_plugin_rpc(
+                                    cx,
+                                    move || {
+                                        crate::daemon::DesktopDaemonClient::new(dir)
+                                            .roam_place_move(&req)
+                                    },
+                                    |this, res| match res {
+                                        Ok(preview) => {
+                                            this.roam.move_preview = Some(preview);
+                                        }
+                                        Err(e) => {
+                                            this.status_message =
+                                                format!("Move preview failed: {e}");
+                                        }
+                                    },
+                                );
+                            }
+                        }))
+                        .child("Preview Move"),
+                )
+                .child(
                     div()
                         .id("roam-place-archive-btn")
                         .px_2()
@@ -1226,6 +1366,99 @@ pub fn render_live_daemon_plugins_section(
                         }))
                         .child("Archive Place"),
                 )
+            })
+            .child({
+                let sid_read = active_place.clone();
+                div()
+                    .id("roam-mark-read-btn")
+                    .px_2()
+                    .py(gpui::px(1.0))
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(dir) = this.shell.daemon_state_dir() {
+                            let ts = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_nanos() as i64)
+                                .unwrap_or(0);
+                            let req = srx_proto::RoamReadMarkReq {
+                                session_id: sid_read.clone(),
+                                principal_id: "desktop-operator".to_owned(),
+                                last_answered_ns: ts,
+                            };
+                            spawn_plugin_rpc(
+                                cx,
+                                move || {
+                                    crate::daemon::DesktopDaemonClient::new(dir)
+                                        .roam_read_mark(&req)
+                                },
+                                move |this, res| {
+                                    this.status_message = match res {
+                                        Ok(()) => {
+                                            this.roam.last_read_mark_ns = Some(ts);
+                                            format!("Marked read at {ts}.")
+                                        }
+                                        Err(e) => format!("Mark read failed: {e}"),
+                                    };
+                                },
+                            );
+                        }
+                    }))
+                    .child("Mark Read")
+            })
+            .child({
+                let q_default = view
+                    .roam
+                    .workspace
+                    .places
+                    .iter()
+                    .find(|p| p.place_id == active_place)
+                    .map(|p| p.title.clone())
+                    .filter(|t| !t.is_empty() && t != "Global")
+                    .unwrap_or_else(|| "handoff".to_owned());
+                div()
+                    .id("roam-search-btn")
+                    .px_2()
+                    .py(gpui::px(1.0))
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(dir) = this.shell.daemon_state_dir() {
+                            let req = srx_proto::RoamSearchMessagesReq {
+                                query: q_default.clone(),
+                                place_id: None,
+                                limit: 8,
+                            };
+                            spawn_plugin_rpc(
+                                cx,
+                                move || {
+                                    crate::daemon::DesktopDaemonClient::new(dir)
+                                        .roam_search_messages(&req)
+                                },
+                                |this, res| match res {
+                                    Ok(resp) => {
+                                        let count = resp.hits.len();
+                                        this.roam.search_hits = resp.hits;
+                                        this.status_message = format!("Search found {count} hit(s).");
+                                    }
+                                    Err(e) => {
+                                        this.status_message = format!("Search failed: {e}");
+                                    }
+                                },
+                            );
+                        }
+                    }))
+                    .child("Search")
             })
             .child(
                 div()
@@ -1398,6 +1631,122 @@ pub fn render_live_daemon_plugins_section(
             );
     }
     ws_card = ws_card.child(places_row);
+    if let Some(preview) = &view.roam.move_preview {
+        let p_id = preview.place_id.clone();
+        let p_target = preview.target_parent_id.clone();
+        let lost_lbl = if preview.lost_inherited_things.is_empty() {
+            "none".to_owned()
+        } else {
+            preview.lost_inherited_things.join(", ")
+        };
+        ws_card = ws_card.child(
+            div()
+                .p_2()
+                .rounded(px(chip_r))
+                .bg(rgba8(chrome.bg_recessed))
+                .border_1()
+                .border_color(rgba8(chrome.status_warn))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(format!("Move Preview: {p_id} -> {p_target}")),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .child(format!(
+                            "Subtree: {} · Lost principals: {} · Lost things: {lost_lbl}",
+                            preview.subtree_size, preview.lost_principals_count
+                        )),
+                )
+                .when(!kiosk, |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("roam-move-confirm-btn")
+                                    .px_2()
+                                    .py(gpui::px(1.0))
+                                    .rounded(px(chip_r))
+                                    .border_1()
+                                    .border_color(rgba8(chrome.accent_primary))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(dir) = this.shell.daemon_state_dir() {
+                                            let req = srx_proto::RoamPlaceMoveReq {
+                                                place_id: p_id.clone(),
+                                                target_parent_id: p_target.clone(),
+                                                dry_run: false,
+                                                is_tv_kiosk: false,
+                                            };
+                                            spawn_plugin_rpc(
+                                                cx,
+                                                move || {
+                                                    crate::daemon::DesktopDaemonClient::new(dir)
+                                                        .roam_place_move(&req)
+                                                },
+                                                |this, res| {
+                                                    this.roam.move_preview = None;
+                                                    this.status_message = match res {
+                                                        Ok(r) => {
+                                                            this.refresh_roam_from_daemon();
+                                                            format!(
+                                                                "Moved {} to {}.",
+                                                                r.place_id, r.target_parent_id
+                                                            )
+                                                        }
+                                                        Err(e) => format!("Move failed: {e}"),
+                                                    };
+                                                },
+                                            );
+                                        }
+                                    }))
+                                    .child("Confirm Move"),
+                            )
+                            .child(
+                                div()
+                                    .id("roam-move-cancel-btn")
+                                    .px_2()
+                                    .py(gpui::px(1.0))
+                                    .rounded(px(chip_r))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.roam.move_preview = None;
+                                        cx.notify();
+                                    }))
+                                    .child("Cancel"),
+                            ),
+                    )
+                }),
+        );
+    }
+    if !view.roam.search_hits.is_empty() {
+        let mut hits_col = div().flex().flex_col().gap_1();
+        for hit in view.roam.search_hits.iter().take(6) {
+            hits_col = hits_col.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .child(format!("[{}] {}", hit.sender_label, hit.snippet)),
+            );
+        }
+        ws_card = ws_card.child(hits_col);
+    }
     ws_card = ws_card.child(
         div()
             .text_xs()

@@ -352,6 +352,33 @@ mod unix_roam_web_e2e {
             "missing WebOp presence in /places: {}",
             pr_page.body
         );
+        let pr_leave = call(
+            &server,
+            addr,
+            "POST",
+            "/presence/leave",
+            &form_hdr,
+            "principal_id=web-webop",
+        );
+        assert_eq!(pr_leave.status, 303, "presence/leave: {} {}", pr_leave.head, pr_leave.body);
+        assert_eq!(location_header(&pr_leave.head), Some("/places"));
+        let pr_after_leave = call(&server, addr, "GET", "/places", &auth_hdr, "");
+        assert_zero_js(&pr_after_leave, "/places after presence/leave");
+        assert!(
+            pr_after_leave.body.contains("Presence: 0") && !pr_after_leave.body.contains("WebOp"),
+            "expected WebOp removed after leave: {}",
+            pr_after_leave.body
+        );
+        let rm_post = call(
+            &server,
+            addr,
+            "POST",
+            "/read-mark",
+            &form_hdr,
+            "session_id=global&principal_id=web-operator",
+        );
+        assert_eq!(rm_post.status, 303, "read-mark: {} {}", rm_post.head, rm_post.body);
+        assert_eq!(location_header(&rm_post.head), Some("/places"));
 
         let w_post = call(
             &server,

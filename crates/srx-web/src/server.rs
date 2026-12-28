@@ -4905,6 +4905,8 @@ fn dispatch(
                 || path == "/places/archive"
                 || path == "/things/create"
                 || path == "/presence/join"
+                || path == "/presence/leave"
+                || path == "/read-mark"
                 || path == "/invites/create"
                 || path == "/invites/revoke"
                 || path == "/roles/set"
@@ -5052,6 +5054,64 @@ fn dispatch(
                                     cursor_y: None,
                                     last_seen_ns: now_ns,
                                 }),
+                            }),
+                        )
+                        .map(|_| "/places".to_owned())
+                    }
+                }
+                "/presence/leave" => {
+                    let principal_id = form
+                        .get("principal_id")
+                        .map(String::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    if principal_id.is_empty() {
+                        Err(WebError::BadRequest(
+                            "principal_id must not be empty.".to_owned(),
+                        ))
+                    } else {
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPresenceSyncResp>(
+                            sd,
+                            srx_proto::CMD_ROAM_PRESENCE_SYNC,
+                            Some(&srx_proto::RoamPresenceSyncReq {
+                                session_id: "default".to_owned(),
+                                member: Some(srx_proto::RoamPresenceDto {
+                                    principal_id: principal_id.to_owned(),
+                                    display_name: String::new(),
+                                    is_agent: false,
+                                    role: srx_proto::RoamRole::Participant,
+                                    cursor_x: None,
+                                    cursor_y: None,
+                                    last_seen_ns: -1,
+                                }),
+                            }),
+                        )
+                        .map(|_| "/places".to_owned())
+                    }
+                }
+                "/read-mark" => {
+                    let session_id = form
+                        .get("session_id")
+                        .map(String::as_str)
+                        .unwrap_or("default")
+                        .trim();
+                    let principal_id = form
+                        .get("principal_id")
+                        .map(String::as_str)
+                        .unwrap_or("web-operator")
+                        .trim();
+                    if session_id.is_empty() || principal_id.is_empty() {
+                        Err(WebError::BadRequest(
+                            "session_id and principal_id must not be empty.".to_owned(),
+                        ))
+                    } else {
+                        crate::daemon::call_daemon_roam_json::<_, serde_json::Value>(
+                            sd,
+                            srx_proto::CMD_ROAM_READ_MARK,
+                            Some(&srx_proto::RoamReadMarkReq {
+                                session_id: session_id.to_owned(),
+                                principal_id: principal_id.to_owned(),
+                                last_answered_ns: now_ns,
                             }),
                         )
                         .map(|_| "/places".to_owned())

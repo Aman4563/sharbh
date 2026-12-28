@@ -5350,6 +5350,29 @@ pub fn dispatch_submitted_line(
                                     );
                                 }
                             }
+                            Some("leave") => {
+                                let principal_id = parts.next().unwrap_or("tui-operator").to_owned();
+                                let sid = parts.next().unwrap_or("default").to_owned();
+                                match b.roam_presence_sync(&srx_proto::RoamPresenceSyncReq {
+                                    session_id: sid,
+                                    member: Some(srx_proto::RoamPresenceDto {
+                                        principal_id,
+                                        display_name: String::new(),
+                                        is_agent: false,
+                                        role: srx_proto::RoamRole::Participant,
+                                        cursor_x: None,
+                                        cursor_y: None,
+                                        last_seen_ns: -1,
+                                    }),
+                                }) {
+                                    Ok(resp) => app.push_chat_line(&format!(
+                                        "[roam] left presence session={} count={}",
+                                        resp.session_id,
+                                        resp.members.len()
+                                    )),
+                                    Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                }
+                            }
                             other => {
                                 let sid = other.unwrap_or("default").to_owned();
                                 match b.roam_presence_sync(&srx_proto::RoamPresenceSyncReq {
@@ -5373,6 +5396,23 @@ pub fn dispatch_submitted_line(
                                 }
                             }
                         },
+                        "/read-mark" => {
+                            let sid = parts.next().unwrap_or("default").to_owned();
+                            let ts = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_nanos() as i64)
+                                .unwrap_or(0);
+                            match b.roam_read_mark(&srx_proto::RoamReadMarkReq {
+                                session_id: sid.clone(),
+                                principal_id: "tui-operator".to_owned(),
+                                last_answered_ns: ts,
+                            }) {
+                                Ok(()) => app.push_chat_line(&format!(
+                                    "[roam] marked read session={sid} ts={ts}"
+                                )),
+                                Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                            }
+                        }
                         "/roam-handoff" => {
                             if let Some(sid) = parts.next() {
                                 let summary = parts.collect::<Vec<_>>().join(" ");

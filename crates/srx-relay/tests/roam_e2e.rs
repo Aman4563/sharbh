@@ -680,6 +680,41 @@ mod unix_roam_relay_tests {
             "subdoc body missing: {h} {b}"
         );
 
+        // 18. Presence check-in -> leave -> read-mark HTTP gateway routes
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/presence",
+            root_token,
+            r#"{"session_id":"default","member":{"principal_id":"relay-op","display_name":"RelayOp","is_agent":false,"role":2,"last_seen_ns":0}}"#,
+        )
+        .await;
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("RelayOp"),
+            "presence check-in failed: {h} {b}"
+        );
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/presence",
+            root_token,
+            r#"{"session_id":"default","member":{"principal_id":"relay-op","display_name":"","is_agent":false,"role":2,"last_seen_ns":-1}}"#,
+        )
+        .await;
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && !b.contains("RelayOp"),
+            "presence leave failed: {h} {b}"
+        );
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/read-mark",
+            root_token,
+            r#"{"session_id":"default","principal_id":"relay-op","last_answered_ns":42}"#,
+        )
+        .await;
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK"),
+            "read-mark failed: {h} {b}"
+        );
+
         shutdown.notify_waiters();
         let _ = srv.await;
         drop(_srxd);

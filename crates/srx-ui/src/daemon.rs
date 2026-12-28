@@ -5083,6 +5083,20 @@ impl DesktopDaemonClient {
         ))
     }
 
+    #[cfg(unix)]
+    pub fn roam_read_mark(&self, req: &srx_proto::RoamReadMarkReq) -> Result<(), SurfaceError> {
+        let mut client = self.connect()?;
+        let _resp: serde_json::Value = call_json(&mut client, srx_proto::CMD_ROAM_READ_MARK, req)?;
+        Ok(())
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_read_mark(&self, _req: &srx_proto::RoamReadMarkReq) -> Result<(), SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     /// Queries `CMD_PROXIMITY_STATUS` (`0x0A0B`), returning the `AirgapLocal` override when air-gapped.
     #[cfg(unix)]
     pub fn query_proximity_status(

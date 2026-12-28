@@ -15,6 +15,8 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 use uuid::Uuid;
 
+const ROAM_PRESENCE_TTL_NS: i64 = 5 * 60 * 1_000_000_000;
+
 fn presence_registry() -> &'static Mutex<BTreeMap<String, Vec<RoamPresenceDto>>> {
     static MAP: OnceLock<Mutex<BTreeMap<String, Vec<RoamPresenceDto>>>> = OnceLock::new();
     MAP.get_or_init(|| Mutex::new(BTreeMap::new()))
@@ -284,16 +286,21 @@ impl DaemonRuntime {
             .lock()
             .map_err(|_| DaemonError::Store("presence lock poisoned".to_owned()))?;
         let members = map.entry(req.session_id.clone()).or_default();
+        members.retain(|cur| ts.saturating_sub(cur.last_seen_ns) <= ROAM_PRESENCE_TTL_NS);
         if let Some(m) = &req.member {
-            let mut next = m.clone();
-            next.last_seen_ns = ts;
-            if let Some(slot) = members
-                .iter_mut()
-                .find(|cur| cur.principal_id == next.principal_id)
-            {
-                *slot = next;
-            } else if members.len() < 64 {
-                members.push(next);
+            if m.last_seen_ns < 0 {
+                members.retain(|cur| cur.principal_id != m.principal_id);
+            } else {
+                let mut next = m.clone();
+                next.last_seen_ns = ts;
+                if let Some(slot) = members
+                    .iter_mut()
+                    .find(|cur| cur.principal_id == next.principal_id)
+                {
+                    *slot = next;
+                } else if members.len() < 64 {
+                    members.push(next);
+                }
             }
             self.publish_daemon_event(
                 "roam.presence",
@@ -308,6 +315,11 @@ impl DaemonRuntime {
     }
 
     pub fn handle_roam_read_mark(&self, req: &RoamReadMarkReq) -> Result<(), DaemonError> {
+        if req.session_id.trim().is_empty() || req.principal_id.trim().is_empty() {
+            return Err(DaemonError::BadRequest(
+                "session_id and principal_id are required".to_owned(),
+            ));
+        }
         let ts = now_ns();
         self.lock_roam_kernel()?
             .set_roam_read_mark(&req.session_id, &req.principal_id, req.last_answered_ns, ts)
@@ -2092,6 +2104,85 @@ mod roam_daemon_tests {
             section: None,
         })?;
         assert!(sub.body.contains("Owner subdoc body."));
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
+    }
+
+    #[test]
+    fn presence_sync_supports_leave_ttl_and_read_mark_roundtrip()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("presence-leave-read-mark")?;
+        let sid = format!("sess-{}", Uuid::now_v7().simple());
+
+        let joined = rt.handle_roam_presence_sync(&RoamPresenceSyncReq {
+            session_id: sid.clone(),
+            member: Some(RoamPresenceDto {
+                principal_id: "op-ttl".to_owned(),
+                display_name: "OpTtl".to_owned(),
+                is_agent: false,
+                role: RoamRole::Participant,
+                cursor_x: None,
+                cursor_y: None,
+                last_seen_ns: 0,
+            }),
+        })?;
+        assert!(joined.members.iter().any(|m| m.principal_id == "op-ttl"));
+
+        let left = rt.handle_roam_presence_sync(&RoamPresenceSyncReq {
+            session_id: sid.clone(),
+            member: Some(RoamPresenceDto {
+                principal_id: "op-ttl".to_owned(),
+                display_name: String::new(),
+                is_agent: false,
+                role: RoamRole::Participant,
+                cursor_x: None,
+                cursor_y: None,
+                last_seen_ns: -1,
+            }),
+        })?;
+        assert!(!left.members.iter().any(|m| m.principal_id == "op-ttl"));
+
+        // Stale entries older than ROAM_PRESENCE_TTL_NS are pruned on sync.
+        {
+            let mut map = presence_registry().lock().unwrap_or_else(|e| e.into_inner());
+            map.entry(sid.clone()).or_default().push(RoamPresenceDto {
+                principal_id: "stale-op".to_owned(),
+                display_name: "StaleOp".to_owned(),
+                is_agent: false,
+                role: RoamRole::Viewer,
+                cursor_x: None,
+                cursor_y: None,
+                last_seen_ns: now_ns().saturating_sub(ROAM_PRESENCE_TTL_NS + 1_000),
+            });
+        }
+        let pruned = rt.handle_roam_presence_sync(&RoamPresenceSyncReq {
+            session_id: sid.clone(),
+            member: None,
+        })?;
+        assert!(!pruned.members.iter().any(|m| m.principal_id == "stale-op"));
+
+        assert!(
+            rt.handle_roam_read_mark(&RoamReadMarkReq {
+                session_id: "  ".to_owned(),
+                principal_id: "op-ttl".to_owned(),
+                last_answered_ns: 42,
+            })
+            .is_err()
+        );
+        assert!(
+            rt.handle_roam_read_mark(&RoamReadMarkReq {
+                session_id: sid.clone(),
+                principal_id: "".to_owned(),
+                last_answered_ns: 42,
+            })
+            .is_err()
+        );
+        rt.handle_roam_read_mark(&RoamReadMarkReq {
+            session_id: sid,
+            principal_id: "op-ttl".to_owned(),
+            last_answered_ns: 42,
+        })?;
 
         let _ = std::fs::remove_dir_all(base);
         Ok(())

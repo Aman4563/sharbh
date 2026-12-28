@@ -1901,6 +1901,42 @@ class GatewayClient(
         return postRaw("/api/v1/roam/presence", body)
     }
 
+    fun createRoamPlace(placeId: String, title: String, parentId: String = "global"): String {
+        ensureWritable()
+        val body = JSONObject().put("place_id", placeId).put("parent_id", parentId).put("kind", 1)
+            .put("title", title).put("private_flag", false).put("inherit_things", true)
+            .put("pinned", false).put("archived", false).put("updated_ns", 0L)
+        return postRaw("/api/v1/roam/places", body)
+    }
+
+    fun archiveRoamPlace(placeId: String, restore: Boolean = false): String {
+        ensureWritable()
+        val body = JSONObject().put("place_id", placeId).put("restore", restore).put("is_tv_kiosk", false)
+        return postRaw("/api/v1/roam/places/archive", body)
+    }
+
+    fun upsertRoamThing(thingId: String, placeId: String, title: String, kind: String = "document"): String {
+        ensureWritable()
+        val k = if (kind == "widget") 2 else if (kind == "canvas") 1 else 0
+        val body = JSONObject().put("thing_id", thingId).put("place_id", placeId).put("kind", k)
+            .put("inherit_mode", 1).put("title", title).put("payload_json", "{}").put("updated_ns", 0L)
+        return postRaw("/api/v1/roam/things", body)
+    }
+
+    fun markRoamRead(sessionId: String = "default", principalId: String = "mobile-android"): String {
+        ensureWritable()
+        val ns = System.currentTimeMillis() * 1_000_000L
+        val body = JSONObject().put("session_id", sessionId).put("principal_id", principalId).put("last_answered_ns", ns)
+        return postRaw("/api/v1/roam/read-mark", body)
+    }
+
+    fun leaveRoamPresence(sessionId: String = "default", principalId: String = "mobile-android"): String {
+        ensureWritable()
+        val member = JSONObject().put("principal_id", principalId).put("display_name", "")
+            .put("is_agent", false).put("role", 2).put("last_seen_ns", -1L)
+        return postRaw("/api/v1/roam/presence", JSONObject().put("session_id", sessionId).put("member", member))
+    }
+
     companion object {
         const val MAX_MEDIA_BLOB_BYTES: Int = 10 * 1024 * 1024
         private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")

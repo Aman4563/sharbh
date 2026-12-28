@@ -277,6 +277,10 @@ pub fn render_roam_places_live(
                 .join(", ")
         )
     };
+    let default_leave_pid = presence
+        .first()
+        .map(|m| m.principal_id.as_str())
+        .unwrap_or("web-user");
     let archive_nav = if include_archived {
         "<a href=\"/places\">Hide archived</a>"
     } else {
@@ -348,7 +352,7 @@ pub fn render_roam_places_live(
     page_shell(
         "Places",
         &format!(
-            "<h1>Places &amp; Things</h1><p>View: <strong>{mode_lbl}</strong> · Place: <code>{}</code> · Presence: {presence_lbl} · {} effective thing(s)</p>\
+            "<h1>Places &amp; Things</h1><p>View: <strong>{mode_lbl}</strong> · Place: <code>{place_esc}</code> · Presence: {presence_lbl} · {count} effective thing(s)</p>\
 <p><a href=\"/places?all=1\">Show all things</a> | <a href=\"/places\">Content only</a> | {archive_nav}</p>\
 <section><h2>Create Place</h2>\
 <form method=\"post\" action=\"/places/create\"><label>New Place <input name=\"title\" required></label>\
@@ -378,11 +382,18 @@ pub fn render_roam_places_live(
 <form method=\"post\" action=\"/presence/join\">\
 <label>Display Name <input name=\"display_name\" required></label>\
 <label>Role <select name=\"role\"><option value=\"viewer\">viewer</option><option value=\"participant\" selected>participant</option><option value=\"editor\">editor</option></select></label>\
-<button type=\"submit\">Check In</button></form></section>\
-<section><h2>Effective Things ({})</h2><ul>{thing_list}</ul></section>",
-            esc(selected_place),
-            resolved.len(),
-            resolved.len()
+<button type=\"submit\">Check In</button></form>\
+<form method=\"post\" action=\"/presence/leave\">\
+<label>Principal <input name=\"principal_id\" value=\"{leave_pid}\" required></label>\
+<button type=\"submit\">Check Out</button></form>\
+<form method=\"post\" action=\"/read-mark\">\
+<input type=\"hidden\" name=\"session_id\" value=\"{place_esc}\">\
+<input type=\"hidden\" name=\"principal_id\" value=\"web-operator\">\
+<button type=\"submit\">Mark Read</button></form></section>\
+<section><h2>Effective Things ({count})</h2><ul>{thing_list}</ul></section>",
+            leave_pid = esc(default_leave_pid),
+            place_esc = esc(selected_place),
+            count = resolved.len()
         ),
     )
 }
