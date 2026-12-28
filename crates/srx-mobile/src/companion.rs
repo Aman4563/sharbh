@@ -1915,6 +1915,71 @@ impl MobilePostureState {
         }
         Ok(decoded)
     }
+
+    /// Decodes a 17-byte `shulni` binary DTN telemetry frame into proximity posture, failing closed.
+    pub fn apply_dtn_telemetry_wire(&mut self, raw: &[u8]) -> Result<(), MobileError> {
+        if raw.len() != MOBILE_DTN_TELEMETRY_WIRE_BYTES {
+            return Err(MobileError::Codec(
+                "invalid mobile DTN telemetry wire length".to_owned(),
+            ));
+        }
+        let mode = raw[0];
+        if mode > MOBILE_DTN_WIRE_L2CAP_COC {
+            return Err(MobileError::Codec(
+                "unknown mobile DTN transport wire byte".to_owned(),
+            ));
+        }
+        let queued = u32::from_le_bytes([raw[1], raw[2], raw[3], raw[4]]);
+        let control = u32::from_le_bytes([raw[5], raw[6], raw[7], raw[8]]);
+        let bulk = u32::from_le_bytes([raw[9], raw[10], raw[11], raw[12]]);
+        let tombstones = u32::from_le_bytes([raw[13], raw[14], raw[15], raw[16]]);
+        if mode == MOBILE_DTN_WIRE_DISABLED {
+            if (queued | control | bulk | tombstones) != 0 {
+                return Err(MobileError::Codec(
+                    "disabled mobile DTN telemetry must have zero counters".to_owned(),
+                ));
+            }
+        } else {
+            let sum = control.checked_add(bulk).ok_or_else(|| {
+                MobileError::Codec("mobile DTN telemetry counter overflow".to_owned())
+            })?;
+            if queued < sum {
+                return Err(MobileError::Codec(
+                    "mobile DTN telemetry queued < control + bulk".to_owned(),
+                ));
+            }
+        }
+
+        if self.airgap.egress_tier == EgressTier::AirgapLocal {
+            self.proximity = ProximitySurfaceView::for_airgap_override();
+            return Ok(());
+        }
+        if !self.proximity.radio_active {
+            self.proximity = ProximitySurfaceView::disabled();
+            return Ok(());
+        }
+        if mode == MOBILE_DTN_WIRE_DISABLED {
+            self.proximity.transport_mode = None;
+            self.proximity.spool_queued = 0;
+            self.proximity.spool_control = 0;
+            self.proximity.spool_bulk = 0;
+            self.proximity.spool_tombstones = 0;
+            return Ok(());
+        }
+        let label = if mode == MOBILE_DTN_WIRE_GATT {
+            "gatt"
+        } else {
+            "l2cap_coc"
+        };
+        self.proximity = self.proximity.clone().with_dtn_telemetry(
+            Some(label.to_owned()),
+            queued,
+            control,
+            bulk,
+            tombstones,
+        );
+        Ok(())
+    }
 }
 
 /// Maximum queued offline proximity DTN envelopes inside [`MobileDtnSpoolQueue`].
@@ -1925,6 +1990,14 @@ pub const MOBILE_DTN_MAX_ITEM_BYTES: usize = 256 * 1024;
 pub const MOBILE_DTN_MAX_TOTAL_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum delivery tombstones retained inside [`MobileDtnSpoolQueue`].
 pub const MOBILE_DTN_MAX_TOMBSTONES: usize = 256;
+/// Fixed binary wire length for mobile DTN spool telemetry matching `shulni` and `prangri`.
+pub const MOBILE_DTN_TELEMETRY_WIRE_BYTES: usize = 17;
+/// Binary wire byte for disabled proximity transport.
+pub const MOBILE_DTN_WIRE_DISABLED: u8 = 0;
+/// Binary wire byte for BLE GATT fallback transport.
+pub const MOBILE_DTN_WIRE_GATT: u8 = 1;
+/// Binary wire byte for BLE L2CAP CoC fast-path transport.
+pub const MOBILE_DTN_WIRE_L2CAP_COC: u8 = 2;
 
 /// One bounded opaque proximity DTN envelope buffered for mobile foreground sync.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2103,6 +2176,41 @@ impl MobileDtnSpoolQueue {
             bulk,
             self.tombstone_count(),
         )
+    }
+
+    /// Encodes spool telemetry into the canonical 17-byte LE format shared across the Trinity.
+    pub fn encode_telemetry_wire(
+        &self,
+        egress: EgressTier,
+        radio_active: bool,
+        transport: Option<&str>,
+    ) -> Result<[u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES], MobileError> {
+        if egress == EgressTier::AirgapLocal || !radio_active {
+            return Ok([0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES]);
+        }
+        let normalized = transport.map(|s| s.trim().to_ascii_lowercase());
+        let mode = match normalized.as_deref() {
+            None | Some("") | Some("disabled") => {
+                return Ok([0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES]);
+            }
+            Some("gatt") => MOBILE_DTN_WIRE_GATT,
+            Some("l2cap_coc") | Some("l2cap") => MOBILE_DTN_WIRE_L2CAP_COC,
+            Some(_) => {
+                return Err(MobileError::Codec(
+                    "unknown mobile DTN transport mode".to_owned(),
+                ));
+            }
+        };
+        let (control, bulk) = self.control_and_bulk_counts();
+        let queued = u32::try_from(self.items.len()).unwrap_or(u32::MAX);
+        let tombstones = self.tombstone_count();
+        let mut out = [0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES];
+        out[0] = mode;
+        out[1..5].copy_from_slice(&queued.to_le_bytes());
+        out[5..9].copy_from_slice(&control.to_le_bytes());
+        out[9..13].copy_from_slice(&bulk.to_le_bytes());
+        out[13..17].copy_from_slice(&tombstones.to_le_bytes());
+        Ok(out)
     }
 
     /// Returns the number of buffered envelopes.
@@ -4451,6 +4559,113 @@ mod posture_tests {
         ));
         spool.clear_on_airgap_or_suspend();
         assert_eq!(spool.tombstone_count(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn mobile_dtn_telemetry_binary_wire_matches_trinity_format_and_fails_closed()
+    -> Result<(), MobileError> {
+        let mut spool = MobileDtnSpoolQueue::default();
+        let now_ns = 1_000_000i64;
+        spool.enqueue(
+            MobileDtnSpoolItem {
+                envelope_id: [0x11u8; 16],
+                payload: vec![0xAAu8; 64],
+                expires_ns: now_ns + 500,
+            },
+            EgressTier::LanVpnMesh,
+            now_ns,
+        )?;
+        spool.enqueue(
+            MobileDtnSpoolItem {
+                envelope_id: [0x22u8; 16],
+                payload: vec![0xBBu8; 4_200],
+                expires_ns: now_ns + 500,
+            },
+            EgressTier::LanVpnMesh,
+            now_ns,
+        )?;
+        assert!(spool.mark_tombstoned([0x33u8; 16]));
+
+        let l2cap_wire =
+            spool.encode_telemetry_wire(EgressTier::LanVpnMesh, true, Some("l2cap_coc"))?;
+        assert_eq!(l2cap_wire.len(), MOBILE_DTN_TELEMETRY_WIRE_BYTES);
+        assert_eq!(l2cap_wire[0], MOBILE_DTN_WIRE_L2CAP_COC);
+        assert_eq!(&l2cap_wire[1..5], &2u32.to_le_bytes());
+        assert_eq!(&l2cap_wire[5..9], &1u32.to_le_bytes());
+        assert_eq!(&l2cap_wire[9..13], &1u32.to_le_bytes());
+        assert_eq!(&l2cap_wire[13..17], &1u32.to_le_bytes());
+
+        let gatt_wire = spool.encode_telemetry_wire(EgressTier::LanVpnMesh, true, Some("gatt"))?;
+        assert_eq!(gatt_wire[0], MOBILE_DTN_WIRE_GATT);
+
+        assert_eq!(
+            spool.encode_telemetry_wire(EgressTier::AirgapLocal, true, Some("l2cap_coc"))?,
+            [0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES]
+        );
+        assert_eq!(
+            spool.encode_telemetry_wire(EgressTier::LanVpnMesh, false, Some("l2cap_coc"))?,
+            [0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES]
+        );
+        assert_eq!(
+            spool.encode_telemetry_wire(EgressTier::LanVpnMesh, true, None)?,
+            [0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES]
+        );
+        assert!(
+            spool
+                .encode_telemetry_wire(EgressTier::LanVpnMesh, true, Some("wifi_direct"))
+                .is_err()
+        );
+
+        let mut posture = MobilePostureState::default();
+        posture.apply_dtn_telemetry_wire(&l2cap_wire)?;
+        assert_eq!(posture.dtn_spool_summary(), None);
+
+        posture.apply_airgap(AirgapSurfaceView::from_posture(
+            EgressTier::LanVpnMesh,
+            HostRadioAdvisory::Clear,
+        ));
+        posture.apply_dtn_telemetry_wire(&l2cap_wire)?;
+        assert_eq!(posture.dtn_spool_summary(), None);
+
+        posture.apply_proximity(ProximitySurfaceView::active(600, None));
+        posture.apply_dtn_telemetry_wire(&l2cap_wire)?;
+        assert_eq!(
+            posture.dtn_spool_summary().as_deref(),
+            Some("[BLE:L2CAP] q=2 ctrl=1 bulk=1 tomb=1")
+        );
+
+        posture.apply_dtn_telemetry_wire(&[0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES])?;
+        assert_eq!(posture.proximity.transport_mode, None);
+        assert_eq!(posture.proximity.spool_queued, 0);
+        assert_eq!(posture.proximity.spool_control, 0);
+        assert_eq!(posture.proximity.spool_bulk, 0);
+        assert_eq!(posture.proximity.spool_tombstones, 0);
+        assert_eq!(
+            posture.dtn_spool_summary().as_deref(),
+            Some("[BLE:GATT] q=0 ctrl=0 bulk=0 tomb=0")
+        );
+
+        let mut bad_mode = l2cap_wire;
+        bad_mode[0] = 9;
+        let mut bad_disabled = [0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES];
+        bad_disabled[1..5].copy_from_slice(&1u32.to_le_bytes());
+        let mut bad_overflow = l2cap_wire;
+        bad_overflow[5..9].copy_from_slice(&u32::MAX.to_le_bytes());
+        bad_overflow[9..13].copy_from_slice(&1u32.to_le_bytes());
+        let mut bad_queued = l2cap_wire;
+        bad_queued[1..5].copy_from_slice(&1u32.to_le_bytes());
+        let trailing = [0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES + 1];
+        for bad in [
+            &l2cap_wire[..16],
+            &trailing[..],
+            &bad_mode[..],
+            &bad_disabled[..],
+            &bad_overflow[..],
+            &bad_queued[..],
+        ] {
+            assert!(posture.apply_dtn_telemetry_wire(bad).is_err());
+        }
         Ok(())
     }
 }
