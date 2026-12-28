@@ -3678,6 +3678,186 @@ impl DesktopDaemonClient {
         ))
     }
 
+    /// Queries live `iroh` P2P endpoint invite info from `srxd` (`CMD_COLLAB_P2P_INFO`, `0x00F1`).
+    #[cfg(unix)]
+    pub fn collab_p2p_info(
+        &self,
+        req: &srx_proto::CollabP2pInfoReq,
+    ) -> Result<srx_proto::CollabP2pInfoResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_COLLAB_P2P_INFO, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn collab_p2p_info(
+        &self,
+        _req: &srx_proto::CollabP2pInfoReq,
+    ) -> Result<srx_proto::CollabP2pInfoResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Registers a remote peer `iroh` endpoint JSON on `srxd` (`CMD_COLLAB_ADD_PEER`, `0x00F2`).
+    #[cfg(unix)]
+    pub fn collab_add_peer(
+        &self,
+        req: &srx_proto::CollabAddPeerReq,
+    ) -> Result<srx_proto::CollabAddPeerResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_COLLAB_ADD_PEER, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn collab_add_peer(
+        &self,
+        _req: &srx_proto::CollabAddPeerReq,
+    ) -> Result<srx_proto::CollabAddPeerResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Starts a sandboxed DAP debug worker session via `srxd` (`CMD_DAP_START`, `0x0370`).
+    #[cfg(unix)]
+    pub fn dap_start(
+        &self,
+        req: &srx_proto::DapStartReq,
+    ) -> Result<srx_proto::DapStartResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DAP_START, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn dap_start(
+        &self,
+        _req: &srx_proto::DapStartReq,
+    ) -> Result<srx_proto::DapStartResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Syncs source breakpoints to the active DAP debug worker (`CMD_DAP_SET_BREAKPOINTS`, `0x0371`).
+    #[cfg(unix)]
+    pub fn dap_set_breakpoints(
+        &self,
+        req: &srx_proto::DapSetBreakpointsReq,
+    ) -> Result<srx_proto::DapSetBreakpointsResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DAP_SET_BREAKPOINTS, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn dap_set_breakpoints(
+        &self,
+        _req: &srx_proto::DapSetBreakpointsReq,
+    ) -> Result<srx_proto::DapSetBreakpointsResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Sends a stepping command to the active DAP debug worker (`CMD_DAP_STEP`, `0x0372`).
+    #[cfg(unix)]
+    pub fn dap_step(
+        &self,
+        req: &srx_proto::DapStepReq,
+    ) -> Result<srx_proto::DapStepResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DAP_STEP, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn dap_step(
+        &self,
+        _req: &srx_proto::DapStepReq,
+    ) -> Result<srx_proto::DapStepResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries the active DAP stack trace (`CMD_DAP_STACK_TRACE`, `0x0373`).
+    #[cfg(unix)]
+    pub fn dap_stack_trace(
+        &self,
+        req: &srx_proto::DapStackTraceReq,
+    ) -> Result<srx_proto::DapStackTraceResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DAP_STACK_TRACE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn dap_stack_trace(
+        &self,
+        _req: &srx_proto::DapStackTraceReq,
+    ) -> Result<srx_proto::DapStackTraceResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries locals/variables for a stack frame (`CMD_DAP_VARIABLES`, `0x0374`).
+    #[cfg(unix)]
+    pub fn dap_variables(
+        &self,
+        req: &srx_proto::DapVariablesReq,
+    ) -> Result<srx_proto::DapVariablesResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DAP_VARIABLES, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn dap_variables(
+        &self,
+        _req: &srx_proto::DapVariablesReq,
+    ) -> Result<srx_proto::DapVariablesResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Evaluates a policy-gated expression on the active DAP session (`CMD_DAP_EVALUATE`, `0x0375`).
+    #[cfg(unix)]
+    pub fn dap_evaluate(
+        &self,
+        req: &srx_proto::DapEvaluateReq,
+    ) -> Result<srx_proto::DapEvaluateResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DAP_EVALUATE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn dap_evaluate(
+        &self,
+        _req: &srx_proto::DapEvaluateReq,
+    ) -> Result<srx_proto::DapEvaluateResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Stops and tears down the active DAP debug worker (`CMD_DAP_STOP`, `0x0376`).
+    #[cfg(unix)]
+    pub fn dap_stop(
+        &self,
+        req: &srx_proto::DapStopReq,
+    ) -> Result<srx_proto::DapStopResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_DAP_STOP, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn dap_stop(
+        &self,
+        _req: &srx_proto::DapStopReq,
+    ) -> Result<srx_proto::DapStopResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     #[cfg(not(unix))]
     pub fn auth_provider(
         &self,

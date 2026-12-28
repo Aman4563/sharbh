@@ -5966,3 +5966,90 @@ fn zed_phase20_live_dap_repl_and_typing_triggered_prediction() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase21_dap_steps_and_collab_p2p_actions_enforce_kiosk_and_validation() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    // 1. All DAP stepping actions update headless state cleanly.
+    view.execute_palette_action("debug: continue")
+        .unwrap_or_else(|e| panic!("continue: {e}"));
+    assert!(view.zed_dap.active && !view.zed_dap.paused);
+    view.execute_palette_action("debug: pause")
+        .unwrap_or_else(|e| panic!("pause: {e}"));
+    assert!(view.zed_dap.active && view.zed_dap.paused);
+    for cmd in ["debug: step over", "debug: step into", "debug: step out"] {
+        view.execute_palette_action(cmd)
+            .unwrap_or_else(|e| panic!("{cmd}: {e}"));
+        assert!(view.zed_dap.active && view.zed_dap.paused);
+    }
+    view.execute_palette_action("debug: stop")
+        .unwrap_or_else(|e| panic!("stop: {e}"));
+    assert!(!view.zed_dap.active && !view.zed_dap.paused);
+
+    // 2. Collab P2P invite offline handling and add-peer validation.
+    view.execute_palette_action("collab: copy p2p invite")
+        .unwrap_or_else(|e| panic!("copy invite offline: {e}"));
+    assert!(view.status_message.contains("offline"));
+    assert!(view.execute_palette_action("collab: add p2p peer").is_err());
+    view.zed_collab.pending_peer_addr_json = Some("bad\u{202E}json".to_owned());
+    assert!(view.execute_palette_action("collab: add p2p peer").is_err());
+    view.zed_collab.pending_peer_addr_json = Some(r#"{"id":"abcd"}"#.to_owned());
+    view.execute_palette_action("collab: add p2p peer")
+        .unwrap_or_else(|e| panic!("add peer offline: {e}"));
+    assert!(view.status_message.contains("offline"));
+
+    // 3. Palette exposes new Debug and Collab P2P entries.
+    view.palette_query = ">Debug:".to_owned();
+    let dbg_labels: Vec<String> = view
+        .filtered_palette_entries()
+        .into_iter()
+        .map(|(l, _, _)| l)
+        .collect();
+    for required in [
+        "Debug: Continue",
+        "Debug: Pause",
+        "Debug: Step Over",
+        "Debug: Step Into",
+        "Debug: Step Out",
+        "Debug: Stop",
+    ] {
+        assert!(
+            dbg_labels.iter().any(|l| l == required),
+            "missing '{required}' in {dbg_labels:?}"
+        );
+    }
+    view.palette_query = ">Collab:".to_owned();
+    let collab_labels: Vec<String> = view
+        .filtered_palette_entries()
+        .into_iter()
+        .map(|(l, _, _)| l)
+        .collect();
+    for required in ["Collab: Copy P2P Invite", "Collab: Add P2P Peer"] {
+        assert!(
+            collab_labels.iter().any(|l| l == required),
+            "missing '{required}' in {collab_labels:?}"
+        );
+    }
+
+    // 4. TV kiosk remains strictly read-only for all new DAP and Collab P2P actions.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    for cmd in [
+        "debug: continue",
+        "debug: pause",
+        "debug: step over",
+        "debug: step into",
+        "debug: step out",
+        "debug: stop",
+        "collab: copy p2p invite",
+        "collab: add p2p peer",
+    ] {
+        assert!(
+            matches!(
+                kiosk.execute_palette_action(cmd),
+                Err(SurfaceError::TvKioskReadOnly)
+            ),
+            "expected TvKioskReadOnly for '{cmd}'"
+        );
+    }
+}

@@ -213,7 +213,12 @@ impl SharbhDesktopView {
             ),
             ("Edit Prediction: Accept Full", "Tab", "check"),
             ("Edit Prediction: Dismiss", "Esc", "x"),
+            ("Debug: Continue", "F5", "play"),
+            ("Debug: Pause", "F6", "alert"),
             ("Debug: Step Over", "F10", "play"),
+            ("Debug: Step Into", "F11", "arrow-right"),
+            ("Debug: Step Out", "Shift+F11", "arrow-left"),
+            ("Debug: Stop", "Shift+F5", "x"),
             ("Debug: Toggle Breakpoint", "F9", "alert"),
             ("REPL: Run Active Cell", "REPL", "terminal"),
             ("Remote: List Sessions", "SSH/WSL", "globe"),
@@ -224,6 +229,8 @@ impl SharbhDesktopView {
             ("Collab: Join Room", "P2P", "users"),
             ("Collab: Leave Room", "P2P", "users"),
             ("Collab: Sync Peer Cursors", "P2P", "refresh"),
+            ("Collab: Copy P2P Invite", "P2P", "users"),
+            ("Collab: Add P2P Peer", "P2P", "users"),
             ("OpenCode: Toggle Steer / Queue", "Inbox", "chat"),
             ("OpenCode: Toggle Diff Unified / Split", "Diff", "diff"),
             ("OpenCode: Toggle Thinking Blocks", "Timeline", "eye"),
@@ -891,8 +898,28 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("prediction: dismiss");
                 self.apply_action_status(res);
             }
+            "Debug: Continue" => {
+                let res = self.execute_palette_action("debug: continue");
+                self.apply_action_status(res);
+            }
+            "Debug: Pause" => {
+                let res = self.execute_palette_action("debug: pause");
+                self.apply_action_status(res);
+            }
             "Debug: Step Over" => {
                 let res = self.execute_palette_action("debug: step over");
+                self.apply_action_status(res);
+            }
+            "Debug: Step Into" => {
+                let res = self.execute_palette_action("debug: step into");
+                self.apply_action_status(res);
+            }
+            "Debug: Step Out" => {
+                let res = self.execute_palette_action("debug: step out");
+                self.apply_action_status(res);
+            }
+            "Debug: Stop" => {
+                let res = self.execute_palette_action("debug: stop");
                 self.apply_action_status(res);
             }
             "Debug: Toggle Breakpoint" => {
@@ -933,6 +960,14 @@ impl SharbhDesktopView {
             }
             "Collab: Sync Peer Cursors" => {
                 let res = self.execute_palette_action("collab: sync cursors");
+                self.apply_action_status(res);
+            }
+            "Collab: Copy P2P Invite" => {
+                let res = self.execute_palette_action("collab: copy p2p invite");
+                self.apply_action_status(res);
+            }
+            "Collab: Add P2P Peer" => {
+                let res = self.execute_palette_action("collab: add p2p peer");
                 self.apply_action_status(res);
             }
             "OpenCode: Toggle Steer / Queue" => {
@@ -1585,22 +1620,23 @@ impl SharbhDesktopView {
                 self.ide_assist.ide_completion.dismiss();
                 self.status_message = "Edit prediction dismissed.".to_owned();
             }
+            "debug: continue" => {
+                self.dispatch_dap_step(DapStepAction::Continue, "continue", kiosk)?;
+            }
+            "debug: pause" => {
+                self.dispatch_dap_step(DapStepAction::Pause, "pause", kiosk)?;
+            }
             "debug: step over" => {
-                self.zed_dap.step(DapStepAction::StepOver, kiosk)?;
-                if let Some(sid) = self.zed_dap.session_id.clone()
-                    && let Some(dir) = self.shell.daemon_state_dir()
-                {
-                    let req = SessionWriteReq {
-                        session_id: sid,
-                        data_utf8: "next\n".to_owned(),
-                    };
-                    let _ = self.dispatch_bg_ipc(move || {
-                        let _ = DesktopDaemonClient::new(dir)
-                            .execute(DesktopLiveAction::WriteSession(req));
-                        Box::new(|_view| {})
-                    });
-                }
-                self.status_message = "DAP step over requested (paused).".to_owned();
+                self.dispatch_dap_step(DapStepAction::StepOver, "step over", kiosk)?;
+            }
+            "debug: step into" => {
+                self.dispatch_dap_step(DapStepAction::StepInto, "step into", kiosk)?;
+            }
+            "debug: step out" => {
+                self.dispatch_dap_step(DapStepAction::StepOut, "step out", kiosk)?;
+            }
+            "debug: stop" => {
+                self.dispatch_dap_step(DapStepAction::Stop, "stop", kiosk)?;
             }
             "debug: toggle breakpoint" => {
                 if kiosk {
@@ -1630,11 +1666,47 @@ impl SharbhDesktopView {
                 } else {
                     let _ = self.shell.dispatch_subsystem_action(
                         crate::subsystems::SubsystemAction::DebugAddBreakpoint {
-                            path: rel_path,
+                            path: rel_path.clone(),
                             line: line_u32,
                             kind: crate::subsystems::BreakpointKind::Line,
                         },
                     );
+                }
+                if let Some(sid) = self.zed_dap.session_id.clone()
+                    && sid.starts_with("dap-")
+                    && let Some(dir) = self.shell.daemon_state_dir()
+                {
+                    let file_bps: Vec<srx_proto::DapBreakpointInputDto> = self
+                        .zed_dap
+                        .breakpoints()
+                        .iter()
+                        .filter(|bp| bp.enabled && bp.rel_path == rel_path)
+                        .map(|bp| {
+                            let (condition, log_message) = match &bp.kind {
+                                crate::zed_runtime::DapBreakpointKind::Conditional(c) => {
+                                    (Some(c.clone()), None)
+                                }
+                                crate::zed_runtime::DapBreakpointKind::Logpoint(m) => {
+                                    (None, Some(m.clone()))
+                                }
+                                _ => (None, None),
+                            };
+                            srx_proto::DapBreakpointInputDto {
+                                line: u32::try_from(bp.line_1based).unwrap_or(u32::MAX),
+                                condition,
+                                log_message,
+                            }
+                        })
+                        .collect();
+                    let req = srx_proto::DapSetBreakpointsReq {
+                        session_id: sid,
+                        file_path: rel_path,
+                        breakpoints: file_bps,
+                    };
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let _ = DesktopDaemonClient::new(dir).dap_set_breakpoints(&req);
+                        Box::new(|_view| {})
+                    });
                 }
             }
             "repl: run cell" => {
@@ -1897,6 +1969,86 @@ impl SharbhDesktopView {
                     });
                 } else {
                     self.status_message = "Synced 0 remote peer cursor(s).".to_owned();
+                }
+            }
+            "collab: copy p2p invite" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                if let Some(dir) = self.shell.daemon_state_dir() {
+                    let room_id = self.effective_collab_room_id();
+                    self.status_message = "Fetching P2P invite...".to_owned();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let result = DesktopDaemonClient::new(dir)
+                            .collab_p2p_info(&srx_proto::CollabP2pInfoReq { room_id });
+                        Box::new(move |view| match result {
+                            Ok(resp) if resp.active && !resp.endpoint_addr_json.is_empty() => {
+                                let peers = resp.connected_peers;
+                                view.zed_collab.p2p_invite_json = Some(resp.endpoint_addr_json);
+                                view.status_message =
+                                    format!("P2P invite ready ({peers} peer(s) connected).");
+                            }
+                            Ok(_) => {
+                                view.zed_collab.p2p_invite_json = None;
+                                view.status_message =
+                                    "P2P worker inactive; join a room first.".to_owned();
+                            }
+                            Err(err) => {
+                                view.status_message = format!("P2P invite failed: {err}");
+                            }
+                        })
+                    });
+                } else {
+                    self.status_message = "P2P invite unavailable (daemon offline).".to_owned();
+                }
+            }
+            "collab: add p2p peer" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let Some(peer_json) = self.zed_collab.pending_peer_addr_json.clone() else {
+                    return Err(SurfaceError::Platform(
+                        "no pending P2P peer endpoint JSON".to_owned(),
+                    ));
+                };
+                if peer_json.trim().is_empty()
+                    || peer_json.len() > 8_192
+                    || peer_json
+                        .chars()
+                        .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                {
+                    return Err(SurfaceError::Platform(
+                        "invalid P2P peer endpoint JSON".to_owned(),
+                    ));
+                }
+                if let Some(dir) = self.shell.daemon_state_dir() {
+                    let room_id = self.effective_collab_room_id();
+                    self.status_message = "Adding P2P peer...".to_owned();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let result = DesktopDaemonClient::new(dir).collab_add_peer(
+                            &srx_proto::CollabAddPeerReq {
+                                room_id,
+                                peer_addr_json: peer_json,
+                            },
+                        );
+                        Box::new(move |view| match result {
+                            Ok(resp) if resp.accepted => {
+                                view.zed_collab.pending_peer_addr_json = None;
+                                view.status_message = format!(
+                                    "Added P2P peer ({} connected).",
+                                    resp.connected_peers
+                                );
+                            }
+                            Ok(_) => {
+                                view.status_message = "P2P peer rejected by worker.".to_owned();
+                            }
+                            Err(err) => {
+                                view.status_message = format!("Add P2P peer failed: {err}");
+                            }
+                        })
+                    });
+                } else {
+                    self.status_message = "Cannot add P2P peer (daemon offline).".to_owned();
                 }
             }
             "collab: leave room" => {
@@ -2715,6 +2867,152 @@ impl SharbhDesktopView {
         }
     }
 
+    fn dispatch_dap_step(
+        &mut self,
+        action: DapStepAction,
+        label: &str,
+        kiosk: bool,
+    ) -> Result<(), SurfaceError> {
+        let prev_sid = self.zed_dap.session_id.clone();
+        self.zed_dap.step(action, kiosk)?;
+        if let Some(sid) = prev_sid
+            && let Some(dir) = self.shell.daemon_state_dir()
+        {
+            if sid.starts_with("dap-") {
+                let kind = match action {
+                    DapStepAction::Continue => srx_proto::DapStepKind::Continue,
+                    DapStepAction::Pause => srx_proto::DapStepKind::Pause,
+                    DapStepAction::StepOver => srx_proto::DapStepKind::StepOver,
+                    DapStepAction::StepInto => srx_proto::DapStepKind::StepInto,
+                    DapStepAction::StepOut => srx_proto::DapStepKind::StepOut,
+                    DapStepAction::Restart => srx_proto::DapStepKind::Restart,
+                    DapStepAction::Stop => srx_proto::DapStepKind::Stop,
+                };
+                let step_label = label.to_owned();
+                let _ = self.dispatch_bg_ipc(move || {
+                    let client = DesktopDaemonClient::new(dir);
+                    if matches!(kind, srx_proto::DapStepKind::Stop) {
+                        let _ = client.dap_stop(&srx_proto::DapStopReq { session_id: sid });
+                        return Box::new(move |view| {
+                            view.zed_dap.active = false;
+                            view.zed_dap.paused = false;
+                            view.zed_dap.session_id = None;
+                            view.zed_dap.call_stack.clear();
+                            view.zed_dap.variables.clear();
+                            view.status_message = "DAP session stopped.".to_owned();
+                        });
+                    }
+                    let step_res = client.dap_step(&srx_proto::DapStepReq {
+                        session_id: sid.clone(),
+                        action: kind,
+                        thread_id: None,
+                    });
+                    let (frames, vars) = match &step_res {
+                        Ok(resp) if resp.paused => {
+                            let st = client
+                                .dap_stack_trace(&srx_proto::DapStackTraceReq {
+                                    session_id: sid.clone(),
+                                    thread_id: resp.stopped_thread_id,
+                                    start_frame: None,
+                                    levels: Some(32),
+                                })
+                                .ok();
+                            let frame_id = st
+                                .as_ref()
+                                .and_then(|s| s.frames.first())
+                                .map(|f| f.id);
+                            let vs = frame_id.and_then(|fid| {
+                                client
+                                    .dap_variables(&srx_proto::DapVariablesReq {
+                                        session_id: sid,
+                                        frame_id: fid,
+                                        variables_reference: None,
+                                    })
+                                    .ok()
+                            });
+                            (st, vs)
+                        }
+                        _ => (None, None),
+                    };
+                    Box::new(move |view| match step_res {
+                        Ok(resp) => {
+                            view.zed_dap.paused = resp.paused;
+                            view.zed_dap.active = !resp.terminated;
+                            for line in resp.console_lines {
+                                view.zed_dap.push_console_line(&line);
+                            }
+                            if let Some(st) = frames {
+                                view.zed_dap.call_stack = st
+                                    .frames
+                                    .into_iter()
+                                    .map(|f| crate::zed_runtime::DapStackFrame {
+                                        id: f.id,
+                                        name: f.name,
+                                        rel_path: f.source_path,
+                                        line_1based: f.line as usize,
+                                    })
+                                    .collect();
+                            }
+                            if let Some(vs) = vars {
+                                view.zed_dap.variables = vs
+                                    .variables
+                                    .into_iter()
+                                    .map(|v| crate::zed_runtime::DapVariable {
+                                        name: v.name,
+                                        value: v.value,
+                                        ty: v.ty,
+                                    })
+                                    .collect();
+                            }
+                            view.status_message = if resp.paused {
+                                format!("DAP {step_label} completed (paused).")
+                            } else if resp.terminated {
+                                "DAP session terminated.".to_owned()
+                            } else {
+                                format!("DAP {step_label} running.")
+                            };
+                        }
+                        Err(err) => {
+                            view.zed_dap
+                                .push_console_line(&format!("DAP {step_label} failed: {err}"));
+                            view.status_message = format!("DAP {step_label} failed: {err}");
+                        }
+                    })
+                });
+            } else {
+                let pty_cmd = match action {
+                    DapStepAction::Continue => "continue\n",
+                    DapStepAction::Pause => "\u{0003}",
+                    DapStepAction::StepOver => "next\n",
+                    DapStepAction::StepInto => "step\n",
+                    DapStepAction::StepOut => "finish\n",
+                    DapStepAction::Restart => "run\n",
+                    DapStepAction::Stop => "quit\n",
+                };
+                let req = SessionWriteReq {
+                    session_id: sid,
+                    data_utf8: pty_cmd.to_owned(),
+                };
+                let _ = self.dispatch_bg_ipc(move || {
+                    let _ = DesktopDaemonClient::new(dir)
+                        .execute(DesktopLiveAction::WriteSession(req));
+                    Box::new(|_view| {})
+                });
+            }
+        }
+        self.status_message = format!(
+            "DAP {label} requested{}.",
+            if self.zed_dap.paused {
+                " (paused)"
+            } else if !self.zed_dap.active {
+                " (stopped)"
+            } else {
+                ""
+            }
+        );
+        Ok(())
+    }
+
     fn launch_zed_debugger_in_terminal(&mut self, label: &str) {
         let cfg = self
             .zed_delta
@@ -2750,30 +3048,100 @@ impl SharbhDesktopView {
                     format!("Debugger target '{label}' refused (unsafe path/arg).");
                 return;
             }
-            let mut args = Vec::new();
+            let cwd = cfg
+                .cwd
+                .clone()
+                .or_else(|| self.workspace.root.as_ref().map(|p| p.display().to_string()));
+            let dap_req = srx_proto::DapStartReq {
+                adapter: cfg.adapter.clone(),
+                adapter_args: Vec::new(),
+                program: cfg.program.clone(),
+                program_args: cfg.args.clone(),
+                cwd: cwd.clone(),
+                stop_on_entry: cfg.stop_on_entry,
+                attach_pid: None,
+            };
+            let mut pty_args = Vec::new();
             if let Some(prog) = cfg.program {
-                args.push(prog);
+                pty_args.push(prog);
             }
-            args.extend(cfg.args);
-            let cwd = cfg.cwd.or_else(|| {
-                self.workspace
-                    .root
-                    .as_ref()
-                    .map(|p| p.display().to_string())
-            });
-            let req = SessionSpawnReq {
+            pty_args.extend(cfg.args);
+            let pty_req = SessionSpawnReq {
                 worktree_id: None,
                 cwd,
                 program: Some(cfg.adapter),
-                args,
+                args: pty_args,
                 cols: Some(120),
                 rows: Some(32),
             };
             let dbg_label = label.to_owned();
             self.status_message = format!("Spawning debugger target: {dbg_label}...");
             let _ = self.dispatch_bg_ipc(move || {
-                let res =
-                    DesktopDaemonClient::new(dir).execute(DesktopLiveAction::SpawnSession(req));
+                let client = DesktopDaemonClient::new(dir);
+                if let Ok(dap_resp) = client.dap_start(&dap_req) {
+                    let (frames, vars) = if dap_resp.paused {
+                        let st = client
+                            .dap_stack_trace(&srx_proto::DapStackTraceReq {
+                                session_id: dap_resp.session_id.clone(),
+                                thread_id: dap_resp.stopped_thread_id,
+                                start_frame: None,
+                                levels: Some(32),
+                            })
+                            .ok();
+                        let fid = st.as_ref().and_then(|s| s.frames.first()).map(|f| f.id);
+                        let vs = fid.and_then(|frame_id| {
+                            client
+                                .dap_variables(&srx_proto::DapVariablesReq {
+                                    session_id: dap_resp.session_id.clone(),
+                                    frame_id,
+                                    variables_reference: None,
+                                })
+                                .ok()
+                        });
+                        (st, vs)
+                    } else {
+                        (None, None)
+                    };
+                    return Box::new(move |view| {
+                        let sid = dap_resp.session_id;
+                        view.zed_dap.session_id = Some(sid.clone());
+                        view.zed_dap.active = true;
+                        view.zed_dap.paused = dap_resp.paused;
+                        for line in dap_resp.console_lines {
+                            view.zed_dap.push_console_line(&line);
+                        }
+                        if let Some(st) = frames {
+                            view.zed_dap.call_stack = st
+                                .frames
+                                .into_iter()
+                                .map(|f| crate::zed_runtime::DapStackFrame {
+                                    id: f.id,
+                                    name: f.name,
+                                    rel_path: f.source_path,
+                                    line_1based: f.line as usize,
+                                })
+                                .collect();
+                        }
+                        if let Some(vs) = vars {
+                            view.zed_dap.variables = vs
+                                .variables
+                                .into_iter()
+                                .map(|v| crate::zed_runtime::DapVariable {
+                                    name: v.name,
+                                    value: v.value,
+                                    ty: v.ty,
+                                })
+                                .collect();
+                        }
+                        view.zed_dap.push_console_line(&format!(
+                            "Attached structured DAP session {sid} ({}).",
+                            dap_resp.adapter
+                        ));
+                        view.status_message =
+                            format!("Debugging '{dbg_label}' via DAP (session {sid}).");
+                    });
+                }
+                let res = client.execute(DesktopLiveAction::SpawnSession(pty_req));
                 Box::new(move |view| match res {
                     Ok(DesktopLiveResult::Session(info)) => {
                         let sid = info.session_id;

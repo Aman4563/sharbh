@@ -64,6 +64,8 @@ pub struct CollabWorkbenchModel {
     pub local_muted: bool,
     pub local_deafened: bool,
     pub screen_share_active: bool,
+    pub p2p_invite_json: Option<String>,
+    pub pending_peer_addr_json: Option<String>,
 }
 
 impl CollabWorkbenchModel {

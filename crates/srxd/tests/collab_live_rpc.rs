@@ -725,3 +725,86 @@ fn collab_daemon_routes_follow_voice_cursors_and_leave_over_live_worker_pipe() {
 
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn collab_p2p_client_rpcs_enforce_plane_and_validation() {
+    use srx_proto::{
+        CMD_COLLAB_ADD_PEER, CMD_COLLAB_P2P_INFO, CollabAddPeerReq, CollabP2pInfoReq,
+        CollabP2pInfoResp,
+    };
+    use srxd::{DaemonConfig, DaemonError};
+
+    let base = std::env::temp_dir().join(format!(
+        "srxd-collab-p2p-client-{}-{}",
+        std::process::id(),
+        uuid::Uuid::now_v7()
+    ));
+    let state_dir = base.join("state");
+    let work_dir = base.join("work");
+    std::fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir state: {e}"));
+    std::fs::create_dir_all(&work_dir).unwrap_or_else(|e| panic!("mkdir work: {e}"));
+
+    let rt = DaemonRuntime::open(DaemonConfig::zero_config(state_dir, work_dir))
+        .unwrap_or_else(|e| panic!("open runtime: {e}"));
+
+    // Worker plane rejected on both client-plane P2P RPCs.
+    for op in [CMD_COLLAB_P2P_INFO, CMD_COLLAB_ADD_PEER] {
+        let env = srx_proto::RpcEnvelope {
+            proto_version: srxd::DAEMON_PROTO_VERSION,
+            kind: op,
+            body_bytes: b"{}".to_vec(),
+            ext_bytes: Vec::new(),
+        };
+        assert!(matches!(
+            rt.handle_rpc(SocketPlane::Worker, &env),
+            Err(DaemonError::UnauthorizedPlane(got)) if got == op
+        ));
+    }
+
+    // Before join, CMD_COLLAB_P2P_INFO returns active: false cleanly.
+    let info_env = srx_proto::RpcEnvelope {
+        proto_version: srxd::DAEMON_PROTO_VERSION,
+        kind: CMD_COLLAB_P2P_INFO,
+        body_bytes: serde_json::to_vec(&CollabP2pInfoReq {
+            room_id: "room-a".to_owned(),
+        })
+        .unwrap_or_default(),
+        ext_bytes: Vec::new(),
+    };
+    let (raw, _) = rt
+        .handle_rpc(SocketPlane::Client, &info_env)
+        .unwrap_or_else(|e| panic!("p2p info before join: {e}"));
+    let resp: CollabP2pInfoResp =
+        serde_json::from_slice(&raw).unwrap_or_else(|e| panic!("decode p2p info: {e}"));
+    assert!(!resp.active);
+    assert_eq!(resp.connected_peers, 0);
+    assert!(resp.endpoint_addr_json.is_empty());
+
+    // CMD_COLLAB_ADD_PEER rejects empty, malformed JSON, BiDi chars, and inactive worker.
+    for bad_peer in ["", "not-json", "{\"id\":\"a\u{202E}b\"}"] {
+        let add_env = srx_proto::RpcEnvelope {
+            proto_version: srxd::DAEMON_PROTO_VERSION,
+            kind: CMD_COLLAB_ADD_PEER,
+            body_bytes: serde_json::to_vec(&CollabAddPeerReq {
+                room_id: "room-a".to_owned(),
+                peer_addr_json: bad_peer.to_owned(),
+            })
+            .unwrap_or_default(),
+            ext_bytes: Vec::new(),
+        };
+        assert!(rt.handle_rpc(SocketPlane::Client, &add_env).is_err());
+    }
+    let add_no_worker = srx_proto::RpcEnvelope {
+        proto_version: srxd::DAEMON_PROTO_VERSION,
+        kind: CMD_COLLAB_ADD_PEER,
+        body_bytes: serde_json::to_vec(&CollabAddPeerReq {
+            room_id: "room-a".to_owned(),
+            peer_addr_json: r#"{"id":"abcd"}"#.to_owned(),
+        })
+        .unwrap_or_default(),
+        ext_bytes: Vec::new(),
+    };
+    assert!(rt.handle_rpc(SocketPlane::Client, &add_no_worker).is_err());
+
+    let _ = std::fs::remove_dir_all(&base);
+}

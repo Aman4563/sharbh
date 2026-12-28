@@ -98,7 +98,8 @@ pub use srx_proto::{
     CMD_CHAT_SESSION_CREATE, CMD_CHAT_SESSION_DELETE, CMD_CHAT_SESSION_EXPORT,
     CMD_CHAT_SESSION_GET, CMD_CHAT_SESSION_IMPORT, CMD_CHAT_SESSION_LIST, CMD_CHAT_SESSION_MOVE,
     CMD_CHAT_SESSION_UPDATE, CMD_COLLAB_FOLLOW, CMD_COLLAB_JOIN, CMD_COLLAB_LEAVE,
-    CMD_COLLAB_PEER_CURSORS, CMD_COLLAB_VOICE_STATE, CMD_CONFIG_SHOW, CMD_CUSTOMIZATION_LIST,
+    CMD_COLLAB_ADD_PEER, CMD_COLLAB_PEER_CURSORS, CMD_COLLAB_P2P_INFO, CMD_COLLAB_VOICE_STATE,
+    CMD_CONFIG_SHOW, CMD_CUSTOMIZATION_LIST,
     CMD_DAP_EVALUATE, CMD_DAP_SET_BREAKPOINTS, CMD_DAP_STACK_TRACE, CMD_DAP_START, CMD_DAP_STEP,
     CMD_DAP_STOP, CMD_DAP_VARIABLES,
     CMD_DELTA_BLAME, CMD_DELTA_COMMENT, CMD_DELTA_RECORD_OP, CMD_DELTA_REWIND, CMD_DELTA_SHARE,
@@ -2805,6 +2806,105 @@ impl DaemonRuntime {
                     .lock()
                     .map_err(|_| DaemonError::Io("collab state lock poisoned".to_owned()))?;
                 encode_json(&st.peer_cursors(&req)?)
+            }
+            CMD_COLLAB_P2P_INFO => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_COLLAB_P2P_INFO));
+                }
+                let req: srx_proto::CollabP2pInfoReq = decode_json(&env.body_bytes)?;
+                if req.room_id.trim().is_empty()
+                    || req
+                        .room_id
+                        .chars()
+                        .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                {
+                    return Err(DaemonError::BadRequest(
+                        "invalid room_id (empty, control, or BiDi characters)".to_owned(),
+                    ));
+                }
+                let mut st = self
+                    .collab_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("collab state lock poisoned".to_owned()))?;
+                let resp = match st.worker_p2p_info()? {
+                    None => srx_proto::CollabP2pInfoResp {
+                        active: false,
+                        node_id_hex: String::new(),
+                        endpoint_addr_json: String::new(),
+                        connected_peers: 0,
+                    },
+                    Some(info) => {
+                        let endpoint_addr_json = info.endpoint_addr_json.unwrap_or_default();
+                        let node_id_hex = serde_json::from_str::<serde_json::Value>(
+                            &endpoint_addr_json,
+                        )
+                        .ok()
+                        .and_then(|v| v.get("id").and_then(serde_json::Value::as_str).map(str::to_owned))
+                        .unwrap_or_default();
+                        srx_proto::CollabP2pInfoResp {
+                            active: info.p2p_active,
+                            node_id_hex,
+                            endpoint_addr_json,
+                            connected_peers: info.connected_peers,
+                        }
+                    }
+                };
+                encode_json(&resp)
+            }
+            CMD_COLLAB_ADD_PEER => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_COLLAB_ADD_PEER));
+                }
+                let req: srx_proto::CollabAddPeerReq = decode_json(&env.body_bytes)?;
+                if req.room_id.trim().is_empty()
+                    || req
+                        .room_id
+                        .chars()
+                        .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                {
+                    return Err(DaemonError::BadRequest(
+                        "invalid room_id (empty, control, or BiDi characters)".to_owned(),
+                    ));
+                }
+                if req.peer_addr_json.trim().is_empty()
+                    || req.peer_addr_json.len() > 8_192
+                    || req
+                        .peer_addr_json
+                        .chars()
+                        .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                {
+                    return Err(DaemonError::BadRequest(
+                        "invalid peer_addr_json (length 1..=8192, no control or BiDi chars)"
+                            .to_owned(),
+                    ));
+                }
+                if serde_json::from_str::<serde_json::Value>(&req.peer_addr_json).is_err() {
+                    return Err(DaemonError::BadRequest(
+                        "peer_addr_json must be valid JSON".to_owned(),
+                    ));
+                }
+                let mut st = self
+                    .collab_state
+                    .lock()
+                    .map_err(|_| DaemonError::Io("collab state lock poisoned".to_owned()))?;
+                if st.active_worker_pid().is_none() {
+                    return Err(DaemonError::BadRequest(
+                        "no active collaboration worker".to_owned(),
+                    ));
+                }
+                let ack = st.worker_add_peer(&srx_proto::CollabWorkerAddPeerReq {
+                    endpoint_addr_json: req.peer_addr_json,
+                    device_label: req.room_id,
+                })?;
+                let connected_peers = st
+                    .worker_p2p_info()
+                    .ok()
+                    .flatten()
+                    .map_or(0, |info| info.connected_peers);
+                encode_json(&srx_proto::CollabAddPeerResp {
+                    accepted: ack.is_some_and(|a| a.ok),
+                    connected_peers,
+                })
             }
             CMD_DAP_START => {
                 if plane == SocketPlane::Worker {

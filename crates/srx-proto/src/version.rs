@@ -341,6 +341,8 @@ pub mod rpc_kind {
     pub const CMD_INLINE_EDIT_CANCEL: u16 = crate::daemon_rpc::CMD_INLINE_EDIT_CANCEL;
     pub const CMD_DESIGN_OVERLAY_STATE: u16 = crate::daemon_rpc::CMD_DESIGN_OVERLAY_STATE;
     pub const CMD_DESIGN_SOURCEMAP_RESOLVE: u16 = crate::daemon_rpc::CMD_DESIGN_SOURCEMAP_RESOLVE;
+    pub const CMD_COLLAB_P2P_INFO: u16 = crate::daemon_rpc::CMD_COLLAB_P2P_INFO;
+    pub const CMD_COLLAB_ADD_PEER: u16 = crate::daemon_rpc::CMD_COLLAB_ADD_PEER;
 
     pub const PROJECT_ACTIVITY_START: u16 = 0x0110;
     pub const PROJECT_ACTIVITY_END: u16 = 0x0113;

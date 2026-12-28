@@ -162,6 +162,11 @@ pub const CMD_DESIGN_OVERLAY_STATE: u16 = 0x00EF;
 /// Design Mode VLQ Source Map v3 confined lookup RPC (`0x00F0`).
 pub const CMD_DESIGN_SOURCEMAP_RESOLVE: u16 = 0x00F0;
 
+/// Live collaboration `iroh` P2P endpoint info RPC (`0x00F1`, client plane).
+pub const CMD_COLLAB_P2P_INFO: u16 = 0x00F1;
+/// Live collaboration `iroh` P2P add-peer RPC (`0x00F2`, client plane).
+pub const CMD_COLLAB_ADD_PEER: u16 = 0x00F2;
+
 /// Live DAP debug worker RPCs (`0x0370..=0x037F`, `Lane::Debug`, `ADR-0035` Wave 2A).
 pub const CMD_DAP_START: u16 = 0x0370;
 pub const CMD_DAP_SET_BREAKPOINTS: u16 = 0x0371;
@@ -5281,6 +5286,39 @@ pub struct CollabWorkerAddPeerReq {
     pub device_label: String,
 }
 
+/// Client-plane request for `CMD_COLLAB_P2P_INFO` (`0x00F1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabP2pInfoReq {
+    pub room_id: String,
+}
+
+/// Client-plane response for `CMD_COLLAB_P2P_INFO` (`0x00F1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabP2pInfoResp {
+    pub active: bool,
+    pub node_id_hex: String,
+    pub endpoint_addr_json: String,
+    pub connected_peers: u32,
+}
+
+/// Client-plane request for `CMD_COLLAB_ADD_PEER` (`0x00F2`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabAddPeerReq {
+    pub room_id: String,
+    pub peer_addr_json: String,
+}
+
+/// Client-plane response for `CMD_COLLAB_ADD_PEER` (`0x00F2`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabAddPeerResp {
+    pub accepted: bool,
+    pub connected_peers: u32,
+}
+
 #[cfg(test)]
 mod collab_live_v1_tests {
     use super::*;
@@ -5311,6 +5349,55 @@ mod collab_live_v1_tests {
         for (idx, op) in worker_opcodes.iter().enumerate() {
             assert_eq!(*op, 0x0A1B + idx as u16);
         }
+        assert_eq!(rpc_kind::CMD_COLLAB_P2P_INFO, 0x00F1);
+        assert_eq!(rpc_kind::CMD_COLLAB_ADD_PEER, 0x00F2);
+
+        let info_req = CollabP2pInfoReq {
+            room_id: String::from("room-1"),
+        };
+        let encoded = serde_json::to_string(&info_req).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabP2pInfoReq>(&encoded).ok(),
+            Some(info_req)
+        );
+        assert!(
+            serde_json::from_str::<CollabP2pInfoReq>(r#"{"room_id":"room-1","extra":1}"#).is_err()
+        );
+        let info_resp = CollabP2pInfoResp {
+            active: true,
+            node_id_hex: String::from("abcd"),
+            endpoint_addr_json: String::from(r#"{"id":"abcd"}"#),
+            connected_peers: 2,
+        };
+        let encoded = serde_json::to_string(&info_resp).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabP2pInfoResp>(&encoded).ok(),
+            Some(info_resp)
+        );
+        let add_req = CollabAddPeerReq {
+            room_id: String::from("room-1"),
+            peer_addr_json: String::from(r#"{"id":"ef01"}"#),
+        };
+        let encoded = serde_json::to_string(&add_req).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabAddPeerReq>(&encoded).ok(),
+            Some(add_req)
+        );
+        assert!(
+            serde_json::from_str::<CollabAddPeerReq>(
+                r#"{"room_id":"r","peer_addr_json":"{}","extra":1}"#
+            )
+            .is_err()
+        );
+        let add_resp = CollabAddPeerResp {
+            accepted: true,
+            connected_peers: 1,
+        };
+        let encoded = serde_json::to_string(&add_resp).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabAddPeerResp>(&encoded).ok(),
+            Some(add_resp)
+        );
     }
 
     #[test]
