@@ -11,8 +11,74 @@ use std::collections::VecDeque;
 pub const MAX_DEBUG_CONSOLE_LINES: usize = 500;
 /// Maximum sanitized output bytes retained per REPL cell.
 pub const MAX_REPL_OUTPUT_BYTES: usize = 64 * 1024;
+/// Maximum breakpoints retained in [`DapWorkbenchModel`].
+pub const MAX_DAP_BREAKPOINTS: usize = 512;
+/// Maximum watch expressions retained in [`DapWorkbenchModel`].
+pub const MAX_DAP_WATCH_EXPRESSIONS: usize = 128;
+/// Maximum cells retained in [`ReplWorkbenchModel`].
+pub const MAX_REPL_CELLS: usize = 256;
+/// Maximum remote sessions retained in [`RemoteWorkbenchModel`].
+pub const MAX_REMOTE_SESSIONS: usize = 64;
+/// Maximum forwarded ports per remote session.
+pub const MAX_FORWARDED_PORTS: usize = 64;
+/// Maximum installed extensions retained in [`ExtensionWorkbenchModel`].
+pub const MAX_WASI_EXTENSIONS: usize = 128;
+const MAX_RUNTIME_PATH_BYTES: usize = 1_024;
+const MAX_WATCH_EXPR_BYTES: usize = 512;
+const MAX_RUNTIME_ID_BYTES: usize = 128;
+const MAX_REPL_CODE_BYTES: usize = 64 * 1024;
 
-/// Strips ANSI CSI/OSC sequences, C0/C1 control chars (except `\n`), and Unicode BiDi controls.
+fn consume_string_sequence(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while let Some(ch) = chars.next() {
+        if matches!(ch, '\x07' | '\u{009C}' | '\x18' | '\x1a') {
+            break;
+        }
+        if ch == '\x1b' && chars.peek() == Some(&'\\') {
+            let _ = chars.next();
+            break;
+        }
+    }
+}
+
+fn consume_csi_sequence(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    for ch in chars.by_ref() {
+        if ('@'..='~').contains(&ch) || matches!(ch, '\x18' | '\x1a') {
+            break;
+        }
+    }
+}
+
+fn is_valid_rel_path(path: &str) -> bool {
+    use std::path::{Component, Path};
+    if path.trim().is_empty()
+        || path.len() > MAX_RUNTIME_PATH_BYTES
+        || path.starts_with('/')
+        || path.contains('\\')
+        || path
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format(c))
+    {
+        return false;
+    }
+    let p = Path::new(path);
+    !p.is_absolute()
+        && !p.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+}
+
+fn is_valid_runtime_id(raw: &str) -> bool {
+    !raw.trim().is_empty()
+        && raw.len() <= MAX_RUNTIME_ID_BYTES
+        && !raw
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format(c))
+}
+
+/// Strips ANSI CSI/OSC/DCS/SOS/PM/APC sequences, C0/C1 controls (except `\n`), and Unicode invisibles.
 pub fn sanitize_runtime_output(raw: &str, max_bytes: usize) -> String {
     let mut out = String::with_capacity(raw.len().min(max_bytes));
     let mut chars = raw.chars().peekable();
@@ -21,26 +87,28 @@ pub fn sanitize_runtime_output(raw: &str, max_bytes: usize) -> String {
             match chars.peek().copied() {
                 Some('[') => {
                     let _ = chars.next();
-                    for ch in chars.by_ref() {
-                        if ('@'..='~').contains(&ch) {
-                            break;
-                        }
-                    }
+                    consume_csi_sequence(&mut chars);
                 }
-                Some(']') => {
+                Some(']' | 'P' | 'X' | '^' | '_') => {
                     let _ = chars.next();
-                    while let Some(ch) = chars.next() {
-                        if ch == '\x07' {
-                            break;
-                        }
-                        if ch == '\x1b' && chars.peek() == Some(&'\\') {
-                            let _ = chars.next();
-                            break;
-                        }
-                    }
+                    consume_string_sequence(&mut chars);
+                }
+                Some(next) if (' '..='~').contains(&next) => {
+                    let _ = chars.next();
                 }
                 _ => {}
             }
+            continue;
+        }
+        if c == '\u{009B}' {
+            consume_csi_sequence(&mut chars);
+            continue;
+        }
+        if matches!(
+            c,
+            '\u{0090}' | '\u{0098}' | '\u{009D}' | '\u{009E}' | '\u{009F}'
+        ) {
+            consume_string_sequence(&mut chars);
             continue;
         }
         if is_invisible_format(c) || (c.is_control() && c != '\n') {
@@ -56,15 +124,26 @@ pub fn sanitize_runtime_output(raw: &str, max_bytes: usize) -> String {
 }
 
 fn is_sensitive_or_mutating_expr(expr: &str) -> bool {
-    let lower = expr.to_ascii_lowercase();
+    let lower: String = expr
+        .chars()
+        .filter(|&c| !c.is_control() && !is_invisible_format(c))
+        .collect::<String>()
+        .to_ascii_lowercase();
     lower.contains("std::fs::remove")
         || lower.contains("std::process::command")
+        || lower.contains("std::env")
+        || lower.contains("env!")
         || lower.contains("os.system")
         || lower.contains("subprocess")
         || lower.contains("exec(")
         || lower.contains("eval(")
         || lower.contains("rm -rf")
         || lower.contains("secret")
+        || lower.contains("password")
+        || lower.contains("credential")
+        || lower.contains("private_key")
+        || lower.contains("bearer")
+        || lower.contains("api_key")
         || lower.contains("token")
 }
 
@@ -162,11 +241,13 @@ impl DapWorkbenchModel {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         let rel_path = rel_path.into();
-        if line_1based == 0
-            || rel_path.trim().is_empty()
-            || rel_path.chars().any(is_invisible_format)
-        {
+        if line_1based == 0 || !is_valid_rel_path(&rel_path) {
             return Err(SurfaceError::Platform("invalid breakpoint".to_owned()));
+        }
+        if self.breakpoints.len() >= MAX_DAP_BREAKPOINTS {
+            return Err(SurfaceError::PlanCapExceeded {
+                detail: format!("breakpoint cap reached ({MAX_DAP_BREAKPOINTS})"),
+            });
         }
         self.next_bp_id = self.next_bp_id.saturating_add(1);
         let id = self.next_bp_id;
@@ -200,12 +281,23 @@ impl DapWorkbenchModel {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         let expr = expr.into();
-        if expr.trim().is_empty() || is_sensitive_or_mutating_expr(&expr) {
+        if expr.trim().is_empty()
+            || expr.len() > MAX_WATCH_EXPR_BYTES
+            || expr
+                .chars()
+                .any(|c| c.is_control() || is_invisible_format(c))
+            || is_sensitive_or_mutating_expr(&expr)
+        {
             return Err(SurfaceError::Platform(
                 "mutating or sensitive watch expression blocked".to_owned(),
             ));
         }
         if !self.watch.iter().any(|w| w.expression == expr) {
+            if self.watch.len() >= MAX_DAP_WATCH_EXPRESSIONS {
+                return Err(SurfaceError::PlanCapExceeded {
+                    detail: format!("watch cap reached ({MAX_DAP_WATCH_EXPRESSIONS})"),
+                });
+            }
             self.watch.push(WatchEntry {
                 expression: expr,
                 last_value: None,
@@ -301,7 +393,7 @@ impl ReplWorkbenchModel {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         let who = granted_by.into();
-        if who.trim().is_empty() || who.chars().any(is_invisible_format) {
+        if !is_valid_runtime_id(&who) {
             return Err(SurfaceError::Platform("invalid trust grantor".to_owned()));
         }
         self.trust = ReplTrustState::Trusted { granted_by: who };
@@ -322,11 +414,20 @@ impl ReplWorkbenchModel {
                 "REPL execution denied: workspace untrusted".to_owned(),
             ));
         }
+        let code = code.into();
+        if code.len() > MAX_REPL_CODE_BYTES {
+            return Err(SurfaceError::PlanCapExceeded {
+                detail: format!("REPL cell code exceeds {MAX_REPL_CODE_BYTES} bytes"),
+            });
+        }
+        if self.cells.len() >= MAX_REPL_CELLS {
+            self.cells.remove(0);
+        }
         self.next_cell_id = self.next_cell_id.saturating_add(1);
         let id = self.next_cell_id;
         self.cells.push(ReplCell {
             id,
-            code: code.into(),
+            code,
             output: sanitize_runtime_output(simulated_output, MAX_REPL_OUTPUT_BYTES),
             completed: true,
         });
@@ -435,6 +536,9 @@ impl RemoteWorkbenchModel {
     /// Synchronizes daemon `MachineRecord` entries into remote sessions without losing connection state.
     pub fn sync_from_machines(&mut self, records: &[srx_proto::MachineRecord]) -> usize {
         for rec in records {
+            if !is_valid_runtime_id(&rec.machine_id) || !is_valid_runtime_id(&rec.label) {
+                continue;
+            }
             let kind = match rec.transport.to_ascii_lowercase().as_str() {
                 "vsock" | "wsl" | "wsl2" => RemoteTargetKind::Wsl2Vsock,
                 "devcontainer" | "docker" => RemoteTargetKind::DevContainer,
@@ -445,7 +549,7 @@ impl RemoteWorkbenchModel {
                 existing.kind = kind;
                 existing.transport = rec.transport.clone();
                 existing.trusted = rec.verified;
-            } else {
+            } else if self.sessions.len() < MAX_REMOTE_SESSIONS {
                 self.sessions.push(RemoteSessionEntry {
                     id: rec.machine_id.clone(),
                     label: rec.label.clone(),
@@ -468,6 +572,11 @@ impl RemoteWorkbenchModel {
         if kiosk_tv {
             return Err(SurfaceError::TvKioskReadOnly);
         }
+        if !is_valid_runtime_id(&entry.id) || !is_valid_runtime_id(&entry.label) {
+            return Err(SurfaceError::Platform(
+                "invalid remote session id or label".to_owned(),
+            ));
+        }
         if entry.kind == RemoteTargetKind::Wsl2Vsock && entry.transport != "vsock" {
             return Err(SurfaceError::Platform(
                 "WSL 2 remote sessions require vsock transport".to_owned(),
@@ -483,6 +592,11 @@ impl RemoteWorkbenchModel {
         if let Some(existing) = self.sessions.iter_mut().find(|s| s.id == connected.id) {
             *existing = connected;
         } else {
+            if self.sessions.len() >= MAX_REMOTE_SESSIONS {
+                return Err(SurfaceError::PlanCapExceeded {
+                    detail: format!("remote session cap reached ({MAX_REMOTE_SESSIONS})"),
+                });
+            }
             self.sessions.push(connected);
         }
         Ok(())
@@ -519,6 +633,11 @@ impl RemoteWorkbenchModel {
             .find(|s| s.id == id)
             .ok_or_else(|| SurfaceError::Platform("remote session not found".to_owned()))?;
         if !s.forwarded_ports.contains(&port) {
+            if s.forwarded_ports.len() >= MAX_FORWARDED_PORTS {
+                return Err(SurfaceError::PlanCapExceeded {
+                    detail: format!("forwarded port cap reached ({MAX_FORWARDED_PORTS})"),
+                });
+            }
             s.forwarded_ports.push(port);
         }
         Ok(())
@@ -559,11 +678,19 @@ impl ExtensionWorkbenchModel {
                 "unsigned WASI extension refused".to_owned(),
             ));
         }
-        if entry.id.trim().is_empty() || entry.id.chars().any(is_invisible_format) {
+        if !is_valid_runtime_id(&entry.id) {
             return Err(SurfaceError::Platform("invalid extension id".to_owned()));
         }
-        self.extensions.retain(|e| e.id != entry.id);
-        self.extensions.push(entry);
+        if let Some(existing) = self.extensions.iter_mut().find(|e| e.id == entry.id) {
+            *existing = entry;
+        } else {
+            if self.extensions.len() >= MAX_WASI_EXTENSIONS {
+                return Err(SurfaceError::PlanCapExceeded {
+                    detail: format!("WASI extension cap reached ({MAX_WASI_EXTENSIONS})"),
+                });
+            }
+            self.extensions.push(entry);
+        }
         Ok(())
     }
 
@@ -628,6 +755,139 @@ mod tests {
         );
         assert!(repl.cells.last().is_some_and(
             |c| !c.output.contains("my-repl-token") && c.output.contains("[REDACTED:SRX]")
+        ));
+    }
+
+    #[test]
+    fn hardens_dcs_apc_c1_watch_paths_and_runtime_caps() {
+        let stripped = sanitize_runtime_output(
+            "A\x1bPdcs\x1b\\B\x1b_apc\x1b\\C\x1bXsos\x1b\\D\x1b^pm\x1b\\E\u{009B}31mF\u{009D}0;t\u{009C}G\u{0090}d\u{009C}H\u{009F}a\u{009C}\u{E0041}I",
+            1_024,
+        );
+        assert_eq!(stripped, "ABCDEFGHI");
+
+        let mut dap = DapWorkbenchModel::default();
+        for bad_path in ["../secret.rs", "/etc/passwd", "a\\b.rs", "ok\u{E0041}.rs"] {
+            assert!(
+                dap.add_breakpoint(bad_path, 1, DapBreakpointKind::Line, false)
+                    .is_err(),
+                "expected breakpoint rejection for {bad_path:?}"
+            );
+        }
+        for i in 0..MAX_DAP_BREAKPOINTS {
+            assert!(
+                dap.add_breakpoint(format!("src/f{i}.rs"), 1, DapBreakpointKind::Line, false)
+                    .is_ok()
+            );
+        }
+        assert!(matches!(
+            dap.add_breakpoint("src/over.rs", 1, DapBreakpointKind::Line, false),
+            Err(SurfaceError::PlanCapExceeded { .. })
+        ));
+
+        for bad_watch in [
+            "x\u{200B}",
+            "sec\u{200B}ret",
+            "std::e\u{E0041}nv",
+            "env!(\"HOME\")",
+            "password",
+        ] {
+            assert!(
+                dap.add_watch(bad_watch, false).is_err(),
+                "expected watch rejection for {bad_watch:?}"
+            );
+        }
+        for i in 0..MAX_DAP_WATCH_EXPRESSIONS {
+            assert!(dap.add_watch(format!("v{i}"), false).is_ok());
+        }
+        assert!(matches!(
+            dap.add_watch("overflow", false),
+            Err(SurfaceError::PlanCapExceeded { .. })
+        ));
+
+        let mut repl = ReplWorkbenchModel::default();
+        assert!(repl.grant_trust("alice", false).is_ok());
+        let huge = "a".repeat(MAX_REPL_CODE_BYTES + 1);
+        assert!(matches!(
+            repl.queue_cell(huge, "ok", false),
+            Err(SurfaceError::PlanCapExceeded { .. })
+        ));
+        for i in 0..(MAX_REPL_CELLS + 5) {
+            assert!(repl.queue_cell(format!("{i}"), "ok", false).is_ok());
+        }
+        assert_eq!(repl.cells().len(), MAX_REPL_CELLS);
+        assert_eq!(repl.cells()[0].code, "5");
+
+        let mut remote = RemoteWorkbenchModel::default();
+        for i in 0..MAX_REMOTE_SESSIONS {
+            assert!(
+                remote
+                    .connect(
+                        RemoteSessionEntry {
+                            id: format!("s{i}"),
+                            label: format!("Box {i}"),
+                            kind: RemoteTargetKind::Ssh,
+                            transport: "ssh".to_owned(),
+                            trusted: true,
+                            connected: false,
+                            forwarded_ports: Vec::new(),
+                        },
+                        false,
+                    )
+                    .is_ok()
+            );
+        }
+        assert!(matches!(
+            remote.connect(
+                RemoteSessionEntry {
+                    id: "overflow".to_owned(),
+                    label: "Box".to_owned(),
+                    kind: RemoteTargetKind::Ssh,
+                    transport: "ssh".to_owned(),
+                    trusted: true,
+                    connected: false,
+                    forwarded_ports: Vec::new(),
+                },
+                false,
+            ),
+            Err(SurfaceError::PlanCapExceeded { .. })
+        ));
+        for p in 1..=(MAX_FORWARDED_PORTS as u16) {
+            assert!(remote.forward_port("s0", p, false).is_ok());
+        }
+        assert!(matches!(
+            remote.forward_port("s0", 9999, false),
+            Err(SurfaceError::PlanCapExceeded { .. })
+        ));
+
+        let mut ext = ExtensionWorkbenchModel::default();
+        for i in 0..MAX_WASI_EXTENSIONS {
+            assert!(
+                ext.install(
+                    WasiExtensionEntry {
+                        id: format!("ext-{i}"),
+                        version: "1.0.0".to_owned(),
+                        verified_signature: true,
+                        capabilities: Vec::new(),
+                        enabled: true,
+                    },
+                    false,
+                )
+                .is_ok()
+            );
+        }
+        assert!(matches!(
+            ext.install(
+                WasiExtensionEntry {
+                    id: "overflow".to_owned(),
+                    version: "1.0.0".to_owned(),
+                    verified_signature: true,
+                    capabilities: Vec::new(),
+                    enabled: true,
+                },
+                false,
+            ),
+            Err(SurfaceError::PlanCapExceeded { .. })
         ));
     }
 }

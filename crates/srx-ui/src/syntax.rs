@@ -353,20 +353,13 @@ fn lex_c_like(line: &str, is_rust: bool, is_cedar: bool) -> Vec<(Range<usize>, S
             i = end;
             continue;
         }
-        if is_rust && b == b'\'' {
-            let rest = &bytes[i + 1..];
-            let lit_len = if rest.first() == Some(&b'\\') && rest.get(2) == Some(&b'\'') {
-                Some(4)
-            } else if rest.get(1) == Some(&b'\'') {
-                Some(3)
-            } else {
-                None
-            };
-            if let Some(len) = lit_len {
-                out.push((i..(i + len).min(bytes.len()), SyntaxRole::String));
-                i += len;
-                continue;
-            }
+        if is_rust
+            && b == b'\''
+            && let Some(end) = consume_rust_char_literal(line, i)
+        {
+            out.push((i..end, SyntaxRole::String));
+            i = end;
+            continue;
         }
         if b.is_ascii_digit() {
             let end = consume_number(bytes, i);
@@ -411,6 +404,113 @@ fn lex_c_like(line: &str, is_rust: bool, is_cedar: bool) -> Vec<(Range<usize>, S
     out
 }
 
+fn consume_rust_char_literal(line: &str, start: usize) -> Option<usize> {
+    let rest = &line[start + 1..];
+    if let Some(after_bs) = rest.strip_prefix('\\') {
+        if let Some(after_x) = after_bs.strip_prefix('x') {
+            let bytes = after_x.as_bytes();
+            if bytes.len() >= 3
+                && bytes[0].is_ascii_hexdigit()
+                && bytes[1].is_ascii_hexdigit()
+                && bytes[2] == b'\''
+            {
+                return Some(start + 1 + 2 + 2 + 1);
+            }
+            return None;
+        }
+        if let Some(after_u) = after_bs.strip_prefix("u{") {
+            let mut hex_digits = 0usize;
+            for (idx, b) in after_u.bytes().enumerate() {
+                if b == b'}' {
+                    if (1..=6).contains(&hex_digits)
+                        && after_u.as_bytes().get(idx + 1) == Some(&b'\'')
+                    {
+                        return Some(start + 1 + 3 + idx + 2);
+                    }
+                    return None;
+                }
+                if b == b'_' {
+                    continue;
+                }
+                if b.is_ascii_hexdigit() {
+                    hex_digits += 1;
+                    if hex_digits > 6 {
+                        return None;
+                    }
+                } else {
+                    return None;
+                }
+            }
+            return None;
+        }
+        let ch = after_bs.chars().next()?;
+        if ch == '\n' || ch == '\r' {
+            return None;
+        }
+        if after_bs[ch.len_utf8()..].starts_with('\'') {
+            return Some(start + 1 + 1 + ch.len_utf8() + 1);
+        }
+        return None;
+    }
+    let ch = rest.chars().next()?;
+    if matches!(ch, '\'' | '\\' | '\n' | '\r') {
+        return None;
+    }
+    if rest[ch.len_utf8()..].starts_with('\'') {
+        return Some(start + 1 + ch.len_utf8() + 1);
+    }
+    None
+}
+
+fn find_kv_separator(trimmed: &str, allow_single_quote: bool) -> Option<usize> {
+    let bytes = trimmed.as_bytes();
+    let mut i = 0usize;
+    let mut in_quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match in_quote {
+            Some(b'"') => {
+                if b == b'\\' && i + 1 < bytes.len() {
+                    let step = trimmed[i + 1..].chars().next().map_or(1, char::len_utf8);
+                    i += 1 + step;
+                } else if b == b'"' {
+                    in_quote = None;
+                    i += 1;
+                } else {
+                    i += trimmed[i..].chars().next().map_or(1, char::len_utf8);
+                }
+            }
+            Some(b'\'') => {
+                if b == b'\'' && bytes.get(i + 1) == Some(&b'\'') {
+                    i += 2;
+                } else if b == b'\'' {
+                    in_quote = None;
+                    i += 1;
+                } else {
+                    i += trimmed[i..].chars().next().map_or(1, char::len_utf8);
+                }
+            }
+            _ => {
+                if b == b'#' {
+                    return None;
+                }
+                if b == b'"' || (allow_single_quote && b == b'\'') {
+                    in_quote = Some(b);
+                    i += 1;
+                } else if b == b'\\' && i + 1 < bytes.len() {
+                    let step = trimmed[i + 1..].chars().next().map_or(1, char::len_utf8);
+                    i += 1 + step;
+                } else if b == b'=' || b == b':' {
+                    return Some(i);
+                } else {
+                    i += trimmed[i..].chars().next().map_or(1, char::len_utf8);
+                }
+            }
+        }
+    }
+    None
+}
+
 fn lex_kv_line(line: &str, allow_single_quote: bool) -> Vec<(Range<usize>, SyntaxRole)> {
     let mut out = Vec::new();
     let trimmed = line.trim_start();
@@ -424,13 +524,12 @@ fn lex_kv_line(line: &str, allow_single_quote: bool) -> Vec<(Range<usize>, Synta
         return out;
     }
     let mut val_start = indent;
-    if let Some(sep_rel) = trimmed.find(['=', ':']) {
-        let key_part = &trimmed[..sep_rel];
-        if !key_part.trim().is_empty() && !key_part.contains('"') {
-            out.push((indent..indent + sep_rel, SyntaxRole::Property));
-            out.push((indent + sep_rel..indent + sep_rel + 1, SyntaxRole::Operator));
-            val_start = indent + sep_rel + 1;
-        }
+    if let Some(sep_rel) = find_kv_separator(trimmed, allow_single_quote)
+        && !trimmed[..sep_rel].trim().is_empty()
+    {
+        out.push((indent..indent + sep_rel, SyntaxRole::Property));
+        out.push((indent + sep_rel..indent + sep_rel + 1, SyntaxRole::Operator));
+        val_start = indent + sep_rel + 1;
     }
     lex_inline_values(line, val_start, allow_single_quote, &mut out);
     out
@@ -584,8 +683,8 @@ fn lex_json_line(line: &str) -> Vec<(Range<usize>, SyntaxRole)> {
             i = end;
             continue;
         }
-        if b.is_ascii_digit() {
-            let end = consume_number(bytes, i);
+        if (b == b'-' && bytes.get(i + 1).is_some_and(u8::is_ascii_digit)) || b.is_ascii_digit() {
+            let end = consume_json_number(bytes, i);
             out.push((i..end, SyntaxRole::Number));
             i = end;
             continue;
@@ -639,15 +738,115 @@ fn lex_markdown_line(line: &str) -> Vec<(Range<usize>, SyntaxRole)> {
     out
 }
 
+fn consume_json_number(bytes: &[u8], start: usize) -> usize {
+    let mut i = start;
+    if bytes.get(i) == Some(&b'-') {
+        i += 1;
+    }
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+    }
+    if bytes.get(i).is_some_and(|&c| c == b'e' || c == b'E') {
+        let mut look = i + 1;
+        if bytes.get(look).is_some_and(|&c| c == b'+' || c == b'-') {
+            look += 1;
+        }
+        if bytes.get(look).is_some_and(u8::is_ascii_digit) {
+            i = look;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+        }
+    }
+    i
+}
+
+fn consume_single_quoted_literal(line: &str, mut i: usize) -> usize {
+    let bytes = line.as_bytes();
+    i += 1;
+    while i < bytes.len() {
+        let step = line[i..].chars().next().map_or(1, char::len_utf8);
+        let b = bytes[i];
+        i += step;
+        if b == b'\'' {
+            break;
+        }
+    }
+    i
+}
+
 fn lex_shell_line(line: &str) -> Vec<(Range<usize>, SyntaxRole)> {
     let mut out = Vec::new();
-    let trimmed = line.trim_start();
-    let indent = line.len() - trimmed.len();
-    if trimmed.starts_with('#') {
-        out.push((indent..line.len(), SyntaxRole::Comment));
-        return out;
+    let bytes = line.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'\\' && i + 1 < bytes.len() {
+            let step = line[i + 1..].chars().next().map_or(1, char::len_utf8);
+            i += 1 + step;
+            continue;
+        }
+        if b == b'#'
+            && (i == 0
+                || bytes[i - 1].is_ascii_whitespace()
+                || matches!(bytes[i - 1], b';' | b'&' | b'|' | b'('))
+        {
+            out.push((i..line.len(), SyntaxRole::Comment));
+            break;
+        }
+        if b == b'$' && bytes.get(i + 1) == Some(&b'\'') {
+            let end = consume_quoted(line, i + 1, b'\'');
+            out.push((i..end, SyntaxRole::String));
+            i = end;
+            continue;
+        }
+        if b == b'\'' {
+            let end = consume_single_quoted_literal(line, i);
+            out.push((i..end, SyntaxRole::String));
+            i = end;
+            continue;
+        }
+        if b == b'"' {
+            let end = consume_quoted(line, i, b'"');
+            out.push((i..end, SyntaxRole::String));
+            i = end;
+            continue;
+        }
+        if b.is_ascii_digit() {
+            let prev_ident = i > 0 && is_ident_cont(bytes[i - 1]);
+            if !prev_ident {
+                let end = consume_number(bytes, i);
+                out.push((i..end, SyntaxRole::Number));
+                i = end;
+                continue;
+            }
+        }
+        if is_ident_start(b) {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && is_ident_cont(bytes[i]) {
+                i += 1;
+            }
+            let word = &line[start..i];
+            if is_control_kw(word) || matches!(word, "do" | "done" | "esac" | "in") {
+                out.push((start..i, SyntaxRole::KeywordControl));
+            } else if matches!(
+                word,
+                "true" | "false" | "export" | "local" | "readonly" | "function"
+            ) {
+                out.push((start..i, SyntaxRole::Keyword));
+            }
+            continue;
+        }
+        let step = line[i..].chars().next().map_or(1, char::len_utf8);
+        i += step;
     }
-    lex_inline_values(line, 0, true, &mut out);
     out
 }
 
@@ -852,5 +1051,87 @@ mod tests {
         }
         assert_eq!(SyntaxRole::from_scope_id(0), None);
         assert_eq!(SyntaxRole::from_scope_id(999), None);
+    }
+
+    #[test]
+    fn lexes_utf8_rust_chars_escaped_kv_keys_json_numbers_and_posix_shell_quotes() {
+        let rust_line =
+            "let a = ('é', '🦀', '\\'', '\\x7f', '\\u{1F600}'); fn f<'a>(s: &'static str) {}";
+        let rs = tokenize_line("src/main.rs", rust_line);
+        let rs_strings: Vec<&str> = rs
+            .iter()
+            .filter(|(_, role)| *role == SyntaxRole::String)
+            .map(|(r, _)| &rust_line[r.clone()])
+            .collect();
+        assert_eq!(
+            rs_strings,
+            vec!["'é'", "'🦀'", "'\\''", "'\\x7f'", "'\\u{1F600}'"]
+        );
+        for (r, _) in &rs {
+            assert!(rust_line.is_char_boundary(r.start));
+            assert!(rust_line.is_char_boundary(r.end));
+        }
+
+        let toml = "\"a \\\"b\\\" = c\" = 1";
+        let ts = tokenize_line("Cargo.toml", toml);
+        assert!(
+            ts.iter()
+                .any(|(r, role)| toml[r.clone()].trim() == "\"a \\\"b\\\" = c\""
+                    && *role == SyntaxRole::Property)
+        );
+        assert!(
+            ts.iter()
+                .any(|(r, role)| &toml[r.clone()] == "=" && *role == SyntaxRole::Operator)
+        );
+        assert!(
+            ts.iter()
+                .any(|(r, role)| &toml[r.clone()] == "1" && *role == SyntaxRole::Number)
+        );
+
+        let yaml_sq = "'x:y': true";
+        let ys = tokenize_line("cfg.yaml", yaml_sq);
+        assert!(
+            ys.iter()
+                .any(|(r, role)| &yaml_sq[r.clone()] == "'x:y'" && *role == SyntaxRole::Property)
+        );
+        assert!(
+            ys.iter()
+                .any(|(r, role)| &yaml_sq[r.clone()] == "true" && *role == SyntaxRole::Keyword)
+        );
+
+        let yaml_dq = "\"k:1\": \"v\"";
+        let yds = tokenize_line("cfg.yaml", yaml_dq);
+        assert!(
+            yds.iter()
+                .any(|(r, role)| &yaml_dq[r.clone()] == "\"k:1\"" && *role == SyntaxRole::Property)
+        );
+        assert!(
+            yds.iter()
+                .any(|(r, role)| &yaml_dq[r.clone()] == "\"v\"" && *role == SyntaxRole::String)
+        );
+
+        let json = "{\"a\": -42, \"b\": -3.14e-2, \"c\": 1e+5}";
+        let js = tokenize_line("data.json", json);
+        let nums: Vec<&str> = js
+            .iter()
+            .filter(|(_, role)| *role == SyntaxRole::Number)
+            .map(|(r, _)| &json[r.clone()])
+            .collect();
+        assert_eq!(nums, vec!["-42", "-3.14e-2", "1e+5"]);
+
+        let sh = "echo 'foo\\' && echo \"a\\\"b\" $'it\\'s' foo#bar # trailing";
+        let ss = tokenize_line("run.sh", sh);
+        let sh_strings: Vec<&str> = ss
+            .iter()
+            .filter(|(_, role)| *role == SyntaxRole::String)
+            .map(|(r, _)| &sh[r.clone()])
+            .collect();
+        assert_eq!(sh_strings, vec!["'foo\\'", "\"a\\\"b\"", "$'it\\'s'"]);
+        let sh_comments: Vec<&str> = ss
+            .iter()
+            .filter(|(_, role)| *role == SyntaxRole::Comment)
+            .map(|(r, _)| &sh[r.clone()])
+            .collect();
+        assert_eq!(sh_comments, vec!["# trailing"]);
     }
 }
