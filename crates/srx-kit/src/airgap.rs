@@ -328,6 +328,81 @@ fn skip_st_string(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
     }
 }
 
+/// Maximum numbered optical Base45 QR frames for one `SyncFrontier` sheet.
+pub const OPTICAL_FRONTIER_MAX_FRAMES: u8 = 8;
+
+/// Fail-closed summary view for a decoded zero-RF optical Base45 QR `SyncFrontier` sheet.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpticalFrontierSurfaceView {
+    pub workspace_id: String,
+    pub repo_head_short: String,
+    pub frame_count: u8,
+    pub signature_verified: bool,
+    pub airgap_enforced: bool,
+}
+
+impl OpticalFrontierSurfaceView {
+    fn is_safe_workspace_byte(b: u8) -> bool {
+        b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')
+    }
+
+    /// Validates identifiers, short hex head, and QR frame count bounds fail-closed.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.workspace_id.is_empty() || self.workspace_id.len() > 64 {
+            return Err("workspace_id must be 1..=64 safe ASCII bytes".to_owned());
+        }
+        if !self.workspace_id.bytes().all(Self::is_safe_workspace_byte) {
+            return Err("workspace_id contains invalid characters".to_owned());
+        }
+        if !(4..=64).contains(&self.repo_head_short.len())
+            || !self.repo_head_short.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err("repo_head_short must be 4..=64 ASCII hex characters".to_owned());
+        }
+        if self.frame_count == 0 || self.frame_count > OPTICAL_FRONTIER_MAX_FRAMES {
+            return Err("frame_count must be within 1..=8".to_owned());
+        }
+        Ok(())
+    }
+
+    /// Builds a validated optical frontier view, rejecting unsafe input without mutation.
+    pub fn try_new(
+        workspace_id: &str,
+        repo_head_short: &str,
+        frame_count: u8,
+        signature_verified: bool,
+        airgap_enforced: bool,
+    ) -> Result<Self, String> {
+        let view = Self {
+            workspace_id: workspace_id.to_owned(),
+            repo_head_short: repo_head_short.to_owned(),
+            frame_count,
+            signature_verified,
+            airgap_enforced,
+        };
+        view.validate()?;
+        Ok(view)
+    }
+
+    /// Renders a sanitized one-line summary for CLI, TUI, desktop, web, mobile, and TV shells.
+    pub fn summary_line(&self) -> String {
+        let sig = if self.signature_verified {
+            "SIG:VERIFIED"
+        } else {
+            "SIG:UNVERIFIED"
+        };
+        let airgap = if self.airgap_enforced { " AIRGAP" } else { "" };
+        format!(
+            "[QR:{}/{} {sig}{airgap}] {} @ {}",
+            self.frame_count,
+            self.frame_count,
+            sanitize_lane_b_display(&self.workspace_id),
+            sanitize_lane_b_display(&self.repo_head_short),
+        )
+    }
+}
+
 /// Strips ANSI CSI/OSC/DCS/SOS/PM/APC escapes, 8-bit C1 sequences, 2-byte ESC sequences,
 /// C0/C1 control chars (except `\n` and `\t`), and BiDi/invisible/Unicode Tag chars.
 pub fn sanitize_lane_b_display(input: &str) -> String {
@@ -545,6 +620,44 @@ mod tests {
                     .is_err()
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn optical_frontier_surface_view_validates_and_formats_summary() -> Result<(), String> {
+        let verified = super::OpticalFrontierSurfaceView::try_new(
+            "ws-airgap-22",
+            "aaaaaaaaaaaa",
+            3,
+            true,
+            true,
+        )?;
+        assert_eq!(
+            verified.summary_line(),
+            "[QR:3/3 SIG:VERIFIED AIRGAP] ws-airgap-22 @ aaaaaaaaaaaa"
+        );
+        let unverified =
+            super::OpticalFrontierSurfaceView::try_new("ws-lan-01", "deadbeef", 1, false, false)?;
+        assert_eq!(
+            unverified.summary_line(),
+            "[QR:1/1 SIG:UNVERIFIED] ws-lan-01 @ deadbeef"
+        );
+        for bad_ws in ["", "ws<script>", "ws\u{202E}bad", " ws-padded "] {
+            assert!(
+                super::OpticalFrontierSurfaceView::try_new(bad_ws, "deadbeef", 1, true, true)
+                    .is_err()
+            );
+        }
+        assert!(super::OpticalFrontierSurfaceView::try_new("ws-01", "abc", 1, true, true).is_err());
+        assert!(
+            super::OpticalFrontierSurfaceView::try_new("ws-01", "xyz1", 1, true, true).is_err()
+        );
+        assert!(
+            super::OpticalFrontierSurfaceView::try_new("ws-01", "deadbeef", 0, true, true).is_err()
+        );
+        assert!(
+            super::OpticalFrontierSurfaceView::try_new("ws-01", "deadbeef", 9, true, true).is_err()
+        );
         Ok(())
     }
 }

@@ -57,9 +57,10 @@ pub mod zed_config;
 pub use airgap::{
     AIRGAP_BADGE_LOCAL, AirgapExportReceiptView, AirgapSurfaceView, DTN_TELEMETRY_WIRE_BYTES,
     DTN_TRANSPORT_WIRE_DISABLED, DTN_TRANSPORT_WIRE_GATT, DTN_TRANSPORT_WIRE_L2CAP_COC,
-    PROXIMITY_BADGE_ACTIVE, PROXIMITY_CONTROLLER_POWER_DISCLOSURE,
-    PROXIMITY_HOSTNAME_EXPOSURE_WARNING, PROXIMITY_OVERSIZE_FALLBACK_HINT,
-    ProximityPairingSheetView, ProximitySurfaceView, sanitize_lane_b_display,
+    OPTICAL_FRONTIER_MAX_FRAMES, OpticalFrontierSurfaceView, PROXIMITY_BADGE_ACTIVE,
+    PROXIMITY_CONTROLLER_POWER_DISCLOSURE, PROXIMITY_HOSTNAME_EXPOSURE_WARNING,
+    PROXIMITY_OVERSIZE_FALLBACK_HINT, ProximityPairingSheetView, ProximitySurfaceView,
+    sanitize_lane_b_display,
 };
 pub use blobs::{
     BlobExplainView, BlobSurfaceView, BlobTransferRow, BlobUiIntent, MAX_BLOB_LABEL_BYTES,
