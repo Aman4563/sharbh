@@ -2326,29 +2326,21 @@ pub fn dispatch_submitted_line(
                 return TuiLoopAction::Continue;
             }
             let path = Path::new(rest);
-            let meta = match std::fs::symlink_metadata(path) {
-                Ok(m) => m,
-                Err(e) => {
-                    app.push_chat_line(&format!("[import] {e}"));
-                    return TuiLoopAction::Continue;
-                }
-            };
-            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-                app.push_chat_line("[import] Refused: path must be a regular non-symlink file.");
-                return TuiLoopAction::Continue;
-            }
             const MAX_IMPORT_BYTES: u64 = 512 * 1024;
-            if meta.len() > MAX_IMPORT_BYTES {
-                app.push_chat_line("[import] Refused: snapshot exceeds 512 KiB limit.");
-                return TuiLoopAction::Continue;
-            }
-            let raw = match std::fs::read(path) {
-                Ok(bytes) => bytes,
-                Err(e) => {
-                    app.push_chat_line(&format!("[import] {e}"));
-                    return TuiLoopAction::Continue;
-                }
-            };
+            let raw =
+                match srx_sys::read_regular_file_capped(path, MAX_IMPORT_BYTES, "chat snapshot") {
+                    Ok(bytes) => bytes,
+                    Err(srx_sys::SysError::PathTraversal(_)) => {
+                        app.push_chat_line(
+                            "[import] Refused: path must be a regular non-symlink file.",
+                        );
+                        return TuiLoopAction::Continue;
+                    }
+                    Err(e) => {
+                        app.push_chat_line(&format!("[import] Refused: {e}"));
+                        return TuiLoopAction::Continue;
+                    }
+                };
             let snapshot: srx_proto::ChatSessionExportResp = match serde_json::from_slice(&raw) {
                 Ok(s) => s,
                 Err(e) => {

@@ -467,4 +467,37 @@ mod unix_tui_outliner_live_e2e {
         );
         assert!(after_tpl.contains("Blockers"), "after_tpl={after_tpl:?}");
     }
+
+    #[test]
+    fn outliner_safe_read_vault_file_rejects_symlinks_and_oversize() {
+        let vault = temp_dir("safe-read-vault");
+        let outside = temp_dir("safe-read-outside");
+        seed_vault(&vault.0);
+
+        let missing = srx_tui::TuiOutlinerState::safe_read_vault_file(&vault.0, "pages/missing.md")
+            .unwrap_or_else(|e| panic!("missing should be Ok(None): {e}"));
+        assert!(missing.is_none());
+
+        let regular = srx_tui::TuiOutlinerState::safe_read_vault_file(&vault.0, "pages/arch.md")
+            .unwrap_or_else(|e| panic!("regular should be Ok(Some): {e}"));
+        assert!(regular.is_some_and(|s| s.contains("Architecture overview")));
+
+        let secret_file = outside.0.join("secret.md");
+        fs::write(&secret_file, "- Secret outside vault\n")
+            .unwrap_or_else(|e| panic!("write outside: {e}"));
+        std::os::unix::fs::symlink(&secret_file, vault.0.join("pages/link.md"))
+            .unwrap_or_else(|e| panic!("symlink: {e}"));
+        assert!(
+            srx_tui::TuiOutlinerState::safe_read_vault_file(&vault.0, "pages/link.md").is_err(),
+            "symlink note must be rejected"
+        );
+
+        let huge = vec![b'x'; (600 * 1024) + 1];
+        fs::write(vault.0.join("pages/huge.md"), huge)
+            .unwrap_or_else(|e| panic!("write huge: {e}"));
+        assert!(
+            srx_tui::TuiOutlinerState::safe_read_vault_file(&vault.0, "pages/huge.md").is_err(),
+            "oversized note must be rejected"
+        );
+    }
 }

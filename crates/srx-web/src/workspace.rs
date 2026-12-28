@@ -14,57 +14,6 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-#[cfg(any(
-    target_os = "macos",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const UNIX_O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0o400000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0;
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NONBLOCK: i32 = 0x0004;
-#[cfg(target_os = "linux")]
-const UNIX_O_NONBLOCK: i32 = 0o4000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NONBLOCK: i32 = 0;
-
 pub(crate) const fn is_bidi_override(ch: char) -> bool {
     matches!(
         ch,
@@ -73,33 +22,19 @@ pub(crate) const fn is_bidi_override(ch: char) -> bool {
 }
 
 pub(crate) fn open_regular_nofollow(path: &Path) -> std::io::Result<fs::File> {
-    #[cfg(unix)]
-    let file = {
-        use std::os::unix::fs::OpenOptionsExt;
-        fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK)
-            .open(path)?
-    };
-    #[cfg(not(unix))]
-    let file = {
-        let meta = fs::symlink_metadata(path)?;
-        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "symlink or non-regular file rejected",
-            ));
-        }
-        fs::File::open(path)?
-    };
-    let meta = file.metadata()?;
-    if !meta.file_type().is_file() {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "non-regular file rejected",
+            "symlink or non-regular file rejected",
         ));
     }
-    Ok(file)
+    srx_sys::open_regular_read_nofollow(path).map_err(|e| match e {
+        srx_sys::SysError::PathTraversal(msg) => {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, msg)
+        }
+        other => std::io::Error::other(other.to_string()),
+    })
 }
 
 /// Maximum directory entries returned per explorer listing.

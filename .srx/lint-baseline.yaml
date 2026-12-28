@@ -130,9 +130,6 @@ crates:
     std::fs::create_dir_all: 1
     std::fs::remove_file: 1
     std::os::unix::fs::PermissionsExt::from_mode: 1
-  srx-tui:
-    std::fs::OpenOptions::open: 4
-    std::fs::read: 1
   srx-ui:
     std::fs::OpenOptions::open: 16
     std::fs::create_dir_all: 4
@@ -161,8 +158,6 @@ crates:
     std::os::unix::fs::PermissionsExt::from_mode: 1
   srx-web:
     std::fs::File::open: 1
-    std::fs::OpenOptions::open: 2
-    std::fs::read_to_string: 2
   srx-webview:
     std::fs::create_dir_all: 2
     std::fs::remove_file: 2

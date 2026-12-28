@@ -10589,6 +10589,7 @@ dependencies = [
  "srx-proto",
  "srx-pty",
  "srx-pty-sys",
+ "srx-sys",
  "thiserror 2.0.21",
 ]
 
@@ -10698,6 +10699,7 @@ dependencies = [
  "srx-kit",
  "srx-policy",
  "srx-proto",
+ "srx-sys",
  "thiserror 2.0.21",
  "zeroize",
 ]

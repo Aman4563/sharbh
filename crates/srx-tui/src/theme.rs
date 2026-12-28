@@ -13,40 +13,10 @@ use srx_icons::theme::{
 };
 use srx_kernel::parse_style_config_layers;
 use std::env;
-use std::fs::{self, OpenOptions};
-use std::io::Read;
 use std::path::PathBuf;
 
 /// Maximum accepted byte length for user style config (`config.toml`).
 const MAX_USER_CONFIG_BYTES: u64 = 64 * 1024;
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const UNIX_O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0o400000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0;
 
 /// Maximum accepted byte length for a data-only JSON theme document (`FF-064`).
 pub const MAX_THEME_JSON_BYTES: usize = 65_536;
@@ -386,35 +356,8 @@ fn user_config_path() -> Option<PathBuf> {
 }
 
 fn read_user_config_bounded(path: &std::path::Path) -> Option<String> {
-    let pre = fs::symlink_metadata(path).ok()?;
-    if pre.file_type().is_symlink()
-        || !pre.file_type().is_file()
-        || pre.len() > MAX_USER_CONFIG_BYTES
-    {
-        return None;
-    }
-    #[cfg(unix)]
-    let file = {
-        use std::os::unix::fs::OpenOptionsExt;
-        OpenOptions::new()
-            .read(true)
-            .custom_flags(UNIX_O_NOFOLLOW)
-            .open(path)
-            .ok()?
-    };
-    #[cfg(not(unix))]
-    let file = OpenOptions::new().read(true).open(path).ok()?;
-    let meta = file.metadata().ok()?;
-    if !meta.file_type().is_file() || meta.len() > MAX_USER_CONFIG_BYTES {
-        return None;
-    }
-    let mut buf = Vec::new();
-    file.take(MAX_USER_CONFIG_BYTES.saturating_add(1))
-        .read_to_end(&mut buf)
-        .ok()?;
-    if (buf.len() as u64) > MAX_USER_CONFIG_BYTES {
-        return None;
-    }
+    let buf =
+        srx_sys::read_regular_file_capped(path, MAX_USER_CONFIG_BYTES, "theme config").ok()?;
     String::from_utf8(buf).ok()
 }
 

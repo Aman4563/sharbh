@@ -1150,33 +1150,8 @@ pub fn inspect_tui_media_preview(
     if !canon_file.starts_with(&canon_root) {
         return Err("media path escapes workspace root".to_owned());
     }
-    #[cfg(unix)]
-    let file = {
-        use std::os::unix::fs::OpenOptionsExt;
-        #[cfg(any(
-            target_os = "macos",
-            target_os = "freebsd",
-            target_os = "openbsd",
-            target_os = "netbsd",
-            target_os = "dragonfly"
-        ))]
-        const O_NOFOLLOW: i32 = 0x0100;
-        #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-        const O_NOFOLLOW: i32 = 0o100000;
-        #[cfg(all(
-            target_os = "linux",
-            not(any(target_arch = "aarch64", target_arch = "arm"))
-        ))]
-        const O_NOFOLLOW: i32 = 0o400000;
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(O_NOFOLLOW)
-            .open(&canon_file)
-            .map_err(|_| "failed to open media file safely".to_owned())?
-    };
-    #[cfg(not(unix))]
-    let file =
-        std::fs::File::open(&canon_file).map_err(|_| "failed to open media file".to_owned())?;
+    let file = srx_sys::open_regular_read_nofollow(&canon_file)
+        .map_err(|_| "failed to open media file safely".to_owned())?;
     let byte_len = file
         .metadata()
         .map_err(|_| "media stat failed".to_owned())?

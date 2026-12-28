@@ -4881,43 +4881,15 @@ fn validate_tui_skill_topic(topic: &str) -> Result<(), String> {
     Ok(())
 }
 
-// Confined non-symlink bounded reader (`srx-tui` intentionally avoids depending on `srx-sys`).
-#[allow(clippy::disallowed_methods)]
 fn read_confined_skill_file(base: &Path, topic: &str) -> Option<String> {
-    use std::io::Read;
     let skill_dir = base.join(topic);
     let skill_meta = std::fs::symlink_metadata(&skill_dir).ok()?;
     if skill_meta.file_type().is_symlink() || !skill_meta.file_type().is_dir() {
         return None;
     }
     let path = skill_dir.join("SKILL.md");
-    let meta = std::fs::symlink_metadata(&path).ok()?;
-    if meta.file_type().is_symlink()
-        || !meta.file_type().is_file()
-        || meta.len() > MAX_TUI_SKILL_BYTES
-    {
-        return None;
-    }
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
-        let nofollow = 0x0100;
-        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "freebsd")))]
-        let nofollow = 0o400000;
-        opts.custom_flags(nofollow);
-    }
-    let file = opts.open(&path).ok()?;
-    let mut buf = String::new();
-    file.take(MAX_TUI_SKILL_BYTES + 1)
-        .read_to_string(&mut buf)
-        .ok()?;
-    if buf.len() as u64 > MAX_TUI_SKILL_BYTES {
-        return None;
-    }
-    Some(buf)
+    let buf = srx_sys::read_regular_file_capped(&path, MAX_TUI_SKILL_BYTES, "skill file").ok()?;
+    String::from_utf8(buf).ok()
 }
 
 /// Resolves a TUI `/skills <topic>` entry from built-in topics or confined workspace skill files.
@@ -4946,61 +4918,6 @@ pub fn resolve_tui_skill_topic(
 }
 
 const MAX_TUI_ORCA_YAML_BYTES: u64 = 65_536;
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const TUI_UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const TUI_UNIX_O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const TUI_UNIX_O_NOFOLLOW: i32 = 0o400000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const TUI_UNIX_O_NOFOLLOW: i32 = 0;
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const TUI_UNIX_O_NONBLOCK: i32 = 0x0004;
-#[cfg(target_os = "linux")]
-const TUI_UNIX_O_NONBLOCK: i32 = 0x0800;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const TUI_UNIX_O_NONBLOCK: i32 = 0;
 
 fn sanitize_and_redact_tui_text(input: &str) -> String {
     use srx_policy::SecretMatcher as _;
@@ -5056,7 +4973,6 @@ pub fn preview_tui_orca_yaml(
     path_arg: &str,
     workspace_root: Option<&Path>,
 ) -> Result<String, String> {
-    use std::io::Read as _;
     use std::path::Component;
 
     let Some(root) = workspace_root else {
@@ -5129,45 +5045,14 @@ pub fn preview_tui_orca_yaml(
         ));
     }
 
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.custom_flags(TUI_UNIX_O_NOFOLLOW | TUI_UNIX_O_NONBLOCK);
-    }
-    let file = opts
-        .open(&cur)
-        .map_err(|e| format!("cannot open '{rel}': {e}"))?;
-    let open_meta = file
-        .metadata()
-        .map_err(|e| format!("cannot stat open '{rel}': {e}"))?;
-    if !open_meta.file_type().is_file() {
-        return Err(format!("opened target is not a regular file: {rel}"));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt as _;
-        if (open_meta.dev(), open_meta.ino()) != (meta.dev(), meta.ino()) {
-            return Err(format!("file changed between stat and open: {rel}"));
-        }
-    }
-
     let canon_target =
         std::fs::canonicalize(&cur).map_err(|e| format!("cannot resolve '{rel}': {e}"))?;
     if !canon_target.starts_with(&canon_root) {
         return Err(format!("canonical path escapes workspace root: {rel}"));
     }
 
-    let mut bytes = Vec::new();
-    file.take(MAX_TUI_ORCA_YAML_BYTES + 1)
-        .read_to_end(&mut bytes)
+    let bytes = srx_sys::read_regular_file_capped(&canon_target, MAX_TUI_ORCA_YAML_BYTES, rel)
         .map_err(|e| format!("cannot read '{rel}': {e}"))?;
-    if bytes.len() as u64 > MAX_TUI_ORCA_YAML_BYTES {
-        return Err(format!(
-            "file exceeds {MAX_TUI_ORCA_YAML_BYTES} B limit: {rel}"
-        ));
-    }
     let raw = String::from_utf8(bytes).map_err(|_| format!("file is not valid UTF-8: {rel}"))?;
     let parsed = srx_kit::import_terminal_config(srx_kit::TerminalImportFormat::OrcaYaml, &raw)
         .map_err(|e| format!("invalid orca.yaml: {e}"))?;

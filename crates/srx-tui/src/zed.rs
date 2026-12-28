@@ -15,7 +15,6 @@ use srx_policy::{
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
-use std::io::Read;
 use std::path::{Component, Path};
 
 /// Maximum causal provenance operations cached in `srx-tui`.
@@ -26,75 +25,6 @@ pub const MAX_TUI_DELTA_WORKTREES: usize = 64;
 pub const MAX_TUI_DELTA_COMMENTS: usize = 256;
 const MAX_TUI_IGNORED_UNSAFE_KEYS: usize = 256;
 const MAX_ZED_FILE_BYTES: u64 = 256 * 1024;
-
-#[cfg(unix)]
-const UNIX_O_NOFOLLOW: i32 = {
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        0x0100
-    }
-    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-    {
-        0o100000
-    }
-    #[cfg(all(
-        target_os = "linux",
-        not(any(target_arch = "aarch64", target_arch = "arm"))
-    ))]
-    {
-        0o400000
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    )))]
-    {
-        0
-    }
-};
-
-#[cfg(unix)]
-const UNIX_O_NONBLOCK: i32 = {
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        0x0004
-    }
-    #[cfg(target_os = "linux")]
-    {
-        0x0800
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    )))]
-    {
-        0
-    }
-};
 
 fn scrub_text(raw: &str, max_bytes: usize) -> String {
     let mut out = String::with_capacity(raw.len().min(max_bytes));
@@ -161,37 +91,7 @@ fn is_safe_import_dir(dir: &Path) -> bool {
 }
 
 fn read_regular_capped(path: &Path) -> Option<String> {
-    let pre = fs::symlink_metadata(path).ok()?;
-    if pre.file_type().is_symlink() || !pre.file_type().is_file() || pre.len() > MAX_ZED_FILE_BYTES
-    {
-        return None;
-    }
-    let mut opts = fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
-    }
-    let file = opts.open(path).ok()?;
-    let post = file.metadata().ok()?;
-    if !post.file_type().is_file() || post.len() > MAX_ZED_FILE_BYTES {
-        return None;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (pre.dev(), pre.ino()) != (post.dev(), post.ino()) {
-            return None;
-        }
-    }
-    let mut buf = Vec::new();
-    file.take(MAX_ZED_FILE_BYTES + 1)
-        .read_to_end(&mut buf)
-        .ok()?;
-    if buf.len() as u64 > MAX_ZED_FILE_BYTES {
-        return None;
-    }
+    let buf = srx_sys::read_regular_file_capped(path, MAX_ZED_FILE_BYTES, "zed config").ok()?;
     String::from_utf8(buf).ok()
 }
 

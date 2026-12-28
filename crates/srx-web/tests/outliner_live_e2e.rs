@@ -1190,4 +1190,43 @@ mod unix_web_outliner_live_e2e {
             "toggled_disk={toggled_disk:?}"
         );
     }
+
+    #[test]
+    fn web_safe_read_vault_note_rejects_symlinks_and_oversize() {
+        let vault = temp_dir("web-safe-read-vault");
+        let outside = temp_dir("web-safe-read-outside");
+        seed_vault(&vault.0);
+
+        let missing = srx_web::outliner::safe_read_vault_note(&vault.0, "pages/missing.md")
+            .unwrap_or_else(|e| panic!("missing should be Ok(None): {e}"));
+        assert!(missing.is_none());
+
+        let regular = srx_web::outliner::safe_read_vault_note(&vault.0, "pages/arch.md")
+            .unwrap_or_else(|e| panic!("regular should be Ok(Some): {e}"));
+        assert!(regular.is_some_and(|(s, _)| s.contains("Architecture overview")));
+
+        let secret_file = outside.0.join("secret.md");
+        fs::write(&secret_file, "- Secret outside vault\n")
+            .unwrap_or_else(|e| panic!("write outside: {e}"));
+        std::os::unix::fs::symlink(&secret_file, vault.0.join("pages/link.md"))
+            .unwrap_or_else(|e| panic!("symlink: {e}"));
+        assert!(
+            matches!(
+                srx_web::outliner::safe_read_vault_note(&vault.0, "pages/link.md"),
+                Err(srx_web::WebError::Forbidden(_))
+            ),
+            "symlink note must return Forbidden"
+        );
+
+        let huge = vec![b'x'; (600 * 1024) + 1];
+        fs::write(vault.0.join("pages/huge.md"), huge)
+            .unwrap_or_else(|e| panic!("write huge: {e}"));
+        assert!(
+            matches!(
+                srx_web::outliner::safe_read_vault_note(&vault.0, "pages/huge.md"),
+                Err(srx_web::WebError::BadRequest(_))
+            ),
+            "oversized note must return BadRequest"
+        );
+    }
 }

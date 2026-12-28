@@ -132,75 +132,6 @@ const MAX_PROXIMITY_MUTATE_BODY_BYTES: usize = 4 * 1024;
 /// Maximum accepted body size for `/api/v1/daemon/blobs/{stop,explain}` (`4 KiB`).
 const MAX_BLOB_ACTION_BODY_BYTES: usize = 4 * 1024;
 
-#[cfg(unix)]
-const fn unix_o_nofollow() -> i32 {
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        0x0100
-    }
-    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-    {
-        0o100000
-    }
-    #[cfg(all(
-        target_os = "linux",
-        not(any(target_arch = "aarch64", target_arch = "arm"))
-    ))]
-    {
-        0o400000
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    )))]
-    {
-        0
-    }
-}
-
-#[cfg(unix)]
-const fn unix_o_nonblock() -> i32 {
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        0x0004
-    }
-    #[cfg(target_os = "linux")]
-    {
-        0x0800
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    )))]
-    {
-        0
-    }
-}
-
 fn is_confined_regular_file(root: &Path, segments: &[&str]) -> bool {
     if segments.is_empty() || !fs::metadata(root).is_ok_and(|m| m.is_dir()) {
         return false;
@@ -259,38 +190,8 @@ fn read_confined_workspace_utf8(
             ));
         }
     }
-    let mut opts = fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
-    }
-    let file = opts
-        .open(&cursor)
-        .map_err(|e| WebError::BadRequest(format!("Failed opening IDE config file: {e}")))?;
-    let opened_meta = file
-        .metadata()
-        .map_err(|e| WebError::BadRequest(format!("Failed stating IDE config file: {e}")))?;
-    if !opened_meta.file_type().is_file() {
-        return Err(WebError::BadRequest(
-            "Refusing symlink or non-regular IDE config file.".to_owned(),
-        ));
-    }
-    if opened_meta.len() > max_bytes {
-        return Err(WebError::BadRequest(format!(
-            "IDE config file exceeds {max_bytes} byte limit."
-        )));
-    }
-    let mut buf = Vec::new();
-    file.take(max_bytes.saturating_add(1))
-        .read_to_end(&mut buf)
+    let buf = srx_sys::read_regular_file_capped(&cursor, max_bytes, "IDE config file")
         .map_err(|e| WebError::BadRequest(format!("Failed reading IDE config file: {e}")))?;
-    if (buf.len() as u64) > max_bytes {
-        return Err(WebError::BadRequest(format!(
-            "IDE config file exceeds {max_bytes} byte limit."
-        )));
-    }
     String::from_utf8(buf)
         .map(Some)
         .map_err(|e| WebError::BadRequest(format!("IDE config file is not valid UTF-8: {e}")))
@@ -369,7 +270,8 @@ impl WebServer {
         let mut auth = WebAuthState::new();
         if is_loopback_bind(&cfg.bind)
             && let Some(path) = cfg.surface_config_path.as_deref()
-            && let Ok(text) = fs::read_to_string(path)
+            && let Ok(bytes) = srx_sys::read_regular_file_capped(path, 64 * 1024, "surface config")
+            && let Ok(text) = String::from_utf8(bytes)
         {
             let surf = srx_kit::read_user_global_surface_config_from_text(&text);
             let density = surf.density.unwrap_or(srx_proto::UiDensity::Normal);
@@ -4571,11 +4473,9 @@ fn dispatch(
             }
             if let Some(root) = cfg.workspace_dir.as_deref() {
                 let settings_path = root.join(".zed").join("settings.json");
-                if let Ok(meta) = fs::symlink_metadata(&settings_path)
-                    && !meta.file_type().is_symlink()
-                    && meta.file_type().is_file()
-                    && meta.len() <= 256 * 1024
-                    && let Ok(raw) = fs::read_to_string(&settings_path)
+                if let Ok(bytes) =
+                    srx_sys::read_regular_file_capped(&settings_path, 256 * 1024, "zed settings")
+                    && let Ok(raw) = String::from_utf8(bytes)
                 {
                     let (sanitized_raw, stripped_appearance) =
                         sanitize_workspace_zed_settings(&raw);

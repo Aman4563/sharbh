@@ -15,6 +15,7 @@ workspace = true
 srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
 srx-kernel.workspace = true
+srx-sys.workspace = true
 srx-kit = { workspace = true, features = ["std", "editor"] }
 srx-editor = { workspace = true, default-features = false }
 srx-icons = { workspace = true, default-features = false }

@@ -27,59 +27,6 @@ pub const MAX_TUI_REL_PATH_BYTES: usize = 1_024;
 /// Maximum path segment depth accepted for a relative workspace path.
 pub const MAX_TUI_PATH_DEPTH: usize = 64;
 
-#[cfg(any(
-    target_os = "macos",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const UNIX_O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0o400000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0;
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NONBLOCK: i32 = 0x0004;
-#[cfg(target_os = "linux")]
-const UNIX_O_NONBLOCK: i32 = 0x0800;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NONBLOCK: i32 = 0;
-
 /// Single bounded workspace search hit for terminal display.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuiSearchHit {
@@ -214,23 +161,9 @@ fn validate_rel_segments(rel_path: &str) -> Result<Vec<&str>, TuiError> {
 }
 
 fn open_regular_nofollow(path: &Path) -> Result<File, TuiError> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK)
-            .open(path)
-            .map_err(|e| TuiError::RenderFailed {
-                detail: format!("cannot open file safely: {e}"),
-            })
-    }
-    #[cfg(not(unix))]
-    {
-        File::open(path).map_err(|e| TuiError::RenderFailed {
-            detail: format!("cannot open file: {e}"),
-        })
-    }
+    srx_sys::open_regular_read_nofollow(path).map_err(|e| TuiError::RenderFailed {
+        detail: format!("cannot open file safely: {e}"),
+    })
 }
 
 /// Reads a bounded UTF-8 window from a regular non-symlink file beneath `root`.

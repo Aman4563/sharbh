@@ -147,13 +147,11 @@ pub(crate) fn read_configured_vault_settings(vault_root: Option<&Path>) -> TuiVa
         return settings;
     };
     let overlay_path = root.join(".srx").join("logseq.toml");
-    let Ok(meta) = std::fs::symlink_metadata(&overlay_path) else {
+    let Ok(bytes) = srx_sys::read_regular_file_capped(&overlay_path, 64 * 1024, "outliner config")
+    else {
         return settings;
     };
-    if !meta.file_type().is_file() || meta.len() > 64 * 1024 {
-        return settings;
-    }
-    let Ok(text) = std::fs::read_to_string(&overlay_path) else {
+    let Ok(text) = String::from_utf8(bytes) else {
         return settings;
     };
     let mut in_outliner = false;
@@ -466,7 +464,13 @@ impl TuiOutlinerState {
                 "file exceeds {MAX_TUI_OUTLINER_FILE_BYTES}-byte outliner limit"
             ));
         }
-        let text = std::fs::read_to_string(&candidate).map_err(|e| format!("read failed: {e}"))?;
+        let bytes = srx_sys::read_regular_file_capped(
+            &candidate,
+            MAX_TUI_OUTLINER_FILE_BYTES,
+            "outliner note",
+        )
+        .map_err(|e| format!("read failed: {e}"))?;
+        let text = String::from_utf8(bytes).map_err(|e| format!("read failed: {e}"))?;
         Ok(Some(text))
     }
 
