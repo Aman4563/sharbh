@@ -462,6 +462,10 @@ impl SharbhDesktopView {
                     }
                     "b" => {
                         self.sidebar_collapsed = !self.sidebar_collapsed;
+                        if self.shell.layout.mode == srx_kit::WorkspaceMode::ThreadFirst {
+                            self.sync_tab_strip_guards();
+                            let _ = crate::gpui::tabs::toggle_strip_shortcut(&mut self.tab_strip);
+                        }
                         self.persist_workbench_layout();
                         self.status_message = if self.sidebar_collapsed {
                             "Sidebar hidden.".to_owned()
@@ -539,6 +543,10 @@ impl SharbhDesktopView {
                 }
                 "b" if !shift => {
                     self.sidebar_collapsed = !self.sidebar_collapsed;
+                    if self.shell.layout.mode == srx_kit::WorkspaceMode::ThreadFirst {
+                        self.sync_tab_strip_guards();
+                        let _ = crate::gpui::tabs::toggle_strip_shortcut(&mut self.tab_strip);
+                    }
                     self.persist_workbench_layout();
                     return true;
                 }
@@ -587,6 +595,10 @@ impl SharbhDesktopView {
                     }
                     "b" if !shift => {
                         self.sidebar_collapsed = !self.sidebar_collapsed;
+                        if self.shell.layout.mode == srx_kit::WorkspaceMode::ThreadFirst {
+                            self.sync_tab_strip_guards();
+                            let _ = crate::gpui::tabs::toggle_strip_shortcut(&mut self.tab_strip);
+                        }
                         self.persist_workbench_layout();
                         return true;
                     }
@@ -770,6 +782,10 @@ impl SharbhDesktopView {
         }
         if mod_primary && !shift && lower_key == "b" {
             self.sidebar_collapsed = !self.sidebar_collapsed;
+            if self.shell.layout.mode == srx_kit::WorkspaceMode::ThreadFirst {
+                self.sync_tab_strip_guards();
+                let _ = crate::gpui::tabs::toggle_strip_shortcut(&mut self.tab_strip);
+            }
             self.persist_workbench_layout();
             self.status_message = if self.sidebar_collapsed {
                 "Sidebar hidden.".to_owned()

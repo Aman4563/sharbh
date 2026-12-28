@@ -3323,6 +3323,24 @@ impl DesktopDaemonClient {
         call_json(&mut client, CMD_SETTINGS_UPDATE, req)
     }
 
+    /// Lists discovered local, cloud-proxy, and BYO ACP backends (`CMD_CHAT_BACKEND_LIST`, `0x00F3`).
+    #[cfg(unix)]
+    pub fn chat_backend_list(&self) -> Result<srx_proto::ChatBackendListResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(
+            &mut client,
+            srx_proto::CMD_CHAT_BACKEND_LIST,
+            &serde_json::json!({}),
+        )
+    }
+
+    #[cfg(not(unix))]
+    pub fn chat_backend_list(&self) -> Result<srx_proto::ChatBackendListResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     /// Sends a live prompt (or read-only `/btw`) to `srxd` (`CMD_CHAT_PROMPT`).
     #[cfg(unix)]
     pub fn send_chat_prompt(
@@ -3331,6 +3349,16 @@ impl DesktopDaemonClient {
     ) -> Result<srx_proto::ChatPromptResp, SurfaceError> {
         let mut client = self.connect()?;
         call_json(&mut client, srx_proto::CMD_CHAT_PROMPT, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn send_chat_prompt(
+        &self,
+        _req: &srx_proto::ChatPromptReq,
+    ) -> Result<srx_proto::ChatPromptResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
     }
 
     /// Syncs pinned session order across desktop and mobile (`CMD_PIN_SYNC`).
@@ -6273,6 +6301,163 @@ fn dispatch_batch(batch: MockDeliveryBatch) {
 #[derive(Default)]
 pub struct MockEchoBackendDriver {
     state: std::sync::Mutex<MockEchoState>,
+}
+
+struct ChatEventSubHandle {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for ChatEventSubHandle {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Live UDS-backed [`BackendDriver`] connecting GPUI presenters to `srxd`.
+pub struct LiveDaemonBackendDriver {
+    client: DesktopDaemonClient,
+    subs: std::sync::Mutex<Vec<ChatEventSubHandle>>,
+}
+
+impl LiveDaemonBackendDriver {
+    /// Wraps a [`DesktopDaemonClient`] with clean background push-thread lifecycle tracking.
+    #[must_use]
+    pub fn new(client: DesktopDaemonClient) -> Self {
+        Self {
+            client,
+            subs: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Returns a reference to the underlying [`DesktopDaemonClient`].
+    #[must_use]
+    pub const fn client(&self) -> &DesktopDaemonClient {
+        &self.client
+    }
+}
+
+impl BackendDriver for LiveDaemonBackendDriver {
+    fn list_backends(&self) -> Result<srx_proto::ChatBackendListResp, SurfaceError> {
+        self.client.chat_backend_list()
+    }
+
+    fn start_turn(
+        &self,
+        req: &srx_proto::ChatPromptReq,
+    ) -> Result<srx_proto::ChatPromptResp, SurfaceError> {
+        self.client.send_chat_prompt(req)
+    }
+
+    fn cancel_turn(&self, session_id: &str, _turn_id: &str) -> Result<(), SurfaceError> {
+        self.client.interrupt_chat(session_id)
+    }
+
+    #[cfg(unix)]
+    fn subscribe_events(
+        &self,
+        last_seq: u64,
+        on_event: ChatEventCallback,
+        wakeup: Option<WorkerWakeupFn>,
+    ) -> Result<(), SurfaceError> {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_bg = std::sync::Arc::clone(&stop);
+        let client = self.client.clone();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), SurfaceError>>();
+        let handle = std::thread::Builder::new()
+            .name("srx-ui-chat-events".to_owned())
+            .spawn(move || {
+                let mut conn = match client.connect() {
+                    Ok(c) => c,
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(e));
+                        return;
+                    }
+                };
+                let body = match serde_json::to_vec(&srx_proto::EventsSubscribeReq {
+                    last_seq,
+                    topics: vec!["chat".to_owned(), "approval".to_owned()],
+                }) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(SurfaceError::Platform(e.to_string())));
+                        return;
+                    }
+                };
+                if let Err(e) = conn.call_raw(srx_proto::CMD_EVENTS_SUBSCRIBE, body) {
+                    let _ = ready_tx.send(Err(SurfaceError::Platform(e.to_string())));
+                    return;
+                }
+                if let Err(e) = conn.set_read_timeout(Some(std::time::Duration::from_millis(100))) {
+                    let _ = ready_tx.send(Err(SurfaceError::Platform(e.to_string())));
+                    return;
+                }
+                let _ = ready_tx.send(Ok(()));
+                while !stop_bg.load(std::sync::atomic::Ordering::Relaxed) {
+                    match conn.try_recv_push() {
+                        Ok(Some((_hdr, env))) if env.kind == srx_proto::CMD_EVENTS_SUBSCRIBE => {
+                            let Ok(frame) = serde_json::from_slice::<srx_proto::DaemonEventFrame>(
+                                &env.body_bytes,
+                            ) else {
+                                continue;
+                            };
+                            if let Ok(mut ev) = serde_json::from_str::<srx_proto::ChatStreamEvent>(
+                                &frame.payload_json,
+                            ) {
+                                if ev.seq == 0 {
+                                    ev.seq = frame.seq;
+                                }
+                                on_event(ev);
+                                if let Some(ref cb) = wakeup {
+                                    cb();
+                                }
+                            }
+                        }
+                        Ok(Some(_)) | Ok(None) => continue,
+                        Err(_) => break,
+                    }
+                }
+            })
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+
+        match ready_rx.recv() {
+            Ok(Ok(())) => {
+                let mut subs = self.subs.lock().unwrap_or_else(|e| e.into_inner());
+                subs.push(ChatEventSubHandle {
+                    stop,
+                    handle: Some(handle),
+                });
+                Ok(())
+            }
+            Ok(Err(e)) => {
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                let _ = handle.join();
+                Err(e)
+            }
+            Err(_) => {
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                let _ = handle.join();
+                Err(SurfaceError::Platform(
+                    "chat event subscriber failed to initialize".to_owned(),
+                ))
+            }
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn subscribe_events(
+        &self,
+        _last_seq: u64,
+        _on_event: ChatEventCallback,
+        _wakeup: Option<WorkerWakeupFn>,
+    ) -> Result<(), SurfaceError> {
+        Err(SurfaceError::Platform(
+            "chat push requires unix socket".to_owned(),
+        ))
+    }
 }
 
 impl MockEchoBackendDriver {

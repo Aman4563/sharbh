@@ -260,6 +260,9 @@ pub struct SharbhDesktopView {
     pub chat_stream: crate::gpui::chat_stream::ChatStreamCoordinator,
     pub chat_timeline: crate::gpui::markdown::IncrementalMarkdownDoc,
     pub chat_composer_model: crate::gpui::composer::ComposerModel,
+    pub chat_backends: Vec<srx_proto::ChatBackendEntry>,
+    pub selected_backend_id: Option<String>,
+    pub(crate) monotonic_origin: std::time::Instant,
     #[allow(dead_code)]
     pub(crate) platform_subscriptions: Vec<Subscription>,
 }
@@ -739,6 +742,9 @@ impl SharbhDesktopView {
             chat_stream,
             chat_timeline: crate::gpui::markdown::IncrementalMarkdownDoc::new(chat_timeline_root),
             chat_composer_model,
+            chat_backends: Vec::new(),
+            selected_backend_id: None,
+            monotonic_origin: std::time::Instant::now(),
             platform_subscriptions: Vec::new(),
         };
         if let Some(dir) = view.shell.daemon_state_dir()
@@ -1177,8 +1183,26 @@ impl Render for SharbhDesktopView {
                     this.shell.focus_modality = srx_kit::FocusModality::Pointer;
                 }),
             )
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                if this.update_resize(ev.position) {
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
+                let mut dirty = this.update_resize(ev.position);
+                if this.shell.layout.mode == WorkspaceMode::ThreadFirst {
+                    let pos = match this.tab_strip.orientation {
+                        srx_kit::TabStripOrientation::Horizontal => f32::from(ev.position.y),
+                        srx_kit::TabStripOrientation::Vertical => f32::from(ev.position.x),
+                    };
+                    let now_ms = this.monotonic_origin.elapsed().as_millis() as u64;
+                    this.sync_tab_strip_guards();
+                    if this.edge_hot_zone.update_pointer(
+                        pos,
+                        now_ms,
+                        cfg!(target_os = "macos"),
+                        window.is_fullscreen(),
+                        &mut this.tab_strip,
+                    ) {
+                        dirty = true;
+                    }
+                }
+                if dirty {
                     cx.notify();
                 }
             }))
@@ -1300,8 +1324,26 @@ impl Render for SharbhDesktopView {
             .min_w_0()
             .overflow_hidden()
             .child(center);
+        let _ = self.drain_chat_stream_into_timeline();
+        let show_left_rail = if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
+            match self.tab_strip.orientation {
+                srx_kit::TabStripOrientation::Vertical => {
+                    !self.sidebar_collapsed
+                        && (self.tab_strip.visibility == srx_kit::TabStripVisibility::Pinned
+                            || self.tab_strip.revealed)
+                        && !clamped_docks.rail_collapsed
+                }
+                srx_kit::TabStripOrientation::Horizontal => {
+                    !self.sidebar_collapsed
+                        && self.tab_strip.visibility == srx_kit::TabStripVisibility::Pinned
+                        && !clamped_docks.rail_collapsed
+                }
+            }
+        } else {
+            !self.sidebar_collapsed && !clamped_docks.rail_collapsed
+        };
         let mut middle = div().flex().flex_row().flex_1().min_h_0().min_w_0();
-        if !self.sidebar_collapsed && !clamped_docks.rail_collapsed {
+        if show_left_rail {
             middle = middle
                 .child(crate::gpui::rail::render_rail(
                     self,

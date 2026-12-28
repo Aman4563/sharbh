@@ -7800,3 +7800,76 @@ fn gpui_sublime_wave5m_tab_history_folds_and_project_macro_imports()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn workbench_live_timeline_toggle_palette_shortcuts_and_backend_state() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert_eq!(view.shell.layout.mode, WorkspaceMode::ThreadFirst);
+    assert_eq!(
+        view.tab_strip.orientation,
+        srx_kit::TabStripOrientation::Vertical
+    );
+
+    // Palette actions toggle orientation and auto-hide cleanly.
+    assert!(
+        view.execute_palette_action("view: toggle tab strip orientation")
+            .is_ok()
+    );
+    assert_eq!(
+        view.tab_strip.orientation,
+        srx_kit::TabStripOrientation::Horizontal
+    );
+    assert!(
+        view.execute_palette_action("view: toggle tab strip auto-hide")
+            .is_ok()
+    );
+    assert_eq!(
+        view.tab_strip.visibility,
+        srx_kit::TabStripVisibility::AutoHide
+    );
+
+    // Sidebar toggle syncs tab_strip reveal state in ThreadFirst mode.
+    let before_revealed = view.tab_strip.revealed;
+    assert!(view.execute_palette_action("view: toggle sidebar").is_ok());
+    assert_ne!(view.tab_strip.revealed, before_revealed);
+
+    // Timeline blocks and collapsible rows toggle deterministically.
+    let think_id = view.chat_timeline.push_thinking("Thinking", "step 1");
+    let tool_id = view.chat_timeline.push_tool_output("Tool c1", "ok");
+    view.chat_timeline
+        .push_delta("# Title\n\n```rs\nlet x = 1;\n```\n");
+    view.chat_timeline.seal_turn();
+    assert!(view.chat_timeline.block_count() >= 4);
+    assert!(view.chat_timeline.toggle_row(think_id));
+    assert!(view.chat_timeline.toggle_row(tool_id));
+
+    // Composer paste chip removal, streaming toggle, and backend selection work.
+    let huge = "line of output\n".repeat(400);
+    let collapsed = view
+        .chat_composer_model
+        .insert_text(&huge)
+        .unwrap_or_else(|e| panic!("insert_text: {e}"));
+    assert!(collapsed);
+    assert_eq!(view.chat_composer_model.chips().len(), 1);
+    let chip_id = view.chat_composer_model.chips()[0].id;
+    assert!(view.chat_composer_model.remove_chip(chip_id));
+    assert!(view.chat_composer_model.chips().is_empty());
+
+    assert!(!view.chat_composer_model.is_streaming());
+    view.chat_composer_model.set_streaming(true);
+    assert!(view.chat_composer_model.is_streaming());
+    view.chat_composer_model.set_streaming(false);
+
+    view.chat_backends.push(srx_proto::ChatBackendEntry {
+        profile_id: "local".to_owned(),
+        label: "Local".to_owned(),
+        provider_id: "ollama".to_owned(),
+        trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+        available: true,
+        models: vec!["qwen".to_owned()],
+        keyring_ref: None,
+        detail: None,
+    });
+    view.selected_backend_id = Some("local".to_owned());
+    assert_eq!(view.selected_backend_id.as_deref(), Some("local"));
+}

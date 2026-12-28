@@ -70,6 +70,12 @@ impl SharbhDesktopView {
             ("New Interactive Terminal", "Cmd+T", "terminal"),
             ("Toggle Terminal Split", "Cmd+\\", "split-h"),
             ("Toggle Left Rail", "Cmd+B", "panel-left"),
+            ("View: Toggle Tab Strip Orientation", "Workbench", "split-h"),
+            (
+                "View: Toggle Tab Strip Auto-Hide",
+                "Workbench",
+                "panel-left",
+            ),
             ("Toggle Right Inspector", "Cmd+Shift+I", "panel-right"),
             ("Open Approvals & Gates", "Inspector", "shield"),
             ("Open Diff Review", "Inspector", "diff"),
@@ -483,6 +489,18 @@ impl SharbhDesktopView {
             }
             "Toggle Left Rail" => {
                 self.sidebar_collapsed = !self.sidebar_collapsed;
+                if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
+                    self.sync_tab_strip_guards();
+                    let _ = crate::gpui::tabs::toggle_strip_shortcut(&mut self.tab_strip);
+                }
+            }
+            "View: Toggle Tab Strip Orientation" => {
+                let res = self.execute_palette_action("view: toggle tab strip orientation");
+                self.apply_action_status(res);
+            }
+            "View: Toggle Tab Strip Auto-Hide" => {
+                let res = self.execute_palette_action("view: toggle tab strip auto-hide");
+                self.apply_action_status(res);
             }
             "Toggle Right Inspector" => self.toggle_inspector(None),
             "Open Approvals & Gates" => {
@@ -2856,6 +2874,10 @@ impl SharbhDesktopView {
             }
             "view: toggle sidebar" => {
                 self.sidebar_collapsed = !self.sidebar_collapsed;
+                if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
+                    self.sync_tab_strip_guards();
+                    let _ = crate::gpui::tabs::toggle_strip_shortcut(&mut self.tab_strip);
+                }
                 self.status_message = format!(
                     "Sidebar {}.",
                     if self.sidebar_collapsed {
@@ -2864,6 +2886,16 @@ impl SharbhDesktopView {
                         "shown"
                     }
                 );
+            }
+            "view: toggle tab strip orientation" => {
+                self.toggle_tab_strip_orientation();
+                self.status_message =
+                    format!("Tab strip orientation: {:?}.", self.tab_strip.orientation);
+            }
+            "view: toggle tab strip auto-hide" => {
+                self.toggle_tab_strip_auto_hide();
+                self.status_message =
+                    format!("Tab strip visibility: {:?}.", self.tab_strip.visibility);
             }
             "view: toggle breadcrumbs" => {
                 self.breadcrumbs_visible = !self.breadcrumbs_visible;

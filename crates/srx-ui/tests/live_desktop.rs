@@ -2336,4 +2336,384 @@ mod unix_desktop_tests {
         assert_eq!(shell.offscreen_targets.allocated_bytes(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn desktop_workbench_live_backend_driver_streams_chat_over_uds() {
+        use srx_proto::{
+            BackendTrustTier, CMD_CHAT_BACKEND_LIST, CMD_CHAT_INTERRUPT, CMD_CHAT_PROMPT,
+            CMD_EVENTS_SUBSCRIBE, ChatBackendEntry, ChatBackendListResp, ChatPromptReq,
+            ChatPromptResp, ChatStreamEvent, ChatStreamEventKind, ClientHello, DaemonEventFrame,
+            InboxDeliveryMode,
+        };
+        use srx_ui::{
+            BackendDriver, DesktopDaemonClient, LiveDaemonBackendDriver,
+            main_thread_ipc_calls_total,
+        };
+        use std::os::unix::net::UnixListener;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let dir = temp_dir("ui-live-chat-stream");
+        let sock_path = dir.join("client.sock");
+        let listener = UnixListener::bind(&sock_path).unwrap_or_else(|e| panic!("bind: {e}"));
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_srv = Arc::clone(&stop);
+        let (push_tx, push_rx) = std::sync::mpsc::channel::<ChatStreamEvent>();
+        let push_rx = Arc::new(Mutex::new(push_rx));
+
+        let server_handle = std::thread::spawn(move || {
+            let _ = listener.set_nonblocking(true);
+            let mut conns = Vec::new();
+            while !stop_srv.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ =
+                            stream.set_read_timeout(Some(std::time::Duration::from_millis(200)));
+                        let stop_c = Arc::clone(&stop_srv);
+                        let push_tx_c = push_tx.clone();
+                        let push_rx_c = Arc::clone(&push_rx);
+                        conns.push(std::thread::spawn(move || {
+                            let mut recv_seq = StreamSeqTracker::new();
+                            let Ok((_h, env)) = read_wire_frame(&mut stream, true, &mut recv_seq)
+                            else {
+                                return;
+                            };
+                            if env.kind != KIND_CLIENT_HELLO {
+                                return;
+                            }
+                            let Ok(_ch) = postcard::from_bytes::<ClientHello>(&env.body_bytes)
+                            else {
+                                return;
+                            };
+                            let sh = ServerHello {
+                                negotiated: ProtoVersion::CURRENT,
+                                daemon_nonce: [7u8; 32],
+                                requires_reconnect_mac: false,
+                                session_caps: 0,
+                            };
+                            let Ok(sh_bytes) = postcard::to_allocvec(&sh) else {
+                                return;
+                            };
+                            let sh_env = RpcEnvelope {
+                                proto_version: ProtoVersion::CURRENT,
+                                kind: KIND_SERVER_HELLO,
+                                body_bytes: sh_bytes,
+                                ext_bytes: Vec::new(),
+                            };
+                            if write_wire_frame(
+                                &mut stream,
+                                SocketPlane::Client,
+                                FrameFlags::empty(),
+                                0,
+                                &sh_env,
+                                true,
+                            )
+                            .is_err()
+                            {
+                                return;
+                            }
+                            if read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                                return;
+                            }
+                            let mut send_seq = 1u64;
+                            while !stop_c.load(Ordering::Acquire) {
+                                let req = match read_wire_frame(&mut stream, false, &mut recv_seq) {
+                                    Ok((_hdr, req)) => req,
+                                    Err(err) => {
+                                        let msg = err.to_string().to_ascii_lowercase();
+                                        if msg.contains("timed out")
+                                            || msg.contains("would block")
+                                        {
+                                            continue;
+                                        }
+                                        break;
+                                    }
+                                };
+                                match req.kind {
+                                    CMD_CHAT_BACKEND_LIST => {
+                                        let resp = ChatBackendListResp {
+                                            egress_tier: EgressTier::AirgapLocal,
+                                            backends: vec![ChatBackendEntry {
+                                                profile_id: "local-ollama".to_owned(),
+                                                label: "Ollama Local".to_owned(),
+                                                provider_id: "ollama".to_owned(),
+                                                trust_tier: BackendTrustTier::NativeLocal,
+                                                available: true,
+                                                models: vec!["qwen2.5-coder".to_owned()],
+                                                keyring_ref: None,
+                                                detail: Some("loopback".to_owned()),
+                                            }],
+                                        };
+                                        let body = serde_json::to_vec(&resp).unwrap_or_default();
+                                        let out = RpcEnvelope {
+                                            proto_version: ProtoVersion::CURRENT,
+                                            kind: CMD_CHAT_BACKEND_LIST,
+                                            body_bytes: body,
+                                            ext_bytes: Vec::new(),
+                                        };
+                                        let _ = write_wire_frame(
+                                            &mut stream,
+                                            SocketPlane::Client,
+                                            FrameFlags::empty(),
+                                            send_seq,
+                                            &out,
+                                            false,
+                                        );
+                                        send_seq += 1;
+                                    }
+                                    CMD_CHAT_PROMPT => {
+                                        let p: ChatPromptReq =
+                                            serde_json::from_slice(&req.body_bytes)
+                                                .unwrap_or_else(|e| panic!("prompt req: {e}"));
+                                        let _ = push_tx_c.send(ChatStreamEvent {
+                                            seq: 0,
+                                            session_id: p.session_id.clone(),
+                                            turn_id: "t-1".to_owned(),
+                                            trust_tier: BackendTrustTier::NativeLocal,
+                                            kind: ChatStreamEventKind::ReasoningDelta {
+                                                text: "checking files".to_owned(),
+                                            },
+                                        });
+                                        let _ = push_tx_c.send(ChatStreamEvent {
+                                            seq: 0,
+                                            session_id: p.session_id.clone(),
+                                            turn_id: "t-1".to_owned(),
+                                            trust_tier: BackendTrustTier::NativeLocal,
+                                            kind: ChatStreamEventKind::TextDelta {
+                                                text: "# Hello\n\n```rs\nfn main() {}\n```\n"
+                                                    .to_owned(),
+                                            },
+                                        });
+                                        let _ = push_tx_c.send(ChatStreamEvent {
+                                            seq: 0,
+                                            session_id: p.session_id.clone(),
+                                            turn_id: "t-1".to_owned(),
+                                            trust_tier: BackendTrustTier::NativeLocal,
+                                            kind: ChatStreamEventKind::ToolCallOutput {
+                                                call_id: "c1".to_owned(),
+                                                inline_output: Some("ok".to_owned()),
+                                                cas_digest: None,
+                                                total_bytes: 2,
+                                            },
+                                        });
+                                        let _ = push_tx_c.send(ChatStreamEvent {
+                                            seq: 0,
+                                            session_id: p.session_id.clone(),
+                                            turn_id: "t-1".to_owned(),
+                                            trust_tier: BackendTrustTier::NativeLocal,
+                                            kind: ChatStreamEventKind::TurnCompleted {
+                                                tokens_in: 4,
+                                                tokens_out: 8,
+                                                ttft_ms: 12,
+                                            },
+                                        });
+                                        let resp = ChatPromptResp {
+                                            session_id: p.session_id,
+                                            inbox_id: None,
+                                            delivery: "steer".to_owned(),
+                                            btw: false,
+                                            assistant_text: "ok".to_owned(),
+                                            turn_index: Some(1),
+                                            model_id: "qwen2.5-coder".to_owned(),
+                                            tainted: false,
+                                        };
+                                        let body = serde_json::to_vec(&resp).unwrap_or_default();
+                                        let out = RpcEnvelope {
+                                            proto_version: ProtoVersion::CURRENT,
+                                            kind: CMD_CHAT_PROMPT,
+                                            body_bytes: body,
+                                            ext_bytes: Vec::new(),
+                                        };
+                                        let _ = write_wire_frame(
+                                            &mut stream,
+                                            SocketPlane::Client,
+                                            FrameFlags::empty(),
+                                            send_seq,
+                                            &out,
+                                            false,
+                                        );
+                                        send_seq += 1;
+                                    }
+                                    CMD_CHAT_INTERRUPT => {
+                                        let _ = push_tx_c.send(ChatStreamEvent {
+                                            seq: 0,
+                                            session_id: "s-live".to_owned(),
+                                            turn_id: "t-1".to_owned(),
+                                            trust_tier: BackendTrustTier::NativeLocal,
+                                            kind: ChatStreamEventKind::TurnCancelled,
+                                        });
+                                        let out = RpcEnvelope {
+                                            proto_version: ProtoVersion::CURRENT,
+                                            kind: CMD_CHAT_INTERRUPT,
+                                            body_bytes: b"{}".to_vec(),
+                                            ext_bytes: Vec::new(),
+                                        };
+                                        let _ = write_wire_frame(
+                                            &mut stream,
+                                            SocketPlane::Client,
+                                            FrameFlags::empty(),
+                                            send_seq,
+                                            &out,
+                                            false,
+                                        );
+                                        send_seq += 1;
+                                    }
+                                    CMD_EVENTS_SUBSCRIBE => {
+                                        let ack = RpcEnvelope {
+                                            proto_version: ProtoVersion::CURRENT,
+                                            kind: CMD_EVENTS_SUBSCRIBE,
+                                            body_bytes:
+                                                br#"{"subscribed":true,"resync_required":false}"#
+                                                    .to_vec(),
+                                            ext_bytes: Vec::new(),
+                                        };
+                                        if write_wire_frame(
+                                            &mut stream,
+                                            SocketPlane::Client,
+                                            FrameFlags::empty(),
+                                            send_seq,
+                                            &ack,
+                                            false,
+                                        )
+                                        .is_err()
+                                        {
+                                            break;
+                                        }
+                                        send_seq += 1;
+                                        let mut ev_seq = 1u64;
+                                        while !stop_c.load(Ordering::Acquire) {
+                                            let next = push_rx_c.lock().ok().and_then(|rx| {
+                                                rx.recv_timeout(std::time::Duration::from_millis(
+                                                    50,
+                                                ))
+                                                .ok()
+                                            });
+                                            let Some(ev) = next else {
+                                                continue;
+                                            };
+                                            let frame = DaemonEventFrame {
+                                                seq: ev_seq,
+                                                topic: "chat".to_owned(),
+                                                payload_json: serde_json::to_string(&ev)
+                                                    .unwrap_or_default(),
+                                            };
+                                            ev_seq += 1;
+                                            let body =
+                                                serde_json::to_vec(&frame).unwrap_or_default();
+                                            let push = RpcEnvelope {
+                                                proto_version: ProtoVersion::CURRENT,
+                                                kind: CMD_EVENTS_SUBSCRIBE,
+                                                body_bytes: body,
+                                                ext_bytes: Vec::new(),
+                                            };
+                                            if write_wire_frame(
+                                                &mut stream,
+                                                SocketPlane::Client,
+                                                FrameFlags::empty(),
+                                                send_seq,
+                                                &push,
+                                                false,
+                                            )
+                                            .is_err()
+                                            {
+                                                break;
+                                            }
+                                            send_seq += 1;
+                                        }
+                                        break;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }));
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+            for h in conns {
+                let _ = h.join();
+            }
+        });
+
+        let client = DesktopDaemonClient::new(dir.clone());
+        let driver = LiveDaemonBackendDriver::new(client);
+        let backends = driver
+            .list_backends()
+            .unwrap_or_else(|e| panic!("list_backends: {e}"));
+        assert_eq!(backends.backends.len(), 1);
+        assert_eq!(backends.backends[0].profile_id, "local-ollama");
+
+        let wakeups = Arc::new(AtomicUsize::new(0));
+        let wakeups_cb = Arc::clone(&wakeups);
+        let received = Arc::new(Mutex::new(Vec::<ChatStreamEvent>::new()));
+        let received_cb = Arc::clone(&received);
+        let before_ipc = main_thread_ipc_calls_total();
+
+        driver
+            .subscribe_events(
+                0,
+                Box::new(move |ev| {
+                    received_cb
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(ev);
+                }),
+                Some(Arc::new(move || {
+                    wakeups_cb.fetch_add(1, Ordering::Relaxed);
+                })),
+            )
+            .unwrap_or_else(|e| panic!("subscribe_events: {e}"));
+        assert_eq!(main_thread_ipc_calls_total(), before_ipc);
+
+        let _ = driver
+            .start_turn(&ChatPromptReq {
+                session_id: "s-live".to_owned(),
+                prompt: "say hi".to_owned(),
+                delivery: InboxDeliveryMode::Steer,
+                agent_mode: "Agent".to_owned(),
+                model_id: Some("qwen2.5-coder".to_owned()),
+                attachments: Vec::new(),
+                btw: false,
+            })
+            .unwrap_or_else(|e| panic!("start_turn: {e}"));
+
+        driver
+            .cancel_turn("s-live", "t-1")
+            .unwrap_or_else(|e| panic!("cancel_turn: {e}"));
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            if received.lock().unwrap_or_else(|e| e.into_inner()).len() >= 5 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+
+        let events = received.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert_eq!(events.len(), 5, "expected 5 pushed events, got {events:?}");
+        assert!(events.iter().any(|e| e.seq == 1));
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e.kind, ChatStreamEventKind::TurnCancelled))
+        );
+        assert_eq!(wakeups.load(Ordering::Relaxed), 5);
+
+        let mut view =
+            srx_ui::gpui_app::SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        for (i, ev) in events.into_iter().enumerate() {
+            let _ = view.chat_stream.push_event(ev, (i as u64) * 50);
+        }
+        let drained = view.drain_chat_stream_into_timeline();
+        assert!(drained.events.len() >= 5);
+        assert!(view.chat_timeline.block_count() >= 4);
+
+        drop(driver);
+        stop.store(true, Ordering::Release);
+        let _ = server_handle.join();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

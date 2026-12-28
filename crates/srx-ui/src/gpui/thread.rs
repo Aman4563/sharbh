@@ -266,6 +266,264 @@ fn render_oc_inbox_strip(
     strip
 }
 
+fn render_workbench_markdown_timeline(
+    view: &SharbhDesktopView,
+    pad: f32,
+    card_r: f32,
+    chip_r: f32,
+    border: srx_icons::theme::Rgba8,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    use crate::gpui::markdown::MarkdownBlock;
+    let spec = view.shell.active_palette();
+    let chrome = spec.chrome();
+    let count = view.chat_timeline.block_count();
+    let mut column = div()
+        .id("workbench-md-timeline")
+        .debug_selector(|| "workbench-md-timeline".to_owned())
+        .w_full()
+        .max_w(px(760.0))
+        .mx_auto()
+        .flex()
+        .flex_col()
+        .gap_2();
+
+    for idx in 0..count {
+        let Some(block) = view.chat_timeline.block_at(idx) else {
+            continue;
+        };
+        let block_id = SharedString::from(format!("workbench-md-block-{idx}"));
+        let item = match block {
+            MarkdownBlock::Heading { level, text } => div()
+                .id(block_id)
+                .debug_selector(move || format!("workbench-md-block-{idx}"))
+                .text_color(rgba8(chrome.fg_primary))
+                .font_weight(FontWeight::SEMIBOLD)
+                .when(*level <= 1, |el| el.text_base())
+                .when(*level == 2, |el| el.text_sm())
+                .when(*level >= 3, |el| el.text_xs())
+                .child(text.clone())
+                .into_any_element(),
+            MarkdownBlock::Paragraph { text, links } => div()
+                .id(block_id)
+                .debug_selector(move || format!("workbench-md-block-{idx}"))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .text_xs()
+                .text_color(rgba8(chrome.fg_primary))
+                .child(text.clone())
+                .when(!links.is_empty(), |el| {
+                    let mut row = div().flex().flex_row().flex_wrap().gap_1();
+                    for link in links.iter().take(4) {
+                        row = row.child(
+                            div()
+                                .px_1()
+                                .py_0p5()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .text_xs()
+                                .text_color(rgba8(chrome.accent_primary))
+                                .child(link.clone()),
+                        );
+                    }
+                    el.child(row)
+                })
+                .into_any_element(),
+            MarkdownBlock::CodeFence { lang, lines, .. } => {
+                let mut code_box = div()
+                    .id(block_id)
+                    .debug_selector(move || format!("workbench-md-block-{idx}"))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p(px(pad))
+                    .rounded(px(card_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border));
+                if !lang.is_empty() {
+                    code_box = code_box.child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child(lang.clone()),
+                    );
+                }
+                for line in lines.iter().take(200) {
+                    let mut line_el = div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary));
+                    if line.spans.is_empty() {
+                        line_el = line_el.child(line.text.clone());
+                    } else {
+                        for (range, role) in &line.spans {
+                            let Some(slice) = line.text.get(range.clone()) else {
+                                continue;
+                            };
+                            let fg = view
+                                .active_sublime_token_style(*role, chrome.bg_recessed)
+                                .map(|st| {
+                                    let [r, g, b] = st.foreground_rgb;
+                                    srx_icons::theme::Rgba8 { r, g, b, a: 255 }
+                                })
+                                .unwrap_or(chrome.fg_primary);
+                            line_el =
+                                line_el.child(div().text_color(rgba8(fg)).child(slice.to_owned()));
+                        }
+                    }
+                    code_box = code_box.child(line_el);
+                }
+                code_box.into_any_element()
+            }
+            MarkdownBlock::ListItem {
+                depth,
+                ordered,
+                text,
+            } => {
+                let bullet = if *ordered { "•" } else { "-" };
+                div()
+                    .id(block_id)
+                    .debug_selector(move || format!("workbench-md-block-{idx}"))
+                    .pl(px(f32::from(*depth) * 12.0))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .child(format!("{bullet} {text}"))
+                    .into_any_element()
+            }
+            MarkdownBlock::BlockQuote { text } => div()
+                .id(block_id)
+                .debug_selector(move || format!("workbench-md-block-{idx}"))
+                .pl_2()
+                .border_l_2()
+                .border_color(rgba8(chrome.accent_primary))
+                .text_xs()
+                .text_color(rgba8(chrome.fg_secondary))
+                .child(text.clone())
+                .into_any_element(),
+            MarkdownBlock::Table { headers, rows } => {
+                let mut tbl = div()
+                    .id(block_id)
+                    .debug_selector(move || format!("workbench-md-block-{idx}"))
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .p_2()
+                    .rounded(px(card_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border));
+                if !headers.is_empty() {
+                    tbl = tbl.child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba8(chrome.fg_secondary))
+                            .child(headers.join(" | ")),
+                    );
+                }
+                for row in rows.iter().take(64) {
+                    tbl = tbl.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(row.join(" | ")),
+                    );
+                }
+                tbl.into_any_element()
+            }
+            MarkdownBlock::ThinkingRow {
+                id,
+                summary,
+                body,
+                expanded,
+            } => {
+                let row_id = *id;
+                let marker = if *expanded { "▾" } else { "▸" };
+                div()
+                    .id(SharedString::from(format!("workbench-md-toggle-{row_id}")))
+                    .debug_selector(move || format!("workbench-md-toggle-{row_id}"))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_2()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let _ = this.chat_timeline.toggle_row(row_id);
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child(format!("{marker} {summary}")),
+                    )
+                    .when(*expanded, |el| {
+                        el.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .child(body.clone()),
+                        )
+                    })
+                    .into_any_element()
+            }
+            MarkdownBlock::ToolRow {
+                id,
+                title,
+                output,
+                expanded,
+            } => {
+                let row_id = *id;
+                let marker = if *expanded { "▾" } else { "▸" };
+                div()
+                    .id(SharedString::from(format!("workbench-md-toggle-{row_id}")))
+                    .debug_selector(move || format!("workbench-md-toggle-{row_id}"))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_2()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let _ = this.chat_timeline.toggle_row(row_id);
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba8(chrome.accent_primary))
+                            .child(format!("{marker} {title}")),
+                    )
+                    .when(*expanded, |el| {
+                        el.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .child(output.clone()),
+                        )
+                    })
+                    .into_any_element()
+            }
+        };
+        column = column.child(item);
+    }
+    column
+}
+
 /// Renders the calm, OpenCode-quiet `ThreadFirst` stage backed by live `srxd` state.
 pub fn render_thread_stage(
     view: &SharbhDesktopView,
@@ -313,6 +571,11 @@ pub fn render_thread_stage(
     if !view.oc.nodes.is_empty() {
         feed = feed.child(render_oc_transcript_section(
             view, pad, card_r, chip_r, border,
+        ));
+    }
+    if view.chat_timeline.block_count() > 0 {
+        feed = feed.child(render_workbench_markdown_timeline(
+            view, pad, card_r, chip_r, border, cx,
         ));
     }
 
@@ -1239,7 +1502,94 @@ pub fn render_thread_stage(
             )
         })
         .when(!kiosk, |el| {
-            el.child(
+            let show_zero_backend = view.chat_backends.is_empty()
+                && view.oc.nodes.is_empty()
+                && view.chat_timeline.block_count() == 0;
+            let has_chips = !view.chat_composer_model.chips().is_empty();
+            let is_streaming = view.chat_composer_model.is_streaming();
+            let mut backend_strip = div()
+                .id("workbench-backend-strip")
+                .debug_selector(|| "workbench-backend-strip".to_owned())
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1();
+            if show_zero_backend {
+                backend_strip = backend_strip.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child("No local or cloud backend configured"),
+                );
+            } else {
+                for backend in view.chat_backends.iter().take(6) {
+                    let profile_id = backend.profile_id.clone();
+                    let selected = view.selected_backend_id.as_deref() == Some(profile_id.as_str());
+                    let label = backend.label.clone();
+                    backend_strip = backend_strip.child(
+                        div()
+                            .id(SharedString::from(format!("wb-backend-{profile_id}")))
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(if selected {
+                                chrome.bg_selection
+                            } else {
+                                chrome.bg_recessed
+                            }))
+                            .border_1()
+                            .border_color(rgba8(pane_border_ref(selected, theme_id, chrome)))
+                            .text_xs()
+                            .text_color(rgba8(if selected {
+                                chrome.accent_primary
+                            } else {
+                                chrome.fg_secondary
+                            }))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.selected_backend_id = Some(profile_id.clone());
+                                cx.notify();
+                            }))
+                            .child(label),
+                    );
+                }
+            }
+            let mut chips_row = div()
+                .id("workbench-composer-chips")
+                .debug_selector(|| "workbench-composer-chips".to_owned())
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_1();
+            for chip in view.chat_composer_model.chips() {
+                let chip_id = chip.id;
+                let label = format!("{} ({} B) ×", chip.preview, chip.byte_len);
+                chips_row = chips_row.child(
+                    div()
+                        .id(SharedString::from(format!("wb-chip-{chip_id}")))
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let _ = this.chat_composer_model.remove_chip(chip_id);
+                            cx.notify();
+                        }))
+                        .child(label),
+                );
+            }
+            el.when(
+                show_zero_backend || !view.chat_backends.is_empty(),
+                |box_el| box_el.child(backend_strip),
+            )
+            .when(has_chips, |box_el| box_el.child(chips_row))
+            .child(
                 div()
                     .flex()
                     .flex_row()
@@ -1354,6 +1704,29 @@ pub fn render_thread_stage(
                                     cx.notify();
                                 }))
                                 .child("Queue"),
+                        )
+                    })
+                    .when(is_streaming, |row| {
+                        row.child(
+                            div()
+                                .id("thread-composer-stop")
+                                .debug_selector(|| "thread-composer-stop".to_owned())
+                                .px_3()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(chrome.status_warn))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.chat_composer_model.set_streaming(false);
+                                    this.chat_timeline.seal_turn();
+                                    cx.notify();
+                                }))
+                                .child("Stop"),
                         )
                     })
                     .child(
