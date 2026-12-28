@@ -401,7 +401,7 @@ public final class GatewayClient: @unchecked Sendable {
             "run_id": runId,
             "recipient": recipient,
             "mark_read": markRead,
-        ], allowInKiosk: true)
+        ], allowInKiosk: !markRead)
         guard let arr = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             throw GatewayError.invalidResponse
         }

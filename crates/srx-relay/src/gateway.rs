@@ -1273,7 +1273,11 @@ async fn handle_client(
             .await;
     }
 
-    if req.method != "GET" && req.method != "HEAD" && principal == AuthPrincipal::ReadOnlyKiosk {
+    if req.method != "GET"
+        && req.method != "HEAD"
+        && principal == AuthPrincipal::ReadOnlyKiosk
+        && !is_kiosk_readonly_post(&req)
+    {
         let err = serde_json::json!({ "error": "kiosk token is read-only" });
         return write_json(&mut stream, 403, "Forbidden", &err, origin.as_deref()).await;
     }
@@ -1997,6 +2001,13 @@ fn extract_mermaid_fence(markdown: &str) -> String {
 fn is_kiosk_surface(raw: &str) -> bool {
     let lower = raw.trim().to_ascii_lowercase();
     lower.contains("kiosk") || lower == "tv" || lower.starts_with("tv_") || lower.starts_with("tv-")
+}
+
+fn is_kiosk_readonly_post(req: &HttpRequest) -> bool {
+    if req.method != "POST" || req.path != "/api/v1/inbox/check" {
+        return false;
+    }
+    serde_json::from_slice::<srx_proto::MailboxCheckReq>(&req.body).is_ok_and(|p| !p.mark_read)
 }
 
 fn is_kiosk_forbidden_get(path: &str) -> bool {
@@ -5718,6 +5729,56 @@ mod opencode_tests {
         );
         assert!(validate_unified_patch_paths("--- a/../evil\n+++ b/../evil\n").is_err());
         assert!(validate_unified_patch_paths("--- a/.git/HEAD\n+++ b/.git/HEAD\n").is_err());
+    }
+
+    #[test]
+    fn kiosk_readonly_post_allows_only_unread_inbox_check() {
+        assert!(is_kiosk_readonly_post(&make_req(
+            "POST",
+            "/api/v1/inbox/check",
+            br#"{"run_id":"r1","recipient":"@all","mark_read":false}"#.to_vec(),
+        )));
+        assert!(!is_kiosk_readonly_post(&make_req(
+            "POST",
+            "/api/v1/inbox/check",
+            br#"{"run_id":"r1","recipient":"@all","mark_read":true}"#.to_vec(),
+        )));
+        assert!(!is_kiosk_readonly_post(&make_req(
+            "POST",
+            "/api/v1/inbox/check",
+            br#"{"run_id":"r1","recipient":"@all"}"#.to_vec(),
+        )));
+        assert!(!is_kiosk_readonly_post(&make_req(
+            "POST",
+            "/api/v1/inbox/check",
+            br#"{"run_id":"r1","recipient":"@all","mark_read":false,"extra":1}"#.to_vec(),
+        )));
+        assert!(!is_kiosk_readonly_post(&make_req(
+            "POST",
+            "/api/v1/inbox/check",
+            b"not-json".to_vec(),
+        )));
+        assert!(!is_kiosk_readonly_post(&make_req(
+            "GET",
+            "/api/v1/inbox/check",
+            br#"{"run_id":"r1","recipient":"@all","mark_read":false}"#.to_vec(),
+        )));
+        for forbidden_path in [
+            "/api/v1/inbox/send",
+            "/api/v1/workers/start",
+            "/api/v1/workers/done",
+            "/api/v1/worktrees",
+            "/api/v1/gates",
+        ] {
+            assert!(
+                !is_kiosk_readonly_post(&make_req(
+                    "POST",
+                    forbidden_path,
+                    br#"{"run_id":"r1","recipient":"@all","mark_read":false}"#.to_vec(),
+                )),
+                "must reject {forbidden_path}"
+            );
+        }
     }
 
     #[cfg(unix)]

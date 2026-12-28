@@ -1465,4 +1465,61 @@ final class SrxMobileKitTests: XCTestCase {
             "id=ap-2 · thread=sess-2 · digest=none · risk=unspecified"
         )
     }
+
+    func testOrcaGatewayMethodsEnforceTvKioskReadOnly() async {
+        let client = GatewayClient(baseUrl: "http://127.0.0.1:1", token: "tok", tvKiosk: true)
+        do {
+            _ = try await client.checkInbox(runId: "r1", recipient: "@all", markRead: true)
+            XCTFail("Expected readOnlyTvKiosk for checkInbox(markRead: true)")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await client.createWorktree(slug: "feat", cowSeed: true)
+            XCTFail("Expected readOnlyTvKiosk for createWorktree")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await client.createTask(runId: "r1", title: "t")
+            XCTFail("Expected readOnlyTvKiosk for createTask")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await client.startWorker(
+                runId: "r1",
+                taskId: "t1",
+                agent: "claude",
+                targetServer: "local",
+                injectPrompt: "go"
+            )
+            XCTFail("Expected readOnlyTvKiosk for startWorker")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await client.finishWorker(
+                taskId: "t1",
+                dispatchId: "d1",
+                outcome: "completed",
+                summary: "ok"
+            )
+            XCTFail("Expected readOnlyTvKiosk for finishWorker")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            try await client.sendInbox(runId: "r1", sender: "ios", recipient: "@all", body: "hi")
+            XCTFail("Expected readOnlyTvKiosk for sendInbox")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+        do {
+            _ = try await client.createGate(runId: "r1", question: "ship?", options: ["approve"])
+            XCTFail("Expected readOnlyTvKiosk for createGate")
+        } catch {
+            XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
+        }
+    }
 }

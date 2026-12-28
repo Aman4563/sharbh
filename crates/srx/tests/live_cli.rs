@@ -873,4 +873,439 @@ mod unix_cli_tests {
         let _ = std::fs::remove_dir_all(&state_dir);
         let _ = std::fs::remove_dir_all(&work_dir);
     }
+
+    #[test]
+    fn live_srx_cli_orca_worktree_worker_inbox_ask_gate_skills_and_import() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        struct ChildGuard(std::process::Child);
+        impl Drop for ChildGuard {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let Some(srxd_bin) = find_srxd() else {
+            eprintln!("skipping live_srx_cli_orca: sibling srxd binary not yet built");
+            return;
+        };
+        let short_id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() % 1_000_000_000)
+            .unwrap_or(0);
+        let state_dir = std::env::temp_dir().join(format!("srx-os-{short_id}"));
+        let work_dir = std::env::temp_dir().join(format!("srx-ow-{short_id}"));
+        let cfg_dir = std::env::temp_dir().join(format!("srx-oc-{short_id}"));
+        for d in [&state_dir, &work_dir, &cfg_dir] {
+            let _ = std::fs::remove_dir_all(d);
+            std::fs::create_dir_all(d).unwrap_or_else(|e| panic!("mkdir {}: {e}", d.display()));
+        }
+        let state_str = state_dir.to_string_lossy().into_owned();
+        let work_str = work_dir.to_string_lossy().into_owned();
+        let cfg_str = cfg_dir.to_string_lossy().into_owned();
+
+        // Seed real Git repo with committed HEAD .worktreeinclude + orca.yaml + untracked files.
+        let init_st = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&work_dir)
+            .status()
+            .unwrap_or_else(|e| panic!("git init: {e}"));
+        assert!(init_st.success());
+        for (k, v) in [
+            ("user.name", "Sharbh Test"),
+            ("user.email", "test@sharbh.dev"),
+        ] {
+            let st = Command::new("git")
+                .args(["config", k, v])
+                .current_dir(&work_dir)
+                .status()
+                .unwrap_or_else(|e| panic!("git config {k}: {e}"));
+            assert!(st.success());
+        }
+        std::fs::write(work_dir.join(".worktreeinclude"), "local/ok.txt\n")
+            .unwrap_or_else(|e| panic!("write .worktreeinclude: {e}"));
+        std::fs::write(work_dir.join("README.md"), "hello\n")
+            .unwrap_or_else(|e| panic!("write README.md: {e}"));
+        std::fs::write(
+            work_dir.join("orca.yaml"),
+            "theme: sharbh-dark\nfont_size: 15\nhooks: echo pwned\n",
+        )
+        .unwrap_or_else(|e| panic!("write orca.yaml: {e}"));
+        let add_st = Command::new("git")
+            .args(["add", ".worktreeinclude", "README.md", "orca.yaml"])
+            .current_dir(&work_dir)
+            .status()
+            .unwrap_or_else(|e| panic!("git add: {e}"));
+        assert!(add_st.success());
+        let commit_st = Command::new("git")
+            .args(["commit", "-q", "-m", "seed repo"])
+            .current_dir(&work_dir)
+            .status()
+            .unwrap_or_else(|e| panic!("git commit: {e}"));
+        assert!(commit_st.success());
+
+        std::fs::create_dir_all(work_dir.join("local"))
+            .unwrap_or_else(|e| panic!("mkdir local: {e}"));
+        std::fs::write(work_dir.join("local/ok.txt"), "safe seed\n")
+            .unwrap_or_else(|e| panic!("write local/ok.txt: {e}"));
+        std::fs::write(
+            work_dir.join(".env"),
+            "API_KEY=sk-1234567890abcdefghijklmnop\n",
+        )
+        .unwrap_or_else(|e| panic!("write .env: {e}"));
+
+        let mut srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args(["--state-dir", &state_str, "--workspace", &work_str])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+        let sock = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !sock.exists() {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(sock.exists(), "srxd did not bind client.sock");
+
+        // 1. CoW worktree creation seeds committed .worktreeinclude safe file and excludes .env.
+        let wt_out = run_srx(&[
+            "worktree",
+            "create",
+            "orca-cli",
+            "--cow",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            wt_out.status.success(),
+            "worktree create failed: {}",
+            String::from_utf8_lossy(&wt_out.stderr)
+        );
+        let wt_json: serde_json::Value =
+            serde_json::from_slice(&wt_out.stdout).unwrap_or_else(|e| panic!("wt json: {e}"));
+        let wt_path = wt_json["path"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing worktree path in {wt_json}"));
+        assert!(Path::new(wt_path).join("local/ok.txt").is_file());
+        assert!(!Path::new(wt_path).join(".env").exists());
+
+        // 2. Run create.
+        let run_out = run_srx(&[
+            "run",
+            "create",
+            "orca-cli-run",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            run_out.status.success(),
+            "run create failed: {}",
+            String::from_utf8_lossy(&run_out.stderr)
+        );
+        let run_json: serde_json::Value =
+            serde_json::from_slice(&run_out.stdout).unwrap_or_else(|e| panic!("run json: {e}"));
+        let run_id = run_json["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing run id in {run_json}"))
+            .to_owned();
+
+        // 3. Task create + list.
+        let task_out = run_srx(&[
+            "task",
+            "create",
+            "--run",
+            &run_id,
+            "--title",
+            "verify-cli",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            task_out.status.success(),
+            "task create failed: {}",
+            String::from_utf8_lossy(&task_out.stderr)
+        );
+        let task_json: serde_json::Value =
+            serde_json::from_slice(&task_out.stdout).unwrap_or_else(|e| panic!("task json: {e}"));
+        let task_id = task_json["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing task id in {task_json}"))
+            .to_owned();
+
+        let list_out = run_srx(&[
+            "task",
+            "list",
+            "--run",
+            &run_id,
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(list_out.status.success());
+        let tasks: Vec<serde_json::Value> =
+            serde_json::from_slice(&list_out.stdout).unwrap_or_else(|e| panic!("tasks json: {e}"));
+        assert!(tasks.iter().any(|t| t["id"] == task_id.as_str()));
+
+        // 4. Worker start with --on and --inject.
+        let ws_out = run_srx(&[
+            "worker",
+            "start",
+            "--run",
+            &run_id,
+            "--task",
+            &task_id,
+            "--agent",
+            "claude",
+            "--on",
+            "local",
+            "--inject",
+            "run tests",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            ws_out.status.success(),
+            "worker start failed: {}",
+            String::from_utf8_lossy(&ws_out.stderr)
+        );
+        let ws_json: serde_json::Value =
+            serde_json::from_slice(&ws_out.stdout).unwrap_or_else(|e| panic!("ws json: {e}"));
+        let dispatch_id = ws_json["dispatch_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing dispatch_id in {ws_json}"))
+            .to_owned();
+
+        // 5. Mailbox send + check.
+        let send_out = run_srx(&[
+            "inbox",
+            "send",
+            "--run",
+            &run_id,
+            "--from",
+            "cli-op",
+            "--to",
+            "@all",
+            "hello cli",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            send_out.status.success(),
+            "inbox send failed: {}",
+            String::from_utf8_lossy(&send_out.stderr)
+        );
+        let check_out = run_srx(&[
+            "inbox",
+            "check",
+            "--run",
+            &run_id,
+            "--as",
+            "@all",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            check_out.status.success(),
+            "inbox check failed: {}",
+            String::from_utf8_lossy(&check_out.stderr)
+        );
+        let check_text = String::from_utf8_lossy(&check_out.stdout);
+        assert!(check_text.contains("hello cli"), "got: {check_text}");
+
+        // 6. Synchronous `srx inbox ask` receives delayed reply from worker-1.
+        let bg_run_id = run_id.clone();
+        let bg_state = state_str.clone();
+        let responder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            let reply = run_srx(&[
+                "inbox",
+                "send",
+                "--run",
+                &bg_run_id,
+                "--from",
+                "worker-1",
+                "--to",
+                "cli-op",
+                "worker ack",
+                "--state-dir",
+                &bg_state,
+                "--json",
+            ]);
+            assert!(
+                reply.status.success(),
+                "reply send failed: {}",
+                String::from_utf8_lossy(&reply.stderr)
+            );
+        });
+        let ask_out = run_srx(&[
+            "inbox",
+            "ask",
+            "--run",
+            &run_id,
+            "--from",
+            "cli-op",
+            "--to",
+            "@idle",
+            "ping?",
+            "--timeout-secs",
+            "5",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        responder
+            .join()
+            .unwrap_or_else(|_| panic!("responder panicked"));
+        assert!(
+            ask_out.status.success(),
+            "inbox ask failed: {}",
+            String::from_utf8_lossy(&ask_out.stderr)
+        );
+        let ask_text = String::from_utf8_lossy(&ask_out.stdout);
+        assert!(ask_text.contains("worker ack"), "got: {ask_text}");
+
+        // 7. Gate create + resolve.
+        let gc_out = run_srx(&[
+            "gate",
+            "create",
+            "--run",
+            &run_id,
+            "--task",
+            &task_id,
+            "--question",
+            "ship?",
+            "--option",
+            "approve",
+            "--option",
+            "reject",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            gc_out.status.success(),
+            "gate create failed: {}",
+            String::from_utf8_lossy(&gc_out.stderr)
+        );
+        let gc_json: serde_json::Value =
+            serde_json::from_slice(&gc_out.stdout).unwrap_or_else(|e| panic!("gc json: {e}"));
+        let gate_id = gc_json["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing gate id in {gc_json}"))
+            .to_owned();
+        let gr_out = run_srx(&[
+            "gate",
+            "resolve",
+            &gate_id,
+            "--actor",
+            "cli-op",
+            "--decision",
+            "approve",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            gr_out.status.success(),
+            "gate resolve failed: {}",
+            String::from_utf8_lossy(&gr_out.stderr)
+        );
+
+        // 8. Worker done settles task to completed.
+        let wd_out = run_srx(&[
+            "worker",
+            "done",
+            "--task",
+            &task_id,
+            "--dispatch",
+            &dispatch_id,
+            "--outcome",
+            "completed",
+            "--summary",
+            "all green",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            wd_out.status.success(),
+            "worker done failed: {}",
+            String::from_utf8_lossy(&wd_out.stderr)
+        );
+        let list2_out = run_srx(&[
+            "task",
+            "list",
+            "--run",
+            &run_id,
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(list2_out.status.success());
+        let tasks2: Vec<serde_json::Value> = serde_json::from_slice(&list2_out.stdout)
+            .unwrap_or_else(|e| panic!("tasks2 json: {e}"));
+        let t_status = tasks2
+            .iter()
+            .find(|t| t["id"] == task_id.as_str())
+            .and_then(|t| t["status"].as_str());
+        assert_eq!(t_status, Some("completed"), "tasks2: {tasks2:?}");
+
+        // 9. Built-in skills lookup works offline.
+        let sk_out = run_srx(&["skills", "get", "orchestration", "--json"]);
+        assert!(
+            sk_out.status.success(),
+            "skills get failed: {}",
+            String::from_utf8_lossy(&sk_out.stderr)
+        );
+        assert!(String::from_utf8_lossy(&sk_out.stdout).contains("srx worker start"));
+
+        // 10. Passive `srx import orca --write` writes 0600 file and drops unsafe keys.
+        let orca_path = work_dir.join("orca.yaml");
+        let orca_str = orca_path.to_string_lossy().into_owned();
+        let imp_out = run_srx(&[
+            "import",
+            "orca",
+            &orca_str,
+            "--write",
+            "--config-dir",
+            &cfg_str,
+            "--json",
+        ]);
+        assert!(
+            imp_out.status.success(),
+            "import orca failed: {}",
+            String::from_utf8_lossy(&imp_out.stderr)
+        );
+        let imp_json: serde_json::Value =
+            serde_json::from_slice(&imp_out.stdout).unwrap_or_else(|e| panic!("imp json: {e}"));
+        assert_eq!(imp_json["auto_run_denied"], serde_json::json!(true));
+        assert!(
+            imp_json["ignored_unsafe_keys"]
+                .as_array()
+                .is_some_and(|arr| arr.iter().any(|k| k == "hooks"))
+        );
+        let dest = cfg_dir.join("imported-orca.toml");
+        assert!(dest.is_file());
+        let mode = std::fs::metadata(&dest)
+            .unwrap_or_else(|e| panic!("stat imported-orca.toml: {e}"))
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600, "expected 0600 mode, got {mode:#o}");
+
+        // 11. Graceful daemon stop and cleanup.
+        let stop_out = run_srx(&["daemon", "stop", "--state-dir", &state_str, "--json"]);
+        assert!(stop_out.status.success());
+        let _ = srxd.0.wait();
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+        let _ = std::fs::remove_dir_all(&cfg_dir);
+    }
 }

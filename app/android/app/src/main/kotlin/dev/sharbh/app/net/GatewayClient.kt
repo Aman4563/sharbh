@@ -352,7 +352,7 @@ class GatewayClient(
                 .put("run_id", runId)
                 .put("recipient", recipient)
                 .put("mark_read", markRead),
-            allowInKiosk = true,
+            allowInKiosk = !markRead,
         ),
     )
 
