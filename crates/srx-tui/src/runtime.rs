@@ -4138,22 +4138,28 @@ pub fn dispatch_submitted_line(
                 if let Some(b) = bridge {
                     let parts: Vec<&str> = arg.split_whitespace().collect();
                     if parts.is_empty() {
-                        match b.pool_status() {
-                            Ok(p) => {
+                        match b.quota_and_pool() {
+                            Ok((q, p)) => {
                                 let sys_now_ns = std::time::SystemTime::now()
                                     .duration_since(std::time::UNIX_EPOCH)
                                     .ok()
                                     .and_then(|d| i64::try_from(d.as_nanos()).ok())
                                     .unwrap_or(0);
-                                let latest_updated_ns =
-                                    p.accounts.iter().map(|a| a.updated_ns).max().unwrap_or(0);
+                                let latest_updated_ns = p
+                                    .accounts
+                                    .iter()
+                                    .map(|a| a.updated_ns)
+                                    .chain(q.windows.iter().map(|w| w.updated_ns))
+                                    .max()
+                                    .unwrap_or(0);
                                 let now_ns = sys_now_ns.max(latest_updated_ns);
                                 app.push_chat_line(&format!(
                                     "[accounts] rev={} count={}",
                                     p.quota_revision,
                                     p.accounts.len()
                                 ));
-                                if let Some(msg) = format_pool_exhaustion_line(&p, None, now_ns) {
+                                if let Some(msg) = format_pool_exhaustion_line(&p, Some(&q), now_ns)
+                                {
                                     app.push_chat_line(&format!("[accounts] EXHAUSTED: {msg}"));
                                 }
                                 for a in p.accounts {

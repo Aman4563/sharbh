@@ -134,6 +134,18 @@ impl Drop for BgIpcDispatcher {
     }
 }
 
+pub(crate) fn extract_quota_updated_revision(events: &[srx_proto::DaemonEventFrame]) -> Option<u64> {
+    events
+        .iter()
+        .filter(|ev| matches!(ev.topic.as_str(), "quota.updated" | "quota"))
+        .filter_map(|ev| {
+            serde_json::from_str::<serde_json::Value>(&ev.payload_json)
+                .ok()
+                .and_then(|v| v.get("quota_revision").and_then(serde_json::Value::as_u64))
+        })
+        .max()
+}
+
 impl SharbhDesktopView {
     /// Dispatches a blocking daemon RPC onto the bounded background IPC worker thread.
     pub(crate) fn dispatch_bg_ipc<F>(&self, work: F) -> bool
@@ -318,8 +330,11 @@ impl SharbhDesktopView {
         let notify_cb: crate::daemon::WorkerWakeupFn = std::sync::Arc::new(move || {
             wakeup.notify();
         });
-        let worker = DesktopDaemonClient::new(dir).spawn_worker_with_wakeup(Some(notify_cb));
+        let client = DesktopDaemonClient::new(dir);
+        let quota_sub = client.spawn_quota_event_subscriber(Some(std::sync::Arc::clone(&notify_cb)));
+        let worker = client.spawn_worker_with_wakeup(Some(notify_cb));
         self.daemon_worker = Some(worker);
+        self.quota_event_sub = Some(quota_sub);
         let drain_wakeup = std::sync::Arc::clone(&self.daemon_wakeup);
         self.daemon_worker_drain_task = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -386,6 +401,15 @@ impl SharbhDesktopView {
         for env in drained {
             match env.result {
                 Ok(DesktopLiveResult::Snapshot(snapshot)) => {
+                    let rev = snapshot
+                        .quota_summary
+                        .as_ref()
+                        .map(|q| q.quota_revision)
+                        .or_else(|| snapshot.pool_status.as_ref().map(|p| p.quota_revision))
+                        .unwrap_or(0);
+                    if rev > self.last_quota_push_rev {
+                        self.last_quota_push_rev = rev;
+                    }
                     self.apply_daemon_snapshot(*snapshot);
                 }
                 Ok(DesktopLiveResult::SessionOutput(resp)) => {
@@ -429,6 +453,33 @@ impl SharbhDesktopView {
                     }
                     self.mark_region_dirty(PartRegion::StatusBar);
                 }
+            }
+        }
+        let quota_events = self
+            .quota_event_sub
+            .as_ref()
+            .map(crate::daemon::QuotaEventSubscriber::drain)
+            .unwrap_or_default();
+        if let Some(push_rev) = extract_quota_updated_revision(&quota_events) {
+            let applied_rev = self
+                .shell
+                .live_state()
+                .quota_summary
+                .as_ref()
+                .map(|q| q.quota_revision)
+                .or_else(|| {
+                    self.shell
+                        .live_state()
+                        .pool_status
+                        .as_ref()
+                        .map(|p| p.quota_revision)
+                })
+                .unwrap_or(0);
+            if push_rev > applied_rev && push_rev > self.last_quota_push_rev {
+                self.last_quota_push_rev = push_rev;
+                self.mark_region_dirty(PartRegion::StatusBar);
+                let _ = self.submit_daemon_action(DesktopLiveAction::Refresh, None, true);
+                count += 1;
             }
         }
         count
@@ -629,5 +680,44 @@ impl SharbhDesktopView {
             }
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_quota_updated_revision;
+
+    #[test]
+    fn quota_updated_push_parser_extracts_max_revision_and_ignores_unrelated_topics() {
+        let events = vec![
+            srx_proto::DaemonEventFrame {
+                seq: 1,
+                topic: "swarm.progress".to_owned(),
+                payload_json: r#"{"quota_revision":99}"#.to_owned(),
+            },
+            srx_proto::DaemonEventFrame {
+                seq: 2,
+                topic: "quota.updated".to_owned(),
+                payload_json: r#"{"quota_revision":4}"#.to_owned(),
+            },
+            srx_proto::DaemonEventFrame {
+                seq: 3,
+                topic: "quota".to_owned(),
+                payload_json: r#"{"quota_revision":7}"#.to_owned(),
+            },
+            srx_proto::DaemonEventFrame {
+                seq: 4,
+                topic: "quota.updated".to_owned(),
+                payload_json: "not-json".to_owned(),
+            },
+            srx_proto::DaemonEventFrame {
+                seq: 5,
+                topic: "quota.updated".to_owned(),
+                payload_json: r#"{"other":12}"#.to_owned(),
+            },
+        ];
+        assert_eq!(extract_quota_updated_revision(&events), Some(7));
+        assert_eq!(extract_quota_updated_revision(&events[..1]), None);
+        assert_eq!(extract_quota_updated_revision(&[]), None);
     }
 }
