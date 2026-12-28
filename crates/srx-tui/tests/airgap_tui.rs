@@ -515,6 +515,24 @@ fn tui_preserves_zero_rf_optical_frontier_across_airgap_and_rejects_invalid() ->
         Some("[QR:3/3 SIG:VERIFIED AIRGAP] ws-airgap-23 @ aaaaaaaaaaaa")
     );
 
+    let backend = TestBackend::new(140, 24);
+    let Ok(mut terminal) = Terminal::new(backend);
+    let Ok(_) = terminal.draw(|frame| render_app(frame, &app));
+    let buf = terminal.backend().buffer();
+    let mut header = String::new();
+    for y in 0..3u16 {
+        for x in 0..140u16 {
+            header.push_str(buf[(x, y)].symbol());
+        }
+        header.push('\n');
+    }
+    assert!(header.contains("[AIRGAP:LOCAL]"), "header was:\n{header}");
+    assert!(
+        header.contains("[QR:3/3 SIG:VERIFIED AIRGAP] ws-airgap-23 @ aaaaaaaaaaaa"),
+        "header was:\n{header}"
+    );
+    assert!(!header.contains("[BLE:ACTIVE]"), "header was:\n{header}");
+
     let bad_ws = srx_kit::OpticalFrontierSurfaceView {
         workspace_id: "ws<script>".to_owned(),
         repo_head_short: "deadbeef".to_owned(),
