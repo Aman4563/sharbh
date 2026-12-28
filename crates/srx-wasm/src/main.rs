@@ -1176,6 +1176,16 @@ fn run_invoke_hub_plugin(
 }
 
 fn run_validate_module(path: &str, json_output: bool) -> Result<(), String> {
+    if path.is_empty() || is_unsafe_path_str(path) {
+        let msg = "invalid or unsafe wasm module path".to_owned();
+        if json_output {
+            println!(
+                "{}",
+                json!({ "valid": false, "path": sanitize_terminal_text(path), "error": msg })
+            );
+        }
+        return Err(msg);
+    }
     let bytes = match read_portable_wasm_nofollow(Path::new(path)) {
         Ok(b) => b,
         Err(err) => {
@@ -1788,7 +1798,7 @@ fn main() {
         },
         ["--validate-module", path] => {
             if let Err(err) = run_validate_module(path, false) {
-                eprintln!("ERROR: {err}");
+                eprintln!("ERROR: {}", sanitize_terminal_text(&err));
                 std::process::exit(1);
             }
         }

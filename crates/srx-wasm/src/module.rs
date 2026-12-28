@@ -392,6 +392,7 @@ impl ParsedWasmModule {
                             "custom section payload {custom_bytes} exceeds {MAX_CUSTOM_BYTES} bytes"
                         )));
                     }
+                    let _custom_name = sr.read_string()?;
                 }
                 1 => {
                     // Type section.
@@ -582,6 +583,11 @@ impl ParsedWasmModule {
                             }
                         }
                         let code = br.read_bytes(br.remaining())?.to_vec();
+                        if code.last() != Some(&0x0b) {
+                            return Err(WasmError::InvalidModule(
+                                "wasm function body missing terminating end opcode".to_owned(),
+                            ));
+                        }
                         bodies.push(FuncBody { local_count, code });
                     }
                 }
@@ -625,7 +631,10 @@ impl ParsedWasmModule {
                 )));
             }
         }
-        let total_funcs = imports.len().saturating_add(func_type_indices.len());
+        let total_funcs = imports
+            .len()
+            .checked_add(func_type_indices.len())
+            .ok_or_else(|| WasmError::InvalidModule("function count overflow".to_owned()))?;
         for (name, &func_idx) in &exports {
             if (func_idx as usize) >= total_funcs {
                 return Err(WasmError::InvalidModule(format!(
@@ -1712,6 +1721,54 @@ mod tests {
         too_big.resize(too_big.len() + payload_len, b'x');
         assert!(matches!(
             ParsedWasmModule::parse(&too_big),
+            Err(WasmError::InvalidModule(_))
+        ));
+
+        // Valid empty and ASCII custom section names pass.
+        let mut valid_names = WASM_MAGIC.to_vec();
+        valid_names.extend_from_slice(&[0, 1, 0]);
+        valid_names.extend_from_slice(&[0, 5, 4, b'n', b'a', b'm', b'e']);
+        assert!(ParsedWasmModule::parse(&valid_names).is_ok());
+
+        // Truncated name length, invalid UTF-8, BiDi/control char, and overlong name fail closed.
+        let mut bad_trunc = WASM_MAGIC.to_vec();
+        bad_trunc.extend_from_slice(&[0, 2, 5, b'a']);
+        assert!(ParsedWasmModule::parse(&bad_trunc).is_err());
+
+        let mut bad_utf8 = WASM_MAGIC.to_vec();
+        bad_utf8.extend_from_slice(&[0, 3, 2, 0xff, 0xfe]);
+        assert!(ParsedWasmModule::parse(&bad_utf8).is_err());
+
+        let mut bad_bidi = WASM_MAGIC.to_vec();
+        let bidi = "a\u{202E}b";
+        bad_bidi.push(0);
+        bad_bidi.push((1 + bidi.len()) as u8);
+        bad_bidi.push(bidi.len() as u8);
+        bad_bidi.extend_from_slice(bidi.as_bytes());
+        assert!(ParsedWasmModule::parse(&bad_bidi).is_err());
+
+        let mut bad_ctrl = WASM_MAGIC.to_vec();
+        bad_ctrl.extend_from_slice(&[0, 3, 2, b'a', 0x00]);
+        assert!(ParsedWasmModule::parse(&bad_ctrl).is_err());
+
+        let mut overlong_name = WASM_MAGIC.to_vec();
+        let name_len = MAX_WASM_STRING_BYTES + 1;
+        let sec_len = 2 + name_len;
+        overlong_name.push(0);
+        overlong_name.push((sec_len & 0x7f) as u8 | 0x80);
+        overlong_name.push((sec_len >> 7) as u8);
+        overlong_name.push((name_len & 0x7f) as u8 | 0x80);
+        overlong_name.push((name_len >> 7) as u8);
+        overlong_name.resize(overlong_name.len() + name_len, b'a');
+        assert!(ParsedWasmModule::parse(&overlong_name).is_err());
+
+        // Code body missing terminating 0x0b end opcode fails closed.
+        let mut no_end = WASM_MAGIC.to_vec();
+        no_end.extend_from_slice(&[1, 4, 1, 0x60, 0, 0]);
+        no_end.extend_from_slice(&[3, 2, 1, 0]);
+        no_end.extend_from_slice(&[10, 4, 1, 2, 0, 0x01]);
+        assert!(matches!(
+            ParsedWasmModule::parse(&no_end),
             Err(WasmError::InvalidModule(_))
         ));
     }
