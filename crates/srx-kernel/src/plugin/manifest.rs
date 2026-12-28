@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
 use srx_proto::TrustRank;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
@@ -184,55 +184,6 @@ pub const MAX_SIDECAR_ARG_BYTES: usize = 1_024;
 pub const MAX_SIDECAR_ENV_KEYS: usize = 64;
 /// Maximum permission entries permitted on one sidecar manifest.
 pub const MAX_SIDECAR_PERMISSIONS: usize = 64;
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const fn unix_o_nofollow() -> i32 {
-    0x0100
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )),
-    any(target_arch = "aarch64", target_arch = "arm")
-))]
-const fn unix_o_nofollow() -> i32 {
-    0o100000
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )),
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const fn unix_o_nofollow() -> i32 {
-    0o400000
-}
-
-#[cfg(not(unix))]
-const fn unix_o_nofollow() -> i32 {
-    0
-}
 
 const fn default_manifest_true() -> bool {
     true
@@ -847,37 +798,6 @@ pub fn from_legacy_plugin_json(
     Ok(parsed)
 }
 
-#[cfg(unix)]
-fn plugin_o_nonblock_flag() -> i32 {
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        0x0004
-    }
-    #[cfg(target_os = "linux")]
-    {
-        0x0800
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    )))]
-    {
-        0
-    }
-}
-
 fn canonical_path_collision_key(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for ch in path.chars() {
@@ -1014,15 +934,7 @@ fn collect_bundle_files(
         }
         let remaining = MAX_BUNDLE_TOTAL_BYTES.saturating_sub(*total_bytes);
 
-        let mut opts = OpenOptions::new();
-        opts.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            opts.custom_flags(unix_o_nofollow() | plugin_o_nonblock_flag());
-        }
-        let file = opts
-            .open(&child_path)
+        let file = srx_sys::open_regular_read_nofollow(&child_path)
             .map_err(|e| deny(format!("open failed for '{child_rel}': {e}")))?;
         let opened_meta = file
             .metadata()
@@ -1403,15 +1315,7 @@ fn collect_foreign_files(
         if *total_bytes > MAX_BUNDLE_TOTAL_BYTES {
             return Err(deny("foreign bundle exceeds total size cap"));
         }
-        let mut opts = OpenOptions::new();
-        opts.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            opts.custom_flags(unix_o_nofollow() | plugin_o_nonblock_flag());
-        }
-        let mut file = opts
-            .open(&child_path)
+        let mut file = srx_sys::open_regular_read_nofollow(&child_path)
             .map_err(|e| deny(format!("open failed for '{child_rel}': {e}")))?;
         let opened_meta = file
             .metadata()
@@ -2088,15 +1992,7 @@ pub fn validate_wasm_components_bundle(
             )));
         }
         let full = resolve_confined_bundle_file(bundle_root, rel, "wasm component")?;
-        let mut opts = OpenOptions::new();
-        opts.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            opts.custom_flags(unix_o_nofollow() | plugin_o_nonblock_flag());
-        }
-        let mut file = opts
-            .open(&full)
+        let mut file = srx_sys::open_regular_read_nofollow(&full)
             .map_err(|e| deny(format!("cannot open wasm component '{rel}': {e}")))?;
         let opened_meta = file
             .metadata()
@@ -2156,15 +2052,7 @@ pub fn validate_theme_plugin_bundle(
     for rel in &parsed.manifest.themes {
         validate_safe_bundle_rel_path(rel)?;
         let full = resolve_confined_bundle_file(bundle_root, rel, "theme file")?;
-        let mut opts = OpenOptions::new();
-        opts.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            opts.custom_flags(unix_o_nofollow() | plugin_o_nonblock_flag());
-        }
-        let file = opts
-            .open(&full)
+        let file = srx_sys::open_regular_read_nofollow(&full)
             .map_err(|e| deny(format!("cannot open theme file '{rel}': {e}")))?;
         let opened_meta = file
             .metadata()
@@ -2540,15 +2428,7 @@ fn read_confined_utf8_bundle_file(
 ) -> Result<String, KernelError> {
     validate_safe_bundle_rel_path(rel)?;
     let full = resolve_confined_bundle_file(bundle_root, rel, label)?;
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.custom_flags(unix_o_nofollow() | plugin_o_nonblock_flag());
-    }
-    let file = opts
-        .open(&full)
+    let file = srx_sys::open_regular_read_nofollow(&full)
         .map_err(|e| deny(format!("cannot open {label} '{rel}': {e}")))?;
     let opened_meta = file
         .metadata()
@@ -2818,15 +2698,7 @@ pub fn validate_language_plugin_bundle(
             MAX_LANGUAGE_QUERY_BYTES
         };
 
-        let mut opts = OpenOptions::new();
-        opts.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            opts.custom_flags(unix_o_nofollow() | plugin_o_nonblock_flag());
-        }
-        let file = opts
-            .open(&full)
+        let file = srx_sys::open_regular_read_nofollow(&full)
             .map_err(|e| deny(format!("cannot open language file '{rel}': {e}")))?;
         let opened_meta = file
             .metadata()

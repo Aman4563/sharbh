@@ -5,7 +5,7 @@ use super::{BlobPointer, BlobSwarm, CollabError, hex_encode};
 use sha2::{Digest, Sha256};
 use srx_proto::EgressTier;
 use std::collections::BTreeMap;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::sync::Mutex;
@@ -41,44 +41,6 @@ fn validate_blob_name(name: &str) -> Result<(), CollabError> {
     Ok(())
 }
 
-#[cfg(unix)]
-const fn unix_o_nofollow_nonblock() -> i32 {
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        0x0100 | 0x0004
-    }
-    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-    {
-        0o100000 | 0o4000
-    }
-    #[cfg(all(
-        target_os = "linux",
-        not(any(target_arch = "aarch64", target_arch = "arm"))
-    ))]
-    {
-        0o400000 | 0o4000
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    )))]
-    {
-        0
-    }
-}
-
 fn open_regular_nofollow(file_path: &Path) -> Result<File, CollabError> {
     if file_path.as_os_str().is_empty()
         || file_path
@@ -102,15 +64,7 @@ fn open_regular_nofollow(file_path: &Path) -> Result<File, CollabError> {
             file_path.display()
         )));
     }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(unix_o_nofollow_nonblock());
-    }
-    let file = opts
-        .open(file_path)
+    let file = srx_sys::open_regular_read_nofollow(file_path)
         .map_err(|e| CollabError::Io(format!("open {}: {e}", file_path.display())))?;
     let meta = file
         .metadata()
