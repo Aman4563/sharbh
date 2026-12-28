@@ -315,6 +315,9 @@ impl SharbhDesktopView {
             ("Collab: Sync Peer Cursors", "P2P", "refresh"),
             ("Collab: Copy P2P Invite", "P2P", "users"),
             ("Collab: Add P2P Peer", "P2P", "users"),
+            ("Replay: Inspect Tape", "ADR-0038", "refresh"),
+            ("Outbox: List Entries", "ADR-0038", "shield"),
+            ("Rules: List Local AST Guards", "ADR-0038", "check"),
             ("OpenCode: Toggle Steer / Queue", "Inbox", "chat"),
             ("OpenCode: Toggle Diff Unified / Split", "Diff", "diff"),
             ("OpenCode: Toggle Thinking Blocks", "Timeline", "eye"),
@@ -1308,6 +1311,18 @@ impl SharbhDesktopView {
             }
             "Collab: Add P2P Peer" => {
                 let res = self.execute_palette_action("collab: add p2p peer");
+                self.apply_action_status(res);
+            }
+            "Replay: Inspect Tape" => {
+                let res = self.execute_palette_action("replay: inspect");
+                self.apply_action_status(res);
+            }
+            "Outbox: List Entries" => {
+                let res = self.execute_palette_action("outbox: list");
+                self.apply_action_status(res);
+            }
+            "Rules: List Local AST Guards" => {
+                let res = self.execute_palette_action("rules: list");
                 self.apply_action_status(res);
             }
             "OpenCode: Toggle Steer / Queue" => {
@@ -2543,6 +2558,93 @@ impl SharbhDesktopView {
                 } else {
                     "P2P call unmuted.".to_owned()
                 };
+            }
+            "replay: inspect" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                if let Some(dir) = self.shell.daemon_state_dir() {
+                    self.status_message = "Inspecting replay tape...".to_owned();
+                    let req = serde_json::json!({
+                        "session_id": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                        "limit": 50
+                    });
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let result = DesktopDaemonClient::new(dir).frontier_call_json(
+                            srx_proto::rpc_kind::CMD_REPLAY_TAPE_INSPECT,
+                            &req,
+                        );
+                        Box::new(move |view| {
+                            view.status_message = match result {
+                                Ok(v) => format!(
+                                    "Replay turns: {}",
+                                    v["turns"].as_array().map_or(0, Vec::len)
+                                ),
+                                Err(e) => format!("Replay inspect failed: {e}"),
+                            };
+                        })
+                    });
+                } else {
+                    self.status_message =
+                        "Standalone mode (no srxd state dir). Use `srx frontier replay-inspect`."
+                            .to_owned();
+                }
+            }
+            "outbox: list" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                if let Some(dir) = self.shell.daemon_state_dir() {
+                    self.status_message = "Listing shadow outbox...".to_owned();
+                    let req = serde_json::json!({
+                        "branch_id": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                        "state": serde_json::Value::Null,
+                        "limit": 50
+                    });
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let result = DesktopDaemonClient::new(dir)
+                            .frontier_call_json(srx_proto::rpc_kind::CMD_OUTBOX_LIST, &req);
+                        Box::new(move |view| {
+                            view.status_message = match result {
+                                Ok(v) => format!(
+                                    "Outbox entries: {}",
+                                    v["entries"].as_array().map_or(0, Vec::len)
+                                ),
+                                Err(e) => format!("Outbox list failed: {e}"),
+                            };
+                        })
+                    });
+                } else {
+                    self.status_message =
+                        "Standalone mode (no srxd state dir). Use `srx frontier outbox-list`."
+                            .to_owned();
+                }
+            }
+            "rules: list" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                if let Some(dir) = self.shell.daemon_state_dir() {
+                    self.status_message = "Listing local AST rules...".to_owned();
+                    let req = serde_json::json!({ "state": serde_json::Value::Null });
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let result = DesktopDaemonClient::new(dir)
+                            .frontier_call_json(srx_proto::rpc_kind::CMD_RULE_LIST, &req);
+                        Box::new(move |view| {
+                            view.status_message = match result {
+                                Ok(v) => format!(
+                                    "Local AST rules: {}",
+                                    v["rules"].as_array().map_or(0, Vec::len)
+                                ),
+                                Err(e) => format!("Rules list failed: {e}"),
+                            };
+                        })
+                    });
+                } else {
+                    self.status_message =
+                        "Standalone mode (no srxd state dir). Use `srx frontier rules-list`."
+                            .to_owned();
+                }
             }
             "collab: join room" => {
                 if kiosk {

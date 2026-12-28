@@ -3668,6 +3668,28 @@ impl DesktopDaemonClient {
         call_json(&mut client, srx_proto::CMD_DELTA_SHARE, req)
     }
 
+    /// Calls an `ADR-0038` `FRONTIER_RANGE` (`0x0DB0..=0x0DBB`) daemon RPC with JSON payloads.
+    #[cfg(unix)]
+    pub fn frontier_call_json(
+        &self,
+        opcode: u16,
+        req: &serde_json::Value,
+    ) -> Result<serde_json::Value, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, opcode, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn frontier_call_json(
+        &self,
+        _opcode: u16,
+        _req: &serde_json::Value,
+    ) -> Result<serde_json::Value, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     /// Joins a live collaboration room inside `srxd` (`CMD_COLLAB_JOIN`, `0x00D0`).
     #[cfg(unix)]
     pub fn collab_join(

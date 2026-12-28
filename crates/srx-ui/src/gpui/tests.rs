@@ -1308,6 +1308,9 @@ fn zed_live_palette_actions_enforce_tv_kiosk_read_only() {
         "debug: toggle breakpoint",
         "repl: run cell",
         "collab: toggle mute",
+        "replay: inspect",
+        "outbox: list",
+        "rules: list",
     ] {
         let res = view.execute_palette_action(action);
         assert_eq!(
@@ -1316,6 +1319,29 @@ fn zed_live_palette_actions_enforce_tv_kiosk_read_only() {
             "expected TvKioskReadOnly for {action}"
         );
     }
+}
+
+#[test]
+fn frontier_palette_actions_filter_and_run_standalone() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    for (query, expected_label) in [
+        ("Replay: Inspect", "Replay: Inspect Tape"),
+        ("Outbox: List", "Outbox: List Entries"),
+        ("Rules: List", "Rules: List Local AST Guards"),
+    ] {
+        view.palette_query = query.to_owned();
+        let entries = view.filtered_palette_entries();
+        assert!(
+            entries.iter().any(|(label, _, _)| label == expected_label),
+            "missing palette entry '{expected_label}' for query '{query}'"
+        );
+    }
+    assert!(view.execute_palette_action("replay: inspect").is_ok());
+    assert!(view.status_message.contains("replay-inspect"));
+    assert!(view.execute_palette_action("outbox: list").is_ok());
+    assert!(view.status_message.contains("outbox-list"));
+    assert!(view.execute_palette_action("rules: list").is_ok());
+    assert!(view.status_message.contains("rules-list"));
 }
 
 #[test]
