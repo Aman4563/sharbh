@@ -3458,7 +3458,7 @@ fn build_website(
         "<section class=\"home-band\" data-band=\"1\">\n\
 <div class=\"hero-band\"><div class=\"hero-bg\" aria-hidden=\"true\"></div>\n\
 <div class=\"apple-hero\">\n\
-<img class=\"hero-mark\" src=\"{}\" alt=\"\" width=\"64\" height=\"64\">\
+<img class=\"hero-mark hero-mark--dark\" src=\"{}\" alt=\"\" width=\"64\" height=\"64\"><img class=\"hero-mark hero-mark--light\" src=\"{}\" alt=\"\" width=\"64\" height=\"64\">\
 {stage_badge}\
 <h1 class=\"clip-title\"><span class=\"gradient-text\">{}</span></h1>\
 <p class=\"lead\">{}</p>\
@@ -3629,6 +3629,7 @@ fn build_website(
 </div>\n\
 </section>\n",
         resolver.asset("brand/mark.svg"),
+        resolver.asset("brand/mark-light.svg"),
         html_escape(&nar.positioning.headline),
         html_escape(&nar.positioning.subhead),
         html_escape(&primary_cta_href),

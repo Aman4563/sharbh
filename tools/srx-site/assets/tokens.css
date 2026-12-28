@@ -662,6 +662,17 @@ strong { color: var(--srx-ink); }
   width: 64px; height: 64px; display: block; border-radius: var(--srx-r-lg); margin-bottom: 0.55rem;
   box-shadow: 0 12px 32px -12px rgba(220, 130, 10, 0.35), 0 0 0 1px var(--srx-border-strong);
 }
+.hero-mark--light { display: none; }
+@media (prefers-color-scheme: light) {
+  :root:has(#theme-auto:checked) .hero-mark--dark,
+  :root:not(:has(#theme-obsidian:checked)):not(:has(#theme-light:checked)) .hero-mark--dark { display: none; }
+  :root:has(#theme-auto:checked) .hero-mark--light,
+  :root:not(:has(#theme-obsidian:checked)):not(:has(#theme-light:checked)) .hero-mark--light { display: block; }
+}
+:root:has(#theme-light:checked) .hero-mark--dark { display: none; }
+:root:has(#theme-light:checked) .hero-mark--light { display: block; }
+:root:has(:is(#pal-nord, #pal-dracula):checked) .hero-mark--dark { display: block; }
+:root:has(:is(#pal-nord, #pal-dracula):checked) .hero-mark--light { display: none; }
 .hero-badge {
   display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem;
   padding: var(--srx-badge-pad); border-radius: var(--srx-r-pill);
