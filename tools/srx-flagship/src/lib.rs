@@ -1234,4 +1234,33 @@ mod tests {
         assert!(!frame.instances.is_empty());
         assert!(emit_boot_js().contains("gid===22"));
     }
+
+    #[test]
+    fn cyber_lander_initializes_thrusts_mutates_and_renders() {
+        use crate::core::lander::LanderGame;
+        use crate::core::protocol::{GAME_ID_LANDER, IN_BOARD, IN_JUMP};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_LANDER, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("lander init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok_and(|n| n > 1_000));
+
+        let mut g = LanderGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_JUMP | IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.thrusting());
+        assert!(g.mutator_active());
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(emit_boot_js().contains("gid===23"));
+    }
 }

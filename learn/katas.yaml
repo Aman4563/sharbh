@@ -44,3 +44,5 @@ kata: 21-toroidal-wrap-bounds|developer|beginner|rustc_test|main.rs|wraps_coordi
 hint: 21-toroidal-wrap-bounds|Use (pos + limit).rem_euclid(2.0 * limit) - limit after checking pos.is_finite() and limit > 0.0.
 kata: 22-blast-intercept-radius|developer|beginner|rustc_test|main.rs|checks_blast_intercept_radius_fail_closed|Check Blast Intercept Radius|Compare i64 squared distances against radius squared and return false when radius < 0.
 hint: 22-blast-intercept-radius|Return false if radius < 0, else lx * lx + ly * ly <= lr * lr using i64::from.
+kata: 23-touchdown-envelope-guard|developer|beginner|rustc_test|main.rs|validates_lunar_touchdown_envelope_fail_closed|Guard Lunar Touchdown Envelope|Require on_pad, abs(vx) <= 120, vy in -220..=0, and abs(tilt) <= 15_000 fail-closed.
+hint: 23-touchdown-envelope-guard|Check on_pad && vx_cms.abs() <= 120 && (-220..=0).contains(&vy_cms) && tilt_mdeg.abs() <= 15_000.
