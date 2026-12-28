@@ -1076,6 +1076,68 @@ impl TuiOutlinerState {
         self.zoomed_block = None;
     }
 
+    /// Scans the active buffer and configured `pages_dir` (`<= 128` files) for `template:: <name>`
+    /// and inserts the expanded blocks after the focused block.
+    pub fn apply_template_from_vault(
+        &mut self,
+        vault_root: &Path,
+        template_name: &str,
+    ) -> Result<usize, String> {
+        let needle = template_name.trim();
+        if needle.is_empty() {
+            return Err("template name must not be empty".to_owned());
+        }
+        let mut found =
+            srx_editor::outliner::extract_templates(&self.source_text, &self.block_tree)
+                .into_iter()
+                .find(|t| t.name.eq_ignore_ascii_case(needle));
+        if found.is_none() {
+            let settings = read_configured_vault_settings(Some(vault_root));
+            let pages_dir = vault_root.join(&settings.pages_dir);
+            if let Ok(entries) = std::fs::read_dir(&pages_dir) {
+                for entry in entries.flatten().take(128) {
+                    let path = entry.path();
+                    let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
+                        continue;
+                    };
+                    if !file_name.ends_with(".md") && !file_name.ends_with(".org") {
+                        continue;
+                    }
+                    let rel = format!("{}/{file_name}", settings.pages_dir);
+                    if let Ok(Some(text)) = Self::safe_read_vault_file(vault_root, &rel) {
+                        let tree = parse_outliner(&rel, true, &text);
+                        if let Some(tpl) = srx_editor::outliner::extract_templates(&text, &tree)
+                            .into_iter()
+                            .find(|t| t.name.eq_ignore_ascii_case(needle))
+                        {
+                            found = Some(tpl);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        let Some(tpl) = found else {
+            return Err(format!("template '{needle}' not found"));
+        };
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let today = civil_ymd_from_unix_secs(secs);
+        let line_count = tpl.lines.len();
+        let edit = srx_editor::outliner::insert_template_after_block_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block,
+            &tpl,
+            today,
+        )
+        .ok_or_else(|| "cannot insert template in current document grammar".to_owned())?;
+        self.apply_text_edit(edit)?;
+        Ok(line_count)
+    }
+
     /// Returns the first `[[wikilink]]` target inside the focused block.
     pub fn first_wikilink_in_focused(&self) -> Option<String> {
         let block = self.block_tree.blocks.get(self.focused_block)?;

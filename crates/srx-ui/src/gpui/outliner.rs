@@ -1021,6 +1021,66 @@ impl DesktopOutlinerState {
         Ok(())
     }
 
+    /// Scans the active buffer and configured `pages_dir` (`<= 128` files) for `template:: <name>`
+    /// and inserts the expanded blocks after the focused block.
+    pub fn apply_template_from_vault(&mut self, template_name: &str) -> Result<usize, String> {
+        let needle = template_name.trim();
+        if needle.is_empty() {
+            return Err("template name must not be empty".to_owned());
+        }
+        let mut found =
+            srx_editor::outliner::extract_templates(&self.source_text, &self.block_tree)
+                .into_iter()
+                .find(|t| t.name.eq_ignore_ascii_case(needle));
+        if found.is_none()
+            && let Some(root) = self.vault_root.clone()
+        {
+            let settings = read_configured_vault_settings(Some(&root));
+            let pages_dir = root.join(&settings.pages_dir);
+            if let Ok(entries) = std::fs::read_dir(&pages_dir) {
+                for entry in entries.flatten().take(128) {
+                    let path = entry.path();
+                    let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
+                        continue;
+                    };
+                    if !file_name.ends_with(".md") && !file_name.ends_with(".org") {
+                        continue;
+                    }
+                    let rel = format!("{}/{file_name}", settings.pages_dir);
+                    if let Ok(Some(text)) = Self::safe_read_vault_file(&root, &rel) {
+                        let tree = parse_outliner(&rel, true, &text);
+                        if let Some(tpl) = srx_editor::outliner::extract_templates(&text, &tree)
+                            .into_iter()
+                            .find(|t| t.name.eq_ignore_ascii_case(needle))
+                        {
+                            found = Some(tpl);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        let Some(tpl) = found else {
+            return Err(format!("template '{needle}' not found"));
+        };
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let today = civil_ymd_from_unix_secs(secs);
+        let line_count = tpl.lines.len();
+        let edit = srx_editor::outliner::insert_template_after_block_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block_idx,
+            &tpl,
+            today,
+        )
+        .ok_or_else(|| "cannot insert template in current document grammar".to_owned())?;
+        self.apply_outliner_edit(edit)?;
+        Ok(line_count)
+    }
+
     /// Reverts the last in-memory outliner edit without altering `persisted_blake3`.
     pub fn undo_outliner_edit(&mut self) -> bool {
         let Some(prev) = self.undo_stack.pop() else {
@@ -3207,5 +3267,29 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         assert!(st.dirty);
         assert!(st.undo_outliner_edit());
         assert!(st.source_text.contains("Parent"));
+    }
+
+    #[test]
+    fn apply_template_from_vault_inserts_children_and_marks_dirty() {
+        let dir = std::env::temp_dir().join(format!("srx-ui-tpl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("pages")).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        std::fs::write(
+            dir.join("pages/templates.md"),
+            "- Standup\n  template:: standup\n  template-including-parent:: false\n  - Plan <% today %>\n  - Blockers\n",
+        )
+        .unwrap_or_else(|e| panic!("write tpl: {e}"));
+
+        let mut st = DesktopOutlinerState::default();
+        st.vault_root = Some(dir.clone());
+        st.load_document_from_disk("journals/2026_12_28.md", "- Log\n", true);
+        let count = st
+            .apply_template_from_vault("standup")
+            .unwrap_or_else(|e| panic!("apply template: {e}"));
+        assert_eq!(count, 2);
+        assert!(st.dirty);
+        assert!(st.source_text.contains("Plan [["));
+        assert!(st.source_text.contains("Blockers"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1534,6 +1534,28 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/template" => {
+            if rest.trim().is_empty() {
+                app.push_chat_line("[template] usage: /template <name>");
+            } else if let Some(root) = workspace_root {
+                let tpl_name = rest.trim();
+                match app.outliner.apply_template_from_vault(root, tpl_name) {
+                    Ok(lines) => {
+                        if let Some(b) = bridge {
+                            let _ = app.outliner.save_to_daemon(b, root);
+                        }
+                        app.push_chat_line(&format!(
+                            "[template] inserted '{}' ({lines} lines)",
+                            crate::outliner::scrub_tui_text(tpl_name)
+                        ));
+                    }
+                    Err(err) => app.push_chat_line(&format!("[template] {err}")),
+                }
+            } else {
+                app.push_chat_line("[template] no workspace root");
+            }
+            return TuiLoopAction::Continue;
+        }
         "/query" => {
             if rest.is_empty() {
                 app.push_chat_line("[query] usage: /query <expr>");

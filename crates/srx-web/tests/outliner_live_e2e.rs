@@ -1131,5 +1131,63 @@ mod unix_web_outliner_live_e2e {
         assert_strict_zero_js_csp(&graph_get, "GET /graph clickable nodes");
         assert!(graph_get.body.contains("<svg "));
         assert!(graph_get.body.contains("href=\"/notes/arch\""));
+
+        // 14. Wave 18: rich 0 B JS block rendering & Operator-only POST /outliner/task/toggle.
+        let j_rich = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/journal?path=journals/2026_12_27.md",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&j_rich, "GET /journal rich blocks");
+        assert!(j_rich.body.contains("outliner-blocks"));
+        assert!(j_rich.body.contains("href=\"/notes/arch\""));
+        assert!(j_rich.body.contains("href=\"/agenda?q=%28tag%20card%29\""));
+        assert!(j_rich.body.contains("action=\"/outliner/task/toggle\""));
+        let jh_start = j_rich
+            .body
+            .find(wb_hash_marker)
+            .map(|i| i + wb_hash_marker.len())
+            .unwrap_or_else(|| panic!("missing task toggle expected_blake3"));
+        let jh_end = j_rich.body[jh_start..]
+            .find('"')
+            .map(|i| jh_start + i)
+            .unwrap_or(jh_start);
+        let j_hex = j_rich.body[jh_start..jh_end].to_owned();
+
+        let obs_toggle = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/task/toggle",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=journals/2026_12_27.md&expected_blake3={j_hex}&block_idx=0",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_toggle.status, 403);
+
+        let op_toggle = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/task/toggle",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=journals/2026_12_27.md&expected_blake3={j_hex}&block_idx=0",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_toggle, "POST /outliner/task/toggle");
+        assert!(op_toggle.body.contains("Toggled task on block #0."));
+        let toggled_disk = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read toggled journal: {e}"));
+        assert!(
+            toggled_disk.contains("DOING Ship Wave 15") || toggled_disk.contains("NOW Ship Wave 15"),
+            "toggled_disk={toggled_disk:?}"
+        );
     }
 }

@@ -12,7 +12,7 @@ use rusqlite::{Connection, params_from_iter};
 use srx_proto::{
     GraphQueryDiagnostic, GraphQueryResp, GraphQueryRow, MAX_CLIENT_INLINE_PAGE_BYTES,
 };
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Maximum accepted raw query expression length (`2 KiB`).
 pub const MAX_QUERY_BYTES: usize = 2 * 1024;
@@ -33,6 +33,8 @@ pub enum QueryClause {
     Page(String),
     Tag(String),
     Task(String),
+    TaskAny(Vec<String>),
+    Namespace(String),
     Priority(u8),
     HasProperty(String),
     PropertyEq {
@@ -146,6 +148,8 @@ pub fn parse_flat_query(raw: &str) -> Result<QueryPlan, GraphQueryDiagnostic> {
             }
             QueryClause::Page(_)
             | QueryClause::Task(_)
+            | QueryClause::TaskAny(_)
+            | QueryClause::Namespace(_)
             | QueryClause::Priority(_)
             | QueryClause::Between { .. } => {}
         }
@@ -246,6 +250,12 @@ fn parse_single_clause(raw: &str) -> Result<QueryClause, GraphQueryDiagnostic> {
         "page" if args.len() == 1 => Ok(QueryClause::Page(args[0].to_ascii_lowercase())),
         "tag" if args.len() == 1 => Ok(QueryClause::Tag(args[0].to_ascii_lowercase())),
         "task" | "todo" if args.len() == 1 => Ok(QueryClause::Task(args[0].to_ascii_uppercase())),
+        "task" | "todo" if (2..=8).contains(&args.len()) => Ok(QueryClause::TaskAny(
+            args.iter().map(|a| a.to_ascii_uppercase()).collect(),
+        )),
+        "namespace" if args.len() == 1 => Ok(QueryClause::Namespace(
+            args[0].trim_matches('/').to_ascii_lowercase(),
+        )),
         "priority" if args.len() == 1 => {
             let p = match args[0].to_ascii_uppercase().as_str() {
                 "A" | "1" => 1,
@@ -267,6 +277,11 @@ fn parse_single_clause(raw: &str) -> Result<QueryClause, GraphQueryDiagnostic> {
             key: args[0].to_ascii_lowercase(),
             value: args[1..].join(" "),
         }),
+        "between" if args.len() == 2 => Ok(QueryClause::Between {
+            field: "due".to_owned(),
+            start: args[0].to_owned(),
+            end: args[1].to_owned(),
+        }),
         "between" if args.len() == 3 => Ok(QueryClause::Between {
             field: args[0].to_ascii_lowercase(),
             start: args[1].to_owned(),
@@ -276,6 +291,85 @@ fn parse_single_clause(raw: &str) -> Result<QueryClause, GraphQueryDiagnostic> {
             "QUERY_UNSUPPORTED_PREDICATE",
             format!("unsupported predicate '{head}' in flat query"),
         )),
+    }
+}
+
+fn unix_days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+    let y_adj = i64::from(y) - i64::from(m <= 2);
+    let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
+    let yoe = (y_adj - era * 400) as u64;
+    let mp = u64::from(if m > 2 { m - 3 } else { m + 9 });
+    let doy = (153 * mp + 2) / 5 + u64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + (doe as i64) - 719_468
+}
+
+fn parse_iso_date_days(raw: &str) -> Option<i64> {
+    let bytes = raw.as_bytes();
+    if bytes.len() != 10 {
+        return None;
+    }
+    let sep = bytes[4];
+    if (sep != b'-' && sep != b'_') || bytes[7] != sep {
+        return None;
+    }
+    if !bytes[..4].iter().all(u8::is_ascii_digit)
+        || !bytes[5..7].iter().all(u8::is_ascii_digit)
+        || !bytes[8..10].iter().all(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    let y = raw[..4].parse::<i32>().ok()?;
+    let m = raw[5..7].parse::<u32>().ok()?;
+    let d = raw[8..10].parse::<u32>().ok()?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    Some(unix_days_from_civil(y, m, d))
+}
+
+fn resolve_query_date_ns(token: &str, now_secs: i64, end_of_day: bool) -> Option<i64> {
+    let norm = token.trim().to_ascii_lowercase();
+    let today_days = now_secs.div_euclid(86_400);
+    let target_days = match norm.as_str() {
+        "today" => today_days,
+        "yesterday" => today_days.saturating_sub(1),
+        "tomorrow" => today_days.saturating_add(1),
+        _ => {
+            if let Some(days) = parse_iso_date_days(&norm) {
+                days
+            } else {
+                let (sign, rest) = if let Some(r) = norm.strip_prefix('+') {
+                    (1i64, r)
+                } else {
+                    (-1i64, norm.strip_prefix('-')?)
+                };
+                if rest.len() < 2 {
+                    return None;
+                }
+                let (num_str, unit) = rest.split_at(rest.len() - 1);
+                let n = num_str.parse::<i64>().ok()?;
+                if !(0..=3650).contains(&n) {
+                    return None;
+                }
+                let mult = match unit {
+                    "d" => 1i64,
+                    "w" => 7i64,
+                    "m" => 30i64,
+                    "y" => 365i64,
+                    _ => return None,
+                };
+                today_days.saturating_add(sign.saturating_mul(n.saturating_mul(mult)))
+            }
+        }
+    };
+    let start_ns = target_days
+        .checked_mul(86_400)?
+        .checked_mul(1_000_000_000)?;
+    if end_of_day {
+        start_ns.checked_add(86_400 * 1_000_000_000 - 1)
+    } else {
+        Some(start_ns)
     }
 }
 
@@ -399,6 +493,23 @@ pub fn execute_flat_query_paged(
                 bind.push(Value::Text(state.clone()));
                 predicates.push(format!("b.task_state = ?{}", bind.len()));
             }
+            QueryClause::TaskAny(states) => {
+                let mut ph = Vec::with_capacity(states.len());
+                for st in states {
+                    bind.push(Value::Text(st.clone()));
+                    ph.push(format!("?{}", bind.len()));
+                }
+                predicates.push(format!("b.task_state IN ({})", ph.join(", ")));
+            }
+            QueryClause::Namespace(ns) => {
+                bind.push(Value::Text(ns.clone()));
+                let exact_idx = bind.len();
+                bind.push(Value::Text(format!("{ns}/%")));
+                let prefix_idx = bind.len();
+                predicates.push(format!(
+                    "(LOWER(COALESCE(p.namespace, '')) = ?{exact_idx} OR LOWER(COALESCE(p.namespace, '')) LIKE ?{prefix_idx} OR LOWER(p.slug) LIKE ?{prefix_idx})"
+                ));
+            }
             QueryClause::Priority(prio) => {
                 bind.push(Value::Integer(i64::from(*prio)));
                 predicates.push(format!("b.priority = ?{}", bind.len()));
@@ -443,6 +554,34 @@ pub fn execute_flat_query_paged(
                     bind.push(Value::Integer(hi));
                     let hi_idx = bind.len();
                     predicates.push(format!("b.priority BETWEEN ?{lo_idx} AND ?{hi_idx}"));
+                } else if matches!(field.as_str(), "due" | "scheduled" | "deadline") {
+                    let now_secs = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+                        .unwrap_or(0);
+                    let (Some(lo_ns), Some(hi_ns)) = (
+                        resolve_query_date_ns(start, now_secs, false),
+                        resolve_query_date_ns(end, now_secs, true),
+                    ) else {
+                        return Ok(GraphQueryResp {
+                            graph_rev: rev,
+                            rows: Vec::new(),
+                            next_cursor: None,
+                            has_more: false,
+                            cas_overflow_digest: None,
+                            diagnostic: Some(diag(
+                                "QUERY_BAD_RANGE",
+                                "between date expects YYYY-MM-DD, today/yesterday/tomorrow, or (+|-)N(d|w|m|y)",
+                            )),
+                        });
+                    };
+                    bind.push(Value::Integer(lo_ns));
+                    let lo_idx = bind.len();
+                    bind.push(Value::Integer(hi_ns));
+                    let hi_idx = bind.len();
+                    predicates.push(format!(
+                        "(b.due_ns IS NOT NULL AND b.due_ns BETWEEN ?{lo_idx} AND ?{hi_idx})"
+                    ));
                 } else {
                     bind.push(Value::Blob(vault_id.to_vec()));
                     let v_idx = bind.len();
@@ -601,5 +740,102 @@ mod tests {
         )
         .unwrap_or_else(|e| panic!("injection query: {e}"));
         assert_eq!(inj.rows.len(), 0);
+    }
+
+    #[test]
+    fn between_date_and_relative_offsets_query_scheduled_and_deadline_blocks() {
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_secs()).unwrap_or(0))
+            .unwrap_or(0);
+        let lo = resolve_query_date_ns("-7d", now_secs, false).unwrap_or(0);
+        let hi = resolve_query_date_ns("+7d", now_secs, true).unwrap_or(0);
+        assert!(hi > lo);
+        assert!(resolve_query_date_ns("bad-date", now_secs, false).is_none());
+
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .unwrap_or_else(|e| panic!("in-memory index: {e}"));
+        let vault = [7u8; 32];
+        let _ = index_vault_text(
+            &idx,
+            &vault,
+            "pages/sched.md",
+            true,
+            "- TODO Release prep SCHEDULED: <2026-12-28 Mon 09:00>\n- TODO Distant DEADLINE: <2030-01-10 Thu>\n",
+            10,
+            [2u8; 32],
+            TrustRank::OperatorSigned,
+        );
+
+        let r2 = execute_flat_query(
+            &idx,
+            &vault,
+            "{{query (between 2026-12-20 2026-12-31)}}",
+            50,
+        )
+        .unwrap_or_else(|e| panic!("between 2-arg: {e}"));
+        assert!(r2.diagnostic.is_none());
+        assert_eq!(r2.rows.len(), 1);
+        assert!(r2.rows[0].body_redacted.contains("Release prep"));
+
+        let r3 = execute_flat_query(
+            &idx,
+            &vault,
+            "{{query (between scheduled 2026-12-20 2026-12-31)}}",
+            50,
+        )
+        .unwrap_or_else(|e| panic!("between 3-arg: {e}"));
+        assert!(r3.diagnostic.is_none());
+        assert_eq!(r3.rows.len(), 1);
+
+        let bad = execute_flat_query(&idx, &vault, "{{query (between due nope +1d)}}", 50)
+            .unwrap_or_else(|e| panic!("between bad: {e}"));
+        assert_eq!(
+            bad.diagnostic.as_ref().map(|d| d.code.as_str()),
+            Some("QUERY_BAD_RANGE")
+        );
+    }
+
+    #[test]
+    fn multi_state_task_and_namespace_queries_filter_correctly() {
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .unwrap_or_else(|e| panic!("in-memory index: {e}"));
+        let vault = [8u8; 32];
+        let _ = index_vault_text(
+            &idx,
+            &vault,
+            "pages/eng___rfc.md",
+            true,
+            "- TODO Write RFC\n- DOING Review RFC\n- DONE Old RFC\n",
+            10,
+            [3u8; 32],
+            TrustRank::OperatorSigned,
+        );
+        let _ = index_vault_text(
+            &idx,
+            &vault,
+            "pages/ops___runbook.md",
+            true,
+            "- TODO Rotate key\n",
+            10,
+            [4u8; 32],
+            TrustRank::OperatorSigned,
+        );
+
+        let multi = execute_flat_query(&idx, &vault, "{{query (task TODO DOING)}}", 50)
+            .unwrap_or_else(|e| panic!("multi task: {e}"));
+        assert!(multi.diagnostic.is_none());
+        assert_eq!(multi.rows.len(), 3);
+
+        let ns = execute_flat_query(
+            &idx,
+            &vault,
+            "{{query (and (namespace eng) (task TODO DOING))}}",
+            50,
+        )
+        .unwrap_or_else(|e| panic!("ns query: {e}"));
+        assert!(ns.diagnostic.is_none());
+        assert_eq!(ns.rows.len(), 2);
+        assert!(ns.rows.iter().all(|r| r.slug.starts_with("eng/")));
     }
 }

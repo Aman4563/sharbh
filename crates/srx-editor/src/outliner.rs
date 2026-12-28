@@ -1742,6 +1742,166 @@ pub fn replace_block_body_edit(
     })
 }
 
+/// Reusable Logseq block template parsed from `template:: <name>` properties.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutlinerTemplate {
+    pub name: String,
+    pub include_parent: bool,
+    /// `(relative_depth, body_text)` entries in DFS outline order.
+    pub lines: Vec<(u16, String)>,
+}
+
+fn civil_ymd_from_unix_days_tpl(days: i64) -> (i32, u32, u32) {
+    let z = days.saturating_add(719_468);
+    let era = if z >= 0 { z } else { z.saturating_sub(146_096) } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = (y + i64::from(m <= 2)) as i32;
+    (year, m as u32, d as u32)
+}
+
+fn unix_days_from_civil_tpl(y: i32, m: u32, d: u32) -> i64 {
+    let y_adj = i64::from(y) - i64::from(m <= 2);
+    let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
+    let yoe = (y_adj - era * 400) as u64;
+    let mp = u64::from(if m > 2 { m - 3 } else { m + 9 });
+    let doy = (153 * mp + 2) / 5 + u64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + (doe as i64) - 719_468
+}
+
+/// Extracts all `template:: <name>` subtrees from a parsed outliner document.
+pub fn extract_templates(text: &str, tree: &BlockTree) -> Vec<OutlinerTemplate> {
+    let mut out = Vec::new();
+    for (idx, block) in tree.blocks.iter().enumerate() {
+        let Some(name_prop) = block.properties.iter().find(|p| p.key == "template") else {
+            continue;
+        };
+        let name = name_prop.value.trim();
+        if name.is_empty() || name.chars().count() > 128 {
+            continue;
+        }
+        let include_parent = !block
+            .properties
+            .iter()
+            .find(|p| p.key == "template-including-parent")
+            .is_some_and(|p| p.value.trim().eq_ignore_ascii_case("false"));
+        let end = subtree_end_idx(tree, idx).min(idx.saturating_add(64));
+        let base_depth = block.depth;
+        let mut lines = Vec::new();
+        for (cur_idx, cur) in tree.blocks.iter().enumerate().take(end).skip(idx) {
+            if cur_idx == idx && !include_parent {
+                continue;
+            }
+            let raw_rel = cur.depth.saturating_sub(base_depth);
+            let rel_depth = if include_parent {
+                raw_rel
+            } else {
+                raw_rel.saturating_sub(1)
+            };
+            let start = cur.content_range.start.0 as usize;
+            let stop = (cur.content_range.end.0 as usize).min(text.len());
+            let body = text.get(start..stop).unwrap_or("").trim().to_owned();
+            lines.push((rel_depth, body));
+        }
+        if !lines.is_empty() {
+            out.push(OutlinerTemplate {
+                name: name.to_owned(),
+                include_parent,
+                lines,
+            });
+        }
+    }
+    out
+}
+
+/// Expands passive `<% today %>`, `<% tomorrow %>`, and `<% yesterday %>` placeholders.
+pub fn expand_template_placeholders(body: &str, today_ymd: (i32, u32, u32)) -> String {
+    let today_days = unix_days_from_civil_tpl(today_ymd.0, today_ymd.1, today_ymd.2);
+    let fmt_day = |delta: i64| -> String {
+        let (y, m, d) = civil_ymd_from_unix_days_tpl(today_days.saturating_add(delta));
+        format!("[[{y:04}-{m:02}-{d:02}]]")
+    };
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(open) = rest.find("<%") {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 2..];
+        let Some(close) = after.find("%>") else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        let token = after[..close].trim().to_ascii_lowercase();
+        match token.as_str() {
+            "today" => out.push_str(&fmt_day(0)),
+            "tomorrow" => out.push_str(&fmt_day(1)),
+            "yesterday" => out.push_str(&fmt_day(-1)),
+            _ => out.push_str(&rest[open..open + 2 + close + 2]),
+        }
+        rest = &after[close + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Inserts an expanded [`OutlinerTemplate`] cleanly after `block_idx`'s subtree.
+pub fn insert_template_after_block_edit(
+    text: &str,
+    tree: &BlockTree,
+    block_idx: usize,
+    template: &OutlinerTemplate,
+    today_ymd: (i32, u32, u32),
+) -> Option<TextEdit> {
+    if !matches!(
+        tree.grammar,
+        DocumentGrammar::BulletOutliner | DocumentGrammar::OrgOutliner
+    ) || template.lines.is_empty()
+    {
+        return None;
+    }
+    let root = tree.blocks.get(block_idx)?;
+    let (_, sub_end) = subtree_byte_range(tree, block_idx)?;
+    let base_depth = root.depth;
+    let mut replacement = String::new();
+    if sub_end > 0
+        && !text
+            .as_bytes()
+            .get(sub_end - 1)
+            .is_some_and(|b| *b == b'\n')
+    {
+        replacement.push('\n');
+    }
+    for (rel_depth, raw_body) in &template.lines {
+        let expanded = expand_template_placeholders(raw_body, today_ymd);
+        let depth = base_depth.saturating_add(*rel_depth);
+        match tree.grammar {
+            DocumentGrammar::BulletOutliner => {
+                replacement.push_str(&"  ".repeat(usize::from(depth)));
+                replacement.push_str("- ");
+            }
+            DocumentGrammar::OrgOutliner => {
+                let stars = (usize::from(depth) + 1).clamp(1, 16);
+                for _ in 0..stars {
+                    replacement.push('*');
+                }
+                replacement.push(' ');
+            }
+            DocumentGrammar::ProseSections => return None,
+        }
+        replacement.push_str(&expanded);
+        replacement.push('\n');
+    }
+    Some(TextEdit {
+        range: ByteOffset(sub_end as u64)..ByteOffset(sub_end as u64),
+        replacement,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2141,6 +2301,47 @@ mod tests {
         let deep_tree = parse_outliner("pages/deep.org", true, &deep);
         assert!(indent_block_edit(&deep_tree, 0).is_none());
         assert!(indent_subtree_edit(&deep, &deep_tree, 0).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn extract_and_insert_templates_md_and_org_with_date_placeholders() -> Result<(), &'static str>
+    {
+        let tpl_doc = "- Standup\n  template:: standup\n  template-including-parent:: false\n  - Yesterday <% yesterday %>\n  - Today <% today %>\n  - Tomorrow <% tomorrow %>\n- Full\n  template:: full\n  - Child\n";
+        let tpl_tree = parse_outliner("pages/templates.md", true, tpl_doc);
+        let tpls = extract_templates(tpl_doc, &tpl_tree);
+        assert_eq!(tpls.len(), 2);
+        assert!(!tpls[0].include_parent);
+        assert_eq!(tpls[0].lines.len(), 3);
+        assert!(tpls[1].include_parent);
+        assert_eq!(tpls[1].lines.len(), 2);
+
+        let target_md = "- Notes\n";
+        let target_tree = parse_outliner("journals/2026_12_28.md", true, target_md);
+        let edit_md =
+            insert_template_after_block_edit(target_md, &target_tree, 0, &tpls[0], (2026, 12, 28))
+                .ok_or("md template edit")?;
+        let mut out_md = target_md.to_owned();
+        out_md.replace_range(
+            edit_md.range.start.0 as usize..edit_md.range.end.0 as usize,
+            &edit_md.replacement,
+        );
+        assert!(out_md.contains("- Yesterday [[2026-12-27]]\n"));
+        assert!(out_md.contains("- Today [[2026-12-28]]\n"));
+        assert!(out_md.contains("- Tomorrow [[2026-12-29]]\n"));
+        assert!(!out_md.contains("Standup"));
+
+        let target_org = "* Notes\n";
+        let org_tree = parse_outliner("journals/2026_12_28.org", true, target_org);
+        let edit_org =
+            insert_template_after_block_edit(target_org, &org_tree, 0, &tpls[1], (2026, 12, 28))
+                .ok_or("org template edit")?;
+        let mut out_org = target_org.to_owned();
+        out_org.replace_range(
+            edit_org.range.start.0 as usize..edit_org.range.end.0 as usize,
+            &edit_org.replacement,
+        );
+        assert!(out_org.contains("* Full\n** Child\n"));
         Ok(())
     }
 }

@@ -425,7 +425,156 @@ pub fn render_journal_page(
     render_journal_page_interactive(rel_path, markdown, backlinks, None, None, false)
 }
 
-/// Renders the `0 B JS` interactive `/journal` view with an append-bullet form for Operators.
+fn bytes_to_hex(bytes: &[u8; 32]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn render_inline_spans_html(spans: &[srx_editor::outliner::InlineSpan]) -> String {
+    use srx_editor::outliner::InlineSpan;
+    let mut out = String::new();
+    for span in spans {
+        match span {
+            InlineSpan::Text(s) => out.push_str(&html_escape(s)),
+            InlineSpan::Bold(s) => {
+                out.push_str(&format!("<strong>{}</strong>", html_escape(s)));
+            }
+            InlineSpan::Italic(s) => {
+                out.push_str(&format!("<em>{}</em>", html_escape(s)));
+            }
+            InlineSpan::Code(s) => {
+                out.push_str(&format!("<code>{}</code>", html_escape(s)));
+            }
+            InlineSpan::Highlight(s) => {
+                out.push_str(&format!("<mark>{}</mark>", html_escape(s)));
+            }
+            InlineSpan::Strike(s) => {
+                out.push_str(&format!("<del>{}</del>", html_escape(s)));
+            }
+            InlineSpan::Cloze(s) => {
+                out.push_str(&format!(
+                    "<details><summary>Cloze</summary>{}</details>",
+                    html_escape(s)
+                ));
+            }
+            InlineSpan::Query(q) => {
+                let expr = format!("{{{{query {q}}}}}");
+                out.push_str(&format!(
+                    "<a href=\"/agenda?q={}\">query</a>",
+                    percent_encode_query_value(&expr)
+                ));
+            }
+            InlineSpan::WikiLink(t) => {
+                out.push_str(&format!(
+                    "<a href=\"{}\">[[{}]]</a>",
+                    note_href(&t.trim().to_ascii_lowercase()),
+                    html_escape(t)
+                ));
+            }
+            InlineSpan::Tag(t) => {
+                let tag_q = format!("(tag {})", t.trim().to_ascii_lowercase());
+                out.push_str(&format!(
+                    "<a href=\"/agenda?q={}\">#{}</a>",
+                    percent_encode_query_value(&tag_q),
+                    html_escape(t)
+                ));
+            }
+            InlineSpan::BlockRef(u) => {
+                out.push_str(&format!("<code>(({}))</code>", html_escape(u)));
+            }
+            InlineSpan::EmbedPage(p) => {
+                out.push_str(&format!(
+                    "<a href=\"{}\">Embed: {}</a>",
+                    note_href(&p.trim().to_ascii_lowercase()),
+                    html_escape(p)
+                ));
+            }
+            InlineSpan::EmbedBlock(u) => {
+                out.push_str(&format!(
+                    "<span>Embed block: <code>{}</code></span>",
+                    html_escape(u)
+                ));
+            }
+            InlineSpan::EmbedCode(c) => {
+                out.push_str(&format!(
+                    "<span>Code embed: <code>{}</code></span>",
+                    html_escape(c)
+                ));
+            }
+            InlineSpan::EmbedThread(t) => {
+                out.push_str(&format!(
+                    "<span>Thread embed: <code>{}</code></span>",
+                    html_escape(t)
+                ));
+            }
+            InlineSpan::EmbedTerminal(t) => {
+                out.push_str(&format!(
+                    "<span>Terminal embed: <code>{}</code></span>",
+                    html_escape(t)
+                ));
+            }
+            InlineSpan::Url(u) => {
+                let trimmed = u.trim();
+                let lower = trimmed.to_ascii_lowercase();
+                if lower.starts_with("https://") || lower.starts_with("http://") {
+                    out.push_str(&format!(
+                        "<a href=\"{}\" rel=\"noreferrer noopener\">{}</a>",
+                        html_escape(trimmed),
+                        html_escape(trimmed)
+                    ));
+                } else {
+                    out.push_str(&html_escape(trimmed));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Renders structured `0 B JS` outliner blocks with clickable links and Operator task toggle forms.
+pub fn render_outliner_blocks_html(
+    rel_path: &str,
+    markdown: &str,
+    blake3_hex: &str,
+    session_token: Option<&str>,
+    is_operator: bool,
+) -> String {
+    let tree = srx_editor::outliner::parse_outliner(rel_path, true, markdown);
+    if tree.blocks.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("<ul class=\"outliner-blocks\">");
+    for (idx, block) in tree.blocks.iter().enumerate() {
+        out.push_str(&format!("<li data-depth=\"{}\">", block.depth));
+        if let Some(tok) = session_token
+            && is_operator
+            && let Some(marker) = block.task_state
+        {
+            out.push_str(&format!(
+                "<form method=\"post\" action=\"/outliner/task/toggle\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
+<button type=\"submit\">✓ {}</button></form> ",
+                html_escape(tok),
+                html_escape(rel_path),
+                html_escape(blake3_hex),
+                html_escape(marker.as_keyword())
+            ));
+        }
+        out.push_str(&render_inline_spans_html(&block.spans));
+        out.push_str("</li>");
+    }
+    out.push_str("</ul>");
+    out
+}
+
+/// Renders the `0 B JS` interactive `/journal` view with rich blocks, task toggles, and append form.
 pub fn render_journal_page_interactive(
     rel_path: &str,
     markdown: &str,
@@ -434,6 +583,8 @@ pub fn render_journal_page_interactive(
     notice: Option<&str>,
     is_operator: bool,
 ) -> String {
+    let digest = srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(markdown));
+    let blake3_hex = bytes_to_hex(&digest);
     let mut body = format!("<h1>{}</h1>", html_escape(rel_path));
     let slug = slug_from_note_rel_path(rel_path);
     let mut nav_parts = Vec::new();
@@ -475,7 +626,17 @@ pub fn render_journal_page_interactive(
             html_escape(rel_path)
         ));
     }
-    body.push_str(&format!("<pre>{}</pre>", html_escape(markdown)));
+    body.push_str(&render_outliner_blocks_html(
+        rel_path,
+        markdown,
+        &blake3_hex,
+        session_token,
+        is_operator,
+    ));
+    body.push_str(&format!(
+        "<details><summary>Raw Markdown</summary><pre>{}</pre></details>",
+        html_escape(markdown)
+    ));
     if let Some(bl) = backlinks {
         body.push_str(&format!(
             "<section><h2>Backlinks ({})</h2><ul>",
@@ -1324,5 +1485,37 @@ mod tests {
         assert!(notes.contains("href=\"/notes/arch\""));
         assert!(notes.contains("href=\"/outliner?path=pages/arch.md\""));
         assert!(!notes.contains("href=\"/outliner?path=pages/road.md\""));
+    }
+
+    #[test]
+    fn rich_blocks_render_wikilinks_tags_safe_urls_and_operator_task_toggles() {
+        let md =
+            "- TODO Review [[Arch]] #core javascript:alert(1) https://sharbh.dev\n  - Child note\n";
+        let op_html = render_journal_page_interactive(
+            "journals/2026_12_28.md",
+            md,
+            None,
+            Some("op-tok"),
+            None,
+            true,
+        );
+        assert_zero_js_zero_storage(&op_html);
+        assert!(op_html.contains("href=\"/notes/arch\""));
+        assert!(op_html.contains("href=\"/agenda?q=%28tag%20core%29\""));
+        assert!(op_html.contains("href=\"https://sharbh.dev\""));
+        assert!(!op_html.contains("href=\"javascript:"));
+        assert!(op_html.contains("action=\"/outliner/task/toggle\""));
+        assert!(op_html.contains("Raw Markdown"));
+
+        let obs_html = render_journal_page_interactive(
+            "journals/2026_12_28.md",
+            md,
+            None,
+            Some("obs-tok"),
+            None,
+            false,
+        );
+        assert_zero_js_zero_storage(&obs_html);
+        assert!(!obs_html.contains("action=\"/outliner/task/toggle\""));
     }
 }

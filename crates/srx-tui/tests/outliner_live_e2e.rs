@@ -438,5 +438,33 @@ mod unix_tui_outliner_live_e2e {
             Some(&bridge),
         );
         assert_eq!(app.outliner.active_rel_path, "journals/2026_12_27.md");
+
+        // /template standup inserts expanded blocks and persists via CAS.
+        fs::write(
+            vault.0.join("pages/templates.md"),
+            "- Standup\n  template:: standup\n  template-including-parent:: false\n  - Daily focus <% today %>\n  - Blockers\n",
+        )
+        .unwrap_or_else(|e| panic!("write templates.md: {e}"));
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/template standup",
+            &ctx,
+            Some(&vault.0),
+            Some(&bridge),
+        );
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("[template] inserted 'standup' (2 lines)")),
+            "chat_lines={:?}",
+            app.chat_lines
+        );
+        let after_tpl = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read after template: {e}"));
+        assert!(
+            after_tpl.contains("Daily focus [["),
+            "after_tpl={after_tpl:?}"
+        );
+        assert!(after_tpl.contains("Blockers"), "after_tpl={after_tpl:?}");
     }
 }
