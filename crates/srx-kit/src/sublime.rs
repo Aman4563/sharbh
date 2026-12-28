@@ -110,6 +110,14 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "sort_lines" => Some("editor.sort_lines"),
         "find_next" => Some("editor.find_next"),
         "find_prev" => Some("editor.find_prev"),
+        "copy" => Some("editor.copy"),
+        "cut" => Some("editor.cut"),
+        "paste" => Some("editor.paste"),
+        "paste_from_history" => Some("editor.paste_from_history"),
+        "replace_next" => Some("editor.replace_next"),
+        "replace_all" => Some("editor.replace_all"),
+        "goto_symbol" => Some("goto.symbol"),
+        "goto_line" => Some("goto.line"),
         _ => None,
     }
 }
@@ -159,6 +167,14 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.sort_lines"
             | "editor.find_next"
             | "editor.find_prev"
+            | "editor.copy"
+            | "editor.cut"
+            | "editor.paste"
+            | "editor.paste_from_history"
+            | "editor.replace_next"
+            | "editor.replace_all"
+            | "goto.symbol"
+            | "goto.line"
     )
 }
 
@@ -2131,5 +2147,34 @@ command = "editor.add_next_match"
         }
         assert!(is_allowed_sublime_command_id("editor.title_case"));
         assert!(is_allowed_sublime_command_id("editor.swap_case"));
+        for expected in [
+            "editor.copy",
+            "editor.cut",
+            "editor.paste",
+            "editor.paste_from_history",
+            "editor.replace_next",
+            "editor.replace_all",
+            "goto.symbol",
+            "goto.line",
+        ] {
+            assert!(is_allowed_sublime_command_id(expected));
+        }
+        assert_eq!(map_sublime_command("copy"), Some("editor.copy"));
+        assert_eq!(map_sublime_command("cut"), Some("editor.cut"));
+        assert_eq!(map_sublime_command("paste"), Some("editor.paste"));
+        assert_eq!(
+            map_sublime_command("paste_from_history"),
+            Some("editor.paste_from_history")
+        );
+        assert_eq!(
+            map_sublime_command("replace_next"),
+            Some("editor.replace_next")
+        );
+        assert_eq!(
+            map_sublime_command("replace_all"),
+            Some("editor.replace_all")
+        );
+        assert_eq!(map_sublime_command("goto_symbol"), Some("goto.symbol"));
+        assert_eq!(map_sublime_command("goto_line"), Some("goto.line"));
     }
 }

@@ -1690,6 +1690,132 @@ impl MultiCursorState {
         after
     }
 
+    /// Builds a copy payload across all cursors (copies full lines when all selections are empty).
+    pub fn build_copy_payload(&self, buf: &RopeBuffer) -> Result<CopyCutPayload, BufferError> {
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let all_empty = norm.selections.iter().all(|s| s.is_empty());
+        if all_empty {
+            let lines = norm.touched_lines(buf)?;
+            let mut text = String::new();
+            for ln in lines {
+                if let Some(range) = buf.line_byte_range(ln) {
+                    text.push_str(&buf.slice_utf8(range)?);
+                }
+            }
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            return Ok(CopyCutPayload {
+                text,
+                whole_line: true,
+            });
+        }
+        let mut parts = Vec::with_capacity(norm.selections.len());
+        for sel in &norm.selections {
+            let (sc, ec) = sel.ordered();
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            parts.push(buf.slice_utf8(sb..eb)?);
+        }
+        Ok(CopyCutPayload {
+            text: parts.join("\n"),
+            whole_line: false,
+        })
+    }
+
+    /// Cuts all selections (or full touched lines when all selections are empty).
+    pub fn build_cut_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(CopyCutPayload, Vec<TextEdit>, Self), BufferError> {
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let payload = norm.build_copy_payload(buf)?;
+        if norm.selections.iter().all(|s| s.is_empty()) {
+            let (edits, after) = norm.build_delete_line_edits(buf)?;
+            return Ok((payload, edits, after));
+        }
+        let mut raw_ranges: Vec<(u64, u64)> = Vec::with_capacity(norm.selections.len());
+        for sel in &norm.selections {
+            let (sc, ec) = sel.ordered();
+            if sc < ec {
+                raw_ranges.push((sc.0, ec.0));
+            }
+        }
+        raw_ranges.sort_unstable();
+        let mut merged: Vec<(u64, u64)> = Vec::with_capacity(raw_ranges.len());
+        for (s, e) in raw_ranges {
+            if let Some(prev) = merged.last_mut()
+                && prev.1 >= s
+            {
+                prev.1 = prev.1.max(e);
+            } else {
+                merged.push((s, e));
+            }
+        }
+        let mut edits = Vec::with_capacity(merged.len());
+        let mut shifts = Vec::with_capacity(merged.len());
+        for (sc, ec) in merged {
+            let sb = buf.char_to_byte(CharOffset(sc))?;
+            let eb = buf.char_to_byte(CharOffset(ec))?;
+            edits.push(TextEdit {
+                range: sb..eb,
+                replacement: String::new(),
+            });
+            shifts.push((sc, ec, -(ec.saturating_sub(sc) as i128)));
+        }
+        let mut after_sels = Vec::with_capacity(norm.selections.len());
+        for sel in &norm.selections {
+            let (sc, _) = sel.ordered();
+            let pos = shift_char_offset(sc, &shifts);
+            after_sels.push(CursorSelection::caret(pos));
+        }
+        let mut after = Self {
+            primary: norm.primary.min(after_sels.len().saturating_sub(1)),
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((payload, edits, after))
+    }
+
+    /// Pastes a [`CopyCutPayload`] across all cursors, inserting whole-line payloads above each line.
+    pub fn build_paste_payload_edits(
+        &self,
+        buf: &RopeBuffer,
+        payload: &CopyCutPayload,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        if payload.whole_line
+            && !payload.text.is_empty()
+            && norm.selections.iter().all(|s| s.is_empty())
+        {
+            let lines = norm.touched_lines(buf)?;
+            let mut insert_text = payload.text.clone();
+            if !insert_text.ends_with('\n') {
+                insert_text.push('\n');
+            }
+            let ins_chars = insert_text.chars().count() as i128;
+            let mut edits = Vec::with_capacity(lines.len());
+            let mut shifts = Vec::with_capacity(lines.len());
+            for ln in lines {
+                let Some(range) = buf.line_byte_range(ln) else {
+                    continue;
+                };
+                let sc = buf.byte_to_char(range.start)?.0;
+                edits.push(TextEdit {
+                    range: range.start..range.start,
+                    replacement: insert_text.clone(),
+                });
+                shifts.push((sc, sc, ins_chars));
+            }
+            let after = norm.shift_selections(&shifts);
+            return Ok((edits, after));
+        }
+        norm.build_paste_edits_with_cursors(buf, &payload.text)
+    }
+
     /// Builds paste edits across all cursors and computes post-paste carets.
     ///
     /// When clipboard line count equals cursor count (`> 1`), pastes one line per cursor;
@@ -2897,6 +3023,13 @@ fn find_next_wrapped(haystack: &str, needle: &str, from: usize) -> Option<(usize
         .map(|s| (s, s + needle.len()))
 }
 
+/// Clipboard payload preserving whether the copy/cut came from whole-line caret fallback.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopyCutPayload {
+    pub text: String,
+    pub whole_line: bool,
+}
+
 /// Case transformation operations supported by [`MultiCursorState::build_case_transform_edits`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CaseTransform {
@@ -3678,6 +3811,77 @@ mod wave5h_tests {
             "\"word\""
         );
         assert_eq!(wa.selections[0].ordered(), (CharOffset(1), CharOffset(5)));
+        Ok(())
+    }
+
+    #[test]
+    fn wave5k_copy_cut_paste_whole_line_and_multicursor() -> Result<(), BufferError> {
+        // Whole-line copy/cut/paste when all selections are empty carets.
+        let mut buf = RopeBuffer::from_str("first\nsecond\nthird\n");
+        let mut tree = crate::undo_tree::UndoTree::new();
+        let caret = MultiCursorState::new(CursorSelection::caret(CharOffset(8)));
+        let copied = caret.build_copy_payload(&buf)?;
+        assert!(copied.whole_line);
+        assert_eq!(copied.text, "second\n");
+
+        let (cut_payload, cut_edits, cut_after) = caret.build_cut_edits(&buf)?;
+        assert!(cut_payload.whole_line);
+        assert_eq!(cut_payload.text, "second\n");
+        tree.apply_and_record(
+            &mut buf,
+            "cut_line",
+            cut_edits,
+            caret.clone(),
+            cut_after.clone(),
+            1,
+            false,
+        )?;
+        assert_eq!(
+            buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?,
+            "first\nthird\n"
+        );
+        let (paste_edits, _paste_after) =
+            cut_after.build_paste_payload_edits(&buf, &cut_payload)?;
+        let rev = buf.rev();
+        buf.apply_batch(rev, &paste_edits)?;
+        assert_eq!(
+            buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?,
+            "first\nsecond\nthird\n"
+        );
+
+        // Multi-cursor selection copy/cut/paste.
+        let mut mbuf = RopeBuffer::from_str("aa bb cc");
+        let msels = MultiCursorState {
+            primary: 0,
+            selections: vec![
+                CursorSelection {
+                    anchor: CharOffset(0),
+                    head: CharOffset(2),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(6),
+                    head: CharOffset(8),
+                    preferred_col: None,
+                },
+            ],
+        };
+        let mcopy = msels.build_copy_payload(&mbuf)?;
+        assert!(!mcopy.whole_line);
+        assert_eq!(mcopy.text, "aa\ncc");
+
+        let (mcut_payload, mcut_edits, mcut_after) = msels.build_cut_edits(&mbuf)?;
+        assert_eq!(mcut_payload.text, "aa\ncc");
+        let mr = mbuf.rev();
+        mbuf.apply_batch(mr, &mcut_edits)?;
+        assert_eq!(mbuf.slice_utf8(ByteOffset(0)..mbuf.len_bytes())?, " bb ");
+        let (mp_edits, _mp_after) = mcut_after.build_paste_payload_edits(&mbuf, &mcut_payload)?;
+        let mr2 = mbuf.rev();
+        mbuf.apply_batch(mr2, &mp_edits)?;
+        assert_eq!(
+            mbuf.slice_utf8(ByteOffset(0)..mbuf.len_bytes())?,
+            "aa bb cc"
+        );
         Ok(())
     }
 }
