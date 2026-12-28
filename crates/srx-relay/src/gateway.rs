@@ -3898,8 +3898,42 @@ async fn daemon_rpc_with_ext(
                 detail: "srxd client.sock must be a non-symlink Unix socket".to_owned(),
             });
         }
-        let mut client = LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| RelayError::Io(format!("srxd connect failed: {e}")))?;
+        let mut client = LocalRpcClient::connect_with_caps(
+            &sock,
+            SocketPlane::Client,
+            srx_proto::CapFlags::PTY_CURSOR_V1.bits(),
+        )
+        .map_err(|e| RelayError::Io(format!("srxd connect failed: {e}")))?;
+        if kind == CMD_SESSION_READ_V2
+            && (client.negotiated_caps() & srx_proto::CapFlags::PTY_CURSOR_V1.bits()) == 0
+        {
+            let req: SessionReadV2Req = serde_json::from_slice(&body)
+                .map_err(|e| RelayError::Io(format!("invalid v2 session read payload: {e}")))?;
+            let v1_req = SessionReadReq {
+                session_id: req.session_id,
+                after_seq: req.after_seq,
+                max_bytes: req.max_bytes.map(|n| n as usize),
+            };
+            let v1_body = serde_json::to_vec(&v1_req)
+                .map_err(|e| RelayError::Io(format!("encode v1 session read payload: {e}")))?;
+            let raw = client
+                .call_raw_with_ext(CMD_SESSION_READ, v1_body, ext_bytes)
+                .map_err(|e| RelayError::Io(format!("srxd rpc failed: {e}")))?;
+            let v1: SessionReadResp = serde_json::from_slice(&raw)
+                .map_err(|e| RelayError::Io(format!("invalid v1 session read response: {e}")))?;
+            let projected = SessionReadV2Resp {
+                session_id: v1.session_id,
+                generation: 0,
+                next_seq: v1.next_seq,
+                oldest_available_seq: 0,
+                truncated: false,
+                data_utf8: v1.data_utf8,
+                alive: v1.alive,
+                exit_code: v1.exit_code,
+            };
+            return serde_json::to_vec(&projected)
+                .map_err(|e| RelayError::Io(format!("encode projected v2 response: {e}")));
+        }
         client
             .call_raw_with_ext(kind, body, ext_bytes)
             .map_err(|e| RelayError::Io(format!("srxd rpc failed: {e}")))
