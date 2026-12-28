@@ -32,6 +32,19 @@ pub const MAX_WEBHOOK_SEEN_NONCES: usize = 65_536;
 pub const MAX_REPLAY_WINDOW_SECS: i64 = 86_400;
 /// Hard ceiling for future clock skew tolerance in seconds (`1 hour`).
 pub const MAX_FUTURE_SKEW_SECS: i64 = 3_600;
+/// Default durable replay retention for relayed `14 d` `BlindMailbox` deliveries (`1_209_600 s`).
+pub const MAILBOX_REPLAY_RETENTION_SECS: i64 = 1_209_600;
+/// Maximum chunk count permitted when draining a chunked `BlindMailbox` webhook.
+pub const MAX_DRAIN_CHUNK_COUNT: usize = 16;
+/// Maximum net plaintext bytes per webhook chunk (`60 KiB`).
+pub const MAX_DRAIN_CHUNK_NET_BYTES: usize = 60 * 1024;
+/// Maximum assembled webhook payload bytes across `16` chunks (`960 KiB`).
+pub const MAX_DRAIN_ASSEMBLED_BYTES: usize = 960 * 1024;
+/// TTL before evicting an incomplete chunk set (`300 s`).
+pub const DRAIN_INCOMPLETE_CHUNK_TTL_NS: i64 = 300 * 1_000_000_000;
+/// Maximum concurrent incomplete chunk manifests tracked per recipient.
+pub const MAX_DRAIN_INFLIGHT_MANIFESTS: usize = 2;
+
 const PROVIDER_MAX_SKEW_SECS: i64 = 300;
 const MAX_STRIPE_HEADER_PAIRS: usize = 32;
 
@@ -334,6 +347,30 @@ impl WebhookVerifier {
         body: &[u8],
         now_secs: i64,
     ) -> Result<VerifiedWebhook, BotError> {
+        self.verify_profile_with_retention(
+            profile,
+            signature_header,
+            timestamp_secs,
+            delivery_key,
+            body,
+            now_secs,
+            None,
+        )
+    }
+
+    /// Verifies a webhook using `profile` with an optional durable replay-retention override
+    /// (used by [`RelayWebhookDrainer`] for `14 d` `BlindMailbox` deliveries).
+    #[allow(clippy::too_many_arguments)]
+    pub fn verify_profile_with_retention(
+        &mut self,
+        profile: WebhookProviderProfile,
+        signature_header: &str,
+        timestamp_secs: Option<i64>,
+        delivery_key: Option<&str>,
+        body: &[u8],
+        now_secs: i64,
+        retention_secs_override: Option<i64>,
+    ) -> Result<VerifiedWebhook, BotError> {
         let res = self.verify_profile_inner(
             profile,
             signature_header,
@@ -341,6 +378,7 @@ impl WebhookVerifier {
             delivery_key,
             body,
             now_secs,
+            retention_secs_override,
         );
         if let Err(ref err) = res {
             self.record_dlq_best_effort(profile, err, body, now_secs);
@@ -348,6 +386,7 @@ impl WebhookVerifier {
         res
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn verify_profile_inner(
         &mut self,
         profile: WebhookProviderProfile,
@@ -356,6 +395,7 @@ impl WebhookVerifier {
         delivery_key: Option<&str>,
         body: &[u8],
         now_secs: i64,
+        retention_secs_override: Option<i64>,
     ) -> Result<VerifiedWebhook, BotError> {
         self.validate_config_and_body(body)?;
         if signature_header
@@ -406,7 +446,10 @@ impl WebhookVerifier {
                         "HMAC-SHA256 signature mismatch".to_owned(),
                     ));
                 }
-                let expires_secs = ts.saturating_add(self.cfg.replay_window_secs).max(now_secs);
+                let retention = retention_secs_override
+                    .unwrap_or(self.cfg.replay_window_secs)
+                    .max(self.cfg.replay_window_secs);
+                let expires_secs = ts.saturating_add(retention).max(now_secs);
                 self.record_seen(profile, nonce, expires_secs, now_secs)?;
                 Ok(VerifiedWebhook {
                     timestamp_secs: ts,
@@ -449,9 +492,10 @@ impl WebhookVerifier {
                     ));
                 }
                 let canonical_id = parsed_uuid.to_string();
-                let expires_secs = now_secs
-                    .saturating_add(self.cfg.replay_window_secs)
-                    .max(now_secs);
+                let retention = retention_secs_override
+                    .unwrap_or(self.cfg.replay_window_secs)
+                    .max(self.cfg.replay_window_secs);
+                let expires_secs = now_secs.saturating_add(retention).max(now_secs);
                 self.record_seen(profile, &canonical_id, expires_secs, now_secs)?;
                 Ok(VerifiedWebhook {
                     timestamp_secs: now_secs,
@@ -496,7 +540,10 @@ impl WebhookVerifier {
                     }
                     None => format!("slack:{ts}:{}", hex_encode(&Sha256::digest(body))),
                 };
-                let expires_secs = ts.saturating_add(past_limit).max(now_secs);
+                let retention = retention_secs_override
+                    .unwrap_or(past_limit)
+                    .max(past_limit);
+                let expires_secs = ts.saturating_add(retention).max(now_secs);
                 self.record_seen(profile, &replay_key, expires_secs, now_secs)?;
                 Ok(VerifiedWebhook {
                     timestamp_secs: ts,
@@ -581,7 +628,10 @@ impl WebhookVerifier {
                     }
                     None => format!("stripe:{ts}:{}", hex_encode(&Sha256::digest(body))),
                 };
-                let expires_secs = ts.saturating_add(past_limit).max(now_secs);
+                let retention = retention_secs_override
+                    .unwrap_or(past_limit)
+                    .max(past_limit);
+                let expires_secs = ts.saturating_add(retention).max(now_secs);
                 self.record_seen(profile, &replay_key, expires_secs, now_secs)?;
                 Ok(VerifiedWebhook {
                     timestamp_secs: ts,
@@ -643,6 +693,214 @@ impl WebhookVerifier {
                 err
             })?;
         self.verify(timestamp_secs, nonce, hex_part, body, now_secs)
+    }
+}
+
+/// Decrypted webhook body and arrival metadata delivered through `srx-relay`'s `BlindMailbox`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelayedWebhookPayload {
+    pub provider: WebhookProviderProfile,
+    pub signature_header: String,
+    #[serde(default)]
+    pub timestamp_secs: Option<i64>,
+    #[serde(default)]
+    pub delivery_key: Option<String>,
+    pub received_ns: i64,
+    pub raw_body: Vec<u8>,
+}
+
+/// One non-destructively peeked `BlindMailbox` item passed into [`RelayWebhookDrainer`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PeekedMailboxItem {
+    pub envelope_id: [u8; 16],
+    pub seq: u64,
+    #[serde(default)]
+    pub manifest_sha256: Option<[u8; 32]>,
+    #[serde(default)]
+    pub chunk_index: Option<u8>,
+    #[serde(default)]
+    pub chunk_count: Option<u8>,
+    pub plaintext_bytes: Vec<u8>,
+}
+
+/// Outcome of draining a peeked batch; caller calls `ack` only with `ackable_envelope_ids`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MailboxDrainBatchOutcome {
+    pub verified: Vec<VerifiedWebhook>,
+    pub replayed_envelope_ids: Vec<[u8; 16]>,
+    pub ackable_envelope_ids: Vec<[u8; 16]>,
+    pub rejected_envelope_ids: Vec<[u8; 16]>,
+    pub pending_incomplete_manifests: usize,
+    pub next_cursor: u64,
+}
+
+#[derive(Debug)]
+struct PendingChunkManifest {
+    first_seen_ns: i64,
+    chunk_count: u8,
+    chunks: BTreeMap<u8, ([u8; 16], Vec<u8>)>,
+}
+
+/// Two-phase `peek`/`ack` webhook consumer that verifies HMACs locally and commits replay keys
+/// to `srx-bots.db` (`14 d` retention) before returning `ackable_envelope_ids` (`design/spaces.md`).
+#[derive(Debug)]
+pub struct RelayWebhookDrainer {
+    verifier: WebhookVerifier,
+    pending_chunks: BTreeMap<[u8; 32], PendingChunkManifest>,
+}
+
+impl RelayWebhookDrainer {
+    /// Wraps a [`WebhookVerifier`] (with `BotStateStore` attached for durable replay/DLQ).
+    pub fn new(verifier: WebhookVerifier) -> Self {
+        Self {
+            verifier,
+            pending_chunks: BTreeMap::new(),
+        }
+    }
+
+    /// Borrows the underlying [`WebhookVerifier`].
+    pub fn verifier(&self) -> &WebhookVerifier {
+        &self.verifier
+    }
+
+    /// Processes a batch of peeked mailbox items without acknowledging until durable commit.
+    pub fn drain_peeked_batch(
+        &mut self,
+        items: &[PeekedMailboxItem],
+        now_ns: i64,
+    ) -> Result<MailboxDrainBatchOutcome, BotError> {
+        // Evict incomplete chunk sets exceeding the 300 s assembly TTL.
+        self.pending_chunks
+            .retain(|_, m| now_ns.saturating_sub(m.first_seen_ns) < DRAIN_INCOMPLETE_CHUNK_TTL_NS);
+
+        let mut outcome = MailboxDrainBatchOutcome::default();
+        for item in items {
+            outcome.next_cursor = outcome.next_cursor.max(item.seq);
+            match (item.manifest_sha256, item.chunk_index, item.chunk_count) {
+                (None, None, None) => {
+                    self.process_assembled(
+                        &item.plaintext_bytes,
+                        &[item.envelope_id],
+                        &mut outcome,
+                    );
+                }
+                (Some(manifest), Some(idx), Some(count)) => {
+                    let count_usize = usize::from(count);
+                    if count == 0
+                        || count_usize > MAX_DRAIN_CHUNK_COUNT
+                        || idx >= count
+                        || item.plaintext_bytes.len() > MAX_DRAIN_CHUNK_NET_BYTES
+                    {
+                        outcome.rejected_envelope_ids.push(item.envelope_id);
+                        outcome.ackable_envelope_ids.push(item.envelope_id);
+                        continue;
+                    }
+                    if !self.pending_chunks.contains_key(&manifest)
+                        && self.pending_chunks.len() >= MAX_DRAIN_INFLIGHT_MANIFESTS
+                    {
+                        outcome.rejected_envelope_ids.push(item.envelope_id);
+                        outcome.ackable_envelope_ids.push(item.envelope_id);
+                        continue;
+                    }
+                    let entry = self.pending_chunks.entry(manifest).or_insert_with(|| {
+                        PendingChunkManifest {
+                            first_seen_ns: now_ns,
+                            chunk_count: count,
+                            chunks: BTreeMap::new(),
+                        }
+                    });
+                    if entry.chunk_count != count {
+                        let mut ids: Vec<[u8; 16]> =
+                            entry.chunks.values().map(|(id, _)| *id).collect();
+                        ids.push(item.envelope_id);
+                        self.pending_chunks.remove(&manifest);
+                        outcome.rejected_envelope_ids.extend(ids.iter().copied());
+                        outcome.ackable_envelope_ids.extend(ids);
+                        continue;
+                    }
+                    entry
+                        .chunks
+                        .insert(idx, (item.envelope_id, item.plaintext_bytes.clone()));
+                    if entry.chunks.len() == usize::from(entry.chunk_count) {
+                        let Some(done) = self.pending_chunks.remove(&manifest) else {
+                            continue;
+                        };
+                        let mut assembled = Vec::new();
+                        let mut ids = Vec::with_capacity(done.chunks.len());
+                        let mut overflow = false;
+                        for (env_id, bytes) in done.chunks.into_values() {
+                            ids.push(env_id);
+                            if assembled.len().saturating_add(bytes.len())
+                                > MAX_DRAIN_ASSEMBLED_BYTES
+                            {
+                                overflow = true;
+                            } else {
+                                assembled.extend_from_slice(&bytes);
+                            }
+                        }
+                        if overflow {
+                            outcome.rejected_envelope_ids.extend(ids.iter().copied());
+                            outcome.ackable_envelope_ids.extend(ids);
+                            continue;
+                        }
+                        let digest = Sha256::digest(&assembled);
+                        if !bool::from(digest.as_slice().ct_eq(&manifest)) {
+                            outcome.rejected_envelope_ids.extend(ids.iter().copied());
+                            outcome.ackable_envelope_ids.extend(ids);
+                            continue;
+                        }
+                        self.process_assembled(&assembled, &ids, &mut outcome);
+                    }
+                }
+                _ => {
+                    outcome.rejected_envelope_ids.push(item.envelope_id);
+                    outcome.ackable_envelope_ids.push(item.envelope_id);
+                }
+            }
+        }
+        outcome.pending_incomplete_manifests = self.pending_chunks.len();
+        Ok(outcome)
+    }
+
+    fn process_assembled(
+        &mut self,
+        payload_bytes: &[u8],
+        env_ids: &[[u8; 16]],
+        outcome: &mut MailboxDrainBatchOutcome,
+    ) {
+        let payload: RelayedWebhookPayload = match serde_json::from_slice(payload_bytes) {
+            Ok(p) => p,
+            Err(_) => {
+                outcome.rejected_envelope_ids.extend_from_slice(env_ids);
+                outcome.ackable_envelope_ids.extend_from_slice(env_ids);
+                return;
+            }
+        };
+        let arrival_secs = payload.received_ns.div_euclid(1_000_000_000);
+        match self.verifier.verify_profile_with_retention(
+            payload.provider,
+            &payload.signature_header,
+            payload.timestamp_secs,
+            payload.delivery_key.as_deref(),
+            &payload.raw_body,
+            arrival_secs,
+            Some(MAILBOX_REPLAY_RETENTION_SECS),
+        ) {
+            Ok(verified) => {
+                outcome.verified.push(verified);
+                outcome.ackable_envelope_ids.extend_from_slice(env_ids);
+            }
+            Err(BotError::WebhookReplayed(_)) => {
+                outcome.replayed_envelope_ids.extend_from_slice(env_ids);
+                outcome.ackable_envelope_ids.extend_from_slice(env_ids);
+            }
+            Err(_) => {
+                outcome.rejected_envelope_ids.extend_from_slice(env_ids);
+                outcome.ackable_envelope_ids.extend_from_slice(env_ids);
+            }
+        }
     }
 }
 
