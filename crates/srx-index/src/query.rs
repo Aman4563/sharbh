@@ -328,7 +328,7 @@ fn parse_iso_date_days(raw: &str) -> Option<i64> {
     Some(unix_days_from_civil(y, m, d))
 }
 
-fn resolve_query_date_ns(token: &str, now_secs: i64, end_of_day: bool) -> Option<i64> {
+pub(crate) fn resolve_query_date_ns(token: &str, now_secs: i64, end_of_day: bool) -> Option<i64> {
     let norm = token.trim().to_ascii_lowercase();
     let today_days = now_secs.div_euclid(86_400);
     let target_days = match norm.as_str() {

@@ -715,6 +715,21 @@ pub fn render_outliner_blocks_html(
             ));
         }
         out.push_str(&render_inline_spans_html(&block.spans));
+        if let Some(tok) = session_token
+            && is_operator
+        {
+            out.push_str(&format!(
+                " <form method=\"post\" action=\"/outliner/block/delete\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
+<button type=\"submit\">Delete</button></form>",
+                html_escape(tok),
+                html_escape(rel_path),
+                html_escape(blake3_hex)
+            ));
+        }
         out.push_str("</li>");
     }
     out.push_str("</ul>");
@@ -1814,6 +1829,7 @@ mod tests {
         assert!(op_html.contains("href=\"https://sharbh.dev\""));
         assert!(!op_html.contains("href=\"javascript:"));
         assert!(op_html.contains("action=\"/outliner/task/toggle\""));
+        assert!(op_html.contains("action=\"/outliner/block/delete\""));
         assert!(op_html.contains("Raw Markdown"));
 
         let obs_html = render_journal_page_interactive(
@@ -1826,6 +1842,7 @@ mod tests {
         );
         assert_zero_js_zero_storage(&obs_html);
         assert!(!obs_html.contains("action=\"/outliner/task/toggle\""));
+        assert!(!obs_html.contains("action=\"/outliner/block/delete\""));
     }
 
     #[test]

@@ -5,7 +5,9 @@
 //! and permanent rejection of executable Clojure `:view` lambdas (`VIEW_LAMBDA_FORBIDDEN`).
 
 use crate::graph::{next_graph_rev, trust_rank_val};
-use crate::query::{attach_readonly_guards_recursive, clear_readonly_guards};
+use crate::query::{
+    attach_readonly_guards_recursive, clear_readonly_guards, resolve_query_date_ns,
+};
 use crate::store::SqliteSearchIndex;
 use crate::types::IndexError;
 use rusqlite::types::Value;
@@ -14,6 +16,7 @@ use srx_proto::{
     DatalogResultPreset, GraphDatalogQueryReq, GraphDatalogQueryResp, GraphQueryDiagnostic,
     GraphQueryRow,
 };
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Maximum accepted raw Datalog query expression length (`4 KiB`).
 pub const MAX_DATALOG_BYTES: usize = 4 * 1024;
@@ -37,6 +40,10 @@ pub enum DatalogClause {
     Ref(String),
     ContentContains(String),
     Namespace(String),
+    Between {
+        start_ns: i64,
+        end_ns: i64,
+    },
     PropertyEq {
         key: String,
         value: String,
@@ -482,6 +489,42 @@ fn parse_where_groups(
                     ));
                 }
                 clauses.push(DatalogClause::And(inner_clauses));
+            } else if let Some(rest) = trimmed.strip_prefix("between")
+                && rest.starts_with(char::is_whitespace)
+            {
+                let toks = tokenize_flat(rest)?;
+                if toks.len() != 2 {
+                    return Err(diag(
+                        "DATALOG_SYNTAX",
+                        "(between <start> <end>) requires exactly two date arguments",
+                    ));
+                }
+                let now_secs = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| i64::try_from(d.as_secs()).unwrap_or(0))
+                    .unwrap_or(0);
+                let start_ns = resolve_query_date_ns(&unquote(&toks[0]), now_secs, false)
+                    .ok_or_else(|| {
+                        diag(
+                            "DATALOG_INVALID_DATE",
+                            format!("invalid start date '{}'", toks[0]),
+                        )
+                    })?;
+                let end_ns =
+                    resolve_query_date_ns(&unquote(&toks[1]), now_secs, true).ok_or_else(|| {
+                        diag(
+                            "DATALOG_INVALID_DATE",
+                            format!("invalid end date '{}'", toks[1]),
+                        )
+                    })?;
+                if start_ns > end_ns {
+                    return Err(diag(
+                        "DATALOG_INVALID_DATE",
+                        "start date must not be after end date",
+                    ));
+                }
+                check_clause_budget(clause_count)?;
+                clauses.push(DatalogClause::Between { start_ns, end_ns });
             } else if let Some(rest) = trimmed.strip_prefix("ancestor")
                 && rest.starts_with(char::is_whitespace)
             {
@@ -836,6 +879,13 @@ fn compile_clause(clause: &DatalogClause, params: &mut Vec<Value>) -> String {
                 "(LOWER(p.slug) = ?{idx} OR substr(LOWER(p.slug), 1, length(?{idx}) + 1) = (?{idx} || '/'))"
             )
         }
+        DatalogClause::Between { start_ns, end_ns } => {
+            params.push(Value::Integer(*start_ns));
+            let s_idx = params.len();
+            params.push(Value::Integer(*end_ns));
+            let e_idx = params.len();
+            format!("(b.due_ns IS NOT NULL AND b.due_ns >= ?{s_idx} AND b.due_ns <= ?{e_idx})")
+        }
         DatalogClause::And(items) => {
             let parts: Vec<String> = items.iter().map(|c| compile_clause(c, params)).collect();
             format!("({})", parts.join(" AND "))
@@ -1189,6 +1239,58 @@ mod tests {
         let slugs: Vec<&str> = r_combo.rows.iter().map(|r| r.slug.as_str()).collect();
         assert_eq!(slugs, vec!["proj", "proj/api"]);
         assert!(!slugs.contains(&"project"));
+    }
+
+    #[test]
+    fn datalog_between_filters_scheduled_and_deadline_blocks() {
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .unwrap_or_else(|e| panic!("open: {e}"));
+        let vault_id = *blake3::hash(b"datalog-between-test").as_bytes();
+        let doc = "- TODO Dec task SCHEDULED: <2026-12-28 Mon>\n- TODO Jun task DEADLINE: <2027-06-15 Tue>\n- TODO Undated task\n";
+        index_vault_text(
+            &idx,
+            &vault_id,
+            "pages/sched.md",
+            true,
+            doc,
+            1,
+            *blake3::hash(doc.as_bytes()).as_bytes(),
+            TrustRank::RepoUnverified,
+        )
+        .unwrap_or_else(|e| panic!("index sched: {e}"));
+
+        let r_dec = execute_datalog_query(
+            &idx,
+            &vault_id,
+            &GraphDatalogQueryReq {
+                vault_root: "/v".to_owned(),
+                query_expr: "#+BEGIN_QUERY {:query [:find ?b :where (between \"2026-12-01\" \"2026-12-31\")]} #+END_QUERY".to_owned(),
+                preset: None,
+                limit: 20,
+                cursor: None,
+            },
+        )
+        .unwrap_or_else(|e| panic!("between dec: {e}"));
+        assert!(r_dec.diagnostic.is_none());
+        assert_eq!(r_dec.rows.len(), 1);
+        assert!(r_dec.rows[0].body_redacted.contains("Dec task"));
+
+        let r_bad = execute_datalog_query(
+            &idx,
+            &vault_id,
+            &GraphDatalogQueryReq {
+                vault_root: "/v".to_owned(),
+                query_expr: "#+BEGIN_QUERY {:query [:find ?b :where (between \"2026-12-31\" \"2026-12-01\")]} #+END_QUERY".to_owned(),
+                preset: None,
+                limit: 20,
+                cursor: None,
+            },
+        )
+        .unwrap_or_else(|e| panic!("between bad: {e}"));
+        assert_eq!(
+            r_bad.diagnostic.as_ref().map(|d| d.code.as_str()),
+            Some("DATALOG_INVALID_DATE")
+        );
     }
 
     #[test]

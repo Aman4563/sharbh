@@ -1023,20 +1023,56 @@ pub fn graph_backlinks_paged(
         .unwrap_or(0);
 
     let conn = idx.lock_conn()?;
-    // Collect target slug plus any alias:: keys pointing at that page.
-    let mut aliases: Vec<String> = vec![norm.clone()];
+    // Expand reverse alias:: declarations (e.g. querying "mvp" finds canonical page "arch").
+    let mut canonical_slugs: Vec<String> = vec![norm.clone()];
     {
-        let mut a_stmt = conn
+        let mut c_stmt = conn
             .prepare(
-                "SELECT DISTINCT LOWER(l.dst_key)
+                "SELECT DISTINCT LOWER(p.slug)
                  FROM graph_links l
                  JOIN graph_blocks b ON b.block_id = l.src_block_id AND b.vault_id = l.vault_id
                  JOIN graph_pages p ON p.page_id = b.page_id AND p.vault_id = b.vault_id
-                 WHERE l.vault_id = ?1 AND l.dst_kind = 'alias' AND LOWER(p.slug) = ?2",
+                 JOIN graph_props gp ON gp.vault_id = b.vault_id AND gp.block_id = b.block_id
+                    AND LOWER(gp.prop_key) IN ('alias', 'aliases')
+                 WHERE l.vault_id = ?1 AND l.dst_kind = 'alias' AND LOWER(l.dst_key) = ?2",
             )
             .map_err(storage_err)?;
-        let rows = a_stmt
+        let rows = c_stmt
             .query_map(params![&vault_id[..], &norm], |r| r.get::<_, String>(0))
+            .map_err(storage_err)?;
+        for s in rows.flatten() {
+            if !canonical_slugs.contains(&s) {
+                canonical_slugs.push(s);
+            }
+        }
+    }
+
+    // Collect canonical slugs plus any alias:: keys declared on those canonical pages.
+    let mut aliases: Vec<String> = canonical_slugs.clone();
+    {
+        let canon_ph = (0..canonical_slugs.len())
+            .map(|i| format!("?{}", i + 2))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let a_sql = format!(
+            "SELECT DISTINCT LOWER(l.dst_key)
+             FROM graph_links l
+             JOIN graph_blocks b ON b.block_id = l.src_block_id AND b.vault_id = l.vault_id
+             JOIN graph_pages p ON p.page_id = b.page_id AND p.vault_id = b.vault_id
+             JOIN graph_props gp ON gp.vault_id = b.vault_id AND gp.block_id = b.block_id
+                AND LOWER(gp.prop_key) IN ('alias', 'aliases')
+             WHERE l.vault_id = ?1 AND l.dst_kind = 'alias' AND LOWER(p.slug) IN ({canon_ph})"
+        );
+        let mut a_bind: Vec<rusqlite::types::Value> =
+            vec![rusqlite::types::Value::Blob(vault_id.to_vec())];
+        for s in &canonical_slugs {
+            a_bind.push(rusqlite::types::Value::Text(s.clone()));
+        }
+        let mut a_stmt = conn.prepare(&a_sql).map_err(storage_err)?;
+        let rows = a_stmt
+            .query_map(rusqlite::params_from_iter(a_bind.iter()), |r| {
+                r.get::<_, String>(0)
+            })
             .map_err(storage_err)?;
         for a in rows.flatten() {
             if !aliases.contains(&a) {
@@ -1049,21 +1085,39 @@ pub fn graph_backlinks_paged(
         .map(|i| format!("?{}", i + 2))
         .collect::<Vec<_>>()
         .join(", ");
+    let canon_start = aliases.len() + 2;
+    let canon_placeholders = (0..canonical_slugs.len())
+        .map(|i| format!("?{}", canon_start + i))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let limit_idx = canon_start + canonical_slugs.len();
+    let offset_idx = limit_idx + 1;
     let sql = format!(
         "SELECT DISTINCT p.slug, p.rel_path, b.ord, b.explicit_uuid, b.body_redacted, b.trust_rank
          FROM graph_links l
          JOIN graph_blocks b ON b.block_id = l.src_block_id
          JOIN graph_pages p ON p.page_id = b.page_id
          WHERE l.vault_id = ?1 AND l.dst_kind IN ('page','tag','alias') AND LOWER(l.dst_key) IN ({placeholders})
+           AND NOT (
+               l.dst_kind = 'alias'
+               AND LOWER(p.slug) IN ({canon_placeholders})
+               AND EXISTS (
+                   SELECT 1 FROM graph_props gp
+                   WHERE gp.vault_id = b.vault_id
+                     AND gp.block_id = b.block_id
+                     AND LOWER(gp.prop_key) IN ('alias', 'aliases')
+               )
+           )
          ORDER BY p.slug ASC, b.ord ASC
-         LIMIT ?{} OFFSET ?{}",
-        aliases.len() + 2,
-        aliases.len() + 3
+         LIMIT ?{limit_idx} OFFSET ?{offset_idx}"
     );
     let mut bind: Vec<rusqlite::types::Value> =
         vec![rusqlite::types::Value::Blob(vault_id.to_vec())];
     for a in &aliases {
         bind.push(rusqlite::types::Value::Text(a.clone()));
+    }
+    for s in &canonical_slugs {
+        bind.push(rusqlite::types::Value::Text(s.clone()));
     }
     bind.push(rusqlite::types::Value::Integer(
         i64::try_from(cap.saturating_add(1)).unwrap_or(51),
@@ -1742,6 +1796,63 @@ mod tests {
         assert!(bl_after.hits.is_empty());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn alias_declaration_does_not_create_self_backlink_and_resolves_cross_page_links() {
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .unwrap_or_else(|e| panic!("open index: {e}"));
+        let v = compute_vault_id(Path::new("/tmp/alias-backlink-test"));
+        let arch = "alias:: mvp\n- Architecture doc\n";
+        let notes = "- Uses [[mvp]] and [see]([[arch]])\n";
+        index_vault_text(
+            &idx,
+            &v,
+            "pages/arch.md",
+            true,
+            arch,
+            1,
+            *blake3::hash(arch.as_bytes()).as_bytes(),
+            TrustRank::RepoUnverified,
+        )
+        .unwrap_or_else(|e| panic!("index arch: {e}"));
+        index_vault_text(
+            &idx,
+            &v,
+            "pages/notes.md",
+            true,
+            notes,
+            2,
+            *blake3::hash(notes.as_bytes()).as_bytes(),
+            TrustRank::RepoUnverified,
+        )
+        .unwrap_or_else(|e| panic!("index notes: {e}"));
+
+        let bl_arch = graph_backlinks(&idx, &v, "arch", false, 50)
+            .unwrap_or_else(|e| panic!("backlinks arch: {e}"));
+        assert!(
+            bl_arch.hits.iter().any(|h| h.src_slug == "notes"),
+            "hits={:?}",
+            bl_arch.hits
+        );
+        assert!(
+            !bl_arch.hits.iter().any(|h| h.src_slug == "arch"),
+            "alias declaration must not self-backlink: {:?}",
+            bl_arch.hits
+        );
+
+        let bl_mvp = graph_backlinks(&idx, &v, "mvp", false, 50)
+            .unwrap_or_else(|e| panic!("backlinks mvp: {e}"));
+        assert!(
+            bl_mvp.hits.iter().any(|h| h.src_slug == "notes"),
+            "hits={:?}",
+            bl_mvp.hits
+        );
+        assert!(
+            !bl_mvp.hits.iter().any(|h| h.src_slug == "arch"),
+            "alias declaration must not self-backlink on alias query: {:?}",
+            bl_mvp.hits
+        );
     }
 
     #[cfg(unix)]

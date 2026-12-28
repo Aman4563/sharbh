@@ -105,6 +105,14 @@ fn eval_mobile_clause(slug: &str, block: &str, clause: &str, depth: usize) -> bo
             let p_l = p.trim().to_ascii_lowercase();
             slug.eq_ignore_ascii_case(&p_l) || block_lower.contains(&format!("[[{p_l}]]"))
         }),
+        "namespace" => args.first().is_some_and(|ns| {
+            let ns_l = ns.trim().trim_matches('/').to_ascii_lowercase();
+            if ns_l.is_empty() {
+                return false;
+            }
+            let slug_l = slug.to_ascii_lowercase();
+            slug_l == ns_l || slug_l.starts_with(&format!("{ns_l}/"))
+        }),
         "priority" => args.first().is_some_and(|p| {
             let badge = match p.to_ascii_uppercase().as_str() {
                 "A" | "1" => "[#A]",
@@ -154,7 +162,7 @@ fn slug_from_rel_path(rel: &str) -> String {
         .strip_suffix(".md")
         .or_else(|| file.strip_suffix(".org"))
         .unwrap_or(file);
-    stem.to_ascii_lowercase()
+    stem.replace("___", "/").to_ascii_lowercase()
 }
 
 fn extract_wikilinks(body: &str) -> Vec<String> {
@@ -166,7 +174,14 @@ fn extract_wikilinks(body: &str) -> Vec<String> {
             break;
         };
         let target = after[..close].trim().to_ascii_lowercase();
-        if !target.is_empty() && !target.contains('/') && !target.contains("..") {
+        if !target.is_empty()
+            && !target.contains("..")
+            && !target.contains('\\')
+            && !target.contains("//")
+            && !target.starts_with('/')
+            && !target.ends_with('/')
+            && !target.chars().any(char::is_control)
+        {
             out.push(target);
         }
         rest = &after[close + 2..];
@@ -675,5 +690,24 @@ mod tests {
                 .and_then(|r| r.diagnostic)
                 .is_some_and(|d| d.contains(":view"))
         );
+    }
+
+    #[test]
+    fn mobile_namespaces_wikilinks_and_namespace_query_work() {
+        assert_eq!(slug_from_rel_path("pages/Proj___Api.md"), "proj/api");
+        assert_eq!(
+            extract_wikilinks("See [[Proj/Api]] and [[../bad]] and [[/root]] and [[a//b]]"),
+            vec!["proj/api".to_owned()]
+        );
+        assert!(matches_mobile_query(
+            "proj/api",
+            "- TODO Ship",
+            "{{query (and (namespace proj) (task TODO DOING))}}"
+        ));
+        assert!(!matches_mobile_query(
+            "project",
+            "- TODO Ship",
+            "{{query (namespace proj)}}"
+        ));
     }
 }

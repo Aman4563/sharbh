@@ -1334,6 +1334,74 @@ mod unix_web_outliner_live_e2e {
         );
         assert_strict_zero_js_csp(&op_fav_rem, "POST /outliner/favorite/toggle remove");
         assert!(op_fav_rem.body.contains("Removed"));
+
+        // Wave 22: Operator-only 0 B JS POST /outliner/block/delete removes "Blockers" from disk.
+        let j_del = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/journal?path=journals/2026_12_27.md",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&j_del, "GET /journal before block delete");
+        assert!(j_del.body.contains("action=\"/outliner/block/delete\""));
+        let disk_before_del = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read before delete: {e}"));
+        let del_hash = srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(
+            &disk_before_del,
+        ));
+        let mut del_hex = String::with_capacity(64);
+        for b in del_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut del_hex, "{b:02x}");
+        }
+        let tree_before =
+            srx_editor::outliner::parse_outliner("journals/2026_12_27.md", true, &disk_before_del);
+        let blockers_idx = tree_before
+            .blocks
+            .iter()
+            .position(|b| {
+                let s = b.content_range.start.0 as usize;
+                let e = (b.content_range.end.0 as usize).min(disk_before_del.len());
+                disk_before_del
+                    .get(s..e)
+                    .is_some_and(|t| t.contains("Blockers"))
+            })
+            .unwrap_or_else(|| panic!("expected Blockers block: {disk_before_del:?}"));
+
+        let obs_del = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/delete",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=journals/2026_12_27.md&expected_blake3={del_hex}&block_idx={blockers_idx}",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_del.status, 403);
+
+        let op_del = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/delete",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=journals/2026_12_27.md&expected_blake3={del_hex}&block_idx={blockers_idx}",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_del, "POST /outliner/block/delete");
+        assert!(op_del.body.contains("Deleted block"));
+        let disk_after_del = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read after delete: {e}"));
+        assert!(
+            !disk_after_del.contains("Blockers"),
+            "disk_after_del={disk_after_del:?}"
+        );
     }
 
     #[test]
