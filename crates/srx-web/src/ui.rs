@@ -1480,9 +1480,11 @@ pub fn render_posture_badges_html(
         html_escape(&primary_label)
     );
     if proximity.radio_active && !proximity.badge_label.is_empty() {
+        let hostname_warning =
+            srx_kit::sanitize_lane_b_display(&proximity.hostname_exposure_warning);
         out.push_str(&format!(
             "<span class=\"badge badge-warn\" title=\"{}\">{}</span>",
-            html_escape(&proximity.hostname_exposure_warning),
+            html_escape(&hostname_warning),
             html_escape(&proximity.badge_label),
         ));
         if proximity.transport_mode.is_some()
@@ -2103,10 +2105,17 @@ pub fn render_proximity_disclosure_card_html(
         return String::new();
     }
     let ttl_text = format!("TTL remaining: {}s", proximity.ttl_remaining_secs);
-    let spool_html = proximity
-        .dtn_spool_summary()
-        .map(|s| format!("<p class=\"muted\"><code>{}</code></p>", html_escape(&s)))
-        .unwrap_or_default();
+    let spool_html = if proximity.transport_mode.is_some() {
+        proximity
+            .dtn_spool_summary()
+            .map(|s| format!("<p class=\"muted\"><code>{}</code></p>", html_escape(&s)))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let hostname = srx_kit::sanitize_lane_b_display(&proximity.hostname_exposure_warning);
+    let power = srx_kit::sanitize_lane_b_display(&proximity.controller_power_disclosure);
+    let fallback = srx_kit::sanitize_lane_b_display(&proximity.oversize_fallback_hint);
     format!(
         "<div class=\"card card-spacer\">\
 <h2>Proximity Mesh Disclosures ({badge})</h2>\
@@ -2120,10 +2129,10 @@ pub fn render_proximity_disclosure_card_html(
 </div>\n",
         badge = html_escape(srx_kit::PROXIMITY_BADGE_ACTIVE),
         spool = spool_html,
-        hostname = html_escape(&proximity.hostname_exposure_warning),
-        power = html_escape(&proximity.controller_power_disclosure),
+        hostname = html_escape(&hostname),
+        power = html_escape(&power),
         ttl = html_escape(&ttl_text),
-        fallback = html_escape(&proximity.oversize_fallback_hint),
+        fallback = html_escape(&fallback),
     )
 }
 
@@ -7966,6 +7975,34 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(active_card.contains("srx bundle export --change &lt;id&gt;"));
         assert!(!active_card.contains("<form"));
         assert!(!active_card.contains("<script"));
+
+        // Idle active BLE without explicit transport_mode omits [BLE:GATT] in card as well.
+        let idle_card = render_proximity_disclosure_card_html(
+            EgressTier::LanVpnMesh,
+            &daemon.airgap_view,
+            &daemon.proximity_view,
+        );
+        assert!(idle_card.contains("Proximity Mesh Disclosures (BLE:ACTIVE)"));
+        assert!(!idle_card.contains("[BLE:GATT]"));
+
+        // ANSI CSI/OSC and BiDi overrides are stripped before HTML escaping in tooltip and card.
+        let mut dirty_ble = active_ble_tel;
+        dirty_ble.hostname_exposure_warning = "\x1b[31mBLE 0x2A00\u{202E} exposed\x1b[0m".to_owned();
+        dirty_ble.oversize_fallback_hint = "srx bundle\u{202E} export".to_owned();
+        let dirty_header =
+            render_posture_badges_html(EgressTier::LanVpnMesh, &daemon.airgap_view, &dirty_ble);
+        assert!(dirty_header.contains("BLE 0x2A00 exposed"));
+        assert!(!dirty_header.contains('\x1b'));
+        assert!(!dirty_header.contains('\u{202E}'));
+        let dirty_card = render_proximity_disclosure_card_html(
+            EgressTier::LanVpnMesh,
+            &daemon.airgap_view,
+            &dirty_ble,
+        );
+        assert!(dirty_card.contains("BLE 0x2A00 exposed"));
+        assert!(dirty_card.contains("srx bundle export"));
+        assert!(!dirty_card.contains('\x1b'));
+        assert!(!dirty_card.contains('\u{202E}'));
     }
 
     #[test]
