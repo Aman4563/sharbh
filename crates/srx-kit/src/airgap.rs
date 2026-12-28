@@ -171,6 +171,11 @@ impl ProximitySurfaceView {
         tombstones: u32,
     ) -> Self {
         if !self.radio_active {
+            self.transport_mode = None;
+            self.spool_queued = 0;
+            self.spool_control = 0;
+            self.spool_bulk = 0;
+            self.spool_tombstones = 0;
             return self;
         }
         let normalized = match transport_mode.as_deref() {
@@ -184,6 +189,12 @@ impl ProximitySurfaceView {
             self.spool_bulk = bulk;
             self.spool_queued = queued.max(control.saturating_add(bulk));
             self.spool_tombstones = tombstones;
+        } else {
+            self.transport_mode = None;
+            self.spool_queued = 0;
+            self.spool_control = 0;
+            self.spool_bulk = 0;
+            self.spool_tombstones = 0;
         }
         self
     }
@@ -198,9 +209,12 @@ impl ProximitySurfaceView {
             Some("gatt") | None => "GATT",
             Some(_) => return None,
         };
+        let effective_queued = self
+            .spool_queued
+            .max(self.spool_control.saturating_add(self.spool_bulk));
         Some(format!(
-            "[BLE:{label}] q={} ctrl={} bulk={} tomb={}",
-            self.spool_queued, self.spool_control, self.spool_bulk, self.spool_tombstones
+            "[BLE:{label}] q={effective_queued} ctrl={} bulk={} tomb={}",
+            self.spool_control, self.spool_bulk, self.spool_tombstones
         ))
     }
 
@@ -659,5 +673,50 @@ mod tests {
             super::OpticalFrontierSurfaceView::try_new("ws-01", "deadbeef", 9, true, true).is_err()
         );
         Ok(())
+    }
+
+    #[test]
+    fn with_dtn_telemetry_clears_stale_state_and_summary_normalizes_queued() {
+        let seeded = super::ProximitySurfaceView::active(900, None).with_dtn_telemetry(
+            Some("l2cap_coc".to_owned()),
+            9,
+            4,
+            5,
+            2,
+        );
+        let cleared_unknown = seeded
+            .clone()
+            .with_dtn_telemetry(Some("wifi_direct".to_owned()), 9, 4, 5, 2);
+        assert_eq!(cleared_unknown.transport_mode, None);
+        assert_eq!(cleared_unknown.spool_queued, 0);
+        assert_eq!(cleared_unknown.spool_control, 0);
+        assert_eq!(cleared_unknown.spool_bulk, 0);
+        assert_eq!(cleared_unknown.spool_tombstones, 0);
+
+        let mut inactive_stale = seeded;
+        inactive_stale.radio_active = false;
+        let cleared_inactive =
+            inactive_stale.with_dtn_telemetry(Some("l2cap_coc".to_owned()), 5, 2, 3, 1);
+        assert_eq!(cleared_inactive.transport_mode, None);
+        assert_eq!(cleared_inactive.spool_queued, 0);
+        assert_eq!(cleared_inactive.spool_control, 0);
+        assert_eq!(cleared_inactive.spool_bulk, 0);
+        assert_eq!(cleared_inactive.spool_tombstones, 0);
+
+        let mut mutated = super::ProximitySurfaceView::active(900, None).with_dtn_telemetry(
+            Some("l2cap_coc".to_owned()),
+            1,
+            1,
+            0,
+            0,
+        );
+        mutated.spool_queued = 1;
+        mutated.spool_control = 3;
+        mutated.spool_bulk = 4;
+        mutated.spool_tombstones = 2;
+        assert_eq!(
+            mutated.dtn_spool_summary().as_deref(),
+            Some("[BLE:L2CAP] q=7 ctrl=3 bulk=4 tomb=2")
+        );
     }
 }
