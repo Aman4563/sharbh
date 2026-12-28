@@ -527,5 +527,6 @@ fn desktop_shell_preserves_zero_rf_optical_frontier_across_airgap_and_rejects_in
         }],
     };
     assert_eq!(shell.posture_badges(), vec![AIRGAP_BADGE_LOCAL.to_owned()]);
+    assert!(shell.optical_frontier_summary().is_none());
     Ok(())
 }

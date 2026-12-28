@@ -586,4 +586,5 @@ fn tui_render_fails_closed_on_direct_airgap_proximity_and_forged_optical_mutatio
         !header.contains("ws-forged"),
         "forged optical frontier leaked into header:\n{header}"
     );
+    assert!(app.optical_frontier_summary().is_none());
 }

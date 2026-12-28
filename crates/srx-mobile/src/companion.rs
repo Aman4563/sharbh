@@ -1869,6 +1869,7 @@ impl MobilePostureState {
     pub fn optical_frontier_summary(&self) -> Option<String> {
         self.optical_frontier
             .as_ref()
+            .filter(|sheet| sheet.validate().is_ok())
             .map(OpticalFrontierSurfaceView::summary_line)
     }
 
@@ -1923,7 +1924,9 @@ impl MobilePostureState {
         if let Some(mesh) = self.mesh_badge_label() {
             lines.push(mesh);
         }
-        if let Some(spool) = self.dtn_spool_summary() {
+        if self.proximity.transport_mode.is_some()
+            && let Some(spool) = self.dtn_spool_summary()
+        {
             lines.push(spool);
         }
         if let Some(optical) = self.optical_frontier_summary() {
@@ -5071,6 +5074,12 @@ mod posture_tests {
             posture.optical_frontier_summary().as_deref(),
             Some("[QR:3/3 SIG:VERIFIED] ws-airgap-22 @ aaaaaaaaaaaa")
         );
+        // Idle BLE radio without explicit daemon transport telemetry omits [BLE:GATT].
+        posture.apply_proximity(ProximitySurfaceView::active(1800, None));
+        let idle_ble_lines = posture.posture_badge_lines();
+        assert!(idle_ble_lines.iter().any(|l| l == "BLE:ACTIVE"));
+        assert!(!idle_ble_lines.iter().any(|l| l.contains("[BLE:GATT]")));
+
         // Active proximity, DTN telemetry, and compute mesh appear outside AirgapLocal.
         let active_ble = ProximitySurfaceView::active(1800, None).with_dtn_telemetry(
             Some("l2cap_coc".to_owned()),
@@ -5151,6 +5160,36 @@ mod posture_tests {
 
         posture.clear_optical_frontier();
         assert!(posture.optical_frontier_summary().is_none());
+
+        // Direct pub-field mutation to forged sheets fails closed in summary and badge lines.
+        posture.optical_frontier = Some(OpticalFrontierSurfaceView {
+            workspace_id: "ws<script>".to_owned(),
+            repo_head_short: "deadbeef".to_owned(),
+            frame_count: 1,
+            signature_verified: true,
+            airgap_enforced: true,
+        });
+        assert!(posture.optical_frontier_summary().is_none());
+        assert!(
+            !posture
+                .posture_badge_lines()
+                .iter()
+                .any(|l| l.contains("[QR:"))
+        );
+        posture.optical_frontier = Some(OpticalFrontierSurfaceView {
+            workspace_id: "ws-01".to_owned(),
+            repo_head_short: "deadbeef".to_owned(),
+            frame_count: 0,
+            signature_verified: true,
+            airgap_enforced: true,
+        });
+        assert!(posture.optical_frontier_summary().is_none());
+        assert!(
+            !posture
+                .posture_badge_lines()
+                .iter()
+                .any(|l| l.contains("[QR:"))
+        );
         Ok(())
     }
 }

@@ -331,6 +331,7 @@ impl DesktopShell {
     pub fn optical_frontier_summary(&self) -> Option<String> {
         self.optical_frontier
             .as_ref()
+            .filter(|sheet| sheet.validate().is_ok())
             .map(srx_kit::OpticalFrontierSurfaceView::summary_line)
     }
 
