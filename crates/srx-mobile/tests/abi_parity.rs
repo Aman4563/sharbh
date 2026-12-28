@@ -1450,47 +1450,40 @@ fn mobile_appearance_dto_decodes_radius_fields_in_rust_postcard_order() {
 }
 
 #[test]
-fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned() {
+fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned()
+-> Result<(), Box<dyn std::error::Error>> {
     use srx_mobile::{MobileEvent, MobileRequest, MobileResponse};
     let req_bytes = postcard::to_allocvec(&MobileRequest::RoamFrame {
         op: srx_proto::rpc_kind::CMD_ROAM_PLACE_LIST,
         payload_json: br#"{}"#.to_vec(),
-    })
-    .expect("encode RoamFrame");
+    })?;
     let resp_bytes = postcard::to_allocvec(&MobileResponse::RoamFrameReply {
         op: srx_proto::rpc_kind::CMD_ROAM_PLACE_LIST,
         payload_json: br#"{"ok":true}"#.to_vec(),
-    })
-    .expect("encode RoamFrameReply");
+    })?;
     let ev_delta = postcard::to_allocvec(&MobileEvent::RoamUpdated {
         place_count: 1,
         pending_inbox: 0,
-    })
-    .expect("encode RoamUpdated");
+    })?;
     let ev_ctrl = postcard::to_allocvec(&MobileEvent::RoamInboxRequestReady {
         request_id: "req-1".to_owned(),
         kind: 0,
-    })
-    .expect("encode RoamInboxRequestReady");
+    })?;
     assert!(req_bytes[0] > 0);
     assert!(resp_bytes[0] > 0);
     assert!(ev_delta[0] > 0);
     assert!(ev_ctrl[0] > ev_delta[0]);
 
     let root = repo_root();
-    let h1 = std::fs::read(root.join("crates/srx-mobile/include/srx_mobile.h"))
-        .expect("read canonical srx_mobile.h");
-    let h2 = std::fs::read(root.join("app/apple/Sources/CSrxMobile/include/srx_mobile.h"))
-        .expect("read apple srx_mobile.h");
+    let h1 = std::fs::read(root.join("crates/srx-mobile/include/srx_mobile.h"))?;
+    let h2 = std::fs::read(root.join("app/apple/Sources/CSrxMobile/include/srx_mobile.h"))?;
     assert_eq!(h1, h2, "srx_mobile.h copies must remain byte-identical");
 
     let swift_gw =
-        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Gateway.swift"))
-            .expect("read Gateway.swift");
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Gateway.swift"))?;
     let kt_gw = std::fs::read_to_string(
         root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/GatewayClient.kt"),
-    )
-    .expect("read GatewayClient.kt");
+    )?;
     for needle in [
         "/api/v1/roam/places",
         "/api/v1/roam/inbox",
@@ -1501,21 +1494,20 @@ fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned() {
         assert!(swift_gw.contains(needle), "Gateway.swift missing {needle}");
         assert!(kt_gw.contains(needle), "GatewayClient.kt missing {needle}");
     }
+    Ok(())
 }
 
 #[test]
-fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard() {
+fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard()
+-> Result<(), Box<dyn std::error::Error>> {
     let root = repo_root();
     let store_swift =
-        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Store.swift"))
-            .expect("read Store.swift");
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Store.swift"))?;
     let screens_swift =
-        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/Screens.swift"))
-            .expect("read Screens.swift");
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/Screens.swift"))?;
     let sharbh_kt = std::fs::read_to_string(
         root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
-    )
-    .expect("read SharbhApp.kt");
+    )?;
 
     for token in [
         "roamPlugins",
@@ -1552,26 +1544,24 @@ fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard() {
             "SharbhApp.kt missing Roam token {token}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn mobile_theme_picker_preserves_community_slugs_and_concentric_radii() {
+fn mobile_theme_picker_preserves_community_slugs_and_concentric_radii()
+-> Result<(), Box<dyn std::error::Error>> {
     let root = repo_root();
     let sharbh_kt = std::fs::read_to_string(
         root.join("app/android/app/src/main/kotlin/dev/sharbh/app/ui/SharbhApp.kt"),
-    )
-    .expect("read SharbhApp.kt");
+    )?;
     let tests_kt = std::fs::read_to_string(
         root.join("app/android/app/src/test/kotlin/dev/sharbh/app/GatewayAndThemeTest.kt"),
-    )
-    .expect("read GatewayAndThemeTest.kt");
+    )?;
     let screens_swift =
-        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/Screens.swift"))
-            .expect("read Screens.swift");
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/Screens.swift"))?;
     let tests_swift = std::fs::read_to_string(
         root.join("app/apple/Tests/SrxMobileKitTests/SrxMobileKitTests.swift"),
-    )
-    .expect("read SrxMobileKitTests.swift");
+    )?;
 
     assert!(
         sharbh_kt.contains("nextSlug: String = appearance?.themeSlug ?: themeId.slug"),
@@ -1605,6 +1595,7 @@ fn mobile_theme_picker_preserves_community_slugs_and_concentric_radii() {
         tests_kt.contains("assertEquals(24, SrxThemeId.entries.size)"),
         "GatewayAndThemeTest.kt must assert 24 Vyuha themes"
     );
+    Ok(())
 }
 
 #[test]

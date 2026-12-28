@@ -296,7 +296,7 @@ mod roam_kit_tests {
         assert!(pick_app(&apps, Some("settings"), Some("srx.coding.app"), &[], None).is_none());
         assert_eq!(
             pick_app(&apps, None, Some("acme.hidden"), &[], None)
-                .unwrap()
+                .unwrap_or_else(|| panic!("expected acme.hidden"))
                 .app_id,
             "acme.hidden"
         );
@@ -308,7 +308,7 @@ mod roam_kit_tests {
                 &[Some("acme.invalid")],
                 Some("srx.coding.app")
             )
-            .unwrap()
+            .unwrap_or_else(|| panic!("expected srx.coding.app"))
             .app_id,
             "srx.coding.app"
         );

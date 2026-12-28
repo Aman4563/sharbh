@@ -1770,7 +1770,7 @@ mod tests {
 
         let resolved = graph_resolve_ref(&idx, &summary.vault_id, "[[Project/Design]]", 4)
             .unwrap_or_else(|e| panic!("resolve: {e}"));
-        let target = resolved.target.expect("resolved target");
+        let target = resolved.target.unwrap_or_else(|| panic!("resolved target"));
         assert_eq!(target.slug, "project/design");
         assert!(!target.body_redacted.is_empty());
         assert!(target.body_redacted.contains("Architecture overview"));

@@ -1224,45 +1224,45 @@ mod roam_daemon_tests {
     use super::*;
     use crate::DaemonConfig;
 
-    fn temp_runtime(tag: &str) -> (DaemonRuntime, std::path::PathBuf) {
+    fn temp_runtime(
+        tag: &str,
+    ) -> Result<(DaemonRuntime, std::path::PathBuf), Box<dyn std::error::Error>> {
         let base =
             std::env::temp_dir().join(format!("srxd-roam-{tag}-{}", Uuid::now_v7().simple()));
         let state = base.join("state");
         let ws = base.join("ws");
-        std::fs::create_dir_all(&state).expect("create state dir");
-        std::fs::create_dir_all(&ws).expect("create ws dir");
-        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state, ws)).expect("open runtime");
-        (rt, base)
+        std::fs::create_dir_all(&state)?;
+        std::fs::create_dir_all(&ws)?;
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state, ws))?;
+        Ok((rt, base))
     }
 
     #[test]
-    fn place_list_seeds_global_place_automatically() {
-        let (rt, base) = temp_runtime("seed");
-        let resp = rt
-            .handle_roam_place_list(&RoamPlaceListReq {
-                include_archived: false,
-                include_config_things: false,
-                limit: 0,
-            })
-            .expect("list places");
+    fn place_list_seeds_global_place_automatically() -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("seed")?;
+        let resp = rt.handle_roam_place_list(&RoamPlaceListReq {
+            include_archived: false,
+            include_config_things: false,
+            limit: 0,
+        })?;
         assert!(
             resp.places
                 .iter()
                 .any(|p| p.place_id == "global" && p.kind == RoamPlaceKind::Global)
         );
         let _ = std::fs::remove_dir_all(base);
+        Ok(())
     }
 
     #[test]
-    fn role_set_and_invites_enforce_admin_receipt_and_tv_kiosk_denial() {
-        let (rt, base) = temp_runtime("rbac");
-        let _ = rt
-            .handle_roam_place_list(&RoamPlaceListReq {
-                include_archived: false,
-                include_config_things: false,
-                limit: 0,
-            })
-            .expect("seed global");
+    fn role_set_and_invites_enforce_admin_receipt_and_tv_kiosk_denial()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("rbac")?;
+        let _ = rt.handle_roam_place_list(&RoamPlaceListReq {
+            include_archived: false,
+            include_config_things: false,
+            limit: 0,
+        })?;
 
         // Admin without receipt must fail closed.
         let err = rt.handle_roam_role_set(&RoamRoleSetReq {
@@ -1310,38 +1310,34 @@ mod roam_daemon_tests {
             .is_err()
         );
 
-        let inv = rt
-            .handle_roam_invite_create(&RoamInviteCreateReq {
-                scope_place_id: "global".to_owned(),
-                scope_thing_id: None,
-                role: RoamRole::Participant,
-                max_uses: 2,
-                ttl_secs: 3600,
-                is_tv_kiosk: false,
-            })
-            .expect("create invite");
-        let listed = rt.handle_roam_invite_list().expect("list invites");
+        let inv = rt.handle_roam_invite_create(&RoamInviteCreateReq {
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::Participant,
+            max_uses: 2,
+            ttl_secs: 3600,
+            is_tv_kiosk: false,
+        })?;
+        let listed = rt.handle_roam_invite_list()?;
         assert!(listed.invites.iter().any(|i| i.invite_id == inv.invite_id));
-        let revoked = rt
-            .handle_roam_invite_revoke(&RoamInviteRevokeReq {
-                invite_id: inv.invite_id.clone(),
-                is_tv_kiosk: false,
-            })
-            .expect("revoke invite");
+        let revoked = rt.handle_roam_invite_revoke(&RoamInviteRevokeReq {
+            invite_id: inv.invite_id.clone(),
+            is_tv_kiosk: false,
+        })?;
         assert!(revoked);
         let _ = std::fs::remove_dir_all(base);
+        Ok(())
     }
 
     #[test]
-    fn handoff_scrubs_secrets_and_enforces_100k_char_cap() {
-        let (rt, base) = temp_runtime("handoff");
-        let resp = rt
-            .handle_roam_handoff_reset(&RoamHandoffResetReq {
-                session_id: "sess-1".to_owned(),
-                summary: "token ghp_1234567890abcdefghijklmnopqrstuvwx99".to_owned(),
-                is_tv_kiosk: false,
-            })
-            .expect("handoff scrub");
+    fn handoff_scrubs_secrets_and_enforces_100k_char_cap() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let (rt, base) = temp_runtime("handoff")?;
+        let resp = rt.handle_roam_handoff_reset(&RoamHandoffResetReq {
+            session_id: "sess-1".to_owned(),
+            summary: "token ghp_1234567890abcdefghijklmnopqrstuvwx99".to_owned(),
+            is_tv_kiosk: false,
+        })?;
         assert!(resp.prior_messages_preserved);
         assert!(resp.secrets_redacted);
 
@@ -1355,12 +1351,14 @@ mod roam_daemon_tests {
             .is_err()
         );
         let _ = std::fs::remove_dir_all(base);
+        Ok(())
     }
 
     #[test]
-    fn plugins_docs_move_and_archive_handlers_enforce_invariants() {
-        let (rt, base) = temp_runtime("plugins");
-        let list = rt.handle_roam_plugin_list().expect("plugin list");
+    fn plugins_docs_move_and_archive_handlers_enforce_invariants()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("plugins")?;
+        let list = rt.handle_roam_plugin_list()?;
         assert_eq!(list.plugins.len(), 44);
         assert_eq!(list.active_count, 44);
 
@@ -1385,18 +1383,15 @@ mod roam_daemon_tests {
             name: "srx.canvas".to_owned(),
             enabled: false,
             is_tv_kiosk: false,
-        })
-        .expect("disable optional plugin");
-        let after = rt.handle_roam_plugin_apply().expect("apply");
+        })?;
+        let after = rt.handle_roam_plugin_apply()?;
         assert_eq!(after.off_count, 1);
 
-        let docs = rt
-            .handle_roam_docs_read(&srx_proto::RoamDocsReq {
-                doc: Some("srx.canvas".to_owned()),
-                outline: true,
-                section: None,
-            })
-            .expect("read doc");
+        let docs = rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+            doc: Some("srx.canvas".to_owned()),
+            outline: true,
+            section: None,
+        })?;
         assert_eq!(docs.headings.len(), 2);
 
         rt.handle_roam_place_upsert(&RoamPlaceDto {
@@ -1409,8 +1404,7 @@ mod roam_daemon_tests {
             pinned: false,
             archived: false,
             updated_ns: 1,
-        })
-        .expect("p1");
+        })?;
         rt.handle_roam_place_upsert(&RoamPlaceDto {
             place_id: "p2".to_owned(),
             parent_id: Some("global".to_owned()),
@@ -1421,80 +1415,72 @@ mod roam_daemon_tests {
             pinned: false,
             archived: false,
             updated_ns: 1,
-        })
-        .expect("p2");
-        let mv = rt
-            .handle_roam_place_move(&srx_proto::RoamPlaceMoveReq {
-                place_id: "p1".to_owned(),
-                target_parent_id: "p2".to_owned(),
-                dry_run: false,
-                is_tv_kiosk: false,
-            })
-            .expect("move p1");
+        })?;
+        let mv = rt.handle_roam_place_move(&srx_proto::RoamPlaceMoveReq {
+            place_id: "p1".to_owned(),
+            target_parent_id: "p2".to_owned(),
+            dry_run: false,
+            is_tv_kiosk: false,
+        })?;
         assert!(mv.moved);
-        let arch = rt
-            .handle_roam_place_archive(&srx_proto::RoamPlaceArchiveReq {
-                place_id: "p2".to_owned(),
-                restore: false,
-                is_tv_kiosk: false,
-            })
-            .expect("archive p2 subtree");
+        let arch = rt.handle_roam_place_archive(&srx_proto::RoamPlaceArchiveReq {
+            place_id: "p2".to_owned(),
+            restore: false,
+            is_tv_kiosk: false,
+        })?;
         assert_eq!(arch.affected_places, 2);
         let _ = std::fs::remove_dir_all(base);
+        Ok(())
     }
 
     #[test]
-    fn plugin_layouts_policy_shadowing_and_markdown_docs() {
-        let (rt, base) = temp_runtime("layouts");
+    fn plugin_layouts_policy_shadowing_and_markdown_docs() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let (rt, base) = temp_runtime("layouts")?;
         let state = base.join("state");
 
         // Layout C inside InstanceFolder (`plugins/@acme/hello`) with an unknown field warning + README.md.
         let inst_hello = state.join("plugins/@acme/hello");
-        std::fs::create_dir_all(&inst_hello).expect("mkdir inst hello");
+        std::fs::create_dir_all(&inst_hello)?;
         std::fs::write(
             inst_hello.join("plugin.json"),
             r#"{"name":"acme.hello","version":"1.0.0","title":"Hello","description":"Instance copy.","extra_field":true}"#,
-        )
-        .expect("write inst manifest");
+        )?;
         std::fs::write(
             inst_hello.join("README.md"),
             "# Hello Plugin\n\nIntro.\n\n## Usage\nRun it cleanly.\n\n## Notes\nDone.\n",
-        )
-        .expect("write readme");
+        )?;
 
         // Lower-priority SharedFolder copy that must be shadowed by InstanceFolder.
         let shared_hello = state.join("shared-plugins/hello");
-        std::fs::create_dir_all(&shared_hello).expect("mkdir shared hello");
+        std::fs::create_dir_all(&shared_hello)?;
         std::fs::write(
             shared_hello.join("plugin.json"),
             r#"{"name":"acme.hello","version":"0.9.0","title":"Hello Old","description":"Shared copy."}"#,
-        )
-        .expect("write shared manifest");
+        )?;
 
         // Duplicate name in same root (`shared-plugins/dup-a` and `shared-plugins/dup-b`) must fail closed.
         for sub in ["dup-a", "dup-b"] {
             let dir = state.join("shared-plugins").join(sub);
-            std::fs::create_dir_all(&dir).expect("mkdir dup");
+            std::fs::create_dir_all(&dir)?;
             std::fs::write(
                 dir.join("plugin.json"),
                 r#"{"name":"acme.dup","version":"1.0.0","title":"Dup","description":"Duplicate."}"#,
-            )
-            .expect("write dup manifest");
+            )?;
         }
 
         // Device policy denies `srx.canvas` and requires `acme.hello`.
         std::fs::write(
             state.join("device-policy.json"),
             r#"{"own_folder":true,"allow_sources":[],"required_plugins":["acme.hello"],"denied_plugins":["srx.canvas"]}"#,
-        )
-        .expect("write policy");
+        )?;
 
-        let list = rt.handle_roam_plugin_list().expect("list plugins");
+        let list = rt.handle_roam_plugin_list()?;
         let hello_active = list
             .plugins
             .iter()
             .find(|p| p.name == "acme.hello" && p.verdict == srx_proto::RoamPluginVerdict::Active)
-            .expect("active acme.hello");
+            .ok_or("active acme.hello")?;
         assert!(
             hello_active.required,
             "policy required_plugins must mark required"
@@ -1516,24 +1502,20 @@ mod roam_daemon_tests {
         }));
 
         // Real README.md outline and section extraction.
-        let outline = rt
-            .handle_roam_docs_read(&srx_proto::RoamDocsReq {
-                doc: Some("acme.hello".to_owned()),
-                outline: true,
-                section: None,
-            })
-            .expect("docs outline");
+        let outline = rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+            doc: Some("acme.hello".to_owned()),
+            outline: true,
+            section: None,
+        })?;
         assert_eq!(
             outline.headings,
             vec!["# Hello Plugin", "## Usage", "## Notes"]
         );
-        let sec = rt
-            .handle_roam_docs_read(&srx_proto::RoamDocsReq {
-                doc: Some("acme.hello".to_owned()),
-                outline: false,
-                section: Some("Usage".to_owned()),
-            })
-            .expect("docs section");
+        let sec = rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+            doc: Some("acme.hello".to_owned()),
+            outline: false,
+            section: Some("Usage".to_owned()),
+        })?;
         assert!(sec.body.contains("Run it cleanly."));
         assert!(!sec.body.contains("Done."));
 
@@ -1541,41 +1523,38 @@ mod roam_daemon_tests {
         std::fs::write(
             state.join("device-policy.json"),
             r#"{"own_folder":false,"allow_sources":[],"required_plugins":[],"denied_plugins":[]}"#,
-        )
-        .expect("write policy off");
-        let list2 = rt
-            .handle_roam_plugin_list()
-            .expect("list plugins own_folder=false");
+        )?;
+        let list2 = rt.handle_roam_plugin_list()?;
         assert!(!list2.plugins.iter().any(|p| {
             p.name == "acme.hello" && p.source == srx_proto::RoamPluginSourceKind::InstanceFolder
         }));
 
         // Layout A: single plugin directly inside state_dir/plugins/plugin.json.
         let _ = std::fs::remove_dir_all(state.join("plugins"));
-        std::fs::create_dir_all(state.join("plugins")).expect("mkdir plugins");
+        std::fs::create_dir_all(state.join("plugins"))?;
         std::fs::write(
             state.join("plugins/plugin.json"),
             r#"{"name":"acme.solo","version":"1.0.0","title":"Solo","description":"Layout A."}"#,
-        )
-        .expect("write layout A manifest");
+        )?;
         std::fs::write(
             state.join("device-policy.json"),
             r#"{"own_folder":true,"allow_sources":[],"required_plugins":[],"denied_plugins":[]}"#,
-        )
-        .expect("restore policy");
-        let list3 = rt.handle_roam_plugin_list().expect("list layout A");
+        )?;
+        let list3 = rt.handle_roam_plugin_list()?;
         assert!(list3.plugins.iter().any(|p| {
             p.name == "acme.solo" && p.verdict == srx_proto::RoamPluginVerdict::Active
         }));
 
         let _ = std::fs::remove_dir_all(base);
+        Ok(())
     }
 
     #[test]
-    fn inbox_submitted_onboarding_reset_canvas_add_and_place_guards() {
-        let (rt, base) = temp_runtime("bugfixes");
+    fn inbox_submitted_onboarding_reset_canvas_add_and_place_guards()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("bugfixes")?;
         let ts = now_ns();
-        rt.ensure_global_roam_place(ts).expect("seed global");
+        rt.ensure_global_roam_place(ts)?;
 
         // Place upsert rejects self-parenting and global with a parent.
         assert!(
@@ -1608,23 +1587,20 @@ mod roam_daemon_tests {
         );
 
         // Inbox respond accepts "submitted", refuses invalid decision and unknown id.
-        rt.lock_roam_kernel()
-            .expect("lock")
-            .insert_roam_inbox_request(
-                &RoamInboxItemDto {
-                    request_id: "req-ok".to_owned(),
-                    place_id: "global".to_owned(),
-                    session_id: "s-1".to_owned(),
-                    kind: RoamRequestKind::Question,
-                    title: "Ship?".to_owned(),
-                    detail_json: "{}".to_owned(),
-                    status: "pending".to_owned(),
-                    created_ns: ts,
-                    resolved_ns: None,
-                },
-                ts,
-            )
-            .expect("insert inbox");
+        rt.lock_roam_kernel()?.insert_roam_inbox_request(
+            &RoamInboxItemDto {
+                request_id: "req-ok".to_owned(),
+                place_id: "global".to_owned(),
+                session_id: "s-1".to_owned(),
+                kind: RoamRequestKind::Question,
+                title: "Ship?".to_owned(),
+                detail_json: "{}".to_owned(),
+                status: "pending".to_owned(),
+                created_ns: ts,
+                resolved_ns: None,
+            },
+            ts,
+        )?;
         assert!(
             rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
                 request_id: "req-ok".to_owned(),
@@ -1636,16 +1612,14 @@ mod roam_daemon_tests {
             })
             .is_err()
         );
-        let ok = rt
-            .handle_roam_inbox_respond(&RoamInboxRespondReq {
-                request_id: "req-ok".to_owned(),
-                decision: "submitted".to_owned(),
-                response_text: String::new(),
-                granted_role: None,
-                approval_receipt_id: None,
-                is_tv_kiosk: false,
-            })
-            .expect("submitted must succeed");
+        let ok = rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
+            request_id: "req-ok".to_owned(),
+            decision: "submitted".to_owned(),
+            response_text: String::new(),
+            granted_role: None,
+            approval_receipt_id: None,
+            is_tv_kiosk: false,
+        })?;
         assert_eq!(ok.status, "submitted");
         assert!(
             rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
@@ -1671,55 +1645,48 @@ mod roam_daemon_tests {
             })
             .is_err()
         );
-        let ops = rt
-            .handle_roam_canvas_op(&RoamCanvasOpReq {
-                place_id: "global".to_owned(),
-                author_id: "op".to_owned(),
-                action: "add".to_owned(),
-                tool: srx_proto::RoamCanvasTool::Text,
-                payload_json: r#"{"text":"hi"}"#.to_owned(),
-                is_tv_kiosk: false,
-            })
-            .expect("add op");
+        let ops = rt.handle_roam_canvas_op(&RoamCanvasOpReq {
+            place_id: "global".to_owned(),
+            author_id: "op".to_owned(),
+            action: "add".to_owned(),
+            tool: srx_proto::RoamCanvasTool::Text,
+            payload_json: r#"{"text":"hi"}"#.to_owned(),
+            is_tv_kiosk: false,
+        })?;
         assert_eq!(ops.len(), 1);
-        let ops = rt
-            .handle_roam_canvas_op(&RoamCanvasOpReq {
-                place_id: "global".to_owned(),
-                author_id: "op".to_owned(),
-                action: "append".to_owned(),
-                tool: srx_proto::RoamCanvasTool::Text,
-                payload_json: r#"{"text":"two"}"#.to_owned(),
-                is_tv_kiosk: false,
-            })
-            .expect("append op");
+        let ops = rt.handle_roam_canvas_op(&RoamCanvasOpReq {
+            place_id: "global".to_owned(),
+            author_id: "op".to_owned(),
+            action: "append".to_owned(),
+            tool: srx_proto::RoamCanvasTool::Text,
+            payload_json: r#"{"text":"two"}"#.to_owned(),
+            is_tv_kiosk: false,
+        })?;
         assert_eq!(ops.len(), 2);
 
         // Onboarding reset zeroes completed_mask cleanly.
-        let _ = rt
-            .handle_roam_onboarding_sync(&RoamOnboardingDto {
-                profile_id: "default".to_owned(),
-                completed_mask: 0b11,
-                current_step: 2,
-                ..RoamOnboardingDto::default()
-            })
-            .expect("set mask");
-        let reset = rt
-            .handle_roam_onboarding_sync(&RoamOnboardingDto {
-                profile_id: "default".to_owned(),
-                reset: true,
-                ..RoamOnboardingDto::default()
-            })
-            .expect("reset mask");
+        let _ = rt.handle_roam_onboarding_sync(&RoamOnboardingDto {
+            profile_id: "default".to_owned(),
+            completed_mask: 0b11,
+            current_step: 2,
+            ..RoamOnboardingDto::default()
+        })?;
+        let reset = rt.handle_roam_onboarding_sync(&RoamOnboardingDto {
+            profile_id: "default".to_owned(),
+            reset: true,
+            ..RoamOnboardingDto::default()
+        })?;
         assert_eq!(reset.completed_mask, 0);
         assert_eq!(reset.current_step, 0);
 
         let _ = std::fs::remove_dir_all(base);
+        Ok(())
     }
 
     #[test]
     fn roam_plugin_policy_fails_closed_and_refuses_symlinks_and_oversized_files()
     -> Result<(), Box<dyn std::error::Error>> {
-        let (rt, base) = temp_runtime("plugin-harden");
+        let (rt, base) = temp_runtime("plugin-harden")?;
         let state = rt.config.state_dir.clone();
         let plugins_dir = state.join("plugins");
         let hello_dir = plugins_dir.join("hello");

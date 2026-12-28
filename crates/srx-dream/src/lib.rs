@@ -8,7 +8,7 @@ pub mod ledger;
 pub mod redact;
 pub mod worker;
 
-pub(crate) use srx_proto::{is_bidi_override, is_invisible_format};
+pub(crate) use srx_proto::is_invisible_format;
 
 pub use budget::{
     DreamBudget, DreamBudgetTracker, DreamError, MAX_DREAM_ORACLE_PROBES_CAP, MAX_DREAM_ROUNDS_CAP,

@@ -1928,52 +1928,54 @@ mod tests {
     }
 
     #[test]
-    fn subtree_move_split_merge_priority_workflow_and_uuid_ops() {
+    fn subtree_move_split_merge_priority_workflow_and_uuid_ops()
+    -> Result<(), Box<dyn std::error::Error>> {
         let doc = "- First\n  - Child A\n- Second\n";
         let tree = parse_outliner("journals/2026_12_27.md", true, doc);
-        let edit_down = move_subtree_down_edit(doc, &tree, 0).expect("move down");
+        let edit_down = move_subtree_down_edit(doc, &tree, 0).ok_or("move down")?;
         let mut buf = RopeBuffer::from_str(doc);
-        buf.apply_batch(buf.rev(), &[edit_down]).expect("apply");
+        buf.apply_batch(buf.rev(), &[edit_down])?;
         let moved = buf
             .slice_utf8(ByteOffset(0)..buf.len_bytes())
             .unwrap_or_default();
         assert_eq!(moved, "- Second\n- First\n  - Child A\n");
 
         let t2 = parse_outliner("journals/2026_12_27.md", true, "- alpha beta\n");
-        let sp = split_block_edit("- alpha beta\n", &t2, 0, 6).expect("split");
+        let sp = split_block_edit("- alpha beta\n", &t2, 0, 6).ok_or("split")?;
         let mut b2 = RopeBuffer::from_str("- alpha beta\n");
-        b2.apply_batch(b2.rev(), &[sp]).expect("apply split");
+        b2.apply_batch(b2.rev(), &[sp])?;
         assert_eq!(
             b2.slice_utf8(ByteOffset(0)..b2.len_bytes())
                 .unwrap_or_default(),
             "- alpha \n- beta\n"
         );
 
-        let wf = toggle_task_with_workflow_edit("- alpha beta\n", &t2, 0, true).expect("wf");
+        let wf = toggle_task_with_workflow_edit("- alpha beta\n", &t2, 0, true).ok_or("wf")?;
         let mut b3 = RopeBuffer::from_str("- alpha beta\n");
-        b3.apply_batch(b3.rev(), &[wf]).expect("apply wf");
+        b3.apply_batch(b3.rev(), &[wf])?;
         assert_eq!(
             b3.slice_utf8(ByteOffset(0)..b3.len_bytes())
                 .unwrap_or_default(),
             "- LATER alpha beta\n"
         );
 
-        let pr = cycle_priority_edit("- alpha beta\n", &t2, 0).expect("prio");
+        let pr = cycle_priority_edit("- alpha beta\n", &t2, 0).ok_or("prio")?;
         let mut b4 = RopeBuffer::from_str("- alpha beta\n");
-        b4.apply_batch(b4.rev(), &[pr]).expect("apply prio");
+        b4.apply_batch(b4.rev(), &[pr])?;
         assert_eq!(
             b4.slice_utf8(ByteOffset(0)..b4.len_bytes())
                 .unwrap_or_default(),
             "- [#A] alpha beta\n"
         );
 
-        let uid = ensure_block_uuid_edit("- alpha beta\n", &t2, 0, "u-123").expect("uuid");
+        let uid = ensure_block_uuid_edit("- alpha beta\n", &t2, 0, "u-123").ok_or("uuid")?;
         let mut b5 = RopeBuffer::from_str("- alpha beta\n");
-        b5.apply_batch(b5.rev(), &[uid]).expect("apply uuid");
+        b5.apply_batch(b5.rev(), &[uid])?;
         assert_eq!(
             b5.slice_utf8(ByteOffset(0)..b5.len_bytes())
                 .unwrap_or_default(),
             "- alpha beta\n  id:: u-123\n"
         );
+        Ok(())
     }
 }

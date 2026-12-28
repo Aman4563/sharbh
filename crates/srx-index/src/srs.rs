@@ -683,7 +683,10 @@ mod tests {
         assert_eq!(page1.due_total, 2);
         assert_eq!(page1.cards.len(), 1);
         assert!(page1.has_more);
-        let cursor = page1.next_cursor.as_deref().expect("next_cursor");
+        let cursor = page1
+            .next_cursor
+            .as_deref()
+            .unwrap_or_else(|| panic!("next_cursor"));
         let page2 = srs_due_list_paged(&idx, &vault_id, now, Some(cursor), 1)
             .unwrap_or_else(|e| panic!("page2: {e}"));
         assert_eq!(page2.cards.len(), 1);
@@ -695,7 +698,7 @@ mod tests {
             .iter()
             .chain(page2.cards.iter())
             .find(|c| c.prompt_redacted.contains("Raft"))
-            .expect("raft card");
+            .unwrap_or_else(|| panic!("raft card"));
         assert!(
             raft_card.answer_redacted.contains("Consensus algorithm"),
             "expected child answer, got {:?}",
@@ -734,7 +737,7 @@ mod tests {
             .cards
             .iter()
             .find(|c| c.prompt_redacted.contains("Raft"))
-            .expect("raft card after reindex");
+            .unwrap_or_else(|| panic!("raft card after reindex"));
         assert_eq!(raft_after.repetitions, 1);
         assert_eq!(raft_after.interval_days, 1);
         assert_eq!(raft_after.last_rating, Some(SrsRating::Good));

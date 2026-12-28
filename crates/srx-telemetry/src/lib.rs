@@ -11,7 +11,7 @@ pub mod ring;
 pub mod sarif;
 pub mod scrub;
 
-pub(crate) use srx_proto::{is_bidi_override, is_invisible_format};
+pub(crate) use srx_proto::is_invisible_format;
 
 pub use distill::{
     DISTILLATION_ALLOWED_LICENSES, MAX_DISTILL_EVIDENCE, MAX_DISTILL_FIELD_BYTES,
