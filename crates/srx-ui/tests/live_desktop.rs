@@ -2421,8 +2421,7 @@ mod unix_desktop_tests {
                                     Ok((_hdr, req)) => req,
                                     Err(err) => {
                                         let msg = err.to_string().to_ascii_lowercase();
-                                        if msg.contains("timed out")
-                                            || msg.contains("would block")
+                                        if msg.contains("timed out") || msg.contains("would block")
                                         {
                                             continue;
                                         }
@@ -2702,14 +2701,17 @@ mod unix_desktop_tests {
         );
         assert_eq!(wakeups.load(Ordering::Relaxed), 5);
 
-        let mut view =
-            srx_ui::gpui_app::SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
-        for (i, ev) in events.into_iter().enumerate() {
-            let _ = view.chat_stream.push_event(ev, (i as u64) * 50);
+        #[cfg(any(feature = "gpui-native", feature = "gpui-headless"))]
+        {
+            let mut view =
+                srx_ui::gpui_app::SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+            for (i, ev) in events.into_iter().enumerate() {
+                let _ = view.chat_stream.push_event(ev, (i as u64) * 50);
+            }
+            let drained = view.drain_chat_stream_into_timeline();
+            assert!(drained.events.len() >= 5);
+            assert!(view.chat_timeline.block_count() >= 4);
         }
-        let drained = view.drain_chat_stream_into_timeline();
-        assert!(drained.events.len() >= 5);
-        assert!(view.chat_timeline.block_count() >= 4);
 
         drop(driver);
         stop.store(true, Ordering::Release);
