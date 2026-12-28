@@ -40,3 +40,5 @@ kata: 19-formation-step-bounds|developer|beginner|rustc_test|main.rs|reverses_an
 hint: 19-formation-step-bounds|Compute dx = step * dir; if min_x + dx < -limit || max_x + dx > limit return (0.0, -dir, true).
 kata: 20-blast-ray-occlusion|developer|beginner|rustc_test|main.rs|stops_blast_rays_at_pillars_and_first_crate|Stop Blast Rays at Pillars and Crates|Count 4-way blast cells stopping at solid pillars and after the first crate.
 hint: 20-blast-ray-occlusion|Break before adding a pillar cell; increment and then break after adding a crate cell.
+kata: 21-toroidal-wrap-bounds|developer|beginner|rustc_test|main.rs|wraps_coordinates_into_symmetric_toroid|Wrap Coordinates Into Symmetric Toroid|Map finite coordinates into [-limit, limit) and return 0.0 for invalid or non-finite inputs.
+hint: 21-toroidal-wrap-bounds|Use (pos + limit).rem_euclid(2.0 * limit) - limit after checking pos.is_finite() and limit > 0.0.
