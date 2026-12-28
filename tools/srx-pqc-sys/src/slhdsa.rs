@@ -545,9 +545,6 @@ pub fn slhdsa_shake_192s_verify_internal(
     msg: &[u8],
     sig: &[u8; SLHDSA_SHAKE_192S_SIG_BYTES],
 ) -> bool {
-    if is_all_zero(pk) || is_all_zero(sig) {
-        return false;
-    }
     let Ok(pk_seed): Result<&[u8; N], _> = pk[..N].try_into() else {
         return false;
     };
@@ -557,6 +554,14 @@ pub fn slhdsa_shake_192s_verify_internal(
     let r = &sig[..N];
     let sig_fors = &sig[N..N + FORS_SIG_BYTES];
     let sig_ht = &sig[N + FORS_SIG_BYTES..];
+    if is_all_zero(pk_seed)
+        || is_all_zero(pk_root)
+        || is_all_zero(r)
+        || is_all_zero(sig_fors)
+        || is_all_zero(sig_ht)
+    {
+        return false;
+    }
 
     let mut xof = Shake256::new();
     xof.update(r);
@@ -579,9 +584,6 @@ pub fn slhdsa_shake_192s_verify(
     if ctx.len() > SLHDSA_MAX_CTX_BYTES {
         return false;
     }
-    if is_all_zero(pk) || is_all_zero(sig) {
-        return false;
-    }
     let Ok(pk_seed): Result<&[u8; N], _> = pk[..N].try_into() else {
         return false;
     };
@@ -591,6 +593,14 @@ pub fn slhdsa_shake_192s_verify(
     let r = &sig[..N];
     let sig_fors = &sig[N..N + FORS_SIG_BYTES];
     let sig_ht = &sig[N + FORS_SIG_BYTES..];
+    if is_all_zero(pk_seed)
+        || is_all_zero(pk_root)
+        || is_all_zero(r)
+        || is_all_zero(sig_fors)
+        || is_all_zero(sig_ht)
+    {
+        return false;
+    }
 
     let mut xof = Shake256::new();
     xof.update(r);
@@ -617,4 +627,49 @@ pub fn slhdsa_shake_192s_verify_with_oid(
         return false;
     }
     slhdsa_shake_192s_verify(pk, msg, ctx, sig)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slhdsa_rejects_half_zero_pk_zero_sig_components_long_ctx_and_bad_oid() {
+        let good_pk = [0x11u8; SLHDSA_SHAKE_192S_PK_BYTES];
+        let mut sig = [0x42u8; SLHDSA_SHAKE_192S_SIG_BYTES];
+
+        let mut zero_seed_pk = good_pk;
+        zero_seed_pk[..N].fill(0);
+        let mut zero_root_pk = good_pk;
+        zero_root_pk[N..].fill(0);
+        for bad_pk in [&zero_seed_pk, &zero_root_pk] {
+            assert!(!slhdsa_shake_192s_verify_internal(bad_pk, b"msg", &sig));
+            assert!(!slhdsa_shake_192s_verify(bad_pk, b"msg", b"ctx", &sig));
+        }
+
+        sig[..N].fill(0);
+        assert!(!slhdsa_shake_192s_verify_internal(&good_pk, b"msg", &sig));
+        assert!(!slhdsa_shake_192s_verify(&good_pk, b"msg", b"ctx", &sig));
+        sig[..N].fill(0x42);
+
+        sig[N..N + FORS_SIG_BYTES].fill(0);
+        assert!(!slhdsa_shake_192s_verify_internal(&good_pk, b"msg", &sig));
+        assert!(!slhdsa_shake_192s_verify(&good_pk, b"msg", b"ctx", &sig));
+        sig[N..N + FORS_SIG_BYTES].fill(0x42);
+
+        sig[N + FORS_SIG_BYTES..].fill(0);
+        assert!(!slhdsa_shake_192s_verify_internal(&good_pk, b"msg", &sig));
+        assert!(!slhdsa_shake_192s_verify(&good_pk, b"msg", b"ctx", &sig));
+
+        let long_ctx = [0x41u8; SLHDSA_MAX_CTX_BYTES + 1];
+        assert!(!slhdsa_shake_192s_verify(&good_pk, b"msg", &long_ctx, &sig));
+
+        assert!(!slhdsa_shake_192s_verify_with_oid(
+            "2.16.840.1.101.3.4.3.27",
+            &good_pk,
+            b"msg",
+            b"ctx",
+            &sig,
+        ));
+    }
 }
