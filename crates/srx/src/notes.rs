@@ -1278,56 +1278,7 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
             let text =
                 String::from_utf8(bytes).map_err(|_| format!("{path} must be valid UTF-8"))?;
             let expected_blake3 = *blake3::hash(text.as_bytes()).as_bytes();
-            let mut offset = 0usize;
-            let mut cur_bullet = 0usize;
-            let mut op = None;
-            for seg in text.split_inclusive('\n') {
-                let no_nl = seg
-                    .strip_suffix("\r\n")
-                    .or_else(|| seg.strip_suffix('\n'))
-                    .unwrap_or(seg);
-                let indent_len = no_nl
-                    .bytes()
-                    .take_while(|&b| b == b' ' || b == b'\t')
-                    .count();
-                let after = &no_nl[indent_len..];
-                if let Some(rest) = after
-                    .strip_prefix("- ")
-                    .or_else(|| after.strip_prefix("* "))
-                {
-                    if cur_bullet == block_idx {
-                        let body_start = offset + indent_len + 2;
-                        let next_op = if later_now {
-                            if rest.starts_with("LATER ") {
-                                (body_start, body_start + 5, "NOW")
-                            } else if rest.starts_with("NOW ") {
-                                (body_start, body_start + 3, "DONE")
-                            } else if rest.starts_with("DONE ") {
-                                (body_start, body_start + 4, "LATER")
-                            } else {
-                                (body_start, body_start, "LATER ")
-                            }
-                        } else if rest.starts_with("TODO ") {
-                            (body_start, body_start + 4, "DOING")
-                        } else if rest.starts_with("DOING ") {
-                            (body_start, body_start + 5, "DONE")
-                        } else if rest.starts_with("DONE ") {
-                            (body_start, body_start + 4, "TODO")
-                        } else {
-                            (body_start, body_start, "TODO ")
-                        };
-                        op = Some(OutlinerPatchOp {
-                            start_byte: next_op.0 as u64,
-                            end_byte: next_op.1 as u64,
-                            replacement: next_op.2.to_owned(),
-                        });
-                        break;
-                    }
-                    cur_bullet += 1;
-                }
-                offset += seg.len();
-            }
-            let Some(patch_op) = op else {
+            let Some(patch_op) = compute_cli_toggle_task_op(&text, block_idx, later_now) else {
                 return Err(format!(
                     "bullet block index {block_idx} not found in {path}"
                 ));
@@ -1992,6 +1943,76 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
     }
 }
 
+fn compute_cli_toggle_task_op(
+    text: &str,
+    block_idx: usize,
+    later_now: bool,
+) -> Option<OutlinerPatchOp> {
+    let mut offset = 0usize;
+    let mut cur_bullet = 0usize;
+    for seg in text.split_inclusive('\n') {
+        let no_nl = seg
+            .strip_suffix("\r\n")
+            .or_else(|| seg.strip_suffix('\n'))
+            .unwrap_or(seg);
+        let indent_len = no_nl
+            .bytes()
+            .take_while(|&b| b == b' ' || b == b'\t')
+            .count();
+        let after = &no_nl[indent_len..];
+        let marker_len = if after.starts_with("- ") {
+            Some(2usize)
+        } else {
+            let stars = after.bytes().take_while(|&b| b == b'*').count();
+            (stars > 0 && after.as_bytes().get(stars) == Some(&b' ')).then_some(stars + 1)
+        };
+        if let Some(mlen) = marker_len {
+            if cur_bullet == block_idx {
+                let body_start = offset + indent_len + mlen;
+                let rest = &after[mlen..];
+                let candidates = [
+                    "CANCELLED",
+                    "CANCELED",
+                    "WAITING",
+                    "DOING",
+                    "LATER",
+                    "TODO",
+                    "DONE",
+                    "NOW",
+                ];
+                for kw in candidates {
+                    if let Some(tail) = rest.strip_prefix(kw)
+                        && (tail.is_empty() || tail.starts_with(' ') || tail.starts_with('\t'))
+                    {
+                        let next = match (kw, later_now) {
+                            ("LATER", _) => "NOW",
+                            ("NOW", _) | ("DOING", _) => "DONE",
+                            ("DONE", true) | ("CANCELLED" | "CANCELED", true) => "LATER",
+                            ("DONE", false) | ("CANCELLED" | "CANCELED", false) => "TODO",
+                            ("TODO", _) | ("WAITING", _) => "DOING",
+                            _ => "TODO",
+                        };
+                        return Some(OutlinerPatchOp {
+                            start_byte: body_start as u64,
+                            end_byte: (body_start + kw.len()) as u64,
+                            replacement: next.to_owned(),
+                        });
+                    }
+                }
+                let prefix = if later_now { "LATER " } else { "TODO " };
+                return Some(OutlinerPatchOp {
+                    start_byte: body_start as u64,
+                    end_byte: body_start as u64,
+                    replacement: prefix.to_owned(),
+                });
+            }
+            cur_bullet += 1;
+        }
+        offset += seg.len();
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2088,5 +2109,24 @@ mod tests {
         assert!(read_cli_vault_settings(&dir).favorites.is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cli_toggle_task_handles_canceled_waiting_org_and_later_now() {
+        let apply = |src: &str, idx: usize, later_now: bool| {
+            let op = compute_cli_toggle_task_op(src, idx, later_now)
+                .unwrap_or_else(|| panic!("missing op for {src:?} #{idx}"));
+            let mut out = src.to_owned();
+            out.replace_range(
+                op.start_byte as usize..op.end_byte as usize,
+                &op.replacement,
+            );
+            out
+        };
+        assert_eq!(apply("- CANCELED Old\n", 0, false), "- TODO Old\n");
+        assert_eq!(apply("- CANCELLED Old\n", 0, true), "- LATER Old\n");
+        assert_eq!(apply("- WAITING On Bob\n", 0, false), "- DOING On Bob\n");
+        assert_eq!(apply("** LATER Plan\n", 0, true), "** NOW Plan\n");
+        assert_eq!(apply("** Plain\n", 0, false), "** TODO Plain\n");
     }
 }

@@ -513,7 +513,7 @@ impl TuiOutlinerState {
         self.undo_stack.clear();
         self.redo_stack.clear();
         self.zoomed_block = None;
-        self.collapsed.clear();
+        self.collapsed = srx_editor::outliner::initial_collapsed_indices(&self.block_tree);
     }
 
     /// Loads a Markdown buffer into the dual-grammar `BlockTree`.
@@ -2416,5 +2416,18 @@ favorites = ["Arch", "Roadmap"]
         let rendered = render_text(&app, 120, 30);
         assert!(rendered.contains("[...]"), "rendered={rendered}");
         assert!(!rendered.contains("Paris"), "cloze leaked: {rendered}");
+    }
+
+    #[test]
+    fn load_document_honors_collapsed_true_property() {
+        let mut st = TuiOutlinerState::default();
+        st.load_document_from_disk(
+            "pages/fold.md",
+            "- Parent\n  collapsed:: true\n  - Hidden child\n- Visible sibling\n",
+        );
+        assert!(st.collapsed.contains(&0));
+        let vis = st.visible_block_indices();
+        assert!(!vis.contains(&1), "hidden child must be collapsed: {vis:?}");
+        assert!(vis.contains(&2));
     }
 }

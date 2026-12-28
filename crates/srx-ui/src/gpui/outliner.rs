@@ -765,7 +765,7 @@ impl DesktopOutlinerState {
         self.undo_stack.clear();
         self.redo_stack.clear();
         self.zoomed_block_idx = None;
-        self.collapsed_blocks.clear();
+        self.collapsed_blocks = srx_editor::outliner::initial_collapsed_indices(&self.block_tree);
         self.conflict_banner = None;
         self.auto_save_paused_reason = None;
         self.last_error = None;
@@ -3654,5 +3654,15 @@ favorites = ["Architecture", "../escape", "Roadmap"]
             civil_ymd_from_unix_secs(due_ns / 1_000_000_000),
             (2026, 12, 28)
         );
+
+        st.load_document_from_disk(
+            "pages/fold.md",
+            "- Parent\n  collapsed:: true\n  - Hidden child\n- Visible sibling\n",
+            true,
+        );
+        assert!(st.collapsed_blocks.contains(&0));
+        let vis = st.visible_block_indices();
+        assert!(!vis.contains(&1), "hidden child must be collapsed: {vis:?}");
+        assert!(vis.contains(&2));
     }
 }

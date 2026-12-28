@@ -3477,6 +3477,246 @@ fn dispatch(
                 ),
             )
         }
+        ("POST", "/outliner/block/indent") | ("POST", "/outliner/block/outdent") => {
+            let is_indent = req.path == "/outliner/block/indent";
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can modify outliner data."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let rel = form.get("rel_path").map(String::as_str).unwrap_or("");
+            let safe_path = match validate_outliner_ssr_path(rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let expected_hex = form
+                .get("expected_blake3")
+                .map(String::as_str)
+                .unwrap_or("");
+            let Some(expected_blake3) = decode_hex_32(expected_hex) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid expected_blake3.".to_owned()),
+                );
+            };
+            let Some(block_idx) = form.get("block_idx").and_then(|s| s.parse::<usize>().ok())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid block_idx.".to_owned()),
+                );
+            };
+            let (current, current_digest) =
+                match crate::outliner::safe_read_vault_note(workspace_dir, safe_path) {
+                    Ok(Some((t, d))) => (t, d),
+                    Ok(None) => {
+                        return HttpResponse::err_html(
+                            cfg.egress,
+                            &WebError::BadRequest("Outliner note not found.".to_owned()),
+                        );
+                    }
+                    Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                };
+            if current_digest != expected_blake3 {
+                let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+                let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                    .favorites
+                    .iter()
+                    .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+                return HttpResponse::html(
+                    409,
+                    crate::outliner::render_journal_page_full(
+                        safe_path,
+                        &current,
+                        None,
+                        Some(token),
+                        Some("CAS conflict: note changed on disk."),
+                        true,
+                        &templates,
+                        is_fav,
+                    ),
+                );
+            }
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    current.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    safe_path,
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Secret detected in note; edit blocked.".to_owned()),
+                );
+            }
+            let tree = srx_editor::outliner::parse_outliner(safe_path, true, &current);
+            let edit_opt = if is_indent {
+                srx_editor::outliner::indent_subtree_edit(&current, &tree, block_idx)
+            } else {
+                srx_editor::outliner::outdent_subtree_edit(&current, &tree, block_idx)
+            };
+            let Some(edit) = edit_opt else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Block cannot be indented or outdented.".to_owned()),
+                );
+            };
+            let start = edit.range.start.0 as usize;
+            let end = edit.range.end.0 as usize;
+            if start > end
+                || end > current.len()
+                || !current.is_char_boundary(start)
+                || !current.is_char_boundary(end)
+            {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Indent edit range invalid.".to_owned()),
+                );
+            }
+            let mut updated = current.clone();
+            updated.replace_range(start..end, &edit.replacement);
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    updated.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Secret detected after edit.".to_owned()),
+                );
+            }
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let notice = match crate::daemon::patch_daemon_outliner_file(
+                state_dir,
+                &srx_proto::OutlinerPatchFileReq {
+                    vault_root: vault_root.clone(),
+                    rel_path: safe_path.to_owned(),
+                    expected_blake3: current_digest,
+                    edits: vec![srx_proto::OutlinerPatchOp {
+                        start_byte: edit.range.start.0,
+                        end_byte: edit.range.end.0,
+                        replacement: edit.replacement,
+                    }],
+                },
+            ) {
+                Ok(r) if !r.conflict && r.diagnostic.is_none() => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_patch",
+                        &session.role,
+                        safe_path,
+                        "OK",
+                    );
+                    format!(
+                        "{} block #{block_idx}.",
+                        if is_indent { "Indented" } else { "Outdented" }
+                    )
+                }
+                Ok(r) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_patch",
+                        &session.role,
+                        safe_path,
+                        "DENY",
+                    );
+                    let msg = r
+                        .diagnostic
+                        .unwrap_or_else(|| "CAS conflict on note.".to_owned());
+                    let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+                    let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                        .favorites
+                        .iter()
+                        .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+                    return HttpResponse::html(
+                        409,
+                        crate::outliner::render_journal_page_full(
+                            safe_path,
+                            &current,
+                            None,
+                            Some(token),
+                            Some(&msg),
+                            true,
+                            &templates,
+                            is_fav,
+                        ),
+                    );
+                }
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let backlinks = crate::daemon::query_daemon_graph_backlinks(
+                state_dir,
+                &srx_proto::GraphBacklinksReq {
+                    vault_root,
+                    target_slug: slug_from_rel_path(safe_path),
+                    include_unlinked: true,
+                    cursor: None,
+                    limit: 64,
+                },
+            )
+            .ok();
+            let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+            let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                .favorites
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+            HttpResponse::html(
+                200,
+                crate::outliner::render_journal_page_full(
+                    safe_path,
+                    &updated,
+                    backlinks.as_ref(),
+                    Some(token),
+                    Some(&notice),
+                    true,
+                    &templates,
+                    is_fav,
+                ),
+            )
+        }
         ("POST", "/outliner/block/delete") => {
             let form = parse_form(&req.body);
             let token = form.get("session_token").map(String::as_str).unwrap_or("");

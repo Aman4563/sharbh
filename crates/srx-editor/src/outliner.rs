@@ -1629,7 +1629,172 @@ pub fn toggle_task_edit(text: &str, tree: &BlockTree, block_idx: usize) -> Optio
     })
 }
 
+/// Returns block indices declaring `collapsed:: true` in their block properties.
+pub fn initial_collapsed_indices(tree: &BlockTree) -> std::collections::BTreeSet<usize> {
+    let mut out = std::collections::BTreeSet::new();
+    for (idx, block) in tree.blocks.iter().enumerate() {
+        if block.properties.iter().any(|p| {
+            p.key.eq_ignore_ascii_case("collapsed") && p.value.trim().eq_ignore_ascii_case("true")
+        }) {
+            out.insert(idx);
+        }
+    }
+    out
+}
+
+fn is_leap_year(y: i32) -> bool {
+    (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
+}
+
+fn days_in_month(y: i32, m: u32) -> u32 {
+    match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap_year(y) => 29,
+        2 => 28,
+        _ => 30,
+    }
+}
+
+fn ymd_to_civil_days(y: i32, m: u32, d: u32) -> i64 {
+    let y_adj = i64::from(y) - i64::from(m <= 2);
+    let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
+    let yoe = (y_adj - era * 400) as u64;
+    let mp = u64::from(if m > 2 { m - 3 } else { m + 9 });
+    let doy = (153 * mp + 2) / 5 + u64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + (doe as i64) - 719_468
+}
+
+fn civil_days_to_ymd(days: i64) -> (i32, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    ((y + i64::from(m <= 2)) as i32, m as u32, d as u32)
+}
+
+fn weekday_abbrev_from_ymd(y: i32, m: u32, d: u32) -> &'static str {
+    const NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    let days = ymd_to_civil_days(y, m, d);
+    let idx = (days + 3).rem_euclid(7) as usize;
+    NAMES[idx]
+}
+
+fn advance_ymd(y: i32, m: u32, d: u32, count: u32, unit: char) -> Option<(i32, u32, u32)> {
+    match unit.to_ascii_lowercase() {
+        'd' => Some(civil_days_to_ymd(
+            ymd_to_civil_days(y, m, d).checked_add(i64::from(count))?,
+        )),
+        'w' => Some(civil_days_to_ymd(
+            ymd_to_civil_days(y, m, d).checked_add(i64::from(count).checked_mul(7)?)?,
+        )),
+        'm' => {
+            let total_m = (i64::from(y) * 12) + i64::from(m.saturating_sub(1)) + i64::from(count);
+            let ny = i32::try_from(total_m.div_euclid(12)).ok()?;
+            let nm = (total_m.rem_euclid(12) as u32) + 1;
+            let nd = d.min(days_in_month(ny, nm));
+            Some((ny, nm, nd))
+        }
+        'y' => {
+            let ny = y.checked_add(i32::try_from(count).ok()?)?;
+            let nd = d.min(days_in_month(ny, m));
+            Some((ny, m, nd))
+        }
+        _ => None,
+    }
+}
+
+fn parse_repeater_token(tok: &str) -> Option<(u32, char)> {
+    let rest = tok
+        .strip_prefix("++")
+        .or_else(|| tok.strip_prefix(".+"))
+        .or_else(|| tok.strip_prefix('+'))?;
+    if rest.len() < 2 {
+        return None;
+    }
+    let unit = rest.chars().last()?;
+    if !matches!(unit.to_ascii_lowercase(), 'd' | 'w' | 'm' | 'y') {
+        return None;
+    }
+    let num_str = &rest[..rest.len() - unit.len_utf8()];
+    let count = num_str.parse::<u32>().ok()?;
+    if !(1..=3650).contains(&count) {
+        return None;
+    }
+    Some((count, unit))
+}
+
+fn advance_repeater_timestamps(block_slice: &str) -> Option<String> {
+    let mut out = String::with_capacity(block_slice.len());
+    let mut rest = block_slice;
+    let mut changed = false;
+    while let Some(open) = rest.find('<') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('>') else {
+            out.push_str(&rest[open..]);
+            return changed.then_some(out);
+        };
+        let inside = &after[..close];
+        let mut updated = None;
+        if inside.len() >= 10 {
+            let b = inside.as_bytes();
+            if b[4] == b'-'
+                && b[7] == b'-'
+                && b[0..4].iter().all(u8::is_ascii_digit)
+                && b[5..7].iter().all(u8::is_ascii_digit)
+                && b[8..10].iter().all(u8::is_ascii_digit)
+                && let (Ok(y), Ok(m), Ok(d)) = (
+                    inside[0..4].parse::<i32>(),
+                    inside[5..7].parse::<u32>(),
+                    inside[8..10].parse::<u32>(),
+                )
+                && (1..=12).contains(&m)
+                && (1..=31).contains(&d)
+            {
+                let tokens: Vec<&str> = inside.split_whitespace().collect();
+                if let Some((count, unit)) =
+                    tokens.iter().skip(1).find_map(|t| parse_repeater_token(t))
+                    && let Some((ny, nm, nd)) = advance_ymd(y, m, d, count, unit)
+                {
+                    let new_dow = weekday_abbrev_from_ymd(ny, nm, nd);
+                    let mut parts = Vec::with_capacity(tokens.len());
+                    parts.push(format!("{ny:04}-{nm:02}-{nd:02}"));
+                    for tok in tokens.iter().skip(1) {
+                        if matches!(*tok, "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun") {
+                            parts.push(new_dow.to_owned());
+                        } else {
+                            parts.push((*tok).to_owned());
+                        }
+                    }
+                    updated = Some(format!("<{}>", parts.join(" ")));
+                }
+            }
+        }
+        if let Some(new_ts) = updated {
+            out.push_str(&new_ts);
+            changed = true;
+        } else {
+            out.push('<');
+            out.push_str(inside);
+            out.push('>');
+        }
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    changed.then_some(out)
+}
+
 /// Adds or cycles a task keyword honoring `preferred_workflow` (`LATER`/`NOW` vs `TODO`/`DOING`).
+///
+/// When completing a task containing a repeating timestamp (`+1d`, `.+1w`, `++1m`, `+1y`),
+/// advances the timestamp and resets the marker to `TODO` (or `LATER`).
 pub fn toggle_task_with_workflow_edit(
     text: &str,
     tree: &BlockTree,
@@ -1651,6 +1816,26 @@ pub fn toggle_task_with_workflow_edit(
         } else {
             marker.next_cycle()
         };
+        if next == TaskMarker::Done {
+            let block_start = block.byte_range.start.0 as usize;
+            let block_end = (block.byte_range.end.0 as usize).min(text.len());
+            if let Some(full_block) = text.get(block_start..block_end)
+                && let Some(mut advanced) = advance_repeater_timestamps(full_block)
+            {
+                let rel = start.saturating_sub(block_start);
+                if rel + len <= advanced.len()
+                    && advanced.is_char_boundary(rel)
+                    && advanced.is_char_boundary(rel + len)
+                {
+                    let reset_kw = if prefer_later_now { "LATER" } else { "TODO" };
+                    advanced.replace_range(rel..rel + len, reset_kw);
+                    return Some(TextEdit {
+                        range: ByteOffset(block_start as u64)..ByteOffset(block_end as u64),
+                        replacement: advanced,
+                    });
+                }
+            }
+        }
         return Some(TextEdit {
             range: ByteOffset(start as u64)..ByteOffset((start + len) as u64),
             replacement: next.as_keyword().to_owned(),
@@ -2360,5 +2545,42 @@ mod tests {
             &edit.replacement,
         );
         assert_eq!(out, "- TODO Old task\n");
+    }
+
+    #[test]
+    fn repeating_task_completion_advances_date_and_resets_marker() {
+        let src = "- DOING Standup\n  SCHEDULED: <2026-12-28 Mon 09:00 +1w>\n";
+        let tree = parse_outliner("journals/2026_12_28.md", true, src);
+        let edit = toggle_task_with_workflow_edit(src, &tree, 0, false)
+            .unwrap_or_else(|| panic!("expected repeating task edit"));
+        let mut out = src.to_owned();
+        out.replace_range(
+            edit.range.start.0 as usize..edit.range.end.0 as usize,
+            &edit.replacement,
+        );
+        assert_eq!(
+            out,
+            "- TODO Standup\n  SCHEDULED: <2027-01-04 Mon 09:00 +1w>\n"
+        );
+
+        let monthly = "- NOW Rent DEADLINE: <2026-01-31 Sat +1m>\n";
+        let mtree = parse_outliner("journals/2026_01_31.md", true, monthly);
+        let medit = toggle_task_with_workflow_edit(monthly, &mtree, 0, true)
+            .unwrap_or_else(|| panic!("expected monthly repeating task edit"));
+        let mut mout = monthly.to_owned();
+        mout.replace_range(
+            medit.range.start.0 as usize..medit.range.end.0 as usize,
+            &medit.replacement,
+        );
+        assert_eq!(mout, "- LATER Rent DEADLINE: <2026-02-28 Sat +1m>\n");
+    }
+
+    #[test]
+    fn initial_collapsed_indices_detects_collapsed_true_property() {
+        let src = "- Parent\n  collapsed:: true\n  - Hidden\n- Open\n  collapsed:: false\n";
+        let tree = parse_outliner("pages/fold.md", true, src);
+        let collapsed = initial_collapsed_indices(&tree);
+        assert!(collapsed.contains(&0));
+        assert!(!collapsed.contains(&2));
     }
 }

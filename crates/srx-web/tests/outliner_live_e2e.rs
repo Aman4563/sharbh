@@ -1443,6 +1443,67 @@ mod unix_web_outliner_live_e2e {
             disk_after_prio.contains("[#A]"),
             "disk_after_prio={disk_after_prio:?}"
         );
+
+        // Wave 24: Operator-only 0 B JS POST /outliner/block/indent and /outdent round-trip.
+        let ind_hash = srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(
+            &disk_after_prio,
+        ));
+        let mut ind_hex = String::with_capacity(64);
+        for b in ind_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut ind_hex, "{b:02x}");
+        }
+        let obs_ind = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/indent",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=journals/2026_12_27.md&expected_blake3={ind_hex}&block_idx=1",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_ind.status, 403);
+
+        let op_ind = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/indent",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=journals/2026_12_27.md&expected_blake3={ind_hex}&block_idx=1",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_ind, "POST /outliner/block/indent");
+        assert!(op_ind.body.contains("Indented block"));
+        let disk_after_ind = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read after indent: {e}"));
+        let out_hash =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(&disk_after_ind));
+        let mut out_hex = String::with_capacity(64);
+        for b in out_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut out_hex, "{b:02x}");
+        }
+        let op_out = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/outdent",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=journals/2026_12_27.md&expected_blake3={out_hex}&block_idx=1",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_out, "POST /outliner/block/outdent");
+        assert!(op_out.body.contains("Outdented block"));
+        let disk_after_out = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read after outdent: {e}"));
+        assert_eq!(disk_after_out, disk_after_prio);
     }
 
     #[test]
