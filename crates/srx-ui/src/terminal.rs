@@ -39,15 +39,17 @@ pub const MAX_KEYSTROKE_BYTES: usize = 256;
 const MAX_OSC_RAW_BYTES: usize = 2_048;
 
 fn is_bidi_or_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{200E}'
-            | '\u{200F}'
-            | '\u{061C}'
-            | '\u{FEFF}'
-    )
+    srx_proto::is_invisible_format(c)
+}
+
+fn is_osc52_sequence(buf: &[u8]) -> bool {
+    let rest = buf.strip_prefix(b"\x1b]").unwrap_or(buf);
+    let param = rest.split(|&b| b == b';').next().unwrap_or(b"");
+    !param.is_empty()
+        && param.iter().all(u8::is_ascii_digit)
+        && param.iter().fold(0u32, |acc, &b| {
+            acc.saturating_mul(10).saturating_add(u32::from(b - b'0'))
+        }) == 52
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -438,6 +440,10 @@ impl TerminalScreen {
         self.san_csi_overflow = false;
         self.san_osc_buf.clear();
         self.san_osc_poisoned = false;
+        self.title_cache.clear();
+        if let Ok(mut guard) = self.listener.title.lock() {
+            guard.clear();
+        }
         self.generation = self.generation.wrapping_add(1);
     }
 
@@ -508,6 +514,9 @@ impl TerminalScreen {
                         self.san_osc_poisoned = false;
                         self.san_state = SanState::Osc;
                     }
+                    'P' | 'X' | '^' | '_' => {
+                        self.san_state = SanState::C1String;
+                    }
                     '\x1b' => {
                         // Stay in Esc for consecutive ESC bytes.
                     }
@@ -558,7 +567,7 @@ impl TerminalScreen {
                         self.san_state = SanState::Ground;
                     }
                     '\x07' | '\u{009c}' => {
-                        if !self.san_osc_poisoned {
+                        if !self.san_osc_poisoned && !is_osc52_sequence(&self.san_osc_buf) {
                             self.san_osc_buf.push(b'\x07');
                             out.extend_from_slice(&self.san_osc_buf);
                         }
@@ -587,7 +596,7 @@ impl TerminalScreen {
                         self.san_state = SanState::Ground;
                     }
                     '\\' | '\x07' => {
-                        if !self.san_osc_poisoned {
+                        if !self.san_osc_poisoned && !is_osc52_sequence(&self.san_osc_buf) {
                             self.san_osc_buf.extend_from_slice(b"\x1b\\");
                             out.extend_from_slice(&self.san_osc_buf);
                         }
@@ -1091,5 +1100,33 @@ mod tests {
         term.clear();
         assert_eq!(term.scrollback_len(), 0);
         assert!(term.plain_text_snapshot().is_empty());
+    }
+
+    #[test]
+    fn strips_7bit_string_escapes_and_osc52_and_tags_and_clears_title() {
+        let mut term = TerminalScreen::new(60, 8);
+        let cleaned = term
+            .sanitize_stream("A\x1bP1$rsecret\x1b\\B\x1bXsos\x1b\\C\x1b^pm\x1b\\D\x1b_apc\x1b\\E");
+        assert_eq!(cleaned, b"ABCDE");
+
+        for osc52 in [
+            "\x1b]52;c;dGVzdA==\x07",
+            "\x1b]52;c;?\x1b\\",
+            "\x1b]052;c;dGVzdA==\x07",
+        ] {
+            assert!(
+                term.sanitize_stream(osc52).is_empty(),
+                "OSC 52 must be dropped: {osc52:?}"
+            );
+        }
+
+        term.feed("\x1b]0;Build\u{E0041}\u{200B}\u{3164}\u{FFA0}\x07hi\u{E0041}\u{3164}!");
+        assert_eq!(term.title(), "Build");
+        assert!(term.plain_text_snapshot().contains("hi!"));
+
+        term.clear();
+        assert_eq!(term.title(), "");
+        term.feed("ok");
+        assert_eq!(term.title(), "");
     }
 }

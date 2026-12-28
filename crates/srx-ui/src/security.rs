@@ -334,7 +334,9 @@ impl DropPasteGuard {
     pub fn validate_path(&self, path: &str) -> Result<DropPastePayload, SurfaceError> {
         if path.is_empty()
             || path.len() > MAX_DROPPED_PATH_BYTES
-            || path.chars().any(|c| c.is_control() || is_bidi_override(c))
+            || path
+                .chars()
+                .any(|c| c.is_control() || is_bidi_override(c) || is_invisible_format(c))
         {
             return Err(SurfaceError::Platform(
                 "dropped path empty, oversized, or contains control/BiDi characters".to_owned(),
@@ -471,6 +473,7 @@ impl Osc8LinkGuard {
             || raw
                 .chars()
                 .any(|c| c.is_control() || is_invisible_format(c))
+            || has_encoded_control_or_invisible(raw)
         {
             return Err(SurfaceError::PreviewHostBlocked {
                 url: raw.to_owned(),
@@ -489,14 +492,16 @@ impl Osc8LinkGuard {
             });
         }
         let kind = if let Some(rest) = lower.strip_prefix("https://") {
-            if rest.is_empty() || rest.starts_with('/') {
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+            if authority.is_empty() || authority.contains('@') || authority.contains('\\') {
                 return Err(SurfaceError::PreviewHostBlocked {
                     url: raw.to_owned(),
                 });
             }
             Osc8LinkKind::Https
         } else if let Some(rest) = lower.strip_prefix("http://") {
-            if rest.is_empty() || rest.starts_with('/') {
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+            if authority.is_empty() || authority.contains('@') || authority.contains('\\') {
                 return Err(SurfaceError::PreviewHostBlocked {
                     url: raw.to_owned(),
                 });
@@ -568,10 +573,12 @@ impl PreviewUrlGuard {
 
     /// Accepts only `<branch>-<hash>.localhost` origins and blocks raw loopback/metadata hosts.
     pub fn validate(&self, url: &str) -> Result<String, SurfaceError> {
-        if url.contains('\\')
-            || url
-                .chars()
-                .any(|c| c.is_control() || is_bidi_override(c) || c.is_whitespace())
+        if url.is_empty()
+            || url.len() > MAX_DEEP_LINK_BYTES
+            || url.contains('\\')
+            || url.chars().any(|c| {
+                c.is_control() || is_bidi_override(c) || is_invisible_format(c) || c.is_whitespace()
+            })
         {
             return Err(SurfaceError::PreviewHostBlocked {
                 url: url.to_owned(),
@@ -587,6 +594,11 @@ impl PreviewUrlGuard {
                 url: url.to_owned(),
             });
         };
+        if has_url_path_traversal(after_scheme) {
+            return Err(SurfaceError::PreviewHostBlocked {
+                url: url.to_owned(),
+            });
+        }
         let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
         if authority.contains('@') {
             return Err(SurfaceError::PreviewHostBlocked {
@@ -674,6 +686,11 @@ impl PreviewUrlGuard {
                 url: url.to_owned(),
             });
         };
+        if has_url_path_traversal(after_scheme) {
+            return Err(SurfaceError::PreviewHostBlocked {
+                url: url.to_owned(),
+            });
+        }
         let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
         if authority.is_empty() || authority.contains('@') {
             return Err(SurfaceError::PreviewHostBlocked {
@@ -1003,16 +1020,7 @@ pub fn strip_ansi_c0_c1(input: &str) -> String {
 pub fn strip_bidi_controls(input: &str) -> String {
     input
         .chars()
-        .filter(|&ch| {
-            !matches!(
-                ch,
-                '\u{061C}'
-                    | '\u{200E}'
-                    | '\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2066}'..='\u{2069}'
-            )
-        })
+        .filter(|&ch| ch == '\u{200D}' || !is_invisible_format(ch))
         .collect()
 }
 
@@ -1020,9 +1028,58 @@ fn contains_bidi_control(s: &str) -> bool {
     s.chars().any(|ch| {
         matches!(
             ch,
-            '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
         )
     })
+}
+
+fn decode_percent_lossy_bytes(raw: &str) -> Vec<u8> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            )
+        {
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn has_encoded_control_or_invisible(raw: &str) -> bool {
+    if !raw.contains('%') {
+        return false;
+    }
+    let decoded = decode_percent_lossy_bytes(raw);
+    match std::str::from_utf8(&decoded) {
+        Ok(s) => s.chars().any(|c| c.is_control() || is_invisible_format(c)),
+        Err(_) => decoded
+            .iter()
+            .any(|&b| b < 0x20 || b == 0x7F || (0x80..=0x9F).contains(&b)),
+    }
+}
+
+fn has_url_path_traversal(after_scheme: &str) -> bool {
+    let before_qf = after_scheme.split(['?', '#']).next().unwrap_or("");
+    let Some((_, path)) = before_qf.split_once('/') else {
+        return false;
+    };
+    let lower = path.to_ascii_lowercase();
+    if path.contains('\\') || lower.contains("%00") || lower.contains("%5c") {
+        return true;
+    }
+    let decoded_bytes = decode_percent_lossy_bytes(&lower);
+    let decoded = String::from_utf8_lossy(&decoded_bytes);
+    decoded.split(['/', '\\']).any(|seg| seg == "..")
 }
 
 fn strip_html_tags(input: &str) -> String {
@@ -1276,5 +1333,77 @@ mod browser_url_policy_tests {
             guard.validate_submit_text(secret, EgressTier::InternetRelay, true),
             Err(SurfaceError::SecretBlocked)
         );
+    }
+
+    #[test]
+    fn blocks_unicode_tags_osc8_userinfo_c1_and_preview_url_traversal() {
+        let drop_guard = DropPasteGuard::new();
+        assert!(drop_guard.validate_path("src/main\u{E0041}.rs").is_err());
+        let cleaned = drop_guard
+            .sanitize_plain_text("ok\u{E0041}\u{200B}👩\u{200D}💻")
+            .unwrap_or_else(|e| panic!("sanitize_plain_text failed: {e}"));
+        assert_eq!(cleaned.text, "ok👩\u{200D}💻");
+
+        let osc8 = Osc8LinkGuard::new("/tmp/repo");
+        for bad in [
+            "https://user:pass@example.com/a",
+            "http://admin@example.com",
+            "https://example.com/\u{009B}31m",
+            "https://example.com/%9b31m",
+            "https://example.com/%c2%9b",
+            "https://example.com/%c2%85",
+            "https://example.com/%f3%a0%81%81",
+        ] {
+            assert!(
+                matches!(
+                    osc8.validate(bad),
+                    Err(SurfaceError::PreviewHostBlocked { .. })
+                ),
+                "expected OSC 8 rejection for {bad:?}"
+            );
+        }
+        assert!(osc8.validate("https://example.com/caf%C3%A9").is_ok());
+
+        let preview = PreviewUrlGuard::new();
+        assert!(
+            preview
+                .validate("http://main-abc.localhost:3000/preview")
+                .is_ok()
+        );
+        assert!(
+            preview
+                .validate_browser_url("https://github.com/org/repo/compare/main...feat", &[])
+                .is_ok()
+        );
+        for bad_preview in [
+            "http://main-abc.localhost:3000/\u{E0041}",
+            "http://main-abc.localhost:3000/../etc/passwd",
+            "http://main-abc.localhost:3000/%2e%2e/secret",
+            "http://main-abc.localhost:3000/a%2f..%2fb",
+            "http://main-abc.localhost:3000/a%5cb",
+            "http://main-abc.localhost:3000/a%00b",
+        ] {
+            assert!(
+                matches!(
+                    preview.validate(bad_preview),
+                    Err(SurfaceError::PreviewHostBlocked { .. })
+                ),
+                "expected preview rejection for {bad_preview:?}"
+            );
+        }
+        for bad_browser in [
+            "https://example.com/a/../../b",
+            "https://example.com/a%5cb",
+            "https://example.com/a%00b",
+            "https://example.com/%2e%2e/secret",
+        ] {
+            assert!(
+                matches!(
+                    preview.validate_browser_url(bad_browser, &[]),
+                    Err(SurfaceError::PreviewHostBlocked { .. })
+                ),
+                "expected browser URL rejection for {bad_browser:?}"
+            );
+        }
     }
 }
