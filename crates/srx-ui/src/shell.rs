@@ -274,6 +274,10 @@ impl DesktopShell {
 
     /// Registers a brokered `srx --wait` handle on this shell window.
     pub fn register_wait_handle(&mut self, handle: srx_proto::WaitHandleId) {
+        const MAX_WAIT_HANDLES: usize = 256;
+        if self.active_wait_handles.len() >= MAX_WAIT_HANDLES {
+            return;
+        }
         if !self.active_wait_handles.contains(&handle) {
             self.active_wait_handles.push(handle);
         }
@@ -1043,12 +1047,9 @@ impl DesktopShell {
         push: UiPressurePush,
         now_ms: u64,
     ) -> Option<EffectIntent> {
-        if push.seq > 0
-            && self
-                .last_ui_pressure
-                .as_ref()
-                .is_some_and(|prev| push.seq <= prev.seq)
-        {
+        if self.last_ui_pressure.as_ref().is_some_and(|prev| {
+            (push.seq == 0 && prev.seq > 0) || (push.seq > 0 && push.seq <= prev.seq)
+        }) {
             self.record_ui_pressure_drop(1);
             return None;
         }
@@ -1139,7 +1140,7 @@ impl DesktopShell {
         self.host_snapshot.display_refresh_mhz = if refresh_mhz == 0 {
             DEFAULT_REFRESH_MHZ
         } else {
-            refresh_mhz
+            refresh_mhz.clamp(1_000, 1_000_000)
         };
         self.host_snapshot.health.display = ProbeHealth::Live;
         self.evaluate_morph(now_ms)
@@ -1236,7 +1237,9 @@ impl DesktopShell {
     /// Records one live swarm push event inside a bounded 64-entry ring, deduplicating replays.
     pub fn apply_swarm_push(&mut self, ev: srx_proto::SwarmPushEvent) -> bool {
         const MAX_UI_SWARM_EVENTS: usize = 64;
-        if ev.seq > 0 && ev.seq <= self.last_swarm_event_seq {
+        if (ev.seq == 0 && self.last_swarm_event_seq > 0)
+            || (ev.seq > 0 && ev.seq <= self.last_swarm_event_seq)
+        {
             return false;
         }
         self.last_swarm_event_seq = self.last_swarm_event_seq.max(ev.seq);
@@ -1710,28 +1713,37 @@ impl DesktopShell {
         if self.kiosk_tv || draft.surface == SurfaceKind::TvKiosk {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        let repo_trimmed = repo_root.trim_end_matches('/');
-        if !repo_trimmed.is_empty() && repo_trimmed != "/" {
-            draft.title = draft.title.replace(repo_trimmed, "<REPO>");
-            draft.rendered_body = draft.rendered_body.replace(repo_trimmed, "<REPO>");
-            if let Some(scope) = &mut draft.crate_scope {
-                *scope = scope.replace(repo_trimmed, "<REPO>");
+        let redact_path = |draft: &mut ReportDraft, raw_root: &str, token: &str| {
+            let trimmed = raw_root.trim_end_matches(['/', '\\']);
+            let is_drive_root = trimmed.len() == 2
+                && trimmed.as_bytes()[0].is_ascii_alphabetic()
+                && trimmed.as_bytes()[1] == b':';
+            if trimmed.is_empty() || trimmed == "/" || trimmed == "\\" || is_drive_root {
+                return;
             }
-            for label in &mut draft.labels {
-                *label = label.replace(repo_trimmed, "<REPO>");
+            let alt = if trimmed.contains('\\') {
+                trimmed.replace('\\', "/")
+            } else {
+                trimmed.replace('/', "\\")
+            };
+            let needles: &[&str] = if alt == trimmed {
+                &[trimmed]
+            } else {
+                &[trimmed, alt.as_str()]
+            };
+            for needle in needles {
+                draft.title = draft.title.replace(needle, token);
+                draft.rendered_body = draft.rendered_body.replace(needle, token);
+                if let Some(scope) = &mut draft.crate_scope {
+                    *scope = scope.replace(needle, token);
+                }
+                for label in &mut draft.labels {
+                    *label = label.replace(needle, token);
+                }
             }
-        }
-        let home_trimmed = home_dir.trim_end_matches('/');
-        if !home_trimmed.is_empty() && home_trimmed != "/" {
-            draft.title = draft.title.replace(home_trimmed, "<HOME>");
-            draft.rendered_body = draft.rendered_body.replace(home_trimmed, "<HOME>");
-            if let Some(scope) = &mut draft.crate_scope {
-                *scope = scope.replace(home_trimmed, "<HOME>");
-            }
-            for label in &mut draft.labels {
-                *label = label.replace(home_trimmed, "<HOME>");
-            }
-        }
+        };
+        redact_path(draft, repo_root, "<REPO>");
+        redact_path(draft, home_dir, "<HOME>");
         let matcher = LinearSecretMatcher::default();
         validate_report_draft(draft, &matcher).map_err(|e| match e {
             ReportPolicyError::TvKioskDenied => SurfaceError::TvKioskReadOnly,
@@ -2967,6 +2979,73 @@ mod sublime_shell_tests {
         assert_eq!(shell.layout.mode, initial_mode);
         assert!(shell.subsystems.is_none());
         assert!(shell.ide.is_none());
+    }
+
+    #[test]
+    fn shell_seq0_replay_refresh_clamp_wait_cap_and_win_paths_434() {
+        let mut shell = DesktopShell::new(
+            Box::new(HeadlessDesktopBackend::default()),
+            false,
+            ThemeId::SharbhDark,
+        );
+
+        let base_push = |seq: u64| srx_proto::UiPressurePush {
+            seq,
+            pressure: srx_proto::PressureLevel::Elevated,
+            psi_some_avg10_bps: 100,
+            available_bytes: 1_024 * 1_024 * 1_024,
+            llm_active: false,
+            vram_budget_bytes: None,
+            vram_usage_bytes: None,
+        };
+        assert!(shell.apply_ui_pressure_push(base_push(5), 100).is_some());
+        assert!(shell.apply_ui_pressure_push(base_push(0), 101).is_none());
+
+        let base_swarm = |seq: u64| srx_proto::SwarmPushEvent {
+            run_id: [1u8; 16],
+            seq,
+            kind: "task".to_owned(),
+            task_key: "t".to_owned(),
+            wave_index: 0,
+            generation: 1,
+            attempt: 1,
+            status: "ok".to_owned(),
+            exit_code: Some(0),
+            summary: "s".to_owned(),
+            timestamp_ns: 1,
+        };
+        assert!(shell.apply_swarm_push(base_swarm(3)));
+        assert!(!shell.apply_swarm_push(base_swarm(0)));
+
+        let _ = shell.update_display_refresh_mhz(1, 200);
+        assert_eq!(shell.host_snapshot.display_refresh_mhz, 1_000);
+        let _ = shell.update_display_refresh_mhz(u32::MAX, 201);
+        assert_eq!(shell.host_snapshot.display_refresh_mhz, 1_000_000);
+
+        for i in 0..300u64 {
+            let mut id = [0u8; 16];
+            id[..8].copy_from_slice(&(i + 1).to_le_bytes());
+            shell.register_wait_handle(srx_proto::WaitHandleId(id));
+        }
+        assert_eq!(shell.active_wait_handles.len(), 256);
+
+        let mut draft = ReportDraft {
+            schema_version: srx_proto::ProtoVersion::CURRENT,
+            kind: srx_proto::ReportKind::Bug,
+            surface: SurfaceKind::DesktopGui,
+            symptom_kind: Some(srx_proto::ReportSymptomKind::WrongResult),
+            title: r"Crash in C:\Users\alice\repo\src\main.rs".to_owned(),
+            rendered_body: "Path C:/Users/alice/repo/lib.rs and C:\\Users\\alice\\.config"
+                .to_owned(),
+            crate_scope: Some(r"C:\Users\alice\repo".to_owned()),
+            labels: vec![r"C:\Users\alice".to_owned()],
+        };
+        let _ = shell.prepare_report_draft(&mut draft, r"C:\Users\alice\repo\", r"C:\Users\alice\");
+        assert!(draft.title.contains("<REPO>"));
+        assert!(draft.rendered_body.contains("<REPO>"));
+        assert!(draft.rendered_body.contains("<HOME>"));
+        assert_eq!(draft.crate_scope.as_deref(), Some("<REPO>"));
+        assert_eq!(draft.labels, vec!["<HOME>".to_owned()]);
     }
 }
 

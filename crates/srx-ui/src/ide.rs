@@ -151,12 +151,13 @@ impl LspOverlayState {
         }
     }
 
-    /// Accepts and returns the highlighted completion, clearing the popup.
+    /// Accepts and returns the highlighted completion, clamping stale cursors and clearing the popup.
     pub fn accept_completion(&mut self) -> Option<LspOverlayCompletion> {
         if self.completions.is_empty() {
             return None;
         }
-        let chosen = self.completions.get(self.completion_cursor)?.clone();
+        let idx = self.completion_cursor.min(self.completions.len() - 1);
+        let chosen = self.completions.get(idx)?.clone();
         self.completions.clear();
         self.completion_cursor = 0;
         Some(chosen)
@@ -519,8 +520,11 @@ impl IdeBufferSession {
         Ok(rev)
     }
 
-    /// Undoes the last edit transaction.
+    /// Undoes the last edit transaction, honoring `ReadOnlyGuard` (`#432`).
     pub fn undo(&mut self) -> Result<bool, SurfaceError> {
+        if self.read_only.locked {
+            return Err(SurfaceError::Platform("buffer is read-only".to_owned()));
+        }
         let changed = self
             .session
             .undo()
@@ -533,8 +537,11 @@ impl IdeBufferSession {
         Ok(changed)
     }
 
-    /// Redoes the next undone edit transaction.
+    /// Redoes the next undone edit transaction, honoring `ReadOnlyGuard` (`#432`).
     pub fn redo(&mut self) -> Result<bool, SurfaceError> {
+        if self.read_only.locked {
+            return Err(SurfaceError::Platform("buffer is read-only".to_owned()));
+        }
         let changed = self
             .session
             .redo()
@@ -807,6 +814,9 @@ impl IdeBufferSession {
     }
 }
 
+/// Maximum open IDE buffer sessions retained in [`IdeWorkbenchController`] (`#432`).
+pub const MAX_OPEN_BUFFERS: usize = 256;
+
 /// High-level IDE action dispatched through `DesktopShell::dispatch_ide_action`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IdeAction {
@@ -1043,6 +1053,11 @@ impl IdeWorkbenchController {
                 content,
                 preview,
             } => {
+                if !self.buffers.contains_key(&path) && self.buffers.len() >= MAX_OPEN_BUFFERS {
+                    return Err(SurfaceError::Platform(format!(
+                        "open buffer cap exceeded ({MAX_OPEN_BUFFERS})"
+                    )));
+                }
                 self.grid.open_tab(group_id, path.clone(), title, preview)?;
                 self.buffers
                     .entry(path.clone())
@@ -1255,5 +1270,48 @@ mod sublime_ide_tests {
 
         assert!(s.soft_undo());
         assert!(s.soft_redo());
+    }
+
+    #[test]
+    fn ide_read_only_undo_redo_buffer_cap_and_completion_cursor_432() {
+        let mut s = IdeBufferSession::new("ro.rs", "hello");
+        assert!(
+            s.apply_edit(ByteOffset(0), ByteOffset(5), "world", None)
+                .is_ok()
+        );
+        s.read_only.locked = true;
+        assert!(s.undo().is_err());
+        assert!(s.redo().is_err());
+        assert_eq!(buffer_text(&s.buffer), "world");
+
+        let mut lsp = LspOverlayState::default();
+        lsp.set_completions(vec![LspOverlayCompletion {
+            label: "item".to_owned(),
+            detail: None,
+            insert_text: "item".to_owned(),
+        }]);
+        lsp.completion_cursor = 99;
+        assert_eq!(
+            lsp.accept_completion().map(|c| c.label),
+            Some("item".to_owned())
+        );
+
+        let mut ctrl = IdeWorkbenchController::default();
+        let group_id = ctrl.grid.active_group_id();
+        for i in 0..MAX_OPEN_BUFFERS {
+            let path = format!("f{i}.rs");
+            ctrl.buffers
+                .insert(path.clone(), IdeBufferSession::new(path, "x"));
+        }
+        assert!(
+            ctrl.apply(IdeAction::OpenFile {
+                group_id,
+                path: "overflow.rs".to_owned(),
+                title: "overflow.rs".to_owned(),
+                content: "x".to_owned(),
+                preview: false,
+            })
+            .is_err()
+        );
     }
 }
