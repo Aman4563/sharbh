@@ -517,6 +517,42 @@ fn base45_rfc9285_vectors_and_optical_sync_frontier_roundtrip() -> Result<(), Sy
 }
 
 #[test]
+fn cross_trinity_sync_frontier_g17_5_multiframe_golden_parity() -> Result<(), SysError> {
+    let head = "a".repeat(40);
+    let crdt = "b".repeat(64);
+    let unsigned = SyncFrontierWaterline {
+        version: 1,
+        workspace_id: "ws-airgap-01".to_owned(),
+        repo_head_oid_hex: head.clone(),
+        crdt_frontier_blake3_hex: crdt.clone(),
+        created_unix_secs: 1_735_689_600,
+        signature_hex: None,
+    };
+    let expected_unsigned =
+        format!("v=1\nws=ws-airgap-01\nhead={head}\ncrdt={crdt}\nts=1735689600\n").into_bytes();
+    assert_eq!(unsigned.canonical_unsigned_bytes()?, expected_unsigned);
+
+    let single = encode_frontier_optical_frames(&unsigned)?;
+    assert_eq!(single.len(), 1);
+    assert!(single[0].len() <= 4_296);
+    assert_eq!(decode_frontier_optical_frames(&single)?, unsigned);
+
+    // G17.5 composite signature (3,405 B -> 6,810 hex chars) spans 3 QR V40-L frames.
+    let g175 = SyncFrontierWaterline {
+        signature_hex: Some("c".repeat(DEPOT_COMPSIG_BYTES * 2)),
+        ..unsigned
+    };
+    let mut frames = encode_frontier_optical_frames(&g175)?;
+    assert_eq!(frames.len(), 3);
+    for frame in &frames {
+        assert!(frame.len() <= 4_296);
+    }
+    frames.reverse();
+    assert_eq!(decode_frontier_optical_frames(&frames)?, g175);
+    Ok(())
+}
+
+#[test]
 fn manifest_revoked_list_export_bounds_and_capped_reader() -> Result<(), SysError> {
     let base = temp_dir("sec-bounds");
 
