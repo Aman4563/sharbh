@@ -10,6 +10,8 @@ use std::collections::BTreeSet;
 pub const H3_ALPN: &str = "h3";
 /// Maximum RFC 9000 62-bit variable-length integer value.
 pub const MAX_QUIC_VARINT: u64 = (1u64 << 62) - 1;
+/// Maximum WebTransport quarter-stream ID (`quarter_stream_id * 4` fits in 62 bits, RFC 9297 §3.2).
+pub const MAX_WT_QUARTER_STREAM_ID: u64 = MAX_QUIC_VARINT / 4;
 /// Hard ceiling for one decoded or encoded HTTP/3 frame payload (`1 MiB`).
 pub const MAX_H3_FRAME_BYTES: usize = 1024 * 1024;
 /// Maximum number of entries in one HTTP/3 `SETTINGS` frame.
@@ -18,6 +20,7 @@ pub const MAX_H3_SETTINGS_ENTRIES: usize = 64;
 pub const MAX_WT_DATAGRAM_BYTES: usize = 1_200;
 /// Maximum UTF-8 byte length for a `CLOSE_WEBTRANSPORT_SESSION` reason string.
 pub const MAX_WT_CLOSE_REASON_BYTES: usize = 1_024;
+const MAX_WT_HANDSHAKE_FIELD_BYTES: usize = 2_048;
 
 /// RFC 9114 HTTP/3 frame types.
 pub const H3_FRAME_DATA: u64 = 0x00;
@@ -47,10 +50,155 @@ fn is_forbidden_h2_setting(setting_id: u64) -> bool {
     matches!(setting_id, 0x02..=0x05)
 }
 
+fn is_known_h3_frame(frame_type: u64) -> bool {
+    matches!(
+        frame_type,
+        H3_FRAME_DATA
+            | H3_FRAME_HEADERS
+            | H3_FRAME_CANCEL_PUSH
+            | H3_FRAME_SETTINGS
+            | H3_FRAME_GOAWAY
+            | H3_FRAME_MAX_PUSH_ID
+    )
+}
+
 fn has_unsafe_text(value: &str) -> bool {
     value
         .chars()
         .any(|c| c.is_control() || crate::is_invisible_format(c))
+}
+
+fn validate_port(port_str: &str) -> Result<(), RelayError> {
+    if port_str.is_empty() || !port_str.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(RelayError::ConfigInvalid {
+            detail: "invalid port in WebTransport authority or origin".to_owned(),
+        });
+    }
+    let port: u16 = port_str.parse().map_err(|_| RelayError::ConfigInvalid {
+        detail: "port out of range in WebTransport authority or origin".to_owned(),
+    })?;
+    if port == 0 {
+        return Err(RelayError::ConfigInvalid {
+            detail: "port must be non-zero in WebTransport authority or origin".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn validate_authority_host_port(authority: &str) -> Result<(), RelayError> {
+    if authority.is_empty()
+        || has_unsafe_text(authority)
+        || authority
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '@' | '/' | '\\' | '?' | '#' | '%'))
+    {
+        return Err(RelayError::ConfigInvalid {
+            detail: "invalid WebTransport authority".to_owned(),
+        });
+    }
+    if let Some(after_open) = authority.strip_prefix('[') {
+        let Some((ipv6_lit, rest)) = after_open.split_once(']') else {
+            return Err(RelayError::ConfigInvalid {
+                detail: "unterminated IPv6 literal in WebTransport authority".to_owned(),
+            });
+        };
+        ipv6_lit
+            .parse::<std::net::Ipv6Addr>()
+            .map_err(|_| RelayError::ConfigInvalid {
+                detail: "invalid IPv6 literal in WebTransport authority".to_owned(),
+            })?;
+        if let Some(port_str) = rest.strip_prefix(':') {
+            validate_port(port_str)?;
+        } else if !rest.is_empty() {
+            return Err(RelayError::ConfigInvalid {
+                detail: "unexpected suffix after IPv6 literal in WebTransport authority".to_owned(),
+            });
+        }
+        return Ok(());
+    }
+    let (host, port_opt) = match authority.split_once(':') {
+        Some((h, p)) => {
+            if p.contains(':') {
+                return Err(RelayError::ConfigInvalid {
+                    detail: "multiple colons in non-bracketed WebTransport authority".to_owned(),
+                });
+            }
+            (h, Some(p))
+        }
+        None => (authority, None),
+    };
+    if let Some(port_str) = port_opt {
+        validate_port(port_str)?;
+    }
+    if host.is_empty()
+        || host.len() > 253
+        || host.starts_with('.')
+        || host.ends_with('.')
+        || host.contains("..")
+    {
+        return Err(RelayError::ConfigInvalid {
+            detail: "invalid host in WebTransport authority".to_owned(),
+        });
+    }
+    for label in host.split('.') {
+        if label.is_empty()
+            || label.len() > 63
+            || label.starts_with('-')
+            || label.ends_with('-')
+            || !label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            return Err(RelayError::ConfigInvalid {
+                detail: "invalid DNS label in WebTransport authority".to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn validate_https_origin(origin: &str) -> Result<(), RelayError> {
+    if origin.len() > MAX_WT_HANDSHAKE_FIELD_BYTES || has_unsafe_text(origin) {
+        return Err(RelayError::ConfigInvalid {
+            detail: "invalid WebTransport origin".to_owned(),
+        });
+    }
+    let Some(authority) = origin.strip_prefix("https://") else {
+        return Err(RelayError::ConfigInvalid {
+            detail: "WebTransport origin must use https://".to_owned(),
+        });
+    };
+    validate_authority_host_port(authority)
+}
+
+fn validate_wt_path(path: &str) -> Result<(), RelayError> {
+    if !path.starts_with('/')
+        || path.starts_with("//")
+        || path
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '\\' | '#'))
+    {
+        return Err(RelayError::ConfigInvalid {
+            detail: "invalid WebTransport path".to_owned(),
+        });
+    }
+    let path_only = path.split_once('?').map_or(path, |(p, _)| p);
+    let lower = path_only.to_ascii_lowercase();
+    if lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains("%00")
+    {
+        return Err(RelayError::ConfigInvalid {
+            detail: "WebTransport path contains forbidden percent-encoded token".to_owned(),
+        });
+    }
+    if path_only.split('/').any(|seg| seg == "." || seg == "..") {
+        return Err(RelayError::ConfigInvalid {
+            detail: "WebTransport path contains dot-segment traversal".to_owned(),
+        });
+    }
+    Ok(())
 }
 
 /// Encodes a 62-bit integer using RFC 9000 variable-length integer encoding.
@@ -123,10 +271,24 @@ fn validate_settings(entries: &[(u64, u64)]) -> Result<(), RelayError> {
         });
     }
     let mut seen = BTreeSet::new();
-    for &(id, _value) in entries {
+    for &(id, value) in entries {
+        if id > MAX_QUIC_VARINT || value > MAX_QUIC_VARINT {
+            return Err(RelayError::ConfigInvalid {
+                detail: "HTTP/3 setting ID or value exceeds 62-bit QUIC varint".to_owned(),
+            });
+        }
         if is_forbidden_h2_setting(id) {
             return Err(RelayError::ConfigInvalid {
                 detail: format!("forbidden HTTP/2 setting ID {id:#x} in HTTP/3 SETTINGS"),
+            });
+        }
+        if matches!(
+            id,
+            H3_SETTING_ENABLE_CONNECT_PROTOCOL | H3_SETTING_H3_DATAGRAM
+        ) && value > 1
+        {
+            return Err(RelayError::ConfigInvalid {
+                detail: format!("HTTP/3 boolean setting {id:#x} must be 0 or 1"),
             });
         }
         if !seen.insert(id) {
@@ -143,10 +305,20 @@ pub fn encode_h3_frame(frame: &H3Frame) -> Result<Vec<u8>, RelayError> {
     let mut payload = Vec::new();
     let frame_type = match frame {
         H3Frame::Data(data) => {
+            if data.len() > MAX_H3_FRAME_BYTES {
+                return Err(RelayError::ConfigInvalid {
+                    detail: format!("HTTP/3 frame payload exceeds {MAX_H3_FRAME_BYTES} bytes"),
+                });
+            }
             payload.extend_from_slice(data);
             H3_FRAME_DATA
         }
         H3Frame::Headers(hdrs) => {
+            if hdrs.len() > MAX_H3_FRAME_BYTES {
+                return Err(RelayError::ConfigInvalid {
+                    detail: format!("HTTP/3 frame payload exceeds {MAX_H3_FRAME_BYTES} bytes"),
+                });
+            }
             payload.extend_from_slice(hdrs);
             H3_FRAME_HEADERS
         }
@@ -177,6 +349,18 @@ pub fn encode_h3_frame(frame: &H3Frame) -> Result<Vec<u8>, RelayError> {
             if is_forbidden_h2_frame(*frame_type) {
                 return Err(RelayError::ConfigInvalid {
                     detail: format!("forbidden HTTP/2 frame type {frame_type:#x} in HTTP/3"),
+                });
+            }
+            if is_known_h3_frame(*frame_type) {
+                return Err(RelayError::ConfigInvalid {
+                    detail: format!(
+                        "known HTTP/3 frame type {frame_type:#x} must use typed variant"
+                    ),
+                });
+            }
+            if raw.len() > MAX_H3_FRAME_BYTES {
+                return Err(RelayError::ConfigInvalid {
+                    detail: format!("HTTP/3 frame payload exceeds {MAX_H3_FRAME_BYTES} bytes"),
                 });
             }
             payload.extend_from_slice(raw);
@@ -325,9 +509,9 @@ pub fn validate_webtransport_handshake(
     if policy.airgap_local {
         return Err(RelayError::AirgapBlocked);
     }
-    if policy.max_sessions == 0 {
+    if policy.max_sessions == 0 || policy.max_datagram_bytes == 0 {
         return Err(RelayError::ConfigInvalid {
-            detail: "webtransport max_sessions must be positive".to_owned(),
+            detail: "webtransport max_sessions and max_datagram_bytes must be positive".to_owned(),
         });
     }
     for field in [
@@ -339,10 +523,11 @@ pub fn validate_webtransport_handshake(
         &req.path,
         &req.origin,
     ] {
-        if has_unsafe_text(field) {
+        if field.len() > MAX_WT_HANDSHAKE_FIELD_BYTES || has_unsafe_text(field) {
             return Err(RelayError::ConfigInvalid {
-                detail: "webtransport handshake contains control or invisible characters"
-                    .to_owned(),
+                detail:
+                    "webtransport handshake field exceeds limit or contains control or invisible characters"
+                        .to_owned(),
             });
         }
     }
@@ -355,30 +540,13 @@ pub fn validate_webtransport_handshake(
             detail: "invalid WebTransport ALPN, method, protocol, or scheme".to_owned(),
         });
     }
-    if req.authority.is_empty()
-        || req
-            .authority
-            .chars()
-            .any(|c| c.is_whitespace() || c == '/' || c == '\\')
-    {
-        return Err(RelayError::ConfigInvalid {
-            detail: "invalid WebTransport authority".to_owned(),
-        });
-    }
-    if !req.path.starts_with('/') {
-        return Err(RelayError::ConfigInvalid {
-            detail: "WebTransport path must start with '/'".to_owned(),
-        });
-    }
-    if !req.origin.starts_with("https://") {
-        return Err(RelayError::ConfigInvalid {
-            detail: "WebTransport origin must use https://".to_owned(),
-        });
-    }
+    validate_authority_host_port(&req.authority)?;
+    validate_wt_path(&req.path)?;
+    validate_https_origin(&req.origin)?;
     let allowed = policy
         .allowed_origins
         .iter()
-        .any(|o| !has_unsafe_text(o) && o.eq_ignore_ascii_case(&req.origin));
+        .any(|o| validate_https_origin(o).is_ok() && o.eq_ignore_ascii_case(&req.origin));
     if !allowed {
         return Err(RelayError::ConfigInvalid {
             detail: "WebTransport origin is not on allowlist".to_owned(),
@@ -424,6 +592,11 @@ pub fn decode_wt_capsule(input: &[u8]) -> Result<(WebTransportCapsule, usize), R
     let clen = usize::try_from(clen_u64).map_err(|_| RelayError::ConfigInvalid {
         detail: "WebTransport capsule length overflow".to_owned(),
     })?;
+    if clen > MAX_H3_FRAME_BYTES {
+        return Err(RelayError::ConfigInvalid {
+            detail: format!("WebTransport capsule payload exceeds {MAX_H3_FRAME_BYTES} bytes"),
+        });
+    }
     let header_len = t_len + l_len;
     let total = header_len
         .checked_add(clen)
@@ -494,6 +667,11 @@ pub fn encode_wt_datagram(
     dgram: &WebTransportDatagram,
     max_datagram_bytes: usize,
 ) -> Result<Vec<u8>, RelayError> {
+    if dgram.quarter_stream_id > MAX_WT_QUARTER_STREAM_ID {
+        return Err(RelayError::ConfigInvalid {
+            detail: "WebTransport quarter_stream_id exceeds RFC 9297 60-bit limit".to_owned(),
+        });
+    }
     let limit = max_datagram_bytes.min(MAX_WT_DATAGRAM_BYTES);
     let mut out = Vec::new();
     encode_quic_varint(dgram.quarter_stream_id, &mut out)?;
@@ -524,6 +702,11 @@ pub fn decode_wt_datagram(
         });
     }
     let (quarter_stream_id, used) = decode_quic_varint(input)?;
+    if quarter_stream_id > MAX_WT_QUARTER_STREAM_ID {
+        return Err(RelayError::ConfigInvalid {
+            detail: "WebTransport quarter_stream_id exceeds RFC 9297 60-bit limit".to_owned(),
+        });
+    }
     Ok(WebTransportDatagram {
         quarter_stream_id,
         payload: input[used..].to_vec(),
@@ -668,6 +851,121 @@ mod tests {
             payload: vec![0u8; MAX_WT_DATAGRAM_BYTES],
         };
         assert!(encode_wt_datagram(&oversized, MAX_WT_DATAGRAM_BYTES).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_invalid_h3_boolean_settings_known_unknown_and_wt_fields() -> Result<(), RelayError> {
+        // Boolean SETTINGS values outside 0..=1 rejected on encode and decode.
+        for sid in [H3_SETTING_ENABLE_CONNECT_PROTOCOL, H3_SETTING_H3_DATAGRAM] {
+            let bad = H3Frame::Settings(vec![(sid, 2)]);
+            assert!(encode_h3_frame(&bad).is_err());
+            let mut payload = Vec::new();
+            encode_quic_varint(sid, &mut payload)?;
+            encode_quic_varint(2, &mut payload)?;
+            let mut wire = Vec::new();
+            encode_quic_varint(H3_FRAME_SETTINGS, &mut wire)?;
+            encode_quic_varint(payload.len() as u64, &mut wire)?;
+            wire.extend_from_slice(&payload);
+            assert!(decode_h3_frame(&wire).is_err());
+        }
+
+        // Known frame type stuffed into H3Frame::Unknown rejected on encode.
+        assert!(
+            encode_h3_frame(&H3Frame::Unknown {
+                frame_type: H3_FRAME_SETTINGS,
+                payload: Vec::new(),
+            })
+            .is_err()
+        );
+
+        let base = WebTransportConnectRequest {
+            alpn: "h3".to_owned(),
+            method: "CONNECT".to_owned(),
+            protocol: "webtransport".to_owned(),
+            scheme: "https".to_owned(),
+            authority: "relay.example:443".to_owned(),
+            path: "/wt".to_owned(),
+            origin: "https://app.sharbh.dev".to_owned(),
+        };
+        let policy = WebTransportPolicy {
+            airgap_local: false,
+            allowed_origins: vec![
+                "https://app.sharbh.dev".to_owned(),
+                "https://[::1]:443".to_owned(),
+            ],
+            max_sessions: 4,
+            max_datagram_bytes: MAX_WT_DATAGRAM_BYTES,
+        };
+
+        // Valid IPv6 authority and origin accepted.
+        let mut ipv6_ok = base.clone();
+        ipv6_ok.authority = "[::1]:443".to_owned();
+        ipv6_ok.origin = "https://[::1]:443".to_owned();
+        validate_webtransport_handshake(&ipv6_ok, &policy)?;
+
+        // Invalid authorities rejected.
+        for bad_auth in [
+            "user@relay.example:443",
+            "relay.example:0",
+            "relay.example:99999",
+            "[fe80::1%25eth0]:443",
+        ] {
+            let mut r = base.clone();
+            r.authority = bad_auth.to_owned();
+            assert!(
+                validate_webtransport_handshake(&r, &policy).is_err(),
+                "expected rejection for authority {bad_auth}"
+            );
+        }
+
+        // Invalid origins rejected.
+        for bad_origin in [
+            "https://",
+            "https://app.sharbh.dev/x",
+            "https://user@app.sharbh.dev",
+        ] {
+            let mut r = base.clone();
+            r.origin = bad_origin.to_owned();
+            let mut p = policy.clone();
+            p.allowed_origins.push(bad_origin.to_owned());
+            assert!(
+                validate_webtransport_handshake(&r, &p).is_err(),
+                "expected rejection for origin {bad_origin}"
+            );
+        }
+
+        // Invalid paths rejected.
+        for bad_path in ["//evil", "/../admin", "/wt#frag", "/wt space", "/%2e%2e/x"] {
+            let mut r = base.clone();
+            r.path = bad_path.to_owned();
+            assert!(
+                validate_webtransport_handshake(&r, &policy).is_err(),
+                "expected rejection for path {bad_path}"
+            );
+        }
+
+        // Zero max_datagram_bytes rejected.
+        let mut zero_dg = policy.clone();
+        zero_dg.max_datagram_bytes = 0;
+        assert!(validate_webtransport_handshake(&base, &zero_dg).is_err());
+
+        // quarter_stream_id > MAX_WT_QUARTER_STREAM_ID rejected on encode and decode.
+        let bad_qsid = MAX_WT_QUARTER_STREAM_ID + 1;
+        assert!(
+            encode_wt_datagram(
+                &WebTransportDatagram {
+                    quarter_stream_id: bad_qsid,
+                    payload: b"x".to_vec(),
+                },
+                MAX_WT_DATAGRAM_BYTES
+            )
+            .is_err()
+        );
+        let mut raw_dg = Vec::new();
+        encode_quic_varint(bad_qsid, &mut raw_dg)?;
+        raw_dg.push(b'x');
+        assert!(decode_wt_datagram(&raw_dg, MAX_WT_DATAGRAM_BYTES).is_err());
         Ok(())
     }
 }
