@@ -4793,6 +4793,7 @@ fn render_thread_hub_html(
 <input type=\"hidden\" name=\"thread_id\" value=\"{tid}\">\
 <input type=\"text\" name=\"checkpoint_id\" placeholder=\"checkpoint id\" required>\
 <input type=\"text\" name=\"expected_tree_oid\" placeholder=\"expected tree (opt)\">\
+<label><input type=\"checkbox\" name=\"revert_files\" value=\"1\" checked> files</label>\
 <button class=\"btn\" type=\"submit\">Revert</button></form>"
             );
             format!(
@@ -4851,10 +4852,9 @@ fn render_thread_hub_html(
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
 <input type=\"hidden\" name=\"thread_id\" value=\"{tid}\">\
 <input type=\"hidden\" name=\"checkpoint_id\" value=\"{}\">\
-<input type=\"hidden\" name=\"expected_tree_oid\" value=\"{}\">\
+<input type=\"hidden\" name=\"revert_files\" value=\"1\">\
 <button class=\"btn\" type=\"submit\">Revert</button></form>",
                     html_escape(&cp.id),
-                    html_escape(&cp.tree_oid),
                 )
             } else {
                 String::new()
@@ -5431,7 +5431,7 @@ pub fn render_antigravity_workbench_html(
 <form method=\"post\" action=\"/workspace/daemon/browser/navigate\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
-<input type=\"text\" name=\"url\" value=\"https://example.com\" placeholder=\"https://...\">\
+<input type=\"text\" name=\"url\" value=\"\" placeholder=\"http://&lt;branch&gt;-&lt;hash&gt;.localhost:3000\">\
 <button class=\"btn\" type=\"submit\">Navigate (Vault-Blocked)</button></form>\
 <form method=\"post\" action=\"/workspace/daemon/browser/snapshot\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
@@ -7551,12 +7551,14 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(html.contains("/workspace/daemon/thread/handoff"));
         assert!(html.contains("/workspace/daemon/thread/checkpoint"));
         assert!(html.contains("/workspace/daemon/thread/revert"));
+        assert!(html.contains("name=\"revert_files\" value=\"1\""));
+        assert!(!html.contains("name=\"expected_tree_oid\" value=\"0123456789abcdef"));
         assert!(html.contains("/workspace/daemon/thread/archive"));
         assert!(html.contains("/workspace/daemon/worktree/commit"));
         assert!(html.contains("/workspace/daemon/worktree/pr-draft"));
         assert!(html.contains("Push blocked (AirgapLocal)"));
         assert!(!html.contains("/workspace/daemon/worktree/push"));
-        assert!(html.contains("0123456789abcdef"));
+        assert!(html.contains("0123456789"));
         assert!(html.contains("pre-refactor"));
         assert!(html.contains("Keep public traits stable"));
         assert!(html.contains("BYO Model: claude-sonnet"));
@@ -8492,6 +8494,23 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(page.contains("data-quota-exhausted=\"true\""));
         assert!(!page.contains("<script"));
         assert!(!page.contains("style=\""));
+    }
+
+    #[test]
+    fn browser_navigate_form_uses_empty_default_not_example_com() {
+        let daemon = DaemonSnapshot::default();
+        let html = render_antigravity_workbench_html(
+            &daemon,
+            "tok-1",
+            "",
+            true,
+            "local-model",
+            "Closed",
+            "request_review",
+        );
+        assert!(html.contains("/workspace/daemon/browser/navigate"));
+        assert!(html.contains("name=\"url\" value=\"\""));
+        assert!(!html.contains("value=\"https://example.com\""));
     }
 
     #[test]

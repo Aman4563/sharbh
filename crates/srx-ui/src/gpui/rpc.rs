@@ -620,12 +620,11 @@ impl SharbhDesktopView {
         Ok(self.status_message.clone())
     }
 
-    /// Reverts the active thread to its latest recorded checkpoint with optimistic tree guard.
-    /// Reverts the active thread to a specific checkpoint (`expected_tree_oid`-guarded).
+    /// Reverts the active thread to a specific checkpoint (optionally `expected_tree_oid`-guarded).
     pub fn revert_thread_checkpoint(
         &mut self,
         checkpoint_id: String,
-        expected_tree_oid: String,
+        expected_tree_oid: Option<String>,
     ) -> Result<String, SurfaceError> {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
@@ -643,7 +642,7 @@ impl SharbhDesktopView {
                         thread_id: tid.clone(),
                         checkpoint_id: checkpoint_id.clone(),
                         revert_files: true,
-                        expected_tree_oid: Some(expected_tree_oid),
+                        expected_tree_oid,
                     },
                 ))?;
             self.refresh_daemon();
@@ -652,6 +651,7 @@ impl SharbhDesktopView {
         Ok(self.status_message.clone())
     }
 
+    /// Reverts the active thread to its latest recorded checkpoint.
     pub fn revert_latest_thread_checkpoint(&mut self) -> Result<String, SurfaceError> {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
@@ -673,7 +673,7 @@ impl SharbhDesktopView {
                 "no checkpoints recorded for active thread".to_owned(),
             ));
         };
-        self.revert_thread_checkpoint(cp.id, cp.tree_oid)
+        self.revert_thread_checkpoint(cp.id, None)
     }
 
     /// Commits staged changes in the selected worktree.

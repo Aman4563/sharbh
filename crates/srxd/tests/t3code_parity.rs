@@ -192,11 +192,12 @@ fn thread_hub_queue_handoff_checkpoints_git_and_pair_approval() {
     assert!(!handoff.scrubbed_summary.contains("sk-proj-"));
     assert_eq!(handoff.target_thread.provider, "opencode");
 
-    // 4. Turn-by-turn checkpoint create + expected_tree_oid conflict guard + revert (`FF-171`).
+    // 4. Turn-by-turn checkpoint create (unstaged edits!) + expected_tree_oid conflict guard + revert (`FF-171`).
+    let _ = fs::write(wt_path.join("hello.txt"), "v2-unstaged\n");
     let cp = match store.thread_checkpoint_create(&ThreadCheckpointCreateReq {
         thread_id: thread.id.clone(),
         turn_index: 1,
-        label: Some("after v2".to_owned()),
+        label: Some("after v2-unstaged".to_owned()),
     }) {
         Ok(c) => c,
         Err(e) => panic!("checkpoint_create: {e}"),
@@ -209,24 +210,25 @@ fn thread_hub_queue_handoff_checkpoints_git_and_pair_approval() {
     };
     assert_eq!(cps.len(), 1);
 
-    // Mismatched expected_tree_oid fails closed.
+    // Mutate working tree after checkpoint; stale expected_tree_oid must fail closed.
+    let _ = fs::write(wt_path.join("hello.txt"), "dirty-turn2\n");
     assert!(
         store
             .thread_checkpoint_revert(&ThreadCheckpointRevertReq {
                 thread_id: thread.id.clone(),
                 checkpoint_id: cp.id.clone(),
                 revert_files: true,
-                expected_tree_oid: Some("0000000000000000000000000000000000000000".to_owned()),
+                expected_tree_oid: Some(cp.tree_oid.clone()),
             })
             .is_err()
     );
 
-    let _ = fs::write(wt_path.join("hello.txt"), "dirty\n");
+    // Unconditional revert_files restores the exact unstaged checkpoint contents.
     let rev = match store.thread_checkpoint_revert(&ThreadCheckpointRevertReq {
         thread_id: thread.id.clone(),
         checkpoint_id: cp.id.clone(),
         revert_files: true,
-        expected_tree_oid: Some(cp.tree_oid.clone()),
+        expected_tree_oid: None,
     }) {
         Ok(r) => r,
         Err(e) => panic!("checkpoint_revert: {e}"),
@@ -234,7 +236,7 @@ fn thread_hub_queue_handoff_checkpoints_git_and_pair_approval() {
     assert!(rev.reverted_files);
     assert_eq!(
         fs::read_to_string(wt_path.join("hello.txt")).unwrap_or_default(),
-        "v2\n"
+        "v2-unstaged\n"
     );
 
     let archived = match store.thread_archive(&srx_proto::ThreadArchiveReq {

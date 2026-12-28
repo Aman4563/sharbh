@@ -3177,13 +3177,81 @@ fn run_git_stdout(cwd: &Path, args: &[&str]) -> Result<String, DaemonError> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-fn capture_tree_oid(cwd: &Path) -> Result<String, DaemonError> {
-    if let Ok(oid) = run_git_stdout(cwd, &["write-tree"])
-        && !oid.is_empty()
-    {
-        return Ok(oid);
+struct TempIndexGuard(PathBuf);
+
+impl Drop for TempIndexGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
-    run_git_stdout(cwd, &["rev-parse", "HEAD^{tree}"])
+}
+
+fn capture_tree_oid(cwd: &Path) -> Result<String, DaemonError> {
+    let temp_dir = std::env::temp_dir();
+    if !temp_dir.is_dir() {
+        if let Ok(oid) = run_git_stdout(cwd, &["write-tree"])
+            && !oid.is_empty()
+        {
+            return Ok(oid);
+        }
+        return run_git_stdout(cwd, &["rev-parse", "HEAD^{tree}"]);
+    }
+    let tmp_idx = temp_dir.join(format!("srx-ckpt-idx-{}", uuid::Uuid::now_v7()));
+    let _guard = TempIndexGuard(tmp_idx.clone());
+
+    let mut read_cmd = hardened_git_command(cwd);
+    read_cmd.env("GIT_INDEX_FILE", &tmp_idx);
+    read_cmd.args(["read-tree", "HEAD"]);
+    let _ = run_command_bounded(
+        &mut read_cmd,
+        "git read-tree HEAD",
+        None,
+        GIT_WRITE_TIMEOUT,
+        MAX_GIT_STDOUT_BYTES,
+        MAX_GIT_STDERR_BYTES,
+    );
+
+    let mut add_cmd = hardened_git_command(cwd);
+    add_cmd.env("GIT_INDEX_FILE", &tmp_idx);
+    add_cmd.args(["add", "-A"]);
+    let add_out = run_command_bounded(
+        &mut add_cmd,
+        "git add -A",
+        None,
+        GIT_WRITE_TIMEOUT,
+        MAX_GIT_STDOUT_BYTES,
+        MAX_GIT_STDERR_BYTES,
+    )?;
+    if !add_out.status.success() {
+        return Err(DaemonError::Io(format!(
+            "git add -A failed: {}",
+            String::from_utf8_lossy(&add_out.stderr).trim()
+        )));
+    }
+
+    let mut write_cmd = hardened_git_command(cwd);
+    write_cmd.env("GIT_INDEX_FILE", &tmp_idx);
+    write_cmd.args(["write-tree"]);
+    let write_out = run_command_bounded(
+        &mut write_cmd,
+        "git write-tree",
+        None,
+        GIT_WRITE_TIMEOUT,
+        MAX_GIT_STDOUT_BYTES,
+        MAX_GIT_STDERR_BYTES,
+    )?;
+    if !write_out.status.success() {
+        return Err(DaemonError::Io(format!(
+            "git write-tree failed: {}",
+            String::from_utf8_lossy(&write_out.stderr).trim()
+        )));
+    }
+    let oid = String::from_utf8_lossy(&write_out.stdout).trim().to_owned();
+    if oid.is_empty() {
+        return Err(DaemonError::Io(
+            "git write-tree returned empty OID".to_owned(),
+        ));
+    }
+    Ok(oid)
 }
 
 fn capture_diff_stat(cwd: &Path) -> Result<String, DaemonError> {
