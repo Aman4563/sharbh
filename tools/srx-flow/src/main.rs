@@ -4,7 +4,7 @@ use srx_flow::doors::{
 use srx_flow::fragment::fold_changelog_fragments;
 use srx_flow::guard::{
     check_commit_env, check_pre_push, check_ref_transaction, eval_hook_guard, format_guard_output,
-    run_doctor_checked,
+    parse_hook_payload, run_doctor_checked,
 };
 use srx_flow::issue::{
     CiState, CommentMode, DEFAULT_STALE_CLAIM_HOURS, FetchOptions, ci_status, claim_issue,
@@ -24,7 +24,7 @@ use srx_flow::worktree::repo_prefix_for;
 use srx_flow::worktree::{cleanup_worktree, list_worktrees, start_worktree, sweep_worktrees};
 use std::env;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read as _};
+use std::io::{self, IsTerminal as _, Read as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -82,7 +82,7 @@ fn print_help() {
         "  srx-flow pr review <n> --event <approve|request-changes|comment> --head-sha <40-hex> (--body <text> | --body-file <path>) [--target-repo <owner/name>] [--repo <path>]"
     );
     println!(
-        "  srx-flow hook-guard [--runtime antigravity|generic] [--target <path>] [--session <id>] [--guard-primary] [--repo <path>]"
+        "  srx-flow hook-guard [--runtime antigravity|claude|codex|cursor|gemini|grok|generic] [--target <path>] [--session <id>] [--guard-primary] [--repo <path>]"
     );
     println!("  srx-flow check-commit [--require-worktree] [--repo <path>]");
     println!("  srx-flow check-push [--repo <path>]");
@@ -435,11 +435,22 @@ fn dispatch(cmd: &str, args: &[String]) -> Result<ExitCode, String> {
                 }
                 i += 1;
             }
+            if (target.is_none() || session.is_none())
+                && let Some(payload) = read_hook_stdin_if_piped()?
+            {
+                let (parsed_target, parsed_session) = parse_hook_payload(&payload);
+                if target.is_none() {
+                    target = parsed_target;
+                }
+                if session.is_none() {
+                    session = parsed_session;
+                }
+            }
             let decision =
                 eval_hook_guard(&repo, target.as_deref(), session.as_deref(), guard_primary);
             let (code, output) = format_guard_output(&runtime, &decision);
             if !output.is_empty() {
-                if code == 0 {
+                if code == 0 || runtime == "grok" || runtime == "cursor" {
                     println!("{output}");
                 } else {
                     eprintln!("{output}");
@@ -556,6 +567,18 @@ const fn unix_o_nofollow() -> i32 {
 ))]
 const fn unix_o_nofollow() -> i32 {
     0o400000
+}
+
+fn read_hook_stdin_if_piped() -> Result<Option<String>, String> {
+    if io::stdin().is_terminal() {
+        return Ok(None);
+    }
+    let text = read_capped_stdin(MAX_INPUT_BYTES, "hook stdin")?;
+    if text.trim().is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(text))
+    }
 }
 
 fn read_capped_stdin(max_bytes: usize, label: &str) -> Result<String, String> {

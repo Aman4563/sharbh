@@ -277,25 +277,69 @@ pub fn eval_hook_guard(
 
 pub fn format_guard_output(runtime: &str, decision: &GuardDecision) -> (i32, String) {
     match decision {
-        GuardDecision::Allow => {
-            if runtime == "antigravity" {
-                (0, "{}".to_owned())
-            } else {
-                (0, String::new())
-            }
-        }
+        GuardDecision::Allow => match runtime {
+            "antigravity" => (0, "{}".to_owned()),
+            "grok" | "cursor" => (0, "{\"permission\":\"allow\"}".to_owned()),
+            _ => (0, String::new()),
+        },
         GuardDecision::Deny { reason } => {
-            if runtime == "antigravity" {
-                let escaped = escape_json_str(reason);
-                (
+            let escaped = escape_json_str(reason);
+            match runtime {
+                "antigravity" => (
                     0,
                     format!("{{\"decision\":\"deny\",\"reason\":\"{escaped}\"}}"),
-                )
-            } else {
-                (2, format!("DENY: {reason}"))
+                ),
+                "grok" => (
+                    2,
+                    format!(
+                        "{{\"decision\":\"deny\",\"permission\":\"deny\",\"reason\":\"{escaped}\"}}"
+                    ),
+                ),
+                "cursor" => (
+                    2,
+                    format!("{{\"permission\":\"deny\",\"reason\":\"{escaped}\"}}"),
+                ),
+                _ => (2, format!("DENY: {reason}")),
             }
         }
     }
+}
+
+/// Extract a guard target path and session id from a runtime hook JSON payload.
+pub fn parse_hook_payload(raw: &str) -> (Option<PathBuf>, Option<String>) {
+    let Ok(value) = crate::json::parse_json(raw) else {
+        return (None, None);
+    };
+    let session = value
+        .get_opt_str("sessionId")
+        .or_else(|| value.get_opt_str("session_id"))
+        .or_else(|| value.get_opt_str("conversation_id"));
+    let target = hook_payload_path(&value).map(PathBuf::from);
+    (target, session)
+}
+
+fn hook_payload_path(value: &crate::json::JsonValue) -> Option<String> {
+    const PATH_KEYS: &[&str] = &[
+        "path",
+        "file_path",
+        "filePath",
+        "target",
+        "target_file",
+        "targetFile",
+    ];
+    for key in PATH_KEYS {
+        if let Some(path) = value.get_opt_str(key) {
+            return Some(path);
+        }
+    }
+    for nest in ["toolInput", "tool_input", "input"] {
+        if let Some(inner) = value.get(nest)
+            && let Some(path) = hook_payload_path(inner)
+        {
+            return Some(path);
+        }
+    }
+    None
 }
 
 /// Check env vars and identity for commits.

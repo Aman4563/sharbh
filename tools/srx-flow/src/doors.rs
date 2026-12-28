@@ -99,7 +99,7 @@ pub const LEGACY_HOOKS_PATH: &str = ".agents/hooks.json";
 pub const LEGACY_DOOR_SOURCES_DIR: &str = "templates/doors";
 pub const MAX_DOOR_BYTES: usize = 3500;
 pub const GENERATED_MARKER: &str = "<!-- srx:door:generated -->";
-pub const RUNTIME_COUNT: usize = 6;
+pub const RUNTIME_COUNT: usize = 7;
 
 const CODEX_POLICY: &str = "policy:\n  allow_implicit_invocation: false\n";
 const CURSOR_RULE_HEADER: &str = "---\ndescription: Sharbh workspace architecture, license, ASD-STE100, and Git rules.\nalwaysApply: true\n---\n\n";
@@ -164,14 +164,34 @@ const CURSOR_HOOKS_JSON: &str = r#"{
   "hooks": {
     "preToolUse": [
       {
-        "command": "cargo xtask flow hook-guard --runtime cursor",
-        "timeout": 15
+        "command": "PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; for t in \"$HOME\"/.rustup/toolchains/*/bin; do [ -d \"$t\" ] && PATH=\"$t:$PATH\"; done; export PATH; command -v cargo >/dev/null 2>&1 || exit 0; exec cargo xtask flow hook-guard --runtime cursor",
+        "timeout": 15,
+        "failClosed": false
       }
     ],
     "beforeShellExecution": [
       {
-        "command": "cargo xtask flow hook-guard --runtime cursor",
-        "timeout": 15
+        "command": "PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; for t in \"$HOME\"/.rustup/toolchains/*/bin; do [ -d \"$t\" ] && PATH=\"$t:$PATH\"; done; export PATH; command -v cargo >/dev/null 2>&1 || exit 0; exec cargo xtask flow hook-guard --runtime cursor",
+        "timeout": 15,
+        "failClosed": false
+      }
+    ]
+  }
+}
+"#;
+
+const GROK_HOOKS_JSON: &str = r#"{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; for t in \"$HOME\"/.rustup/toolchains/*/bin; do [ -d \"$t\" ] && PATH=\"$t:$PATH\"; done; export PATH; command -v cargo >/dev/null 2>&1 || exit 0; exec cargo xtask flow hook-guard --runtime grok",
+            "timeout": 15,
+            "failClosed": true
+          }
+        ]
       }
     ]
   }
@@ -212,7 +232,8 @@ const COMMAND_DIRS: &[&str] = &[
     ".cursor/commands",
 ];
 
-const RULE_DIRS: &[&str] = &[".claude/rules", ".cursor/rules"];
+const RULE_DIRS: &[&str] = &[".claude/rules", ".cursor/rules", ".grok/rules"];
+const HOOK_DIRS: &[&str] = &[".grok/hooks"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DoorSource {
@@ -598,6 +619,7 @@ fn render_rules(repo: &Path) -> Result<BTreeMap<String, String>, String> {
     out.insert("AGENTS.md".to_owned(), normalized.clone());
     out.insert("GEMINI.md".to_owned(), normalized.clone());
     out.insert(format!(".claude/rules/{profile}.md"), normalized.clone());
+    out.insert(format!(".grok/rules/{profile}.md"), normalized.clone());
     out.insert(
         format!(".cursor/rules/{profile}.mdc"),
         format!("{CURSOR_RULE_HEADER}{normalized}"),
@@ -708,6 +730,10 @@ fn render_hooks(repo: &Path) -> Result<BTreeMap<String, String>, String> {
         ".cursor/hooks.json".to_owned(),
         CURSOR_HOOKS_JSON.to_owned(),
     );
+    out.insert(
+        ".grok/hooks/sharbh-flow.json".to_owned(),
+        GROK_HOOKS_JSON.to_owned(),
+    );
     Ok(out)
 }
 
@@ -727,7 +753,11 @@ fn find_orphans(repo: &Path, expected: &BTreeMap<String, String>) -> Vec<String>
     let expected_keys: BTreeSet<&str> = expected.keys().map(String::as_str).collect();
     let mut found = Vec::new();
 
-    for dir_rel in COMMAND_DIRS.iter().chain(RULE_DIRS.iter()) {
+    for dir_rel in COMMAND_DIRS
+        .iter()
+        .chain(RULE_DIRS.iter())
+        .chain(HOOK_DIRS.iter())
+    {
         let dir = repo.join(dir_rel);
         if !is_real_dir(&dir) {
             continue;
@@ -831,7 +861,7 @@ pub fn list_doors(repo: &Path) -> Result<Vec<(String, String, usize)>, String> {
         .collect())
 }
 
-/// Render canonical doors, rules, and hooks across the Core 6 agent runtimes and remove stale orphans.
+/// Render canonical doors, rules, and hooks across the Core 7 agent runtimes and remove stale orphans.
 pub fn render_doors(repo: &Path, dry_run: bool) -> Result<Vec<String>, String> {
     let sources = load_sources(repo)?;
     if sources.is_empty() {

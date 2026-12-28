@@ -3,14 +3,16 @@
   "hooks": {
     "preToolUse": [
       {
-        "command": "cargo xtask flow hook-guard --runtime cursor",
-        "timeout": 15
+        "command": "PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; for t in \"$HOME\"/.rustup/toolchains/*/bin; do [ -d \"$t\" ] && PATH=\"$t:$PATH\"; done; export PATH; command -v cargo >/dev/null 2>&1 || exit 0; exec cargo xtask flow hook-guard --runtime cursor",
+        "timeout": 15,
+        "failClosed": false
       }
     ],
     "beforeShellExecution": [
       {
-        "command": "cargo xtask flow hook-guard --runtime cursor",
-        "timeout": 15
+        "command": "PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; for t in \"$HOME\"/.rustup/toolchains/*/bin; do [ -d \"$t\" ] && PATH=\"$t:$PATH\"; done; export PATH; command -v cargo >/dev/null 2>&1 || exit 0; exec cargo xtask flow hook-guard --runtime cursor",
+        "timeout": 15,
+        "failClosed": false
       }
     ]
   }

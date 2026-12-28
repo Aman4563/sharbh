@@ -25,7 +25,7 @@ This engineering specification uses internal terms that do not appear in `PUBLIC
 
 | Term | Definition |
 | :--- | :--- |
-| `Doors` and `ux_hygiene` | Canonical Markdown slash-command templates in `.agents/doors/*.md` that provide prompt-level guidance across the Core 6 harnesses. |
+| `Doors` and `ux_hygiene` | Canonical Markdown slash-command templates in `.agents/doors/*.md` that provide prompt-level guidance across the Core 7 harnesses. |
 | `EGM`, `Goldfish`, `egm_lenses` | Internal cold-context audit protocol (`egm-review`) where fresh subagents (`Goldfish`) evaluate a draft across independent review lenses. |
 | `Bucket D` | Deterministic verification gate (compiler, linter, or test exit code `0`) that rejects LLM self-certification. |
 | `Refinery` and `RefineryMerge` | Serial merge queue and `NodeKind::RefineryMerge` gate that integrates verified worker branches onto `main` after human approval. |
@@ -55,7 +55,7 @@ This engineering specification uses internal terms that do not appear in `PUBLIC
 
 Sharbh developers and end users face five operational gaps today:
 
-1. **No read-only swarm planning door in the development workflow:** Developers have nine doors (`start`, `fix`, `land`, `promote`, `triage`, `review`, `report`, `scout`, `ship`). They lack dedicated read-only doors for parallel research scouts, interactive ideation, and codebase maps across the Core 6 harnesses.
+1. **No read-only swarm planning door in the development workflow:** Developers have nine doors (`start`, `fix`, `land`, `promote`, `triage`, `review`, `report`, `scout`, `ship`). They lack dedicated read-only doors for parallel research scouts, interactive ideation, and codebase maps across the Core 7 harnesses.
 2. **External orchestrators carry license and runtime defects:** `OmO` (`oh-my-openagent`) uses `SUL-1.0` and runs on TypeScript and Bun without OS sandboxes. It splits routing across 13 personas (`Sisyphus`, `Atlas`, `Sisyphus-Junior`, `Prometheus`, `Metis`, `Momus`, `Hephaestus`, `Oracle`, `Explore`, `Librarian`, `Multimodal-Looker`, `Frontend-UI-UX-Engineer`, `Kibitzer`). `oh-my-opencode-slim` (`MIT`) lowers role count, yet keeps Bun overhead, zero OS confinement, zero `Cedar` policies, and no durable spend limits.
 3. **Uncontrolled multi-agent spend and prompt-injection exposure:** Five uncached scouts at `150,000` input tokens each (for example, `` `$3.00` `` to `` `$12.00` `` per million tokens) can exceed `` `$5.00` `` `TaskUsdCap`. External web content enters at `TrustRank::UntrustedExternal` (`0`). Without Lane-C quarantine and human declassification, it risks taint escalation into `plan/**` (`RepoUnverified = 1`).
 4. **Control-plane gaps in current specifications:** `baseline.cedar` Invariant `9` blocks disk and plan writes in `Plan` and `Explore` mode. It does not block write MCP tools, arbitrary tool calls, or non-LLM secret injection. `PlanOp::CreateTask` lacks DAG metadata and `CAS` body digest fields for atomic proposals. `GoalLoopGuard` and `LoopThrashGuard` live only in memory and reset across restarts.
@@ -75,7 +75,7 @@ This design fixes those gaps with a clean-room `Apache-2.0` lifecycle and six fu
 
 ## Goals
 
-* Deliver three read-only development workflow doors (`hyperplan`, `brainstorm`, `map`) across the Core 6 harnesses at `<= 3,500 B` per door with zero drift under `cargo xtask flow agents check`.
+* Deliver three read-only development workflow doors (`hyperplan`, `brainstorm`, `map`) across the Core 7 harnesses at `<= 3,500 B` per door with zero drift under `cargo xtask flow agents check`.
 * Preserve the planned `44`-crate workspace (`30` active `v0.1.0` crates at `0F`), `46` `v0.1.0` kernel tables (`54` cumulative), and `7`-table `srx-audit.db` (`14` triggers). Keep `ProtoVersion {1, 0}`, four-value `AgentMode`, and four-value `dag_edges.kind` unchanged.
 * Exclude manual slash commands (`disable-model-invocation: true`) from `Zone 0` inline stubs so `PromptAssembler` stays at `<= 8` inline stubs and `< 1,000` startup tokens.
 * Default `/hyperplan` to two stages (Stage 1 parallel scouts and Stage 2 blind cold audit). Gate the two-round Debate-to-Artifact Firewall behind opt-in `--council` in `v0.2.0`.
@@ -109,9 +109,9 @@ None.
 
 ## Critical User Journeys (CUJs)
 
-### CUJ 1: Development Workflow `/hyperplan` Across Core 6 Harnesses (`v0.0.1`)
+### CUJ 1: Development Workflow `/hyperplan` Across Core 7 Harnesses (`v0.0.1`)
 
-* **Given:** A maintainer works in a Sharbh worktree with any Core 6 harness (`Antigravity`, `Claude Code`, `Codex`, `Gemini CLI`, `OpenCode`, or `Cursor`) and rendered `12`-door templates.
+* **Given:** A maintainer works in a Sharbh worktree with any Core 7 harness (`Antigravity`, `Claude Code`, `Codex`, `Gemini CLI`, `Grok Build`, `OpenCode`, or `Cursor`) and rendered `12`-door templates.
 * **When:** The maintainer runs `/hyperplan <goal>` to evaluate a design change.
 * **Then:** The root harness dispatches parallel read-only scouts that write redacted YAML claims under `.srx/runs/<run_id>/stage1/`. It builds `decision-brief.md` and `proposed-plan-ops.yaml` and runs a Stage 2 blind cold audit without raw `stage1/` logs. Each output records `isolation_mode: isolated_cold | single_session_degraded` (plus `AvailabilityHold` if degraded). Tracked repository files stay clean until the maintainer approves a write.
 
@@ -145,14 +145,14 @@ None.
 
 ### Dual-Plane Architecture and Graduation Flow
 
-Sharbh shares one contract across two planes. Thin `v0.0.1` developer doors operate across the Core 6 harnesses today and graduate into pure-Rust product crates in `v0.1.0` and `v0.2.0`.
+Sharbh shares one contract across two planes. Thin `v0.0.1` developer doors operate across the Core 7 harnesses today and graduate into pure-Rust product crates in `v0.1.0` and `v0.2.0`.
 
 ```mermaid
 flowchart LR
     subgraph DevPlane["Development Workflow Plane (v0.0.1)"]
         Doors[".agents/doors/ (12 Doors)"] --> Flow["crates/srx-flow (std-only)"]
-        Flow --> Core6["Core 6 Harnesses (ux_hygiene)"]
-        Core6 --> Runs[".srx/runs/run_id (0700, gitignored)"]
+        Flow --> Core7["Core 7 Harnesses (ux_hygiene)"]
+        Core7 --> Runs[".srx/runs/run_id (0700, gitignored)"]
     end
     subgraph ProductPlane["Product Runtime Plane (v0.1.0 and v0.2.0)"]
         Surfaces["srx CLI / srx-tui / srx-ui / srx-kit"] --> Proto["srx-proto (IPC and Slash Dispatch)"]
@@ -164,7 +164,7 @@ flowchart LR
         Kernel --> Relay["ProviderRelay (v0.2.0 Prerequisite)"]
         Relay --> Surfaces
     end
-    Core6 -.->|"1-to-1 Graduation (v0.1.0 / v0.2.0)"| Proto
+    Core7 -.->|"1-to-1 Graduation (v0.1.0 / v0.2.0)"| Proto
 ```
 
 * `srx`, `srx-tui`, `srx-kit`, and `srx-ui` never depend on `srx-agent`. They parse slash commands through `srx-proto` and `srx-kit` and send IPC requests to `srxd`.
@@ -275,9 +275,9 @@ observer_enabled = false
 council_enabled = false
 ```
 
-### Core 6 Harness Matrix and `K-INV-13` Quota Baseline
+### Core 7 Harness Matrix and `K-INV-13` Quota Baseline
 
-#### Core 6 Harness Projection Matrix
+#### Core 7 Harness Projection Matrix
 
 In `v0.2.0`, Claude Code projects `/loop` under `.claude/commands/srx/loop.md` (`/srx:loop`) so it does not shadow Claude Code's built-in `/loop`. `srx-agent` keeps `/loop` canonical. `crates/srx-flow/src/doors.rs` adds recursive orphan checks under `.claude/commands/srx/` in `v0.2.0`.
 
@@ -289,6 +289,7 @@ In `v0.2.0`, Claude Code projects `/loop` under `.claude/commands/srx/loop.md` (
 | **Gemini CLI** | `.gemini/commands/<door>.toml` | `.gemini/settings.json` (`BeforeTool`, `15 s`) | `SingleSessionDegraded` if no subagents |
 | **OpenCode** | `.opencode/commands/<door>.md` | None generated (`ux_hygiene` prompt-only) | Host-dependent; `ux_hygiene` only |
 | **Cursor** | `.cursor/commands/<door>.md` | `.cursor/hooks.json` (`preToolUse` and `beforeShellExecution`) | `SingleSessionDegraded` if no subagents |
+| **Grok Build** | `.agents/skills/<door>/SKILL.md` and `.grok/rules/sharbh.md` | `.grok/hooks/sharbh-flow.json` (`PreToolUse`, `15 s`, `failClosed`) | Root flat fan-out (depth `1`) |
 
 #### `K-INV-13` Default Quota Baseline
 
@@ -394,7 +395,7 @@ File-level plans for `v0.2.0` wait until `v0.1.0` ships and `--council` benchmar
 ## Additional Resources
 
 * [AGENTS.md](../AGENTS.md) — clean-room `Apache-2.0` license allowlist, ASD-STE100 Issue 9 standard, and Git workflow rules.
-* [.agents/README.md](../.agents/README.md) — canonical agent instructions, doors, skills, and Core 6 projections.
+* [.agents/README.md](../.agents/README.md) — canonical agent instructions, doors, skills, and Core 7 projections.
 * [orchestration.md](../features/orchestration.md) — Task DAG orchestration, single-active leases, and cold-context audit posture.
 * [plan.md](../features/plan.md) — Git-native `plan/` format, `<!-- srx:plan:meta -->`, and `Cedar` Invariants `3c`, `3e`, `4`, `8`, and `9`.
 * [freeze.md](../features/freeze.md) — reconciled `FF-001`–`FF-131` feature freeze ledger (including `FF-017` and `FF-023`).

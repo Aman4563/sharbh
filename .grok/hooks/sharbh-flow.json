@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"; for t in \"$HOME\"/.rustup/toolchains/*/bin; do [ -d \"$t\" ] && PATH=\"$t:$PATH\"; done; export PATH; command -v cargo >/dev/null 2>&1 || exit 0; exec cargo xtask flow hook-guard --runtime grok",
+            "timeout": 15,
+            "failClosed": true
+          }
+        ]
+      }
+    ]
+  }
+}

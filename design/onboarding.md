@@ -17,7 +17,7 @@ Each repository serves three audiences on the first screen through three separat
 
 1. **Tool adopters:** Run one local offline smoke command in under 5 minutes.
 2. **External open-source contributors:** Clone, test, and open a DCO pull request from a standard GitHub fork.
-3. **AI-assisted developers:** Start work through contributor-safe `.agents/doors/` templates across the Core 6 agent runtimes.
+3. **AI-assisted developers:** Start work through contributor-safe `.agents/doors/` templates across the Core 7 agent runtimes.
 
 Phase 1B (read-only `/onboard` door, zero-dependency `cargo xtask learn` runner, `learn/katas.yaml` with 9 katas across all three repositories, and static `0 B` JS `/learn/katas/` catalogs) and Phase 2 (`Under the Hood` onboarding links on all flagship game pages across `shulni`, `prangri`, and `sharbh`) are now shipped.
 
@@ -131,7 +131,7 @@ flowchart LR
     LearnHub --> Contrib["CONTRIBUTING.md (DCO + Fork Rules)"]
     LearnHub --> Doors[".agents/doors/ (/start, /land)"]
     Doors --> CoreRender["srx-flow doors.rs / agents_core.rs"]
-    CoreRender --> Core6["Core 6 Agent Runtimes"]
+    CoreRender --> Core7["Core 7 Agent Runtimes"]
     LearnHub --> Site["srx-site / pn-site / sn-site"]
     Site --> WebHub["/learn/ + /learn/quickstart/ (0 B JS)"]
     Site --> Airlock["/learn/play/slug/ (CSP Airlock, website only)"]

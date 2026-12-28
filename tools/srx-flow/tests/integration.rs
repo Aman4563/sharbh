@@ -6,7 +6,7 @@ use srx_flow::fragment::{CHANGELOG_DIR, fold_changelog_fragments};
 use srx_flow::guard::{
     GuardDecision, check_commit_env_with, check_pre_push, check_pre_push_with,
     check_ref_transaction, escape_json_str, eval_hook_guard, evaluate_check_runs_json,
-    format_guard_output, is_prebuilt_fresh, redact_secrets,
+    format_guard_output, is_prebuilt_fresh, parse_hook_payload, redact_secrets,
 };
 use srx_flow::issue::{CommentMode, parse_github_remote, prepare_comment_body};
 use srx_flow::json::parse_json;
@@ -124,6 +124,32 @@ fn json_escaping_and_hook_guard_format() {
     let (code_gen, out_gen) = format_guard_output("generic", &deny);
     assert_eq!(code_gen, 2);
     assert!(out_gen.starts_with("DENY:"));
+    let (code_grok, out_grok) = format_guard_output("grok", &deny);
+    assert_eq!(code_grok, 2);
+    assert!(out_grok.contains("\"decision\":\"deny\""));
+    assert!(out_grok.contains("\"permission\":\"deny\""));
+    let (code_cursor, out_cursor) = format_guard_output("cursor", &GuardDecision::Allow);
+    assert_eq!(code_cursor, 0);
+    assert_eq!(out_cursor, "{\"permission\":\"allow\"}");
+}
+
+#[test]
+fn hook_guard_parses_grok_and_cursor_payload_paths() {
+    let grok = r#"{"hookEventName":"PreToolUse","sessionId":"sess-1","toolName":"Write","toolInput":{"file_path":"/tmp/demo.rs"}}"#;
+    let (target, session) = parse_hook_payload(grok);
+    assert_eq!(session.as_deref(), Some("sess-1"));
+    assert_eq!(
+        target.as_deref().map(|p| p.to_string_lossy().into_owned()),
+        Some("/tmp/demo.rs".to_owned())
+    );
+    let cursor =
+        r#"{"hook_event_name":"preToolUse","conversation_id":"conv-9","file_path":"src/lib.rs"}"#;
+    let (target, session) = parse_hook_payload(cursor);
+    assert_eq!(session.as_deref(), Some("conv-9"));
+    assert_eq!(
+        target.as_deref().map(|p| p.to_string_lossy().into_owned()),
+        Some("src/lib.rs".to_owned())
+    );
 }
 
 #[test]
@@ -1173,9 +1199,9 @@ fn doors_render_check_orphan_and_preserves_hand_authored_skills() -> TestResult 
         "---\ndescription: Run alpha checks.\nmanual: true\n---\n\nRun check for $ARGUMENTS.\n",
     )?;
 
-    // 6 door outputs + 4 rule outputs (incl. GEMINI.md) + 2 mirrored skills + 4 hook outputs = 16.
+    // 6 door outputs + 5 rule outputs (incl. GEMINI.md and .grok/rules) + 2 mirrored skills + 5 hook outputs = 18.
     let touched = render_doors(&fix.repo, false)?;
-    assert_eq!(touched.len(), 16);
+    assert_eq!(touched.len(), 18);
     assert!(check_doors(&fix.repo)?.is_empty());
 
     // Verify canonical rules projection.
@@ -1203,6 +1229,10 @@ fn doors_render_check_orphan_and_preserves_hand_authored_skills() -> TestResult 
     let cursor_rule = fs::read_to_string(fix.repo.join(".cursor/rules/sharbh.mdc"))?;
     assert!(cursor_rule.contains("alwaysApply: true"));
     assert!(cursor_rule.contains("# Canonical Rules"));
+    assert_eq!(
+        fs::read_to_string(fix.repo.join(".grok/rules/sharbh.md"))?,
+        "# Canonical Rules\n\nFollow MIT rules.\n"
+    );
 
     // Verify generated hook JSON files parse cleanly.
     for rel in [
@@ -1210,10 +1240,18 @@ fn doors_render_check_orphan_and_preserves_hand_authored_skills() -> TestResult 
         ".gemini/settings.json",
         ".codex/hooks.json",
         ".cursor/hooks.json",
+        ".grok/hooks/sharbh-flow.json",
     ] {
         let raw = fs::read_to_string(fix.repo.join(rel))?;
         let _ = parse_json(&raw)?;
     }
+    let cursor_hooks = fs::read_to_string(fix.repo.join(".cursor/hooks.json"))?;
+    assert!(cursor_hooks.contains(".rustup/toolchains"));
+    assert!(cursor_hooks.contains("\"failClosed\": false"));
+    let grok_hooks = fs::read_to_string(fix.repo.join(".grok/hooks/sharbh-flow.json"))?;
+    assert!(grok_hooks.contains(".rustup/toolchains"));
+    assert!(grok_hooks.contains("\"failClosed\": true"));
+    assert!(grok_hooks.contains("hook-guard --runtime grok"));
 
     // Verify runtime-specific argument substitution and Codex policy.
     let skill = fs::read_to_string(fix.repo.join(".agents/skills/alpha/SKILL.md"))?;
@@ -1258,11 +1296,20 @@ fn doors_render_check_orphan_and_preserves_hand_authored_skills() -> TestResult 
     let _ = render_doors(&fix.repo, false)?;
     assert!(check_doors(&fix.repo)?.is_empty());
 
+    fs::write(fix.repo.join(".grok/hooks/sharbh-flow.json"), "{}\n")?;
+    assert!(!check_doors(&fix.repo)?.is_empty());
+    let _ = render_doors(&fix.repo, false)?;
+    assert!(check_doors(&fix.repo)?.is_empty());
+
     // Orphan detection flags stale generated files, while ignoring hand-authored skills.
     let stale_cmd = fix.repo.join(".cursor/commands/stale.md");
     fs::write(&stale_cmd, "stale\n")?;
     let stale_rule = fix.repo.join(".claude/rules/old.md");
     fs::write(&stale_rule, "old rule\n")?;
+    fs::create_dir_all(fix.repo.join(".grok/rules"))?;
+    fs::write(fix.repo.join(".grok/rules/old.md"), "old grok rule\n")?;
+    fs::create_dir_all(fix.repo.join(".grok/hooks"))?;
+    fs::write(fix.repo.join(".grok/hooks/stale.json"), "{}\n")?;
     let stale_claude_skill_dir = fix.repo.join(".claude/skills/obsolete");
     fs::create_dir_all(&stale_claude_skill_dir)?;
     fs::write(stale_claude_skill_dir.join("SKILL.md"), "old skill\n")?;
@@ -1275,6 +1322,8 @@ fn doors_render_check_orphan_and_preserves_hand_authored_skills() -> TestResult 
     let issues = check_doors(&fix.repo)?;
     assert!(issues.iter().any(|i| i.contains("stale.md")));
     assert!(issues.iter().any(|i| i.contains(".claude/rules/old.md")));
+    assert!(issues.iter().any(|i| i.contains(".grok/rules/old.md")));
+    assert!(issues.iter().any(|i| i.contains(".grok/hooks/stale.json")));
     assert!(
         issues
             .iter()
@@ -1364,9 +1413,9 @@ fn flw_swm_01_twelve_doors_disable_model_invocation_and_hook_guard() -> TestResu
         )?;
     }
 
-    // 12 doors x 6 outputs (SKILL.md + openai.yaml + 4 command dirs) + 4 rules + 4 hooks = 80.
+    // 12 doors x 6 outputs (SKILL.md + openai.yaml + 4 command dirs) + 5 rules + 5 hooks = 82.
     let touched = render_doors(&fix.repo, false)?;
-    assert_eq!(touched.len(), 80);
+    assert_eq!(touched.len(), 82);
     assert!(check_doors(&fix.repo)?.is_empty());
 
     for stem in stems {

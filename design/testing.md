@@ -44,7 +44,7 @@ All three repositories keep sole `Apache-2.0` licensing (`sn-base` adds `LLVM-ex
 * **`CDP`:** Chrome DevTools Protocol, used by `crates/srx-xtask/src/cdp.rs` to automate headless Chromium.
 * **`CiTier 1`:** Path-scoped Linux checks for pull requests and `refs/heads/refinery/verified` (`<= 4 min` p95 per shard, `< 5 min` total).
 * **`CiTier 2`:** Asynchronous nightly or release-candidate checks, including `cargo-mutants` (`VerifyLane::Lane2`, `V-INV-19`) and deferred software-GPU tests.
-* **`Core 6 runtimes`:** Claude Code, Codex, Cursor, Gemini, OpenCode, and Antigravity.
+* **`Core 7 runtimes`:** Claude Code, Codex, Cursor, Gemini, Grok Build, OpenCode, and Antigravity.
 * **`crate tier`:** Closed risk classification across all `58` first-party `sharbh` crates:
   * **`Tier 1` (default):** Every crate not listed in `Tier 2` requires external `tests/*.rs` Red-First replay. Includes `srx-pqc-sys` and all runtime, security, IPC, daemon, and surface crates.
   * **`Tier 2` (closed allowlist):** Inline `#[cfg(test)]` tests suffice for these exact crates only: `srx-docgen`, `srx-dossier`, `srx-font`, `srx-icons`, `srx-pitch`, `srx-site`, `srx-track`, `srx-xtask`, `srx-arcade-sys`, and `srx-island-sys`. Security and OS FFI crates (`srx-pqc-sys`, `srx-sandbox-sys`, `srx-pty-sys`, `srx-proto-sys`, `srx-index-sys`) stay in `Tier 1`.

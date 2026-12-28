@@ -2,7 +2,7 @@
 
 This directory holds the single source of truth for all Sharbh agent rules, command doors, skills, and hook configs.
 
-Do not edit generated files under `AGENTS.md`, `.claude/`, `.gemini/`, `.opencode/`, `.cursor/`, or `.codex/` by hand.
+Do not edit generated files under `AGENTS.md`, `.claude/`, `.gemini/`, `.opencode/`, `.cursor/`, `.codex/`, or `.grok/` by hand.
 
 ## Canonical Sources
 
@@ -39,12 +39,14 @@ All front-doors invoke parallel cold EGM Goldfish subagents (`egm-*`, compiled b
 
 ## Projected Runtime Files
 
-Run `cargo xtask flow agents render` (alias: `cargo xtask flow doors render`) to project changes across all Core 6 runtimes:
+Run `cargo xtask flow agents render` (alias: `cargo xtask flow doors render`) to project changes across all Core 7 runtimes:
 
-* **Rules:** `AGENTS.md`, `GEMINI.md`, `.claude/rules/sharbh.md`, `.cursor/rules/sharbh.mdc`.
-* **Skills:** `.claude/skills/<skill>/SKILL.md` (mirrored from hand-authored `.agents/skills/`).
+* **Rules:** `AGENTS.md`, `GEMINI.md`, `.claude/rules/sharbh.md`, `.cursor/rules/sharbh.mdc`, `.grok/rules/sharbh.md`.
+* **Skills:** `.agents/skills/<skill>/SKILL.md` (canonical; Grok CLI and Grok Build load this directory) and `.claude/skills/<skill>/SKILL.md` (mirrored from hand-authored `.agents/skills/`).
 * **Doors:** `.agents/skills/<door>/SKILL.md`, `.agents/skills/<door>/agents/openai.yaml`, `.claude/commands/<door>.md`, `.gemini/commands/<door>.toml`, `.opencode/commands/<door>.md`, `.cursor/commands/<door>.md`.
-* **Hooks:** `.claude/settings.json`, `.gemini/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`.
+* **Hooks:** `.claude/settings.json`, `.gemini/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`, `.grok/hooks/sharbh-flow.json`.
+
+Grok CLI and Grok Build load project files only after folder trust. Grant trust with `/hooks-trust`. You can also start `grok` with `--trust`. Run `grok inspect`. Confirm that the output lists `AGENTS.md`, `.grok/rules/`, `.agents/skills/`, and `.grok/hooks/`.
 
 ## Verification
 
