@@ -5,8 +5,12 @@
 
 use srx_proto::EgressTier;
 use srx_relay::{
-    BlindTlsRelayServer, BridgeConfig, GatewayConfig, RelayConfig, UpstreamProxy, parse_host_port,
-    serve_bridge, serve_gateway,
+    BlindTlsRelayServer, BridgeConfig, GatewayConfig, H3_ALPN, MAX_WT_DATAGRAM_BYTES, RelayConfig,
+    RelayError, UpstreamProxy, WebTransportCapsule, WebTransportConnectRequest,
+    WebTransportDatagram, WebTransportPolicy, decode_h3_frame, decode_wt_capsule,
+    decode_wt_datagram, default_webtransport_h3_settings, encode_h3_frame, encode_wt_capsule,
+    encode_wt_datagram, parse_host_port, serve_bridge, serve_gateway,
+    validate_webtransport_handshake,
 };
 use std::env;
 use std::net::SocketAddr;
@@ -28,6 +32,7 @@ fn print_help() {
         "  srx-relay gateway --state-dir <path> [--listen 127.0.0.1:7840] [--token <tok>] [--allowed-origin <origin>] [--allow-lan] [--dry-run]"
     );
     println!("  srx-relay --config <path>");
+    println!("  srx-relay h3-check [--json]");
     println!("  srx-relay --help");
     println!("  srx-relay --version");
 }
@@ -56,6 +61,9 @@ enum RelayCommand {
     Serve {
         config_path: Option<PathBuf>,
         dry_run: bool,
+    },
+    H3Check {
+        as_json: bool,
     },
 }
 
@@ -88,6 +96,21 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
         Some("bridge") => ("bridge", &args[1..]),
         Some("gateway") => ("gateway", &args[1..]),
         Some("serve") => ("serve", &args[1..]),
+        Some("h3-check") => {
+            let mut as_json = false;
+            for arg in &args[1..] {
+                match arg.as_str() {
+                    "--json" => as_json = true,
+                    "--help" | "-h" => return Ok(RelayCommand::Help),
+                    other => {
+                        return Err(CliParseError::new(format!(
+                            "unknown h3-check option '{other}'"
+                        )));
+                    }
+                }
+            }
+            return Ok(RelayCommand::H3Check { as_json });
+        }
         Some("--config") | Some("--dry-run") | None => ("serve", args),
         Some(other) => {
             return Err(CliParseError::with_help(format!(
@@ -270,6 +293,73 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
     })
 }
 
+fn run_h3_check(as_json: bool) -> Result<(), String> {
+    let settings = default_webtransport_h3_settings(8);
+    let wire = encode_h3_frame(&settings).map_err(|e| e.to_string())?;
+    let (decoded, used) = decode_h3_frame(&wire).map_err(|e| e.to_string())?;
+    if used != wire.len() || decoded != settings {
+        return Err("HTTP/3 SETTINGS round-trip mismatch".to_owned());
+    }
+
+    let req = WebTransportConnectRequest {
+        alpn: H3_ALPN.to_owned(),
+        method: "CONNECT".to_owned(),
+        protocol: "webtransport".to_owned(),
+        scheme: "https".to_owned(),
+        authority: "relay.example:443".to_owned(),
+        path: "/wt".to_owned(),
+        origin: "https://app.sharbh.dev".to_owned(),
+    };
+    if validate_webtransport_handshake(&req, &WebTransportPolicy::default())
+        != Err(RelayError::AirgapBlocked)
+    {
+        return Err("WebTransport default policy did not block AirgapLocal".to_owned());
+    }
+    let allow = WebTransportPolicy {
+        airgap_local: false,
+        allowed_origins: vec!["https://app.sharbh.dev".to_owned()],
+        max_sessions: 8,
+        max_datagram_bytes: MAX_WT_DATAGRAM_BYTES,
+    };
+    validate_webtransport_handshake(&req, &allow).map_err(|e| e.to_string())?;
+
+    let cap_wire =
+        encode_wt_capsule(&WebTransportCapsule::DrainSession).map_err(|e| e.to_string())?;
+    let (cap_dec, cap_used) = decode_wt_capsule(&cap_wire).map_err(|e| e.to_string())?;
+    if cap_used != cap_wire.len() || cap_dec != WebTransportCapsule::DrainSession {
+        return Err("WebTransport capsule round-trip mismatch".to_owned());
+    }
+
+    let dg = WebTransportDatagram {
+        quarter_stream_id: 1,
+        payload: b"ok".to_vec(),
+    };
+    let dg_wire = encode_wt_datagram(&dg, MAX_WT_DATAGRAM_BYTES).map_err(|e| e.to_string())?;
+    let dg_dec = decode_wt_datagram(&dg_wire, MAX_WT_DATAGRAM_BYTES).map_err(|e| e.to_string())?;
+    if dg_dec != dg {
+        return Err("WebTransport datagram round-trip mismatch".to_owned());
+    }
+
+    if as_json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "status": "ok",
+                "alpn": H3_ALPN,
+                "h3_settings": "pass",
+                "wt_airgap": "blocked",
+                "wt_capsule": "pass",
+                "wt_datagram": "pass",
+            })
+        );
+    } else {
+        println!(
+            "srx-relay h3-check OK: alpn={H3_ALPN} h3_settings=pass wt_airgap=blocked wt_capsule=pass wt_datagram=pass"
+        );
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -293,6 +383,13 @@ async fn main() -> ExitCode {
             println!("srx-relay {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
+        RelayCommand::H3Check { as_json } => match run_h3_check(as_json) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
         RelayCommand::Gateway { cfg, dry_run } => {
             if let Err(e) = cfg.validate() {
                 eprintln!("error: {e}");
@@ -522,5 +619,15 @@ mod tests {
             parse_cli_args(&args(&["serve", "--help"])),
             Ok(RelayCommand::Help)
         ));
+        assert!(matches!(
+            parse_cli_args(&args(&["h3-check", "--json"])),
+            Ok(RelayCommand::H3Check { as_json: true })
+        ));
+        assert!(matches!(
+            parse_cli_args(&args(&["h3-check", "--help"])),
+            Ok(RelayCommand::Help)
+        ));
+        assert!(parse_cli_args(&args(&["h3-check", "--bogus"])).is_err());
+        assert!(run_h3_check(true).is_ok());
     }
 }

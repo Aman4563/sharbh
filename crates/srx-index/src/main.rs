@@ -141,6 +141,8 @@ fn print_help() {
         "  srx-index vault-search --db <path> --query <q> [--tool <cli>] [--limit <n>] [--json]"
     );
     println!("  srx-index serve --db <path> [--idle-secs <n>]");
+    println!("  srx-index lsp-serve");
+    println!("  srx-index scip-inspect --file <path> [--json]");
     println!("  srx-index --version | --help");
 }
 
@@ -614,6 +616,77 @@ fn run_vault_search(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn inspect_scip_file(path: &Path) -> Result<serde_json::Value, String> {
+    let raw_str = path.to_string_lossy();
+    if raw_str.trim().is_empty() || raw_str.trim() != raw_str {
+        return Err("missing non-empty trimmed --file <path>".to_owned());
+    }
+    validate_cli_arg(&raw_str, "--file")?;
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err("--file path must not contain parent traversal".to_owned());
+    }
+    let meta = std::fs::symlink_metadata(path).map_err(|e| format!("cannot stat --file: {e}"))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err("--file must be a regular non-symlink file".to_owned());
+    }
+    let max_bytes = srx_index::MAX_BINARY_SCIP_BYTES as u64;
+    if meta.len() > max_bytes {
+        return Err(format!("--file exceeds {max_bytes}-byte SCIP cap"));
+    }
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK)
+            .open(path)
+            .map_err(|e| format!("cannot open --file: {e}"))?
+    };
+    #[cfg(not(unix))]
+    let file = std::fs::File::open(path).map_err(|e| format!("cannot open --file: {e}"))?;
+    let open_meta = file
+        .metadata()
+        .map_err(|e| format!("cannot inspect --file: {e}"))?;
+    if !open_meta.file_type().is_file() || open_meta.len() > max_bytes {
+        return Err("--file changed or exceeds SCIP size cap".to_owned());
+    }
+    let mut bytes = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("cannot read --file: {e}"))?;
+    if bytes.len() as u64 > max_bytes {
+        return Err("--file exceeded SCIP size cap during read".to_owned());
+    }
+    let index = srx_index::decode_binary_scip_index(&bytes).map_err(|e| e.to_string())?;
+    let symbol_count: usize = index.documents.iter().map(|d| d.symbols.len()).sum();
+    let edge_count: usize = index.documents.iter().map(|d| d.edges.len()).sum();
+    Ok(serde_json::json!({
+        "tool_name": index.tool_name,
+        "tool_version": index.tool_version,
+        "project_root": index.project_root,
+        "documents": index.documents.len(),
+        "symbols": symbol_count,
+        "call_edges": edge_count,
+    }))
+}
+
+fn run_scip_inspect(args: &[String]) -> Result<(), String> {
+    validate_flag_list(args, &["--file"], &["--json"])?;
+    let file = parse_flag(args, "--file")?.ok_or_else(|| "missing --file <path>".to_owned())?;
+    let as_json = args.iter().any(|a| a == "--json");
+    let summary = inspect_scip_file(Path::new(file))?;
+    if as_json {
+        let out = serde_json::to_string(&summary).map_err(|e| e.to_string())?;
+        println!("{out}");
+    } else {
+        println!(
+            "srx-index scip-inspect: documents={} symbols={} call_edges={}",
+            summary["documents"], summary["symbols"], summary["call_edges"]
+        );
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -631,6 +704,15 @@ fn run() -> Result<(), String> {
         ["vault-import", ..] => run_vault_import(&args[1..]),
         ["vault-search", ..] => run_vault_search(&args[1..]),
         ["serve", ..] => run_serve(&args[1..]),
+        ["lsp-serve"] => {
+            let mut server = srx_index::SharbhLspServer::new();
+            let stdin = std::io::stdin();
+            let stdout = std::io::stdout();
+            server
+                .serve_stdio(&mut stdin.lock(), &mut stdout.lock())
+                .map_err(|e| e.to_string())
+        }
+        ["scip-inspect", ..] => run_scip_inspect(&args[1..]),
         ["status", "--db", db_path] => {
             let path = validate_cli_db_path(db_path)?;
             let idx = SqliteSearchIndex::open(&path, Arc::new(OfflineEmbedder::unavailable()))
@@ -1342,5 +1424,38 @@ mod tests {
         assert_eq!(out.total_scanned, 1);
         assert_eq!(out.files, vec!["src/main.rs".to_owned()]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scip_inspect_decodes_binary_index_and_blocks_traversal() -> Result<(), String> {
+        let mut bytes = Vec::new();
+        // Metadata (field 1, len-delimited) -> tool_info (field 2) -> name (field 1) = "rust-analyzer"
+        let tool_name = b"rust-analyzer";
+        let mut tool_info = Vec::with_capacity(2 + tool_name.len());
+        tool_info.push((1 << 3) | 2);
+        tool_info.push(tool_name.len() as u8);
+        tool_info.extend_from_slice(tool_name);
+        let mut meta = Vec::with_capacity(2 + tool_info.len());
+        meta.push((2 << 3) | 2);
+        meta.push(tool_info.len() as u8);
+        meta.extend_from_slice(&tool_info);
+        bytes.push((1 << 3) | 2);
+        bytes.push(meta.len() as u8);
+        bytes.extend_from_slice(&meta);
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let path = std::env::temp_dir().join(format!(
+            "srx-scip-inspect-{}-{stamp}.scip",
+            std::process::id()
+        ));
+        std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+        let summary = inspect_scip_file(&path)?;
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(summary["tool_name"], "rust-analyzer");
+        assert_eq!(summary["documents"], 0);
+        assert!(inspect_scip_file(Path::new("../escape.scip")).is_err());
+        Ok(())
     }
 }

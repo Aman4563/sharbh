@@ -997,7 +997,16 @@ async fn handle_client(
         let ok = daemon_rpc(config.state_dir.clone(), CMD_PING, Vec::new())
             .await
             .is_ok();
-        let body = serde_json::json!({ "ok": true, "daemon_connected": ok });
+        let body = serde_json::json!({
+            "ok": true,
+            "daemon_connected": ok,
+            "protocols": {
+                "h3_alpn": crate::H3_ALPN,
+                "webtransport_framing": true,
+                "sse": true,
+                "ws": true,
+            }
+        });
         return write_json(&mut stream, 200, "OK", &body, origin.as_deref()).await;
     }
 

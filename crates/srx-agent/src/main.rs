@@ -28,6 +28,79 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_HYPERPLAN_STDIN_BYTES: u64 = 256 * 1024;
 
+fn run_a2a_ndjson_streams<R: std::io::BufRead, W: std::io::Write>(
+    reader: &mut R,
+    writer: &mut W,
+) -> Result<usize, String> {
+    const MAX_A2A_LINES: usize = 1_024;
+    let mut dispatcher = srx_agent::A2aTaskDispatcher::new();
+    let mut handled = 0usize;
+    let mut line = String::new();
+    while handled < MAX_A2A_LINES {
+        line.clear();
+        let n = reader
+            .read_line(&mut line)
+            .map_err(|e| format!("read a2a line: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        if line.len() > srx_agent::MAX_A2A_CARD_BYTES {
+            return Err("A2A request line exceeds size cap".to_owned());
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let resp = dispatcher
+            .handle_jsonrpc(trimmed.as_bytes())
+            .map_err(|e| e.to_string())?;
+        let encoded = serde_json::to_string(&resp).map_err(|e| e.to_string())?;
+        writeln!(writer, "{encoded}").map_err(|e| format!("write a2a line: {e}"))?;
+        writer
+            .flush()
+            .map_err(|e| format!("flush a2a output: {e}"))?;
+        handled = handled.saturating_add(1);
+    }
+    Ok(handled)
+}
+
+fn verify_ag_ui_roundtrip() -> Result<serde_json::Value, String> {
+    let fake_secret = format!("{}{}", "sk-", "proj-1234567890abcdefghij1234567890");
+    let events = [
+        srx_agent::AgUiEvent::RunStarted {
+            thread_id: "thr-check".to_owned(),
+            run_id: "run-check".to_owned(),
+        },
+        srx_agent::AgUiEvent::TextMessageContent {
+            message_id: "msg-check".to_owned(),
+            delta: format!("token {fake_secret}"),
+        },
+        srx_agent::AgUiEvent::RunFinished {
+            thread_id: "thr-check".to_owned(),
+            run_id: "run-check".to_owned(),
+        },
+    ];
+    let mut scrubbed = false;
+    for ev in &events {
+        let frame = srx_agent::encode_ag_ui_sse_frame(ev)?;
+        if frame.contains(&fake_secret) {
+            return Err("AG-UI SSE frame leaked secret token".to_owned());
+        }
+        let decoded = srx_agent::decode_ag_ui_sse_frame(&frame)?;
+        if let srx_agent::AgUiEvent::TextMessageContent { delta, .. } = decoded {
+            if delta.contains(&fake_secret) {
+                return Err("AG-UI decoded event leaked secret token".to_owned());
+            }
+            scrubbed = true;
+        }
+    }
+    Ok(serde_json::json!({
+        "status": "ok",
+        "events_verified": events.len(),
+        "scrubbed": scrubbed,
+    }))
+}
+
 fn print_help() {
     println!("srx-agent - Pure-Rust agent runtime utility");
     println!();
@@ -47,6 +120,8 @@ fn print_help() {
     println!("  srx-agent soak --cycles <1..=10000> [--json]");
     println!("  srx-agent soak --serve");
     println!("  srx-agent acp serve --dry-run");
+    println!("  srx-agent a2a-serve");
+    println!("  srx-agent ag-ui-check [--json]");
     println!("  srx-agent --help");
     println!("  srx-agent --version");
 }
@@ -817,10 +892,70 @@ async fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        "a2a-serve" => {
+            if !rest.is_empty() {
+                eprintln!("error: a2a-serve accepts no extra arguments");
+                return ExitCode::FAILURE;
+            }
+            let stdin = std::io::stdin();
+            let stdout = std::io::stdout();
+            match run_a2a_ndjson_streams(&mut stdin.lock(), &mut stdout.lock()) {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "ag-ui-check" => {
+            if rest.iter().any(|a| a != "--json") {
+                eprintln!("error: usage: srx-agent ag-ui-check [--json]");
+                return ExitCode::FAILURE;
+            }
+            match verify_ag_ui_roundtrip() {
+                Ok(summary) => {
+                    if as_json {
+                        println!("{summary}");
+                    } else {
+                        println!(
+                            "srx-agent ag-ui-check OK: events={} scrubbed={}",
+                            summary["events_verified"], summary["scrubbed"]
+                        );
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         other => {
             eprintln!("error: unknown command '{other}'");
             print_help();
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod protocol_cli_tests {
+    use super::*;
+
+    #[test]
+    fn a2a_serve_streams_roundtrip_and_ag_ui_check_scrubs() -> Result<(), String> {
+        let send = r#"{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"contextId":"ctx-cli","message":{"role":"user","parts":[{"kind":"text","text":"ping"}]}}}"#;
+        let mut out = Vec::new();
+        let count =
+            run_a2a_ndjson_streams(&mut std::io::Cursor::new(format!("{send}\n")), &mut out)?;
+        assert_eq!(count, 1);
+        let resp: serde_json::Value = serde_json::from_slice(&out).map_err(|e| e.to_string())?;
+        assert_eq!(resp["result"]["state"], "submitted");
+
+        let ag_ui = verify_ag_ui_roundtrip()?;
+        assert_eq!(ag_ui["status"], "ok");
+        assert_eq!(ag_ui["scrubbed"], true);
+        assert_eq!(ag_ui["events_verified"], 3);
+        Ok(())
     }
 }

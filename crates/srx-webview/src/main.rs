@@ -5,8 +5,9 @@ use srx_proto::{EgressTier, is_invisible_or_control};
 use srx_sandbox::{LoopbackPreviewProxy, PreviewProxy, PreviewRoute};
 use srx_webview::{
     BrowserProfileId, FrameContext, FrameElementSpec, HumanGestureToken, IsolatedWebviewEngine,
-    LinkPreviewRequest, TrustedChromeVault, VaultOrigin, WebviewAction, WebviewError,
-    WebviewPolicy, WebviewRole, render_pdf_visual_preview, validate_link_preview_request,
+    LinkPreviewRequest, MCP_UI_IFRAME_SANDBOX, McpUiBridgeIntent, McpUiBridgeSession,
+    McpUiFrameRequest, TrustedChromeVault, VaultOrigin, WebviewAction, WebviewError, WebviewPolicy,
+    WebviewRole, render_pdf_visual_preview, validate_link_preview_request, validate_mcp_ui_frame,
 };
 use std::env;
 use std::net::{IpAddr, Ipv4Addr};
@@ -161,8 +162,45 @@ fn run_self_test() -> Result<(), String> {
         return Err("metadata SSRF IP was not blocked".to_owned());
     }
 
+    let ui_req = McpUiFrameRequest {
+        server_id: "self-test-mcp".to_owned(),
+        resource_uri: "ui://mcp.local/panel".to_owned(),
+        title: "Self-Test Panel".to_owned(),
+        mime_type: "text/html;profile=mcp-app".to_owned(),
+        html_payload: "<!doctype html><html><body>ok</body></html>".to_owned(),
+        max_payload_bytes: 64 * 1024,
+    };
+    let grant = validate_mcp_ui_frame(&ui_req).map_err(|e| e.to_string())?;
+    if grant.sandbox_attr != MCP_UI_IFRAME_SANDBOX {
+        return Err("MCP UI sandbox attribute mismatch".to_owned());
+    }
+    let mut bad_ui_req = ui_req;
+    bad_ui_req.resource_uri = "https://evil.example/panel".to_owned();
+    if validate_mcp_ui_frame(&bad_ui_req).is_ok() {
+        return Err("non-ui:// MCP frame was not rejected".to_owned());
+    }
+    let mut bridge = McpUiBridgeSession::new(grant);
+    let init = bridge
+        .handle_post_message(
+            br#"{"jsonrpc":"2.0","id":1,"method":"ui/initialize","params":{}}"#,
+            100,
+        )
+        .map_err(|e| e.to_string())?;
+    if !matches!(init, McpUiBridgeIntent::Initialized { .. }) {
+        return Err("MCP UI bridge did not initialize".to_owned());
+    }
+    let call = bridge
+        .handle_post_message(
+            br#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ping","arguments":{}}}"#,
+            150,
+        )
+        .map_err(|e| e.to_string())?;
+    if !matches!(call, McpUiBridgeIntent::RequiresCedarAndGrant { .. }) {
+        return Err("MCP UI tool call did not require Cedar and grant".to_owned());
+    }
+
     println!(
-        "srx-webview self-test OK: profiles=isolated preview_proxy=enforced epochs=pass pdf=rgba vault=zeroized ssrf=blocked"
+        "srx-webview self-test OK: profiles=isolated preview_proxy=enforced epochs=pass pdf=rgba vault=zeroized ssrf=blocked mcp_ui=pass"
     );
     Ok(())
 }
