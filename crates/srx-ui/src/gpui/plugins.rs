@@ -1309,6 +1309,53 @@ pub fn render_live_daemon_plugins_section(
             )
             .child(
                 div()
+                    .id("roam-thing-add-btn")
+                    .px_2()
+                    .py(gpui::px(1.0))
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener({
+                        let pid = active_place.clone();
+                        let next_thing_num = view.roam.workspace.things.len().saturating_add(1);
+                        move |this, _, _, cx| {
+                            if let Some(dir) = this.shell.daemon_state_dir() {
+                                let dto = srx_proto::RoamThingDto {
+                                    thing_id: format!("thing-desk-{next_thing_num}"),
+                                    place_id: pid.clone(),
+                                    kind: srx_proto::RoamThingKind::Document,
+                                    inherit_mode: srx_proto::RoamInheritMode::OverrideHere,
+                                    title: format!("Note {next_thing_num}"),
+                                    payload_json: "{}".to_owned(),
+                                    updated_ns: 0,
+                                };
+                                spawn_plugin_rpc(
+                                    cx,
+                                    move || {
+                                        crate::daemon::DesktopDaemonClient::new(dir)
+                                            .roam_thing_upsert(&dto)
+                                    },
+                                    |this, res| {
+                                        this.status_message = match res {
+                                            Ok(t) => {
+                                                this.refresh_roam_from_daemon();
+                                                format!("Created thing {} ({})", t.thing_id, t.title)
+                                            }
+                                            Err(e) => format!("Create thing failed: {e}"),
+                                        };
+                                    },
+                                );
+                            }
+                        }
+                    }))
+                    .child("+ Thing"),
+            )
+            .child(
+                div()
                     .id("roam-invite-create-btn")
                     .px_2()
                     .py(gpui::px(1.0))
@@ -1519,6 +1566,7 @@ pub fn render_live_daemon_plugins_section(
         .collect();
     for (inv_idx, inv) in active_invites.iter().enumerate() {
         let inv_id = inv.invite_id.clone();
+        let inv_slug = inv.slug.clone();
         ws_card = ws_card.child(
             div()
                 .flex()
@@ -1538,38 +1586,91 @@ pub fn render_live_daemon_plugins_section(
                 .when(!kiosk, |el| {
                     el.child(
                         div()
-                            .id(SharedString::from(format!("roam-invite-revoke-{inv_idx}")))
-                            .px_2()
-                            .py(gpui::px(1.0))
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_recessed))
-                            .border_1()
-                            .border_color(rgba8(chrome.status_warn))
-                            .text_xs()
-                            .text_color(rgba8(chrome.status_warn))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(dir) = this.shell.daemon_state_dir() {
-                                    let req = srx_proto::RoamInviteRevokeReq {
-                                        invite_id: inv_id.clone(),
-                                        is_tv_kiosk: false,
-                                    };
-                                    spawn_plugin_rpc(
-                                        cx,
-                                        move || {
-                                            crate::daemon::DesktopDaemonClient::new(dir)
-                                                .roam_invite_revoke(&req)
-                                        },
-                                        |this, res| {
-                                            this.status_message = match res {
-                                                Ok(_) => "Revoked Roam invite.".to_owned(),
-                                                Err(e) => format!("Revoke invite failed: {e}"),
+                            .flex()
+                            .flex_row()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("roam-invite-redeem-{inv_idx}")))
+                                    .px_2()
+                                    .py(gpui::px(1.0))
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_recessed))
+                                    .border_1()
+                                    .border_color(rgba8(chrome.accent_primary))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(dir) = this.shell.daemon_state_dir() {
+                                            let req = srx_proto::RoamRoleSetReq {
+                                                principal_id: "desktop-user".to_owned(),
+                                                principal_kind: "User".to_owned(),
+                                                invite_slug: Some(inv_slug.clone()),
+                                                ..srx_proto::RoamRoleSetReq::default()
                                             };
-                                        },
-                                    );
-                                }
-                            }))
-                            .child("Revoke"),
+                                            spawn_plugin_rpc(
+                                                cx,
+                                                move || {
+                                                    crate::daemon::DesktopDaemonClient::new(dir)
+                                                        .roam_role_set(&req)
+                                                },
+                                                |this, res| {
+                                                    this.status_message = match res {
+                                                        Ok(r) => {
+                                                            this.refresh_roam_from_daemon();
+                                                            format!(
+                                                                "Redeemed invite for {} ({:?}).",
+                                                                r.principal_id, r.role
+                                                            )
+                                                        }
+                                                        Err(e) => {
+                                                            format!("Redeem invite failed: {e}")
+                                                        }
+                                                    };
+                                                },
+                                            );
+                                        }
+                                    }))
+                                    .child("Redeem"),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("roam-invite-revoke-{inv_idx}")))
+                                    .px_2()
+                                    .py(gpui::px(1.0))
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_recessed))
+                                    .border_1()
+                                    .border_color(rgba8(chrome.status_warn))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.status_warn))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(dir) = this.shell.daemon_state_dir() {
+                                            let req = srx_proto::RoamInviteRevokeReq {
+                                                invite_id: inv_id.clone(),
+                                                is_tv_kiosk: false,
+                                            };
+                                            spawn_plugin_rpc(
+                                                cx,
+                                                move || {
+                                                    crate::daemon::DesktopDaemonClient::new(dir)
+                                                        .roam_invite_revoke(&req)
+                                                },
+                                                |this, res| {
+                                                    this.status_message = match res {
+                                                        Ok(_) => "Revoked Roam invite.".to_owned(),
+                                                        Err(e) => {
+                                                            format!("Revoke invite failed: {e}")
+                                                        }
+                                                    };
+                                                },
+                                            );
+                                        }
+                                    }))
+                                    .child("Revoke"),
+                            ),
                     )
                 }),
         );

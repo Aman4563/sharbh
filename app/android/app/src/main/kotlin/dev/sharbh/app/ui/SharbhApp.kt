@@ -5187,6 +5187,16 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                             .onFailure { notice = it.message }
                     }
                 }) { Text("Apply Plugins") }
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { client.joinRoamPresence("Android") }
+                            .onSuccess {
+                                notice = "Checked in"
+                                refreshTick++
+                            }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("Check In") }
                 OutlinedButton(onClick = { refreshTick++ }) { Text("Refresh") }
             }
         } else {

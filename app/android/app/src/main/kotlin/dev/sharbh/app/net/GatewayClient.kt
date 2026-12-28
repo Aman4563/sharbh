@@ -1887,6 +1887,20 @@ class GatewayClient(
         return postRaw("/api/v1/roam/handoff", body)
     }
 
+    fun joinRoamPresence(displayName: String = "Mobile", sessionId: String = "default"): String {
+        ensureWritable()
+        val member = JSONObject()
+            .put("principal_id", "mobile-${displayName.lowercase()}")
+            .put("display_name", displayName)
+            .put("is_agent", false)
+            .put("role", 2)
+            .put("last_seen_ns", 0L)
+        val body = JSONObject()
+            .put("session_id", sessionId)
+            .put("member", member)
+        return postRaw("/api/v1/roam/presence", body)
+    }
+
     companion object {
         const val MAX_MEDIA_BLOB_BYTES: Int = 10 * 1024 * 1024
         private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")

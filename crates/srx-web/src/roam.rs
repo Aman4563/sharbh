@@ -310,7 +310,8 @@ pub fn render_roam_places_live(
 <form method=\"post\" action=\"/places/move\">\
 <input type=\"hidden\" name=\"place_id\" value=\"{id}\">\
 <label>Parent <select name=\"target_parent_id\">{place_options}</select></label>\
-<button type=\"submit\">Move</button></form>",
+<button type=\"submit\">Move</button>\
+<button type=\"submit\" name=\"dry_run\" value=\"1\">Preview Move</button></form>",
                 id = esc(&p.place_id)
             )
         };
@@ -373,6 +374,11 @@ pub fn render_roam_places_live(
 </select></label>\
 <label>Mode <select name=\"inherit_mode\"><option value=\"override_here\" selected>OverrideHere</option><option value=\"inherit\">Inherit</option><option value=\"disable_here\">DisableHere</option></select></label>\
 <button type=\"submit\">Create Thing</button></form></section>\
+<section><h2>Check In (Presence)</h2>\
+<form method=\"post\" action=\"/presence/join\">\
+<label>Display Name <input name=\"display_name\" required></label>\
+<label>Role <select name=\"role\"><option value=\"viewer\">viewer</option><option value=\"participant\" selected>participant</option><option value=\"editor\">editor</option></select></label>\
+<button type=\"submit\">Check In</button></form></section>\
 <section><h2>Effective Things ({})</h2><ul>{thing_list}</ul></section>",
             esc(selected_place),
             resolved.len(),
@@ -655,6 +661,89 @@ pub fn render_roam_invite_landing(slug: &str, invite: Option<&srx_proto::RoamInv
     page_shell("Invite", &body)
 }
 
+/// Renders `GET /widgets` with live declarative Widget Things (`0 B JS`).
+pub fn render_roam_widgets_live(
+    places: &[srx_proto::RoamPlaceDto],
+    widgets: &[srx_proto::RoamThingDto],
+) -> String {
+    let mut place_opts = String::new();
+    for p in places {
+        if !p.archived {
+            place_opts.push_str(&format!(
+                "<option value=\"{id}\">{id} — {}</option>",
+                esc(&p.title),
+                id = esc(&p.place_id)
+            ));
+        }
+    }
+    if place_opts.is_empty() {
+        place_opts.push_str("<option value=\"global\">global — Global</option>");
+    }
+    let mut cards = String::new();
+    for w in widgets {
+        cards.push_str(&format!(
+            "<li><strong>{}</strong> [<code>{}</code>] — <code>{}</code> (download confirmation required)</li>",
+            esc(&w.title),
+            esc(&w.place_id),
+            esc(&w.payload_json)
+        ));
+    }
+    if cards.is_empty() {
+        cards.push_str("<li>No widgets registered yet.</li>");
+    }
+    page_shell(
+        "Widgets",
+        &format!(
+            "<h1>Declarative Widgets (0 B JS)</h1>\
+<p>All widgets render as declarative UiSlotTree cards with zero arbitrary iframe JavaScript.</p>\
+<p>Downloads require explicit user confirmation.</p>\
+<section><h2>Create Widget</h2>\
+<form method=\"post\" action=\"/things/create\">\
+<input type=\"hidden\" name=\"kind\" value=\"widget\">\
+<input type=\"hidden\" name=\"return_to\" value=\"/widgets\">\
+<label>Title <input name=\"title\" required></label>\
+<label>Place <select name=\"place_id\">{place_opts}</select></label>\
+<button type=\"submit\">Create Widget</button></form></section>\
+<section><h2>Widgets ({})</h2><ul>{cards}</ul></section>",
+            widgets.len()
+        ),
+    )
+}
+
+/// Renders dry-run `MovePreview` confirmation page for `POST /places/move` (`dry_run=1`).
+pub fn render_roam_move_preview(preview: &srx_proto::RoamPlaceMoveResp) -> String {
+    let lost = if preview.lost_inherited_things.is_empty() {
+        "None".to_owned()
+    } else {
+        preview
+            .lost_inherited_things
+            .iter()
+            .map(|t| esc(t))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let old_parent = preview.old_parent_id.as_deref().unwrap_or("none");
+    page_shell(
+        "Move Preview",
+        &format!(
+            "<h1>Place Move Preview</h1>\
+<p>Place: <code>{pid}</code> · Old Parent: <code>{}</code> · Target Parent: <code>{tgt}</code></p>\
+<p>Subtree size: <strong>{}</strong> · Lost principals: <strong>{}</strong> · Lost inherited things: {lost}</p>\
+<form method=\"post\" action=\"/places/move\">\
+<input type=\"hidden\" name=\"place_id\" value=\"{pid}\">\
+<input type=\"hidden\" name=\"target_parent_id\" value=\"{tgt}\">\
+<input type=\"hidden\" name=\"dry_run\" value=\"0\">\
+<button type=\"submit\">Confirm Move</button></form>\
+<p><a href=\"/places\">Cancel</a></p>",
+            esc(old_parent),
+            preview.subtree_size,
+            preview.lost_principals_count,
+            pid = esc(&preview.place_id),
+            tgt = esc(&preview.target_parent_id)
+        ),
+    )
+}
+
 /// Renders `GET /search` with live hits from `srxd`.
 pub fn render_roam_search_live(query: &str, hits: &[srx_proto::RoamMessageHitDto]) -> String {
     let mut html = String::new();
@@ -727,6 +816,8 @@ mod roam_web_tests {
                 &[],
             ),
             render_roam_widgets(),
+            render_roam_widgets_live(&[], &[]),
+            render_roam_move_preview(&srx_proto::RoamPlaceMoveResp::default()),
             render_roam_search("<script>alert(1)</script>"),
             render_roam_plugins(&[], true),
             render_roam_steps_live(&srx_proto::RoamStepsInfoResp::default()),

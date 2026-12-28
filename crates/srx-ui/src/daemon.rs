@@ -5007,6 +5007,82 @@ impl DesktopDaemonClient {
         ))
     }
 
+    #[cfg(unix)]
+    pub fn roam_thing_upsert(
+        &self,
+        req: &srx_proto::RoamThingDto,
+    ) -> Result<srx_proto::RoamThingDto, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_THING_UPSERT, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_thing_upsert(
+        &self,
+        _req: &srx_proto::RoamThingDto,
+    ) -> Result<srx_proto::RoamThingDto, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_role_set(
+        &self,
+        req: &srx_proto::RoamRoleSetReq,
+    ) -> Result<srx_proto::RoamRoleSetResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_ROLE_SET, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_role_set(
+        &self,
+        _req: &srx_proto::RoamRoleSetReq,
+    ) -> Result<srx_proto::RoamRoleSetResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_place_move(
+        &self,
+        req: &srx_proto::RoamPlaceMoveReq,
+    ) -> Result<srx_proto::RoamPlaceMoveResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_PLACE_MOVE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_place_move(
+        &self,
+        _req: &srx_proto::RoamPlaceMoveReq,
+    ) -> Result<srx_proto::RoamPlaceMoveResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_search_messages(
+        &self,
+        req: &srx_proto::RoamSearchMessagesReq,
+    ) -> Result<srx_proto::RoamSearchMessagesResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_SEARCH_MESSAGES, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_search_messages(
+        &self,
+        _req: &srx_proto::RoamSearchMessagesReq,
+    ) -> Result<srx_proto::RoamSearchMessagesResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     /// Queries `CMD_PROXIMITY_STATUS` (`0x0A0B`), returning the `AirgapLocal` override when air-gapped.
     #[cfg(unix)]
     pub fn query_proximity_status(

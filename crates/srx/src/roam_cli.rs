@@ -172,10 +172,12 @@ pub enum RoamAction {
         #[arg(long)]
         json: bool,
     },
-    /// List live Presence participants in a session.
+    /// List live Presence participants in a session or check in via `--join`.
     Presence {
         #[arg(long, default_value = "default")]
         session: String,
+        #[arg(long)]
+        join: Option<String>,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -1109,17 +1111,34 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
         }
         RoamAction::Presence {
             session,
+            join,
             state_dir,
             json,
         } => {
             let sd = state_dir.unwrap_or_else(default_state_dir);
+            let member = join.map(|name| {
+                let slug: String = name
+                    .to_ascii_lowercase()
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                    .collect();
+                srx_proto::RoamPresenceDto {
+                    principal_id: format!("cli-{}", if slug.is_empty() { "user" } else { &slug }),
+                    display_name: name,
+                    is_agent: false,
+                    role: RoamRole::Participant,
+                    cursor_x: None,
+                    cursor_y: None,
+                    last_seen_ns: 0,
+                }
+            });
             let resp: RoamPresenceSyncResp = rpc_call(
                 &sd,
                 SocketPlane::Client,
                 CMD_ROAM_PRESENCE_SYNC,
                 &RoamPresenceSyncReq {
                     session_id: session,
-                    member: None,
+                    member,
                 },
             )?;
             emit_roam(

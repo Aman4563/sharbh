@@ -3263,6 +3263,9 @@ public struct RoamSheetView: View {
                     Button("Create Participant Invite") {
                         Task { await store.createRoamInvite() }
                     }
+                    Button("Check In") {
+                        Task { await store.joinRoamPresence() }
+                    }
                     Button("Refresh Roam") {
                         Task { await store.refreshRoam() }
                     }

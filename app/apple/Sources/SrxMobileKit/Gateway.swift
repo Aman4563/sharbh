@@ -2317,4 +2317,22 @@ public final class GatewayClient: @unchecked Sendable {
             ]
         )
     }
+
+    /// Checks this mobile participant into Roam presence (`POST /api/v1/roam/presence`, blocked in TV kiosk mode).
+    public func joinRoamPresence(displayName: String = "Mobile", sessionId: String = "default") async throws -> Data {
+        try ensureWritable()
+        return try await postData(
+            "/api/v1/roam/presence",
+            body: [
+                "session_id": sessionId,
+                "member": [
+                    "principal_id": "mobile-\(displayName.lowercased())",
+                    "display_name": displayName,
+                    "is_agent": false,
+                    "role": 2,
+                    "last_seen_ns": 0,
+                ],
+            ]
+        )
+    }
 }

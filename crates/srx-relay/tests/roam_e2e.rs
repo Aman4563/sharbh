@@ -100,6 +100,13 @@ mod unix_roam_relay_tests {
             "# Hello\n\n## Usage\nRun it.\n\n## Extra\nTail.\n",
         )
         .unwrap_or_else(|e| panic!("write readme: {e}"));
+        std::fs::create_dir_all(inst_dir.join("docs"))
+            .unwrap_or_else(|e| panic!("mkdir docs: {e}"));
+        std::fs::write(
+            inst_dir.join("docs/guide.md"),
+            "# Guide\n\n## Details\nSubdoc body.\n",
+        )
+        .unwrap_or_else(|e| panic!("write guide.md: {e}"));
 
         let shared_dir = state_dir.join("shared-plugins/acme-hello");
         std::fs::create_dir_all(&shared_dir).unwrap_or_else(|e| panic!("mkdir shared: {e}"));
@@ -654,6 +661,24 @@ mod unix_roam_relay_tests {
             .and_then(|arr| arr.iter().find(|p| p["name"] == "acme.dep"))
             .unwrap_or(&Value::Null);
         assert_eq!(dep_on["verdict"], 0, "expected acme.dep Active: {dep_on}");
+
+        // 17. Docs index enumerates plugin docs/*.md subdocs and serves them cleanly
+        let (h, b) = http_post(port, "/api/v1/roam/docs", root_token, "{}").await;
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("acme.hello:guide"),
+            "docs index missing acme.hello:guide: {h} {b}"
+        );
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/docs",
+            root_token,
+            r#"{"doc":"acme.hello:guide","outline":false}"#,
+        )
+        .await;
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("Subdoc body."),
+            "subdoc body missing: {h} {b}"
+        );
 
         shutdown.notify_waiters();
         let _ = srv.await;

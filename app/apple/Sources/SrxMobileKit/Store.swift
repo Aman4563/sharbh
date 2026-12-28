@@ -1752,4 +1752,15 @@ public final class SharbhStore: ObservableObject {
             lastErrorMessage = error.localizedDescription
         }
     }
+
+    public func joinRoamPresence(displayName: String = "iOS") async {
+        guard !client.tvKiosk else { return }
+        do {
+            let _ = try await client.joinRoamPresence(displayName: displayName)
+            orcaNotice = "Checked in as \(displayName)."
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
 }

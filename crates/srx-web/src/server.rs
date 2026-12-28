@@ -4136,13 +4136,35 @@ fn dispatch(
                 body: html.into_bytes(),
             }
         }
-        ("GET", "/widgets") => HttpResponse {
-            status: 200,
-            reason: "OK",
-            content_type: "text/html; charset=utf-8",
-            headers: document_headers(),
-            body: crate::roam::render_roam_widgets().into_bytes(),
-        },
+        ("GET", "/widgets") => {
+            let html = if let Some(sd) = cfg.state_dir.as_deref()
+                && let Ok(resp) =
+                    crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceListResp>(
+                        sd,
+                        srx_proto::CMD_ROAM_PLACE_LIST,
+                        Some(&srx_proto::RoamPlaceListReq {
+                            include_archived: false,
+                            include_config_things: false,
+                            limit: 100,
+                        }),
+                    ) {
+                let widgets: Vec<_> = resp
+                    .things
+                    .into_iter()
+                    .filter(|t| t.kind == srx_proto::RoamThingKind::Widget)
+                    .collect();
+                crate::roam::render_roam_widgets_live(&resp.places, &widgets)
+            } else {
+                crate::roam::render_roam_widgets()
+            };
+            HttpResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/html; charset=utf-8",
+                headers: document_headers(),
+                body: html.into_bytes(),
+            }
+        }
         ("GET", "/search") => {
             let q = req.query.get("q").map(String::as_str).unwrap_or("");
             let html = if !q.is_empty()
@@ -4174,6 +4196,7 @@ fn dispatch(
                 || path == "/places/move"
                 || path == "/places/archive"
                 || path == "/things/create"
+                || path == "/presence/join"
                 || path == "/invites/create"
                 || path == "/invites/revoke"
                 || path == "/roles/set"
@@ -4251,22 +4274,81 @@ fn dispatch(
                     (Some(pid), Some(target))
                         if !pid.trim().is_empty() && !target.trim().is_empty() =>
                     {
-                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceMoveResp>(
+                        let dry_run = form.get("dry_run").is_some_and(|v| v == "1" || v == "true");
+                        let res = crate::daemon::call_daemon_roam_json::<
+                            _,
+                            srx_proto::RoamPlaceMoveResp,
+                        >(
                             sd,
                             srx_proto::CMD_ROAM_PLACE_MOVE,
                             Some(&srx_proto::RoamPlaceMoveReq {
                                 place_id: pid.clone(),
                                 target_parent_id: target.clone(),
-                                dry_run: false,
+                                dry_run,
                                 is_tv_kiosk: false,
                             }),
-                        )
-                        .map(|_| "/places".to_owned())
+                        );
+                        if dry_run {
+                            return match res {
+                                Ok(preview) => HttpResponse {
+                                    status: 200,
+                                    reason: "OK",
+                                    content_type: "text/html; charset=utf-8",
+                                    headers: document_headers(),
+                                    body: crate::roam::render_roam_move_preview(&preview)
+                                        .into_bytes(),
+                                },
+                                Err(err) => HttpResponse::err_html(cfg.egress, &err),
+                            };
+                        }
+                        res.map(|_| "/places".to_owned())
                     }
                     _ => Err(WebError::BadRequest(
                         "place_id and target_parent_id are required.".to_owned(),
                     )),
                 },
+                "/presence/join" => {
+                    let display_name = form
+                        .get("display_name")
+                        .map(String::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    if display_name.is_empty() {
+                        Err(WebError::BadRequest(
+                            "display_name must not be empty.".to_owned(),
+                        ))
+                    } else {
+                        let role = match form.get("role").map(String::as_str) {
+                            Some("viewer") => srx_proto::RoamRole::Viewer,
+                            Some("editor") => srx_proto::RoamRole::Editor,
+                            _ => srx_proto::RoamRole::Participant,
+                        };
+                        let slug: String = display_name
+                            .to_ascii_lowercase()
+                            .chars()
+                            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                            .collect();
+                        let principal_id =
+                            format!("web-{}", if slug.is_empty() { "user" } else { &slug });
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPresenceSyncResp>(
+                            sd,
+                            srx_proto::CMD_ROAM_PRESENCE_SYNC,
+                            Some(&srx_proto::RoamPresenceSyncReq {
+                                session_id: "default".to_owned(),
+                                member: Some(srx_proto::RoamPresenceDto {
+                                    principal_id,
+                                    display_name: display_name.to_owned(),
+                                    is_agent: false,
+                                    role,
+                                    cursor_x: None,
+                                    cursor_y: None,
+                                    last_seen_ns: now_ns,
+                                }),
+                            }),
+                        )
+                        .map(|_| "/places".to_owned())
+                    }
+                }
                 "/places/archive" => match form.get("place_id") {
                     Some(pid) if !pid.trim().is_empty() => {
                         let restore = form.get("restore").is_some_and(|v| v == "true" || v == "1");
@@ -4328,7 +4410,13 @@ fn dispatch(
                                 updated_ns: now_ns,
                             }),
                         )
-                        .map(|_| "/places?all=1".to_owned())
+                        .map(|_| {
+                            if form.get("return_to").map(String::as_str) == Some("/widgets") {
+                                "/widgets".to_owned()
+                            } else {
+                                "/places?all=1".to_owned()
+                            }
+                        })
                     }
                 }
                 "/roam/plugins/toggle" => match form.get("name") {

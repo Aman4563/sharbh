@@ -950,6 +950,39 @@ impl DaemonRuntime {
         let mut candidates = Vec::new();
         let mut warnings_by_path = std::collections::BTreeMap::new();
         let mut refused = Vec::new();
+        for src in policy.allow_sources.iter().take(16) {
+            let trimmed = src.trim();
+            if trimmed.is_empty()
+                || trimmed.contains("..")
+                || trimmed
+                    .chars()
+                    .any(|c| c.is_control() || srx_proto::is_bidi_override(c))
+            {
+                continue;
+            }
+            let src_path = std::path::Path::new(trimmed);
+            if src_path.is_absolute() && Self::is_non_symlink_dir(src_path) {
+                Self::scan_roam_plugin_dir(
+                    src_path,
+                    srx_proto::RoamPluginSourceKind::DevicePolicy,
+                    &policy,
+                    &mut candidates,
+                    &mut warnings_by_path,
+                    &mut refused,
+                );
+            }
+        }
+        let owner_dir = self.config.state_dir.join("owner-plugins");
+        if Self::is_non_symlink_dir(&owner_dir) {
+            Self::scan_roam_plugin_dir(
+                &owner_dir,
+                srx_proto::RoamPluginSourceKind::OwnerSource,
+                &policy,
+                &mut candidates,
+                &mut warnings_by_path,
+                &mut refused,
+            );
+        }
         if policy.own_folder {
             Self::scan_roam_plugin_dir(
                 &self.config.state_dir.join("plugins"),
@@ -1238,16 +1271,50 @@ impl DaemonRuntime {
                 "Unknown Roam doc '{doc_id}'"
             )));
         }
-        let docs = list
-            .plugins
-            .into_iter()
-            .map(|p| srx_proto::RoamDocSummaryDto {
-                id: p.name,
-                title: p.title,
-                description: p.description,
-                state: format!("{:?}", p.verdict),
-            })
-            .collect();
+        let mut docs = Vec::with_capacity(list.plugins.len());
+        for p in list.plugins {
+            let state = format!("{:?}", p.verdict);
+            docs.push(srx_proto::RoamDocSummaryDto {
+                id: p.name.clone(),
+                title: p.title.clone(),
+                description: p.description.clone(),
+                state: state.clone(),
+            });
+            if !p.path.starts_with("builtin://")
+                && p.verdict != srx_proto::RoamPluginVerdict::Refused
+            {
+                let docs_dir = std::path::Path::new(&p.path).join("docs");
+                if Self::is_non_symlink_dir(&docs_dir)
+                    && let Ok(entries) = std::fs::read_dir(&docs_dir)
+                {
+                    let mut md_files: Vec<(String, std::path::PathBuf)> = entries
+                        .flatten()
+                        .filter_map(|e| {
+                            let path = e.path();
+                            let name = path.file_name()?.to_str()?;
+                            let stem = name.strip_suffix(".md")?;
+                            if !Self::is_valid_roam_subdoc_name(stem) {
+                                return None;
+                            }
+                            let meta = std::fs::symlink_metadata(&path).ok()?;
+                            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                                return None;
+                            }
+                            Some((stem.to_owned(), path))
+                        })
+                        .collect();
+                    md_files.sort_by(|a, b| a.0.cmp(&b.0));
+                    for (stem, _) in md_files.into_iter().take(16) {
+                        docs.push(srx_proto::RoamDocSummaryDto {
+                            id: format!("{}:{stem}", p.name),
+                            title: format!("{} · {stem}", p.title),
+                            description: format!("Subdoc docs/{stem}.md"),
+                            state: state.clone(),
+                        });
+                    }
+                }
+            }
+        }
         Ok(srx_proto::RoamDocsResp {
             docs,
             headings: Vec::new(),
@@ -1963,6 +2030,68 @@ mod roam_daemon_tests {
             find(&list_on, "acme.b").verdict,
             srx_proto::RoamPluginVerdict::Active
         );
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
+    }
+
+    #[test]
+    fn allow_sources_owner_plugins_and_subdoc_index_discovery()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("allow-sources-subdocs")?;
+        let state = rt.config.state_dir.clone();
+
+        let policy_src = base.join("policy-plugins");
+        let pol_pkg = policy_src.join("acme-pol");
+        std::fs::create_dir_all(&pol_pkg)?;
+        std::fs::write(
+            pol_pkg.join("plugin.json"),
+            r#"{"name":"acme.pol","version":"1.0.0","title":"Pol","description":"Device policy plugin."}"#,
+        )?;
+
+        let owner_pkg = state.join("owner-plugins/acme-owner");
+        std::fs::create_dir_all(owner_pkg.join("docs"))?;
+        std::fs::write(
+            owner_pkg.join("plugin.json"),
+            r#"{"name":"acme.owner","version":"1.0.0","title":"Owner","description":"Owner plugin."}"#,
+        )?;
+        std::fs::write(
+            owner_pkg.join("docs/guide.md"),
+            "# Guide\n\n## Details\nOwner subdoc body.\n",
+        )?;
+
+        let policy_json = serde_json::json!({
+            "own_folder": true,
+            "allow_sources": [policy_src.display().to_string(), "relative/ignored", "/tmp/../bad"],
+            "required_plugins": [],
+            "denied_plugins": [],
+        });
+        std::fs::write(
+            state.join("device-policy.json"),
+            serde_json::to_vec(&policy_json)?,
+        )?;
+
+        let list = rt.handle_roam_plugin_list()?;
+        assert!(list.plugins.iter().any(|p| {
+            p.name == "acme.pol"
+                && p.source == srx_proto::RoamPluginSourceKind::DevicePolicy
+                && p.required
+                && p.verdict == srx_proto::RoamPluginVerdict::Active
+        }));
+        assert!(list.plugins.iter().any(|p| {
+            p.name == "acme.owner"
+                && p.source == srx_proto::RoamPluginSourceKind::OwnerSource
+                && p.verdict == srx_proto::RoamPluginVerdict::Active
+        }));
+
+        let idx = rt.handle_roam_docs_read(&srx_proto::RoamDocsReq::default())?;
+        assert!(idx.docs.iter().any(|d| d.id == "acme.owner:guide"));
+        let sub = rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+            doc: Some("acme.owner:guide".to_owned()),
+            outline: false,
+            section: None,
+        })?;
+        assert!(sub.body.contains("Owner subdoc body."));
 
         let _ = std::fs::remove_dir_all(base);
         Ok(())

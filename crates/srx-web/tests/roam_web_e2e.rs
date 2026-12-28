@@ -334,6 +334,50 @@ mod unix_roam_web_e2e {
         assert_zero_js(&doc_sec, "/roam/docs section");
         assert!(doc_sec.body.contains("Overview"));
 
+        // 3b. Live presence check-in, declarative web widget creation, and dry-run MovePreview.
+        let pr_post = call(
+            &server,
+            addr,
+            "POST",
+            "/presence/join",
+            &form_hdr,
+            "display_name=WebOp&role=participant",
+        );
+        assert_eq!(pr_post.status, 303, "presence/join: {} {}", pr_post.head, pr_post.body);
+        assert_eq!(location_header(&pr_post.head), Some("/places"));
+        let pr_page = call(&server, addr, "GET", "/places", &auth_hdr, "");
+        assert_zero_js(&pr_page, "/places after presence/join");
+        assert!(
+            pr_page.body.contains("Presence: 1 (WebOp)"),
+            "missing WebOp presence in /places: {}",
+            pr_page.body
+        );
+
+        let w_post = call(
+            &server,
+            addr,
+            "POST",
+            "/things/create",
+            &form_hdr,
+            "title=BuildWidget&place_id=global&kind=widget&return_to=/widgets",
+        );
+        assert_eq!(w_post.status, 303);
+        assert_eq!(location_header(&w_post.head), Some("/widgets"));
+        let w_page = call(&server, addr, "GET", "/widgets", &auth_hdr, "");
+        assert_zero_js(&w_page, "/widgets live");
+        assert!(w_page.body.contains("BuildWidget"));
+
+        let mv_prev = call(
+            &server,
+            addr,
+            "POST",
+            "/places/move",
+            &form_hdr,
+            &format!("place_id={new_place_id}&target_parent_id=global&dry_run=1"),
+        );
+        assert_zero_js(&mv_prev, "/places/move dry_run=1");
+        assert!(mv_prev.body.contains("Confirm Move"));
+
         // 4. Canvas append -> visible, undo -> gone.
         let c_add = call(
             &server,

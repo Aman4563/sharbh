@@ -5271,28 +5271,67 @@ pub fn dispatch_submitted_line(
                                 }
                             }
                         },
-                        "/presence" => {
-                            let sid = parts.next().unwrap_or("default").to_owned();
-                            match b.roam_presence_sync(&srx_proto::RoamPresenceSyncReq {
-                                session_id: sid,
-                                member: None,
-                            }) {
-                                Ok(resp) => {
-                                    app.push_chat_line(&format!(
-                                        "[roam] presence session={} count={}",
-                                        resp.session_id,
-                                        resp.members.len()
-                                    ));
-                                    for m in resp.members.iter().take(12) {
-                                        app.push_chat_line(&format!(
-                                            "  {} ({:?})",
-                                            m.display_name, m.role
-                                        ));
+                        "/presence" => match parts.next() {
+                            Some("join") => {
+                                if let Some(name) = parts.next() {
+                                    let sid = parts.next().unwrap_or("default").to_owned();
+                                    let slug: String = name
+                                        .to_ascii_lowercase()
+                                        .chars()
+                                        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                                        .collect();
+                                    let principal_id = format!(
+                                        "tui-{}",
+                                        if slug.is_empty() { "user" } else { &slug }
+                                    );
+                                    match b.roam_presence_sync(&srx_proto::RoamPresenceSyncReq {
+                                        session_id: sid,
+                                        member: Some(srx_proto::RoamPresenceDto {
+                                            principal_id,
+                                            display_name: name.to_owned(),
+                                            is_agent: false,
+                                            role: srx_proto::RoamRole::Participant,
+                                            cursor_x: None,
+                                            cursor_y: None,
+                                            last_seen_ns: 0,
+                                        }),
+                                    }) {
+                                        Ok(resp) => app.push_chat_line(&format!(
+                                            "[roam] joined presence session={} count={}",
+                                            resp.session_id,
+                                            resp.members.len()
+                                        )),
+                                        Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                                     }
+                                } else {
+                                    app.push_chat_line(
+                                        "[roam] usage: /presence join <display_name> [session_id]",
+                                    );
                                 }
-                                Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                             }
-                        }
+                            other => {
+                                let sid = other.unwrap_or("default").to_owned();
+                                match b.roam_presence_sync(&srx_proto::RoamPresenceSyncReq {
+                                    session_id: sid,
+                                    member: None,
+                                }) {
+                                    Ok(resp) => {
+                                        app.push_chat_line(&format!(
+                                            "[roam] presence session={} count={}",
+                                            resp.session_id,
+                                            resp.members.len()
+                                        ));
+                                        for m in resp.members.iter().take(12) {
+                                            app.push_chat_line(&format!(
+                                                "  {} ({:?})",
+                                                m.display_name, m.role
+                                            ));
+                                        }
+                                    }
+                                    Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                }
+                            }
+                        },
                         "/roam-handoff" => {
                             if let Some(sid) = parts.next() {
                                 let summary = parts.collect::<Vec<_>>().join(" ");

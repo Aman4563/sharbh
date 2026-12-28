@@ -1513,6 +1513,7 @@ fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned()
                 ("func redeemRoamInvite", "/api/v1/roam/invites/redeem"),
                 ("func createRoamInboxRequest", "/api/v1/roam/inbox/respond"),
                 ("func handoffRoamSession", "/api/v1/roam/handoff"),
+                ("func joinRoamPresence", "/api/v1/roam/presence"),
                 ("func applyRoamPlugins", "/api/v1/roam/plugins/apply"),
                 ("func syncRoamOnboarding", "/api/v1/roam/onboarding"),
                 ("func canvasOp", "/api/v1/roam/canvas"),
@@ -1526,6 +1527,7 @@ fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned()
                 ("fun redeemRoamInvite", "/api/v1/roam/invites/redeem"),
                 ("fun createRoamInboxRequest", "/api/v1/roam/inbox/respond"),
                 ("fun handoffRoamSession", "/api/v1/roam/handoff"),
+                ("fun joinRoamPresence", "/api/v1/roam/presence"),
                 ("fun applyRoamPlugins", "/api/v1/roam/plugins/apply"),
                 ("fun syncRoamOnboarding", "/api/v1/roam/onboarding"),
                 ("fun canvasOp", "/api/v1/roam/canvas"),
@@ -1536,7 +1538,7 @@ fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned()
             let start = src
                 .find(sig)
                 .unwrap_or_else(|| panic!("{label} missing {sig}"));
-            let window = &src[start..src.len().min(start + 520)];
+            let window = &src[start..src.len().min(start + 640)];
             let guard_pos = window
                 .find("ensureWritable()")
                 .unwrap_or_else(|| panic!("{label} {sig} missing ensureWritable()"));
