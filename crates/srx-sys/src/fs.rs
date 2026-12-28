@@ -981,83 +981,136 @@ pub fn enforce_sqlite_sidecar_custody_0600(db_path: &Path) -> Result<(), SysErro
     let name = db_path.file_name().ok_or_else(|| {
         SysError::PathTraversal(format!("missing db file name: {}", db_path.display()))
     })?;
-    let base = if parent.as_os_str().is_empty() {
-        PathBuf::from(name)
-    } else if let Ok(canon_parent) = std::fs::canonicalize(parent) {
-        canon_parent.join(name)
-    } else {
-        db_path.to_path_buf()
-    };
-    for suffix in ["", "-wal", "-shm", "-journal"] {
-        let mut target_os = base.as_os_str().to_owned();
-        if !suffix.is_empty() {
-            target_os.push(suffix);
-        }
-        enforce_single_sqlite_file_0600(Path::new(&target_os))?;
+    let name_str = name.to_string_lossy();
+    if name_str == "." || name_str == ".." || crate::is_windows_reserved_name(&name_str) {
+        return Err(SysError::PathTraversal(format!(
+            "invalid sqlite db file name: {}",
+            db_path.display()
+        )));
     }
-    Ok(())
-}
-
-fn enforce_single_sqlite_file_0600(target: &Path) -> Result<(), SysError> {
-    use std::io::ErrorKind;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let flags = (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32;
-        match std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(flags)
-            .open(target)
-        {
-            Ok(file) => {
-                let meta = file.metadata().map_err(|e| {
-                    SysError::Io(format!("stat sqlite file `{}`: {e}", target.display()))
-                })?;
-                if !meta.file_type().is_file() {
-                    return Err(SysError::PathTraversal(format!(
-                        "sqlite file is not a regular file: {}",
-                        target.display()
-                    )));
-                }
-                if (meta.permissions().mode() & 0o777) != 0o600 {
-                    file.set_permissions(std::fs::Permissions::from_mode(0o600))
-                        .map_err(|e| {
-                            SysError::Io(format!("chmod 0600 `{}`: {e}", target.display()))
-                        })?;
-                }
+        use rustix::fs::{Mode, OFlags, openat};
+        let dir_fd = openat(
+            rustix::fs::CWD,
+            &parent,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|e| {
+            SysError::PathTraversal(format!(
+                "open sqlite parent `{}` failed: {e}",
+                parent.display()
+            ))
+        })?;
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let mut target_name = name.to_os_string();
+            if !suffix.is_empty() {
+                target_name.push(suffix);
             }
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) if e.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) => {
-                return Err(SysError::PathTraversal(format!(
-                    "sqlite file is a symlink: {}",
-                    target.display()
-                )));
-            }
-            Err(e) => {
-                return Err(SysError::Io(format!(
-                    "open sqlite file `{}` nofollow: {e}",
-                    target.display()
-                )));
-            }
+            enforce_single_sqlite_file_at_0600(&dir_fd, &target_name, &parent)?;
         }
     }
     #[cfg(not(unix))]
     {
-        match std::fs::symlink_metadata(target) {
-            Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+        let base = if parent.as_os_str().is_empty() {
+            PathBuf::from(name)
+        } else if let Ok(canon_parent) = std::fs::canonicalize(parent) {
+            canon_parent.join(name)
+        } else {
+            db_path.to_path_buf()
+        };
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let mut target_os = base.as_os_str().to_owned();
+            if !suffix.is_empty() {
+                target_os.push(suffix);
+            }
+            enforce_single_sqlite_file_nonunix(Path::new(&target_os))?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn enforce_single_sqlite_file_at_0600(
+    dir_fd: &rustix::fd::OwnedFd,
+    target_name: &std::ffi::OsStr,
+    parent: &Path,
+) -> Result<(), SysError> {
+    use rustix::fs::{Mode, OFlags, openat};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    match openat(dir_fd, target_name, flags, Mode::empty()) {
+        Ok(fd) => {
+            let file = std::fs::File::from(fd);
+            let meta = file.metadata().map_err(|e| {
+                SysError::Io(format!(
+                    "stat sqlite file `{}/{}`: {e}",
+                    parent.display(),
+                    target_name.to_string_lossy()
+                ))
+            })?;
+            if !meta.file_type().is_file() {
                 return Err(SysError::PathTraversal(format!(
-                    "sqlite file must be regular non-symlink: {}",
-                    target.display()
+                    "sqlite file is not a regular file: {}/{}",
+                    parent.display(),
+                    target_name.to_string_lossy()
                 )));
             }
-            Ok(_) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(SysError::Io(format!(
-                    "stat sqlite file `{}`: {e}",
-                    target.display()
+            if meta.nlink() > 1 {
+                return Err(SysError::PathTraversal(format!(
+                    "sqlite file has multiple hardlinks: {}/{}",
+                    parent.display(),
+                    target_name.to_string_lossy()
                 )));
             }
+            if (meta.permissions().mode() & 0o7777) != 0o600 {
+                file.set_permissions(std::fs::Permissions::from_mode(0o600))
+                    .map_err(|e| {
+                        SysError::Io(format!(
+                            "chmod 0600 `{}/{}`: {e}",
+                            parent.display(),
+                            target_name.to_string_lossy()
+                        ))
+                    })?;
+            }
+        }
+        Err(rustix::io::Errno::NOENT) => {}
+        Err(rustix::io::Errno::LOOP | rustix::io::Errno::NOTDIR) => {
+            return Err(SysError::PathTraversal(format!(
+                "sqlite file is a symlink or invalid type: {}/{}",
+                parent.display(),
+                target_name.to_string_lossy()
+            )));
+        }
+        Err(e) => {
+            return Err(SysError::Io(format!(
+                "open sqlite file `{}/{}` nofollow: {e}",
+                parent.display(),
+                target_name.to_string_lossy()
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn enforce_single_sqlite_file_nonunix(target: &Path) -> Result<(), SysError> {
+    use std::io::ErrorKind;
+    match std::fs::symlink_metadata(target) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(SysError::PathTraversal(format!(
+                "sqlite file must be regular non-symlink: {}",
+                target.display()
+            )));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(SysError::Io(format!(
+                "stat sqlite file `{}`: {e}",
+                target.display()
+            )));
         }
     }
     Ok(())
@@ -1288,6 +1341,47 @@ mod fs_atomic_tests {
         assert!(
             super::enforce_sqlite_sidecar_custody_0600(std::path::Path::new("../bad.db")).is_err()
         );
+        assert!(
+            super::enforce_sqlite_sidecar_custody_0600(&confined.as_path().join("CON.db")).is_err()
+        );
+        assert!(
+            super::enforce_sqlite_sidecar_custody_0600(&confined.as_path().join("NUL")).is_err()
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::remove_file(&shm);
+            let sticky_db = confined.as_path().join("sticky.db");
+            fs::write(&sticky_db, b"db").unwrap_or_else(|e| panic!("write sticky: {e}"));
+            fs::set_permissions(&sticky_db, fs::Permissions::from_mode(0o1600))
+                .unwrap_or_else(|e| panic!("chmod sticky: {e}"));
+            assert!(super::enforce_sqlite_sidecar_custody_0600(&sticky_db).is_ok());
+            assert_eq!(
+                fs::metadata(&sticky_db)
+                    .unwrap_or_else(|e| panic!("stat sticky: {e}"))
+                    .permissions()
+                    .mode()
+                    & 0o7777,
+                0o600
+            );
+
+            let hl_target = confined.as_path().join("hl_outside.bin");
+            let hl_wal = confined.as_path().join("sticky.db-wal");
+            fs::write(&hl_target, b"keep").unwrap_or_else(|e| panic!("write hl target: {e}"));
+            fs::set_permissions(&hl_target, fs::Permissions::from_mode(0o644))
+                .unwrap_or_else(|e| panic!("chmod hl target: {e}"));
+            fs::hard_link(&hl_target, &hl_wal).unwrap_or_else(|e| panic!("hard_link: {e}"));
+            assert!(super::enforce_sqlite_sidecar_custody_0600(&sticky_db).is_err());
+            assert_eq!(
+                fs::metadata(&hl_target)
+                    .unwrap_or_else(|e| panic!("stat hl target: {e}"))
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o644
+            );
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }
