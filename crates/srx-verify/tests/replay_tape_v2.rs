@@ -1,12 +1,12 @@
 //! `Tier 1` tests for `ReplayTapeV2`, canonical env, and `>= 25` offline `/branch` stub replays (`FRT-CUJ-1`).
 
 use srx_proto::ReplayExecMode;
+use srx_verify::replay_tape::{REPLAY_TAPE_V2_SCHEMA_VERSION, record_replay_tape_v2};
 use srx_verify::{
-    CANONICAL_LC_ALL, CANONICAL_TZ, REPLAY_TAPE_V2_MAGIC, REPLAY_TAPE_V2_SCHEMA_VERSION,
-    RawTurnV2Input, ReplayTapeV2Meta, VERIFY_CACHE_V2_PREFIX, VerifyError,
-    build_canonical_replay_env, compute_normalized_output_sha256, fork_replay_tape_v2,
-    normalize_live_output, record_replay_tape_v2, replay_tape_v2_offline,
-    validate_canonical_replay_env, verify_cache_v2_key,
+    CANONICAL_LC_ALL, CANONICAL_TZ, REPLAY_TAPE_V2_MAGIC, RawTurnV2Input, ReplayTapeV2Meta,
+    VERIFY_CACHE_V2_PREFIX, VerifyError, build_canonical_replay_env,
+    compute_normalized_output_sha256, fork_replay_tape_v2, normalize_live_output,
+    replay_tape_v2_offline, validate_canonical_replay_env, verify_cache_v2_key,
 };
 
 fn sample_meta(fork_turn_seq: u64) -> ReplayTapeV2Meta {

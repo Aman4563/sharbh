@@ -110,10 +110,9 @@ pub use replay::{
 };
 pub use replay_tape::{
     CANONICAL_LC_ALL, CANONICAL_TZ, MAX_REPLAY_V2_OUTPUT_BYTES, MAX_REPLAY_V2_TURNS,
-    REPLAY_TAPE_V2_MAGIC, REPLAY_TAPE_V2_SCHEMA_VERSION, RawTurnV2Input, ReplayTapeV2,
-    ReplayTapeV2Meta, ReplayTurnV2, ReplayV2Outcome, VERIFY_CACHE_V2_PREFIX,
+    REPLAY_TAPE_V2_MAGIC, RawTurnV2Input, ReplayTapeV2Meta, ReplayTurnV2, VERIFY_CACHE_V2_PREFIX,
     build_canonical_replay_env, compute_env_canon_sha256, compute_normalized_output_sha256,
-    fork_replay_tape_v2, normalize_live_output, record_replay_tape_v2, replay_tape_v2_offline,
+    fork_replay_tape_v2, normalize_live_output, replay_tape_v2_offline,
     validate_canonical_replay_env, verify_cache_v2_key,
 };
 pub use sarif::{
