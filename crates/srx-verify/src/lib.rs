@@ -105,9 +105,8 @@ pub use quality::{
 };
 pub use replay::{
     MAX_REPLAY_TURNS, MAX_SHADOW_OUTBOX_ENTRIES, MAX_TURN_OUTPUT_BYTES, REPLAY_TAPE_SCHEMA_VERSION,
-    REPLAY_TAPE_V2_SCHEMA_VERSION, RawTurnInput, ReplayOutcome, ReplayTape, ReplayTapeV2,
-    ReplayTurn, ReplayV2Outcome, compute_replay_tape_v2_blake3, record_replay_tape,
-    record_replay_tape_v2, replay_tape_offline, verify_replay_tape_v2,
+    RawTurnInput, ReplayOutcome, ReplayTape, ReplayTurn, compute_replay_tape_v2_blake3,
+    record_replay_tape, replay_tape_offline, verify_replay_tape_v2,
 };
 pub use replay_tape::{
     CANONICAL_LC_ALL, CANONICAL_TZ, MAX_REPLAY_V2_OUTPUT_BYTES, MAX_REPLAY_V2_TURNS,

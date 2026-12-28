@@ -1,7 +1,7 @@
 use srx_proto::{ReplayExecMode, ReplayTurnRecordV2, ShadowOutboxEntry, ShadowOutboxState};
-use srx_verify::{
-    REPLAY_TAPE_V2_SCHEMA_VERSION, ReplayTapeV2, VerifyError, record_replay_tape_v2,
-    verify_replay_tape_v2,
+use srx_verify::VerifyError;
+use srx_verify::replay::{
+    REPLAY_TAPE_V2_SCHEMA_VERSION, ReplayTapeV2, record_replay_tape_v2, verify_replay_tape_v2,
 };
 
 fn sample_turn(turn_seq: u64, exec_mode: ReplayExecMode) -> ReplayTurnRecordV2 {
