@@ -3,6 +3,7 @@
 //! All geometry math delegates to `srx_kit::tabs` (`ChromeLayoutSolver`, `TabStripState`,
 //! `evaluate_two_finger_swipe`) so desktop, web, mobile, and TUI share one source of truth.
 
+use crate::gpui::assets::icon;
 use crate::gpui::tokens::{chrome_border_ref, morph_chrome_bg_palette, rgba8};
 use crate::gpui_app::SharbhDesktopView;
 use gpui::{
@@ -12,7 +13,7 @@ use gpui::{
 use srx_kit::{
     APPROVAL_BEACON_SLOT_PX, BASE_TOP_BAR_HEIGHT_PX, ChromeLayoutInput, ChromeLayoutSolver,
     EDGE_HOT_ZONE_PX, HOVER_CLOSE_DELAY_MS, HOVER_OPEN_DELAY_MS, SwipeDecision,
-    TabStripOrientation, TabStripRevealTrigger, TabStripState, TabStripVisibility,
+    TabStripOrientation, TabStripRevealTrigger, TabStripState, TabStripVisibility, WorkspaceMode,
     evaluate_two_finger_swipe,
 };
 
@@ -149,7 +150,7 @@ pub fn render_integrated_top_bar(
     let layout = ChromeLayoutSolver::solve(ChromeLayoutInput {
         viewport_width_px,
         rail_width_px: view.rail_width_px,
-        fixed_right_chrome_px: APPROVAL_BEACON_SLOT_PX + 180.0,
+        fixed_right_chrome_px: APPROVAL_BEACON_SLOT_PX + 360.0,
         dynamic_type_scale: 1.0,
         is_macos: cfg!(target_os = "macos"),
         is_fullscreen,
@@ -222,11 +223,14 @@ pub fn render_integrated_top_bar(
     }
 
     let beacon_slot = div()
+        .id("btn-titlebar-approval-beacon")
+        .debug_selector(|| "btn-titlebar-approval-beacon".to_owned())
         .flex()
         .flex_row()
         .items_center()
         .justify_end()
         .w(px(APPROVAL_BEACON_SLOT_PX))
+        .h(px(26.0))
         .flex_shrink_0()
         .when(pending > 0, |el| {
             el.child(
@@ -248,6 +252,8 @@ pub fn render_integrated_top_bar(
             )
         });
 
+    let is_thread = view.shell.layout.mode == WorkspaceMode::ThreadFirst;
+    let is_ide = view.shell.layout.mode == WorkspaceMode::IdeFull;
     let drawer_toggles = div()
         .flex()
         .flex_row()
@@ -256,8 +262,88 @@ pub fn render_integrated_top_bar(
         .flex_shrink_0()
         .child(
             div()
+                .id("btn-titlebar-palette")
+                .debug_selector(|| "btn-titlebar-palette".to_owned())
+                .px_1p5()
+                .py_1()
+                .rounded(px(6.0))
+                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                .text_xs()
+                .text_color(rgba8(chrome.fg_secondary))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.open_palette();
+                    cx.notify();
+                }))
+                .child("⌘K"),
+        )
+        .child(
+            div()
+                .id("btn-mode-thread")
+                .debug_selector(|| "btn-mode-thread".to_owned())
+                .px_1p5()
+                .py_1()
+                .rounded(px(6.0))
+                .when(is_thread, |el| el.bg(rgba8(chrome.bg_selection)))
+                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                .text_xs()
+                .text_color(rgba8(if is_thread {
+                    chrome.accent_primary
+                } else {
+                    chrome.fg_secondary
+                }))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set_workspace_mode(WorkspaceMode::ThreadFirst);
+                    cx.notify();
+                }))
+                .child("Focus"),
+        )
+        .child(
+            div()
+                .id("btn-mode-ide")
+                .debug_selector(|| "btn-mode-ide".to_owned())
+                .px_1p5()
+                .py_1()
+                .rounded(px(6.0))
+                .when(is_ide, |el| el.bg(rgba8(chrome.bg_selection)))
+                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                .text_xs()
+                .text_color(rgba8(if is_ide {
+                    chrome.accent_primary
+                } else {
+                    chrome.fg_secondary
+                }))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.set_workspace_mode(WorkspaceMode::IdeFull);
+                    cx.notify();
+                }))
+                .child("IDE"),
+        )
+        .when(!kiosk, |el| {
+            el.child(
+                div()
+                    .id("btn-titlebar-tools")
+                    .debug_selector(|| "btn-titlebar-tools".to_owned())
+                    .px_1p5()
+                    .py_1()
+                    .rounded(px(6.0))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_palette();
+                        cx.notify();
+                    }))
+                    .child("Tools"),
+            )
+        })
+        .child(
+            div()
                 .id("top-bar-toggle-files")
-                .px_2()
+                .px_1p5()
                 .py_1()
                 .rounded(px(6.0))
                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
@@ -274,7 +360,7 @@ pub fn render_integrated_top_bar(
         .child(
             div()
                 .id("top-bar-toggle-diff")
-                .px_2()
+                .px_1p5()
                 .py_1()
                 .rounded(px(6.0))
                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
@@ -291,7 +377,7 @@ pub fn render_integrated_top_bar(
             el.child(
                 div()
                     .id("top-bar-toggle-terminal")
-                    .px_2()
+                    .px_1p5()
                     .py_1()
                     .rounded(px(6.0))
                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
@@ -302,12 +388,28 @@ pub fn render_integrated_top_bar(
                         this.toggle_terminal_drawer();
                         cx.notify();
                     }))
-                    .child("Terminal"),
+                    .child("Term"),
             )
-        });
+        })
+        .child(
+            div()
+                .id("btn-settings-toggle")
+                .debug_selector(|| "btn-settings-toggle".to_owned())
+                .p_1()
+                .rounded(px(6.0))
+                .when(view.settings_open, |el| el.bg(rgba8(chrome.bg_selection)))
+                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.open_settings();
+                    cx.notify();
+                }))
+                .child(icon("settings", 12.0, chrome.fg_secondary)),
+        );
 
     div()
         .id("integrated-top-bar")
+        .debug_selector(|| "titlebar".to_owned())
         .flex()
         .flex_row()
         .items_center()

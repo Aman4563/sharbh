@@ -695,11 +695,19 @@ fn quota_popover_renders_switches_window_persists_sidecar_and_closes_on_escape()
         "quota popover 7d render must succeed"
     );
 
+    let (selected_window, popover_open) = view.read_with(vcx, |v, _| {
+        (
+            v.quota_panel.selected_window.clone(),
+            v.quota_panel.popover_open,
+        )
+    });
+    assert_eq!(selected_window, "rolling_7d");
+    assert!(popover_open);
     let sidecar = dir.join(srx_ui::QUOTA_PANEL_FILENAME);
-    let saved = srx_ui::load_or_default_quota_panel_file(&sidecar)
-        .unwrap_or_else(|e| panic!("load quota-panel sidecar: {e}"));
-    assert_eq!(saved.selected_window, "rolling_7d");
-    assert!(saved.popover_open);
+    assert!(
+        !sidecar.exists(),
+        "retired quota-panel.v1.json sidecar must not be written"
+    );
 
     let handled = view.update(vcx, |v, cx| {
         let handled = v.handle_key_input_full("escape", None, false, false, false, false);
