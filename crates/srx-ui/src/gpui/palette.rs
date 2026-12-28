@@ -686,6 +686,21 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let divider = srx_kit::SplitDividerModel::new(
+                            28,
+                            "Editor Split Ratio",
+                            srx_kit::SplitTabOrientation::Row,
+                            (view.split_ratio * 10_000.0).round() as u16,
+                            4,
+                        )
+                        .with_disabled(kiosk);
+                        crate::gpui::widgets::render_split_divider_div(
+                            "editor-pane-ratio",
+                            &divider,
+                            &ctrl_style,
+                        )
+                    }))
                     .into_any_element()
             }
             SettingsSection::Agent => div()
@@ -2223,6 +2238,21 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let empty_plugins = srx_kit::EmptyStateCardModel::new(
+                            29,
+                            srx_kit::ToastSeverity::Info,
+                            "No Custom Plugins Installed",
+                            "Signed WASM plugins appear here once enabled.",
+                        )
+                        .with_action("Install Signed Plugin")
+                        .with_action_disabled(kiosk);
+                        crate::gpui::widgets::render_empty_state_card_div(
+                            "plugins-catalog",
+                            &empty_plugins,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(
                         div()
                             .id("set-open-plugins-inspector")
@@ -2326,6 +2356,21 @@ pub fn render_settings(
                             ),
                         ),
                     )
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let row_count = kb.rows().len().min(u32::MAX as usize) as u32;
+                        let search_bar = srx_kit::SearchFilterBarModel::new(
+                            30,
+                            "Keymap Search",
+                            "Search bindings...",
+                        )
+                        .with_query(view.settings_desk.search.clone())
+                        .with_matches(u32::from(row_count > 0), row_count);
+                        crate::gpui::widgets::render_search_filter_bar_div(
+                            "keybindings-search",
+                            &search_bar,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(div().text_xs().min_w_0().w_full().child({
                         let entries: Vec<srx_kit::ShortcutEntry> = kb
                             .rows()
@@ -2569,6 +2614,37 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let trust_tabs = srx_kit::TabPanelContainerModel::new(
+                            31,
+                            "Trust & Policy Views",
+                            vec![
+                                srx_kit::TabPanelPage::new(
+                                    1,
+                                    "Trust Posture",
+                                    vec![format!(
+                                        "Active locale: {active_locale} · Workspace trust enforced."
+                                    )],
+                                ),
+                                srx_kit::TabPanelPage::new(
+                                    2,
+                                    "Policy Rules",
+                                    vec!["Untrusted repos deny destructive tool calls.".to_owned()],
+                                ),
+                                srx_kit::TabPanelPage::new(
+                                    3,
+                                    "Audit Trail",
+                                    vec!["Decision receipts remain local and signed.".to_owned()],
+                                ),
+                            ],
+                        );
+                        crate::gpui::widgets::render_tab_panel_container_div(
+                            "trust-policies",
+                            &trust_tabs,
+                            4,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(locales)
                     .into_any_element()
             }
@@ -2652,6 +2728,36 @@ pub fn render_settings(
                             )),
                     );
                 }
+                col = col.child(div().text_xs().min_w_0().w_full().child({
+                    let import_wizard = srx_kit::StepperWizardModel::new(
+                        32,
+                        "Passive Import Steps",
+                        vec![
+                            srx_kit::WizardStep::new(
+                                1,
+                                "Scan .vscode",
+                                "Reads settings.json and keybindings.json without auto-run.",
+                            )
+                            .with_status(srx_kit::WizardStepStatus::Completed),
+                            srx_kit::WizardStep::new(
+                                2,
+                                "Review Blocked Keys",
+                                "Security-sensitive keys remain blocked until reviewed.",
+                            )
+                            .with_status(srx_kit::WizardStepStatus::Active),
+                            srx_kit::WizardStep::new(
+                                3,
+                                "Apply Safe Settings",
+                                "Commits approved safe preferences to local profile.",
+                            ),
+                        ],
+                    );
+                    crate::gpui::widgets::render_stepper_wizard_div(
+                        "import-vscode-steps",
+                        &import_wizard,
+                        &ctrl_style,
+                    )
+                }));
                 col.into_any_element()
             }
             SettingsSection::Diagnostics => {
@@ -3908,7 +4014,10 @@ pub(crate) fn pool_exhaustion_summary(
             req_empty || tok_empty
         });
 
-        if matches!(acct.status.as_str(), "active" | "healthy") && !acct.draining && !any_window_empty {
+        if matches!(acct.status.as_str(), "active" | "healthy")
+            && !acct.draining
+            && !any_window_empty
+        {
             return None;
         }
         match acct.status.as_str() {
@@ -4298,7 +4407,9 @@ pub fn render_quota_popover(
                 } else {
                     ("drain", "Drain", "drain")
                 };
-                let reset_label = if !matches!(acct.status.as_str(), "active" | "healthy") || acct.consecutive_faults > 0 {
+                let reset_label = if !matches!(acct.status.as_str(), "active" | "healthy")
+                    || acct.consecutive_faults > 0
+                {
                     "Test & Restore"
                 } else {
                     "Reset"

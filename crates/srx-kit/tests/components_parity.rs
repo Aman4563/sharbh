@@ -786,3 +786,100 @@ fn m3b_batch5_textarea_combobox_segmented_tooltip_and_kpi() {
     assert_eq!(kpi.samples().len(), MAX_STAT_SAMPLES);
     assert_eq!(kpi.samples().front().copied(), Some(500));
 }
+
+#[test]
+fn m3b_batch6_divider_search_empty_tab_panel_and_wizard() {
+    use srx_kit::{
+        EmptyStateCardModel, MAX_PANEL_LINES, MAX_SPLIT_RATIO_BP, MAX_TAB_PANELS, MAX_WIZARD_STEPS,
+        MIN_SPLIT_RATIO_BP, SearchFilterBarModel, SplitDividerModel, SplitTabOrientation,
+        StepperWizardModel, TabPanelContainerModel, TabPanelPage, ToastSeverity, WizardOrientation,
+        WizardStep, WizardStepStatus,
+    };
+
+    // SplitDivider: ratio clamp, drag preview/commit/revert, disabled guard, split_extents.
+    let mut div_m =
+        SplitDividerModel::new(45, "Split", SplitTabOrientation::Row, 100, 4).with_step_bp(10);
+    assert_eq!(div_m.ratio_bp(), MIN_SPLIT_RATIO_BP);
+    assert_eq!(div_m.step_bp(), 50);
+    assert!(div_m.begin_drag());
+    assert_eq!(div_m.preview_ratio_bp(12_000), Some(MAX_SPLIT_RATIO_BP));
+    assert_eq!(div_m.ratio_bp(), MIN_SPLIT_RATIO_BP);
+    assert_eq!(div_m.effective_ratio_bp(), MAX_SPLIT_RATIO_BP);
+    assert!(div_m.revert_drag());
+    assert_eq!(div_m.effective_ratio_bp(), MIN_SPLIT_RATIO_BP);
+    assert!(div_m.begin_drag());
+    assert_eq!(div_m.preview_ratio_bp(5_000), Some(5_000));
+    assert!(div_m.commit_drag());
+    assert_eq!(div_m.ratio_bp(), 5_000);
+    assert_eq!(div_m.split_extents(204), (100, 100));
+    let mut div_dis = SplitDividerModel::new(46, "Locked", SplitTabOrientation::Column, 5_000, 0)
+        .with_disabled(true);
+    assert!(!div_dis.nudge_step(true));
+    assert!(!div_dis.begin_drag());
+
+    // SearchFilterBar: match wrap, toggles, Escape clear-then-dismiss, scrubbing.
+    let mut bar = SearchFilterBarModel::new(47, "Find", "Type...")
+        .with_query("ab\x1b[31mcd")
+        .with_matches(3, 3);
+    assert_eq!(bar.query(), "abcd");
+    assert_eq!(bar.next_match(), 1);
+    assert_eq!(bar.prev_match(), 3);
+    assert!(bar.toggle_case_sensitive());
+    assert!(bar.case_sensitive());
+    assert!(bar.toggle_whole_word());
+    assert!(bar.whole_word());
+    assert!(bar.handle_escape());
+    assert!(bar.query().is_empty());
+    assert!(!bar.is_dismissed());
+    assert!(bar.handle_escape());
+    assert!(bar.is_dismissed());
+    assert!(bar.set_query("fresh"));
+    assert!(!bar.is_dismissed());
+
+    // EmptyStateCard: whitespace CTA drop and disabled guard.
+    let empty_ws =
+        EmptyStateCardModel::new(48, ToastSeverity::Info, "Empty", "None").with_action("   ");
+    assert_eq!(empty_ws.action_label(), None);
+    assert!(!empty_ws.can_activate());
+    let empty_dis = EmptyStateCardModel::new(49, ToastSeverity::Warn, "Locked", "Read-only")
+        .with_action("Install")
+        .with_action_disabled(true);
+    assert_eq!(empty_dis.action_label(), Some("Install"));
+    assert!(!empty_dis.can_activate());
+
+    // TabPanelContainer: caps, disabled skip, scroll reset on tab switch.
+    let many_lines: Vec<String> = (0..(MAX_PANEL_LINES + 10))
+        .map(|i| format!("line-{i}"))
+        .collect();
+    let mut pages: Vec<TabPanelPage> = (0..(MAX_TAB_PANELS + 4))
+        .map(|i| TabPanelPage::new(i as u64 + 1, format!("T{i}"), many_lines.clone()))
+        .collect();
+    pages[1] = pages[1].clone().with_disabled(true);
+    let mut tabs = TabPanelContainerModel::new(50, "Panels", pages);
+    assert_eq!(tabs.pages().len(), MAX_TAB_PANELS);
+    assert_eq!(tabs.pages()[0].lines.len(), MAX_PANEL_LINES);
+    assert_eq!(tabs.pages()[1].format_marker(false), "[-] T1");
+    assert_eq!(tabs.scroll_by(5, 4), 5);
+    assert!(tabs.step_next());
+    assert_eq!(tabs.active_index(), 2);
+    assert_eq!(tabs.scroll_row(), 0);
+    assert!(!tabs.set_active(1));
+
+    // StepperWizard: non-color markers, advance/retreat skipping disabled, cap.
+    let mut steps: Vec<WizardStep> = (0..(MAX_WIZARD_STEPS + 3))
+        .map(|i| WizardStep::new(i as u64 + 1, format!("S{i}"), "detail"))
+        .collect();
+    steps[0].status = WizardStepStatus::Active;
+    steps[1].disabled = true;
+    let mut wiz =
+        StepperWizardModel::new(51, "Import", steps).with_orientation(WizardOrientation::Vertical);
+    assert_eq!(wiz.steps().len(), MAX_WIZARD_STEPS);
+    assert_eq!(wiz.steps()[0].format_row(), "[*] S0");
+    assert!(wiz.advance());
+    assert_eq!(wiz.active_index(), 2);
+    assert_eq!(wiz.steps()[0].status, WizardStepStatus::Completed);
+    assert_eq!(wiz.steps()[2].status, WizardStepStatus::Active);
+    assert!(wiz.retreat());
+    assert_eq!(wiz.active_index(), 0);
+    assert_eq!(wiz.steps()[2].status, WizardStepStatus::Pending);
+}

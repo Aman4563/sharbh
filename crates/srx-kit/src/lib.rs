@@ -14,6 +14,8 @@ pub mod catalog_batch4;
 pub mod catalog_batch4_composites;
 pub mod catalog_batch5;
 pub mod catalog_batch5_composites;
+pub mod catalog_batch6;
+pub mod catalog_batch6_composites;
 pub mod components;
 pub mod composites;
 pub mod controls;
@@ -106,6 +108,16 @@ pub use catalog_batch5::{
 };
 pub use catalog_batch5_composites::{
     KpiStatCardModel, MAX_STAT_SAMPLES, MAX_STAT_TEXT_BYTES, MAX_TOOLTIP_BYTES, TooltipPopoverModel,
+};
+pub use catalog_batch6::{
+    DEFAULT_SPLITTER_STEP_BP, EmptyStateCardModel, MAX_EMPTY_STATE_TEXT_BYTES,
+    MAX_SEARCH_PLACEHOLDER_BYTES, MAX_SEARCH_QUERY_BYTES, MAX_SPLITTER_LABEL_BYTES,
+    MAX_SPLITTER_STEP_BP, MIN_SPLITTER_STEP_BP, SearchFilterBarModel, SplitDividerModel,
+};
+pub use catalog_batch6_composites::{
+    MAX_PANEL_LINE_BYTES, MAX_PANEL_LINES, MAX_TAB_PANELS, MAX_WIZARD_STEPS, MAX_WIZARD_TEXT_BYTES,
+    StepperWizardModel, TabPanelContainerModel, TabPanelPage, WizardOrientation, WizardStep,
+    WizardStepStatus,
 };
 pub use components::{
     APPROVAL_ESC_HINT, DRAG_DEADZONE_PX, EscOutcome, EscPrecedence, FocusModality, LocalEditGuard,

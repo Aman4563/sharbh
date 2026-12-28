@@ -3665,3 +3665,99 @@ fn prangri_m3b_batch5_presenters_render_in_settings() {
     assert_non_zero_bounds(area, "text-area:report-notes");
     assert_horiz_contained(area, card, "text-area:report-notes");
 }
+
+#[test]
+fn prangri_m3b_batch6_presenters_render_in_settings() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+    let assert_horiz_contained = |inner: Bounds<Pixels>, outer: Bounds<Pixels>, label: &str| {
+        let inner_right = inner.origin.x + inner.size.width;
+        let outer_right = outer.origin.x + outer.size.width;
+        assert!(
+            inner.origin.x + eps >= outer.origin.x && inner_right <= outer_right + eps,
+            "{label} must fit horizontally within settings-card (eps={eps:?}): inner={inner:?} outer={outer:?}"
+        );
+    };
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    // Editor: SplitDivider
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Editor);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card editor");
+    let divider = must_some(
+        vcx.debug_bounds("split-divider:editor-pane-ratio"),
+        "split-divider:editor-pane-ratio",
+    );
+    assert_non_zero_bounds(divider, "split-divider:editor-pane-ratio");
+    assert_horiz_contained(divider, card, "split-divider:editor-pane-ratio");
+
+    // Plugins: EmptyStateCard
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Plugins);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card plugins");
+    let empty = must_some(
+        vcx.debug_bounds("empty-state:plugins-catalog"),
+        "empty-state:plugins-catalog",
+    );
+    assert_non_zero_bounds(empty, "empty-state:plugins-catalog");
+    assert_horiz_contained(empty, card, "empty-state:plugins-catalog");
+
+    // Keybindings: SearchFilterBar
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Keybindings);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card keybindings",
+    );
+    let search = must_some(
+        vcx.debug_bounds("search-filter-bar:keybindings-search"),
+        "search-filter-bar:keybindings-search",
+    );
+    assert_non_zero_bounds(search, "search-filter-bar:keybindings-search");
+    assert_horiz_contained(search, card, "search-filter-bar:keybindings-search");
+
+    // ProfilesTrust: TabPanelContainer
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ProfilesTrust);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card trust");
+    let tabs = must_some(
+        vcx.debug_bounds("tab-panel:trust-policies"),
+        "tab-panel:trust-policies",
+    );
+    assert_non_zero_bounds(tabs, "tab-panel:trust-policies");
+    assert_horiz_contained(tabs, card, "tab-panel:trust-policies");
+
+    // ImportVsCode: StepperWizard
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ImportVsCode);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card import");
+    let wizard = must_some(
+        vcx.debug_bounds("stepper-wizard:import-vscode-steps"),
+        "stepper-wizard:import-vscode-steps",
+    );
+    assert_non_zero_bounds(wizard, "stepper-wizard:import-vscode-steps");
+    assert_horiz_contained(wizard, card, "stepper-wizard:import-vscode-steps");
+}

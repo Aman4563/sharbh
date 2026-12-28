@@ -348,4 +348,46 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
         .with_delta_bps(-120);
     kpi.push_sample(2_000);
     let _ = render_kpi_stat_card("test-kpi", &kpi, &style);
+
+    use srx_kit::{
+        EmptyStateCardModel, SearchFilterBarModel, SplitDividerModel, StepperWizardModel,
+        TabPanelContainerModel, TabPanelPage, WizardOrientation, WizardStep, WizardStepStatus,
+    };
+    use srx_ui::gpui::widgets::{
+        render_empty_state_card, render_search_filter_bar, render_split_divider,
+        render_stepper_wizard, render_tab_panel_container,
+    };
+
+    let divider = SplitDividerModel::new(30, "Split", SplitTabOrientation::Row, 5_000, 4);
+    let _ = render_split_divider("test-divider", &divider, &style);
+
+    let search = SearchFilterBarModel::new(31, "Search", "Query...")
+        .with_query("foo")
+        .with_matches(1, 3);
+    let _ = render_search_filter_bar("test-search", &search, &style);
+
+    let empty = EmptyStateCardModel::new(32, ToastSeverity::Info, "Empty", "Nothing here")
+        .with_action("Add");
+    let _ = render_empty_state_card("test-empty", &empty, &style);
+
+    let tab_panel = TabPanelContainerModel::new(
+        33,
+        "Tabs",
+        vec![
+            TabPanelPage::new(1, "One", vec!["Row 1".to_owned()]),
+            TabPanelPage::new(2, "Two", vec!["Row 2".to_owned()]).with_disabled(true),
+        ],
+    );
+    let _ = render_tab_panel_container("test-tab-panel", &tab_panel, 4, &style);
+
+    let wizard = StepperWizardModel::new(
+        34,
+        "Steps",
+        vec![
+            WizardStep::new(1, "Scan", "Read").with_status(WizardStepStatus::Completed),
+            WizardStep::new(2, "Apply", "Write").with_status(WizardStepStatus::Active),
+        ],
+    )
+    .with_orientation(WizardOrientation::Horizontal);
+    let _ = render_stepper_wizard("test-wizard", &wizard, &style);
 }
