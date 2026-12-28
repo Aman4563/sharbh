@@ -22,6 +22,7 @@ mod id;
 mod ide_cli;
 mod init;
 mod mcp;
+mod frontier_cli;
 mod mesh;
 mod models_cli;
 mod notes;
@@ -806,6 +807,11 @@ enum HostCommands {
     },
     /// Passively import Pi Roam JSONC configs (dry-run default, hooks/npm: blocked).
     ImportRoam(Box<roam_cli::ImportRoamArgs>),
+    /// Verified execution, prompt-cache, and local rule commands (`0x0DB0..=0x0DBB`).
+    Frontier {
+        #[command(subcommand)]
+        action: Box<frontier_cli::FrontierAction>,
+    },
     /// Native IDE DX commands (`status`, `import-vscode`, `tasks`, `settings`, `keybindings`, `profiles`, `trust`, `i18n`).
     Ide {
         #[command(subcommand)]
@@ -2613,6 +2619,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             HostCommands::ImportRoam(args) => {
                 let use_json = args.json || cli.output_format.eq_ignore_ascii_case("json");
                 roam_cli::cmd_import_roam(&args.path, args.apply, use_json)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            HostCommands::Frontier { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                frontier_cli::cmd_frontier(*action, use_json)?;
                 Ok(ExitCode::SUCCESS)
             }
             HostCommands::Ide { action } => {

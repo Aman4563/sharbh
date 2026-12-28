@@ -341,6 +341,7 @@ pub enum SlashCommandResult {
     CollabCmd(String),
     EditorCmd(String),
     RoamCmd(String),
+    FrontierCmd(String),
 }
 
 /// Six canonical `srx-tui` panes.
@@ -2327,6 +2328,9 @@ impl TuiApp {
             | "/onboard" | "/apply" | "/plugins" | "/docs" | "/canvas" => {
                 SlashCommandResult::RoamCmd(format!("{cmd} {rest}").trim().to_owned())
             }
+            "/replay" | "/outbox" | "/rules" => {
+                SlashCommandResult::FrontierCmd(format!("{cmd} {rest}").trim().to_owned())
+            }
             "/zed" => {
                 let msg = match self.zed_delta.run_zed_command(rest, false) {
                     Ok(line) => line,
@@ -3287,6 +3291,42 @@ foreground = "#f0f0f8"
         assert_eq!(
             app.handle_slash_command("/roam-handoff s1 done", ctx),
             SlashCommandResult::RoamCmd("/roam-handoff s1 done".to_owned())
+        );
+    }
+
+    #[test]
+    fn frontier_slash_commands_dispatch_to_frontier_cmd() {
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+        assert_eq!(
+            app.handle_slash_command(
+                "/replay inspect 00112233445566778899aabbccddeeff",
+                ctx.clone()
+            ),
+            SlashCommandResult::FrontierCmd(
+                "/replay inspect 00112233445566778899aabbccddeeff".to_owned()
+            )
+        );
+        assert_eq!(
+            app.handle_slash_command(
+                "/outbox list aabbccddeeff00112233445566778899",
+                ctx.clone()
+            ),
+            SlashCommandResult::FrontierCmd(
+                "/outbox list aabbccddeeff00112233445566778899".to_owned()
+            )
+        );
+        assert_eq!(
+            app.handle_slash_command("/rules list active", ctx.clone()),
+            SlashCommandResult::FrontierCmd("/rules list active".to_owned())
+        );
+        assert_eq!(
+            app.handle_slash_command("/rules promote r1", ctx.clone()),
+            SlashCommandResult::FrontierCmd("/rules promote r1".to_owned())
+        );
+        assert_eq!(
+            app.handle_slash_command("/rules quarantine r1", ctx),
+            SlashCommandResult::FrontierCmd("/rules quarantine r1".to_owned())
         );
     }
 }

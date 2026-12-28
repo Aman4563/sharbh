@@ -2273,6 +2273,15 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn frontier_call_json(
+        &self,
+        kind: u16,
+        req: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        self.call_json(kind, req)
+    }
+
+    #[cfg(unix)]
     pub fn roam_place_list(
         &self,
         req: &srx_proto::RoamPlaceListReq,

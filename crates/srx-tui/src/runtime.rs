@@ -4734,6 +4734,196 @@ pub fn dispatch_submitted_line(
                     app.push_chat_line("[model] Standalone mode (no --state-dir configured).");
                 }
             }
+            SlashCommandResult::FrontierCmd(line) => {
+                #[cfg(not(unix))]
+                {
+                    let _ = line;
+                    app.push_chat_line(
+                        "[frontier] Standalone mode (no --state-dir configured). Use `srx frontier`.",
+                    );
+                }
+                #[cfg(unix)]
+                if let Some(b) = bridge {
+                    fn parse_hex16(raw: &str) -> Result<[u8; 16], String> {
+                        let t = raw.trim();
+                        if t.len() != 32
+                            || t.chars()
+                                .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+                        {
+                            return Err("expected 32 hex chars for 16-byte id".to_owned());
+                        }
+                        let mut out = [0u8; 16];
+                        for (i, chunk) in t.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+                            let s = std::str::from_utf8(chunk)
+                                .map_err(|_| "id must be ASCII hex".to_owned())?;
+                            out[i] = u8::from_str_radix(s, 16)
+                                .map_err(|_| format!("invalid hex '{s}'"))?;
+                        }
+                        Ok(out)
+                    }
+                    let mut parts = line.split_whitespace();
+                    let sub = parts.next().unwrap_or("");
+                    let out = match (sub, parts.next()) {
+                        ("/replay", Some("inspect")) => match parts.next().map(parse_hex16) {
+                            Some(Ok(sid)) => b
+                                .frontier_call_json(
+                                    srx_proto::rpc_kind::CMD_REPLAY_TAPE_INSPECT,
+                                    &serde_json::json!({ "session_id": sid, "limit": 50 }),
+                                )
+                                .map(|v| {
+                                    format!(
+                                        "[frontier] turns={}",
+                                        v["turns"].as_array().map_or(0, Vec::len)
+                                    )
+                                }),
+                            Some(Err(e)) => Err(e),
+                            None => Err("usage: /replay inspect <session_hex16>".to_owned()),
+                        },
+                        ("/outbox", Some("list")) => match parts.next().map(parse_hex16) {
+                            Some(Ok(bid)) => {
+                                let state = match parts.next() {
+                                    Some(raw) => match srx_proto::ShadowOutboxState::parse_str(raw) {
+                                        Some(st) => Ok(Some(st)),
+                                        None => Err(format!("invalid outbox state '{raw}'")),
+                                    },
+                                    None => Ok(None),
+                                };
+                                state.and_then(|st| {
+                                    b.frontier_call_json(
+                                        srx_proto::rpc_kind::CMD_OUTBOX_LIST,
+                                        &serde_json::json!({
+                                            "branch_id": bid,
+                                            "state": st,
+                                            "limit": 50
+                                        }),
+                                    )
+                                    .map(|v| {
+                                        format!(
+                                            "[frontier] entries={}",
+                                            v["entries"].as_array().map_or(0, Vec::len)
+                                        )
+                                    })
+                                })
+                            }
+                            Some(Err(e)) => Err(e),
+                            None => {
+                                Err("usage: /outbox list <branch_hex16> [state]".to_owned())
+                            }
+                        },
+                        ("/outbox", Some("discard")) => match (parts.next(), parts.next()) {
+                            (Some(s), Some(k)) => parse_hex16(s).and_then(|sid| {
+                                parse_hex16(k).and_then(|kid| {
+                                    let ts = std::time::SystemTime::now()
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .map(|d| d.as_nanos() as i64)
+                                        .unwrap_or(0);
+                                    b.frontier_call_json(
+                                        srx_proto::rpc_kind::CMD_OUTBOX_DISCARD,
+                                        &serde_json::json!({
+                                            "session_id": sid,
+                                            "keep_branch_id": kid,
+                                            "now_ns": ts
+                                        }),
+                                    )
+                                    .map(|v| {
+                                        format!(
+                                            "[frontier] discarded={}",
+                                            v["discarded_count"].as_u64().unwrap_or(0)
+                                        )
+                                    })
+                                })
+                            }),
+                            _ => Err(
+                                "usage: /outbox discard <session_hex16> <keep_branch_hex16>"
+                                    .to_owned(),
+                            ),
+                        },
+                        ("/rules", Some("list")) => {
+                            let state = match parts.next() {
+                                Some(raw) => match srx_proto::LocalRuleState::parse_str(raw) {
+                                    Some(st) => Ok(Some(st)),
+                                    None => Err(format!("invalid rule state '{raw}'")),
+                                },
+                                None => Ok(None),
+                            };
+                            state.and_then(|st| {
+                                b.frontier_call_json(
+                                    srx_proto::rpc_kind::CMD_RULE_LIST,
+                                    &serde_json::json!({ "state": st }),
+                                )
+                                .map(|v| {
+                                    format!(
+                                        "[frontier] rules={}",
+                                        v["rules"].as_array().map_or(0, Vec::len)
+                                    )
+                                })
+                            })
+                        }
+                        ("/rules", Some("inspect")) => match parts.next() {
+                            Some(id) => b
+                                .frontier_call_json(
+                                    srx_proto::rpc_kind::CMD_RULE_INSPECT,
+                                    &serde_json::json!({ "rule_id": id }),
+                                )
+                                .map(|v| {
+                                    format!(
+                                        "[frontier] {id}: {}",
+                                        v["rule"]["state"].as_str().unwrap_or("unknown")
+                                    )
+                                }),
+                            None => Err("usage: /rules inspect <rule_id>".to_owned()),
+                        },
+                        ("/rules", Some("promote")) => match parts.next() {
+                            Some(id) => b
+                                .frontier_call_json(
+                                    srx_proto::rpc_kind::CMD_RULE_PROMOTE,
+                                    &serde_json::json!({
+                                        "rule_id": id,
+                                        "clean_control_ok": true,
+                                        "planted_positive_ok": true,
+                                        "now_ns": serde_json::Value::Null
+                                    }),
+                                )
+                                .map(|v| {
+                                    format!(
+                                        "[frontier] {id}: {}",
+                                        v["rule"]["state"].as_str().unwrap_or("unknown")
+                                    )
+                                }),
+                            None => Err("usage: /rules promote <rule_id>".to_owned()),
+                        },
+                        ("/rules", Some("quarantine")) => match parts.next() {
+                            Some(id) => b
+                                .frontier_call_json(
+                                    srx_proto::rpc_kind::CMD_RULE_QUARANTINE,
+                                    &serde_json::json!({
+                                        "rule_id": id,
+                                        "now_ns": serde_json::Value::Null
+                                    }),
+                                )
+                                .map(|v| {
+                                    format!(
+                                        "[frontier] {id}: {}",
+                                        v["rule"]["state"].as_str().unwrap_or("unknown")
+                                    )
+                                }),
+                            None => Err("usage: /rules quarantine <rule_id>".to_owned()),
+                        },
+                        _ => Err(
+                            "usage: /replay inspect <hex16> | /outbox list|discard ... | /rules list|inspect|promote|quarantine ..."
+                                .to_owned(),
+                        ),
+                    };
+                    match out {
+                        Ok(msg) => app.push_chat_line(&app.scrub_text(&msg)),
+                        Err(e) => app.push_chat_line(&app.scrub_text(&format!("[frontier] {e}"))),
+                    }
+                } else {
+                    app.push_chat_line(
+                        "[frontier] Standalone mode (no --state-dir configured). Use `srx frontier`.",
+                    );
+                }
+            }
             SlashCommandResult::RoamCmd(line) => {
                 #[cfg(not(unix))]
                 {
