@@ -14,7 +14,7 @@ use crate::kv::{
     compute_slot1_max_tokens_for_windows, parse_kv_quant_env,
 };
 use candle_core::quantized::{QMatMul, QTensor, gguf_file};
-use candle_core::{DType, Device, Module, Tensor};
+use candle_core::{D, DType, Device, Module, Tensor};
 use srx_proto::{HoldReason, PipelineStagePlan, SpecDraftBatchReq, SpecVerifyBatchResp};
 use std::io::{Read, Seek};
 use std::sync::Arc;
@@ -85,6 +85,8 @@ pub struct ArchSpec {
     pub attn_scale_override: Option<f32>,
     pub residual_scale: f32,
     pub logit_scale: f32,
+    pub logit_scale_is_mult: bool,
+    pub parallel_residual: bool,
     pub expert_count: usize,
     pub expert_used_count: usize,
     pub norm_topk_prob: bool,
@@ -118,12 +120,14 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "exaone4" => Some("exaone4"),
         "gpt-oss" => Some("gpt-oss"),
         "seed_oss" => Some("seed_oss"),
+        "command-r" => Some("command-r"),
+        "cohere2" => Some("cohere2"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -216,7 +220,7 @@ impl ArchSpec {
             .map(|v| v as usize)
             .unwrap_or(DEFAULT_MAX_CONTEXT)
             .max(1);
-        let use_layer_norm = arch == "starcoder2";
+        let use_layer_norm = matches!(arch, "starcoder2" | "command-r" | "cohere2");
         let norm_eps_key = if use_layer_norm {
             format!("{prefix}.attention.layer_norm_epsilon")
         } else {
@@ -316,27 +320,28 @@ impl ArchSpec {
             );
         }
         let qk_norm_full_proj = matches!(arch, "olmo2" | "olmoe");
-        let sliding_window_pattern = if matches!(arch, "gemma3" | "olmo2" | "exaone4" | "gpt-oss") {
-            let raw_pat = meta_u32(ct, &format!("{prefix}.attention.sliding_window_pattern"))
-                .or_else(|| meta_u32(ct, &format!("{prefix}.attention.sliding_window_type")));
-            if raw_pat == Some(0) {
-                candle_core::bail!("invalid sliding_window_pattern=0");
-            }
-            let default_pat = if arch == "gpt-oss" {
-                2
-            } else if matches!(arch, "olmo2" | "exaone4") {
-                4
+        let sliding_window_pattern =
+            if matches!(arch, "gemma3" | "olmo2" | "exaone4" | "gpt-oss" | "cohere2") {
+                let raw_pat = meta_u32(ct, &format!("{prefix}.attention.sliding_window_pattern"))
+                    .or_else(|| meta_u32(ct, &format!("{prefix}.attention.sliding_window_type")));
+                if raw_pat == Some(0) {
+                    candle_core::bail!("invalid sliding_window_pattern=0");
+                }
+                let default_pat = if arch == "gpt-oss" {
+                    2
+                } else if matches!(arch, "olmo2" | "exaone4" | "cohere2") {
+                    4
+                } else {
+                    6
+                };
+                match raw_pat {
+                    Some(p) => Some(p as usize),
+                    None if sliding_window.is_some() => Some(default_pat),
+                    None => None,
+                }
             } else {
-                6
+                None
             };
-            match raw_pat {
-                Some(p) => Some(p as usize),
-                None if sliding_window.is_some() => Some(default_pat),
-                None => None,
-            }
-        } else {
-            None
-        };
         let embed_scale = if arch == "gemma3" {
             (embedding_length as f32).sqrt()
         } else if matches!(arch, "granite" | "granitemoe") {
@@ -383,7 +388,7 @@ impl ArchSpec {
                 Some(step) => Some(step as usize),
                 None => Some(4),
             }
-        } else if arch == "exaone4" && sliding_window.is_some() {
+        } else if matches!(arch, "exaone4" | "cohere2") && sliding_window.is_some() {
             sliding_window_pattern
         } else {
             None
@@ -417,7 +422,7 @@ impl ArchSpec {
         } else {
             1.0
         };
-        let logit_scale = if matches!(arch, "granite" | "granitemoe") {
+        let logit_scale = if matches!(arch, "granite" | "granitemoe" | "command-r" | "cohere2") {
             let ls = meta_f32(ct, &format!("{prefix}.logit_scale")).unwrap_or(1.0);
             if !ls.is_finite() || ls <= 0.0 {
                 candle_core::bail!("invalid logit_scale={ls}");
@@ -426,6 +431,8 @@ impl ArchSpec {
         } else {
             1.0
         };
+        let logit_scale_is_mult = matches!(arch, "command-r" | "cohere2");
+        let parallel_residual = matches!(arch, "command-r" | "cohere2");
 
         Ok(Self {
             arch: arch.to_owned(),
@@ -448,6 +455,8 @@ impl ArchSpec {
             attn_scale_override,
             residual_scale,
             logit_scale,
+            logit_scale_is_mult,
+            parallel_residual,
             expert_count,
             expert_used_count,
             norm_topk_prob,
@@ -460,6 +469,16 @@ impl ArchSpec {
             use_layer_norm,
         })
     }
+
+    fn apply_logit_scale(&self, logits: Tensor) -> candle_core::Result<Tensor> {
+        if self.logit_scale == 1.0 {
+            Ok(logits)
+        } else if self.logit_scale_is_mult {
+            logits * f64::from(self.logit_scale)
+        } else {
+            logits * (1.0 / f64::from(self.logit_scale))
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -470,16 +489,25 @@ struct LayerNorm {
 }
 
 impl LayerNorm {
-    fn from_qtensors(w: QTensor, b: QTensor, eps: f64) -> candle_core::Result<Self> {
+    fn from_qtensors(w: QTensor, b: Option<QTensor>, eps: f64) -> candle_core::Result<Self> {
         let weight = w.dequantize(&w.device())?.to_dtype(DType::F32)?;
-        let bias = b.dequantize(&b.device())?.to_dtype(DType::F32)?;
-        if weight.rank() != 1 || bias.rank() != 1 || weight.dims() != bias.dims() {
-            candle_core::bail!(
-                "layer norm shape mismatch: weight {:?}, bias {:?}",
-                weight.dims(),
-                bias.dims()
-            );
+        if weight.rank() != 1 {
+            candle_core::bail!("layer norm weight rank mismatch: {:?}", weight.dims());
         }
+        let bias = match b {
+            Some(b_q) => {
+                let b_t = b_q.dequantize(&b_q.device())?.to_dtype(DType::F32)?;
+                if b_t.rank() != 1 || weight.dims() != b_t.dims() {
+                    candle_core::bail!(
+                        "layer norm shape mismatch: weight {:?}, bias {:?}",
+                        weight.dims(),
+                        b_t.dims()
+                    );
+                }
+                b_t
+            }
+            None => Tensor::zeros(weight.dims(), DType::F32, weight.device())?,
+        };
         Ok(Self {
             weight,
             bias,
@@ -489,6 +517,49 @@ impl LayerNorm {
 
     fn forward(&self, x: &Tensor) -> candle_core::Result<Tensor> {
         candle_nn::ops::layer_norm(x, &self.weight, &self.bias, self.eps)
+    }
+}
+
+#[derive(Debug)]
+enum QkNorm {
+    Rms(RmsNorm),
+    /// Per-head 2D no-bias LayerNorm (`[1, n_heads, 1, head_dim]`), used by `command-r`.
+    PerHeadLayerNorm {
+        weight: Tensor,
+        eps: f64,
+    },
+}
+
+impl QkNorm {
+    fn apply_full_proj(&self, x: &Tensor) -> candle_core::Result<Tensor> {
+        match self {
+            Self::Rms(rms) => rms.forward(x),
+            Self::PerHeadLayerNorm { .. } => {
+                candle_core::bail!("per-head LayerNorm QK-norm cannot run on full projection")
+            }
+        }
+    }
+
+    fn apply_per_head(
+        &self,
+        x: &Tensor,
+        n_heads: usize,
+        seq_len: usize,
+        head_dim: usize,
+    ) -> candle_core::Result<Tensor> {
+        match self {
+            Self::Rms(rms) => {
+                let flat = x.flatten(0, 2)?;
+                rms.forward(&flat)?.reshape((1, n_heads, seq_len, head_dim))
+            }
+            Self::PerHeadLayerNorm { weight, eps } => {
+                let mean = x.mean_keepdim(D::Minus1)?;
+                let centered = x.broadcast_sub(&mean)?;
+                let var = centered.sqr()?.mean_keepdim(D::Minus1)?;
+                let inv_std = (var + *eps)?.sqrt()?;
+                centered.broadcast_div(&inv_std)?.broadcast_mul(weight)
+            }
+        }
     }
 }
 
@@ -1006,8 +1077,8 @@ struct GqaLayer {
     wo: QMatMul,
     wo_b: Option<Tensor>,
     attn_sinks: Option<Tensor>,
-    q_norm: Option<RmsNorm>,
-    k_norm: Option<RmsNorm>,
+    q_norm: Option<QkNorm>,
+    k_norm: Option<QkNorm>,
     attn_norm: Option<NormLayer>,
     post_attn_norm: Option<NormLayer>,
     ffn_norm: Option<NormLayer>,
@@ -1018,7 +1089,7 @@ struct GqaLayer {
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, and Seed-OSS.
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, and Cohere2.
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -1064,7 +1135,8 @@ impl GqaModel {
             ct,
             reader,
             "output_norm.weight",
-            spec.use_layer_norm.then_some("output_norm.bias"),
+            spec.use_layer_norm,
+            (spec.arch == "starcoder2").then_some("output_norm.bias"),
             spec.rms_norm_eps,
             device,
         )?;
@@ -1213,11 +1285,7 @@ impl GqaModel {
             .squeeze(0)?
             .squeeze(0)?
             .to_dtype(DType::F32)?;
-        if self.spec.logit_scale != 1.0 {
-            logits * (1.0 / f64::from(self.spec.logit_scale))
-        } else {
-            Ok(logits)
-        }
+        self.spec.apply_logit_scale(logits)
     }
 
     /// Runs forward through all layers and returns 2D `[seq_len, vocab_size]` `F32` logits.
@@ -1234,11 +1302,7 @@ impl GqaModel {
             .forward(&normed)?
             .squeeze(0)?
             .to_dtype(DType::F32)?;
-        if self.spec.logit_scale != 1.0 {
-            logits * (1.0 / f64::from(self.spec.logit_scale))
-        } else {
-            Ok(logits)
-        }
+        self.spec.apply_logit_scale(logits)
     }
 
     /// Verifies a Phase 1.5 speculative draft batch in one batched target forward pass
@@ -1661,7 +1725,8 @@ impl GqaStage {
                 ct,
                 reader,
                 "output_norm.weight",
-                spec.use_layer_norm.then_some("output_norm.bias"),
+                spec.use_layer_norm,
+                (spec.arch == "starcoder2").then_some("output_norm.bias"),
                 spec.rms_norm_eps,
                 device,
             )?;
@@ -1886,11 +1951,7 @@ impl GqaStage {
             .squeeze(0)?
             .squeeze(0)?
             .to_dtype(DType::F32)?;
-        if self.spec.logit_scale != 1.0 {
-            logits * (1.0 / f64::from(self.spec.logit_scale))
-        } else {
-            Ok(logits)
-        }
+        self.spec.apply_logit_scale(logits)
     }
 
     fn device(&self) -> &Device {
@@ -2645,37 +2706,62 @@ fn load_gqa_layers<R: Read + Seek>(
 
         let q_norm_name = format!("{pfx}.attn_q_norm.weight");
         let k_norm_name = format!("{pfx}.attn_k_norm.weight");
-        let expected_q_norm_len = if spec.qk_norm_full_proj {
-            expected_q_dim
+        let (q_norm, k_norm) = if spec.arch == "command-r" {
+            let qn = load_opt_per_head_layer_norm(
+                ct,
+                reader,
+                &q_norm_name,
+                spec.head_count,
+                spec.head_dim,
+                spec.rms_norm_eps,
+                device,
+            )?;
+            let kn = load_opt_per_head_layer_norm(
+                ct,
+                reader,
+                &k_norm_name,
+                spec.head_count_kv,
+                spec.head_dim,
+                spec.rms_norm_eps,
+                device,
+            )?;
+            (qn, kn)
         } else {
-            spec.head_dim
+            let expected_q_norm_len = if spec.qk_norm_full_proj {
+                expected_q_dim
+            } else {
+                spec.head_dim
+            };
+            let expected_k_norm_len = if spec.qk_norm_full_proj {
+                expected_kv_dim
+            } else {
+                spec.head_dim
+            };
+            if let Some(info) = ct.tensor_infos.get(&q_norm_name)
+                && info.shape.dims() != [expected_q_norm_len]
+            {
+                candle_core::bail!(
+                    "{q_norm_name} shape mismatch: expected [{expected_q_norm_len}], got {:?}",
+                    info.shape.dims()
+                );
+            }
+            if let Some(info) = ct.tensor_infos.get(&k_norm_name)
+                && info.shape.dims() != [expected_k_norm_len]
+            {
+                candle_core::bail!(
+                    "{k_norm_name} shape mismatch: expected [{expected_k_norm_len}], got {:?}",
+                    info.shape.dims()
+                );
+            }
+            let qn = load_opt_rms_norm(ct, reader, &q_norm_name, spec.rms_norm_eps, device)?
+                .map(QkNorm::Rms);
+            let kn = load_opt_rms_norm(ct, reader, &k_norm_name, spec.rms_norm_eps, device)?
+                .map(QkNorm::Rms);
+            if spec.arch == "exaone4" && (qn.is_none() || kn.is_none()) {
+                candle_core::bail!("exaone4 requires {q_norm_name} and {k_norm_name}");
+            }
+            (qn, kn)
         };
-        let expected_k_norm_len = if spec.qk_norm_full_proj {
-            expected_kv_dim
-        } else {
-            spec.head_dim
-        };
-        if let Some(info) = ct.tensor_infos.get(&q_norm_name)
-            && info.shape.dims() != [expected_q_norm_len]
-        {
-            candle_core::bail!(
-                "{q_norm_name} shape mismatch: expected [{expected_q_norm_len}], got {:?}",
-                info.shape.dims()
-            );
-        }
-        if let Some(info) = ct.tensor_infos.get(&k_norm_name)
-            && info.shape.dims() != [expected_k_norm_len]
-        {
-            candle_core::bail!(
-                "{k_norm_name} shape mismatch: expected [{expected_k_norm_len}], got {:?}",
-                info.shape.dims()
-            );
-        }
-        let q_norm = load_opt_rms_norm(ct, reader, &q_norm_name, spec.rms_norm_eps, device)?;
-        let k_norm = load_opt_rms_norm(ct, reader, &k_norm_name, spec.rms_norm_eps, device)?;
-        if spec.arch == "exaone4" && (q_norm.is_none() || k_norm.is_none()) {
-            candle_core::bail!("exaone4 requires {q_norm_name} and {k_norm_name}");
-        }
 
         let (attn_norm, ffn_norm) = if spec.arch == "olmo2" {
             (
@@ -2704,6 +2790,7 @@ fn load_gqa_layers<R: Read + Seek>(
                     ct,
                     reader,
                     &format!("{pfx}.attn_norm.weight"),
+                    true,
                     Some(&format!("{pfx}.attn_norm.bias")),
                     spec.rms_norm_eps,
                     device,
@@ -2712,10 +2799,24 @@ fn load_gqa_layers<R: Read + Seek>(
                     ct,
                     reader,
                     &format!("{pfx}.ffn_norm.weight"),
+                    true,
                     Some(&format!("{pfx}.ffn_norm.bias")),
                     spec.rms_norm_eps,
                     device,
                 )?),
+            )
+        } else if matches!(spec.arch.as_str(), "command-r" | "cohere2") {
+            (
+                Some(load_norm_layer(
+                    ct,
+                    reader,
+                    &format!("{pfx}.attn_norm.weight"),
+                    true,
+                    None,
+                    spec.rms_norm_eps,
+                    device,
+                )?),
+                None,
             )
         } else if matches!(spec.arch.as_str(), "glm4moe" | "gpt-oss" | "seed_oss") {
             (
@@ -3369,10 +3470,10 @@ fn run_gqa_layers(
 
             if spec.qk_norm_full_proj {
                 if let Some(ref qn) = layer.q_norm {
-                    q_lin = qn.forward(&q_lin)?;
+                    q_lin = qn.apply_full_proj(&q_lin)?;
                 }
                 if let Some(ref kn) = layer.k_norm {
-                    k_lin = kn.forward(&k_lin)?;
+                    k_lin = kn.apply_full_proj(&k_lin)?;
                 }
             }
 
@@ -3399,19 +3500,13 @@ fn run_gqa_layers(
                 )
             };
 
-            // Qwen3 applies per-head QK RMSNorm strictly before RoPE.
+            // Qwen3 and Command-R apply per-head QK norm strictly before RoPE.
             if !spec.qk_norm_full_proj {
                 if let Some(ref qn) = layer.q_norm {
-                    let q_flat = q.flatten(0, 2)?;
-                    q = qn
-                        .forward(&q_flat)?
-                        .reshape((1, n_head, seq_len, head_dim))?;
+                    q = qn.apply_per_head(&q, n_head, seq_len, head_dim)?;
                 }
                 if let Some(ref kn) = layer.k_norm {
-                    let k_flat = k.flatten(0, 2)?;
-                    k = kn
-                        .forward(&k_flat)?
-                        .reshape((1, n_kv_head, seq_len, head_dim))?;
+                    k = kn.apply_per_head(&k, n_kv_head, seq_len, head_dim)?;
                 }
             }
 
@@ -3518,21 +3613,29 @@ fn run_gqa_layers(
         if spec.residual_scale != 1.0 {
             proj = (proj * f64::from(spec.residual_scale))?;
         }
-        h = (proj + residual)?;
+        if spec.parallel_residual {
+            let mut mlp_out = layer.ffn.forward(&x)?;
+            if spec.residual_scale != 1.0 {
+                mlp_out = (mlp_out * f64::from(spec.residual_scale))?;
+            }
+            h = ((residual + proj)? + mlp_out)?;
+        } else {
+            h = (proj + residual)?;
 
-        let mlp_residual = &h;
-        let norm2 = match layer.ffn_norm.as_ref() {
-            Some(fnorm) => fnorm.forward(&h)?,
-            None => h.clone(),
-        };
-        let mut mlp_out = layer.ffn.forward(&norm2)?;
-        if let Some(ref pfn) = layer.post_ffn_norm {
-            mlp_out = pfn.forward(&mlp_out)?;
+            let mlp_residual = &h;
+            let norm2 = match layer.ffn_norm.as_ref() {
+                Some(fnorm) => fnorm.forward(&h)?,
+                None => h.clone(),
+            };
+            let mut mlp_out = layer.ffn.forward(&norm2)?;
+            if let Some(ref pfn) = layer.post_ffn_norm {
+                mlp_out = pfn.forward(&mlp_out)?;
+            }
+            if spec.residual_scale != 1.0 {
+                mlp_out = (mlp_out * f64::from(spec.residual_scale))?;
+            }
+            h = (mlp_out + mlp_residual)?;
         }
-        if spec.residual_scale != 1.0 {
-            mlp_out = (mlp_out * f64::from(spec.residual_scale))?;
-        }
-        h = (mlp_out + mlp_residual)?;
     }
 
     if let Some(toks) = commit_tokens {
@@ -4006,17 +4109,47 @@ fn load_norm_layer<R: Read + Seek>(
     ct: &gguf_file::Content,
     reader: &mut R,
     weight_name: &str,
+    use_layer_norm: bool,
     bias_name: Option<&str>,
     eps: f64,
     device: &Device,
 ) -> candle_core::Result<NormLayer> {
     let w = ct.tensor(reader, weight_name, device)?;
-    if let Some(b_name) = bias_name {
-        let b = ct.tensor(reader, b_name, device)?;
+    if use_layer_norm {
+        let b = bias_name
+            .map(|b_name| ct.tensor(reader, b_name, device))
+            .transpose()?;
         Ok(NormLayer::Layer(LayerNorm::from_qtensors(w, b, eps)?))
     } else {
         Ok(NormLayer::Rms(RmsNorm::from_qtensor(w, eps)?))
     }
+}
+
+fn load_opt_per_head_layer_norm<R: Read + Seek>(
+    ct: &gguf_file::Content,
+    reader: &mut R,
+    name: &str,
+    n_heads: usize,
+    head_dim: usize,
+    eps: f64,
+    device: &Device,
+) -> candle_core::Result<Option<QkNorm>> {
+    let Some(info) = ct.tensor_infos.get(name) else {
+        return Ok(None);
+    };
+    if info.shape.dims() != [n_heads, head_dim] {
+        candle_core::bail!(
+            "{name} shape mismatch: expected [{n_heads}, {head_dim}], got {:?}",
+            info.shape.dims()
+        );
+    }
+    let weight = ct
+        .tensor(reader, name, device)?
+        .dequantize(device)?
+        .to_dtype(DType::F32)?
+        .reshape((1, n_heads, 1, head_dim))?
+        .contiguous()?;
+    Ok(Some(QkNorm::PerHeadLayerNorm { weight, eps }))
 }
 
 fn load_opt_rms_norm<R: Read + Seek>(

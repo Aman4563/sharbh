@@ -42,6 +42,7 @@ const INSTRUCT_EOT_TOKENS: &[&str] = &[
     "[|endofturn|]",
     "<|return|>",
     "<seed:eos>",
+    "<|END_OF_TURN_TOKEN|>",
 ];
 
 fn is_supported_gguf_arch(arch: &str) -> bool {
@@ -67,6 +68,8 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "exaone4"
             | "gpt-oss"
             | "seed_oss"
+            | "command-r"
+            | "cohere2"
     )
 }
 
@@ -262,6 +265,7 @@ enum ChatTemplateStyle {
     Olmo,
     Exaone,
     SeedOss,
+    CommandR,
     Mistral,
     Raw,
 }
@@ -1112,7 +1116,7 @@ fn collect_stop_tokens(
     (stops, eot)
 }
 
-/// Detects `ChatML`, `Llama-3`, `Glm4`, `Harmony`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Exaone`, `SeedOss`, `Mistral`, or raw prompt style from embedded tokenizer special tokens.
+/// Detects `ChatML`, `Llama-3`, `Glm4`, `Harmony`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Exaone`, `SeedOss`, `CommandR`, `Mistral`, or raw prompt style from embedded tokenizer special tokens.
 fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateStyle, bool) {
     let has_tok = |t: &str| tokenizer.token_to_id(t).is_some_and(|id| id < vocab_u32);
     let has_think = has_tok("<think>") && has_tok("</think>");
@@ -1150,6 +1154,12 @@ fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateS
         (ChatTemplateStyle::Exaone, has_think)
     } else if has_tok("<seed:bos>") && has_tok("<seed:eos>") {
         (ChatTemplateStyle::SeedOss, has_think)
+    } else if has_tok("<|START_OF_TURN_TOKEN|>")
+        && has_tok("<|USER_TOKEN|>")
+        && has_tok("<|CHATBOT_TOKEN|>")
+        && has_tok("<|END_OF_TURN_TOKEN|>")
+    {
+        (ChatTemplateStyle::CommandR, has_think)
     } else if has_tok("[INST]") && has_tok("[/INST]") {
         (ChatTemplateStyle::Mistral, has_think)
     } else {
@@ -1273,6 +1283,15 @@ fn format_instruct_prompt<'a>(
             } else {
                 std::borrow::Cow::Owned(format!(
                     "<seed:bos>user\n{prompt}<seed:eos><seed:bos>assistant\n"
+                ))
+            }
+        }
+        ChatTemplateStyle::CommandR => {
+            if prompt.contains("<|START_OF_TURN_TOKEN|>") {
+                std::borrow::Cow::Borrowed(prompt)
+            } else {
+                std::borrow::Cow::Owned(format!(
+                    "<|START_OF_TURN_TOKEN|><|USER_TOKEN|>{prompt}<|END_OF_TURN_TOKEN|><|START_OF_TURN_TOKEN|><|CHATBOT_TOKEN|>"
                 ))
             }
         }
@@ -1513,6 +1532,8 @@ fn load_weights_on_device(
         "exaone4" => Some("exaone4"),
         "gpt-oss" => Some("gpt-oss"),
         "seed_oss" => Some("seed_oss"),
+        "command-r" => Some("command-r"),
+        "cohere2" => Some("cohere2"),
         _ => None,
     };
     let n_expert = prefix
@@ -1539,6 +1560,8 @@ fn load_weights_on_device(
                     | "exaone4"
                     | "gpt-oss"
                     | "seed_oss"
+                    | "command-r"
+                    | "cohere2"
             )
             || n_expert > 1)
     {
@@ -2117,6 +2140,18 @@ mod tests {
             (ChatTemplateStyle::SeedOss, false)
         );
 
+        let mut command_r_vocab = Vocab::default();
+        command_r_vocab.insert("<|START_OF_TURN_TOKEN|>".to_owned(), 0u32);
+        command_r_vocab.insert("<|USER_TOKEN|>".to_owned(), 1u32);
+        command_r_vocab.insert("<|CHATBOT_TOKEN|>".to_owned(), 2u32);
+        command_r_vocab.insert("<|END_OF_TURN_TOKEN|>".to_owned(), 3u32);
+        let command_r_tok = Tokenizer::new(BPE::new(command_r_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&command_r_tok, 4),
+            (ChatTemplateStyle::CommandR, false)
+        );
+        assert!(super::INSTRUCT_EOT_TOKENS.contains(&"<|END_OF_TURN_TOKEN|>"));
+
         let mut raw_vocab = Vocab::default();
         raw_vocab.insert("hi".to_owned(), 0u32);
         let raw_tok = Tokenizer::new(BPE::new(raw_vocab, Vec::new()));
@@ -2515,6 +2550,39 @@ mod tests {
                 &wrapped_seed
             ),
             wrapped_seed
+        );
+
+        // CommandR wrapping, EditPredict raw preservation, and idempotency.
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::CommandR,
+                false,
+                ModelIntent::EditPredict,
+                &json_g,
+                "fn main() {}"
+            ),
+            "fn main() {}"
+        );
+        let wrapped_cmdr = format_instruct_prompt(
+            ChatTemplateStyle::CommandR,
+            false,
+            ModelIntent::Quick,
+            &json_g,
+            "hi",
+        );
+        assert_eq!(
+            wrapped_cmdr,
+            "<|START_OF_TURN_TOKEN|><|USER_TOKEN|>hi<|END_OF_TURN_TOKEN|><|START_OF_TURN_TOKEN|><|CHATBOT_TOKEN|>"
+        );
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::CommandR,
+                false,
+                ModelIntent::Quick,
+                &json_g,
+                &wrapped_cmdr
+            ),
+            wrapped_cmdr
         );
     }
 

@@ -190,6 +190,8 @@ fn gqa_stage_validates_bounds_and_quantized_handoff_shape() -> Result<(), Box<dy
         attn_scale_override: None,
         residual_scale: 1.0,
         logit_scale: 1.0,
+        logit_scale_is_mult: false,
+        parallel_residual: false,
         norm_topk_prob: false,
         expert_gating_func: srx_llm::MoeGatingFunc::Softmax,
         expert_weights_scale: 1.0,
