@@ -16,7 +16,7 @@ use srx_kit::SurfaceError;
 use srx_policy::{
     ExpectedWebviewApproval, LinearSecretMatcher, MAX_WEBVIEW_APPROVAL_NONCES, SecretMatcher,
     SessionId, WebviewApprovalReceipt, verify_webview_approval_receipt, webview_action_digest,
-    webview_origin_sha256,
+    webview_action_digest_v2, webview_origin_sha256,
 };
 use srx_proto::EgressTier;
 use srx_sandbox::{LoopbackPreviewProxy, PreviewProxy};
@@ -254,6 +254,91 @@ fn next_webview_instance_id() -> [u8; 16] {
     out
 }
 
+fn load_nonce_ledger_0600(path: &Path) -> Result<Vec<([u8; 16], i64)>, WebviewError> {
+    use std::io::Read;
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(WebviewError::Storage(
+                "nonce ledger must be a regular non-symlink file".to_owned(),
+            ));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => {
+            return Err(WebviewError::Storage(format!("stat nonce ledger: {e}")));
+        }
+        Ok(_) => {}
+    }
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW);
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| WebviewError::Storage(format!("open nonce ledger: {e}")))?;
+    let max_bytes = (MAX_WEBVIEW_APPROVAL_NONCES as u64) * 24;
+    let mut buf = Vec::new();
+    file.take(max_bytes)
+        .read_to_end(&mut buf)
+        .map_err(|e| WebviewError::Storage(format!("read nonce ledger: {e}")))?;
+    if !buf.len().is_multiple_of(24) {
+        return Err(WebviewError::Storage(
+            "corrupt nonce ledger record length".to_owned(),
+        ));
+    }
+    let mut out = Vec::with_capacity(buf.len() / 24);
+    for chunk in buf.as_chunks::<24>().0 {
+        let mut nonce = [0u8; 16];
+        nonce.copy_from_slice(&chunk[..16]);
+        let mut exp_bytes = [0u8; 8];
+        exp_bytes.copy_from_slice(&chunk[16..24]);
+        out.push((nonce, i64::from_le_bytes(exp_bytes)));
+    }
+    Ok(out)
+}
+
+fn save_nonce_ledger_0600(
+    path: &Path,
+    nonces: &BTreeMap<[u8; 16], i64>,
+) -> Result<(), WebviewError> {
+    use std::io::Write;
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(WebviewError::Storage(
+            "nonce ledger must be a regular non-symlink file".to_owned(),
+        ));
+    }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)
+            .map_err(|e| WebviewError::Storage(format!("mkdir nonce ledger parent: {e}")))?;
+    }
+    let mut buf = Vec::with_capacity(nonces.len().min(MAX_WEBVIEW_APPROVAL_NONCES) * 24);
+    for (nonce, exp) in nonces.iter().take(MAX_WEBVIEW_APPROVAL_NONCES) {
+        buf.extend_from_slice(nonce);
+        buf.extend_from_slice(&exp.to_le_bytes());
+    }
+    let mut opts = fs::OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600).custom_flags(srx_sys::UNIX_O_NOFOLLOW);
+    }
+    let mut file = opts
+        .open(path)
+        .map_err(|e| WebviewError::Storage(format!("write nonce ledger: {e}")))?;
+    file.write_all(&buf)
+        .map_err(|e| WebviewError::Storage(format!("flush nonce ledger: {e}")))?;
+    file.sync_all()
+        .map_err(|e| WebviewError::Storage(format!("sync nonce ledger: {e}")))?;
+    Ok(())
+}
+
 /// Pure-Rust isolated browser engine enforcing profile partitions, `PreviewProxy`, and `@eN` epochs.
 pub struct IsolatedWebviewEngine {
     preview_proxy: Option<Arc<LoopbackPreviewProxy>>,
@@ -265,6 +350,7 @@ pub struct IsolatedWebviewEngine {
     session_id: SessionId,
     webview_instance_id: [u8; 16],
     consumed_approval_nonces: Mutex<BTreeMap<[u8; 16], i64>>,
+    nonce_store_path: Option<PathBuf>,
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
@@ -295,8 +381,29 @@ impl IsolatedWebviewEngine {
             session_id: SessionId([0u8; 16]),
             webview_instance_id: next_webview_instance_id(),
             consumed_approval_nonces: Mutex::new(BTreeMap::new()),
+            nonce_store_path: None,
             clock: Arc::new(current_unix_ns),
         }
+    }
+
+    /// Attaches a persistent `0600` `O_NOFOLLOW` nonce ledger file so consumed approval nonces
+    /// survive process restarts (`ADR-0037`).
+    pub fn with_nonce_store_path(mut self, path: PathBuf) -> Result<Self, WebviewError> {
+        let loaded = load_nonce_ledger_0600(&path)?;
+        {
+            let mut guard = self
+                .consumed_approval_nonces
+                .lock()
+                .map_err(|_| WebviewError::Storage("approval nonce lock poisoned".to_owned()))?;
+            for (nonce, exp) in loaded {
+                if guard.len() >= MAX_WEBVIEW_APPROVAL_NONCES {
+                    break;
+                }
+                guard.insert(nonce, exp);
+            }
+        }
+        self.nonce_store_path = Some(path);
+        Ok(self)
     }
 
     /// Overrides the wall-clock source used for receipt expiry checks (primarily for tests).
@@ -347,10 +454,13 @@ impl IsolatedWebviewEngine {
     #[allow(clippy::too_many_arguments)]
     fn verify_action_approval(
         &self,
+        profile_id: &str,
         kind: &str,
         handle: &str,
         normalized_target: &str,
         file_name: Option<&str>,
+        form_payload_sha256: Option<&[u8; 32]>,
+        file_sha256: Option<&[u8; 32]>,
         frame_epoch: u64,
         now_ns: i64,
         receipt: Option<&WebviewApprovalReceipt>,
@@ -364,12 +474,26 @@ impl IsolatedWebviewEngine {
                 "{context_label}: no trusted approval verifying key configured"
             )));
         };
+        let origin_sha256 = webview_origin_sha256(normalized_target);
+        let action_digest = if form_payload_sha256.is_some() || file_sha256.is_some() {
+            webview_action_digest_v2(
+                profile_id,
+                kind,
+                handle,
+                file_name.unwrap_or("POST"),
+                &origin_sha256,
+                form_payload_sha256,
+                file_sha256,
+            )
+        } else {
+            webview_action_digest(kind, handle, normalized_target, file_name)
+        };
         let expected = ExpectedWebviewApproval {
             session_id: self.session_id,
             webview_instance_id: self.webview_instance_id,
-            origin_sha256: webview_origin_sha256(normalized_target),
+            origin_sha256,
             frame_epoch,
-            action_digest: webview_action_digest(kind, handle, normalized_target, file_name),
+            action_digest,
         };
         let mut seen = self
             .consumed_approval_nonces
@@ -383,7 +507,11 @@ impl IsolatedWebviewEngine {
             MAX_WEBVIEW_APPROVAL_NONCES,
             now_ns,
         )
-        .map_err(|e| WebviewError::ApprovalRequired(format!("{context_label}: {e}")))
+        .map_err(|e| WebviewError::ApprovalRequired(format!("{context_label}: {e}")))?;
+        if let Some(ref ledger_path) = self.nonce_store_path {
+            save_nonce_ledger_0600(ledger_path, &seen)?;
+        }
+        Ok(())
     }
 
     /// Configures additional password-manager vault domains blocked from agent navigation.
@@ -931,6 +1059,7 @@ impl IsolatedWebviewEngine {
             }
             WebviewAction::SubmitForm {
                 target_origin,
+                form_payload_sha256,
                 approval_receipt,
             } => {
                 if is_vault_domain_blocked(&target_origin, &self.extra_vault_blocked)? {
@@ -947,9 +1076,12 @@ impl IsolatedWebviewEngine {
                     format!("cross-origin form submit to {normalized_target}")
                 };
                 self.verify_action_approval(
+                    profile.as_str(),
                     "SubmitForm",
                     &target.handle,
                     &normalized_target,
+                    None,
+                    form_payload_sha256.as_ref(),
                     None,
                     state.frame_epoch,
                     (self.clock)(),
@@ -964,6 +1096,7 @@ impl IsolatedWebviewEngine {
             WebviewAction::FileUpload {
                 file_name,
                 target_origin,
+                file_sha256,
                 approval_receipt,
             } => {
                 if file_name.is_empty()
@@ -991,10 +1124,13 @@ impl IsolatedWebviewEngine {
                 }
                 let normalized_target = extract_url_origin(&target_origin)?;
                 self.verify_action_approval(
+                    profile.as_str(),
                     "FileUpload",
                     &target.handle,
                     &normalized_target,
                     Some(&file_name),
+                    None,
+                    file_sha256.as_ref(),
                     state.frame_epoch,
                     (self.clock)(),
                     approval_receipt.as_ref(),
@@ -1227,6 +1363,203 @@ mod tests {
                 "expected Ipc error for {bad_name}"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn v2_receipt_binds_payload_and_file_sha256_and_persists_nonce_ledger()
+    -> Result<(), WebviewError> {
+        use srx_policy::{
+            ed25519_verifying_key_from_seed, sign_webview_approval_receipt_from_seed,
+        };
+
+        let seed = [0x5Au8; 32];
+        let vk = ed25519_verifying_key_from_seed(&seed);
+        let session_id = SessionId([0x11u8; 16]);
+        let instance_id = [0x22u8; 16];
+        let now_ns = 1_700_000_000_000_000_000i64;
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let ledger_dir =
+            std::env::temp_dir().join(format!("srx-wv-nonce-{}-{nanos}", std::process::id()));
+        let ledger_path = ledger_dir.join("nonces.bin");
+        let _ = fs::remove_dir_all(&ledger_dir);
+
+        let engine = IsolatedWebviewEngine::new_with_approval(
+            None,
+            EgressTier::InternetRelay,
+            false,
+            vk,
+            session_id,
+            instance_id,
+        )
+        .with_clock(Arc::new(move || now_ns))
+        .with_nonce_store_path(ledger_path.clone())?;
+        let profile = BrowserProfileId::parse("v2-test")?;
+        engine.open_profile_sync(WebviewPolicy {
+            profile: profile.clone(),
+            user_agent_override: None,
+            allow_downloads: false,
+            preview_proxy_only: false,
+        })?;
+        let public_ip = IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34));
+        let epoch = engine.navigate(
+            &profile,
+            "https://example.com/form",
+            &[public_ip],
+            &[FrameElementSpec {
+                role: "button".to_owned(),
+                accessible_name: "Submit".to_owned(),
+            }],
+            now_ns,
+        )?;
+        let target = ElementRef {
+            handle: "@e1".to_owned(),
+            frame_epoch: epoch,
+            role: "button".to_owned(),
+            accessible_name: "Submit".to_owned(),
+        };
+        let origin_sha = webview_origin_sha256("https://example.com");
+        let form_hash = [0xAAu8; 32];
+        let form_digest = webview_action_digest_v2(
+            "v2-test",
+            "SubmitForm",
+            "@e1",
+            "POST",
+            &origin_sha,
+            Some(&form_hash),
+            None,
+        );
+        let form_receipt = sign_webview_approval_receipt_from_seed(
+            &seed,
+            session_id,
+            instance_id,
+            origin_sha,
+            epoch,
+            form_digest,
+            [0x71u8; 16],
+            now_ns + 60_000_000_000,
+        )
+        .map_err(|e| WebviewError::ApprovalRequired(e.to_string()))?;
+
+        // Swapped form payload digest fails closed without burning the nonce.
+        let swapped_form = serde_json::to_string(&WebviewAction::SubmitForm {
+            target_origin: "https://example.com".to_owned(),
+            form_payload_sha256: Some([0xBBu8; 32]),
+            approval_receipt: Some(form_receipt.clone()),
+        })
+        .map_err(|e| WebviewError::Ipc(e.to_string()))?;
+        assert!(matches!(
+            engine.invoke_ref_sync(&profile, &target, &swapped_form),
+            Err(WebviewError::ApprovalRequired(_))
+        ));
+
+        // Exact form payload digest succeeds and persists the consumed nonce to 0600 file.
+        let valid_form = serde_json::to_string(&WebviewAction::SubmitForm {
+            target_origin: "https://example.com".to_owned(),
+            form_payload_sha256: Some(form_hash),
+            approval_receipt: Some(form_receipt),
+        })
+        .map_err(|e| WebviewError::Ipc(e.to_string()))?;
+        assert!(
+            engine
+                .invoke_ref_sync(&profile, &target, &valid_form)
+                .is_ok()
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::symlink_metadata(&ledger_path)
+                .map_err(|e| WebviewError::Storage(e.to_string()))?
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        // Cross-restart replay with same instance_id and ledger file fails closed.
+        let restarted = IsolatedWebviewEngine::new_with_approval(
+            None,
+            EgressTier::InternetRelay,
+            false,
+            vk,
+            session_id,
+            instance_id,
+        )
+        .with_clock(Arc::new(move || now_ns))
+        .with_nonce_store_path(ledger_path.clone())?;
+        restarted.open_profile_sync(WebviewPolicy {
+            profile: profile.clone(),
+            user_agent_override: None,
+            allow_downloads: false,
+            preview_proxy_only: false,
+        })?;
+        let epoch_r = restarted.navigate(
+            &profile,
+            "https://example.com/form",
+            &[public_ip],
+            &[FrameElementSpec {
+                role: "button".to_owned(),
+                accessible_name: "Submit".to_owned(),
+            }],
+            now_ns,
+        )?;
+        assert_eq!(epoch_r, epoch);
+        assert!(matches!(
+            restarted.invoke_ref_sync(&profile, &target, &valid_form),
+            Err(WebviewError::ApprovalRequired(_))
+        ));
+
+        // FileUpload v2 binds file_sha256 and rejects swapped file bytes.
+        let file_hash = [0xCCu8; 32];
+        let upload_digest = webview_action_digest_v2(
+            "v2-test",
+            "FileUpload",
+            "@e1",
+            "report.pdf",
+            &origin_sha,
+            None,
+            Some(&file_hash),
+        );
+        let upload_receipt = sign_webview_approval_receipt_from_seed(
+            &seed,
+            session_id,
+            instance_id,
+            origin_sha,
+            epoch,
+            upload_digest,
+            [0x72u8; 16],
+            now_ns + 60_000_000_000,
+        )
+        .map_err(|e| WebviewError::ApprovalRequired(e.to_string()))?;
+        let swapped_upload = serde_json::to_string(&WebviewAction::FileUpload {
+            file_name: "report.pdf".to_owned(),
+            target_origin: "https://example.com".to_owned(),
+            file_sha256: Some([0xDDu8; 32]),
+            approval_receipt: Some(upload_receipt.clone()),
+        })
+        .map_err(|e| WebviewError::Ipc(e.to_string()))?;
+        assert!(matches!(
+            engine.invoke_ref_sync(&profile, &target, &swapped_upload),
+            Err(WebviewError::ApprovalRequired(_))
+        ));
+        let valid_upload = serde_json::to_string(&WebviewAction::FileUpload {
+            file_name: "report.pdf".to_owned(),
+            target_origin: "https://example.com".to_owned(),
+            file_sha256: Some(file_hash),
+            approval_receipt: Some(upload_receipt),
+        })
+        .map_err(|e| WebviewError::Ipc(e.to_string()))?;
+        assert!(
+            engine
+                .invoke_ref_sync(&profile, &target, &valid_upload)
+                .is_ok()
+        );
+
+        let _ = fs::remove_dir_all(&ledger_dir);
         Ok(())
     }
 }

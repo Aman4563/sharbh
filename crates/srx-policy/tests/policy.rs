@@ -906,7 +906,10 @@ fn pilot_kit_cedar_addon_validates_strictly_and_enforces_forbid_rules() {
             "botCrossProfileReceipt": false,
             "spaceId": "",
             "spaceMemberRole": "",
-            "spaceMutation": false
+            "spaceMutation": false,
+            "browserTier": "",
+            "browserOriginAllowlisted": false,
+            "browserTakeoverActive": false
         });
         Context::from_json_value(json, None).unwrap_or_else(|e| panic!("Context parse failed: {e}"))
     };

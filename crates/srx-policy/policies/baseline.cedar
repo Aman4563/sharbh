@@ -720,6 +720,28 @@ forbid (
      context.spaceMemberRole == "KioskViewer")
 };
 
+// Invariant 19a (ADR-0037): Restrict Tier A Chromium Interop to allowlisted origins.
+@id("inv-19a-browser-tier-a-allowlist")
+forbid (
+    principal,
+    action,
+    resource
+) when {
+    context.browserTier == "TierA" &&
+    !context.browserOriginAllowlisted
+};
+
+// Invariant 19b (ADR-0037): Deny TvKiosk and KioskViewer peers from interactive browser takeover.
+@id("inv-19b-browser-kiosk-deny")
+forbid (
+    principal is Srx::Peer,
+    action,
+    resource
+) when {
+    context.browserTier != "" &&
+    (principal.surfaceKind == "TvKiosk" || principal.role == "KioskViewer")
+};
+
 // Baseline permit allowing safe operations unless a forbid invariant fires.
 @id("base-permit-safe-defaults")
 permit (

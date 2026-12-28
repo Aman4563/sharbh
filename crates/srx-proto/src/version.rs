@@ -221,6 +221,7 @@ bitflags! {
         const PROTOCOL_WAVE2_V1     = 1 << 40;
         const PTY_CURSOR_V1         = 1 << 45;
         const TEAM_SPACES_V1        = 1 << 46;
+        const BROWSER_VIEWPORT_V1   = 1 << 47;
     }
 }
 
@@ -558,6 +559,15 @@ pub mod rpc_kind {
     pub const CMD_MN_UKI_STATUS: u16 = 0x0D95;
     pub const CMD_MN_UKI_BLESS: u16 = 0x0D96;
     pub const MANDRH_RANGE_END: u16 = 0x0D9F;
+    // Split-tier browser takeover & Mandrh viewport RPCs (`ADR-0037`, `CapFlags::BROWSER_VIEWPORT_V1 = 1 << 47`, `0x0DA0..=0x0DAF`).
+    pub const VIEWPORT_RANGE_START: u16 = 0x0DA0;
+    pub const CMD_VIEWPORT_SESSION_OPEN: u16 = 0x0DA0;
+    pub const CMD_VIEWPORT_FRAME_PULL: u16 = 0x0DA1;
+    pub const CMD_VIEWPORT_INPUT_SEND: u16 = 0x0DA2;
+    pub const CMD_VIEWPORT_TAKEOVER_REQUEST: u16 = 0x0DA3;
+    pub const CMD_VIEWPORT_TAKEOVER_RESUME: u16 = 0x0DA4;
+    pub const CMD_VIEWPORT_SESSION_CLOSE: u16 = 0x0DA5;
+    pub const VIEWPORT_RANGE_END: u16 = 0x0DAF;
     // Multi-principal team Spaces RPCs (`ADR-0036`, `CapFlags::TEAM_SPACES_V1 = 1 << 46`, `0x0DC0..=0x0DCF`).
     pub const TEAM_SPACES_RANGE_START: u16 = 0x0DC0;
     pub const CMD_SPACE_CREATE: u16 = 0x0DC0;
@@ -671,6 +681,34 @@ mod mandrh_reservation_tests {
             assert!(
                 (rpc_kind::TEAM_SPACES_RANGE_START..=rpc_kind::TEAM_SPACES_RANGE_END).contains(&op)
             );
+            for &other in &ops[i + 1..] {
+                assert_ne!(op, other);
+            }
+        }
+    }
+
+    #[test]
+    fn browser_viewport_wire_constants_are_disjoint() {
+        assert_eq!(CapFlags::BROWSER_VIEWPORT_V1.bits(), 1 << 47);
+        assert!(!CapFlags::BROWSER_VIEWPORT_V1.intersects(CapFlags::TEAM_SPACES_V1));
+        assert!(!CapFlags::BROWSER_VIEWPORT_V1.intersects(CapFlags::PTY_CURSOR_V1));
+        assert!((CapFlags::BROWSER_VIEWPORT_V1.bits() & (0b1111u64 << 41)) == 0);
+        assert_eq!(rpc_kind::VIEWPORT_RANGE_START, 0x0DA0);
+        assert_eq!(rpc_kind::VIEWPORT_RANGE_END, 0x0DAF);
+        const {
+            assert!(rpc_kind::VIEWPORT_RANGE_START > rpc_kind::MANDRH_RANGE_END);
+            assert!(rpc_kind::VIEWPORT_RANGE_END < rpc_kind::TEAM_SPACES_RANGE_START);
+        };
+        let ops = [
+            rpc_kind::CMD_VIEWPORT_SESSION_OPEN,
+            rpc_kind::CMD_VIEWPORT_FRAME_PULL,
+            rpc_kind::CMD_VIEWPORT_INPUT_SEND,
+            rpc_kind::CMD_VIEWPORT_TAKEOVER_REQUEST,
+            rpc_kind::CMD_VIEWPORT_TAKEOVER_RESUME,
+            rpc_kind::CMD_VIEWPORT_SESSION_CLOSE,
+        ];
+        for (i, &op) in ops.iter().enumerate() {
+            assert!((rpc_kind::VIEWPORT_RANGE_START..=rpc_kind::VIEWPORT_RANGE_END).contains(&op));
             for &other in &ops[i + 1..] {
                 assert_ne!(op, other);
             }

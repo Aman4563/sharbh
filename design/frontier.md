@@ -39,9 +39,9 @@ flowchart LR
 ```
 
 All four subsystems preserve the `Apache-2.0` clean-room wall, `#![forbid(unsafe_code)]`, frozen `srx-audit.db` (`user_version = 1`), and frozen `8`-symbol `srx_mobile.h`.
-Live `CapFlags` allocate bits `0..=40` (`PROTOCOL_WAVE1_V1 = 1 << 39`, `PROTOCOL_WAVE2_V1 = 1 << 40`) and bit `45` (`PTY_CURSOR_V1 = 1 << 45`). Bits `1 << 41..=44` stay reserved for this track.
-No code uses `ADR-0036`, which [design/spaces.md](./spaces.md) reserves for `SpaceMembershipDag`.
-This design queues one next `v0.2.0` RFC (`B1+B4`, `ADR-0037`) after `ADR-0034` `CUJ 1` receipts publish.
+Live `CapFlags` allocate bits `0..=40` (`PROTOCOL_WAVE1_V1 = 1 << 39`, `PROTOCOL_WAVE2_V1 = 1 << 40`) and bits `45..=47` (`PTY_CURSOR_V1 = 1 << 45`, `TEAM_SPACES_V1 = 1 << 46`, `BROWSER_VIEWPORT_V1 = 1 << 47`). Bits `1 << 41..=44` stay reserved for this track.
+No code uses `ADR-0038`, because [design/spaces.md](./spaces.md) accepted `ADR-0036` and [design/browser.md](./browser.md) accepted `ADR-0037`.
+This design queues one next `v0.2.0` RFC (`B1+B4`, `ADR-0038`) after `ADR-0034` `CUJ 1` receipts publish.
 
 ---
 
@@ -157,11 +157,11 @@ Live `origin/main` already ships `L0` to `L4` primitives (`KERNEL_V13_DDL` `78` 
 | Phase / Version | Scope & Layer Gate | Primary Reusable Primitives | Exit Gate |
 | :--- | :--- | :--- | :--- |
 | **Phase 0 (`v0.1.0`)** | `L0+L1` only (`21` crates, `ADR-0034`). Fix `CollabDb::open` (`collab.rs:222–261`) WAL lock-drop and apply `DbCustodyLock` to `srx-verify/src/lanes.rs`, `srx-index/src/store.rs`, and `srx-oracle/src/store.rs`. Gate `is_stub_gguf_path` (`Disposition::TestStubOnly`). Replace duplicated `UNIX_O_NOFOLLOW` (`crates/srx-verify/src/cedar_smt.rs:50–102`, `crates/srx-index/src/store.rs:32–81`, `crates/srx-dream/src/ledger.rs:16–63`) with `srx_sys`. Delete dead `L1` empty features (`srx-agent::onnx`, `srx-agent::ptc`, `srx-llm::cloud-transport`). Add `srxd` banned-dep checks (`rustls`, `iroh`, `wasmtime`, `candle`, `tree-sitter`, `hyper`, `reqwest`) to `tools/srx-xtask/src/arch.rs`. | `DbCustodyLock`, `srx_sys::AdvisoryFileLock`, `srx_sys::open_regular_read_nofollow`, `srx-policy` | `cargo xtask arch check --strict`, signed `CUJ 1` `ADEMark` + `cagebench` Track B confinement receipts. |
-| **Phase 1 (`v0.2.0`)** | **Next RFC (`ADR-0037`): `B1 + B4 + Lean B2`.** Additive `KERNEL_V14_DDL` (`replay_turns_v2`, `shadow_outbox` only; CoW `.pre-v14.bak`). Extend `srx_kernel::CheckpointCoordinator` + `GhostPhase` + `HardenedGitRunner`. `ReplayTapeV2` (`"srx.verify.replay/v2\0"`, `verify_cache/v2`, canonical sandbox env, `srx-ptc` virtual clock/RNG, reuse `CMD_PTC_ROLLBACK = 0x033D`). Non-rewindable `<= 3` oracle probes in `srx-audit.db::oracle_receipts` (`ext_jcs`). Extended `AntiGamingRule`. Zero-LLM `InvariantHeader` + `ContextIR` + `StickyCredentialPool` in-memory leases. Move `scrub_text_value` to `L0` `srx-policy`; 3-state `VerifyLane 0` AST rules (`0` `Zone 0` tokens). | `srx_kernel::CheckpointCoordinator`, `GhostPhase`, `AntiGamingRule`, `StickyCredentialPool`, `KvZoneLayout`, `PromptAssembler`, `CompactionGuard`, `LinearSecretMatcher` (`34` prefixes), `ApprovalReceipt` | `>= 25` offline `/branch` stub replays, `0` `TrustRank 0` leaks, `0` dropped invariant IDs, `>= 85%` in-family cache hit rate. |
+| **Phase 1 (`v0.2.0`)** | **Next RFC (`ADR-0038`): `B1 + B4 + Lean B2`.** Additive `KERNEL_V14_DDL` (`replay_turns_v2`, `shadow_outbox` only; CoW `.pre-v14.bak`). Extend `srx_kernel::CheckpointCoordinator` + `GhostPhase` + `HardenedGitRunner`. `ReplayTapeV2` (`"srx.verify.replay/v2\0"`, `verify_cache/v2`, canonical sandbox env, `srx-ptc` virtual clock/RNG, reuse `CMD_PTC_ROLLBACK = 0x033D`). Non-rewindable `<= 3` oracle probes in `srx-audit.db::oracle_receipts` (`ext_jcs`). Extended `AntiGamingRule`. Zero-LLM `InvariantHeader` + `ContextIR` + `StickyCredentialPool` in-memory leases. Move `scrub_text_value` to `L0` `srx-policy`; 3-state `VerifyLane 0` AST rules (`0` `Zone 0` tokens). | `srx_kernel::CheckpointCoordinator`, `GhostPhase`, `AntiGamingRule`, `StickyCredentialPool`, `KvZoneLayout`, `PromptAssembler`, `CompactionGuard`, `LinearSecretMatcher` (`34` prefixes), `ApprovalReceipt` | `>= 25` offline `/branch` stub replays, `0` `TrustRank 0` leaks, `0` dropped invariant IDs, `>= 85%` in-family cache hit rate. |
 | **Phase 2 (`v0.3.0`)** | **2nd RFC: `B3` Coordination, Review, Live Apps.** Reuse `file_edit_intents` + `LocalRefineryQueue` `merge-tree` + optional `ExportSignatureHash` broadcast. CAS `BehavioralDiffManifest` + 3-Layer Change Summary. Land `srx-webview/cdp.rs` over `0o600` UDS once `Tier1MicroVm` (or Linux `Tier2OsSandbox` netns) exists; `OrgMdm` floor veto on any `BestEffort` opt-in (`AuditCategory::OperatorOverride` + `ext_jcs`). Binary `.scip` (`FF-017`, deferred from `ADR-0035` Wave 1B `v0.2.0` to `v0.3.0`). | `FileEditIntentRecord`, `MergeTreeOutcome`, `GraphCompleteness::{Complete, Partial, Stale}` (`Partial`/`Stale` fail closed) | `0` silent merge corruptions, `>= 90%` regression catch, `8`-hour soak (`>= 10/12` tasks merged, `<= 12 GiB` aggregate RAM, `srxd < 150 MiB`). |
 | **Phase 3 (`v0.4.0+`)** | Optional Tier 2B cluster RLVR (`>= 64 GiB` GPUs, `OrgMdm` opt-in, `AirgapLocal` deny + `AirgapExportReceipt`, `DSSE`), `WASI 0.3` guest virtualization, and 4D `cagebench` Tracks A/C/D gated by `ADR-0023` `OQ-B3`. | `srx-cluster`, `srx-telemetry::distill` | `OQ-B3` external benchmark gates + `AuditStore::export_verified(&AuditExportQuery::default())`. |
 
-*Keep exact `STRICT` DDL, DTO structs, `rpc_kind` opcodes, and `srxd/src/rpc_lanes.rs` assignments in the Phase 1 (`B1+B4`) RFC (`ADR-0037`). Write `Tier 1` `tests/*.rs` paths there after `CUJ 1` receipts publish.*
+*Keep exact `STRICT` DDL, DTO structs, `rpc_kind` opcodes, and `srxd/src/rpc_lanes.rs` assignments in the Phase 1 (`B1+B4`) RFC (`ADR-0038`). Write `Tier 1` `tests/*.rs` paths there after `CUJ 1` receipts publish.*
 
 ### `CheckpointCoordinator` State Flow (`B1`, Extended from `srx_kernel::audit`)
 
@@ -220,7 +220,7 @@ flowchart LR
 | Repo rule supply-chain risk | Cloned `.srx/rules/` injects instructions without passing FSM. | Split `$XDG_STATE_HOME/srx/rules/` from `ConfigLayer::TrustedRepoHead` `.srx/rules/` (`tighten_only`). |
 | `BestEffort` browser pivot | Live app reaches localhost CDP port when hypervisor is absent. | Authenticate `cdp.rs` over `0o600` UDS/token outside live-app worktree (`v0.3.0`). |
 | Mutation compile latency | Per-mutant Rust recompiles exceed `30 s`. | Keep `cargo-mutants` async in `VerifyLane 2` (`ADR-0028`); fail closed on timeout. |
-| Solo-maintainer scope drag | Simultaneous `B1`–`B4` work delays `v0.1.0` receipts. | Strict sequential ADR gating (`Phase 0 -> ADR-0037 B1+B4 -> v0.3.0 B3`). |
+| Solo-maintainer scope drag | Simultaneous `B1`–`B4` work delays `v0.1.0` receipts. | Strict sequential ADR gating (`Phase 0 -> ADR-0038 B1+B4 -> v0.3.0 B3`). |
 
 ### Strategic Frameworks Crosswalk (`AGENTS.md` §3)
 
@@ -272,6 +272,6 @@ flowchart LR
 ## Next Steps
 
 1. Finish Phase 0 (`v0.1.0` `L0+L1` fixes and `CUJ 1` `ADEMark` + `cagebench` Track B receipts) per `ADR-0034`.
-2. Draft the **`B1 + B4 + Lean B2`** RFC (**`ADR-0037`**, `CapFlags 1 << 41..=44`). Specify exact `KERNEL_V14_DDL`, `srx-proto` DTOs, `srxd/src/rpc_lanes.rs` lanes, and `Tier 1` `tests/*.rs` paths.
-   Include these four invariants in the `ADR-0037` checklist: `shadow_outbox` ignores untrusted MCP `readOnlyHint` and enforces `IdempotencyKey`; `srx-oracle` probe counts bind to `(campaign_id, task_id, suite_id)` with `Unverified::MutationTimeout`; `kv_prefix_leases` defines 5-min TTL breakeven math and `ShadowEval` caps spend under `SpendReservationGuard`; `PtcVmCheckpoint` v2 specifies LIFO unwind-failure `Degraded` transitions.
+2. Draft the **`B1 + B4 + Lean B2`** RFC (**`ADR-0038`**, `CapFlags 1 << 41..=44`). Specify exact `KERNEL_V14_DDL`, `srx-proto` DTOs, `srxd/src/rpc_lanes.rs` lanes, and `Tier 1` `tests/*.rs` paths.
+   Include these four invariants in the `ADR-0038` checklist: `shadow_outbox` ignores untrusted MCP `readOnlyHint` and enforces `IdempotencyKey`; `srx-oracle` probe counts bind to `(campaign_id, task_id, suite_id)` with `Unverified::MutationTimeout`; `kv_prefix_leases` defines 5-min TTL breakeven math and `ShadowEval` caps spend under `SpendReservationGuard`; `PtcVmCheckpoint` v2 specifies LIFO unwind-failure `Degraded` transitions.
 3. Draft the `B3` RFC after `v0.2.0` ships and `Tier1MicroVm` (or Linux `Tier2OsSandbox` netns) exists.

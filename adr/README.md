@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Records:** 36 (34 Accepted, 2 Proposed) | **Version:** `0.0.1`
+* **Records:** 37 (35 Accepted, 2 Proposed) | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -49,6 +49,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0034](./0034-rings.md) | Five-Layer Monotonic Architecture and Lean v0.1.0 Reslice | **Accepted** | Five-layer monotonic crate topology (`L0`–`L4`), lean `v0.1.0` `21`-crate core (`CUJ 1`), `#![no_std]` Unicode guard unification in `srx-proto`, `srx-sys` Unix flag exports, `cargo xtask arch check` ratchet, and global `deny.toml` bans for `biscuit-auth`, `difftastic`, and `aya-ebpf`. |
 | [ADR-0035](./0035-protocols.md) | Live Multi-Protocol Runtime, Crate Walls, and Wave Staging | **Accepted** | `CapFlags::PROTOCOL_WAVE1_V1` (`1 << 39`), `CapFlags::PROTOCOL_WAVE2_V1` (`1 << 40`), disjoint `rpc_kind` protocol ranges, `SandboxProvider::spawn_piped`, clean-room `srx-mcp` (retiring `rmcp`), `srx-proxy` sole TLS/OAuth/OTLP egress wall, unified `srx-llm` `WireProtocol`, pure-Rust OTLP/HTTP JSON, `agent-client-protocol-schema` and `lsp-types` gated on `cargo deny check`, and Wave 0/1A/1B/2A/2B staging under `ADR-0034`. |
 | [ADR-0036](./0036-spaces.md) | Multi-Principal Team Spaces, Cross-Device Supervision, and Zero-SQLite BlindMailbox | **Accepted** | Separate multi-principal `SpaceMembershipDag` (`srx-kernel` `L0` re-exported by `srx-collab` `L2`), per-Space `0600` `srx-spaces.db` with `DbCustodyLock`, atomic `RemoveMemberAndRotate` with fresh DEK, two-level `O(N)` `X-Wing` wrap (`identity-pqc`), `PeerRole` mapping with `Cedar` `inv-18a`/`inv-18b`, frozen `SRX_MOBILE_ABI_VERSION = 1` via `ApprovalReceipt` digest folding and `ExtTlvEntry`, `0 B JS` `srx-web` risk-split edit-confirm with `form-action 'self'`, zero-SQLite time-rotated `0600` `srx-relay` `14 d` segments with `peek`/`ack`, `CapFlags::TEAM_SPACES_V1` (`1 << 46`), and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`). |
+| [ADR-0037](./0037-browser.md) | Split-Tier Browser Takeover and Mandrh Viewport Protocol | **Accepted** | Split-tier browser execution (`Static` default, opt-in `Tier A` out-of-process Chromium `Interop` with strict per-method CDP allowlist, hostile-default `Tier B` `Mandrh` `Tier1MicroVm` dirty-rect viewport stream), `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`), disjoint `VIEWPORT_RANGE` (`0x0DA0..=0x0DAF`), `Cedar` invariants `inv-19a`/`inv-19b`, `webview_action_digest_v2` payload/file binding, and persistent `0600` consumed-nonce custody in `srx-webview`. |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -99,6 +100,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0034](./0034-rings.md) | Five-Layer Monotonic Architecture and Lean v0.1.0 Reslice | **Accepted** | `L0`–`L4` monotonic topology, `21`-crate `v0.1.0`, `srx-proto::unicode`, `srx-sys` flags, strict `arch check` | `Apache-2.0` | [design/rings.md](../design/rings.md) |
 | [ADR-0035](./0035-protocols.md) | Live Multi-Protocol Runtime, Crate Walls, and Wave Staging | **Accepted** | Clean-room `srx-mcp`, `srx-proxy` egress wall, unified `srx-llm` `WireProtocol`, pure-Rust OTLP/HTTP JSON, `ACP`/`LSP` wave staging | `Apache-2.0` | [design/protocols.md](../design/protocols.md) |
 | [ADR-0036](./0036-spaces.md) | Multi-Principal Team Spaces, Cross-Device Supervision, and Zero-SQLite BlindMailbox | **Accepted** | `SpaceMembershipDag` (`L0` re-exported in `L2`), `srx-spaces.db`, `RemoveMemberAndRotate`, `Cedar` `inv-18a`/`inv-18b`, `CapFlags::TEAM_SPACES_V1` (`1 << 46`), `0x0DC0..=0x0DCF` | `Apache-2.0` | [design/spaces.md](../design/spaces.md) |
+| [ADR-0037](./0037-browser.md) | Split-Tier Browser Takeover and Mandrh Viewport Protocol | **Accepted** | `Static`/`TierA`/`TierB` routing, `L4` `--remote-debugging-pipe` CDP allowlist, `Cedar` `inv-19a`/`inv-19b`, `v2` receipt + persistent nonce custody, `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`), `0x0DA0..=0x0DAF` | `Apache-2.0` | [design/browser.md](../design/browser.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 

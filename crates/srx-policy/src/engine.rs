@@ -197,6 +197,29 @@ pub struct SpacePolicyContext {
     pub is_mutation: bool,
 }
 
+/// Sidecar split-tier browser takeover attributes (`ADR-0037`, `inv-19a`/`inv-19b`).
+///
+/// Kept outside [`PolicyContext`] so existing callers and struct literals remain unchanged.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserTakeoverPolicyContext {
+    pub tier: Option<String>,
+    #[serde(default)]
+    pub origin_allowlisted: bool,
+    #[serde(default)]
+    pub takeover_active: bool,
+}
+
+fn validate_browser_tier_attr(raw: Option<&str>) -> Result<&str, PolicyError> {
+    match raw {
+        None | Some("") => Ok(""),
+        Some(t @ ("Static" | "TierA" | "TierB")) => Ok(t),
+        Some(other) => Err(PolicyError::EntityParse(format!(
+            "invalid browser tier '{other}'"
+        ))),
+    }
+}
+
 fn validate_space_policy_attrs(space: &SpacePolicyContext) -> Result<(&str, &str), PolicyError> {
     let space_id = match space.space_id.as_deref() {
         None => "",
@@ -885,12 +908,14 @@ impl CedarPolicyEngine {
         mesh: &MeshPolicyContext,
         bot_profile: &BotProfilePolicyContext,
         space: &SpacePolicyContext,
+        browser: &BrowserTakeoverPolicyContext,
     ) -> Result<Context, PolicyError> {
         let active_slug =
             validate_bot_profile_slug_attr(bot_profile.active_profile_slug.as_deref())?;
         let target_slug =
             validate_bot_profile_slug_attr(bot_profile.target_profile_slug.as_deref())?;
         let (space_id, space_role) = validate_space_policy_attrs(space)?;
+        let browser_tier = validate_browser_tier_attr(browser.tier.as_deref())?;
         let protected_path = if matches!(req.resource_type.as_str(), "File" | "Repo")
             && matches!(
                 req.action.as_str(),
@@ -1068,6 +1093,18 @@ impl CedarPolicyEngine {
                 "spaceMutation".to_owned(),
                 RestrictedExpression::new_bool(space.is_mutation),
             ),
+            (
+                "browserTier".to_owned(),
+                RestrictedExpression::new_string(browser_tier.to_owned()),
+            ),
+            (
+                "browserOriginAllowlisted".to_owned(),
+                RestrictedExpression::new_bool(browser.origin_allowlisted),
+            ),
+            (
+                "browserTakeoverActive".to_owned(),
+                RestrictedExpression::new_bool(browser.takeover_active),
+            ),
         ]);
 
         Context::from_pairs(ctx_map).map_err(|e| PolicyError::EntityParse(e.to_string()))
@@ -1093,6 +1130,7 @@ impl CedarPolicyEngine {
             None,
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
             now_ns,
         )
     }
@@ -1114,6 +1152,7 @@ impl CedarPolicyEngine {
             None,
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
             now_ns,
         )
     }
@@ -1135,6 +1174,7 @@ impl CedarPolicyEngine {
             None,
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
             now_ns,
         )
     }
@@ -1159,6 +1199,7 @@ impl CedarPolicyEngine {
             None,
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
             now_ns,
         )
     }
@@ -1180,6 +1221,7 @@ impl CedarPolicyEngine {
             None,
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
             now_ns,
         )
     }
@@ -1201,6 +1243,7 @@ impl CedarPolicyEngine {
             Some(identity),
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
             now_ns,
         )
     }
@@ -1222,6 +1265,7 @@ impl CedarPolicyEngine {
             None,
             bot_profile,
             &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
             now_ns,
         )
     }
@@ -1243,6 +1287,29 @@ impl CedarPolicyEngine {
             None,
             &BotProfilePolicyContext::default(),
             space,
+            &BrowserTakeoverPolicyContext::default(),
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with sidecar split-tier browser takeover attributes (`ADR-0037`).
+    pub fn evaluate_with_browser_takeover_attrs(
+        &self,
+        request: &PolicyRequest,
+        browser: &BrowserTakeoverPolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            None,
+            &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
+            browser,
             now_ns,
         )
     }
@@ -1259,6 +1326,7 @@ impl CedarPolicyEngine {
         identity: Option<&IdentityPolicyContext>,
         bot_profile: &BotProfilePolicyContext,
         space: &SpacePolicyContext,
+        browser: &BrowserTakeoverPolicyContext,
         now_ns: i64,
     ) -> Result<PolicyDecision, PolicyError> {
         validate_mesh_context(mesh)?;
@@ -1295,6 +1363,7 @@ impl CedarPolicyEngine {
             mesh,
             bot_profile,
             space,
+            browser,
         )?;
 
         let cedar_req = Request::new(p_uid, a_uid, r_uid, context, Some(&self.schema))

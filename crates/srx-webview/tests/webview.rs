@@ -180,6 +180,7 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
     let same_origin = format!("http://{host}");
     let same_submit_unapproved = serde_json::to_string(&WebviewAction::SubmitForm {
         target_origin: same_origin.clone(),
+        form_payload_sha256: None,
         approval_receipt: None,
     })
     .unwrap_or_else(|e| panic!("ser: {e}"));
@@ -200,6 +201,7 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
     .unwrap_or_else(|e| panic!("sign same submit: {e}"));
     let same_submit_approved = serde_json::to_string(&WebviewAction::SubmitForm {
         target_origin: same_origin.clone(),
+        form_payload_sha256: None,
         approval_receipt: Some(same_receipt),
     })
     .unwrap_or_else(|e| panic!("ser: {e}"));
@@ -227,6 +229,7 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
     .unwrap_or_else(|e| panic!("sign expiring submit: {e}"));
     let expiring_submit = serde_json::to_string(&WebviewAction::SubmitForm {
         target_origin: same_origin,
+        form_payload_sha256: None,
         approval_receipt: Some(expiring_receipt),
     })
     .unwrap_or_else(|e| panic!("ser: {e}"));
@@ -239,6 +242,7 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
 
     let xorig_unapproved = serde_json::to_string(&WebviewAction::SubmitForm {
         target_origin: "https://external.example".to_owned(),
+        form_payload_sha256: None,
         approval_receipt: None,
     })
     .unwrap_or_else(|e| panic!("ser: {e}"));
@@ -268,6 +272,7 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
     .unwrap_or_else(|e| panic!("sign submit: {e}"));
     let xorig_approved = serde_json::to_string(&WebviewAction::SubmitForm {
         target_origin: "https://external.example".to_owned(),
+        form_payload_sha256: None,
         approval_receipt: Some(submit_receipt),
     })
     .unwrap_or_else(|e| panic!("ser: {e}"));
@@ -325,6 +330,7 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
     let upload_unapproved = serde_json::to_string(&WebviewAction::FileUpload {
         file_name: "notes.md".to_owned(),
         target_origin: format!("http://{host}"),
+        file_sha256: None,
         approval_receipt: None,
     })
     .unwrap_or_else(|e| panic!("ser: {e}"));
@@ -347,6 +353,7 @@ fn element_refs_enforce_frame_epoch_and_approval_gates() {
     let upload_approved = serde_json::to_string(&WebviewAction::FileUpload {
         file_name: "notes.md".to_owned(),
         target_origin: upload_origin,
+        file_sha256: None,
         approval_receipt: Some(upload_receipt),
     })
     .unwrap_or_else(|e| panic!("ser: {e}"));

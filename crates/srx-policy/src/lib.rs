@@ -28,7 +28,8 @@ pub use srx_proto::{
 };
 
 pub use engine::{
-    AirgapEvalAttrs, BotProfilePolicyContext, CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC,
+    AirgapEvalAttrs, BotProfilePolicyContext, BrowserTakeoverPolicyContext,
+    CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC,
     CedarPolicyEngine, IdentityPolicyContext, MAX_CEDAR_POLICY_SOURCE_BYTES,
     MAX_COMBINED_OVERLAY_BYTES, MeshPolicyContext, ParsedCedarPolicyMeta, PluginEntityAttrs,
     PolicyContext, PolicyDecision, PolicyEngine, PolicyError, PolicyRequest, PolicyVerdict,

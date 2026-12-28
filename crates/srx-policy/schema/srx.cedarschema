@@ -43,6 +43,9 @@ namespace Srx {
         spaceId: String,
         spaceMemberRole: String,
         spaceMutation: Bool,
+        browserTier: String,
+        browserOriginAllowlisted: Bool,
+        browserTakeoverActive: Bool,
     };
 
     entity User;

@@ -221,6 +221,7 @@ fn vault_and_profile_enforce_origin_ports_zero_gesture_ttl_pruning_and_action_gu
     let bad_upload = serde_json::to_string(&WebviewAction::FileUpload {
         file_name: "../secret".to_owned(),
         target_origin: format!("http://{host}"),
+        file_sha256: None,
         approval_receipt: None,
     })
     .unwrap_or_else(|e| panic!("ser upload: {e}"));
@@ -421,6 +422,7 @@ fn ssrf_action_pdf_vault_and_ipc_deep_hardening() {
         let upload = serde_json::to_string(&WebviewAction::FileUpload {
             file_name: bad_name.to_owned(),
             target_origin: format!("http://{host}"),
+            file_sha256: None,
             approval_receipt: None,
         })
         .unwrap_or_else(|e| panic!("ser: {e}"));
@@ -645,6 +647,7 @@ fn serde_profile_id_vault_action_guards_json_depth_dns_labels_and_invisible_char
 
         let submit = serde_json::to_string(&WebviewAction::SubmitForm {
             target_origin: blocked_url.to_owned(),
+            form_payload_sha256: None,
             approval_receipt: None,
         })
         .unwrap_or_else(|e| panic!("ser submit: {e}"));
@@ -659,6 +662,7 @@ fn serde_profile_id_vault_action_guards_json_depth_dns_labels_and_invisible_char
         let upload = serde_json::to_string(&WebviewAction::FileUpload {
             file_name: "notes.txt".to_owned(),
             target_origin: blocked_url.to_owned(),
+            file_sha256: None,
             approval_receipt: None,
         })
         .unwrap_or_else(|e| panic!("ser upload: {e}"));
@@ -675,6 +679,7 @@ fn serde_profile_id_vault_action_guards_json_depth_dns_labels_and_invisible_char
         let upload = serde_json::to_string(&WebviewAction::FileUpload {
             file_name: bad_file.to_owned(),
             target_origin: format!("http://{host}"),
+            file_sha256: None,
             approval_receipt: None,
         })
         .unwrap_or_else(|e| panic!("ser bad upload: {e}"));

@@ -4,6 +4,7 @@
 //! Isolated out-of-process browser, visual PDF preview, trusted-chrome vault, and `@eN` worker.
 
 pub(crate) mod font;
+pub mod cdp;
 pub mod image_preview;
 pub mod ipc;
 pub mod pdf;
@@ -57,6 +58,14 @@ pub(crate) fn precheck_json_depth(bytes: &[u8], max_depth: usize) -> Result<(), 
     Ok(())
 }
 
+pub use cdp::{
+    ALLOWED_CDP_METHODS, BrowserExecutionTier, CdpAllowlistMediator, DirtyRect, DirtyRectFrame,
+    EphemeralTierAProfileDir, MAX_DIRTY_RECTS_PER_FRAME, MAX_TIER_A_SESSIONS, MAX_TIER_B_SESSIONS,
+    MAX_VIEWPORT_DIM, MAX_VIEWPORT_FPS, MAX_VSOCK_BPS, MandrhViewportEndpoint, OriginTierRouter,
+    TAKEOVER_REQUEST_TTL_NS, TIER_A_IDLE_REAP_NS, TIER_A_PROFILE_MAX_BYTES, TakeoverSession,
+    TakeoverState, sweep_orphaned_tier_a_profiles, validate_tier_b_endpoint,
+    validate_tier_a_launch_args,
+};
 pub use image_preview::{
     MAX_RASTER_DIM, MAX_RASTER_FILE_BYTES, MAX_RASTER_RGBA_BYTES, RasterPreviewOutput,
     decode_raster_preview,

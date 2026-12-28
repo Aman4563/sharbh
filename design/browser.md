@@ -2,10 +2,10 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Draft
+* **Status:** Implemented (v0.4 Track A)
 * **Date:** `2026-12-28`
 * **Standard:** ASD-STE100 Issue 9
-* **References:** [Design Index](./README.md) | [Bots Phase 0/1](./bots.md) | [Team Spaces (`v0.3`)](./spaces.md) | [Frontier Brief](./frontier.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md)
+* **References:** [Design Index](./README.md) | [Bots Phase 0/1](./bots.md) | [Team Spaces (`v0.3`)](./spaces.md) | [Frontier Brief](./frontier.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0037](../adr/0037-browser.md)
 
 ---
 
@@ -36,8 +36,8 @@ Three decisions anchor this RFC:
 | `CDP` | Chrome DevTools Protocol restricted to a default-deny per-method allowlist over `--remote-debugging-pipe`. |
 | `SHM_VIEWPORT_V1` | Existing `CapFlags` bit `1 << 1` in `crates/srx-proto/src/version.rs` for host-owned shared-memory viewports. |
 | `MANDRH_RANGE` | Reserved host substrate RPC range `0x0D90..=0x0D9F` in [ADR-0033](../adr/0033-mandrh.md). |
-| `VIEWPORT_RANGE` | Proposed candidate disjoint opcode range `0x0DA0..=0x0DAF` below `DRIVE_RANGE_START = 0x0E00`. |
-| `CapFlags::BROWSER_VIEWPORT_V1` | Proposed candidate `CapFlags` bit `1 << 47` (after `TEAM_SPACES_V1` `1 << 46`). |
+| `VIEWPORT_RANGE` | Allocated disjoint opcode range `0x0DA0..=0x0DAF` below `TEAM_SPACES_RANGE_START = 0x0DC0`. |
+| `CapFlags::BROWSER_VIEWPORT_V1` | Allocated `CapFlags` bit `1 << 47` (after `TEAM_SPACES_V1` `1 << 46`). |
 | `OpenAPI AOT` | Offline code generation from pinned SHA-256 OpenAPI 3.1 specs into typed tool schemas. |
 
 ---
@@ -260,7 +260,7 @@ Enforce an explicit state machine inside the mediator and `srxd`:
 ### Target Files (`Create` / `Modify`)
 
 1. **`crates/srx-webview/src/profile.rs`** and **`crates/srx-policy/src/gate.rs`** (`Modify`, Phase 0 prerequisite — core guards implemented): Wire `webview_action_digest_v2` to real form/upload bytes and persist consumed approval nonces across restarts.
-2. **`adr/NNNN-browser.md`** (`Create`, future `v0.4` ADR): Accept `VIEWPORT_RANGE`, `CapFlags::BROWSER_VIEWPORT_V1`, Tier A allowlist, and `Mandrh` endpoint rules.
+2. **`adr/0037-browser.md`** (`Create`, [ADR-0037](../adr/0037-browser.md)): Accepted `VIEWPORT_RANGE`, `CapFlags::BROWSER_VIEWPORT_V1`, Tier A allowlist, and `Mandrh` endpoint rules.
 3. **`crates/srx-proto/src/version.rs`** (`Modify`): Reserve `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`) and `VIEWPORT_RANGE` (`0x0DA0..=0x0DAF`).
 4. **`crates/srx-webview/src/types.rs`** and **`crates/srx-webview/src/cdp.rs`** (`Modify`/`Create`): Implement the takeover state machine, `L4` `--remote-debugging-pipe` mediator, default-deny per-method CDP allowlist, and `SIGKILL`-safe `ConfinedDir` cleanup.
 5. **`crates/srx-policy/policies/baseline.cedar`** (`Modify`): Add `inv-19a` (allowlisted Tier A / default Tier B) and `inv-19b` (`TvKiosk` denial).

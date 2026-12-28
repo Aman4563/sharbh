@@ -23,6 +23,7 @@ srx-proto = { workspace = true, features = ["std"] }
 srx-policy.workspace = true
 srx-kit = { workspace = true, features = ["std", "editor"] }
 srx-sandbox.workspace = true
+srx-sys.workspace = true
 resvg = { version = "0.49.0", default-features = false, features = ["text"] }
 hayro = "0.10.0"
 async-trait.workspace = true

@@ -144,11 +144,15 @@ pub enum WebviewAction {
     SubmitForm {
         target_origin: String,
         #[serde(default)]
+        form_payload_sha256: Option<[u8; 32]>,
+        #[serde(default)]
         approval_receipt: Option<WebviewApprovalReceipt>,
     },
     FileUpload {
         file_name: String,
         target_origin: String,
+        #[serde(default)]
+        file_sha256: Option<[u8; 32]>,
         #[serde(default)]
         approval_receipt: Option<WebviewApprovalReceipt>,
     },
