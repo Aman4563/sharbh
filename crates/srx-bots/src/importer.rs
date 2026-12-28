@@ -5,8 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use srx_policy::{LinearSecretMatcher, SecretMatcher};
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 /// Maximum directory recursion depth permitted during bot import.
@@ -457,20 +456,12 @@ fn validate_safe_dir(dir: &Path, must_exist: bool) -> Result<(), BotError> {
 
 fn write_private_file(path: &Path, contents: &[u8]) -> Result<(), BotError> {
     validate_no_symlink_ancestors(path)?;
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)
-            .map_err(|e| BotError::Io(format!("mkdir {}: {e}", parent.display())))?;
-        let pmeta = fs::symlink_metadata(parent)
-            .map_err(|e| BotError::Io(format!("stat {}: {e}", parent.display())))?;
-        if pmeta.file_type().is_symlink() || !pmeta.file_type().is_dir() {
-            return Err(BotError::InvalidInput(format!(
-                "destination parent '{}' must be a regular non-symlink directory",
-                parent.display()
-            )));
-        }
-    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let parent_dir = srx_sys::ensure_clean_dir(parent, "import destination parent")
+        .map_err(crate::map_sys_error)?;
     match fs::symlink_metadata(path) {
         Ok(meta) => {
             if meta.file_type().is_symlink() || !meta.file_type().is_file() {
@@ -483,37 +474,11 @@ fn write_private_file(path: &Path, contents: &[u8]) -> Result<(), BotError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(BotError::Io(format!("stat {}: {e}", path.display()))),
     }
-    let mut opts = OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600)
-            .custom_flags(crate::UNIX_O_NOFOLLOW | crate::UNIX_O_NONBLOCK);
-    }
-    let mut file = opts
-        .open(path)
-        .map_err(|e| BotError::Io(format!("open {}: {e}", path.display())))?;
-    let meta = file
-        .metadata()
-        .map_err(|e| BotError::Io(format!("stat {}: {e}", path.display())))?;
-    if !meta.file_type().is_file() {
-        return Err(BotError::InvalidInput(format!(
-            "destination '{}' must be a regular non-symlink file",
-            path.display()
-        )));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if (meta.permissions().mode() & 0o077) != 0 {
-            file.set_permissions(fs::Permissions::from_mode(0o600))
-                .map_err(|e| BotError::Io(format!("chmod {}: {e}", path.display())))?;
-        }
-    }
-    file.write_all(contents)
-        .map_err(|e| BotError::Io(format!("write {}: {e}", path.display())))?;
-    Ok(())
+    let file_name = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
+        BotError::InvalidInput(format!("invalid destination filename '{}'", path.display()))
+    })?;
+    srx_sys::OsFs::write_atomic_under(&srx_sys::NativeFs, &parent_dir, file_name, contents)
+        .map_err(crate::map_sys_error)
 }
 
 /// Imports an OpenClaw, Hermes, or OpenBot directory with strict refusals and secret scrubbing.
@@ -525,8 +490,7 @@ pub fn import_bot_dir(
 ) -> Result<ImportReport, BotError> {
     validate_safe_dir(src_dir, true)?;
     validate_safe_dir(dest_dir, false)?;
-    fs::create_dir_all(dest_dir)
-        .map_err(|e| BotError::Io(format!("mkdir {}: {e}", dest_dir.display())))?;
+    srx_sys::ensure_clean_dir(dest_dir, "import destination").map_err(crate::map_sys_error)?;
     let canon_src = fs::canonicalize(src_dir)
         .map_err(|e| BotError::Io(format!("canonicalize {}: {e}", src_dir.display())))?;
     let canon_dest = fs::canonicalize(dest_dir)

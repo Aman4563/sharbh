@@ -16,7 +16,6 @@ use srx_bots::{
 };
 use srx_policy::{CedarPolicyEngine, LinearSecretMatcher, SessionId};
 use srx_proto::{DeclassificationReceipt, TrustRank};
-use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -268,9 +267,6 @@ enum WebhookCliAction {
     },
 }
 
-#[cfg(unix)]
-use srx_sys::UNIX_O_NOFOLLOW;
-
 use srx_proto::unicode::is_bidi_override;
 
 fn read_regular_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
@@ -293,15 +289,7 @@ fn read_regular_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String
             path.display()
         ));
     }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(UNIX_O_NOFOLLOW);
-    }
-    let file = opts
-        .open(path)
+    let file = srx_sys::open_regular_read_nofollow(path)
         .map_err(|e| format!("failed to open {}: {e}", path.display()))?;
     let fmeta = file
         .metadata()
@@ -311,16 +299,6 @@ fn read_regular_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String
             "opened path '{}' is not a regular file",
             path.display()
         ));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (fmeta.dev(), fmeta.ino()) != (meta.dev(), meta.ino()) {
-            return Err(format!(
-                "path '{}' changed between stat and open",
-                path.display()
-            ));
-        }
     }
     let mut buf = Vec::new();
     let limit = (max_bytes as u64).saturating_add(1);

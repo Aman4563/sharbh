@@ -24,15 +24,19 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, pa
 use sha2::{Digest, Sha256};
 use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use std::ffi::OsString;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use thiserror::Error;
 use uuid::Uuid;
 
-#[cfg(unix)]
-pub(crate) use srx_sys::{UNIX_O_NOFOLLOW, UNIX_O_NONBLOCK};
+pub(crate) fn map_sys_error(err: srx_sys::SysError) -> BotError {
+    match err {
+        srx_sys::SysError::PathTraversal(msg) => BotError::InvalidInput(msg),
+        srx_sys::SysError::Io(msg) | srx_sys::SysError::Unsupported(msg) => BotError::Io(msg),
+    }
+}
 
 pub(crate) use srx_proto::is_invisible_format;
 
@@ -243,21 +247,7 @@ fn reject_symlink_if_exists(path: &Path) -> Result<(), BotError> {
 }
 
 fn set_owner_only_file_mode(path: &Path) -> Result<(), BotError> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(meta) = fs::symlink_metadata(path)
-            && meta.file_type().is_file()
-        {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-                .map_err(|e| BotError::Io(format!("chmod 0600 {}: {e}", path.display())))?;
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-    }
-    Ok(())
+    srx_sys::harden_regular_file_mode_0600(path, "bot state file").map_err(map_sys_error)
 }
 
 fn validate_provider_name(provider: &str) -> Result<(), BotError> {
@@ -293,14 +283,7 @@ impl BotStateStore {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {
-            fs::create_dir_all(parent)
-                .map_err(|e| BotError::Io(format!("mkdir {}: {e}", parent.display())))?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
-                    .map_err(|e| BotError::Io(format!("chmod 0700 {}: {e}", parent.display())))?;
-            }
+            srx_sys::ensure_private_dir(parent, "bot state directory").map_err(map_sys_error)?;
         }
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
             | OpenFlags::SQLITE_OPEN_CREATE
@@ -749,16 +732,7 @@ pub(crate) fn read_regular_file_bounded(
             path.display()
         )));
     }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
-    }
-    let file = opts
-        .open(path)
-        .map_err(|e| BotError::Io(format!("open {}: {e}", path.display())))?;
+    let file = srx_sys::open_regular_read_nofollow(path).map_err(map_sys_error)?;
     let open_meta = file
         .metadata()
         .map_err(|e| BotError::Io(format!("stat {}: {e}", path.display())))?;
@@ -767,16 +741,6 @@ pub(crate) fn read_regular_file_bounded(
             "opened target '{}' is not a regular file",
             path.display()
         )));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if open_meta.dev() != meta.dev() || open_meta.ino() != meta.ino() {
-            return Err(BotError::InvalidInput(format!(
-                "file '{}' changed during open (TOCTOU detected)",
-                path.display()
-            )));
-        }
     }
     if open_meta.len() > max_bytes as u64 {
         return Err(BotError::PayloadTooLarge {

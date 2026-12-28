@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use srx_kernel::{AuditCategory, AuditEvent, AuditOutboxEntry, OutboxSeq};
 use srx_store::AuditStore;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::Path;
 use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
@@ -222,22 +221,8 @@ fn seal_and_write_cas(
         ));
     }
     validate_no_symlink_ancestors(cas_dir)?;
-    fs::create_dir_all(cas_dir)
-        .map_err(|e| BotError::Io(format!("mkdir {}: {e}", cas_dir.display())))?;
-    let dir_meta = fs::symlink_metadata(cas_dir)
-        .map_err(|e| BotError::Io(format!("stat {}: {e}", cas_dir.display())))?;
-    if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
-        return Err(BotError::InvalidInput(format!(
-            "CAS directory '{}' must be a real non-symlink directory",
-            cas_dir.display()
-        )));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(cas_dir, fs::Permissions::from_mode(0o700))
-            .map_err(|e| BotError::Io(format!("chmod 0700 {}: {e}", cas_dir.display())))?;
-    }
+    let confined_cas =
+        srx_sys::ensure_private_dir(cas_dir, "CAS directory").map_err(crate::map_sys_error)?;
     let path = cas_blob_path(cas_dir, payload_ref);
     match fs::symlink_metadata(&path) {
         Ok(meta) => {
@@ -265,41 +250,13 @@ fn seal_and_write_cas(
     let nonce = derive_cas_nonce(intent_id, payload_ref);
     let ciphertext = keystream_xor(subkey, &nonce, payload);
     let tag = compute_cas_mac(subkey, &nonce, payload_ref, &ciphertext)?;
-    let tmp_path = cas_dir.join(format!(
-        "{}.{}.tmp",
-        hex_encode(payload_ref),
-        hex_encode(intent_id)
-    ));
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600).custom_flags(crate::UNIX_O_NOFOLLOW);
-    }
-    let mut file = opts
-        .open(&tmp_path)
-        .map_err(|e| BotError::Io(format!("create CAS temp {}: {e}", tmp_path.display())))?;
-    let write_res = file
-        .write_all(&nonce)
-        .and_then(|()| file.write_all(&ciphertext))
-        .and_then(|()| file.write_all(&tag))
-        .and_then(|()| file.sync_all());
-    drop(file);
-    if let Err(e) = write_res {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(BotError::Io(format!(
-            "write CAS blob {}: {e}",
-            tmp_path.display()
-        )));
-    }
-    if let Err(e) = fs::rename(&tmp_path, &path) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(BotError::Io(format!(
-            "commit CAS blob {}: {e}",
-            path.display()
-        )));
-    }
+    let mut blob = Vec::with_capacity(nonce.len() + ciphertext.len() + tag.len());
+    blob.extend_from_slice(&nonce);
+    blob.extend_from_slice(&ciphertext);
+    blob.extend_from_slice(&tag);
+    let file_name = format!("{}.enc", hex_encode(payload_ref));
+    srx_sys::OsFs::write_atomic_under(&srx_sys::NativeFs, &confined_cas, &file_name, &blob)
+        .map_err(crate::map_sys_error)?;
     Ok(())
 }
 

@@ -17,7 +17,7 @@ use srx_policy::{
 use srx_proto::{ContentDigest, DeclassificationReceipt, TrustRank};
 use srx_store::{AuditStore, resolve_profile_state_dir, validate_profile_slug};
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -114,22 +114,9 @@ pub struct MemoryLaneView {
 
 fn ensure_private_dir(path: &Path) -> Result<(), BotError> {
     validate_no_symlink_ancestors(path)?;
-    fs::create_dir_all(path).map_err(|e| BotError::Io(format!("mkdir {}: {e}", path.display())))?;
-    let meta = fs::symlink_metadata(path)
-        .map_err(|e| BotError::Io(format!("stat {}: {e}", path.display())))?;
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        return Err(BotError::InvalidInput(format!(
-            "profile directory '{}' must be a real non-symlink directory",
-            path.display()
-        )));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-            .map_err(|e| BotError::Io(format!("chmod 0700 {}: {e}", path.display())))?;
-    }
-    Ok(())
+    srx_sys::ensure_private_dir(path, "profile directory")
+        .map(|_| ())
+        .map_err(crate::map_sys_error)
 }
 
 fn is_file_mode_0600(path: &Path) -> bool {
@@ -615,16 +602,8 @@ pub fn transfer_profile_file(
     }
     let dest_path = dest_root.join(rel_path);
     validate_no_symlink_ancestors(&dest_path)?;
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600).custom_flags(crate::UNIX_O_NOFOLLOW);
-    }
-    let mut file = opts
-        .open(&dest_path)
-        .map_err(|e| BotError::Io(format!("create {}: {e}", dest_path.display())))?;
+    let mut file = srx_sys::open_new_private_file(&dest_path, "profile transfer")
+        .map_err(crate::map_sys_error)?;
     file.write_all(&bytes)
         .and_then(|()| file.sync_all())
         .map_err(|e| BotError::Io(format!("write {}: {e}", dest_path.display())))?;
