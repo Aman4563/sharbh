@@ -3147,3 +3147,121 @@ fn prangri_m3b_batch4_presenters_render_in_settings() {
     assert_horiz_contained(props, card, "property-inspector:diagnostics-properties");
     assert_horiz_contained(pager, card, "pagination-bar:diagnostics-pages");
 }
+
+#[test]
+fn wave14_inbox_cancel_two_phase_revert_and_export_banner_headless_e2e() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    // 1. Pending inbox strip + click Cancel marks consumed and hides strip.
+    view.update(vcx, |v, cx| {
+        v.oc.inbox.push(srx_proto::ChatInboxItemDto {
+            inbox_id: 7,
+            session_id: "sess-w14".to_owned(),
+            mode: "queue".to_owned(),
+            payload_json: "{\"text\":\"Follow up\"}".to_owned(),
+            trust_rank: 3,
+            enqueued_ns: 1,
+            consumed: false,
+        });
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    assert!(vcx.debug_bounds("thread-oc-inbox").is_some());
+    assert!(vcx.debug_bounds("thread-oc-inbox-0").is_some());
+    let cancel_b = must_some(
+        vcx.debug_bounds("thread-oc-inbox-cancel-0"),
+        "thread-oc-inbox-cancel-0",
+    );
+    vcx.simulate_click(bounds_center(cancel_b), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(view.read_with(vcx, |v, _| v.oc.inbox[0].consumed));
+    assert!(vcx.debug_bounds("thread-oc-inbox").is_none());
+
+    // 2. Palette Stage / Clear Revert drives staged banner + Clear click.
+    view.update(vcx, |v, cx| {
+        v.open_palette();
+        v.palette_query = "OpenCode: Stage / Clear Revert".to_owned();
+        v.execute_palette_index(0);
+        assert!(v.oc.revert_staged);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("thread-oc-revert-banner").is_some());
+    assert!(vcx.debug_bounds("thread-oc-revert-commit").is_some());
+    let clear_b = must_some(
+        vcx.debug_bounds("thread-oc-revert-clear"),
+        "thread-oc-revert-clear",
+    );
+    vcx.simulate_click(bounds_center(clear_b), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(!view.read_with(vcx, |v, _| v.oc.revert_staged));
+    assert!(vcx.debug_bounds("thread-oc-revert-banner").is_none());
+
+    // 3. Export snapshot banner renders Import Copy + Dismiss and clears on Dismiss.
+    view.update(vcx, |v, cx| {
+        v.oc.last_export_json = Some("{\"test\":true}".to_owned());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("thread-oc-export-banner").is_some());
+    assert!(vcx.debug_bounds("thread-oc-export-import").is_some());
+    let dismiss_b = must_some(
+        vcx.debug_bounds("thread-oc-export-dismiss"),
+        "thread-oc-export-dismiss",
+    );
+    vcx.simulate_click(bounds_center(dismiss_b), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(view.read_with(vcx, |v, _| v.oc.last_export_json.is_none()));
+    assert!(vcx.debug_bounds("thread-oc-export-banner").is_none());
+
+    // 4. TV Kiosk hides all three banners and blocks mutations.
+    let mut kcx = TestAppContext::single();
+    let (kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace_deferred(
+            None,
+            None,
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        v.set_focus_handle(handle.clone());
+        v.oc.inbox.push(srx_proto::ChatInboxItemDto {
+            inbox_id: 7,
+            session_id: "sess-w14".to_owned(),
+            mode: "queue".to_owned(),
+            payload_json: "{\"text\":\"Blocked\"}".to_owned(),
+            trust_rank: 3,
+            enqueued_ns: 1,
+            consumed: false,
+        });
+        v.oc.revert_staged = true;
+        v.oc.last_export_json = Some("{\"test\":true}".to_owned());
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    assert!(kvcx.debug_bounds("thread-oc-inbox").is_none());
+    assert!(kvcx.debug_bounds("thread-oc-revert-banner").is_none());
+    assert!(kvcx.debug_bounds("thread-oc-export-banner").is_none());
+    kview.update(kvcx, |v, _| {
+        assert!(!v.oc_cancel_inbox(7));
+        assert!(!v.oc.inbox[0].consumed);
+        v.oc_revert(srx_proto::RevertPhaseDto::Clear);
+        assert!(v.oc.revert_staged);
+        v.oc_import_session("{\"invalid\":true}".to_owned());
+        assert_eq!(v.status_message, "TV Kiosk is read-only.");
+    });
+}

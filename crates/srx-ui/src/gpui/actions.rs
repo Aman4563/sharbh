@@ -1276,12 +1276,12 @@ impl SharbhDesktopView {
                 self.oc_cycle_agent_mode();
             }
             "OpenCode: Stage / Clear Revert" => {
-                self.oc.revert_staged = !self.oc.revert_staged;
-                self.status_message = if self.oc.revert_staged {
-                    "Shadow-Git revert staged.".to_owned()
+                let next_phase = if self.oc.revert_staged {
+                    srx_proto::RevertPhaseDto::Clear
                 } else {
-                    "Staged revert cleared.".to_owned()
+                    srx_proto::RevertPhaseDto::Stage
                 };
+                self.oc_revert(next_phase);
             }
             "OpenCode: Next DX Tip" => {
                 self.status_message = self.oc.next_dx_tip().to_owned();

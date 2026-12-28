@@ -633,8 +633,11 @@ impl SharbhDesktopView {
         }
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn oc_import_session(&mut self, snapshot_json: String) {
+    pub fn oc_import_session(&mut self, snapshot_json: String) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return;
+        }
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
             let snapshot: srx_proto::ChatSessionExportResp =
@@ -750,6 +753,12 @@ impl SharbhDesktopView {
                 self.oc_unarchive_session(sid.to_owned());
                 return;
             }
+            if let Some(raw_id) = raw.strip_prefix("/cancel-inbox ").map(str::trim)
+                && let Ok(inbox_id) = raw_id.parse::<i64>()
+            {
+                self.oc_cancel_inbox(inbox_id);
+                return;
+            }
             if let Some(t) = raw.strip_prefix("/rename ").map(str::trim)
                 && !t.is_empty()
             {
@@ -835,12 +844,78 @@ impl SharbhDesktopView {
         updated
     }
 
+    /// Cancels a pending `session_inbox` entry locally and syncs to `srxd` when connected.
+    pub fn oc_cancel_inbox(&mut self, inbox_id: i64) -> bool {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return false;
+        }
+        let mut session_id = self.oc.active_session_id.clone();
+        let mut found = false;
+        for item in &mut self.oc.inbox {
+            if item.inbox_id == inbox_id && !item.consumed {
+                item.consumed = true;
+                if !item.session_id.is_empty() {
+                    session_id = Some(item.session_id.clone());
+                }
+                found = true;
+            }
+        }
+        #[cfg(unix)]
+        if let (Some(sd), Some(sid)) = (self.shell.daemon_state_dir(), session_id) {
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client
+                    .cancel_chat_inbox(&srx_proto::ChatInboxCancelReq {
+                        session_id: sid.clone(),
+                        inbox_id,
+                    })
+                    .map(|cancelled| {
+                        let detail = client.get_chat_session(&sid).ok();
+                        (cancelled, detail)
+                    });
+                Box::new(move |view| match result {
+                    Ok((cancelled, detail)) => {
+                        if let Some(d) = detail {
+                            view.oc.nodes = d.nodes;
+                            view.oc.inbox = d.inbox;
+                        }
+                        view.status_message = if cancelled {
+                            format!("Cancelled inbox #{inbox_id}.")
+                        } else {
+                            format!("Inbox #{inbox_id} already consumed.")
+                        };
+                    }
+                    Err(e) => view.status_message = format!("Inbox cancel failed: {e}"),
+                })
+            });
+            return found;
+        }
+        self.status_message = if found {
+            format!("Cancelled inbox #{inbox_id}.")
+        } else {
+            format!("Inbox #{inbox_id} not found.")
+        };
+        found
+    }
+
     /// Executes an undo/redo revert on the active OpenCode session, respecting the stale-mutation lock.
     pub fn oc_revert(&mut self, phase: srx_proto::RevertPhaseDto) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return;
+        }
         if !self.oc.can_mutate_active_session(None) {
             self.status_message =
                 "Session switch refresh in progress; retry once synced.".to_owned();
             return;
+        }
+        match phase {
+            srx_proto::RevertPhaseDto::Stage => self.oc.revert_staged = true,
+            srx_proto::RevertPhaseDto::Clear | srx_proto::RevertPhaseDto::Commit => {
+                self.oc.revert_staged = false;
+            }
+            srx_proto::RevertPhaseDto::Undo | srx_proto::RevertPhaseDto::Redo => {}
         }
         #[cfg(unix)]
         if let (Some(sd), Some(sid)) = (
@@ -862,6 +937,14 @@ impl SharbhDesktopView {
                     });
                 Box::new(move |view| match result {
                     Ok((resp, detail)) => {
+                        match phase {
+                            srx_proto::RevertPhaseDto::Stage => view.oc.revert_staged = true,
+                            srx_proto::RevertPhaseDto::Clear
+                            | srx_proto::RevertPhaseDto::Commit => {
+                                view.oc.revert_staged = false;
+                            }
+                            srx_proto::RevertPhaseDto::Undo | srx_proto::RevertPhaseDto::Redo => {}
+                        }
                         if let Some(d) = detail {
                             view.oc.nodes = d.nodes;
                             view.oc.inbox = d.inbox;
@@ -876,8 +959,11 @@ impl SharbhDesktopView {
             });
             return;
         }
-        let _ = phase;
-        self.status_message = "Offline: select a live session to revert.".to_owned();
+        self.status_message = match phase {
+            srx_proto::RevertPhaseDto::Stage => "Shadow-Git revert staged.".to_owned(),
+            srx_proto::RevertPhaseDto::Clear => "Staged revert cleared.".to_owned(),
+            _ => "Offline: select a live session to revert.".to_owned(),
+        };
     }
 
     fn oc_create_and_send_prompt(&mut self, prompt: String, btw: bool) {

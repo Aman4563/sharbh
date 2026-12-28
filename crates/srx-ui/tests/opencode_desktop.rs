@@ -802,6 +802,116 @@ mod unix_ui_opencode_tests {
         let _ = fs::remove_dir_all(&state_dir);
         let _ = fs::remove_dir_all(&work_dir);
     }
+
+    #[cfg(any(feature = "gpui-headless", feature = "gpui-native"))]
+    #[test]
+    fn wave14_live_export_import_and_two_phase_revert_roundtrip() {
+        use srx_icons::theme::ThemeId;
+        use srx_ui::gpui_app::SharbhDesktopView;
+
+        let srxd_bin = find_srxd();
+        let state_dir = temp_dir("ui-w14-s");
+        let work_dir = temp_dir("ui-w14-w");
+
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args(["--state-dir"])
+                .arg(&state_dir)
+                .args(["--workspace"])
+                .arg(&work_dir)
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+
+        let sock = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !sock.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(sock.exists(), "srxd client.sock did not appear");
+
+        let client = DesktopDaemonClient::new(state_dir.clone());
+        let sid = client
+            .create_chat_session(&ChatSessionCreateReq::default())
+            .unwrap_or_else(|e| panic!("create session: {e}"))
+            .session_id;
+
+        let mut view = SharbhDesktopView::with_workspace_deferred(
+            Some(state_dir.clone()),
+            Some(work_dir.clone()),
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+        let _ = view.oc_switch_session(sid.clone());
+        assert!(
+            view.oc
+                .complete_session_refresh(&sid, "rev-w14".to_owned(), Vec::new(), None)
+        );
+        view.oc.chat_composer.input = "Wave 14 live turn".to_owned();
+        view.submit_chat_composer_live();
+
+        let node_deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < node_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if !view.oc.nodes.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(
+            !view.oc.nodes.is_empty(),
+            "srxd prompt did not hydrate view.oc.nodes"
+        );
+
+        // Two-phase revert via live slash routes.
+        view.oc.chat_composer.input = "/stage-revert".to_owned();
+        view.submit_chat_composer_live();
+        assert!(view.oc.revert_staged);
+        let _ = view.drain_daemon_worker_responses();
+        view.oc.chat_composer.input = "/clear-revert".to_owned();
+        view.submit_chat_composer_live();
+        assert!(!view.oc.revert_staged);
+
+        // Export sanitized snapshot via live slash route and import copy.
+        view.oc.chat_composer.input = "/export".to_owned();
+        view.submit_chat_composer_live();
+        let export_deadline = Instant::now() + Duration::from_secs(5);
+        let mut exported_json = None;
+        while Instant::now() < export_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if let Some(j) = view.oc.last_export_json.clone() {
+                exported_json = Some(j);
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        let json = exported_json.unwrap_or_else(|| panic!("timed out waiting for /export"));
+
+        view.oc_import_session(json);
+        let import_deadline = Instant::now() + Duration::from_secs(5);
+        let mut imported_sid = None;
+        while Instant::now() < import_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if let Some(cur) = view.oc.active_session_id.as_deref()
+                && cur != sid
+            {
+                imported_sid = Some(cur.to_owned());
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        let new_sid =
+            imported_sid.unwrap_or_else(|| panic!("timed out waiting for oc_import_session"));
+        let imported_detail = client
+            .get_chat_session(&new_sid)
+            .unwrap_or_else(|e| panic!("get imported session: {e}"));
+        assert!(!imported_detail.nodes.is_empty());
+        assert!(imported_detail.nodes.iter().all(|n| n.tainted));
+
+        let _ = fs::remove_dir_all(&state_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+    }
 }
 
 #[test]

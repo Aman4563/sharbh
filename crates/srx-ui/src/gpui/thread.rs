@@ -170,6 +170,102 @@ fn render_oc_transcript_section(
     section
 }
 
+fn render_oc_inbox_strip(
+    view: &SharbhDesktopView,
+    pad: f32,
+    card_r: f32,
+    chip_r: f32,
+    border: srx_icons::theme::Rgba8,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    let spec = view.shell.active_palette();
+    let chrome = spec.chrome();
+    let pending: Vec<&srx_proto::ChatInboxItemDto> = view
+        .oc
+        .inbox
+        .iter()
+        .filter(|i| !i.consumed)
+        .take(16)
+        .collect();
+    let mut strip = div()
+        .id("thread-oc-inbox")
+        .debug_selector(|| "thread-oc-inbox".to_owned())
+        .flex()
+        .flex_col()
+        .gap_1()
+        .px(px(pad))
+        .py_1()
+        .rounded(px(card_r))
+        .bg(rgba8(chrome.bg_recessed))
+        .border_1()
+        .border_color(rgba8(border))
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba8(chrome.fg_muted))
+                .child(format!("PENDING INBOX ({})", pending.len())),
+        );
+    for (idx, item) in pending.into_iter().enumerate() {
+        let inbox_id = item.inbox_id;
+        let preview: String = item.payload_json.chars().take(120).collect();
+        strip = strip.child(
+            div()
+                .id(SharedString::from(format!("thread-oc-inbox-{idx}")))
+                .debug_selector(move || format!("thread-oc-inbox-{idx}"))
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .min_w_0()
+                        .flex_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(chrome.accent_primary))
+                                .child(format!("#{} [{}]", item.inbox_id, item.mode)),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .child(preview),
+                        ),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("thread-oc-inbox-cancel-{idx}")))
+                        .debug_selector(move || format!("thread-oc-inbox-cancel-{idx}"))
+                        .flex_shrink_0()
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.oc_cancel_inbox(inbox_id);
+                            cx.notify();
+                        }))
+                        .child("Cancel"),
+                ),
+        );
+    }
+    strip
+}
+
 /// Renders the calm, OpenCode-quiet `ThreadFirst` stage backed by live `srxd` state.
 pub fn render_thread_stage(
     view: &SharbhDesktopView,
@@ -935,6 +1031,155 @@ pub fn render_thread_stage(
                 });
             el.child(bar)
         })
+        .when(
+            !kiosk && view.oc.inbox.iter().any(|i| !i.consumed),
+            |el| {
+                el.child(render_oc_inbox_strip(
+                    view, pad, card_r, chip_r, border, cx,
+                ))
+            },
+        )
+        .when(!kiosk && view.oc.revert_staged, |el| {
+            el.child(
+                div()
+                    .id("thread-oc-revert-banner")
+                    .debug_selector(|| "thread-oc-revert-banner".to_owned())
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px(px(pad))
+                    .py_1()
+                    .rounded(px(card_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba8(chrome.status_warn))
+                            .child("Shadow-Git revert staged"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("thread-oc-revert-commit")
+                                    .debug_selector(|| "thread-oc-revert-commit".to_owned())
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.accent_primary))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.accent_on_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.oc_revert(srx_proto::RevertPhaseDto::Commit);
+                                        cx.notify();
+                                    }))
+                                    .child("Commit"),
+                            )
+                            .child(
+                                div()
+                                    .id("thread-oc-revert-clear")
+                                    .debug_selector(|| "thread-oc-revert-clear".to_owned())
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_recessed))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.oc_revert(srx_proto::RevertPhaseDto::Clear);
+                                        cx.notify();
+                                    }))
+                                    .child("Clear"),
+                            ),
+                    ),
+            )
+        })
+        .when_some(
+            (!kiosk)
+                .then(|| view.oc.last_export_json.as_ref().map(String::len))
+                .flatten(),
+            |el, bytes| {
+                el.child(
+                    div()
+                        .id("thread-oc-export-banner")
+                        .debug_selector(|| "thread-oc-export-banner".to_owned())
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .px(px(pad))
+                        .py_1()
+                        .rounded(px(card_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .child(format!("Sanitized snapshot exported ({bytes} B)")),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id("thread-oc-export-import")
+                                        .debug_selector(|| "thread-oc-export-import".to_owned())
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_selection))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(json) = this.oc.last_export_json.clone() {
+                                                this.oc_import_session(json);
+                                            }
+                                            cx.notify();
+                                        }))
+                                        .child("Import Copy"),
+                                )
+                                .child(
+                                    div()
+                                        .id("thread-oc-export-dismiss")
+                                        .debug_selector(|| "thread-oc-export-dismiss".to_owned())
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded(px(chip_r))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.fg_muted))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.oc.last_export_json = None;
+                                            cx.notify();
+                                        }))
+                                        .child("Dismiss"),
+                                ),
+                        ),
+                )
+            },
+        )
         .when_some(view.oc.btw_answer.clone(), |el, answer| {
             el.child(
                 div()
