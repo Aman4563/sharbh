@@ -146,6 +146,69 @@ pub struct TasteDiffEvent {
     pub decided_ns: i64,
 }
 
+/// Resource limits for bounded revision-range secret scanning (`SRX-ASSURE-05`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RangeScanBudget {
+    pub max_commits: u32,
+    pub max_blobs: u32,
+    pub max_total_bytes: u64,
+    pub max_single_blob_bytes: u64,
+    pub max_wall_ms: u64,
+    pub chunk_bytes: usize,
+    pub overlap_bytes: usize,
+}
+
+impl Default for RangeScanBudget {
+    fn default() -> Self {
+        Self {
+            max_commits: 1_000,
+            max_blobs: 10_000,
+            max_total_bytes: 64 * 1024 * 1024,
+            max_single_blob_bytes: 8 * 1024 * 1024,
+            max_wall_ms: 10_000,
+            chunk_bytes: 64 * 1024,
+            overlap_bytes: 4 * 1024,
+        }
+    }
+}
+
+/// Reason a bounded revision-range secret scan stopped early.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum RangeScanCap {
+    MaxCommits,
+    MaxBlobs,
+    MaxTotalBytes,
+    MaxSingleBlobBytes,
+    MaxWallMs,
+    BaseMissingOrShallow,
+}
+
+/// Secret finding metadata emitted by [`VcsReader::scan_range_secrets`] (zero plaintext, `K-INV-12`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecretRangeHit {
+    pub commit_oid: Oid,
+    pub blob_oid: Oid,
+    pub path_redacted: String,
+    pub rule_id: String,
+    pub byte_offset: u64,
+}
+
+/// Outcome of [`VcsReader::scan_range_secrets`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum RangeScanOutcome {
+    Clean,
+    Hits(Vec<SecretRangeHit>),
+    ResourceExhausted {
+        cap: RangeScanCap,
+        scanned_blobs: u32,
+        scanned_bytes: u64,
+    },
+}
+
 /// Read-only VCS backend that uses `gix` (`default-features = false`).
 pub trait VcsReader: Send + Sync {
     fn repo_algo(&self) -> Result<RepoHashAlgo, VcsError>;
@@ -154,6 +217,12 @@ pub trait VcsReader: Send + Sync {
     fn read_blob(&self, oid: &Oid, max_bytes: usize) -> Result<Vec<u8>, VcsError>;
     fn diff_trees(&self, base: &Oid, head: &Oid) -> Result<Vec<u8>, VcsError>;
     fn blame_ai(&self, path: &str, commit: &Oid) -> Result<Vec<AiBlameSpan>, VcsError>;
+    fn scan_range_secrets(
+        &self,
+        base: &Oid,
+        head: &Oid,
+        budget: &RangeScanBudget,
+    ) -> Result<RangeScanOutcome, VcsError>;
 }
 
 /// Out-of-process write authority that uses hardened `git` calls.

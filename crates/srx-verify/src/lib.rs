@@ -108,8 +108,9 @@ pub use replay::{
 };
 pub use sarif::{
     FindingLocation, IncidentAlert, MAX_INCIDENT_PAYLOAD_BYTES, MAX_SARIF_BYTES, MAX_SARIF_RESULTS,
-    MAX_SARIF_RUNS, MAX_SARIF_URI_BYTES, SarifFinding, SarifIngestReport, ingest_incident_alert,
-    ingest_sarif_bytes,
+    MAX_SARIF_RUNS, MAX_SARIF_URI_BYTES, SHARBH_SARIF_PREDICATE_V1, SarifAttestationPredicate,
+    SarifAttestationProof, SarifFinding, SarifIngestReport, ingest_incident_alert,
+    ingest_sarif_bytes, sign_sarif_attestation,
 };
 pub use sbom::{
     ALLOWED_BASE_SPDX, CYCLONEDX_BOM_FORMAT, CYCLONEDX_SPEC_VERSION, CycloneDxBom,

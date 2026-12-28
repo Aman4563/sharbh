@@ -748,6 +748,9 @@ impl SqliteNonceReplayStore {
                 reject_if_replay_symlink_or_nonfile(&replay_sidecar_path(&resolved, suffix))?;
             }
         }
+        srx_sys::enforce_sqlite_sidecar_custody_0600(&resolved).map_err(|e| {
+            SupplyChainError::SignatureInvalid(format!("replay db custody {}: {e}", path.display()))
+        })?;
         let conn = Connection::open_with_flags(
             &resolved,
             OpenFlags::SQLITE_OPEN_READ_WRITE
@@ -758,21 +761,6 @@ impl SqliteNonceReplayStore {
         .map_err(|e| {
             SupplyChainError::SignatureInvalid(format!("open replay db {}: {e}", path.display()))
         })?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if let Ok(meta) = std::fs::symlink_metadata(&resolved)
-                && meta.file_type().is_file()
-            {
-                std::fs::set_permissions(&resolved, std::fs::Permissions::from_mode(0o600))
-                    .map_err(|e| {
-                        SupplyChainError::SignatureInvalid(format!(
-                            "set_permissions 0600 on replay db {}: {e}",
-                            path.display()
-                        ))
-                    })?;
-            }
-        }
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;\n\
              PRAGMA foreign_keys = ON;\n\
@@ -786,19 +774,9 @@ impl SqliteNonceReplayStore {
         conn.execute_batch(PQC_REPLAY_DDL).map_err(|e| {
             SupplyChainError::SignatureInvalid(format!("init replay db schema: {e}"))
         })?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            for suffix in ["-wal", "-shm", "-journal"] {
-                let sidecar = replay_sidecar_path(&resolved, suffix);
-                if let Ok(meta) = std::fs::symlink_metadata(&sidecar)
-                    && meta.file_type().is_file()
-                {
-                    let _ =
-                        std::fs::set_permissions(&sidecar, std::fs::Permissions::from_mode(0o600));
-                }
-            }
-        }
+        srx_sys::enforce_sqlite_sidecar_custody_0600(&resolved).map_err(|e| {
+            SupplyChainError::SignatureInvalid(format!("replay db custody {}: {e}", path.display()))
+        })?;
         Ok(Self { conn })
     }
 

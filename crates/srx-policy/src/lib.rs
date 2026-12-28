@@ -106,7 +106,7 @@ pub use roam::{
 pub use scrub::{REDACTED_MARKER, scrub_text_value, strip_control_and_bidi};
 pub use secrets::{
     BrokerSecretRef, BrokerSecretRefError, LinearSecretMatcher, MAX_BROKER_REF_BYTES,
-    PolicySecretBytes, ScrubStatus, SecretMatcher, parse_broker_secret_ref,
+    PolicySecretBytes, ScrubStatus, SecretMatchHit, SecretMatcher, parse_broker_secret_ref,
     redact_json_leaves_in_place, redact_json_value, redact_json_with,
 };
 pub use sigstore::{

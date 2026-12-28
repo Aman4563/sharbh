@@ -22,11 +22,11 @@ use srx_verify::{
     NonceReplayStore, OID_MLDSA65_ED25519_SHA512, PQC_RELEASE_MANIFEST_SCHEMA_V1,
     PqcConstantTimeSample, QUICK_CHECK_MAX_MS, RawTurnInput, ReachabilityGap, ReachabilityState,
     ReleaseArtifactDigest, ReleaseAttestationPredicate, ReplayTokenRunSample, Rp2350BudgetSample,
-    Rp2350Isa, Rp2350PqcRole, SmtOutcome, SmtPolicyProofSample, SmtSolverKind,
-    SqliteNonceReplayStore, SqliteVerifyCache, SteLintBackend, SupplyChainError, SuppressionActor,
-    SuppressionEvent, TrustRoot, TrustRootSigner, UnsafeSafetyAuditReport, VerifierBackend,
-    VerifyError, VerifyReport, VerifyRequest, VerifyScheduler, VerusOutcome, VerusProofSample,
-    audit_spdx_expression, audit_symbol_table, audit_unsafe_leaf_safety_comments,
+    Rp2350Isa, Rp2350PqcRole, SarifAttestationProof, SmtOutcome, SmtPolicyProofSample,
+    SmtSolverKind, SqliteNonceReplayStore, SqliteVerifyCache, SteLintBackend, SupplyChainError,
+    SuppressionActor, SuppressionEvent, TrustRoot, TrustRootSigner, UnsafeSafetyAuditReport,
+    VerifierBackend, VerifyError, VerifyReport, VerifyRequest, VerifyScheduler, VerusOutcome,
+    VerusProofSample, audit_spdx_expression, audit_symbol_table, audit_unsafe_leaf_safety_comments,
     canonical_manifest_signing_bytes, check_deferred_ratchet, composite_mldsa65_ed25519_prehash,
     compute_file_assertion_delta, decode_base64_strict, detect_quick_check_plan,
     emit_cedar_invariants_smt2, encode_base64, evaluate_ade_bench, evaluate_adebench_memory,
@@ -522,9 +522,42 @@ fn run_cli_verify(args: &[String]) -> Result<ExitCode, String> {
     })
 }
 
+fn parse_tree_oid_hex(hex: &str) -> Result<Oid, String> {
+    let trimmed = hex.trim();
+    if trimmed.len() != 40 && trimmed.len() != 64 {
+        return Err("tree-oid must be 40 or 64 hex characters".to_owned());
+    }
+    let mut bytes = Vec::with_capacity(trimmed.len() / 2);
+    let raw = trimmed.as_bytes();
+    for pair in raw.as_chunks::<2>().0 {
+        let s = std::str::from_utf8(pair).map_err(|_| "invalid hex in tree-oid".to_owned())?;
+        let b = u8::from_str_radix(s, 16).map_err(|_| "invalid hex in tree-oid".to_owned())?;
+        bytes.push(b);
+    }
+    let algo = if bytes.len() == 20 {
+        RepoHashAlgo::Sha1
+    } else {
+        RepoHashAlgo::Sha256
+    };
+    Oid::from_slice(algo, &bytes).ok_or_else(|| "invalid tree-oid bytes".to_owned())
+}
+
+fn host_utc_now_ns() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
+}
+
 fn run_cli_sarif(args: &[String]) -> Result<ExitCode, String> {
     let mut file_path: Option<PathBuf> = None;
     let mut root_dir: Option<PathBuf> = None;
+    let mut att_path: Option<PathBuf> = None;
+    let mut trust_root_path: Option<PathBuf> = None;
+    let mut tree_oid_hex: Option<String> = None;
+    let mut replay_db_path: Option<PathBuf> = None;
+    let mut now_ns_arg: Option<i64> = None;
+    let mut min_root_ver: u64 = 1;
+    let mut min_root_ver_seen = false;
     let mut as_json = false;
 
     let mut i = 0;
@@ -540,6 +573,43 @@ fn run_cli_sarif(args: &[String]) -> Result<ExitCode, String> {
                 PathBuf::from(next_flag(args, &mut i, "--root")?),
                 "--root",
             )?,
+            "--attestation" => set_once(
+                &mut att_path,
+                PathBuf::from(next_flag(args, &mut i, "--attestation")?),
+                "--attestation",
+            )?,
+            "--trust-root" => set_once(
+                &mut trust_root_path,
+                PathBuf::from(next_flag(args, &mut i, "--trust-root")?),
+                "--trust-root",
+            )?,
+            "--tree-oid" => set_once(
+                &mut tree_oid_hex,
+                next_flag(args, &mut i, "--tree-oid")?.to_owned(),
+                "--tree-oid",
+            )?,
+            "--replay-db" => set_once(
+                &mut replay_db_path,
+                PathBuf::from(next_flag(args, &mut i, "--replay-db")?),
+                "--replay-db",
+            )?,
+            "--now-ns" => {
+                let raw = next_flag(args, &mut i, "--now-ns")?;
+                let parsed = raw
+                    .parse::<i64>()
+                    .map_err(|_| format!("invalid --now-ns value: {raw}"))?;
+                set_once(&mut now_ns_arg, parsed, "--now-ns")?;
+            }
+            "--min-trust-root-version" => {
+                if min_root_ver_seen {
+                    return Err("duplicate --min-trust-root-version flag".to_owned());
+                }
+                let raw = next_flag(args, &mut i, "--min-trust-root-version")?;
+                min_root_ver = raw
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --min-trust-root-version value: {raw}"))?;
+                min_root_ver_seen = true;
+            }
             "--json" => as_json = true,
             other => return Err(format!("unknown sarif option: {other}")),
         }
@@ -550,7 +620,47 @@ fn run_cli_sarif(args: &[String]) -> Result<ExitCode, String> {
     let root = root_dir.ok_or_else(|| "missing required --root <dir>".to_owned())?;
     let confined = ConfinedDir::open(&root).map_err(|e| format!("open root failed: {e}"))?;
     let bytes = read_capped_file(&file, MAX_SARIF_BYTES as u64, &file.display().to_string())?;
-    let report = ingest_sarif_bytes(&bytes, &confined, false).map_err(|e| e.to_string())?;
+    let expected_oid = match tree_oid_hex {
+        Some(hex) => parse_tree_oid_hex(&hex)?,
+        None if att_path.is_some() => {
+            return Err("missing required --tree-oid <hex> for --attestation".to_owned());
+        }
+        None => Oid {
+            algo: RepoHashAlgo::Sha256,
+            bytes: [0u8; 32],
+        },
+    };
+    let now_ns = now_ns_arg.unwrap_or_else(host_utc_now_ns);
+    let report = if let Some(att_file) = att_path {
+        let tr_file = trust_root_path
+            .ok_or_else(|| "missing required --trust-root <path> for --attestation".to_owned())?;
+        let rdb_file = replay_db_path
+            .ok_or_else(|| "missing required --replay-db <path> for --attestation".to_owned())?;
+        let att_bytes = read_capped_file(
+            &att_file,
+            MAX_SARIF_BYTES as u64,
+            &att_file.display().to_string(),
+        )?;
+        let proof: SarifAttestationProof = serde_json::from_slice(&att_bytes)
+            .map_err(|e| format!("invalid attestation json: {e}"))?;
+        let tr_bytes =
+            read_capped_file(&tr_file, MAX_CLI_FILE_BYTES, &tr_file.display().to_string())?;
+        let trust_root: TrustRoot = serde_json::from_slice(&tr_bytes)
+            .map_err(|e| format!("invalid trust-root json: {e}"))?;
+        let mut replay_store =
+            SqliteNonceReplayStore::open(&rdb_file).map_err(|e| e.to_string())?;
+        ingest_sarif_bytes(
+            &bytes,
+            &confined,
+            &expected_oid,
+            now_ns,
+            Some((&proof, &trust_root, min_root_ver, &mut replay_store)),
+        )
+        .map_err(|e| e.to_string())?
+    } else {
+        ingest_sarif_bytes(&bytes, &confined, &expected_oid, now_ns, None)
+            .map_err(|e| e.to_string())?
+    };
 
     if as_json {
         let payload = serde_json::json!({
@@ -661,7 +771,12 @@ fn run_appsec_self_test() -> Result<(), String> {
         {"ruleId":"R1","level":"error","message":{"text":"leak ghp_secret123456"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/lib.rs"},"region":{"startLine":1,"endLine":1}}}],"partialFingerprints":{"p":"abc"}},
         {"ruleId":"R1","level":"error","message":{"text":"dup"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/lib.rs"},"region":{"startLine":1,"endLine":1}}}],"partialFingerprints":{"p":"abc"}}
     ]}]}"#;
-    let parsed = ingest_sarif_bytes(sarif, &root, false).map_err(|e| format!("sarif: {e}"))?;
+    let zero_oid = Oid {
+        algo: RepoHashAlgo::Sha256,
+        bytes: [0u8; 32],
+    };
+    let parsed =
+        ingest_sarif_bytes(sarif, &root, &zero_oid, 0, None).map_err(|e| format!("sarif: {e}"))?;
     if parsed.findings.len() != 1
         || parsed.deduplicated_count != 1
         || parsed.assurance_cap != AssuranceRank::UnverifiedCandidate

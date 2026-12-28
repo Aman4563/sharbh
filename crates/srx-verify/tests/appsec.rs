@@ -309,20 +309,24 @@ fn v_test_37_sarif_oversize_malformed_dedup_confined_path_and_incident_alert_unt
     let root = ConfinedDir::open(&dir)?;
 
     // Reject oversized and malformed SARIF.
+    let zero_oid = srx_proto::Oid {
+        algo: RepoHashAlgo::Sha256,
+        bytes: [0u8; 32],
+    };
     let big = vec![b' '; MAX_SARIF_BYTES + 1];
     assert!(matches!(
-        ingest_sarif_bytes(&big, &root, false),
+        ingest_sarif_bytes(&big, &root, &zero_oid, 0, None),
         Err(VerifyError::InvalidInput(_))
     ));
     assert!(matches!(
-        ingest_sarif_bytes(b"{not-json", &root, false),
+        ingest_sarif_bytes(b"{not-json", &root, &zero_oid, 0, None),
         Err(VerifyError::InvalidInput(_))
     ));
 
     // Reject escaping path and symlink.
     let escape = br#"{"version":"2.1.0","runs":[{"results":[{"ruleId":"R1","message":{"text":"bad"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"../etc/passwd"}}}]}]}]}"#;
     assert!(matches!(
-        ingest_sarif_bytes(escape, &root, false),
+        ingest_sarif_bytes(escape, &root, &zero_oid, 0, None),
         Err(VerifyError::SandboxViolation(_))
     ));
     #[cfg(unix)]
@@ -331,7 +335,7 @@ fn v_test_37_sarif_oversize_malformed_dedup_confined_path_and_incident_alert_unt
         std::os::unix::fs::symlink("/etc/hosts", &link_path)?;
         let symlink_sarif = br#"{"version":"2.1.0","runs":[{"results":[{"ruleId":"R1","message":{"text":"bad"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/link.rs"}}}]}]}]}"#;
         assert!(matches!(
-            ingest_sarif_bytes(symlink_sarif, &root, false),
+            ingest_sarif_bytes(symlink_sarif, &root, &zero_oid, 0, None),
             Err(VerifyError::SandboxViolation(_))
         ));
     }
@@ -342,7 +346,7 @@ fn v_test_37_sarif_oversize_malformed_dedup_confined_path_and_incident_alert_unt
         {"ruleId":"SEC-1","level":"ERROR","message":{"text":"duplicate"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/main.rs"},"region":{"startLine":1,"endLine":1}}}],"partialFingerprints":{"primary":"fp-1"}},
         {"ruleId":"SBOM-1","level":"warning","message":{"text":"component vuln"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"pkg:cargo/foo@1.0.0"}}}]}
     ]}]}"#;
-    let report = ingest_sarif_bytes(valid, &root, false)?;
+    let report = ingest_sarif_bytes(valid, &root, &zero_oid, 0, None)?;
     assert_eq!(report.findings.len(), 2);
     assert_eq!(report.deduplicated_count, 1);
     assert_eq!(report.assurance_cap, AssuranceRank::UnverifiedCandidate);
@@ -480,21 +484,25 @@ fn appsec_hardening_sarif_suppressions_advisory_and_replay()
     let root = ConfinedDir::open(&dir)?;
 
     // 1. SARIF rejects percent-encoded traversal, invalid level, and keeps distinct ruleIds separate.
+    let zero_oid = srx_proto::Oid {
+        algo: RepoHashAlgo::Sha256,
+        bytes: [0u8; 32],
+    };
     let encoded_escape = br#"{"version":"2.1.0","runs":[{"results":[{"ruleId":"R1","message":{"text":"bad"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/%2e%2e/secret.rs"}}}]}]}]}"#;
     assert!(matches!(
-        ingest_sarif_bytes(encoded_escape, &root, false),
+        ingest_sarif_bytes(encoded_escape, &root, &zero_oid, 0, None),
         Err(VerifyError::SandboxViolation(_))
     ));
     let bad_level = br#"{"version":"2.1.0","runs":[{"results":[{"ruleId":"R1","level":"fatal","message":{"text":"bad"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/main.rs"}}}]}]}]}"#;
     assert!(matches!(
-        ingest_sarif_bytes(bad_level, &root, false),
+        ingest_sarif_bytes(bad_level, &root, &zero_oid, 0, None),
         Err(VerifyError::InvalidInput(_))
     ));
     let shared_fp_diff_rules = br#"{"version":"2.1.0","runs":[{"results":[
         {"ruleId":"RULE-A","level":"error","message":{"text":"a"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/main.rs"}}}],"partialFingerprints":{"p":"same"}},
         {"ruleId":"RULE-B","level":"error","message":{"text":"b"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/main.rs"}}}],"partialFingerprints":{"p":"same"}}
     ]}]}"#;
-    let parsed_fp = ingest_sarif_bytes(shared_fp_diff_rules, &root, false)?;
+    let parsed_fp = ingest_sarif_bytes(shared_fp_diff_rules, &root, &zero_oid, 0, None)?;
     assert_eq!(parsed_fp.findings.len(), 2);
     assert_eq!(parsed_fp.deduplicated_count, 0);
 
@@ -682,8 +690,12 @@ fn sarif_and_incident_alert_reject_bidi_reserved_names_and_bad_regions()
     ];
 
     for (idx, payload) in bad_sarif_cases.iter().enumerate() {
+        let zero_oid = srx_proto::Oid {
+            algo: RepoHashAlgo::Sha256,
+            bytes: [0u8; 32],
+        };
         assert!(
-            ingest_sarif_bytes(payload.as_bytes(), &root, false).is_err(),
+            ingest_sarif_bytes(payload.as_bytes(), &root, &zero_oid, 0, None).is_err(),
             "expected SARIF rejection for case {idx}"
         );
     }

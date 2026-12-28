@@ -7,10 +7,31 @@ use crate::runner::{
     retry_on_sharing_violation, stderr_tail, validate_ref_name,
 };
 use crate::schema::validate_canonical_oid;
-use crate::{AiBlameSpan, RefBackend, VcsError, VcsReader};
+use crate::{
+    AiBlameSpan, RangeScanBudget, RangeScanCap, RangeScanOutcome, RefBackend, SecretRangeHit,
+    VcsError, VcsReader,
+};
+use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{Oid, RepoHashAlgo};
+use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+static SCAN_BLOBS_TOTAL: AtomicU64 = AtomicU64::new(0);
+static SCAN_BYTES_TOTAL: AtomicU64 = AtomicU64::new(0);
+static SCAN_EXHAUSTED_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+/// Returns cumulative range-scan counters `(blobs, bytes, exhausted)`.
+pub fn scan_range_metrics() -> (u64, u64, u64) {
+    (
+        SCAN_BLOBS_TOTAL.load(Ordering::Relaxed),
+        SCAN_BYTES_TOTAL.load(Ordering::Relaxed),
+        SCAN_EXHAUSTED_TOTAL.load(Ordering::Relaxed),
+    )
+}
 
 /// Lock-free repository reader that uses isolated `gix` reads and hardened `git` fallbacks.
 pub struct GixVcsReader {
@@ -318,6 +339,57 @@ impl VcsReader for GixVcsReader {
         }
         Ok(Vec::new())
     }
+
+    fn scan_range_secrets(
+        &self,
+        base: &Oid,
+        head: &Oid,
+        budget: &RangeScanBudget,
+    ) -> Result<RangeScanOutcome, VcsError> {
+        self.check_oid_algo(base)?;
+        self.check_oid_algo(head)?;
+        let start = Instant::now();
+        if budget.max_wall_ms == 0 {
+            return Ok(exhausted(RangeScanCap::MaxWallMs, 0, 0));
+        }
+        let max_wall = Duration::from_millis(budget.max_wall_ms);
+        if !verify_range_endpoints(&self.runner, &self.repo_root, base, head, start, max_wall)? {
+            return Ok(exhausted(RangeScanCap::BaseMissingOrShallow, 0, 0));
+        }
+        if base == head {
+            return Ok(RangeScanOutcome::Clean);
+        }
+        let commits = match list_range_commits(
+            &self.runner,
+            &self.repo_root,
+            base,
+            head,
+            budget.max_commits,
+            start,
+            max_wall,
+        )? {
+            RangeStep::Ok(v) => v,
+            RangeStep::Exhausted(cap) => return Ok(exhausted(cap, 0, 0)),
+        };
+        let matcher = LinearSecretMatcher::default();
+        let blobs = match collect_unique_blobs(
+            &self.runner,
+            &self.repo_root,
+            &commits,
+            budget.max_blobs,
+            &matcher,
+            start,
+            max_wall,
+        )? {
+            RangeStep::Ok(v) => v,
+            RangeStep::Exhausted(cap) => return Ok(exhausted(cap, 0, 0)),
+        };
+        if self.use_gix {
+            scan_blobs_with_gix(self, &blobs, budget, &matcher, start, max_wall)
+        } else {
+            scan_blobs_with_batch(self, &blobs, budget, &matcher, start, max_wall)
+        }
+    }
 }
 
 pub(crate) fn probe_repo_algo(
@@ -367,5 +439,622 @@ pub(crate) fn probe_ref_backend(
         Ok(RefBackend::Reftable)
     } else {
         Ok(RefBackend::Files)
+    }
+}
+
+enum RangeStep<T> {
+    Ok(T),
+    Exhausted(RangeScanCap),
+}
+
+fn exhausted(cap: RangeScanCap, scanned_blobs: u32, scanned_bytes: u64) -> RangeScanOutcome {
+    SCAN_EXHAUSTED_TOTAL.fetch_add(1, Ordering::Relaxed);
+    RangeScanOutcome::ResourceExhausted {
+        cap,
+        scanned_blobs,
+        scanned_bytes,
+    }
+}
+
+fn remaining_wall(start: Instant, max_wall: Duration) -> Option<Duration> {
+    max_wall.checked_sub(start.elapsed())
+}
+
+fn is_timeout_err(err: &VcsError) -> bool {
+    matches!(err, VcsError::Io(msg) if msg.contains("timed out"))
+}
+
+fn verify_range_endpoints(
+    runner: &HardenedGitRunner,
+    repo_root: &Path,
+    base: &Oid,
+    head: &Oid,
+    start: Instant,
+    max_wall: Duration,
+) -> Result<bool, VcsError> {
+    let Some(rem) = remaining_wall(start, max_wall) else {
+        return Ok(false);
+    };
+    if repo_root.join(".git").join("shallow").exists() {
+        return Ok(false);
+    }
+    let timed = runner.clone().with_timeout(rem);
+    let (sh_code, sh_out, _) =
+        timed.run_status(repo_root, &["rev-parse", "--is-shallow-repository"], &[])?;
+    if sh_code == 0 && String::from_utf8_lossy(&sh_out).trim() == "true" {
+        return Ok(false);
+    }
+    for oid in [base, head] {
+        let Some(rem) = remaining_wall(start, max_wall) else {
+            return Ok(false);
+        };
+        let target = format!("{}^{{commit}}", oid_to_hex(oid));
+        let (code, _, _) = runner.clone().with_timeout(rem).run_status(
+            repo_root,
+            &["cat-file", "-e", &target],
+            &[],
+        )?;
+        if code != 0 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn list_range_commits(
+    runner: &HardenedGitRunner,
+    repo_root: &Path,
+    base: &Oid,
+    head: &Oid,
+    max_commits: u32,
+    start: Instant,
+    max_wall: Duration,
+) -> Result<RangeStep<Vec<Oid>>, VcsError> {
+    let Some(rem) = remaining_wall(start, max_wall) else {
+        return Ok(RangeStep::Exhausted(RangeScanCap::MaxWallMs));
+    };
+    let max_count_arg = format!("--max-count={}", u64::from(max_commits).saturating_add(1));
+    let range_arg = format!("{}..{}", oid_to_hex(base), oid_to_hex(head));
+    let timed = runner.clone().with_timeout(rem);
+    let (code, stdout, _) =
+        match timed.run_status(repo_root, &["rev-list", &max_count_arg, &range_arg], &[]) {
+            Ok(res) => res,
+            Err(e) if is_timeout_err(&e) => {
+                return Ok(RangeStep::Exhausted(RangeScanCap::MaxWallMs));
+            }
+            Err(e) => return Err(e),
+        };
+    if code != 0 {
+        return Ok(RangeStep::Exhausted(RangeScanCap::BaseMissingOrShallow));
+    }
+    let mut commits = Vec::new();
+    for line in String::from_utf8_lossy(&stdout).lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        commits.push(parse_oid_hex(trimmed)?);
+    }
+    if commits.len() > max_commits as usize {
+        return Ok(RangeStep::Exhausted(RangeScanCap::MaxCommits));
+    }
+    Ok(RangeStep::Ok(commits))
+}
+
+struct PendingBlob {
+    commit_oid: Oid,
+    blob_oid: Oid,
+    path_redacted: String,
+}
+
+fn is_zero_oid_hex(hex: &str) -> bool {
+    !hex.is_empty() && hex.bytes().all(|b| b == b'0')
+}
+
+fn sanitize_redacted_path(matcher: &LinearSecretMatcher, raw: &str) -> String {
+    let (redacted, _) = matcher.redact(raw);
+    redacted
+        .chars()
+        .filter(|c| !c.is_control() && !srx_proto::is_invisible_format(*c))
+        .collect()
+}
+
+fn collect_unique_blobs(
+    runner: &HardenedGitRunner,
+    repo_root: &Path,
+    commits: &[Oid],
+    max_blobs: u32,
+    matcher: &LinearSecretMatcher,
+    start: Instant,
+    max_wall: Duration,
+) -> Result<RangeStep<Vec<PendingBlob>>, VcsError> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for commit in commits {
+        let Some(rem) = remaining_wall(start, max_wall) else {
+            return Ok(RangeStep::Exhausted(RangeScanCap::MaxWallMs));
+        };
+        let hex = oid_to_hex(commit);
+        let raw_bytes = match runner.clone().with_timeout(rem).run(
+            repo_root,
+            &[
+                "diff-tree",
+                "--root",
+                "-m",
+                "-r",
+                "--no-commit-id",
+                "--raw",
+                "--no-renames",
+                "-z",
+                &hex,
+            ],
+            &[],
+        ) {
+            Ok(b) => b,
+            Err(e) if is_timeout_err(&e) => {
+                return Ok(RangeStep::Exhausted(RangeScanCap::MaxWallMs));
+            }
+            Err(e) => return Err(e),
+        };
+        let mut fields = raw_bytes.split(|&b| b == 0);
+        while let Some(meta_raw) = fields.next() {
+            let meta = String::from_utf8_lossy(meta_raw);
+            let meta = meta.trim_start_matches('\n');
+            if !meta.starts_with(':') {
+                continue;
+            }
+            let Some(path_raw) = fields.next() else {
+                break;
+            };
+            let parts: Vec<&str> = meta.trim_start_matches(':').split_whitespace().collect();
+            if parts.len() < 5 {
+                continue;
+            }
+            let new_mode = parts[1];
+            let new_oid_hex = parts[3];
+            if !matches!(new_mode, "100644" | "100755") || is_zero_oid_hex(new_oid_hex) {
+                continue;
+            }
+            let blob_oid = parse_oid_hex(new_oid_hex)?;
+            if !seen.insert(oid_to_hex(&blob_oid)) {
+                continue;
+            }
+            if out.len() >= max_blobs as usize {
+                return Ok(RangeStep::Exhausted(RangeScanCap::MaxBlobs));
+            }
+            let path_redacted = sanitize_redacted_path(matcher, &String::from_utf8_lossy(path_raw));
+            out.push(PendingBlob {
+                commit_oid: *commit,
+                blob_oid,
+                path_redacted,
+            });
+        }
+    }
+    Ok(RangeStep::Ok(out))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scan_reader_chunked<R: Read>(
+    reader: &mut R,
+    total_len: u64,
+    blob: &PendingBlob,
+    budget: &RangeScanBudget,
+    matcher: &LinearSecretMatcher,
+    start: Instant,
+    max_wall: Duration,
+    hits: &mut Vec<SecretRangeHit>,
+    seen_hits: &mut BTreeSet<(String, String, u64)>,
+) -> Result<Option<RangeScanCap>, VcsError> {
+    let chunk_cap = budget.chunk_bytes.max(1);
+    let overlap_cap = budget.overlap_bytes.min(chunk_cap.saturating_sub(1));
+    let mut prev_tail: Vec<u8> = Vec::with_capacity(overlap_cap);
+    let mut chunk_buf = vec![0u8; chunk_cap];
+    let mut window = Vec::with_capacity(overlap_cap.saturating_add(chunk_cap));
+    let mut consumed: u64 = 0;
+
+    while consumed < total_len {
+        if start.elapsed() >= max_wall {
+            return Ok(Some(RangeScanCap::MaxWallMs));
+        }
+        let want = (total_len - consumed).min(chunk_cap as u64) as usize;
+        let mut read_total = 0usize;
+        while read_total < want {
+            let n = reader
+                .read(&mut chunk_buf[read_total..want])
+                .map_err(|e| VcsError::Io(format!("read blob chunk failed: {e}")))?;
+            if n == 0 {
+                break;
+            }
+            read_total += n;
+        }
+        if read_total == 0 {
+            break;
+        }
+        let window_start = consumed.saturating_sub(prev_tail.len() as u64);
+        window.clear();
+        window.extend_from_slice(&prev_tail);
+        window.extend_from_slice(&chunk_buf[..read_total]);
+        let next_consumed = consumed.saturating_add(read_total as u64);
+        let is_last_window = next_consumed >= total_len;
+        let safe_match_end = if is_last_window || overlap_cap == 0 {
+            usize::MAX
+        } else {
+            window.len().saturating_sub(overlap_cap)
+        };
+        let lossy = String::from_utf8_lossy(&window);
+        for m in matcher.find_matches(lossy.as_bytes()) {
+            // Defer matches inside the trailing overlap until the next window has full prefix context.
+            if m.byte_offset >= safe_match_end {
+                continue;
+            }
+            let abs_offset = window_start.saturating_add(m.byte_offset as u64);
+            let key = (oid_to_hex(&blob.blob_oid), m.rule_id.to_owned(), abs_offset);
+            if seen_hits.insert(key) {
+                hits.push(SecretRangeHit {
+                    commit_oid: blob.commit_oid,
+                    blob_oid: blob.blob_oid,
+                    path_redacted: blob.path_redacted.clone(),
+                    rule_id: m.rule_id.to_owned(),
+                    byte_offset: abs_offset,
+                });
+            }
+        }
+        if overlap_cap > 0 {
+            let tail_start = window.len().saturating_sub(overlap_cap);
+            prev_tail.clear();
+            prev_tail.extend_from_slice(&window[tail_start..]);
+        }
+        consumed = next_consumed;
+    }
+    Ok(None)
+}
+
+fn scan_blobs_with_gix(
+    reader: &GixVcsReader,
+    blobs: &[PendingBlob],
+    budget: &RangeScanBudget,
+    matcher: &LinearSecretMatcher,
+    start: Instant,
+    max_wall: Duration,
+) -> Result<RangeScanOutcome, VcsError> {
+    let repo = reader.open_gix()?;
+    let mut hits = Vec::new();
+    let mut seen_hits = BTreeSet::new();
+    let mut scanned_blobs = 0u32;
+    let mut scanned_bytes = 0u64;
+
+    for blob in blobs {
+        if start.elapsed() >= max_wall {
+            return Ok(exhausted(
+                RangeScanCap::MaxWallMs,
+                scanned_blobs,
+                scanned_bytes,
+            ));
+        }
+        let gix_id = gix::ObjectId::try_from(blob.blob_oid.as_bytes())
+            .map_err(|e| VcsError::Io(format!("invalid blob OID: {e}")))?;
+        let header = repo
+            .find_header(gix_id)
+            .map_err(|e| VcsError::Io(e.to_string()))?;
+        let size = header.size();
+        if size > budget.max_single_blob_bytes {
+            return Ok(exhausted(
+                RangeScanCap::MaxSingleBlobBytes,
+                scanned_blobs,
+                scanned_bytes,
+            ));
+        }
+        if scanned_bytes.saturating_add(size) > budget.max_total_bytes {
+            return Ok(exhausted(
+                RangeScanCap::MaxTotalBytes,
+                scanned_blobs,
+                scanned_bytes,
+            ));
+        }
+        let obj = repo
+            .find_object(gix_id)
+            .map_err(|e| VcsError::Io(e.to_string()))?;
+        let data = obj
+            .try_into_blob()
+            .map_err(|e| VcsError::Io(e.to_string()))?;
+        let mut cursor = std::io::Cursor::new(data.data.as_slice());
+        if let Some(cap) = scan_reader_chunked(
+            &mut cursor,
+            data.data.len() as u64,
+            blob,
+            budget,
+            matcher,
+            start,
+            max_wall,
+            &mut hits,
+            &mut seen_hits,
+        )? {
+            return Ok(exhausted(cap, scanned_blobs, scanned_bytes));
+        }
+        scanned_blobs = scanned_blobs.saturating_add(1);
+        scanned_bytes = scanned_bytes.saturating_add(size);
+        SCAN_BLOBS_TOTAL.fetch_add(1, Ordering::Relaxed);
+        SCAN_BYTES_TOTAL.fetch_add(size, Ordering::Relaxed);
+    }
+
+    if hits.is_empty() {
+        Ok(RangeScanOutcome::Clean)
+    } else {
+        Ok(RangeScanOutcome::Hits(hits))
+    }
+}
+
+fn kill_and_wait(child: &mut std::process::Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn scan_blobs_with_batch(
+    reader: &GixVcsReader,
+    blobs: &[PendingBlob],
+    budget: &RangeScanBudget,
+    matcher: &LinearSecretMatcher,
+    start: Instant,
+    max_wall: Duration,
+) -> Result<RangeScanOutcome, VcsError> {
+    let mut child = reader
+        .runner
+        .spawn_piped(&reader.repo_root, &["cat-file", "--batch"], &[])?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| VcsError::Io("missing cat-file stdin".to_owned()))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| VcsError::Io("missing cat-file stdout".to_owned()))?;
+    let mut out_reader = BufReader::new(stdout);
+    let mut line = String::new();
+    let mut hits = Vec::new();
+    let mut seen_hits = BTreeSet::new();
+    let mut scanned_blobs = 0u32;
+    let mut scanned_bytes = 0u64;
+
+    for blob in blobs {
+        if start.elapsed() >= max_wall {
+            drop(stdin);
+            kill_and_wait(&mut child);
+            return Ok(exhausted(
+                RangeScanCap::MaxWallMs,
+                scanned_blobs,
+                scanned_bytes,
+            ));
+        }
+        let hex = oid_to_hex(&blob.blob_oid);
+        if let Err(e) = writeln!(stdin, "{hex}").and_then(|()| stdin.flush()) {
+            drop(stdin);
+            kill_and_wait(&mut child);
+            return Err(VcsError::Io(format!("cat-file stdin write failed: {e}")));
+        }
+        line.clear();
+        if let Err(e) = out_reader.read_line(&mut line) {
+            drop(stdin);
+            kill_and_wait(&mut child);
+            return Err(VcsError::Io(format!("cat-file header read failed: {e}")));
+        }
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 3 || parts[1] != "blob" {
+            drop(stdin);
+            kill_and_wait(&mut child);
+            return Err(VcsError::Io(format!(
+                "unexpected cat-file header: {}",
+                line.trim()
+            )));
+        }
+        let Ok(size) = parts[2].parse::<u64>() else {
+            drop(stdin);
+            kill_and_wait(&mut child);
+            return Err(VcsError::Io(format!(
+                "invalid cat-file blob size: {}",
+                parts[2]
+            )));
+        };
+        if size > budget.max_single_blob_bytes {
+            drop(stdin);
+            kill_and_wait(&mut child);
+            return Ok(exhausted(
+                RangeScanCap::MaxSingleBlobBytes,
+                scanned_blobs,
+                scanned_bytes,
+            ));
+        }
+        if scanned_bytes.saturating_add(size) > budget.max_total_bytes {
+            drop(stdin);
+            kill_and_wait(&mut child);
+            return Ok(exhausted(
+                RangeScanCap::MaxTotalBytes,
+                scanned_blobs,
+                scanned_bytes,
+            ));
+        }
+        let mut limited = (&mut out_reader).take(size);
+        let cap_opt = scan_reader_chunked(
+            &mut limited,
+            size,
+            blob,
+            budget,
+            matcher,
+            start,
+            max_wall,
+            &mut hits,
+            &mut seen_hits,
+        )?;
+        if let Some(cap) = cap_opt {
+            drop(stdin);
+            kill_and_wait(&mut child);
+            return Ok(exhausted(cap, scanned_blobs, scanned_bytes));
+        }
+        let mut trailing = [0u8; 1];
+        let _ = out_reader.read_exact(&mut trailing);
+        scanned_blobs = scanned_blobs.saturating_add(1);
+        scanned_bytes = scanned_bytes.saturating_add(size);
+        SCAN_BLOBS_TOTAL.fetch_add(1, Ordering::Relaxed);
+        SCAN_BYTES_TOTAL.fetch_add(size, Ordering::Relaxed);
+    }
+
+    drop(stdin);
+    let _ = child.wait();
+    if hits.is_empty() {
+        Ok(RangeScanOutcome::Clean)
+    } else {
+        Ok(RangeScanOutcome::Hits(hits))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn run_git(dir: &Path, args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
+        let out = Command::new("git")
+            .current_dir(dir)
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()?;
+        if !out.status.success() {
+            return Err(format!(
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            )
+            .into());
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    }
+
+    fn init_temp_repo(tag: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "srx-vcs-range-{tag}-{}-{stamp}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        run_git(&dir, &["init", "-b", "main"])?;
+        run_git(&dir, &["config", "user.name", "Test User"])?;
+        run_git(&dir, &["config", "user.email", "test@example.com"])?;
+        Ok(dir)
+    }
+
+    #[test]
+    fn vcs_range_scan_catches_older_blob_and_overlap() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = init_temp_repo("overlap")?;
+        std::fs::write(dir.join("base.txt"), b"clean\n")?;
+        run_git(&dir, &["add", "."])?;
+        run_git(&dir, &["commit", "-m", "c1"])?;
+        let c1 = parse_oid_hex(&run_git(&dir, &["rev-parse", "HEAD"])?)?;
+
+        let old_secret = format!("token = {}{}\n", "ghp_", "0123456789abcdef012345");
+        let split_secret = format!("{}{}", "sk-proj-", "boundarysecret987654");
+        let mut big_buf = vec![b' '; 64 * 1024 - 4];
+        big_buf.extend_from_slice(split_secret.as_bytes());
+        big_buf.extend_from_slice(&vec![b'z'; 1024]);
+        std::fs::write(dir.join("old.txt"), old_secret.as_bytes())?;
+        std::fs::write(dir.join("big.txt"), &big_buf)?;
+        run_git(&dir, &["add", "."])?;
+        run_git(&dir, &["commit", "-m", "c2"])?;
+
+        std::fs::remove_file(dir.join("old.txt"))?;
+        std::fs::remove_file(dir.join("big.txt"))?;
+        run_git(&dir, &["add", "-A"])?;
+        run_git(&dir, &["commit", "-m", "c3"])?;
+        let c3 = parse_oid_hex(&run_git(&dir, &["rev-parse", "HEAD"])?)?;
+
+        let reader = GixVcsReader::open(&dir)?;
+        let outcome = reader.scan_range_secrets(&c1, &c3, &RangeScanBudget::default())?;
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let RangeScanOutcome::Hits(hits) = outcome else {
+            return Err(format!("expected Hits, got {outcome:?}").into());
+        };
+        assert_eq!(hits.len(), 2);
+        let serialized = serde_json::to_string(&hits)?;
+        assert!(!serialized.contains("0123456789abcdef"));
+        assert!(!serialized.contains("boundarysecret"));
+        assert!(hits.iter().any(|h| h.rule_id == "SECRET_GITHUB_GHP"));
+        assert!(hits.iter().any(|h| {
+            h.rule_id == "SECRET_OPENAI_PROJ_KEY" && h.byte_offset == (64 * 1024 - 4) as u64
+        }));
+        Ok(())
+    }
+
+    #[test]
+    fn vcs_range_scan_returns_exhausted_on_all_caps() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = init_temp_repo("caps")?;
+        std::fs::write(dir.join("a.txt"), b"hello world\n")?;
+        run_git(&dir, &["add", "."])?;
+        run_git(&dir, &["commit", "-m", "c1"])?;
+        let c1 = parse_oid_hex(&run_git(&dir, &["rev-parse", "HEAD"])?)?;
+
+        std::fs::write(dir.join("b.txt"), vec![b'b'; 200])?;
+        run_git(&dir, &["add", "."])?;
+        run_git(&dir, &["commit", "-m", "c2"])?;
+        std::fs::write(dir.join("c.txt"), vec![b'c'; 200])?;
+        run_git(&dir, &["add", "."])?;
+        run_git(&dir, &["commit", "-m", "c3"])?;
+        let c3 = parse_oid_hex(&run_git(&dir, &["rev-parse", "HEAD"])?)?;
+
+        let reader = GixVcsReader::open(&dir)?;
+        let cases = [
+            (
+                RangeScanBudget {
+                    max_commits: 1,
+                    ..RangeScanBudget::default()
+                },
+                RangeScanCap::MaxCommits,
+            ),
+            (
+                RangeScanBudget {
+                    max_blobs: 1,
+                    ..RangeScanBudget::default()
+                },
+                RangeScanCap::MaxBlobs,
+            ),
+            (
+                RangeScanBudget {
+                    max_total_bytes: 250,
+                    ..RangeScanBudget::default()
+                },
+                RangeScanCap::MaxTotalBytes,
+            ),
+            (
+                RangeScanBudget {
+                    max_single_blob_bytes: 100,
+                    ..RangeScanBudget::default()
+                },
+                RangeScanCap::MaxSingleBlobBytes,
+            ),
+            (
+                RangeScanBudget {
+                    max_wall_ms: 0,
+                    ..RangeScanBudget::default()
+                },
+                RangeScanCap::MaxWallMs,
+            ),
+        ];
+        for (budget, expected_cap) in cases {
+            match reader.scan_range_secrets(&c1, &c3, &budget)? {
+                RangeScanOutcome::ResourceExhausted { cap, .. } => assert_eq!(cap, expected_cap),
+                other => return Err(format!("expected {expected_cap:?}, got {other:?}").into()),
+            }
+        }
+        let missing =
+            Oid::from_slice(RepoHashAlgo::Sha1, &[0xab; 20]).ok_or("invalid test sha1 oid")?;
+        match reader.scan_range_secrets(&missing, &c3, &RangeScanBudget::default())? {
+            RangeScanOutcome::ResourceExhausted { cap, .. } => {
+                assert_eq!(cap, RangeScanCap::BaseMissingOrShallow)
+            }
+            other => return Err(format!("expected BaseMissingOrShallow, got {other:?}").into()),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

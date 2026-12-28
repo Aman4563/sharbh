@@ -804,7 +804,11 @@ fn adr0034_invisible_and_untrimmed_inputs_are_rejected_in_verify() {
             Ok(b) => b,
             Err(e) => panic!("serialize sarif: {e}"),
         };
-        assert!(ingest_sarif_bytes(&sarif_bytes, &confined, false).is_err());
+        let zero_oid = Oid {
+            algo: RepoHashAlgo::Sha256,
+            bytes: [0u8; 32],
+        };
+        assert!(ingest_sarif_bytes(&sarif_bytes, &confined, &zero_oid, 0, None).is_err());
     }
 
     // Untrimmed whitespace checks.

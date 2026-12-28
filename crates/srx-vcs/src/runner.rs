@@ -159,6 +159,28 @@ impl HardenedGitRunner {
         self
     }
 
+    /// Sets the wall-clock timeout for spawned `git` commands.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout.max(Duration::from_millis(1));
+        self
+    }
+
+    /// Spawns a hardened `git` subprocess with piped stdin, stdout, and stderr.
+    pub(crate) fn spawn_piped(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        extra_env: &[(&str, &str)],
+    ) -> Result<std::process::Child, VcsError> {
+        validate_caller_args(args)?;
+        validate_extra_env(extra_env)?;
+        let mut cmd = self.build_command(cwd, args, extra_env);
+        cmd.stdin(Stdio::piped());
+        cmd.spawn().map_err(|e| VcsError::BinaryMissing {
+            name: format!("git: {e}"),
+        })
+    }
+
     /// Returns the configured [`RetryPolicy`].
     pub fn retry_policy(&self) -> RetryPolicy {
         self.retry

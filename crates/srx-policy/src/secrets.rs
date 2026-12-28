@@ -42,6 +42,13 @@ pub trait SecretMatcher: Send + Sync {
     fn redact(&self, input: &str) -> (String, u32);
 }
 
+/// Offset and rule identifier for one secret match (`K-INV-12`: zero plaintext).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SecretMatchHit {
+    pub rule_id: &'static str,
+    pub byte_offset: usize,
+}
+
 const SECRET_PREFIXES: &[&str] = &[
     "AKIA",
     "ASIA",
@@ -76,7 +83,46 @@ const SECRET_PREFIXES: &[&str] = &[
     "BEARER ",
 ];
 
+const SECRET_PREFIX_RULE_IDS: &[&str] = &[
+    "SECRET_AWS_AKIA",
+    "SECRET_AWS_ASIA",
+    "SECRET_HF_TOKEN",
+    "SECRET_SRX_GW",
+    "SECRET_SRX_HUB",
+    "SECRET_SRX_ZEN",
+    "SECRET_SRX_GO",
+    "SECRET_GITHUB_GHP",
+    "SECRET_GITHUB_GHO",
+    "SECRET_GITHUB_GHS",
+    "SECRET_GITHUB_GHU",
+    "SECRET_GITHUB_GHR",
+    "SECRET_GITHUB_PAT",
+    "SECRET_ANTHROPIC_KEY",
+    "SECRET_OPENAI_PROJ_KEY",
+    "SECRET_SK_KEY",
+    "SECRET_SLACK_BOT",
+    "SECRET_SLACK_USER",
+    "SECRET_SLACK_APP",
+    "SECRET_SLACK_LEGACY",
+    "SECRET_SLACK_REFRESH",
+    "SECRET_GOOGLE_API_KEY",
+    "SECRET_GITLAB_PAT",
+    "SECRET_PYPI_TOKEN",
+    "SECRET_WEBHOOK_SECRET",
+    "SECRET_STRIPE_SECRET",
+    "SECRET_STRIPE_RESTRICTED",
+    "SECRET_PEM_HEADER",
+    "SECRET_BEARER_TOKEN",
+    "SECRET_BEARER_TOKEN",
+    "SECRET_BEARER_TOKEN",
+];
+
 const CASE_INSENSITIVE_SECRET_PREFIXES: &[&str] = &["SRX-PQC-SK1:", "SRX-PQC-WRAP1:", "SRX-RK1-"];
+const CASE_INSENSITIVE_SECRET_RULE_IDS: &[&str] = &[
+    "SECRET_SRX_PQC_SK1",
+    "SECRET_SRX_PQC_WRAP1",
+    "SECRET_SRX_RK1",
+];
 
 const REDACTION_TOKEN: &str = "[REDACTED:SRX]";
 
@@ -111,9 +157,18 @@ impl LinearSecretMatcher {
         }
     }
 
-    fn find_next_match(&self, bytes: &[u8]) -> Option<(usize, usize)> {
-        let a = self.automaton.find(bytes).map(|m| (m.start(), m.end()));
-        let b = self.ci_automaton.find(bytes).map(|m| (m.start(), m.end()));
+    fn find_next_match_with_rule(&self, bytes: &[u8]) -> Option<(usize, usize, &'static str)> {
+        let a = self
+            .automaton
+            .find(bytes)
+            .map(|m| (m.start(), m.end(), SECRET_PREFIX_RULE_IDS[m.pattern()]));
+        let b = self.ci_automaton.find(bytes).map(|m| {
+            (
+                m.start(),
+                m.end(),
+                CASE_INSENSITIVE_SECRET_RULE_IDS[m.pattern()],
+            )
+        });
         match (a, b) {
             (Some(ma), Some(mb)) => {
                 if ma.0 < mb.0 || (ma.0 == mb.0 && ma.1 >= mb.1) {
@@ -126,6 +181,56 @@ impl LinearSecretMatcher {
             (None, Some(mb)) => Some(mb),
             (None, None) => None,
         }
+    }
+
+    /// Finds all secret match offsets and rule IDs in `bytes` without retaining plaintext.
+    pub fn find_matches(&self, bytes: &[u8]) -> Vec<SecretMatchHit> {
+        let mut hits = Vec::new();
+        let mut cursor = 0usize;
+        while cursor < bytes.len() {
+            let Some((m_start, m_end, rule_id)) = self.find_next_match_with_rule(&bytes[cursor..])
+            else {
+                break;
+            };
+            let abs_start = cursor + m_start;
+            let abs_end = cursor + m_end;
+            let matched = &bytes[abs_start..abs_end];
+            if !has_left_boundary(bytes, abs_start, matched) {
+                cursor = abs_start + 1;
+                continue;
+            }
+            if is_bearer_prefix(matched) {
+                let Some(end) = find_bearer_token_end(bytes, abs_end) else {
+                    cursor = abs_start + 1;
+                    continue;
+                };
+                hits.push(SecretMatchHit {
+                    rule_id,
+                    byte_offset: abs_start,
+                });
+                cursor = end;
+                continue;
+            }
+            hits.push(SecretMatchHit {
+                rule_id,
+                byte_offset: abs_start,
+            });
+            if matched == b"-----BEGIN " {
+                cursor = find_pem_end(bytes, abs_end);
+            } else {
+                let mut end = abs_end;
+                while end < bytes.len() && is_token_byte(bytes[end]) {
+                    end += 1;
+                }
+                cursor = end.max(abs_end);
+            }
+        }
+        hits
+    }
+
+    fn find_next_match(&self, bytes: &[u8]) -> Option<(usize, usize)> {
+        self.find_next_match_with_rule(bytes)
+            .map(|(start, end, _)| (start, end))
     }
 
     fn scan_raw(&self, bytes: &[u8]) -> ScrubStatus {

@@ -34,6 +34,10 @@ pub const MAX_WASM_STRING_BYTES: usize = 256;
 pub const MAX_WASM_MEMORY_PAGES: u32 = 65_536;
 /// Hard maximum table descriptors accepted in section 4.
 const MAX_WASM_TABLES: usize = 16;
+/// Hard maximum custom sections (section 0) accepted per module (`SRX-ASSURE-07`).
+pub const MAX_CUSTOM_SECTIONS: usize = 16;
+/// Hard maximum combined custom section payload bytes per module (`SRX-ASSURE-07`).
+pub const MAX_CUSTOM_BYTES: usize = 64 * 1024;
 
 /// Hard call-stack depth cap preventing stack exhaustion inside guest recursion.
 pub const MAX_WASM_CALL_DEPTH: usize = 64;
@@ -334,6 +338,8 @@ impl ParsedWasmModule {
         let mut initial_memory_pages = 0u32;
         let mut max_memory_pages = None;
         let mut table_elements = 0u32;
+        let mut custom_sections = 0usize;
+        let mut custom_bytes = 0usize;
 
         while reader.remaining() > 0 {
             let section_id = reader.read_u8()?;
@@ -373,7 +379,19 @@ impl ParsedWasmModule {
 
             match section_id {
                 0 => {
-                    // Custom section (ignored).
+                    // Custom section (capped per SRX-ASSURE-07).
+                    custom_sections = custom_sections.saturating_add(1);
+                    if custom_sections > MAX_CUSTOM_SECTIONS {
+                        return Err(WasmError::InvalidModule(format!(
+                            "custom section count {custom_sections} exceeds {MAX_CUSTOM_SECTIONS}"
+                        )));
+                    }
+                    custom_bytes = custom_bytes.saturating_add(section_len);
+                    if custom_bytes > MAX_CUSTOM_BYTES {
+                        return Err(WasmError::InvalidModule(format!(
+                            "custom section payload {custom_bytes} exceeds {MAX_CUSTOM_BYTES} bytes"
+                        )));
+                    }
                 }
                 1 => {
                     // Type section.
@@ -510,11 +528,6 @@ impl ParsedWasmModule {
                     for _ in 0..count {
                         let name = sr.read_string()?;
                         let desc = sr.read_u8()?;
-                        if desc > 0x03 {
-                            return Err(WasmError::InvalidModule(format!(
-                                "invalid export descriptor 0x{desc:02x}"
-                            )));
-                        }
                         let index = sr.read_leb_u32()?;
                         if !seen_export_names.insert(name.clone()) {
                             return Err(WasmError::InvalidModule(format!(
@@ -523,6 +536,12 @@ impl ParsedWasmModule {
                         }
                         if desc == 0x00 {
                             exports.insert(name, index);
+                        } else if desc == 0x02 && name == "memory" && index == 0 && has_memory {
+                            // Linear memory export required by WASI v2 hub plugins.
+                        } else {
+                            return Err(WasmError::InvalidModule(format!(
+                                "unsupported wasm export kind 0x{desc:02x}"
+                            )));
                         }
                     }
                 }
@@ -567,7 +586,9 @@ impl ParsedWasmModule {
                     }
                 }
                 _ => {
-                    // Skip unsupported non-essential sections cleanly (data/global/start etc.).
+                    return Err(WasmError::InvalidModule(format!(
+                        "unsupported wasm section id {section_id}"
+                    )));
                 }
             }
             if matches!(section_id, 1 | 2 | 3 | 4 | 5 | 7 | 10) && sr.remaining() != 0 {
@@ -629,6 +650,11 @@ impl ParsedWasmModule {
     /// Returns all host imports declared by this module.
     pub fn imports(&self) -> &[WasmImport] {
         &self.imports
+    }
+
+    /// Returns all exported function names and indices declared by this module.
+    pub fn exports(&self) -> &BTreeMap<String, u32> {
+        &self.exports
     }
 
     /// Validates imports, initial linear memory, and table bounds BEFORE instantiation.
@@ -1599,5 +1625,94 @@ mod tests {
                 Err(WasmError::InvalidModule(_))
             ));
         }
+    }
+
+    #[test]
+    fn wasm_rejects_non_allowlisted_sections_and_exports() {
+        for sec_id in [6u8, 8, 9, 11, 12, 13] {
+            let mut mod_bytes = WASM_MAGIC.to_vec();
+            mod_bytes.extend_from_slice(&[sec_id, 1, 0]);
+            assert!(
+                matches!(
+                    ParsedWasmModule::parse(&mod_bytes),
+                    Err(WasmError::InvalidModule(_))
+                ),
+                "expected section {sec_id} to be rejected"
+            );
+        }
+
+        // Export kinds 0x01, 0x03, 0x04, and non-"memory" 0x02 fail closed.
+        for (name, desc) in [
+            (b"t".as_slice(), 0x01u8),
+            (b"g", 0x03),
+            (b"x", 0x04),
+            (b"m", 0x02),
+        ] {
+            let mut mod_bytes = WASM_MAGIC.to_vec();
+            mod_bytes.extend_from_slice(&[1, 4, 1, 0x60, 0, 0]);
+            mod_bytes.extend_from_slice(&[3, 2, 1, 0]);
+            mod_bytes.extend_from_slice(&[5, 3, 1, 0x00, 1]);
+            let mut exp = vec![1, name.len() as u8];
+            exp.extend_from_slice(name);
+            exp.extend_from_slice(&[desc, 0]);
+            mod_bytes.push(7);
+            mod_bytes.push(exp.len() as u8);
+            mod_bytes.extend_from_slice(&exp);
+            mod_bytes.extend_from_slice(&[10, 4, 1, 2, 0, 0x0b]);
+            assert!(matches!(
+                ParsedWasmModule::parse(&mod_bytes),
+                Err(WasmError::InvalidModule(_))
+            ));
+        }
+
+        // Declared linear "memory" export (0x02, index 0) succeeds only when memory exists.
+        let mut ok_mem = WASM_MAGIC.to_vec();
+        ok_mem.extend_from_slice(&[5, 3, 1, 0x00, 1]);
+        ok_mem.extend_from_slice(&[7, 10, 1, 6, b'm', b'e', b'm', b'o', b'r', b'y', 0x02, 0]);
+        assert!(ParsedWasmModule::parse(&ok_mem).is_ok());
+
+        let mut no_mem = WASM_MAGIC.to_vec();
+        no_mem.extend_from_slice(&[7, 10, 1, 6, b'm', b'e', b'm', b'o', b'r', b'y', 0x02, 0]);
+        assert!(matches!(
+            ParsedWasmModule::parse(&no_mem),
+            Err(WasmError::InvalidModule(_))
+        ));
+    }
+
+    #[test]
+    fn wasm_caps_custom_sections() {
+        let mut ok_mod = WASM_MAGIC.to_vec();
+        for _ in 0..MAX_CUSTOM_SECTIONS {
+            ok_mod.extend_from_slice(&[0, 2, 1, b'a']);
+        }
+        assert!(ParsedWasmModule::parse(&ok_mod).is_ok());
+
+        let mut too_many = ok_mod;
+        too_many.extend_from_slice(&[0, 2, 1, b'a']);
+        assert!(matches!(
+            ParsedWasmModule::parse(&too_many),
+            Err(WasmError::InvalidModule(_))
+        ));
+
+        let mut too_big = WASM_MAGIC.to_vec();
+        too_big.push(0);
+        let payload_len = MAX_CUSTOM_BYTES + 1;
+        let mut n = payload_len;
+        loop {
+            let mut b = (n & 0x7f) as u8;
+            n >>= 7;
+            if n != 0 {
+                b |= 0x80;
+            }
+            too_big.push(b);
+            if n == 0 {
+                break;
+            }
+        }
+        too_big.resize(too_big.len() + payload_len, b'x');
+        assert!(matches!(
+            ParsedWasmModule::parse(&too_big),
+            Err(WasmError::InvalidModule(_))
+        ));
     }
 }

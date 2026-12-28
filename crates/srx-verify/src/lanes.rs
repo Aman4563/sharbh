@@ -166,6 +166,8 @@ impl SqliteVerifyCache {
             .map_err(|e| VerifyError::Io(e.to_string()))?;
 
         let resolved = resolve_nofollow_db_path(path);
+        srx_sys::enforce_sqlite_sidecar_custody_0600(&resolved)
+            .map_err(|e| VerifyError::SandboxViolation(e.to_string()))?;
         let conn = Connection::open_with_flags(
             &resolved,
             OpenFlags::SQLITE_OPEN_READ_WRITE
@@ -186,6 +188,8 @@ impl SqliteVerifyCache {
         .map_err(|e| VerifyError::Io(format!("verify_cache pragma setup: {e}")))?;
         conn.execute_batch(VERIFY_CACHE_DDL)
             .map_err(|e| VerifyError::Io(format!("init verify_cache schema: {e}")))?;
+        srx_sys::enforce_sqlite_sidecar_custody_0600(&resolved)
+            .map_err(|e| VerifyError::SandboxViolation(e.to_string()))?;
         srx_store::verify_sidecars_0600_lstat(&resolved)
             .map_err(|e| VerifyError::Io(e.to_string()))?;
         Ok(Self {

@@ -273,7 +273,8 @@ Verify zero test regressions in `srx-wasm` before merge.
   Sections `6` (Global), `8` (Start), `9` (Element), `11` (Data), `12` (DataCount), and IDs above `12` fail closed.
 * **Custom section caps:** Limit Section `0` (Custom) to `MAX_CUSTOM_SECTIONS = 16` and `MAX_CUSTOM_BYTES = 64 * 1024` payload bytes per module.
 * **Extra bytes and order:** Keep section order checks, duplicate checks, and the check for extra bytes active on all allowlisted sections (`0, 1, 2, 3, 4, 5, 7, 10`).
-* **Export check:** In Section `7`, reject any export with `desc != 0x00` (including `0x01`, `0x02`, `0x03`, and `> 0x03`) with `Err(WasmError::InvalidModule(format!("unsupported wasm export kind 0x{desc:02x}")))`.
+* **Export check:** In Section `7`, allow function exports (`0x00`) and declared linear `"memory"` export (`0x02`, index `0`).
+  Reject exports with `0x01`, `0x03`, non-`"memory"` `0x02`, or `> 0x03` with `Err(WasmError::InvalidModule(format!("unsupported wasm export kind 0x{desc:02x}")))`.
   Enforce unique export names across all entries.
 
 ### 4. Audit Custody, Gate CLI, and Detector Liveness (`SRX-ASSURE-08`)

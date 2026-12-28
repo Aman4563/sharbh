@@ -121,6 +121,13 @@ fn run_self_test() -> Result<(), String> {
     // inside `crates/srx-wasm/tests/wasm_host.rs`; here verify unsigned rejection, fuel/memory
     // bounds, and Codemode chaining without pulling `ed25519-dalek` into binary runtime deps.
     let add_wasm = asm_fixture::add_module();
+    let _ = srx_wasm::ParsedWasmModule::parse(&add_wasm)
+        .map_err(|e| format!("clean-twin add module failed: {e}"))?;
+    let mut bad_sec6 = srx_wasm::WASM_MAGIC.to_vec();
+    bad_sec6.extend_from_slice(&[6, 1, 0]);
+    if srx_wasm::ParsedWasmModule::parse(&bad_sec6).is_ok() {
+        return Err("expected SRX-ASSURE-07 to reject wasm section 6".to_owned());
+    }
     let unsigned = make_manifest("unsigned-plugin", &add_wasm, vec![]);
     let host = SandboxedWasmHost::new(Vec::new());
     if host
@@ -1168,6 +1175,56 @@ fn run_invoke_hub_plugin(
     Ok(())
 }
 
+fn run_validate_module(path: &str, json_output: bool) -> Result<(), String> {
+    let bytes = match read_portable_wasm_nofollow(Path::new(path)) {
+        Ok(b) => b,
+        Err(err) => {
+            if json_output {
+                println!("{}", json!({ "valid": false, "path": path, "error": err }));
+            }
+            return Err(err);
+        }
+    };
+    let parsed = match srx_wasm::ParsedWasmModule::parse(&bytes) {
+        Ok(p) => p,
+        Err(err) => {
+            let msg = err.to_string();
+            if json_output {
+                println!("{}", json!({ "valid": false, "path": path, "error": msg }));
+            }
+            return Err(msg);
+        }
+    };
+    let sha256 = sha256_hex_lower(&bytes);
+    let imports: Vec<String> = parsed
+        .imports()
+        .iter()
+        .map(|i| format!("{}::{}", i.module, i.name))
+        .collect();
+    let exports: Vec<String> = parsed.exports().keys().cloned().collect();
+    if json_output {
+        println!(
+            "{}",
+            json!({
+                "valid": true,
+                "path": path,
+                "size_bytes": bytes.len(),
+                "sha256": sha256,
+                "imports": imports,
+                "exports": exports,
+            })
+        );
+    } else {
+        println!(
+            "OK: wasm module valid size={} sha256={sha256} imports={} exports={}",
+            bytes.len(),
+            imports.len(),
+            exports.len()
+        );
+    }
+    Ok(())
+}
+
 fn run_check_plugin(path: &str, json_output: bool) -> Result<(), String> {
     let bytes = read_portable_wasm_nofollow(Path::new(path))?;
     let parsed = srx_wasm::ParsedWasmModule::parse(&bytes).map_err(|e| e.to_string())?;
@@ -1705,6 +1762,41 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        ["--self-test", "--json"] | ["--json", "--self-test"] => match run_self_test() {
+            Ok(()) => {
+                println!(
+                    "{}",
+                    json!({
+                        "self_test_ok": true,
+                        "engine": "srx-wasm",
+                        "controls": ["SRX-ASSURE-07"],
+                    })
+                );
+            }
+            Err(err) => {
+                println!(
+                    "{}",
+                    json!({
+                        "self_test_ok": false,
+                        "engine": "srx-wasm",
+                        "controls": ["SRX-ASSURE-07"],
+                        "error": err,
+                    })
+                );
+                std::process::exit(1);
+            }
+        },
+        ["--validate-module", path] => {
+            if let Err(err) = run_validate_module(path, false) {
+                eprintln!("ERROR: {err}");
+                std::process::exit(1);
+            }
+        }
+        ["--validate-module", path, "--json"] | ["--json", "--validate-module", path] => {
+            if run_validate_module(path, true).is_err() {
+                std::process::exit(1);
+            }
+        }
         ["--ptc-demo-json"] => match run_self_test() {
             Ok(()) => {
                 let out = json!({

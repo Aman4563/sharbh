@@ -40,7 +40,7 @@ pub use ghost::{
     GhostRollbackReport,
 };
 pub use git_writer::{HardenedGitWriter, clone_worktree_cow};
-pub use gix_reader::GixVcsReader;
+pub use gix_reader::{GixVcsReader, scan_range_metrics};
 pub use hunk::{
     GitCommitDraft, GitStashEntry, GutterDiffHunk, GutterHunkKind, HostingProvider,
     LineBlameAnnotation, MAX_GUTTER_DIFF_LINES, MAX_REL_PATH_BYTES, build_hosting_permalink,
