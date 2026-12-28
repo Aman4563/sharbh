@@ -517,6 +517,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Hardens Phase 0 L4 trust and replay gates in srx-bots (59134ca4e), merges PBR v3 hero rigs, 3D ball spin, contact shadows, and Space focus (74559183f), and registers 996 clean-room dossiers (592e6f2aa).",
         local_cmd: "cargo test -p srx-bots",
     },
+    Act1ProofAnchor {
+        title: "Cyber Cycle 3D Neon Light-Cycles (56 Games, 14 Genres)",
+        commit_ref: "574b2ce6f",
+        anchor_rel: "tools/srx-flagship/src/core/cycle.rs",
+        boundary: "Ships the Cyber Cycle 3D neon light-cycles arena completing the 56-game 14-genre Vyuha suite.",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
+    Act1ProofAnchor {
+        title: "Fail-Closed Identity RPCs, SRX-RK1- Leakage Guard & ADR-0034 Unicode Unification",
+        commit_ref: "b5e145f47",
+        anchor_rel: "crates/srxd/tests/identity_rpc.rs",
+        boundary: "Fails closed on uninitialized identity RPCs, blocks SRX-RK1- leakage across identity/BYOK entries (5c2eb16a6), and unifies O_NOFOLLOW and ADR-0034 Unicode guards (48b66e716, e7b199d29).",
+        local_cmd: "cargo test -p srxd --test identity_rpc",
+    },
+    Act1ProofAnchor {
+        title: "Hub WASI Tool-Host Fail-Closed CLI & Phase 0 L4 Security Contracts",
+        commit_ref: "bb0aaeefd",
+        anchor_rel: "crates/srx-wasm/tests/wasm_host.rs",
+        boundary: "Verifies fail-closed Hub WASI tool-host CLI boundaries (89346dd22) and records Phase 0 L4 security contracts across agent, sandbox, and surface specs (bb0aaeefd).",
+        local_cmd: "cargo test -p srx-wasm --test wasm_host",
+    },
+    Act1ProofAnchor {
+        title: "Zero-Warning Workspace Clippy (-D warnings) & Canonical Format Sweep",
+        commit_ref: "b665130d9",
+        anchor_rel: "crates/srx-mobile/tests/abi_parity.rs",
+        boundary: "Resolves all workspace clippy lints under -D warnings (b665130d9) and converges workspace rustfmt formatting across all core crates (adf69832b).",
+        local_cmd: "cargo test -p srx-mobile --test abi_parity",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -563,7 +591,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 72);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 76);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -642,6 +670,10 @@ mod tests {
             "WorkerPipe IPC",
             "olmo2 and olmoe GGUF",
             "996 clean-room dossiers",
+            "Cyber Cycle",
+            "SRX-RK1-",
+            "Hub WASI tool-host",
+            "-D warnings",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
