@@ -1134,6 +1134,545 @@ impl MultiCursorState {
         Ok((edits, after))
     }
 
+    /// Expands every selection to full line(s), advancing by one line on repeated invocations.
+    pub fn expand_selection_to_line(&mut self, buf: &RopeBuffer) -> Result<bool, BufferError> {
+        let line_count = buf.len_lines() as usize;
+        if line_count == 0 {
+            return Ok(false);
+        }
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+        let total_chars = buf.len_chars().0;
+        let mut next = Vec::with_capacity(self.selections.len());
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            let start_line = buf.byte_to_line(sb)? as usize;
+            let end_line = buf.byte_to_line(eb)? as usize;
+            let start_line_ch = buf.rope.line_to_char(start_line) as u64;
+            let end_line_ch = buf.rope.line_to_char(end_line) as u64;
+            let target_end_line = if !sel.is_empty()
+                && sc.0 == start_line_ch
+                && ec.0 == end_line_ch
+                && end_line > start_line
+                && end_line < line_count
+            {
+                end_line
+            } else if !sel.is_empty() && end_line > start_line && ec.0 == end_line_ch {
+                end_line - 1
+            } else {
+                end_line
+            };
+            let new_end = if target_end_line + 1 < line_count {
+                buf.rope.line_to_char(target_end_line + 1) as u64
+            } else {
+                total_chars
+            };
+            next.push(CursorSelection {
+                anchor: CharOffset(start_line_ch),
+                head: CharOffset(new_end),
+                preferred_col: None,
+            });
+        }
+        self.selections = next;
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(self.selections != before_sels || self.primary != before_primary)
+    }
+
+    /// Adds a new caret directly above (`up == true`) or below (`up == false`) the extreme cursor.
+    pub fn add_cursor_vertical(
+        &mut self,
+        buf: &RopeBuffer,
+        up: bool,
+        limit: usize,
+    ) -> Result<bool, BufferError> {
+        let line_count = buf.len_lines() as usize;
+        if line_count <= 1 || self.selections.is_empty() {
+            return Ok(false);
+        }
+        let anchor_sel = if up {
+            self.selections.iter().min_by_key(|s| s.head.0)
+        } else {
+            self.selections.iter().max_by_key(|s| s.head.0)
+        };
+        let Some(sel) = anchor_sel.copied() else {
+            return Ok(false);
+        };
+        let head_idx = sel.head.0.min(buf.len_chars().0) as usize;
+        let cur_line = buf.rope.char_to_line(head_idx);
+        let target_line = if up {
+            match cur_line.checked_sub(1) {
+                Some(ln) => ln,
+                None => return Ok(false),
+            }
+        } else if cur_line + 1 < line_count {
+            cur_line + 1
+        } else {
+            return Ok(false);
+        };
+        let cur_line_start = buf.rope.line_to_char(cur_line);
+        let cur_col = head_idx.saturating_sub(cur_line_start);
+        let want_col = sel.preferred_col.map(|c| c as usize).unwrap_or(cur_col);
+        let target_start = buf.rope.line_to_char(target_line);
+        let target_content_len = line_content_chars_at(buf, target_line);
+        let target_char =
+            CharOffset(target_start.saturating_add(want_col.min(target_content_len)) as u64);
+        let before_len = self.selections.len();
+        self.try_add_cursor(
+            CursorSelection {
+                anchor: target_char,
+                head: target_char,
+                preferred_col: Some(u32::try_from(want_col).unwrap_or(u32::MAX)),
+            },
+            limit,
+        )?;
+        Ok(self.selections.len() != before_len)
+    }
+
+    /// Moves every cursor by one word boundary forward or backward, optionally extending selection.
+    pub fn move_word(
+        &mut self,
+        buf: &RopeBuffer,
+        forward: bool,
+        extend: bool,
+    ) -> Result<bool, BufferError> {
+        let total = buf.len_chars().0 as usize;
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+        for sel in &mut self.selections {
+            let mut idx = (sel.head.0 as usize).min(total);
+            if forward {
+                let mut skipped_space = false;
+                while idx < total && char_class(buf.rope.char(idx)) == CharClass::Space {
+                    idx += 1;
+                    skipped_space = true;
+                }
+                if idx < total {
+                    let cls = char_class(buf.rope.char(idx));
+                    if cls == CharClass::Newline {
+                        if !skipped_space {
+                            idx += 1;
+                        }
+                    } else if matches!(cls, CharClass::Word | CharClass::Punct) {
+                        while idx < total && char_class(buf.rope.char(idx)) == cls {
+                            idx += 1;
+                        }
+                    }
+                }
+            } else {
+                let mut skipped_space = false;
+                while idx > 0 && char_class(buf.rope.char(idx - 1)) == CharClass::Space {
+                    idx -= 1;
+                    skipped_space = true;
+                }
+                if idx > 0 {
+                    let cls = char_class(buf.rope.char(idx - 1));
+                    if cls == CharClass::Newline {
+                        if !skipped_space {
+                            idx -= 1;
+                        }
+                    } else if matches!(cls, CharClass::Word | CharClass::Punct) {
+                        while idx > 0 && char_class(buf.rope.char(idx - 1)) == cls {
+                            idx -= 1;
+                        }
+                    }
+                }
+            }
+            let new_head = CharOffset(idx as u64);
+            sel.head = new_head;
+            if !extend {
+                sel.anchor = new_head;
+            }
+            sel.preferred_col = None;
+        }
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(self.selections != before_sels || self.primary != before_primary)
+    }
+
+    /// Jumps to the matching bracket (`select == false`) or expands selection to enclosing brackets.
+    pub fn jump_to_matching_bracket(
+        &mut self,
+        buf: &RopeBuffer,
+        select: bool,
+    ) -> Result<bool, BufferError> {
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+        let len_chars = buf.len_chars().0;
+        let mut next = Vec::with_capacity(self.selections.len());
+        for sel in &self.selections {
+            if !select {
+                let hb = buf.char_to_byte(sel.head)?;
+                let matched = crate::folding::find_matching_bracket(buf, hb).or_else(|| {
+                    if sel.head.0 > 0 {
+                        let prev_b = buf.char_to_byte(CharOffset(sel.head.0 - 1)).ok()?;
+                        crate::folding::find_matching_bracket(buf, prev_b)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(target_b) = matched {
+                    let target_ch = buf.byte_to_char(target_b)?;
+                    next.push(CursorSelection::caret(target_ch));
+                } else {
+                    next.push(*sel);
+                }
+            } else {
+                let (sc, ec) = sel.ordered();
+                if let Some((open_ch, close_ch)) =
+                    find_enclosing_bracket_chars(buf, sc.0 as usize, ec.0 as usize)
+                {
+                    let inner_s = open_ch.saturating_add(1) as u64;
+                    let inner_e = close_ch as u64;
+                    let (new_s, new_e) = if sc.0 == inner_s && ec.0 == inner_e {
+                        (
+                            open_ch as u64,
+                            close_ch.saturating_add(1).min(len_chars as usize) as u64,
+                        )
+                    } else {
+                        (inner_s, inner_e)
+                    };
+                    next.push(CursorSelection {
+                        anchor: CharOffset(new_s),
+                        head: CharOffset(new_e),
+                        preferred_col: None,
+                    });
+                } else {
+                    next.push(*sel);
+                }
+            }
+        }
+        self.selections = next;
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(self.selections != before_sels || self.primary != before_primary)
+    }
+
+    /// Transforms case across every selection (or word under caret when a selection is empty).
+    pub fn build_case_transform_edits(
+        &self,
+        buf: &RopeBuffer,
+        kind: CaseTransform,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let mut ranges: Vec<(u64, u64)> = Vec::with_capacity(self.selections.len());
+        let total = buf.len_chars().0 as usize;
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let (s, e) = if sc != ec {
+                (sc.0, ec.0)
+            } else {
+                let idx = (sc.0 as usize).min(total);
+                let mut ws = idx;
+                while ws > 0 && is_word_char(buf.rope.char(ws - 1)) {
+                    ws -= 1;
+                }
+                let mut we = idx;
+                while we < total && is_word_char(buf.rope.char(we)) {
+                    we += 1;
+                }
+                if ws == we {
+                    continue;
+                }
+                (ws as u64, we as u64)
+            };
+            ranges.push((s, e));
+        }
+        ranges.sort_unstable();
+        let mut deduped: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
+        for (s, e) in ranges {
+            if let Some(prev) = deduped.last_mut()
+                && s <= prev.1
+            {
+                prev.1 = prev.1.max(e);
+            } else {
+                deduped.push((s, e));
+            }
+        }
+        let mut edits = Vec::new();
+        let mut shifts = Vec::new();
+        for (sc, ec) in deduped {
+            let sb = buf.char_to_byte(CharOffset(sc))?;
+            let eb = buf.char_to_byte(CharOffset(ec))?;
+            let original = buf.slice_utf8(sb..eb)?;
+            let transformed = transform_case_str(&original, kind);
+            if transformed != original {
+                let rep_chars = transformed.chars().count() as i128;
+                let diff = rep_chars - ec.saturating_sub(sc) as i128;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement: transformed,
+                });
+                if diff != 0 {
+                    shifts.push((sc, ec, diff));
+                }
+            }
+        }
+        let after = self.shift_selections(&shifts);
+        Ok((edits, after))
+    }
+
+    /// Rotates multi-selection texts clockwise, or transposes the two characters around each caret.
+    pub fn build_transpose_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        if norm.selections.len() >= 2 && norm.selections.iter().all(|s| !s.is_empty()) {
+            let mut texts = Vec::with_capacity(norm.selections.len());
+            let mut spans = Vec::with_capacity(norm.selections.len());
+            for sel in &norm.selections {
+                let (sc, ec) = sel.ordered();
+                let sb = buf.char_to_byte(sc)?;
+                let eb = buf.char_to_byte(ec)?;
+                texts.push(buf.slice_utf8(sb..eb)?);
+                spans.push((sc, ec, sb, eb));
+            }
+            let n = texts.len();
+            let mut edits = Vec::with_capacity(n);
+            let mut shifts = Vec::with_capacity(n);
+            for (i, &(sc, ec, sb, eb)) in spans.iter().enumerate() {
+                let rep = texts[(i + n - 1) % n].clone();
+                let rep_chars = rep.chars().count() as i128;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement: rep,
+                });
+                shifts.push((sc.0, ec.0, rep_chars - ec.0.saturating_sub(sc.0) as i128));
+            }
+            let after = norm.shift_selections(&shifts);
+            return Ok((edits, after));
+        }
+
+        let mut edits: Vec<TextEdit> = Vec::new();
+        let mut after_sels = Vec::with_capacity(norm.selections.len());
+        for sel in &norm.selections {
+            if !sel.is_empty() {
+                after_sels.push(*sel);
+                continue;
+            }
+            let head = (sel.head.0 as usize).min(buf.len_chars().0 as usize);
+            let line = buf.rope.char_to_line(head);
+            let line_start = buf.rope.line_to_char(line);
+            let content_len = line_content_chars_at(buf, line);
+            if content_len < 2 {
+                after_sels.push(*sel);
+                continue;
+            }
+            let col = head.saturating_sub(line_start);
+            let (left_idx, advance) = if col >= content_len {
+                (line_start + content_len - 2, false)
+            } else if col > 0 {
+                (head - 1, true)
+            } else {
+                after_sels.push(*sel);
+                continue;
+            };
+            let sb = buf.char_to_byte(CharOffset(left_idx as u64))?;
+            let eb = buf.char_to_byte(CharOffset((left_idx + 2) as u64))?;
+            if let Some(prev) = edits.last()
+                && prev.range.end.0 >= sb.0
+            {
+                after_sels.push(*sel);
+                continue;
+            }
+            let c1 = buf.rope.char(left_idx);
+            let c2 = buf.rope.char(left_idx + 1);
+            let mut swapped = String::with_capacity(c1.len_utf8() + c2.len_utf8());
+            swapped.push(c2);
+            swapped.push(c1);
+            edits.push(TextEdit {
+                range: sb..eb,
+                replacement: swapped,
+            });
+            let new_pos = if advance { head + 1 } else { head };
+            after_sels.push(CursorSelection::caret(CharOffset(new_pos as u64)));
+        }
+        let mut after = Self {
+            primary: norm.primary.min(after_sels.len().saturating_sub(1)),
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
+    /// Deletes from each selection to the end (`to_end == true`) or start of its line.
+    pub fn build_delete_to_line_boundary_edits(
+        &self,
+        buf: &RopeBuffer,
+        to_end: bool,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let line_count = buf.len_lines() as usize;
+        if line_count == 0 {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let total_chars = buf.len_chars().0 as usize;
+        let mut raw_ranges: Vec<(u64, u64)> = Vec::with_capacity(self.selections.len());
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let s_idx = (sc.0 as usize).min(total_chars);
+            let e_idx = (ec.0 as usize).min(total_chars);
+            let (ds, de) = if to_end {
+                let line = buf.rope.char_to_line(s_idx);
+                let line_start = buf.rope.line_to_char(line);
+                let line_content_end = line_start + line_content_chars_at(buf, line);
+                let target_end = if s_idx == e_idx && s_idx >= line_content_end {
+                    if line + 1 < line_count {
+                        buf.rope.line_to_char(line + 1)
+                    } else {
+                        total_chars
+                    }
+                } else {
+                    line_content_end.max(e_idx)
+                };
+                (s_idx, target_end)
+            } else {
+                let line = buf.rope.char_to_line(e_idx);
+                let line_start = buf.rope.line_to_char(line);
+                let target_start = if s_idx == e_idx && e_idx == line_start && e_idx > 0 {
+                    e_idx - 1
+                } else {
+                    line_start.min(s_idx)
+                };
+                (target_start, e_idx)
+            };
+            if ds < de {
+                raw_ranges.push((ds as u64, de as u64));
+            }
+        }
+        build_merged_delete_batch(buf, self.primary, &raw_ranges)
+    }
+
+    /// Builds auto-closing pair insert, wrap, or closing overtype edits for `ch`.
+    ///
+    /// Returns `Ok(None)` when `ch` should be inserted literally.
+    pub fn build_auto_pair_insert_edits(
+        &self,
+        buf: &RopeBuffer,
+        ch: char,
+    ) -> Result<Option<(Vec<TextEdit>, Self)>, BufferError> {
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let total = buf.len_chars().0 as usize;
+        let all_empty = norm.selections.iter().all(|s| s.is_empty());
+
+        if all_empty
+            && matches!(ch, ')' | ']' | '}' | '"' | '\'' | '`')
+            && !norm.selections.is_empty()
+            && norm.selections.iter().all(|s| {
+                let idx = s.head.0 as usize;
+                idx < total && buf.rope.char(idx) == ch
+            })
+        {
+            let advanced: Vec<CursorSelection> = norm
+                .selections
+                .iter()
+                .map(|s| CursorSelection::caret(CharOffset(s.head.0.saturating_add(1))))
+                .collect();
+            return Ok(Some((
+                Vec::new(),
+                Self {
+                    primary: norm.primary.min(advanced.len().saturating_sub(1)),
+                    selections: advanced,
+                },
+            )));
+        }
+
+        let Some(close) = crate::folding::auto_close_pair(ch) else {
+            return Ok(None);
+        };
+        if all_empty
+            && ch == close
+            && norm.selections.iter().any(|s| {
+                let idx = s.head.0 as usize;
+                idx > 0 && is_word_char(buf.rope.char(idx - 1))
+            })
+        {
+            return Ok(None);
+        }
+
+        let mut edits = Vec::with_capacity(norm.selections.len());
+        let mut after_sels = Vec::with_capacity(norm.selections.len());
+        let mut delta: i128 = 0;
+        for sel in &norm.selections {
+            let (sc, ec) = sel.ordered();
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            if sc == ec {
+                let mut rep = String::with_capacity(ch.len_utf8() + close.len_utf8());
+                rep.push(ch);
+                rep.push(close);
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement: rep,
+                });
+                let new_caret = (sc.0 as i128 + delta + 1).max(0) as u64;
+                after_sels.push(CursorSelection::caret(CharOffset(new_caret)));
+                delta = delta.saturating_add(2);
+            } else {
+                let inner = buf.slice_utf8(sb..eb)?;
+                let mut rep = String::with_capacity(inner.len() + ch.len_utf8() + close.len_utf8());
+                rep.push(ch);
+                rep.push_str(&inner);
+                rep.push(close);
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement: rep,
+                });
+                let new_s = (sc.0 as i128 + delta + 1).max(0) as u64;
+                let new_e = (ec.0 as i128 + delta + 1).max(0) as u64;
+                after_sels.push(CursorSelection {
+                    anchor: CharOffset(new_s),
+                    head: CharOffset(new_e),
+                    preferred_col: None,
+                });
+                delta = delta.saturating_add(2);
+            }
+        }
+        Ok(Some((
+            edits,
+            Self {
+                primary: norm.primary.min(after_sels.len().saturating_sub(1)),
+                selections: after_sels,
+            },
+        )))
+    }
+
+    /// Deletes both characters when a caret sits inside an empty auto-pair, else normal backspace.
+    pub fn build_smart_backspace_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let total = buf.len_chars().0 as usize;
+        let all_empty = self.selections.iter().all(|s| s.is_empty());
+        let has_pair = all_empty
+            && self.selections.iter().any(|s| {
+                let idx = s.head.0 as usize;
+                idx > 0
+                    && idx < total
+                    && crate::folding::auto_close_pair(buf.rope.char(idx - 1))
+                        == Some(buf.rope.char(idx))
+            });
+        if !has_pair {
+            return self.build_backspace_edits(buf);
+        }
+        let mut raw_ranges: Vec<(u64, u64)> = Vec::with_capacity(self.selections.len());
+        for sel in &self.selections {
+            let idx = (sel.head.0 as usize).min(total);
+            if idx == 0 {
+                continue;
+            }
+            if idx < total
+                && crate::folding::auto_close_pair(buf.rope.char(idx - 1))
+                    == Some(buf.rope.char(idx))
+            {
+                raw_ranges.push(((idx - 1) as u64, (idx + 1) as u64));
+            } else {
+                raw_ranges.push(((idx - 1) as u64, idx as u64));
+            }
+        }
+        build_merged_delete_batch(buf, self.primary, &raw_ranges)
+    }
+
     fn shift_selections(&self, shifts: &[(u64, u64, i128)]) -> Self {
         let mut after_sels = Vec::with_capacity(self.selections.len());
         for sel in &self.selections {
@@ -2358,6 +2897,203 @@ fn find_next_wrapped(haystack: &str, needle: &str, from: usize) -> Option<(usize
         .map(|s| (s, s + needle.len()))
 }
 
+/// Case transformation operations supported by [`MultiCursorState::build_case_transform_edits`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CaseTransform {
+    Upper,
+    Lower,
+    Title,
+    Swap,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CharClass {
+    Word,
+    Space,
+    Newline,
+    Punct,
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn char_class(c: char) -> CharClass {
+    if is_word_char(c) {
+        CharClass::Word
+    } else if c == '\n' {
+        CharClass::Newline
+    } else if c.is_whitespace() {
+        CharClass::Space
+    } else {
+        CharClass::Punct
+    }
+}
+
+fn line_content_chars_at(buf: &RopeBuffer, line_idx: usize) -> usize {
+    let slice = buf.rope.line(line_idx);
+    let mut len = slice.len_chars();
+    if len > 0 && slice.char(len - 1) == '\n' {
+        len -= 1;
+        if len > 0 && slice.char(len - 1) == '\r' {
+            len -= 1;
+        }
+    }
+    len
+}
+
+fn transform_case_str(input: &str, kind: CaseTransform) -> String {
+    match kind {
+        CaseTransform::Upper => input.to_uppercase(),
+        CaseTransform::Lower => input.to_lowercase(),
+        CaseTransform::Title => {
+            let mut out = String::with_capacity(input.len());
+            let mut prev_alnum = false;
+            for c in input.chars() {
+                if c.is_alphanumeric() {
+                    if prev_alnum {
+                        for lc in c.to_lowercase() {
+                            out.push(lc);
+                        }
+                    } else {
+                        for uc in c.to_uppercase() {
+                            out.push(uc);
+                        }
+                    }
+                    prev_alnum = true;
+                } else {
+                    out.push(c);
+                    prev_alnum = false;
+                }
+            }
+            out
+        }
+        CaseTransform::Swap => {
+            let mut out = String::with_capacity(input.len());
+            for c in input.chars() {
+                if c.is_uppercase() {
+                    for lc in c.to_lowercase() {
+                        out.push(lc);
+                    }
+                } else if c.is_lowercase() {
+                    for uc in c.to_uppercase() {
+                        out.push(uc);
+                    }
+                } else {
+                    out.push(c);
+                }
+            }
+            out
+        }
+    }
+}
+
+fn find_enclosing_bracket_chars(buf: &RopeBuffer, sc: usize, ec: usize) -> Option<(usize, usize)> {
+    let total_chars = buf.len_chars().0 as usize;
+    let sc_c = sc.min(total_chars);
+    let ec_c = ec.min(total_chars);
+    let scan_lo = sc_c.saturating_sub(crate::folding::MAX_PAIR_SCAN_BYTES);
+    let scan_hi = ec_c
+        .saturating_add(crate::folding::MAX_PAIR_SCAN_BYTES)
+        .min(total_chars);
+
+    let mut stack: Vec<char> = Vec::new();
+    let mut open_pos: Option<usize> = None;
+    let mut target_open_ch = '\0';
+    for idx in (scan_lo..sc_c).rev() {
+        let c = buf.rope.char(idx);
+        match c {
+            ')' | ']' | '}' => stack.push(c),
+            '(' | '[' | '{' => {
+                let want = match c {
+                    '(' => ')',
+                    '[' => ']',
+                    _ => '}',
+                };
+                if stack.last().copied() == Some(want) {
+                    stack.pop();
+                } else if stack.is_empty() {
+                    open_pos = Some(idx);
+                    target_open_ch = c;
+                    break;
+                } else {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    let open_idx = open_pos?;
+    let target_close_ch = match target_open_ch {
+        '(' => ')',
+        '[' => ']',
+        _ => '}',
+    };
+    let mut depth = 0usize;
+    for idx in open_idx..scan_hi {
+        let c = buf.rope.char(idx);
+        if c == target_open_ch {
+            depth += 1;
+        } else if c == target_close_ch {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return if idx >= ec_c {
+                    Some((open_idx, idx))
+                } else {
+                    None
+                };
+            }
+        }
+    }
+    None
+}
+
+fn build_merged_delete_batch(
+    buf: &RopeBuffer,
+    primary: usize,
+    raw_ranges: &[(u64, u64)],
+) -> Result<(Vec<TextEdit>, MultiCursorState), BufferError> {
+    if raw_ranges.is_empty() {
+        return Ok((
+            Vec::new(),
+            MultiCursorState::new(CursorSelection::caret(CharOffset(0))),
+        ));
+    }
+    let mut sorted = raw_ranges.to_vec();
+    sorted.sort_unstable();
+    let mut merged: Vec<(u64, u64)> = Vec::with_capacity(sorted.len());
+    for (s, e) in sorted {
+        if let Some(prev) = merged.last_mut()
+            && prev.1 >= s
+        {
+            prev.1 = prev.1.max(e);
+        } else {
+            merged.push((s, e));
+        }
+    }
+    let mut edits = Vec::with_capacity(merged.len());
+    let mut after_sels = Vec::with_capacity(merged.len());
+    let mut removed = 0u64;
+    for (sc, ec) in merged {
+        let sb = buf.char_to_byte(CharOffset(sc))?;
+        let eb = buf.char_to_byte(CharOffset(ec))?;
+        edits.push(TextEdit {
+            range: sb..eb,
+            replacement: String::new(),
+        });
+        after_sels.push(CursorSelection::caret(CharOffset(
+            sc.saturating_sub(removed),
+        )));
+        removed = removed.saturating_add(ec.saturating_sub(sc));
+    }
+    let mut after = MultiCursorState {
+        primary: primary.min(after_sels.len().saturating_sub(1)),
+        selections: after_sels,
+    };
+    after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+    Ok((edits, after))
+}
+
 /// Line permutation operations supported by [`permute_lines_edits`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LinePermuteOp {
@@ -2764,6 +3500,184 @@ mod wave5h_tests {
         let j2r = j2.rev();
         j2.apply_batch(j2r, &je)?;
         assert_eq!(j2.slice_utf8(ByteOffset(0)..j2.len_bytes())?, "foo bar\n");
+        Ok(())
+    }
+
+    #[test]
+    fn wave5j_selection_navigation_case_transpose_and_auto_pair() -> Result<(), BufferError> {
+        // Expand selection to line repeatedly.
+        let buf = RopeBuffer::from_str("first\nsecond\nthird");
+        let mut cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        assert!(cursors.expand_selection_to_line(&buf)?);
+        assert_eq!(
+            cursors.selections[0].ordered(),
+            (CharOffset(0), CharOffset(6))
+        );
+        assert!(cursors.expand_selection_to_line(&buf)?);
+        assert_eq!(
+            cursors.selections[0].ordered(),
+            (CharOffset(0), CharOffset(13))
+        );
+
+        // Add cursor vertical and clamp column on shorter line.
+        let mut vc = MultiCursorState::new(CursorSelection::caret(CharOffset(4)));
+        assert!(vc.add_cursor_vertical(&buf, false, MAX_MULTI_CURSOR_LIMIT)?);
+        assert_eq!(vc.selections.len(), 2);
+        assert_eq!(vc.selections[1].head, CharOffset(10));
+
+        // Word movement forward and backward with extend.
+        let wbuf = RopeBuffer::from_str("foo_bar baz\nqux");
+        let mut wc = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        assert!(wc.move_word(&wbuf, true, true)?);
+        assert_eq!(wc.selections[0].ordered(), (CharOffset(0), CharOffset(7)));
+        assert!(wc.move_word(&wbuf, true, false)?);
+        assert_eq!(wc.selections[0].head, CharOffset(11));
+        assert!(wc.move_word(&wbuf, false, false)?);
+        assert_eq!(wc.selections[0].head, CharOffset(8));
+
+        // Bracket jump and two-step expansion to brackets.
+        let bbuf = RopeBuffer::from_str("fn f(a, b) { x }");
+        let mut bc = MultiCursorState::new(CursorSelection::caret(CharOffset(4)));
+        assert!(bc.jump_to_matching_bracket(&bbuf, false)?);
+        assert_eq!(bc.selections[0].head, CharOffset(9));
+        let mut ec = MultiCursorState::new(CursorSelection::caret(CharOffset(6)));
+        assert!(ec.jump_to_matching_bracket(&bbuf, true)?);
+        assert_eq!(ec.selections[0].ordered(), (CharOffset(5), CharOffset(9)));
+        assert!(ec.jump_to_matching_bracket(&bbuf, true)?);
+        assert_eq!(ec.selections[0].ordered(), (CharOffset(4), CharOffset(10)));
+
+        // Case transforms on word under caret.
+        let mut cbuf = RopeBuffer::from_str("hello world");
+        let cc = MultiCursorState::new(CursorSelection::caret(CharOffset(1)));
+        let (ue, _ua) = cc.build_case_transform_edits(&cbuf, CaseTransform::Upper)?;
+        let r = cbuf.rev();
+        cbuf.apply_batch(r, &ue)?;
+        assert_eq!(
+            cbuf.slice_utf8(ByteOffset(0)..cbuf.len_bytes())?,
+            "HELLO world"
+        );
+        let (te, _ta) = cc.build_case_transform_edits(&cbuf, CaseTransform::Title)?;
+        let r2 = cbuf.rev();
+        cbuf.apply_batch(r2, &te)?;
+        assert_eq!(
+            cbuf.slice_utf8(ByteOffset(0)..cbuf.len_bytes())?,
+            "Hello world"
+        );
+        let (se, _sa) = cc.build_case_transform_edits(&cbuf, CaseTransform::Swap)?;
+        let r3 = cbuf.rev();
+        cbuf.apply_batch(r3, &se)?;
+        assert_eq!(
+            cbuf.slice_utf8(ByteOffset(0)..cbuf.len_bytes())?,
+            "hELLO world"
+        );
+        let (le, _la) = cc.build_case_transform_edits(&cbuf, CaseTransform::Lower)?;
+        let r4 = cbuf.rev();
+        cbuf.apply_batch(r4, &le)?;
+        assert_eq!(
+            cbuf.slice_utf8(ByteOffset(0)..cbuf.len_bytes())?,
+            "hello world"
+        );
+
+        // Single-caret transpose and multi-selection swap.
+        let mut tbuf = RopeBuffer::from_str("ab cd");
+        let tc = MultiCursorState::new(CursorSelection::caret(CharOffset(1)));
+        let (te1, ta1) = tc.build_transpose_edits(&tbuf)?;
+        let tr1 = tbuf.rev();
+        tbuf.apply_batch(tr1, &te1)?;
+        assert_eq!(tbuf.slice_utf8(ByteOffset(0)..tbuf.len_bytes())?, "ba cd");
+        assert_eq!(ta1.selections[0].head, CharOffset(2));
+
+        let mswap = MultiCursorState {
+            primary: 0,
+            selections: vec![
+                CursorSelection {
+                    anchor: CharOffset(0),
+                    head: CharOffset(2),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(3),
+                    head: CharOffset(5),
+                    preferred_col: None,
+                },
+            ],
+        };
+        let (me, _ma) = mswap.build_transpose_edits(&tbuf)?;
+        let tr2 = tbuf.rev();
+        tbuf.apply_batch(tr2, &me)?;
+        assert_eq!(tbuf.slice_utf8(ByteOffset(0)..tbuf.len_bytes())?, "cd ba");
+
+        // Delete to line end/beginning including UndoTree roundtrip on touching deletes.
+        let mut dbuf = RopeBuffer::from_str("ab\ncd");
+        let mut tree = crate::undo_tree::UndoTree::new();
+        let dcur = MultiCursorState {
+            primary: 0,
+            selections: vec![
+                CursorSelection::caret(CharOffset(2)),
+                CursorSelection::caret(CharOffset(3)),
+            ],
+        };
+        let (de_edits, de_after) = dcur.build_delete_to_line_boundary_edits(&dbuf, true)?;
+        tree.apply_and_record(
+            &mut dbuf,
+            "del_eol",
+            de_edits,
+            dcur.clone(),
+            de_after,
+            1,
+            false,
+        )?;
+        assert_eq!(dbuf.slice_utf8(ByteOffset(0)..dbuf.len_bytes())?, "ab");
+        assert!(tree.undo(&mut dbuf)?.is_some());
+        assert_eq!(dbuf.slice_utf8(ByteOffset(0)..dbuf.len_bytes())?, "ab\ncd");
+
+        let bol_cur = MultiCursorState::new(CursorSelection::caret(CharOffset(4)));
+        let (bol_e, _bol_a) = bol_cur.build_delete_to_line_boundary_edits(&dbuf, false)?;
+        let br = dbuf.rev();
+        dbuf.apply_batch(br, &bol_e)?;
+        assert_eq!(dbuf.slice_utf8(ByteOffset(0)..dbuf.len_bytes())?, "ab\nd");
+
+        // Auto-pair insert, overtype, wrap, contraction guard, and smart backspace.
+        let mut pbuf = RopeBuffer::from_str("");
+        let pc = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        let Some((pe, pa)) = pc.build_auto_pair_insert_edits(&pbuf, '(')? else {
+            return Err(BufferError::ReadOnlyBuffer);
+        };
+        let pr1 = pbuf.rev();
+        pbuf.apply_batch(pr1, &pe)?;
+        assert_eq!(pbuf.slice_utf8(ByteOffset(0)..pbuf.len_bytes())?, "()");
+        assert_eq!(pa.selections[0].head, CharOffset(1));
+        let Some((ot_e, ot_a)) = pa.build_auto_pair_insert_edits(&pbuf, ')')? else {
+            return Err(BufferError::ReadOnlyBuffer);
+        };
+        assert!(ot_e.is_empty());
+        assert_eq!(ot_a.selections[0].head, CharOffset(2));
+        let (sb_e, sb_a) = pa.build_smart_backspace_edits(&pbuf)?;
+        let pr2 = pbuf.rev();
+        pbuf.apply_batch(pr2, &sb_e)?;
+        assert_eq!(pbuf.slice_utf8(ByteOffset(0)..pbuf.len_bytes())?, "");
+        assert_eq!(sb_a.selections[0].head, CharOffset(0));
+
+        let qbuf = RopeBuffer::from_str("don");
+        let qc = MultiCursorState::new(CursorSelection::caret(CharOffset(3)));
+        assert!(qc.build_auto_pair_insert_edits(&qbuf, '\'')?.is_none());
+
+        let mut wrap_buf = RopeBuffer::from_str("word");
+        let wrap_c = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(4),
+            preferred_col: None,
+        });
+        let Some((we, wa)) = wrap_c.build_auto_pair_insert_edits(&wrap_buf, '"')? else {
+            return Err(BufferError::ReadOnlyBuffer);
+        };
+        let wr = wrap_buf.rev();
+        wrap_buf.apply_batch(wr, &we)?;
+        assert_eq!(
+            wrap_buf.slice_utf8(ByteOffset(0)..wrap_buf.len_bytes())?,
+            "\"word\""
+        );
+        assert_eq!(wa.selections[0].ordered(), (CharOffset(1), CharOffset(5)));
         Ok(())
     }
 }

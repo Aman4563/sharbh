@@ -92,6 +92,24 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "wrap_lines" => Some("editor.wrap_paragraph"),
         "permute_lines" => Some("editor.permute_lines"),
         "toggle_distraction_free" => Some("view.distraction_free"),
+        "toggle_comment" => Some("editor.toggle_line_comment"),
+        "duplicate_line" => Some("editor.duplicate_line"),
+        "delete_line" => Some("editor.delete_line"),
+        "swap_line_up" => Some("editor.swap_line_up"),
+        "swap_line_down" => Some("editor.swap_line_down"),
+        "join_lines" => Some("editor.join_lines"),
+        "indent" => Some("editor.indent_lines"),
+        "unindent" => Some("editor.outdent_lines"),
+        "upper_case" => Some("editor.upper_case"),
+        "lower_case" => Some("editor.lower_case"),
+        "title_case" => Some("editor.title_case"),
+        "swap_case" => Some("editor.swap_case"),
+        "transpose" => Some("editor.transpose"),
+        "expand_selection" => Some("editor.expand_selection_to_line"),
+        "jump_to_matching_bracket" => Some("editor.jump_to_matching_bracket"),
+        "sort_lines" => Some("editor.sort_lines"),
+        "find_next" => Some("editor.find_next"),
+        "find_prev" => Some("editor.find_prev"),
         _ => None,
     }
 }
@@ -123,6 +141,24 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.wrap_paragraph"
             | "editor.permute_lines"
             | "view.distraction_free"
+            | "editor.toggle_line_comment"
+            | "editor.duplicate_line"
+            | "editor.delete_line"
+            | "editor.swap_line_up"
+            | "editor.swap_line_down"
+            | "editor.join_lines"
+            | "editor.indent_lines"
+            | "editor.outdent_lines"
+            | "editor.upper_case"
+            | "editor.lower_case"
+            | "editor.title_case"
+            | "editor.swap_case"
+            | "editor.transpose"
+            | "editor.expand_selection_to_line"
+            | "editor.jump_to_matching_bracket"
+            | "editor.sort_lines"
+            | "editor.find_next"
+            | "editor.find_prev"
     )
 }
 
@@ -2045,5 +2081,55 @@ command = "editor.add_next_match"
 
         // Low-contrast rule rejected by WCAG AA gate.
         assert_eq!(rt.resolve_scope_style(&["comment"], bg), None);
+    }
+
+    #[test]
+    fn keymap_importer_maps_wave5j_commands_and_keeps_safety_blocks() {
+        let raw = r#"[
+            { "keys": ["super+/"], "command": "toggle_comment" },
+            { "keys": ["super+shift+d"], "command": "duplicate_line" },
+            { "keys": ["ctrl+shift+k"], "command": "delete_line" },
+            { "keys": ["alt+up"], "command": "swap_line_up" },
+            { "keys": ["alt+down"], "command": "swap_line_down" },
+            { "keys": ["super+j"], "command": "join_lines" },
+            { "keys": ["super+]"], "command": "indent" },
+            { "keys": ["super+["], "command": "unindent" },
+            { "keys": ["super+k", "super+u"], "command": "upper_case" },
+            { "keys": ["super+k", "super+l"], "command": "lower_case" },
+            { "keys": ["ctrl+m"], "command": "jump_to_matching_bracket" },
+            { "keys": ["ctrl+t"], "command": "transpose" },
+            { "keys": ["super+l"], "command": "expand_selection" },
+            { "keys": ["f9"], "command": "sort_lines" },
+            { "keys": ["super+g"], "command": "find_next" },
+            { "keys": ["super+shift+g"], "command": "find_prev" },
+            { "keys": ["alt+a"], "command": "toggle_comment" }
+        ]"#;
+        let (rules, report) = import_sublime_keymap_jsonc(raw)
+            .unwrap_or_else(|e| panic!("wave5j keymap import failed: {e}"));
+        assert_eq!(report.blocked_safety_chords.len(), 1);
+        assert!(report.skipped_commands.is_empty());
+        let ids: Vec<&str> = rules.iter().map(|r| r.command_id.as_str()).collect();
+        for expected in [
+            "editor.toggle_line_comment",
+            "editor.duplicate_line",
+            "editor.delete_line",
+            "editor.swap_line_up",
+            "editor.swap_line_down",
+            "editor.join_lines",
+            "editor.indent_lines",
+            "editor.outdent_lines",
+            "editor.upper_case",
+            "editor.lower_case",
+            "editor.jump_to_matching_bracket",
+            "editor.transpose",
+            "editor.expand_selection_to_line",
+            "editor.sort_lines",
+            "editor.find_next",
+            "editor.find_prev",
+        ] {
+            assert!(ids.contains(&expected), "missing mapped command {expected}");
+        }
+        assert!(is_allowed_sublime_command_id("editor.title_case"));
+        assert!(is_allowed_sublime_command_id("editor.swap_case"));
     }
 }
