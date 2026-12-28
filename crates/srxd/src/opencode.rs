@@ -2276,6 +2276,18 @@ impl DaemonRuntime {
     }
 
     /// Returns non-PII credential pool account statuses (`CMD_POOL_STATUS`, `0x032D`).
+    fn sanitize_client_auth_kind(raw: &str) -> String {
+        if let Some((prefix, _)) = raw.split_once(':') {
+            match prefix.trim() {
+                "keychain" | "secret-service" | "dpapi" | "op" | "aws" | "vault" | "env" => {
+                    return prefix.trim().to_owned();
+                }
+                _ => {}
+            }
+        }
+        raw.to_owned()
+    }
+
     pub fn handle_pool_status(&self) -> Result<srx_proto::PoolStatusResp, DaemonError> {
         let hydrated = self.handle_llm_pool_hydrate()?;
         let accounts = hydrated
@@ -2285,7 +2297,7 @@ impl DaemonRuntime {
                 account_fp: a.account_fp,
                 provider: a.provider,
                 handle_label: a.handle_label,
-                auth_kind: a.auth_kind,
+                auth_kind: Self::sanitize_client_auth_kind(&a.auth_kind),
                 trust_ring: a.trust_ring,
                 status: a.status,
                 draining: a.draining,

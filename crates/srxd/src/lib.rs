@@ -5550,16 +5550,6 @@ impl DaemonRuntime {
                     )
                     .map_err(|e| DaemonError::Store(e.to_string()))?;
                 if applied {
-                    if let Some(ref ring) = req.trust_ring {
-                        let _ = kernel
-                            .set_llm_account_trust_ring(req.account_id, ring, now_ns)
-                            .map_err(|e| DaemonError::Store(e.to_string()))?;
-                    }
-                    if let Some(draining) = req.draining {
-                        let _ = kernel
-                            .set_llm_account_draining(req.account_id, draining, now_ns)
-                            .map_err(|e| DaemonError::Store(e.to_string()))?;
-                    }
                     if let Some(qw) = req.quota_window {
                         let _ = kernel
                             .upsert_llm_account_quota_state(&srx_store::LlmAccountQuotaRow {
@@ -5581,6 +5571,16 @@ impl DaemonRuntime {
                                 header_parse_fallbacks: qw.header_parse_fallbacks,
                                 updated_ns: now_ns,
                             })
+                            .map_err(|e| DaemonError::Store(e.to_string()))?;
+                    }
+                    if let Some(ref ring) = req.trust_ring {
+                        let _ = kernel
+                            .set_llm_account_trust_ring(req.account_id, ring, now_ns)
+                            .map_err(|e| DaemonError::Store(e.to_string()))?;
+                    }
+                    if let Some(draining) = req.draining {
+                        let _ = kernel
+                            .set_llm_account_draining(req.account_id, draining, now_ns)
                             .map_err(|e| DaemonError::Store(e.to_string()))?;
                     }
                 }
