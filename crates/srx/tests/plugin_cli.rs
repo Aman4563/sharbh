@@ -1784,6 +1784,113 @@ fn plugin_cli_ff172_offline_sigstore_verify_and_rekor_witness_precedence()
         "expected aged Rekor witness to allow install: {}",
         String::from_utf8_lossy(&allowed.stderr)
     );
+    let allowed_json: serde_json::Value = serde_json::from_slice(&allowed.stdout)?;
+    let expected_sigstore_pin = format!("sigstore:{}", root.signer_identities[0].public_key_hex);
+    assert_eq!(allowed_json["sigstore_verified"], true);
+    assert_eq!(allowed_json["sigstore_signer_id"], "ci@sharbh.test");
+    assert_eq!(
+        allowed_json["sigstore_rekor_integrated_ns"],
+        aged_secs * 1_000_000_000
+    );
+    assert_eq!(allowed_json["signer_key_pin"], expected_sigstore_pin);
+
+    // 5. Future-dated Rekor entry relative to --now-utc fails closed on install.
+    let future_install = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "install",
+            bundle_dir.to_str().unwrap_or(""),
+            "--state-dir",
+            state_dir.to_str().unwrap_or(""),
+            "--sigstore-bundle",
+            aged_path.to_str().unwrap_or(""),
+            "--sigstore-root",
+            root_path.to_str().unwrap_or(""),
+            "--now-utc",
+            &(aged_secs - 1).to_string(),
+        ])
+        .output()?;
+    assert!(
+        !future_install.status.success(),
+        "expected future Rekor entry to fail closed on install"
+    );
+
+    // 6. Revoking signer key pin or signer ID blocks reinstalls.
+    let rev_pin = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "revoke",
+            "--kind",
+            "signer-key-pin",
+            "--value",
+            &expected_sigstore_pin,
+            "--reason",
+            "compromised signer key",
+            "--state-dir",
+            state_dir.to_str().unwrap_or(""),
+        ])
+        .output()?;
+    assert!(
+        rev_pin.status.success(),
+        "revoke signer-key-pin failed: {}",
+        String::from_utf8_lossy(&rev_pin.stderr)
+    );
+    let reinstall_pin = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "install",
+            bundle_dir.to_str().unwrap_or(""),
+            "--state-dir",
+            state_dir.to_str().unwrap_or(""),
+            "--sigstore-bundle",
+            aged_path.to_str().unwrap_or(""),
+            "--sigstore-root",
+            root_path.to_str().unwrap_or(""),
+        ])
+        .output()?;
+    assert!(
+        !reinstall_pin.status.success(),
+        "expected revoked signer_key_pin to block install"
+    );
+
+    let state_dir_id = base.join("state-revoked-id");
+    std::fs::create_dir_all(&state_dir_id)?;
+    let rev_id = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "revoke",
+            "--kind",
+            "signer-key-pin",
+            "--value",
+            "ci@sharbh.test",
+            "--reason",
+            "revoked signer subject",
+            "--state-dir",
+            state_dir_id.to_str().unwrap_or(""),
+        ])
+        .output()?;
+    assert!(
+        rev_id.status.success(),
+        "revoke signer subject failed: {}",
+        String::from_utf8_lossy(&rev_id.stderr)
+    );
+    let reinstall_id = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "install",
+            bundle_dir.to_str().unwrap_or(""),
+            "--state-dir",
+            state_dir_id.to_str().unwrap_or(""),
+            "--sigstore-bundle",
+            aged_path.to_str().unwrap_or(""),
+            "--sigstore-root",
+            root_path.to_str().unwrap_or(""),
+        ])
+        .output()?;
+    assert!(
+        !reinstall_id.status.success(),
+        "expected revoked signer_id to block install"
+    );
 
     let _ = std::fs::remove_dir_all(&base);
     Ok(())

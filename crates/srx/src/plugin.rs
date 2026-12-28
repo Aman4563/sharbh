@@ -1881,10 +1881,24 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                 .unwrap_or_else(|| format!("file://{}", path.display()));
             let effective_signer_pin = staged_hub.as_ref().map(|s| s.signer_key_pin.clone());
             let (parsed, merkle) = load_and_verify_bundle(bundle_path)?;
-            let now_ns = now_utc
-                .map(|s| s.saturating_mul(1_000_000_000))
-                .unwrap_or_else(now_unix_ns);
-            let verified_rekor_ns = match (sigstore_bundle.as_deref(), sigstore_root.as_deref()) {
+            if let Some(s) = now_utc
+                && s <= 0
+            {
+                return Err("--now-utc must be positive".to_owned());
+            }
+            let now_ns = match now_utc {
+                Some(s) => s
+                    .checked_mul(1_000_000_000)
+                    .ok_or_else(|| "--now-utc overflows i64 nanoseconds".to_owned())?,
+                None => now_unix_ns(),
+            };
+            struct VerifiedInstallSigstore {
+                verified: srx_policy::VerifiedSigstoreBundle,
+                tlog_public_key_hex: String,
+                signer_public_key_hex: String,
+                signer_key_pin: String,
+            }
+            let verified_sigstore = match (sigstore_bundle.as_deref(), sigstore_root.as_deref()) {
                 (Some(bundle_file), Some(root_path)) => {
                     let bundle_bytes = crate::hub::read_regular_bounded(
                         bundle_file,
@@ -1912,7 +1926,36 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                         Some(expected_jcs_hex),
                     )
                     .map_err(|e| format!("offline Sigstore verification failed: {e}"))?;
-                    Some(verified.rekor_integrated_ns)
+                    if verified.rekor_integrated_ns > now_ns {
+                        return Err("Sigstore Rekor integrated time is in the future".to_owned());
+                    }
+                    let signer_public_key_hex = root
+                        .signer_identities
+                        .iter()
+                        .find(|s| s.id == verified.signer_id)
+                        .map(|s| s.public_key_hex.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    let tlog_public_key_hex = root.tlog_public_key_hex.to_ascii_lowercase();
+                    let signer_key_pin = format!("sigstore:{signer_public_key_hex}");
+                    if let Some(ref hub) = staged_hub {
+                        let crl = &hub.verified_snapshot.revocation;
+                        if is_tuf_key_revoked(crl, &verified.signer_id)
+                            || is_tuf_key_revoked(crl, &verified.tlog_id)
+                            || is_tuf_key_revoked(crl, &tlog_public_key_hex)
+                            || is_tuf_key_revoked(crl, &signer_public_key_hex)
+                        {
+                            return Err(format!(
+                                "Sigstore key or transparency log is revoked by TUF CRL epoch {}",
+                                crl.epoch
+                            ));
+                        }
+                    }
+                    Some(VerifiedInstallSigstore {
+                        verified,
+                        tlog_public_key_hex,
+                        signer_public_key_hex,
+                        signer_key_pin,
+                    })
                 }
                 (None, None) => None,
                 _ => {
@@ -1922,6 +1965,11 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     );
                 }
             };
+            let verified_rekor_ns = verified_sigstore
+                .as_ref()
+                .map(|v| v.verified.rekor_integrated_ns);
+            let effective_signer_pin = effective_signer_pin
+                .or_else(|| verified_sigstore.as_ref().map(|v| v.signer_key_pin.clone()));
             let check_age_gate = if staged_hub.is_some() {
                 tap_first_seen_secs.is_some() || verified_rekor_ns.is_some()
             } else {
@@ -2011,6 +2059,31 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     parsed.manifest.id
                 ));
             }
+            if let Some(ref sig) = verified_sigstore {
+                for candidate in [
+                    sig.signer_key_pin.as_str(),
+                    sig.verified.signer_id.as_str(),
+                    sig.verified.tlog_id.as_str(),
+                    sig.tlog_public_key_hex.as_str(),
+                    sig.signer_public_key_hex.as_str(),
+                ] {
+                    if !candidate.is_empty()
+                        && store
+                            .is_plugin_revoked(
+                                &parsed.manifest.id,
+                                &merkle,
+                                Some(candidate),
+                                now_ns,
+                            )
+                            .map_err(|e| e.to_string())?
+                    {
+                        return Err(format!(
+                            "plugin `{}` Sigstore signer or transparency log is revoked",
+                            parsed.manifest.id
+                        ));
+                    }
+                }
+            }
             let cas_dir = stage_and_commit_plugin_cas(&target_state_dir, bundle_path, &merkle)?;
             let state = if activate {
                 PluginLifecycleState::Active
@@ -2029,7 +2102,7 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                         license_spdx: parsed.manifest.spdx_license.clone(),
                         source_uri: effective_source_uri.clone(),
                         tap_id: effective_tap_id.clone(),
-                        signer_key_pin: effective_signer_pin,
+                        signer_key_pin: effective_signer_pin.clone(),
                         transpiler_meta_jcs: None,
                         installed_ns: now_ns,
                         updated_ns: now_ns,
@@ -2063,6 +2136,26 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     if let Some(t) = effective_tap_id {
                         obj.insert("tap_id".to_owned(), serde_json::Value::String(t));
                     }
+                }
+                if let Some(ref sig) = verified_sigstore
+                    && let Some(obj) = payload.as_object_mut()
+                {
+                    obj.insert(
+                        "sigstore_verified".to_owned(),
+                        serde_json::Value::Bool(true),
+                    );
+                    obj.insert(
+                        "sigstore_signer_id".to_owned(),
+                        serde_json::Value::String(sig.verified.signer_id.clone()),
+                    );
+                    obj.insert(
+                        "sigstore_rekor_integrated_ns".to_owned(),
+                        serde_json::json!(sig.verified.rekor_integrated_ns),
+                    );
+                    obj.insert(
+                        "signer_key_pin".to_owned(),
+                        serde_json::json!(effective_signer_pin),
+                    );
                 }
                 emit_json(&payload)?;
             } else {
