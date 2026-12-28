@@ -35,9 +35,9 @@ use crate::daemon::{
     push_daemon_thread_queue, push_daemon_worktree, query_daemon_blob_surface,
     query_daemon_identity_status, query_daemon_mcp_grants, query_daemon_mcp_status,
     query_daemon_mesh_banner, query_daemon_proximity_view, query_daemon_snapshot,
-    query_daemon_swarm_events, read_daemon_session, record_daemon_delta_op, remove_daemon_plugin,
-    remove_daemon_worktree, render_daemon_media_preview, resolve_daemon_diff_comment,
-    resolve_daemon_gate, restart_daemon_webview, revert_daemon_chat,
+    query_daemon_swarm_events, read_daemon_session, read_daemon_session_v2, record_daemon_delta_op,
+    remove_daemon_plugin, remove_daemon_worktree, render_daemon_media_preview,
+    resolve_daemon_diff_comment, resolve_daemon_gate, restart_daemon_webview, revert_daemon_chat,
     revert_daemon_thread_checkpoint, revoke_daemon_identity_device,
     revoke_daemon_identity_federation, revoke_daemon_mcp_tool, revoke_daemon_pair,
     revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe, run_daemon_pool_action,
@@ -3768,7 +3768,8 @@ fn dispatch(
                 || path == "/roam/plugins/apply"
                 || path == "/roam/onboarding/step"
                 || path == "/roam/handoff"
-                || (path.starts_with("/r/") && path.ends_with("/redeem")) => {
+                || (path.starts_with("/r/") && path.ends_with("/redeem")) =>
+        {
             let authed_op = bearer_token(&req.headers)
                 .and_then(|tok| {
                     auth.lock()
@@ -4096,9 +4097,7 @@ fn dispatch(
                     _ => Err(WebError::BadRequest("request_id is required.".to_owned())),
                 },
                 path if path.starts_with("/r/") && path.ends_with("/redeem") => {
-                    let slug = path
-                        .trim_start_matches("/r/")
-                        .trim_end_matches("/redeem");
+                    let slug = path.trim_start_matches("/r/").trim_end_matches("/redeem");
                     let principal_id = form
                         .get("principal_id")
                         .map(String::as_str)
@@ -16132,6 +16131,51 @@ fn dispatch(
                 }
             }
         }
+        ("POST", "/api/v2/daemon/sessions/read") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            };
+            let parsed: Result<srx_proto::SessionReadV2Req, WebError> =
+                serde_json::from_slice(&req.body).map_err(|e| {
+                    WebError::BadRequest(format!("Invalid session read v2 JSON: {e}"))
+                });
+            match parsed.and_then(|req_body| {
+                let sd = cfg
+                    .state_dir
+                    .as_deref()
+                    .ok_or_else(|| WebError::BadRequest("No --state-dir configured.".to_owned()))?;
+                let mut resp = read_daemon_session_v2(sd, &req_body)?;
+                resp.data_utf8 = sanitize_terminal_output(&resp.data_utf8);
+                Ok(resp)
+            }) {
+                Ok(resp) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "pty_read_v2",
+                        &session.role,
+                        &resp.session_id,
+                        "OK",
+                    );
+                    HttpResponse::json(200, json!(resp))
+                }
+                Err(err) => {
+                    record_audit(auth, now_ns, "pty_read_v2", &session.role, "api", "DENY");
+                    HttpResponse::err_json(&err)
+                }
+            }
+        }
         ("POST", "/api/v1/daemon/session/read") => {
             let Some(token) = bearer_token(&req.headers) else {
                 return HttpResponse::err_json(&WebError::Unauthorized(
@@ -21360,5 +21404,169 @@ mod editor_web_tests {
         };
         let resp = dispatch(&bad_sm, peer, &cfg, &auth, b"", b"");
         assert_eq!(resp.status, 400);
+    }
+
+    #[test]
+    fn post_api_v2_daemon_sessions_read_auth_and_live_handler() {
+        let auth = Mutex::new(WebAuthState::new());
+        let op_token = auth
+            .lock()
+            .unwrap_or_else(|e| panic!("{e}"))
+            .insert_test_operator_session(system_now_ns());
+        let peer: std::net::SocketAddr =
+            "127.0.0.1:40001".parse().unwrap_or_else(|e| panic!("{e}"));
+        let cfg_no_sd = WebSecurityConfig {
+            egress: EgressTier::AirgapLocal,
+            workspace_dir: None,
+            state_dir: None,
+            ..WebSecurityConfig::default()
+        };
+
+        // 1. Missing bearer returns 401.
+        let unauth_req = HttpRequest {
+            method: "POST".to_owned(),
+            path: "/api/v2/daemon/sessions/read".to_owned(),
+            query: BTreeMap::new(),
+            headers: BTreeMap::new(),
+            body: br#"{"session_id":"s1","after_seq":0}"#.to_vec(),
+        };
+        assert_eq!(
+            dispatch(&unauth_req, peer, &cfg_no_sd, &auth, b"", b"").status,
+            401
+        );
+
+        #[cfg(unix)]
+        {
+            use srx_proto::{
+                CapFlags, ClientHello, FrameFlags, KIND_SERVER_HELLO, ProtoVersion, RpcEnvelope,
+                ServerHello, SocketPlane, StreamSeqTracker, read_wire_frame, write_wire_frame,
+            };
+            use std::os::unix::net::UnixListener;
+            use std::sync::Arc;
+            use std::sync::atomic::{AtomicBool, Ordering};
+            use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let dir = std::env::temp_dir().join(format!("srx-web-srv-v2-{nanos}"));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+            let sock = dir.join("client.sock");
+            let listener = UnixListener::bind(&sock).unwrap_or_else(|e| panic!("bind: {e}"));
+            let _ = listener.set_nonblocking(true);
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_c = Arc::clone(&stop);
+            let handle = std::thread::spawn(move || {
+                while !stop_c.load(Ordering::Acquire) {
+                    let Ok((mut stream, _)) = listener.accept() else {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    };
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                    let mut rx = StreamSeqTracker::new();
+                    let Ok((_h, hello_env)) = read_wire_frame(&mut stream, true, &mut rx) else {
+                        continue;
+                    };
+                    let offered = postcard::from_bytes::<ClientHello>(&hello_env.body_bytes)
+                        .map(|h| h.client_caps)
+                        .unwrap_or(0);
+                    let sh = ServerHello {
+                        negotiated: ProtoVersion::CURRENT,
+                        daemon_nonce: [8u8; 32],
+                        requires_reconnect_mac: false,
+                        session_caps: offered & CapFlags::PTY_CURSOR_V1.bits(),
+                    };
+                    let sh_env = RpcEnvelope {
+                        proto_version: ProtoVersion::CURRENT,
+                        kind: KIND_SERVER_HELLO,
+                        body_bytes: postcard::to_allocvec(&sh).unwrap_or_default(),
+                        ext_bytes: Vec::new(),
+                    };
+                    if write_wire_frame(
+                        &mut stream,
+                        SocketPlane::Client,
+                        FrameFlags::empty(),
+                        0,
+                        &sh_env,
+                        true,
+                    )
+                    .is_err()
+                    {
+                        continue;
+                    }
+                    if read_wire_frame(&mut stream, true, &mut rx).is_err() {
+                        continue;
+                    }
+                    let mut send_seq = 1u64;
+                    while let Ok((_h, env)) = read_wire_frame(&mut stream, false, &mut rx) {
+                        let body = if env.kind == srx_proto::CMD_SESSION_READ_V2 {
+                            serde_json::to_vec(&srx_proto::SessionReadV2Resp {
+                                session_id: "s1".into(),
+                                generation: 5,
+                                next_seq: 9,
+                                oldest_available_seq: 1,
+                                truncated: false,
+                                data_utf8: "ok\x1b[33m!".into(),
+                                alive: true,
+                                exit_code: None,
+                            })
+                            .unwrap_or_default()
+                        } else {
+                            b"{}".to_vec()
+                        };
+                        let resp = RpcEnvelope {
+                            proto_version: ProtoVersion::CURRENT,
+                            kind: env.kind,
+                            body_bytes: body,
+                            ext_bytes: Vec::new(),
+                        };
+                        if write_wire_frame(
+                            &mut stream,
+                            SocketPlane::Client,
+                            FrameFlags::empty(),
+                            send_seq,
+                            &resp,
+                            false,
+                        )
+                        .is_err()
+                        {
+                            break;
+                        }
+                        send_seq += 1;
+                    }
+                }
+            });
+
+            let cfg = WebSecurityConfig {
+                egress: EgressTier::AirgapLocal,
+                workspace_dir: None,
+                state_dir: Some(dir.clone()),
+                ..WebSecurityConfig::default()
+            };
+            let mut headers = BTreeMap::new();
+            headers.insert("authorization".to_owned(), format!("Bearer {op_token}"));
+            let req = HttpRequest {
+                method: "POST".to_owned(),
+                path: "/api/v2/daemon/sessions/read".to_owned(),
+                query: BTreeMap::new(),
+                headers,
+                body: br#"{"session_id":"s1","after_seq":2,"expected_generation":5}"#.to_vec(),
+            };
+            let resp = dispatch(&req, peer, &cfg, &auth, b"", b"");
+            assert_eq!(resp.status, 200);
+            let parsed: srx_proto::SessionReadV2Resp =
+                serde_json::from_slice(&resp.body).unwrap_or_else(|e| panic!("json: {e}"));
+            assert_eq!(parsed.generation, 5);
+            assert_eq!(parsed.next_seq, 9);
+            assert!(!parsed.data_utf8.contains('\x1b'));
+            assert!(parsed.data_utf8.contains("ok") && parsed.data_utf8.contains('!'));
+
+            stop.store(true, Ordering::Release);
+            let _ = handle.join();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }

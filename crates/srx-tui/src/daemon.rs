@@ -177,6 +177,10 @@ pub struct DaemonBridge {
     conn: std::sync::Arc<std::sync::Mutex<Option<LocalRpcClient>>>,
     #[cfg(unix)]
     quota_pool_cache: std::sync::Arc<std::sync::Mutex<Option<(u64, srx_proto::PoolStatusResp)>>>,
+    #[cfg(unix)]
+    pty_cursors: std::sync::Arc<
+        std::sync::Mutex<std::collections::BTreeMap<String, srx_kit::TerminalCursorTracker>>,
+    >,
 }
 
 impl std::fmt::Debug for DaemonBridge {
@@ -198,6 +202,10 @@ impl DaemonBridge {
             conn: std::sync::Arc::new(std::sync::Mutex::new(None)),
             #[cfg(unix)]
             quota_pool_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            #[cfg(unix)]
+            pty_cursors: std::sync::Arc::new(std::sync::Mutex::new(
+                std::collections::BTreeMap::new(),
+            )),
         }
     }
 
@@ -3744,22 +3752,49 @@ impl DaemonBridge {
                     .copied()
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| "usage: /pty-read <session_id> [after_seq]".to_owned())?;
-                let after_seq = match parts.get(1) {
-                    Some(raw) => raw
-                        .parse::<u64>()
-                        .map_err(|_| format!("invalid after_seq '{raw}'"))?,
-                    None => 0,
+                let explicit_after = match parts.get(1) {
+                    Some(raw) => Some(
+                        raw.parse::<u64>()
+                            .map_err(|_| format!("invalid after_seq '{raw}'"))?,
+                    ),
+                    None => None,
                 };
-                let resp = self.read_session(&SessionReadReq {
-                    session_id: sid.to_owned(),
-                    after_seq,
-                    max_bytes: Some(4096),
-                })?;
+                let mut tracker = {
+                    let guard = self.pty_cursors.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.get(sid).copied().unwrap_or_default()
+                };
+                if let Some(after_seq) = explicit_after {
+                    // Explicit cursor overrides tracked offset while keeping adopted generation.
+                    let expected_gen = tracker.expected_generation();
+                    let mut seeded = srx_kit::TerminalCursorTracker::new();
+                    if let Some(g) = expected_gen {
+                        let _ = seeded.apply(&srx_proto::SessionReadV2Resp {
+                            session_id: sid.to_owned(),
+                            generation: g,
+                            next_seq: after_seq,
+                            oldest_available_seq: 0,
+                            truncated: false,
+                            data_utf8: String::new(),
+                            alive: true,
+                            exit_code: None,
+                        });
+                    }
+                    tracker = seeded;
+                }
+                let (resp, update) = self.read_session_v2(sid, &mut tracker, Some(4096))?;
+                {
+                    let mut guard = self.pty_cursors.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.insert(sid.to_owned(), tracker);
+                }
                 let scrubbed = app.scrub_text(&resp.data_utf8);
                 let single_line = sanitize_chat_excerpt(&scrubbed, 512);
+                let resync_tag = match update {
+                    srx_kit::CursorUpdate::Reset(reason) => format!(" [resync={reason:?}]"),
+                    _ => String::new(),
+                };
                 let summary = app.scrub_text(&format!(
-                    "[srxd] pty read id={sid} next_seq={} alive={}: {single_line}",
-                    resp.next_seq, resp.alive
+                    "[srxd] pty read id={sid} gen={} next_seq={} alive={}{resync_tag}: {single_line}",
+                    resp.generation, resp.next_seq, resp.alive
                 ));
                 app.push_chat_line(&summary);
                 Ok(summary)
@@ -5750,5 +5785,165 @@ mod approval_binding_tests {
         stop_v1.store(true, Ordering::Release);
         let _ = h_v1.join();
         let _ = std::fs::remove_dir_all(&dir_v1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pty_read_slash_command_tracks_cursor_and_emits_resync_tag() {
+        use srx_proto::{
+            CapFlags, ClientHello, FrameFlags, KIND_SERVER_HELLO, ProtoVersion, RpcEnvelope,
+            ServerHello, StreamSeqTracker, read_wire_frame, write_wire_frame,
+        };
+        use std::os::unix::net::UnixListener;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("srx-tui-slash-v2-{nanos}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let sock = dir.join("client.sock");
+        let listener = UnixListener::bind(&sock).unwrap_or_else(|e| panic!("bind: {e}"));
+        let _ = listener.set_nonblocking(true);
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_c = Arc::clone(&stop);
+        let generation = Arc::new(AtomicU64::new(3));
+        let gen_c = Arc::clone(&generation);
+        let next_seq = Arc::new(AtomicU64::new(5));
+        let seq_c = Arc::clone(&next_seq);
+        let seen_after = Arc::new(std::sync::Mutex::new(Vec::<(u64, Option<u64>)>::new()));
+        let seen_c = Arc::clone(&seen_after);
+
+        let handle = std::thread::spawn(move || {
+            while !stop_c.load(Ordering::Acquire) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                let mut rx = StreamSeqTracker::new();
+                let Ok((_h, hello_env)) = read_wire_frame(&mut stream, true, &mut rx) else {
+                    continue;
+                };
+                let offered = postcard::from_bytes::<ClientHello>(&hello_env.body_bytes)
+                    .map(|h| h.client_caps)
+                    .unwrap_or(0);
+                let sh = ServerHello {
+                    negotiated: ProtoVersion::CURRENT,
+                    daemon_nonce: [4u8; 32],
+                    requires_reconnect_mac: false,
+                    session_caps: offered & CapFlags::PTY_CURSOR_V1.bits(),
+                };
+                let sh_env = RpcEnvelope {
+                    proto_version: ProtoVersion::CURRENT,
+                    kind: KIND_SERVER_HELLO,
+                    body_bytes: postcard::to_allocvec(&sh).unwrap_or_default(),
+                    ext_bytes: Vec::new(),
+                };
+                if write_wire_frame(
+                    &mut stream,
+                    SocketPlane::Client,
+                    FrameFlags::empty(),
+                    0,
+                    &sh_env,
+                    true,
+                )
+                .is_err()
+                {
+                    continue;
+                }
+                if read_wire_frame(&mut stream, true, &mut rx).is_err() {
+                    continue;
+                }
+                let mut send_seq = 1u64;
+                while let Ok((_h, env)) = read_wire_frame(&mut stream, false, &mut rx) {
+                    let body = if env.kind == srx_proto::CMD_SESSION_READ_V2 {
+                        if let Ok(req) =
+                            serde_json::from_slice::<srx_proto::SessionReadV2Req>(&env.body_bytes)
+                        {
+                            seen_c
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .push((req.after_seq, req.expected_generation));
+                        }
+                        serde_json::to_vec(&srx_proto::SessionReadV2Resp {
+                            session_id: "sess-1".into(),
+                            generation: gen_c.load(Ordering::Acquire),
+                            next_seq: seq_c.load(Ordering::Acquire),
+                            oldest_available_seq: 0,
+                            truncated: false,
+                            data_utf8: "chunk".into(),
+                            alive: true,
+                            exit_code: None,
+                        })
+                        .unwrap_or_default()
+                    } else {
+                        b"{}".to_vec()
+                    };
+                    let resp = RpcEnvelope {
+                        proto_version: ProtoVersion::CURRENT,
+                        kind: env.kind,
+                        body_bytes: body,
+                        ext_bytes: Vec::new(),
+                    };
+                    if write_wire_frame(
+                        &mut stream,
+                        SocketPlane::Client,
+                        FrameFlags::empty(),
+                        send_seq,
+                        &resp,
+                        false,
+                    )
+                    .is_err()
+                    {
+                        break;
+                    }
+                    send_seq += 1;
+                }
+            }
+        });
+
+        let bridge = DaemonBridge::new(dir.clone());
+        let mut app = TuiApp::default();
+
+        let out1 = bridge
+            .dispatch_control_slash(&mut app, "/pty-read sess-1")
+            .unwrap_or_else(|e| panic!("slash1: {e}"));
+        assert!(
+            out1.contains("gen=3 next_seq=5 alive=true: chunk"),
+            "{out1}"
+        );
+        assert!(!out1.contains("resync="), "{out1}");
+
+        next_seq.store(9, Ordering::Release);
+        let out2 = bridge
+            .dispatch_control_slash(&mut app, "/pty-read sess-1")
+            .unwrap_or_else(|e| panic!("slash2: {e}"));
+        assert!(out2.contains("gen=3 next_seq=9"), "{out2}");
+        assert!(!out2.contains("resync="), "{out2}");
+
+        // Explicit after_seq overrides offset while preserving adopted generation=3.
+        generation.store(4, Ordering::Release);
+        next_seq.store(2, Ordering::Release);
+        let out3 = bridge
+            .dispatch_control_slash(&mut app, "/pty-read sess-1 0")
+            .unwrap_or_else(|e| panic!("slash3: {e}"));
+        assert!(
+            out3.contains("[resync=GenerationChanged]"),
+            "expected resync tag, got: {out3}"
+        );
+
+        let recorded = seen_after.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert_eq!(recorded, vec![(0, None), (5, Some(3)), (0, Some(3))]);
+
+        stop.store(true, Ordering::Release);
+        let _ = handle.join();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

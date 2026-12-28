@@ -1077,176 +1077,6 @@ pub fn load_plan_board(root: &Path, egress: EgressTier) -> Result<WorkspacePlanB
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{load_plan_board, search_workspace_files};
-    use srx_proto::EgressTier;
-    use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn search_skips_sensitive_and_git_paths() {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let root = std::env::temp_dir().join(format!("srx-ws-search-{nanos}"));
-        let _ = fs::create_dir_all(root.join("src"));
-        let _ = fs::create_dir_all(root.join(".git"));
-        let _ = fs::write(root.join("src/main.rs"), "pub fn needle_token() {}\n");
-        let _ = fs::write(root.join(".env"), "NEEDLE_TOKEN=secret\n");
-        let _ = fs::write(root.join(".git/config"), "needle_token = hidden\n");
-
-        let hits = search_workspace_files(&root, "NEEDLE_TOKEN", EgressTier::AirgapLocal)
-            .unwrap_or_else(|e| panic!("search failed: {e}"));
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].rel_path, "src/main.rs");
-        assert_eq!(hits[0].line_number, 1);
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn plan_board_parses_epics_and_tasks() {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let root = std::env::temp_dir().join(format!("srx-ws-plan-{nanos}"));
-        let _ = fs::create_dir_all(root.join("plan/epics"));
-        let _ = fs::create_dir_all(root.join("plan/tasks"));
-        let epic_md = "<!-- srx:plan:meta -->\n```toml\nkey = \"e-demo\"\nkind = \"epic\"\ntitle = \"Demo Epic\"\nstatus = \"todo\"\npriority = \"p0\"\n```\n# Demo\n";
-        let task_md = "<!-- srx:plan:meta -->\n```toml\nkey = \"t-demo\"\nkind = \"task\"\ntitle = \"Demo Task\"\nstatus = \"done\"\npriority = \"p1\"\nepic = \"e-demo\"\n[ext]\ntitle = \"ignored\"\n```\n# Demo\n";
-        let _ = fs::write(root.join("plan/epics/e-demo.md"), epic_md);
-        let _ = fs::write(root.join("plan/tasks/t-demo.md"), task_md);
-
-        let board = load_plan_board(&root, EgressTier::AirgapLocal)
-            .unwrap_or_else(|e| panic!("load_plan_board failed: {e}"));
-        assert_eq!(board.epics.len(), 1);
-        assert_eq!(board.epics[0].key, "e-demo");
-        assert_eq!(board.tasks.len(), 1);
-        assert_eq!(board.tasks[0].title, "Demo Task");
-        assert_eq!(board.tasks[0].status, "done");
-        assert_eq!(board.tasks[0].epic, "e-demo");
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn scoped_search_limits_to_dir_and_rejects_traversal() {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let root = std::env::temp_dir().join(format!("srx-ws-scoped-{nanos}"));
-        let _ = fs::create_dir_all(root.join("src"));
-        let _ = fs::create_dir_all(root.join("docs"));
-        let _ = fs::create_dir_all(root.join(".git"));
-        let _ = fs::write(root.join("src/mod.rs"), "pub fn scoped_needle() {}\n");
-        let _ = fs::write(root.join("docs/note.md"), "scoped_needle in docs\n");
-        let _ = fs::write(root.join(".git/config"), "scoped_needle in git\n");
-
-        let hits = super::search_workspace_files_scoped(
-            &root,
-            "src",
-            "scoped_needle",
-            EgressTier::AirgapLocal,
-        )
-        .unwrap_or_else(|e| panic!("scoped search failed: {e}"));
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].rel_path, "src/mod.rs");
-
-        assert!(
-            super::search_workspace_files_scoped(
-                &root,
-                "../",
-                "scoped_needle",
-                EgressTier::AirgapLocal
-            )
-            .is_err()
-        );
-        assert!(
-            super::search_workspace_files_scoped(
-                &root,
-                ".git",
-                "scoped_needle",
-                EgressTier::AirgapLocal
-            )
-            .is_err()
-        );
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn diff_workspace_files_produces_context_added_and_removed() {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let root = std::env::temp_dir().join(format!("srx-ws-diff-{nanos}"));
-        let _ = fs::create_dir_all(&root);
-        let _ = fs::write(root.join("a.txt"), "alpha\nbeta\ngamma\n");
-        let _ = fs::write(root.join("b.txt"), "alpha\nbeta-2\ngamma\ndelta\n");
-        let _ = fs::write(root.join(".env"), "SECRET=1\n");
-
-        let diff = super::diff_workspace_files(&root, "a.txt", "b.txt", EgressTier::AirgapLocal)
-            .unwrap_or_else(|e| panic!("diff failed: {e}"));
-        assert_eq!(diff.removed, 1);
-        assert_eq!(diff.added, 2);
-        assert!(!diff.truncated);
-        assert!(
-            diff.lines
-                .iter()
-                .any(|l| matches!(l.kind, super::DiffLineKind::Context) && l.text == "alpha")
-        );
-        assert!(
-            diff.lines
-                .iter()
-                .any(|l| matches!(l.kind, super::DiffLineKind::Removed) && l.text == "beta")
-        );
-        assert!(
-            diff.lines
-                .iter()
-                .any(|l| matches!(l.kind, super::DiffLineKind::Added) && l.text == "delta")
-        );
-        assert!(
-            super::diff_workspace_files(&root, ".env", "a.txt", EgressTier::AirgapLocal).is_err()
-        );
-        assert!(
-            super::diff_workspace_files(&root, "../x", "a.txt", EgressTier::AirgapLocal).is_err()
-        );
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn media_blob_blocks_sensitive_paths_and_controls() {
-        let root = std::env::temp_dir().join(format!("srx-ws-media-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        let _ = fs::create_dir_all(root.join("assets"));
-        let _ = fs::create_dir_all(root.join(".srx"));
-        let _ = fs::create_dir_all(root.join(".git"));
-        let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR";
-        let _ = fs::write(root.join("assets/ok.png"), png);
-        let _ = fs::write(root.join(".srx/secret.png"), png);
-        let _ = fs::write(root.join(".git/logo.png"), png);
-
-        assert!(
-            super::read_workspace_media_blob(&root, "assets/ok.png", EgressTier::AirgapLocal)
-                .is_ok()
-        );
-        for bad in [
-            ".srx/secret.png",
-            ".git/logo.png",
-            "assets/ok.png\n",
-            "assets/ok\u{202E}.png",
-        ] {
-            assert!(
-                super::read_workspace_media_blob(&root, bad, EgressTier::AirgapLocal).is_err(),
-                "expected rejection for {bad:?}"
-            );
-        }
-        let _ = fs::remove_dir_all(&root);
-    }
-}
-
 /// Classification of one line inside a [`WorkspaceDiffView`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum DiffLineKind {
@@ -1463,4 +1293,174 @@ pub fn read_workspace_media_blob(
         content_type: expected_type,
         bytes,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{load_plan_board, search_workspace_files};
+    use srx_proto::EgressTier;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn search_skips_sensitive_and_git_paths() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("srx-ws-search-{nanos}"));
+        let _ = fs::create_dir_all(root.join("src"));
+        let _ = fs::create_dir_all(root.join(".git"));
+        let _ = fs::write(root.join("src/main.rs"), "pub fn needle_token() {}\n");
+        let _ = fs::write(root.join(".env"), "NEEDLE_TOKEN=secret\n");
+        let _ = fs::write(root.join(".git/config"), "needle_token = hidden\n");
+
+        let hits = search_workspace_files(&root, "NEEDLE_TOKEN", EgressTier::AirgapLocal)
+            .unwrap_or_else(|e| panic!("search failed: {e}"));
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].rel_path, "src/main.rs");
+        assert_eq!(hits[0].line_number, 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plan_board_parses_epics_and_tasks() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("srx-ws-plan-{nanos}"));
+        let _ = fs::create_dir_all(root.join("plan/epics"));
+        let _ = fs::create_dir_all(root.join("plan/tasks"));
+        let epic_md = "<!-- srx:plan:meta -->\n```toml\nkey = \"e-demo\"\nkind = \"epic\"\ntitle = \"Demo Epic\"\nstatus = \"todo\"\npriority = \"p0\"\n```\n# Demo\n";
+        let task_md = "<!-- srx:plan:meta -->\n```toml\nkey = \"t-demo\"\nkind = \"task\"\ntitle = \"Demo Task\"\nstatus = \"done\"\npriority = \"p1\"\nepic = \"e-demo\"\n[ext]\ntitle = \"ignored\"\n```\n# Demo\n";
+        let _ = fs::write(root.join("plan/epics/e-demo.md"), epic_md);
+        let _ = fs::write(root.join("plan/tasks/t-demo.md"), task_md);
+
+        let board = load_plan_board(&root, EgressTier::AirgapLocal)
+            .unwrap_or_else(|e| panic!("load_plan_board failed: {e}"));
+        assert_eq!(board.epics.len(), 1);
+        assert_eq!(board.epics[0].key, "e-demo");
+        assert_eq!(board.tasks.len(), 1);
+        assert_eq!(board.tasks[0].title, "Demo Task");
+        assert_eq!(board.tasks[0].status, "done");
+        assert_eq!(board.tasks[0].epic, "e-demo");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn scoped_search_limits_to_dir_and_rejects_traversal() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("srx-ws-scoped-{nanos}"));
+        let _ = fs::create_dir_all(root.join("src"));
+        let _ = fs::create_dir_all(root.join("docs"));
+        let _ = fs::create_dir_all(root.join(".git"));
+        let _ = fs::write(root.join("src/mod.rs"), "pub fn scoped_needle() {}\n");
+        let _ = fs::write(root.join("docs/note.md"), "scoped_needle in docs\n");
+        let _ = fs::write(root.join(".git/config"), "scoped_needle in git\n");
+
+        let hits = super::search_workspace_files_scoped(
+            &root,
+            "src",
+            "scoped_needle",
+            EgressTier::AirgapLocal,
+        )
+        .unwrap_or_else(|e| panic!("scoped search failed: {e}"));
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].rel_path, "src/mod.rs");
+
+        assert!(
+            super::search_workspace_files_scoped(
+                &root,
+                "../",
+                "scoped_needle",
+                EgressTier::AirgapLocal
+            )
+            .is_err()
+        );
+        assert!(
+            super::search_workspace_files_scoped(
+                &root,
+                ".git",
+                "scoped_needle",
+                EgressTier::AirgapLocal
+            )
+            .is_err()
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn diff_workspace_files_produces_context_added_and_removed() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("srx-ws-diff-{nanos}"));
+        let _ = fs::create_dir_all(&root);
+        let _ = fs::write(root.join("a.txt"), "alpha\nbeta\ngamma\n");
+        let _ = fs::write(root.join("b.txt"), "alpha\nbeta-2\ngamma\ndelta\n");
+        let _ = fs::write(root.join(".env"), "SECRET=1\n");
+
+        let diff = super::diff_workspace_files(&root, "a.txt", "b.txt", EgressTier::AirgapLocal)
+            .unwrap_or_else(|e| panic!("diff failed: {e}"));
+        assert_eq!(diff.removed, 1);
+        assert_eq!(diff.added, 2);
+        assert!(!diff.truncated);
+        assert!(
+            diff.lines
+                .iter()
+                .any(|l| matches!(l.kind, super::DiffLineKind::Context) && l.text == "alpha")
+        );
+        assert!(
+            diff.lines
+                .iter()
+                .any(|l| matches!(l.kind, super::DiffLineKind::Removed) && l.text == "beta")
+        );
+        assert!(
+            diff.lines
+                .iter()
+                .any(|l| matches!(l.kind, super::DiffLineKind::Added) && l.text == "delta")
+        );
+        assert!(
+            super::diff_workspace_files(&root, ".env", "a.txt", EgressTier::AirgapLocal).is_err()
+        );
+        assert!(
+            super::diff_workspace_files(&root, "../x", "a.txt", EgressTier::AirgapLocal).is_err()
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn media_blob_blocks_sensitive_paths_and_controls() {
+        let root = std::env::temp_dir().join(format!("srx-ws-media-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::create_dir_all(root.join("assets"));
+        let _ = fs::create_dir_all(root.join(".srx"));
+        let _ = fs::create_dir_all(root.join(".git"));
+        let png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR";
+        let _ = fs::write(root.join("assets/ok.png"), png);
+        let _ = fs::write(root.join(".srx/secret.png"), png);
+        let _ = fs::write(root.join(".git/logo.png"), png);
+
+        assert!(
+            super::read_workspace_media_blob(&root, "assets/ok.png", EgressTier::AirgapLocal)
+                .is_ok()
+        );
+        for bad in [
+            ".srx/secret.png",
+            ".git/logo.png",
+            "assets/ok.png\n",
+            "assets/ok\u{202E}.png",
+        ] {
+            assert!(
+                super::read_workspace_media_blob(&root, bad, EgressTier::AirgapLocal).is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
 }

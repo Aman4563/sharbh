@@ -18,14 +18,14 @@ use srx_proto::{
     PendingApprovalRecord, PlanGetRequest, PlanGetResponse, PlanListResponse, PlanMutationOp,
     PlanMutationResponse, PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposeRequest,
     PlanProposeResponse, ProtoVersion, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord,
-    RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp, SessionResizeReq,
-    SessionSpawnReq, SessionWriteReq, SrsDueListReq, SrsDueListResp, SrsRecordReviewReq,
-    SrsRecordReviewResp, SwarmEventSubscribeRequest, SwarmPushEvent, TaskCreateReq, TaskListReq,
-    TaskRecord, VerifySelfTestResp, VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp,
-    WhiteboardPatchReq, WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse,
-    WorkerDoneReq, WorkerStartReq, WorktreeApplyPatchReq, WorktreeApplyPatchResp,
-    WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord,
-    WorktreeRemoveReq,
+    RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp, SessionReadV2Req,
+    SessionReadV2Resp, SessionResizeReq, SessionSpawnReq, SessionWriteReq, SrsDueListReq,
+    SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp, SwarmEventSubscribeRequest,
+    SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord, VerifySelfTestResp, VerifyStatusResp,
+    WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq, WhiteboardPatchResp,
+    WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerStartReq,
+    WorktreeApplyPatchReq, WorktreeApplyPatchResp, WorktreeCardUpdateReq, WorktreeCreateReq,
+    WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord, WorktreeRemoveReq,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -44,8 +44,8 @@ use srx_proto::{
     CMD_PDF_ANNOTATION_UPSERT, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
     CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
     CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
-    CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_RESIZE, CMD_SESSION_SPAWN,
-    CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SRS_DUE_LIST,
+    CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_READ_V2, CMD_SESSION_RESIZE,
+    CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SRS_DUE_LIST,
     CMD_SRS_RECORD_REVIEW, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
     CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_THREAD_ARCHIVE,
     CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
@@ -373,8 +373,12 @@ impl UiDaemonBridge {
                 (true, c)
             } else {
                 drop(guard);
-                let fresh = LocalRpcClient::connect(&sock, SocketPlane::Client)
-                    .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
+                let fresh = LocalRpcClient::connect_with_caps(
+                    &sock,
+                    SocketPlane::Client,
+                    srx_proto::CapFlags::PTY_CURSOR_V1.bits(),
+                )
+                .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
                 (false, fresh)
             }
         };
@@ -385,8 +389,12 @@ impl UiDaemonBridge {
             }
             Err(err) if had_cached && is_transport_disconnect(&err) => {
                 drop(client);
-                let mut fresh = LocalRpcClient::connect(&sock, SocketPlane::Client)
-                    .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
+                let mut fresh = LocalRpcClient::connect_with_caps(
+                    &sock,
+                    SocketPlane::Client,
+                    srx_proto::CapFlags::PTY_CURSOR_V1.bits(),
+                )
+                .map_err(|e| SurfaceError::Platform(format!("connect srxd failed: {e}")))?;
                 match op(&mut fresh) {
                     Ok(val) => {
                         insert_pooled_bridge(self.state_dir.clone(), fresh);
@@ -1260,6 +1268,7 @@ pub enum DesktopLiveAction {
     SpawnSession(SessionSpawnReq),
     WriteSession(SessionWriteReq),
     ReadSession(SessionReadReq),
+    ReadSessionV2(SessionReadV2Req),
     ResizeSession(SessionResizeReq),
     KillSession(SessionKillReq),
     DecideApproval(ApprovalDecideReq),
@@ -1355,6 +1364,7 @@ impl DesktopLiveAction {
             | Self::ListTasks(_)
             | Self::ListGates(_)
             | Self::ReadSession(_)
+            | Self::ReadSessionV2(_)
             | Self::QueryMap(_)
             | Self::PlanGraph
             | Self::PlanList
@@ -1489,6 +1499,7 @@ impl DesktopLiveAction {
             | Self::BlobExplain(_) => IpcLane::BackgroundSheddable,
             Self::ResizeSession(_)
             | Self::ReadSession(_)
+            | Self::ReadSessionV2(_)
             | Self::WorktreeDiff(_)
             | Self::BrowserSnapshot(_)
             | Self::BrowserLogs(_)
@@ -1515,6 +1526,7 @@ impl DesktopLiveAction {
         match self {
             Self::ResizeSession(r) => Some(format!("resize:{}", r.session_id)),
             Self::ReadSession(r) => Some(format!("read:{}", r.session_id)),
+            Self::ReadSessionV2(r) => Some(format!("read-v2:{}", r.session_id)),
             Self::WorktreeDiff(r) => Some(format!("diff:{}:{}", r.id, r.cached)),
             Self::Refresh => Some("refresh".to_owned()),
             Self::UsageSummary => Some("usage".to_owned()),
@@ -1774,6 +1786,7 @@ pub enum DesktopLiveResult {
     MailboxMessages(Vec<MailboxMessage>),
     Session(LiveSessionInfo),
     SessionOutput(SessionReadResp),
+    SessionOutputV2(SessionReadV2Resp),
     Approval(PendingApprovalRecord),
     Pair(PairedDeviceRecord),
     PlanProposal(PlanProposeResponse),
@@ -2294,7 +2307,12 @@ impl DesktopDaemonClient {
     fn connect(&self) -> Result<LocalRpcClient, SurfaceError> {
         record_ipc_call_on_current_thread("DesktopDaemonClient::connect");
         let sock = self.state_dir.join("client.sock");
-        LocalRpcClient::connect(&sock, SocketPlane::Client).map_err(|e| {
+        LocalRpcClient::connect_with_caps(
+            &sock,
+            SocketPlane::Client,
+            srx_proto::CapFlags::PTY_CURSOR_V1.bits(),
+        )
+        .map_err(|e| {
             SurfaceError::Platform(format!("cannot connect to srxd at {}: {e}", sock.display()))
         })
     }
@@ -2716,6 +2734,35 @@ fn execute_on_client(
             CMD_SESSION_READ,
             &req,
         )?)),
+        DesktopLiveAction::ReadSessionV2(req) => {
+            if client.negotiated_caps() & srx_proto::CapFlags::PTY_CURSOR_V1.bits() != 0 {
+                Ok(DesktopLiveResult::SessionOutputV2(call_json(
+                    client,
+                    CMD_SESSION_READ_V2,
+                    &req,
+                )?))
+            } else {
+                let v1: SessionReadResp = call_json(
+                    client,
+                    CMD_SESSION_READ,
+                    &SessionReadReq {
+                        session_id: req.session_id.clone(),
+                        after_seq: req.after_seq,
+                        max_bytes: req.max_bytes.map(|n| n as usize),
+                    },
+                )?;
+                Ok(DesktopLiveResult::SessionOutputV2(SessionReadV2Resp {
+                    session_id: v1.session_id,
+                    generation: 0,
+                    next_seq: v1.next_seq,
+                    oldest_available_seq: 0,
+                    truncated: false,
+                    data_utf8: v1.data_utf8,
+                    alive: v1.alive,
+                    exit_code: v1.exit_code,
+                }))
+            }
+        }
         DesktopLiveAction::ResizeSession(req) => {
             call_ack(client, CMD_SESSION_RESIZE, &req)?;
             Ok(DesktopLiveResult::Ack)
@@ -5359,4 +5406,167 @@ fn ui_bridge_pool_handles_offline_state_dir_without_caching_stale_entries() {
     assert!(bridge.webview_health().is_err());
     let guard = ui_bridge_pool().lock().unwrap_or_else(|e| e.into_inner());
     assert!(guard.is_empty());
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn desktop_read_session_v2_uses_negotiated_v2_and_falls_back_to_v1() {
+    use srx_proto::{
+        CapFlags, ClientHello, FrameFlags, KIND_SERVER_HELLO, RpcEnvelope, ServerHello,
+        StreamSeqTracker, read_wire_frame, write_wire_frame,
+    };
+    use std::os::unix::net::UnixListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    fn spawn_mock(tag: &str, caps: u64) -> (PathBuf, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("srx-ui-{tag}-{nanos}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let sock = dir.join("client.sock");
+        let listener = UnixListener::bind(&sock).unwrap_or_else(|e| panic!("bind: {e}"));
+        let _ = listener.set_nonblocking(true);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_c = Arc::clone(&stop);
+        let handle = std::thread::spawn(move || {
+            while !stop_c.load(Ordering::Acquire) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                let mut rx = StreamSeqTracker::new();
+                let Ok((_h, hello_env)) = read_wire_frame(&mut stream, true, &mut rx) else {
+                    continue;
+                };
+                let offered = postcard::from_bytes::<ClientHello>(&hello_env.body_bytes)
+                    .map(|h| h.client_caps)
+                    .unwrap_or(0);
+                let sh = ServerHello {
+                    negotiated: ProtoVersion::CURRENT,
+                    daemon_nonce: [2u8; 32],
+                    requires_reconnect_mac: false,
+                    session_caps: offered & caps,
+                };
+                let sh_env = RpcEnvelope {
+                    proto_version: ProtoVersion::CURRENT,
+                    kind: KIND_SERVER_HELLO,
+                    body_bytes: postcard::to_allocvec(&sh).unwrap_or_default(),
+                    ext_bytes: Vec::new(),
+                };
+                if write_wire_frame(
+                    &mut stream,
+                    SocketPlane::Client,
+                    FrameFlags::empty(),
+                    0,
+                    &sh_env,
+                    true,
+                )
+                .is_err()
+                {
+                    continue;
+                }
+                if read_wire_frame(&mut stream, true, &mut rx).is_err() {
+                    continue;
+                }
+                let mut send_seq = 1u64;
+                while let Ok((_h, env)) = read_wire_frame(&mut stream, false, &mut rx) {
+                    let body = match env.kind {
+                        CMD_SESSION_READ_V2 => serde_json::to_vec(&SessionReadV2Resp {
+                            session_id: "s1".into(),
+                            generation: 6,
+                            next_seq: 10,
+                            oldest_available_seq: 1,
+                            truncated: false,
+                            data_utf8: "ui-v2".into(),
+                            alive: true,
+                            exit_code: None,
+                        })
+                        .unwrap_or_default(),
+                        CMD_SESSION_READ => serde_json::to_vec(&SessionReadResp {
+                            session_id: "s1".into(),
+                            next_seq: 4,
+                            data_utf8: "ui-v1".into(),
+                            alive: true,
+                            exit_code: None,
+                        })
+                        .unwrap_or_default(),
+                        _ => b"{}".to_vec(),
+                    };
+                    let resp = RpcEnvelope {
+                        proto_version: ProtoVersion::CURRENT,
+                        kind: env.kind,
+                        body_bytes: body,
+                        ext_bytes: Vec::new(),
+                    };
+                    if write_wire_frame(
+                        &mut stream,
+                        SocketPlane::Client,
+                        FrameFlags::empty(),
+                        send_seq,
+                        &resp,
+                        false,
+                    )
+                    .is_err()
+                    {
+                        break;
+                    }
+                    send_seq += 1;
+                }
+            }
+        });
+        (dir, stop, handle)
+    }
+
+    clear_bridge_pool_for_test();
+    let (dir_v2, stop_v2, h_v2) = spawn_mock("v2", CapFlags::PTY_CURSOR_V1.bits());
+    let client_v2 = DesktopDaemonClient::new(dir_v2.clone());
+    let res_v2 = client_v2
+        .execute(DesktopLiveAction::ReadSessionV2(SessionReadV2Req {
+            session_id: "s1".to_owned(),
+            after_seq: 0,
+            expected_generation: None,
+            max_bytes: Some(256),
+        }))
+        .unwrap_or_else(|e| panic!("ui v2: {e}"));
+    match res_v2 {
+        DesktopLiveResult::SessionOutputV2(r) => {
+            assert_eq!(r.generation, 6);
+            assert_eq!(r.next_seq, 10);
+            assert_eq!(r.data_utf8, "ui-v2");
+        }
+        other => panic!("expected SessionOutputV2, got {other:?}"),
+    }
+    stop_v2.store(true, Ordering::Release);
+    let _ = h_v2.join();
+    let _ = std::fs::remove_dir_all(&dir_v2);
+
+    clear_bridge_pool_for_test();
+    let (dir_v1, stop_v1, h_v1) = spawn_mock("v1", 0);
+    let client_v1 = DesktopDaemonClient::new(dir_v1.clone());
+    let res_v1 = client_v1
+        .execute(DesktopLiveAction::ReadSessionV2(SessionReadV2Req {
+            session_id: "s1".to_owned(),
+            after_seq: 0,
+            expected_generation: None,
+            max_bytes: Some(256),
+        }))
+        .unwrap_or_else(|e| panic!("ui v1: {e}"));
+    match res_v1 {
+        DesktopLiveResult::SessionOutputV2(r) => {
+            assert_eq!(r.generation, 0);
+            assert_eq!(r.next_seq, 4);
+            assert_eq!(r.data_utf8, "ui-v1");
+        }
+        other => panic!("expected SessionOutputV2 fallback, got {other:?}"),
+    }
+    stop_v1.store(true, Ordering::Release);
+    let _ = h_v1.join();
+    let _ = std::fs::remove_dir_all(&dir_v1);
 }

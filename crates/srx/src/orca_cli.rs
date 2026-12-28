@@ -378,6 +378,8 @@ pub enum SessionAction {
         #[arg(long, default_value_t = 0)]
         after: u64,
         #[arg(long)]
+        generation: Option<u64>,
+        #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
@@ -1215,20 +1217,12 @@ pub fn cmd_session(action: SessionAction) -> Result<(), String> {
         SessionAction::Read {
             id,
             after,
+            generation,
             state_dir,
             json,
         } => {
             let dir = state_dir.unwrap_or_else(default_state_dir);
-            let resp: SessionReadResp = rpc_call(
-                &dir,
-                SocketPlane::Client,
-                CMD_SESSION_READ,
-                &SessionReadReq {
-                    session_id: id,
-                    after_seq: after,
-                    max_bytes: None,
-                },
-            )?;
+            let resp = read_session_v2_cli(&dir, &id, after, generation)?;
             emit(&resp, json, &resp.data_utf8)
         }
         SessionAction::Kill {
@@ -1248,6 +1242,67 @@ pub fn cmd_session(action: SessionAction) -> Result<(), String> {
             print_or_json(&val, json, &format!("killed session {id}"))
         }
     }
+}
+
+#[cfg(unix)]
+fn read_session_v2_cli(
+    state_dir: &std::path::Path,
+    session_id: &str,
+    after_seq: u64,
+    expected_generation: Option<u64>,
+) -> Result<srx_proto::SessionReadV2Resp, String> {
+    let sock = state_dir.join("client.sock");
+    let mut client = srx_proto::LocalRpcClient::connect_with_caps(
+        &sock,
+        SocketPlane::Client,
+        srx_proto::CapFlags::PTY_CURSOR_V1.bits(),
+    )
+    .map_err(|e| format!("cannot connect to srxd at {}: {e}", sock.display()))?;
+    if client.negotiated_caps() & srx_proto::CapFlags::PTY_CURSOR_V1.bits() != 0 {
+        let req = srx_proto::SessionReadV2Req {
+            session_id: session_id.to_owned(),
+            after_seq,
+            expected_generation,
+            max_bytes: None,
+        };
+        let body = serde_json::to_vec(&req).map_err(|e| format!("encode SessionReadV2Req: {e}"))?;
+        let raw = client
+            .call_raw(srx_proto::CMD_SESSION_READ_V2, body)
+            .map_err(|e| format!("CMD_SESSION_READ_V2 failed: {e}"))?;
+        serde_json::from_slice(&raw).map_err(|e| format!("decode SessionReadV2Resp: {e}"))
+    } else {
+        let req = SessionReadReq {
+            session_id: session_id.to_owned(),
+            after_seq,
+            max_bytes: None,
+        };
+        let body = serde_json::to_vec(&req).map_err(|e| format!("encode SessionReadReq: {e}"))?;
+        let raw = client
+            .call_raw(CMD_SESSION_READ, body)
+            .map_err(|e| format!("CMD_SESSION_READ failed: {e}"))?;
+        let v1: SessionReadResp =
+            serde_json::from_slice(&raw).map_err(|e| format!("decode SessionReadResp: {e}"))?;
+        Ok(srx_proto::SessionReadV2Resp {
+            session_id: v1.session_id,
+            generation: 0,
+            next_seq: v1.next_seq,
+            oldest_available_seq: 0,
+            truncated: false,
+            data_utf8: v1.data_utf8,
+            alive: v1.alive,
+            exit_code: v1.exit_code,
+        })
+    }
+}
+
+#[cfg(not(unix))]
+fn read_session_v2_cli(
+    _state_dir: &std::path::Path,
+    _session_id: &str,
+    _after_seq: u64,
+    _expected_generation: Option<u64>,
+) -> Result<srx_proto::SessionReadV2Resp, String> {
+    Err("live UDS CLI session read requires Unix".to_owned())
 }
 
 pub fn cmd_approval(action: ApprovalAction) -> Result<(), String> {
@@ -1588,5 +1643,154 @@ mod approval_binding_tests {
             "coordinator",
             "@all"
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_session_v2_cli_uses_negotiated_v2_and_falls_back_to_v1() {
+        use srx_proto::{
+            CapFlags, ClientHello, FrameFlags, KIND_SERVER_HELLO, ProtoVersion, RpcEnvelope,
+            ServerHello, StreamSeqTracker, read_wire_frame, write_wire_frame,
+        };
+        use std::os::unix::net::UnixListener;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+        fn spawn_mock(
+            tag: &str,
+            caps: u64,
+        ) -> (PathBuf, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let dir = std::env::temp_dir().join(format!("srx-cli-{tag}-{nanos}"));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+            let sock = dir.join("client.sock");
+            let listener = UnixListener::bind(&sock).unwrap_or_else(|e| panic!("bind: {e}"));
+            let _ = listener.set_nonblocking(true);
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_c = Arc::clone(&stop);
+            let handle = std::thread::spawn(move || {
+                while !stop_c.load(Ordering::Acquire) {
+                    let Ok((mut stream, _)) = listener.accept() else {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    };
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                    let mut rx = StreamSeqTracker::new();
+                    let Ok((_h, hello_env)) = read_wire_frame(&mut stream, true, &mut rx) else {
+                        continue;
+                    };
+                    let offered = postcard::from_bytes::<ClientHello>(&hello_env.body_bytes)
+                        .map(|h| h.client_caps)
+                        .unwrap_or(0);
+                    let sh = ServerHello {
+                        negotiated: ProtoVersion::CURRENT,
+                        daemon_nonce: [5u8; 32],
+                        requires_reconnect_mac: false,
+                        session_caps: offered & caps,
+                    };
+                    let sh_env = RpcEnvelope {
+                        proto_version: ProtoVersion::CURRENT,
+                        kind: KIND_SERVER_HELLO,
+                        body_bytes: postcard::to_allocvec(&sh).unwrap_or_default(),
+                        ext_bytes: Vec::new(),
+                    };
+                    if write_wire_frame(
+                        &mut stream,
+                        SocketPlane::Client,
+                        FrameFlags::empty(),
+                        0,
+                        &sh_env,
+                        true,
+                    )
+                    .is_err()
+                    {
+                        continue;
+                    }
+                    if read_wire_frame(&mut stream, true, &mut rx).is_err() {
+                        continue;
+                    }
+                    let mut send_seq = 1u64;
+                    while let Ok((_h, env)) = read_wire_frame(&mut stream, false, &mut rx) {
+                        let body = match env.kind {
+                            srx_proto::CMD_SESSION_READ_V2 => {
+                                let req: srx_proto::SessionReadV2Req =
+                                    serde_json::from_slice(&env.body_bytes)
+                                        .unwrap_or_else(|e| panic!("decode v2 req: {e}"));
+                                assert_eq!(req.expected_generation, Some(9));
+                                assert_eq!(req.after_seq, 4);
+                                serde_json::to_vec(&srx_proto::SessionReadV2Resp {
+                                    session_id: req.session_id,
+                                    generation: 9,
+                                    next_seq: 12,
+                                    oldest_available_seq: 2,
+                                    truncated: false,
+                                    data_utf8: "v2-cli".into(),
+                                    alive: true,
+                                    exit_code: None,
+                                })
+                                .unwrap_or_default()
+                            }
+                            CMD_SESSION_READ => serde_json::to_vec(&SessionReadResp {
+                                session_id: "s1".into(),
+                                next_seq: 3,
+                                data_utf8: "v1-cli".into(),
+                                alive: false,
+                                exit_code: Some(0),
+                            })
+                            .unwrap_or_default(),
+                            _ => b"{}".to_vec(),
+                        };
+                        let resp = RpcEnvelope {
+                            proto_version: ProtoVersion::CURRENT,
+                            kind: env.kind,
+                            body_bytes: body,
+                            ext_bytes: Vec::new(),
+                        };
+                        if write_wire_frame(
+                            &mut stream,
+                            SocketPlane::Client,
+                            FrameFlags::empty(),
+                            send_seq,
+                            &resp,
+                            false,
+                        )
+                        .is_err()
+                        {
+                            break;
+                        }
+                        send_seq += 1;
+                    }
+                }
+            });
+            (dir, stop, handle)
+        }
+
+        let (dir_v2, stop_v2, h_v2) = spawn_mock("v2", CapFlags::PTY_CURSOR_V1.bits());
+        let r2 = read_session_v2_cli(&dir_v2, "s1", 4, Some(9))
+            .unwrap_or_else(|e| panic!("cli v2: {e}"));
+        assert_eq!(r2.generation, 9);
+        assert_eq!(r2.next_seq, 12);
+        assert_eq!(r2.oldest_available_seq, 2);
+        assert_eq!(r2.data_utf8, "v2-cli");
+        stop_v2.store(true, Ordering::Release);
+        let _ = h_v2.join();
+        let _ = std::fs::remove_dir_all(&dir_v2);
+
+        let (dir_v1, stop_v1, h_v1) = spawn_mock("v1", 0);
+        let r1 =
+            read_session_v2_cli(&dir_v1, "s1", 0, None).unwrap_or_else(|e| panic!("cli v1: {e}"));
+        assert_eq!(r1.generation, 0);
+        assert_eq!(r1.data_utf8, "v1-cli");
+        assert!(!r1.alive);
+        assert_eq!(r1.exit_code, Some(0));
+        stop_v1.store(true, Ordering::Release);
+        let _ = h_v1.join();
+        let _ = std::fs::remove_dir_all(&dir_v1);
     }
 }
