@@ -14,7 +14,7 @@
 * **Version-tier rule:** Keep `VERSION` at `0.0.1` (optional `0.0.x`) for pre-ADE foundation and core runtime work (`0A`–`0C`). Start `0.1.0-alpha.1` only at Checkpoint `0D` (first usable Desktop + TUI ADE). Ship `0.1.0-rc.1` at `0E` and `0.1.0` GA at Checkpoint `0F`.
 * **ORCA-core + Antigravity + RSCode + Zed + OpenCode + T3 Code parity + Mobile + Verify/Index first release:** `v0.1.0` ships a 3-OS (`macOS`, `Linux`, `Windows`) Desktop + TUI + Web + Mobile/Relay ADE with out-of-process browser, schedules, IDE modalities, verification, RSCode IDE parity, Zed Editor parity, OpenCode parity, and T3 Code control-plane parity (`38` crates).
 * **Self-hosting gate:** Checkpoint `0C` (`19` crates) ships a complete 3-OS TUI + `srx-agent` + `srx-vcs` loop. Sharbh builds `0D` and `0E` inside Sharbh.
-* **All twenty-nine ADRs accepted:** Keep `srxd`/`srx-pty` split, `gpui`, `loro`, SQLite FTS5, `ropey`, `alacritty_terminal`, `opencode-ai`, `0G` pure-Rust `srx-wasm`/`srx-wit` + `srx-ptc` `Code Mode` (`FF-039`, [ADR-0029](../adr/0029-ptc.md)) + `v0.4.0` `wasmtime` AOT (`ADR-0007`, `ADR-0015`), optional `nvx` microVM `Interop` (`ADR-0008`), `Sharbh Hub` (`ADR-0014`), blobs/airgap/proximity (`ADR-0016`–`ADR-0018`), sole `Apache-2.0` licensing (`ADR-0019`), and zero-entitlement commercial boundary (`ADR-0020`).
+* **Accepted ADRs through [ADR-0035](../adr/0035-protocols.md):** Keep `srxd`/`srx-pty` split, `gpui`, `loro`, SQLite FTS5, `ropey`, `alacritty_terminal`, pure-Rust `srx-llm` (retiring `opencode-ai` from the default cloud path) and clean-room `srx-mcp` (retiring `rmcp`), `0G` pure-Rust `srx-wasm`/`srx-wit` + `srx-ptc` `Code Mode` (`FF-039`, [ADR-0029](../adr/0029-ptc.md)) + `v0.4.0` `wasmtime` AOT (`ADR-0007`, `ADR-0015`), optional `nvx` microVM `Interop` (`ADR-0008`), `Sharbh Hub` (`ADR-0014`), blobs/airgap/proximity (`ADR-0016`–`ADR-0018`), sole `Apache-2.0` licensing (`ADR-0019`), and zero-entitlement commercial boundary (`ADR-0020`).
 * **No premature runtime scaffolding:** `17` excluded packages (`tools/srx-brand`, `tools/srx-docgen`, `tools/srx-dossier`, `tools/srx-flow`, `tools/srx-font`, `tools/srx-pitch`, `tools/srx-research`, `tools/srx-site`, `tools/srx-track`, `tools/srx-xtask`, `tools/srx-pqc-sys`, `tools/srx-arcade`, `tools/srx-arcade-sys`, `tools/srx-flagship`, `tools/srx-flagship-sys`, `tools/srx-island`, `tools/srx-island-sys`) run outside the runtime Cargo workspace (`--manifest-path tools/<name>/Cargo.toml`). Runtime `v0.1.0` crates (`srx-proto`..`srx-mobile`) start at Checkpoint `0A`.
 * **Exact crate conservation:** All `44` crates and binaries from [architecture.md](./architecture.md) map across four minor releases (`38 + 3 + 0 + 3 = 44`).
 * **ADR-0034 `v0.1.0` `CUJ 1` reslice:** [ADR-0034](../adr/0034-rings.md) narrows the initial `v0.1.0` GA cut to the `21`-crate `L0+L1` core with live `ADEMark` receipts. The `44`-crate workspace (`38 + 3 + 0 + 3 = 44`) and `L2`–`L4` checkpoints remain intact across `v0.2.0`–`v0.4.0`.
@@ -210,6 +210,12 @@ flowchart LR
 * Ships `srx import-roam` (dry-run default), `12` persisted Roam settings, frozen `8`-symbol `srx_mobile.h` tail frames, and `0 B JS` `/roam/` website pages.
 * Keeps Node.js, WebKit/WebView2 inside `srx-ui`, `sw.js`/WebStorage, unencrypted vault keys, arbitrary JS widgets, and hosted Radius SaaS defaults excluded.
 
+### Multi-Protocol Live Runtime Status ([ADR-0035](../adr/0035-protocols.md))
+
+* **Completed Waves `0`, `1A`, `1B` (core), `2A`, and `2B`:** Ship `CapFlags::PROTOCOL_WAVE1_V1` (`1 << 39`), `CapFlags::PROTOCOL_WAVE2_V1` (`1 << 40`), `LocalSandboxProvider::spawn_piped`, official `srx acp` (`protocolVersion: 1` + `ACP v2` compatibility) with live `srxd` forwarding, and sandboxed outbound `ExternalAcpExecutor` (`srx-agent::acp_client`).
+* **MCP, OAuth 2.1, LSP, DAP, SCIP, Telemetry, and LLM:** Ship clean-room `srx-mcp` (`2025-11-25`, fallback `2025-06-18`/`2025-03-26`, Streamable HTTP + `Last-Event-ID` SSE resume, fail-closed reverse-RPCs), opt-in `srx mcp serve`, `srx-sandbox::oauth` (`PkceChallenge` `S256`, RFC 9728, RFC 8707 `OAuthTokenVault`, `resolve_proxy_oauth_bearer`), `srx-index` LSP `3.18`/`3.17` and block-aware SCIP, `srx-debug` DAP via `spawn_piped`, `srx-telemetry` opt-in OTLP/HTTP JSON and SARIF `2.1.0`, and `srx-llm` Responses/Anthropic parity.
+* **Deferred to `v0.2.0`–`v0.4.0`:** Keep `srx-webview` HTML `ui://` frames (`ADR-0015`), binary `.scip` protobuf ingestion (`FF-017`), `wasmtime` `WASI 0.3` AOT (`ADR-0007`), A2A, AG-UI, HTTP/3, WebTransport, Git 3.0 reftable, and Sharbh-as-LSP-server deferred.
+
 ### `v0.2.0` Design, Bots and Dream (+3 = 41 Crates)
 
 * Ships `srx-design`, `srx-bots`, and `srx-dream` (`srx-webview` ships in `v0.1.0` `0F`).
@@ -261,7 +267,7 @@ Complete these items in the kickoff PR (`0.0.x` Pre-ADE Foundation):
 
 * **`Q5` (`Unicode-3.0`) closed:** Add crate-scoped `[[licenses.exceptions]]` in `deny.toml` for transitive data-table crates and keep notice text in `NOTICE`. Never add `Unicode-3.0` to global `allow`.
 * **`ring` clarification:** Add `[[licenses.clarify]]` plus a scoped exception for `ring` (`ISC AND MIT AND OpenSSL`). Ban `openssl-sys`, `onig`, `mupdf`, `espeak-ng`, and `OFL-1.1` bundled fonts.
-* **`webpki-roots` floor:** Ban `webpki-roots < 0.26` (`MPL-2.0`). Set `default-features = false` on `opencode-ai`, `reqwest`, and `tokio-tungstenite`.
+* **`webpki-roots` floor:** Ban `webpki-roots < 0.26` (`MPL-2.0`). Set `default-features = false` on `tokio-tungstenite`. Keep zero `reqwest` and zero `rmcp` dependencies per [ADR-0035](../adr/0035-protocols.md).
 
 ### 5.3 Open Question Triggers (`Q2`–`Q4`, `Q6`–`Q7`)
 

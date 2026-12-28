@@ -49,7 +49,7 @@ For remote HTTP MCP and A2A traffic, hop order is strict:
 
 `AgentPolicyGate` -> `Credential Injector` -> `Upstream`.
 
-Locally, `rmcp` calls in-process `cedar-policy` for stdio MCP. For remote HTTP MCP, `agentgateway` runs locally and `kgateway` runs in optional clusters. Injected bearer tokens never enter `agentgateway` logs, `kgateway` logs, or telemetry spans.
+Locally, clean-room pure-Rust `srx-mcp` (`default = []`, [ADR-0035](../adr/0035-protocols.md)) calls in-process `cedar-policy` for stdio MCP. Route Streamable HTTP MCP, OAuth 2.1 PKCE `S256` / RFC 9728 / RFC 8707 token custody (`srx-sandbox::oauth`), and opt-in OTLP/HTTP JSON export through loopback `srx-proxy`. Injected bearer tokens never enter `srx-proxy` logs, `agentgateway` logs, `kgateway` logs, or telemetry spans.
 
 ```mermaid
 flowchart LR
@@ -882,6 +882,7 @@ forbid (
 * **Localhost origin rewriting and CA matrix:** Point endpoint-configurable CLIs at ephemeral `srx-proxy` loopback/UDS origins. Inject `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `PIP_CERT`, `CURL_CA_BUNDLE`, `CARGO_HTTP_CAINFO`, `GIT_SSL_CAINFO`, `AWS_CA_BUNDLE`, `DENO_CERT`, and `UV_NATIVE_TLS=false`.
 * **Remediation UX:** Return 3-line `BlockExplainCard` from `SandboxDenied`/`PackageBlockReport`, support in-memory `SessionGrant` (`60 min`), and ship `srx policy test`, `srx policy explain`, and `srx doctor --fix`.
 * **Broker custody boundary:** `srx-proxy --broker` owns OS-keychain secret reads, `ForgeProvider` HTTPS egress, and `FF-008` SSRF-pinned link previews. It also owns `FF-118` PKCE OAuth loopback brokering and explicit `ConfigLayer::UserGlobal` dev-tool env injection (`FF-012`, never repo config, never agent panes).
+* **Confined stdio spawn and OAuth 2.1 custody ([ADR-0035](../adr/0035-protocols.md)):** `LocalSandboxProvider::spawn_piped` (`PipedSandboxChild`) is the sole confined stdio spawn seam for MCP, LSP, DAP, and outbound `ExternalAcpExecutor`. `srx-sandbox::oauth` provides `PkceChallenge` (`S256`), `parse_and_validate_rfc9728_metadata`, `OAuthTokenVault`, and proxy-only `resolve_proxy_oauth_bearer`.
 * **Hardened `srx-jail` and OS confinement:** Move post-fork setup into single-threaded `srx-jail` (`required-features = ["jail"]`). Use `CLONE_NEWNET`, `Landlock ABI::V6`, and `seccompiler` (`AUDIT_ARCH_*`, block `io_uring_*`/`bpf`/`userfaultfd`/`ptrace`/`keyctl`/`TIOCSTI`) on Linux. Use minimal Mach allowlist and `responsibility_spawnattrs_setdisclaim` on macOS. Use per-session AppContainer, `JOB_OBJECT_UILIMIT_ALL`, and `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` on Windows.
 * **Global-unicast SSRF and KDF caps:** Block `0.0.0.0/8`, `::/128`, NAT64, 6to4, Teredo, loopback, ULA, CGNAT, link-local, multicast, broadcast, reserved, and zone IDs. Run `srx-proxy` on `current_thread` Tokio (`<= 8 MiB`). Cap `Argon2id` at `max_concurrent_kdf = 2` (`<= 128 MiB` peak) and fold `srx-kdf` into `srx auth unlock`.
 * **`psychoscript` cut and `srx-wasm` defer:** Remove `psychoscript` (`ptc-psychoscript`). Defer `srx-wasm` and `srx-wit` (`wasmtime >= 48.0.12` LTS, `sharbh:core@1.0.0`, install-time AOT `.cwasm`, `16 MiB` `put-blob` cap) to `v0.4.0`.

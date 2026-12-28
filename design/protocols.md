@@ -170,8 +170,9 @@ flowchart TD
 ### Spec and ADR Synchronization Status
 
 * Accepted [ADR-0035](../adr/0035-protocols.md) amends [ADR-0006](../adr/0006-transport.md), [ADR-0015](../adr/0015-plugin.md), [ADR-0029](../adr/0029-ptc.md), and [ADR-0032](../adr/0032-codemode.md).
-* Updated [design/README.md](./README.md), [adr/README.md](../adr/README.md), [specs/README.md](../specs/README.md), [specs/proto.md](../specs/proto.md), and [specs/compute.md](../specs/compute.md).
-* Follow-on sync items during Wave 1A/2A: [specs/agent.md](../specs/agent.md), [specs/sandbox.md](../specs/sandbox.md), [features/freeze.md](../features/freeze.md), `features/ledger.yaml`, [design/roadmap.md](./roadmap.md), [AGENTS.md](../AGENTS.md), and [design/settings.md](./settings.md).
+* Waves `0`, `1A`, `1B` (core), `2A`, and `2B` are implemented on `main` across `srx-proto`, `srx-sandbox`, `srx-editor`, `srxd`, `srx-kernel`, `srx-mcp`, `srx-index`, `srx-debug`, `srx-telemetry`, `srx-verify`, `srx-llm`, `srx-agent`, and `srx`.
+* Updated [design/README.md](./README.md), [adr/README.md](../adr/README.md), [specs/README.md](../specs/README.md), [specs/proto.md](../specs/proto.md), [specs/compute.md](../specs/compute.md), [specs/agent.md](../specs/agent.md), [specs/sandbox.md](../specs/sandbox.md), [features/freeze.md](../features/freeze.md), [design/roadmap.md](./roadmap.md), [design/settings.md](./settings.md), and `.agents/rules/sharbh.md` (rendered to [AGENTS.md](../AGENTS.md)).
+* Deferred follow-ons: `srx-webview` HTML `ui://` frames (`ADR-0015`), binary `.scip` protobuf ingestion (`FF-017`), `wasmtime` `WASI 0.3` AOT (`ADR-0007`), and dossier-driven `features/ledger.yaml` refreshes.
 
 ## Research Evidence Base
 
