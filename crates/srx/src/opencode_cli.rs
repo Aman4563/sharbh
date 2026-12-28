@@ -160,13 +160,22 @@ pub enum AuthAction {
         #[arg(long)]
         json: bool,
     },
-    /// Store an OS-keychain reference (e.g. `keychain:openai/work`) for a provider.
+    /// Store an OS-keychain reference (`keychain://<service>/<account>`) and optionally save its secret via `srx-proxy`.
     Login {
         provider: String,
         #[arg(long, default_value = "default")]
         label: String,
         #[arg(long)]
-        keyring_ref: String,
+        keyring_ref: Option<String>,
+        /// Prompt for the secret (masked) and store it via `srx-proxy --keychain-set`.
+        #[arg(long)]
+        store_secret: bool,
+        /// Read the secret from stdin (non-interactive) and store it via `srx-proxy --keychain-set`.
+        #[arg(long)]
+        secret_stdin: bool,
+        /// Optional explicit path to the `srx-proxy` helper binary.
+        #[arg(long)]
+        proxy_bin: Option<PathBuf>,
         #[arg(long)]
         state_dir: Option<PathBuf>,
     },
@@ -909,8 +918,123 @@ pub fn run_models(provider: Option<String>, json: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Normalizes an OS-keychain reference, rewriting legacy `keychain:` to `keychain://`.
+///
+/// Returns `(canonical_ref, was_deprecated_legacy)`.
+pub fn normalize_keychain_ref(raw: &str) -> Result<(String, bool), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("..")
+        || trimmed.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err("keyring_ref is empty or contains invalid characters".to_owned());
+    }
+    let validate_pair = |rest: &str| -> Result<(String, String), String> {
+        let Some((svc, acct)) = rest.split_once('/') else {
+            return Err("keychain ref must have format keychain://<service>/<account>".to_owned());
+        };
+        if svc.is_empty()
+            || acct.is_empty()
+            || acct.contains('/')
+            || !svc
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+            || !acct
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+        {
+            return Err(
+                "keychain service/account must use ASCII [A-Za-z0-9._:-] without empty segments"
+                    .to_owned(),
+            );
+        }
+        Ok((svc.to_owned(), acct.to_owned()))
+    };
+    if let Some(rest) = trimmed.strip_prefix("keychain://") {
+        let (svc, acct) = validate_pair(rest)?;
+        return Ok((format!("keychain://{svc}/{acct}"), false));
+    }
+    if let Some(rest) = trimmed.strip_prefix("keychain:") {
+        let (svc, acct) = validate_pair(rest)?;
+        return Ok((format!("keychain://{svc}/{acct}"), true));
+    }
+    for prefix in ["secret-service:", "dpapi:", "op:", "aws:", "vault:", "env:"] {
+        if trimmed.starts_with(prefix) && trimmed.len() > prefix.len() {
+            return Ok((trimmed.to_owned(), false));
+        }
+    }
+    Err(
+        "keyring_ref must use keychain://<service>/<account> (or secret-service:/dpapi:/op:/aws:/vault:/env:)"
+            .to_owned(),
+    )
+}
+
+fn find_srx_proxy_bin(explicit: Option<&Path>) -> PathBuf {
+    if let Some(p) = explicit {
+        return p.to_path_buf();
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let sibling = dir.join(if cfg!(windows) {
+            "srx-proxy.exe"
+        } else {
+            "srx-proxy"
+        });
+        if sibling.is_file() {
+            return sibling;
+        }
+    }
+    PathBuf::from("srx-proxy")
+}
+
+fn store_secret_via_proxy(
+    canonical_uri: &str,
+    secret: &str,
+    proxy_bin_override: Option<&Path>,
+) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let proxy_bin = find_srx_proxy_bin(proxy_bin_override);
+    let mut child = Command::new(&proxy_bin)
+        .args(["--keychain-set", canonical_uri])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| {
+            format!(
+                "failed to launch {} ({e}); build it with `cargo build -p srx-sandbox --features proxy --bin srx-proxy`",
+                proxy_bin.display()
+            )
+        })?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(secret.as_bytes())
+            .and_then(|()| stdin.write_all(b"\n"))
+            .map_err(|e| format!("failed to write secret to srx-proxy stdin: {e}"))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("failed waiting for srx-proxy: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "srx-proxy --keychain-set failed: {}",
+            stderr.trim()
+        ));
+    }
+    Ok(())
+}
+
 /// Dispatches `srx auth`.
 pub fn run_auth(action: AuthAction) -> Result<(), String> {
+    let mut stored_uri_for_notice: Option<String> = None;
+    let has_explicit_state_dir = match &action {
+        AuthAction::Login { state_dir, .. } => state_dir.is_some(),
+        _ => true,
+    };
     let (state_dir, req, show_json) = match action {
         AuthAction::List { state_dir, json } => (
             state_dir,
@@ -926,17 +1050,74 @@ pub fn run_auth(action: AuthAction) -> Result<(), String> {
             provider,
             label,
             keyring_ref,
+            store_secret,
+            secret_stdin,
+            proxy_bin,
             state_dir,
-        } => (
-            state_dir,
-            AuthProviderReq {
-                action: "login".to_owned(),
-                provider_id: Some(provider),
-                account_label: Some(label),
-                keyring_ref: Some(keyring_ref),
-            },
-            false,
-        ),
+        } => {
+            let ref_supplied = keyring_ref.is_some();
+            let raw_ref =
+                keyring_ref.unwrap_or_else(|| format!("keychain://srx-{provider}/{label}"));
+            let (canonical, deprecated) = normalize_keychain_ref(&raw_ref)?;
+            if deprecated {
+                eprintln!(
+                    "WARNING: legacy 'keychain:' ref normalized to '{canonical}'; update scripts to use 'keychain://'."
+                );
+            }
+            let should_store = store_secret || secret_stdin || !ref_supplied;
+            if should_store {
+                if !canonical.starts_with("keychain://") {
+                    return Err(
+                        "secret storage requires a keychain://<service>/<account> reference"
+                            .to_owned(),
+                    );
+                }
+                let secret = if secret_stdin {
+                    use std::io::{BufRead, Read};
+                    const MAX_SECRET_BYTES: u64 = 8 * 1024;
+                    let stdin = std::io::stdin();
+                    let mut line = zeroize::Zeroizing::new(String::new());
+                    stdin
+                        .lock()
+                        .take(MAX_SECRET_BYTES.saturating_add(2))
+                        .read_line(&mut line)
+                        .map_err(|e| format!("failed to read secret from stdin: {e}"))?;
+                    if line.len() as u64 > MAX_SECRET_BYTES.saturating_add(2) {
+                        return Err("secret input exceeds 8 KiB limit".to_owned());
+                    }
+                    while line.ends_with(['\n', '\r']) {
+                        line.pop();
+                    }
+                    line
+                } else {
+                    use std::io::IsTerminal;
+                    if !std::io::stdin().is_terminal() {
+                        return Err(
+                            "non-interactive stdin requires --secret-stdin or --keyring-ref"
+                                .to_owned(),
+                        );
+                    }
+                    zeroize::Zeroizing::new(srx_tui::read_masked_secret_line(&format!(
+                        "API key for {provider} ({label}): "
+                    ))?)
+                };
+                if secret.is_empty() {
+                    return Err("API key must not be empty".to_owned());
+                }
+                store_secret_via_proxy(&canonical, secret.as_str(), proxy_bin.as_deref())?;
+                stored_uri_for_notice = Some(canonical.clone());
+            }
+            (
+                state_dir,
+                AuthProviderReq {
+                    action: "login".to_owned(),
+                    provider_id: Some(provider),
+                    account_label: Some(label),
+                    keyring_ref: Some(canonical),
+                },
+                false,
+            )
+        }
         AuthAction::Logout {
             provider,
             label,
@@ -967,8 +1148,25 @@ pub fn run_auth(action: AuthAction) -> Result<(), String> {
         ),
     };
     let dir = default_state_dir(state_dir);
-    let resp: AuthProviderResp =
-        client::rpc_call(&dir, SocketPlane::Client, CMD_AUTH_PROVIDER, &req)?;
+    let resp: AuthProviderResp = match client::rpc_call(
+        &dir,
+        SocketPlane::Client,
+        CMD_AUTH_PROVIDER,
+        &req,
+    ) {
+        Ok(resp) => resp,
+        Err(err) => {
+            if let Some(uri) = stored_uri_for_notice
+                && !has_explicit_state_dir
+            {
+                println!(
+                    "Stored secret at {uri}. Start srxd and run with --state-dir to register ({err})."
+                );
+                return Ok(());
+            }
+            return Err(err);
+        }
+    };
     if show_json {
         println!(
             "{}",
@@ -2264,5 +2462,22 @@ mod tests {
         assert!(resolve_skill_topic("a/b").is_err());
         assert!(resolve_skill_topic("").is_err());
         assert!(resolve_skill_topic("does-not-exist-xyz").is_err());
+    }
+
+    #[test]
+    fn normalize_keychain_ref_rewrites_legacy_and_rejects_invalid() {
+        use super::normalize_keychain_ref;
+        assert_eq!(
+            normalize_keychain_ref("keychain://sharbh.anthropic/default"),
+            Ok(("keychain://sharbh.anthropic/default".to_owned(), false))
+        );
+        assert_eq!(
+            normalize_keychain_ref("keychain:openai/work"),
+            Ok(("keychain://openai/work".to_owned(), true))
+        );
+        assert!(normalize_keychain_ref("sk-live-secret").is_err());
+        assert!(normalize_keychain_ref("keychain://bad/../x").is_err());
+        assert!(normalize_keychain_ref("keychain://onlyservice").is_err());
+        assert!(normalize_keychain_ref("keychain://svc/a/b").is_err());
     }
 }
