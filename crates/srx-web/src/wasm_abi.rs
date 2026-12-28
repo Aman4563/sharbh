@@ -45,6 +45,38 @@ pub const STATUS_LARGE_FILE_MODE: u32 = 1 << 2;
 pub const STATUS_DISTRACTION_FREE: u32 = 1 << 3;
 /// Status bit: [`WebClientRuntime`] is initialized.
 pub const STATUS_RUNTIME_INIT: u32 = 1 << 4;
+/// Status bit: soft word wrap is enabled on [`WebEditorIsland`].
+pub const STATUS_WORD_WRAP: u32 = 1 << 5;
+
+/// Scalar command identifiers for [`srx_web_editor_exec_command`].
+pub const CMD_SELECT_ALL: u32 = 1;
+pub const CMD_COLLAPSE_CURSORS: u32 = 2;
+pub const CMD_ADD_NEXT_MATCH: u32 = 3;
+pub const CMD_SKIP_NEXT_MATCH: u32 = 4;
+pub const CMD_SELECT_ALL_MATCHES: u32 = 5;
+pub const CMD_SPLIT_SELECTION_INTO_LINES: u32 = 6;
+pub const CMD_EXPAND_SELECTION_TO_LINE: u32 = 7;
+pub const CMD_ADD_CURSOR_VERTICAL: u32 = 8;
+pub const CMD_BACKSPACE: u32 = 9;
+pub const CMD_DELETE_FORWARD: u32 = 10;
+pub const CMD_TOGGLE_LINE_COMMENT: u32 = 11;
+pub const CMD_DUPLICATE_LINE: u32 = 12;
+pub const CMD_DELETE_LINE: u32 = 13;
+pub const CMD_SWAP_LINES: u32 = 14;
+pub const CMD_INSERT_LINE: u32 = 15;
+pub const CMD_INDENT_LINES: u32 = 16;
+pub const CMD_JOIN_LINES: u32 = 17;
+pub const CMD_TRANSFORM_CASE: u32 = 18;
+pub const CMD_TRANSPOSE: u32 = 19;
+pub const CMD_SORT_LINES: u32 = 20;
+pub const CMD_COPY: u32 = 21;
+pub const CMD_CUT: u32 = 22;
+pub const CMD_PASTE: u32 = 23;
+pub const CMD_CONVERT_INDENTATION: u32 = 24;
+pub const CMD_SET_LINE_ENDING: u32 = 25;
+pub const CMD_TRIM_TRAILING_WHITESPACE: u32 = 26;
+pub const CMD_ENSURE_FINAL_NEWLINE: u32 = 27;
+pub const CMD_TOGGLE_WORD_WRAP: u32 = 28;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1047,7 +1079,7 @@ pub extern "C" fn srx_web_editor_read_text() -> u32 {
     })
 }
 
-/// Returns the 5-bit host status mask (`0` when uninitialized or poisoned).
+/// Returns the 6-bit host status mask (`0` when uninitialized or poisoned).
 // SAFETY: Exports a flat scalar-only C ABI symbol with zero pointer arguments.
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
@@ -1065,11 +1097,216 @@ pub extern "C" fn srx_web_editor_status_flags() -> u32 {
             if island.distraction_free {
                 flags |= STATUS_DISTRACTION_FREE;
             }
+            if island.word_wrap {
+                flags |= STATUS_WORD_WRAP;
+            }
         }
         if host.runtime.is_some() {
             flags |= STATUS_RUNTIME_INIT;
         }
         flags
+    })
+}
+
+/// Dispatches Wave 5H-5L [`WebEditorIsland`] commands over the scalar-only C ABI.
+///
+/// For [`CMD_PASTE`], reads UTF-8 slice `0..arg` from `in_buf` and blocks secrets.
+/// For [`CMD_COPY`] and [`CMD_CUT`], writes the payload UTF-8 bytes into `out_buf`.
+// SAFETY: Exports a flat scalar-only C ABI symbol with zero pointer arguments.
+#[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
+#[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
+pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
+    use srx_editor::{CaseTransform, LineEnding, LinePermuteOp};
+    with_host(RC_UNINIT, |host| {
+        let paste_text = if cmd_id == CMD_PASTE {
+            let text = match slice_checked_utf8(&host.in_buf, 0, arg) {
+                Ok(s) => s.to_owned(),
+                Err(rc) => return rc,
+            };
+            if contains_secret_token(&text) {
+                write_error_out(host, "paste blocked: secret detected".to_owned());
+                return RC_EDIT_FAILED;
+            }
+            Some(text)
+        } else {
+            None
+        };
+        let Some(island) = host.island.as_mut() else {
+            return RC_UNINIT;
+        };
+        host.last_count = 0;
+        let res: Result<Option<String>, String> = match cmd_id {
+            CMD_SELECT_ALL => {
+                island.select_all();
+                Ok(None)
+            }
+            CMD_COLLAPSE_CURSORS => {
+                host.last_count = u32::from(island.collapse_cursors());
+                Ok(None)
+            }
+            CMD_ADD_NEXT_MATCH => island
+                .add_next_match()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_SKIP_NEXT_MATCH => island
+                .skip_next_match()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_SELECT_ALL_MATCHES => island
+                .select_all_matches()
+                .map(|n| {
+                    host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_SPLIT_SELECTION_INTO_LINES => island
+                .split_selection_into_lines()
+                .map(|n| {
+                    host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_EXPAND_SELECTION_TO_LINE => island
+                .expand_selection_to_line()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_ADD_CURSOR_VERTICAL => island
+                .add_cursor_vertical(arg != 0)
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_BACKSPACE => island.backspace().map(|()| None).map_err(|e| e.to_string()),
+            CMD_DELETE_FORWARD => island
+                .delete_forward()
+                .map(|()| None)
+                .map_err(|e| e.to_string()),
+            CMD_TOGGLE_LINE_COMMENT => island
+                .toggle_line_comment()
+                .map(|()| None)
+                .map_err(|e| e.to_string()),
+            CMD_DUPLICATE_LINE => island
+                .duplicate_line_or_selection()
+                .map(|()| None)
+                .map_err(|e| e.to_string()),
+            CMD_DELETE_LINE => island
+                .delete_line()
+                .map(|()| None)
+                .map_err(|e| e.to_string()),
+            CMD_SWAP_LINES => island
+                .swap_lines(arg != 0)
+                .map(|()| None)
+                .map_err(|e| e.to_string()),
+            CMD_INSERT_LINE => island
+                .insert_line(arg != 0)
+                .map(|()| None)
+                .map_err(|e| e.to_string()),
+            CMD_INDENT_LINES => island
+                .indent_lines(arg != 0)
+                .map(|()| None)
+                .map_err(|e| e.to_string()),
+            CMD_JOIN_LINES => island
+                .join_lines()
+                .map(|()| None)
+                .map_err(|e| e.to_string()),
+            CMD_TRANSFORM_CASE => {
+                let kind = match arg {
+                    0 => CaseTransform::Upper,
+                    1 => CaseTransform::Lower,
+                    2 => CaseTransform::Title,
+                    _ => CaseTransform::Swap,
+                };
+                island
+                    .transform_case(kind)
+                    .map(|()| None)
+                    .map_err(|e| e.to_string())
+            }
+            CMD_TRANSPOSE => island.transpose().map(|()| None).map_err(|e| e.to_string()),
+            CMD_SORT_LINES => {
+                let op = match arg {
+                    0 => LinePermuteOp::SortAsc,
+                    1 => LinePermuteOp::SortDesc,
+                    2 => LinePermuteOp::Reverse,
+                    _ => LinePermuteOp::Unique,
+                };
+                island
+                    .sort_lines(op)
+                    .map(|()| None)
+                    .map_err(|e| e.to_string())
+            }
+            CMD_COPY => island.copy_selection().map(Some).map_err(|e| e.to_string()),
+            CMD_CUT => island.cut_selection().map(Some).map_err(|e| e.to_string()),
+            CMD_PASTE => {
+                let txt = paste_text.unwrap_or_default();
+                island
+                    .paste_text(&txt)
+                    .map(|()| None)
+                    .map_err(|e| e.to_string())
+            }
+            CMD_CONVERT_INDENTATION => island
+                .convert_indentation(arg != 0)
+                .map(|n| {
+                    host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_SET_LINE_ENDING => {
+                let eol = if arg != 0 {
+                    LineEnding::Crlf
+                } else {
+                    LineEnding::Lf
+                };
+                island
+                    .set_line_ending(eol)
+                    .map(|b| {
+                        host.last_count = u32::from(b);
+                        None
+                    })
+                    .map_err(|e| e.to_string())
+            }
+            CMD_TRIM_TRAILING_WHITESPACE => island
+                .trim_trailing_whitespace()
+                .map(|n| {
+                    host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_ENSURE_FINAL_NEWLINE => island
+                .ensure_final_newline()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_TOGGLE_WORD_WRAP => {
+                host.last_count = u32::from(island.toggle_word_wrap());
+                Ok(None)
+            }
+            _ => return RC_OUT_OF_RANGE,
+        };
+        match res {
+            Ok(Some(payload)) => {
+                let bytes = payload.into_bytes();
+                host.last_count = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+                host.out_buf = bytes;
+                RC_OK
+            }
+            Ok(None) => RC_OK,
+            Err(err) => {
+                write_error_out(host, err);
+                RC_EDIT_FAILED
+            }
+        }
     })
 }
 
@@ -1397,6 +1634,52 @@ mod tests {
         let pdf_removed: serde_json::Value =
             serde_json::from_slice(&wasm_abi_read_output()).unwrap_or_default();
         assert_eq!(pdf_removed["annotation_count"], 0);
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave5l_wasm_abi_exec_command_hygiene_wrap_and_secret_paste_block() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        assert_eq!(srx_web_editor_abi_version(), 1);
+
+        let initial = b"main.rs\talpha   \n\tbeta\t";
+        assert_eq!(wasm_abi_write_input(initial), RC_OK);
+        assert_eq!(srx_web_editor_open(7, (initial.len() - 7) as u32), RC_OK);
+
+        assert_eq!(srx_web_editor_exec_command(999, 0), RC_OUT_OF_RANGE);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_CONVERT_INDENTATION, 1),
+            RC_OK
+        );
+        assert_eq!(srx_web_editor_last_count(), 2);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_TRIM_TRAILING_WHITESPACE, 0),
+            RC_OK
+        );
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_ENSURE_FINAL_NEWLINE, 0),
+            RC_OK
+        );
+        assert_eq!(srx_web_editor_exec_command(CMD_SET_LINE_ENDING, 1), RC_OK);
+
+        assert_eq!(srx_web_editor_exec_command(CMD_TOGGLE_WORD_WRAP, 0), RC_OK);
+        assert_ne!(srx_web_editor_status_flags() & STATUS_WORD_WRAP, 0);
+
+        // Secret paste is rejected.
+        let secret = format!("ghp_{}{}", "1234567890abcdef", "1234567890abcdef1234");
+        assert_eq!(wasm_abi_write_input(secret.as_bytes()), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_PASTE, secret.len() as u32),
+            RC_EDIT_FAILED
+        );
+
+        // Safe copy + read text roundtrip.
+        assert_eq!(srx_web_editor_exec_command(CMD_SELECT_ALL, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_COPY, 0), RC_OK);
+        let copied = String::from_utf8(wasm_abi_read_output()).unwrap_or_default();
+        assert_eq!(copied, "    alpha\n    beta\n");
+
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

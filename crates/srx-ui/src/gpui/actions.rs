@@ -224,6 +224,22 @@ impl SharbhDesktopView {
             ("Editor: Toggle Replace Preserve Case", "Ab", "search"),
             ("Editor: Goto Symbol", "Cmd+R", "code"),
             ("Editor: Goto Line", "Ctrl+G", "list"),
+            (
+                "Editor: Convert Indentation to Spaces",
+                "Sublime",
+                "chevron-right",
+            ),
+            (
+                "Editor: Convert Indentation to Tabs",
+                "Sublime",
+                "chevron-left",
+            ),
+            ("Editor: Detect Indentation", "Sublime", "search"),
+            ("Editor: Toggle Line Ending (LF/CRLF)", "Sublime", "refresh"),
+            ("Editor: Trim Trailing Whitespace", "Sublime", "trash"),
+            ("Editor: Ensure Final Newline", "Sublime", "plus"),
+            ("View: Toggle Word Wrap", "Alt+Z", "code"),
+            ("View: Toggle Sidebar", "Cmd+B", "layout"),
             ("Editor: Keymap Vim", "Keymap", "code"),
             ("Editor: Keymap Helix", "Keymap", "code"),
             (
@@ -942,6 +958,38 @@ impl SharbhDesktopView {
             }
             "Editor: Cut" => {
                 let res = self.execute_palette_action("editor: cut");
+                self.apply_action_status(res);
+            }
+            "Editor: Convert Indentation to Spaces" => {
+                let res = self.execute_palette_action("editor: convert indentation to spaces");
+                self.apply_action_status(res);
+            }
+            "Editor: Convert Indentation to Tabs" => {
+                let res = self.execute_palette_action("editor: convert indentation to tabs");
+                self.apply_action_status(res);
+            }
+            "Editor: Detect Indentation" => {
+                let res = self.execute_palette_action("editor: detect indentation");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Line Ending (LF/CRLF)" => {
+                let res = self.execute_palette_action("editor: toggle line ending");
+                self.apply_action_status(res);
+            }
+            "Editor: Trim Trailing Whitespace" => {
+                let res = self.execute_palette_action("editor: trim trailing whitespace");
+                self.apply_action_status(res);
+            }
+            "Editor: Ensure Final Newline" => {
+                let res = self.execute_palette_action("editor: ensure final newline");
+                self.apply_action_status(res);
+            }
+            "View: Toggle Word Wrap" => {
+                let res = self.execute_palette_action("view: toggle word wrap");
+                self.apply_action_status(res);
+            }
+            "View: Toggle Sidebar" => {
+                let res = self.execute_palette_action("view: toggle sidebar");
                 self.apply_action_status(res);
             }
             "Editor: Paste" => {
@@ -1712,6 +1760,24 @@ impl SharbhDesktopView {
             }
             "editor: replace all" => {
                 let _ = self.replace_all_in_active_doc()?;
+            }
+            "editor: convert indentation to spaces" => {
+                let _ = self.convert_active_indentation(true)?;
+            }
+            "editor: convert indentation to tabs" => {
+                let _ = self.convert_active_indentation(false)?;
+            }
+            "editor: detect indentation" => {
+                let _ = self.detect_active_indentation()?;
+            }
+            "editor: toggle line ending" => {
+                let _ = self.toggle_active_line_ending()?;
+            }
+            "editor: trim trailing whitespace" => {
+                let _ = self.trim_active_trailing_whitespace()?;
+            }
+            "editor: ensure final newline" => {
+                let _ = self.ensure_active_final_newline()?;
             }
             "editor: toggle find regex" => {
                 self.editor_find_regex = !self.editor_find_regex;
@@ -2585,6 +2651,20 @@ impl SharbhDesktopView {
                         "shown"
                     } else {
                         "hidden"
+                    }
+                );
+            }
+            "view: toggle word wrap" => {
+                let _ = self.toggle_word_wrap()?;
+            }
+            "view: toggle sidebar" => {
+                self.sidebar_collapsed = !self.sidebar_collapsed;
+                self.status_message = format!(
+                    "Sidebar {}.",
+                    if self.sidebar_collapsed {
+                        "hidden"
+                    } else {
+                        "shown"
                     }
                 );
             }

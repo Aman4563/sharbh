@@ -101,6 +101,11 @@ pub struct SharbhDesktopView {
     pub rotation_notice: Option<RotationNotice>,
     pub(crate) last_active_account: Option<(String, String, String)>,
     pub minimap_visible: bool,
+    pub word_wrap: bool,
+    pub default_tab_size: u8,
+    pub default_use_spaces: bool,
+    pub trim_trailing_whitespace_on_save: bool,
+    pub ensure_newline_at_eof_on_save: bool,
     pub breadcrumbs_visible: bool,
     pub sticky_scroll_visible: bool,
     pub outline_visible: bool,
@@ -428,6 +433,22 @@ impl SharbhDesktopView {
                 security_sensitive: false,
             },
             srx_kit::SettingSchemaItem {
+                key: "editor.trimTrailingWhitespaceOnSave".to_owned(),
+                title: "Trim Trailing Whitespace on Save".to_owned(),
+                description: "Strip trailing spaces and tabs before writing files to disk."
+                    .to_owned(),
+                default_value: srx_kit::SettingValue::Bool(false),
+                security_sensitive: false,
+            },
+            srx_kit::SettingSchemaItem {
+                key: "editor.ensureNewlineAtEofOnSave".to_owned(),
+                title: "Ensure Final Newline on Save".to_owned(),
+                description: "Append a matching line ending when saving non-empty files."
+                    .to_owned(),
+                default_value: srx_kit::SettingValue::Bool(false),
+                security_sensitive: false,
+            },
+            srx_kit::SettingSchemaItem {
                 key: "security.workspace.trust.enabled".to_owned(),
                 title: "Workspace Trust".to_owned(),
                 description: "Fail-closed trust gate (cannot be weakened by workspace settings)."
@@ -515,6 +536,11 @@ impl SharbhDesktopView {
             last_active_account: None,
             bottom_drawer_tab,
             minimap_visible: true,
+            word_wrap: false,
+            default_tab_size: 4,
+            default_use_spaces: true,
+            trim_trailing_whitespace_on_save: false,
+            ensure_newline_at_eof_on_save: false,
             breadcrumbs_visible: true,
             sticky_scroll_visible: true,
             outline_visible: false,

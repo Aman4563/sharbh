@@ -7083,7 +7083,10 @@ fn zed_phase25_code_action_apply_repl_trust_and_collab_follow_jump() {
     // 1. Offline code action detects trailing whitespace and applies cleanly.
     assert!(view.execute_palette_action("lsp: code actions").is_ok());
     assert_eq!(view.shell.ide().lsp_overlay.code_actions.len(), 1);
-    assert!(view.execute_palette_action("lsp: apply code action").is_ok());
+    assert!(
+        view.execute_palette_action("lsp: apply code action")
+            .is_ok()
+    );
     let l0 = view
         .workspace
         .active_doc
@@ -7143,12 +7146,18 @@ fn zed_phase25_code_action_apply_repl_trust_and_collab_follow_jump() {
         updated_lamport: 1,
     }]);
     assert_eq!(
-        view.workspace.active_doc.as_ref().map(|d| d.rel_path.as_str()),
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
         Some("main.rs")
     );
     assert!(view.execute_palette_action("collab: toggle follow").is_ok());
     assert_eq!(
-        view.workspace.active_doc.as_ref().map(|d| d.rel_path.as_str()),
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
         Some("other.rs")
     );
     assert_eq!(
@@ -7164,7 +7173,10 @@ fn zed_phase25_code_action_apply_repl_trust_and_collab_follow_jump() {
         updated_lamport: 2,
     }]);
     assert_eq!(
-        view.workspace.active_doc.as_ref().map(|d| d.rel_path.as_str()),
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
         Some("main.rs")
     );
     assert_eq!(
@@ -7173,4 +7185,120 @@ fn zed_phase25_code_action_apply_repl_trust_and_collab_follow_jump() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gpui_sublime_wave5l_indentation_eol_whitespace_word_wrap_and_bundle_settings()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5l-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join("main.rs"),
+        "\tfn main() {   \n\t\tlet x = 1;\t\n\t}",
+    )?;
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.open_workspace_file("main.rs")?;
+
+    // Detected hard tabs on open.
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(crate::workspace::EditorDocument::indentation_label)
+            .as_deref(),
+        Some("Tabs: 4")
+    );
+
+    // Alt+Z toggles word wrap.
+    assert!(!view.word_wrap);
+    assert!(view.handle_key_input_full("z", None, false, false, false, true));
+    assert!(view.word_wrap);
+    assert!(
+        view.execute_palette_action("view: toggle word wrap")
+            .is_ok()
+    );
+    assert!(!view.word_wrap);
+
+    // Live Sublime [settings] bundle application.
+    let mut settings = std::collections::BTreeMap::new();
+    settings.insert("tab_size".to_owned(), serde_json::json!(2));
+    settings.insert(
+        "translate_tabs_to_spaces".to_owned(),
+        serde_json::json!(true),
+    );
+    settings.insert("word_wrap".to_owned(), serde_json::json!("auto"));
+    settings.insert(
+        "trim_trailing_white_space_on_save".to_owned(),
+        serde_json::json!(true),
+    );
+    settings.insert(
+        "ensure_newline_at_eof_on_save".to_owned(),
+        serde_json::json!(true),
+    );
+    let rendered = srx_kit::render_imported_sublime_bundle_toml(&[], &settings, &[], &[]);
+    assert_eq!(view.load_sublime_bundle_toml(&rendered)?, 0);
+    assert!(view.word_wrap);
+    assert_eq!(view.default_tab_size, 2);
+    assert!(view.default_use_spaces);
+    assert!(view.trim_trailing_whitespace_on_save);
+    assert!(view.ensure_newline_at_eof_on_save);
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(crate::workspace::EditorDocument::indentation_label)
+            .as_deref(),
+        Some("Spaces: 2")
+    );
+
+    // Convert tabs -> spaces (using tab_size=2), switch to CRLF, and save with hygiene hooks.
+    assert_eq!(view.convert_active_indentation(true)?, 3);
+    assert_eq!(
+        view.toggle_active_line_ending()?,
+        srx_editor::LineEnding::Crlf
+    );
+    let _ = view.save_active_document()?;
+    let saved = std::fs::read(dir.join("main.rs"))?;
+    assert_eq!(saved, b"  fn main() {\r\n    let x = 1;\r\n  }\r\n");
+
+    // Palette command dispatch for sidebar and hygiene.
+    let prev_sidebar = view.sidebar_collapsed;
+    assert!(view.dispatch_sublime_command_id("view.toggle_sidebar")?);
+    assert_ne!(view.sidebar_collapsed, prev_sidebar);
+
+    // TV kiosk rejects mutating Wave 5L operations.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(matches!(
+        kiosk.convert_active_indentation(true),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.toggle_active_line_ending(),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.trim_active_trailing_whitespace(),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.ensure_active_final_newline(),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
 }

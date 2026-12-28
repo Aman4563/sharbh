@@ -657,6 +657,11 @@ impl SharbhDesktopView {
             return true;
         }
         if self.active_stage_overlay.is_none() && self.active_input != InputTarget::TerminalLive {
+            if !mod_primary && alt && !shift && lower_key == "z" {
+                let res = self.toggle_word_wrap().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
             if !mod_primary && !shift && !alt && lower_key == "f12" {
                 let res = self.execute_palette_action("lsp: goto definition");
                 self.apply_action_status(res);

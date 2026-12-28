@@ -687,6 +687,41 @@ impl SharbhDesktopView {
             self.imported_sublime_snippets.push(snippet);
         }
         self.imported_sublime_color_scheme = bundle.color_schemes.into_iter().last();
+        let prefs = srx_kit::extract_sublime_editor_settings(&bundle.settings);
+        if let Some(sz) = prefs.tab_size {
+            self.default_tab_size = sz;
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.set_indentation(doc.indentation.use_spaces, sz);
+            }
+        }
+        if let Some(use_spaces) = prefs.translate_tabs_to_spaces {
+            self.default_use_spaces = use_spaces;
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.set_indentation(use_spaces, doc.indentation.tab_size);
+            }
+        }
+        if let Some(wrap) = prefs.word_wrap {
+            self.word_wrap = wrap;
+        }
+        if let Some(trim) = prefs.trim_trailing_whitespace_on_save {
+            self.trim_trailing_whitespace_on_save = trim;
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.trim_trailing_whitespace_on_save = trim;
+            }
+        }
+        if let Some(eof_nl) = prefs.ensure_newline_at_eof_on_save {
+            self.ensure_newline_at_eof_on_save = eof_nl;
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.ensure_newline_at_eof_on_save = eof_nl;
+            }
+        }
+        if prefs.tab_size.is_some()
+            || prefs.translate_tabs_to_spaces.is_some()
+            || prefs.trim_trailing_whitespace_on_save.is_some()
+            || prefs.ensure_newline_at_eof_on_save.is_some()
+        {
+            self.workspace.sync_active_doc_into_map();
+        }
         let total = self.imported_sublime_rules.len()
             + self.imported_sublime_snippets.len()
             + usize::from(self.imported_sublime_color_scheme.is_some());
@@ -990,6 +1025,42 @@ impl SharbhDesktopView {
             }
             "goto.line" => {
                 self.open_goto_line();
+                Ok(true)
+            }
+            "editor.convert_indentation_to_spaces" => {
+                let _ = self.convert_active_indentation(true)?;
+                Ok(true)
+            }
+            "editor.convert_indentation_to_tabs" => {
+                let _ = self.convert_active_indentation(false)?;
+                Ok(true)
+            }
+            "editor.detect_indentation" => {
+                let _ = self.detect_active_indentation()?;
+                Ok(true)
+            }
+            "editor.toggle_line_ending" => {
+                let _ = self.toggle_active_line_ending()?;
+                Ok(true)
+            }
+            "editor.trim_trailing_whitespace" => {
+                let _ = self.trim_active_trailing_whitespace()?;
+                Ok(true)
+            }
+            "editor.ensure_final_newline" => {
+                let _ = self.ensure_active_final_newline()?;
+                Ok(true)
+            }
+            "view.toggle_word_wrap" => {
+                let _ = self.toggle_word_wrap()?;
+                Ok(true)
+            }
+            "view.toggle_minimap" => {
+                let _ = self.execute_palette_action("view: toggle minimap")?;
+                Ok(true)
+            }
+            "view.toggle_sidebar" => {
+                let _ = self.execute_palette_action("view: toggle sidebar")?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -1298,6 +1369,21 @@ impl SharbhDesktopView {
             "editor.minimap.enabled" => self.minimap_visible = value,
             "breadcrumbs.enabled" => self.breadcrumbs_visible = value,
             "editor.stickyScroll.enabled" => self.sticky_scroll_visible = value,
+            "editor.wordWrap" => self.word_wrap = value,
+            "editor.trimTrailingWhitespaceOnSave" => {
+                self.trim_trailing_whitespace_on_save = value;
+                if let Some(doc) = self.workspace.active_doc.as_mut() {
+                    doc.trim_trailing_whitespace_on_save = value;
+                    self.workspace.sync_active_doc_into_map();
+                }
+            }
+            "editor.ensureNewlineAtEofOnSave" => {
+                self.ensure_newline_at_eof_on_save = value;
+                if let Some(doc) = self.workspace.active_doc.as_mut() {
+                    doc.ensure_newline_at_eof_on_save = value;
+                    self.workspace.sync_active_doc_into_map();
+                }
+            }
             _ => {}
         }
         self.status_message = format!("{key} = {value} ({:?}).", self.settings_scope);
@@ -2268,6 +2354,10 @@ impl SharbhDesktopView {
             }
             self.open_tabs.push(rel_path.to_owned());
         }
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.trim_trailing_whitespace_on_save = self.trim_trailing_whitespace_on_save;
+            doc.ensure_newline_at_eof_on_save = self.ensure_newline_at_eof_on_save;
+        }
         if let Some(doc) = &self.workspace.active_doc {
             self.editor_line_buf = doc
                 .visible_lines(doc.cursor_line, 1)
@@ -2617,5 +2707,159 @@ impl SharbhDesktopView {
         self.workspace.quick_open_query = ":".to_owned();
         self.active_input = InputTarget::QuickOpen;
         self.status_message = "Goto Line active. Type line[:col] and press Enter.".to_owned();
+    }
+
+    /// Toggles soft word wrap in the desktop code pane (`Alt+Z`).
+    pub fn toggle_word_wrap(&mut self) -> Result<bool, SurfaceError> {
+        self.word_wrap = !self.word_wrap;
+        self.status_message = format!(
+            "Word wrap {}.",
+            if self.word_wrap {
+                "enabled"
+            } else {
+                "disabled"
+            }
+        );
+        self.mark_region_dirty(PartRegion::MainStage);
+        Ok(self.word_wrap)
+    }
+
+    /// Converts leading indentation in the active document to spaces or hard tabs.
+    pub fn convert_active_indentation(&mut self, to_spaces: bool) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let count = doc.convert_indentation(to_spaces, kiosk)?;
+        let label = doc.indentation_label();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = format!("Indentation set to {label} ({count} line(s) updated).");
+        Ok(count)
+    }
+
+    /// Detects indentation style from the active document buffer content.
+    pub fn detect_active_indentation(
+        &mut self,
+    ) -> Result<srx_editor::IndentationStyle, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let style = doc.detect_and_apply_indentation();
+        let label = style.label();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = format!("Detected indentation: {label}.");
+        Ok(style)
+    }
+
+    /// Sets the active document tab width (`1..=16`).
+    pub fn set_active_tab_size(&mut self, tab_size: u8) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        doc.set_indentation(doc.indentation.use_spaces, tab_size);
+        let label = doc.indentation_label();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = format!("Indentation set to {label}.");
+        Ok(())
+    }
+
+    /// Sets the active document line-ending mode (`LF` or `CRLF`).
+    pub fn set_active_line_ending(
+        &mut self,
+        line_ending: srx_editor::LineEnding,
+    ) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let changed = doc.set_line_ending(line_ending, kiosk)?;
+        let label = doc.encoding_label();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = format!("Line ending set to {label}.");
+        Ok(changed)
+    }
+
+    /// Toggles the active document line-ending mode between `LF` and `CRLF`.
+    pub fn toggle_active_line_ending(&mut self) -> Result<srx_editor::LineEnding, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let next = match doc.buffer.encoding().line_ending {
+            srx_editor::LineEnding::Lf => srx_editor::LineEnding::Crlf,
+            srx_editor::LineEnding::Crlf => srx_editor::LineEnding::Lf,
+        };
+        let _ = doc.set_line_ending(next, kiosk)?;
+        let label = doc.encoding_label();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = format!("Line ending set to {label}.");
+        Ok(next)
+    }
+
+    /// Trims trailing whitespace across the active document with atomic Undo.
+    pub fn trim_active_trailing_whitespace(&mut self) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let count = doc.trim_trailing_whitespace(kiosk)?;
+        if count > 0 {
+            let _ = self.zed_collab.on_local_edit();
+            self.workspace.sync_active_doc_into_map();
+            self.refresh_active_code_lenses();
+        }
+        self.status_message = format!("Trimmed trailing whitespace on {count} line(s).");
+        Ok(count)
+    }
+
+    /// Appends a matching final newline to the active document when missing.
+    pub fn ensure_active_final_newline(&mut self) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let added = doc.ensure_final_newline(kiosk)?;
+        if added {
+            let _ = self.zed_collab.on_local_edit();
+            self.workspace.sync_active_doc_into_map();
+        }
+        self.status_message = if added {
+            "Added final newline.".to_owned()
+        } else {
+            "Final newline already present.".to_owned()
+        };
+        Ok(added)
     }
 }

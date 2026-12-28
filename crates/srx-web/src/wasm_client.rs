@@ -7,10 +7,13 @@
 pub use crate::csp::{FORBIDDEN_WASM_RUNTIME_TOKENS, validate_bundle_hygiene, validate_relay_url};
 use crate::error::WebError;
 use srx_editor::{
-    ByteOffset, CompoundGotoQuery, CursorSelection, EditorSession, FindError,
-    MAX_MULTI_CURSOR_LIMIT, MAX_REPLACE_EXPANDED_COMPACT_BYTES, MAX_UNDO_BYTES, MultiCursorState,
-    RopeBuffer, SnippetContext, TextBuffer, TextEdit, build_regex_replace_edits, expand_snippet,
-    find_regex_in_buffer,
+    ByteOffset, CaseTransform, CompoundGotoQuery, CopyCutPayload, CursorSelection, EditorSession,
+    FindError, IndentationStyle, LineEnding, LinePermuteOp, MAX_MULTI_CURSOR_LIMIT,
+    MAX_REPLACE_EXPANDED_COMPACT_BYTES, MAX_UNDO_BYTES, MultiCursorState, RopeBuffer,
+    SnippetContext, TextBuffer, TextEdit, build_convert_indentation_edits,
+    build_ensure_final_newline_edit, build_regex_replace_edits,
+    build_trim_trailing_whitespace_edits, comment_prefix_for_path, detect_indentation,
+    expand_snippet, find_regex_in_buffer, permute_lines_edits,
 };
 use srx_kit::{
     BreakpointClass, DEFAULT_REFRESH_MHZ, DpadDir, EffectIntent, FidelityProfile, GpuAdapterKind,
@@ -605,6 +608,9 @@ pub struct WebEditorIsland {
     pub session: EditorSession,
     pub dirty: bool,
     pub distraction_free: bool,
+    pub indentation: IndentationStyle,
+    pub word_wrap: bool,
+    pub clipboard: Option<CopyCutPayload>,
     edit_ts_seq: u64,
 }
 
@@ -612,6 +618,7 @@ impl WebEditorIsland {
     /// Opens UTF-8 `text` inside the ephemeral in-memory web editor island.
     pub fn open_text(rel_path: impl Into<String>, text: &str) -> Self {
         let buffer = RopeBuffer::from_str(text);
+        let indentation = detect_indentation(&buffer, 4);
         let session = EditorSession::new(
             buffer,
             WEB_MAX_EDITABLE_BYTES,
@@ -624,6 +631,9 @@ impl WebEditorIsland {
             session,
             dirty: false,
             distraction_free: false,
+            indentation,
+            word_wrap: false,
+            clipboard: None,
             edit_ts_seq: 1,
         }
     }
@@ -641,37 +651,325 @@ impl WebEditorIsland {
         self.session.is_large_file_fallback()
     }
 
-    /// Inserts `text` at the primary caret through `EditorSession`.
+    /// Inserts `text` across all active cursors through `EditorSession`.
     pub fn insert_text(&mut self, text: &str) -> Result<(), WebError> {
-        let head = self
+        let (edits, after) = self
             .session
             .cursors
-            .selections
-            .first()
-            .map(|s| s.head)
-            .unwrap_or(CharOffset(0));
-        let pos = self
-            .session
-            .buffer
-            .char_to_byte(head)
-            .unwrap_or_else(|_| self.session.buffer.len_bytes());
-        let next_char = CharOffset(head.0.saturating_add(text.chars().count() as u64));
+            .build_insert_edits(&self.session.buffer, text, text.chars().count())
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("insert", edits, after, true)
+    }
+
+    fn apply_cursor_edits(
+        &mut self,
+        label: &str,
+        edits: Vec<TextEdit>,
+        after: MultiCursorState,
+        coalesce: bool,
+    ) -> Result<(), WebError> {
+        if edits.is_empty() {
+            return Ok(());
+        }
         let ts = self.edit_ts_seq;
         self.edit_ts_seq = self.edit_ts_seq.saturating_add(1);
         self.session
-            .apply_edits(
-                "insert",
-                vec![TextEdit {
-                    range: pos..pos,
-                    replacement: text.to_owned(),
-                }],
-                MultiCursorState::new(CursorSelection::caret(next_char)),
-                ts,
-                true,
-            )
+            .apply_edits(label, edits, after, ts, coalesce)
             .map_err(|e| WebError::BadRequest(e.to_string()))?;
-        self.dirty = true;
+        self.dirty = !self.session.undo.is_at_saved_checkpoint();
         Ok(())
+    }
+
+    /// Selects the entire buffer.
+    pub fn select_all(&mut self) {
+        self.session.cursors = MultiCursorState::select_all(&self.session.buffer);
+    }
+
+    /// Collapses multiple selections down to the primary cursor.
+    pub fn collapse_cursors(&mut self) -> bool {
+        self.session.cursors.collapse_to_primary()
+    }
+
+    /// Adds the next wrapped match for the primary selection (or selects word under caret).
+    pub fn add_next_match(&mut self) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .add_next_match(&self.session.buffer, MAX_MULTI_CURSOR_LIMIT)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Skips the last-added occurrence and moves to the next wrapped match.
+    pub fn skip_next_match(&mut self) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .skip_next_match(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Selects all occurrences of the primary selection (or word under caret).
+    pub fn select_all_matches(&mut self) -> Result<usize, WebError> {
+        self.session
+            .cursors
+            .select_all_matches(&self.session.buffer, MAX_MULTI_CURSOR_LIMIT)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Splits multi-line selections into one caret/selection per line.
+    pub fn split_selection_into_lines(&mut self) -> Result<usize, WebError> {
+        self.session
+            .cursors
+            .split_selection_into_lines(&self.session.buffer, MAX_MULTI_CURSOR_LIMIT)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        Ok(self.session.cursors.selections.len())
+    }
+
+    /// Expands every selection to full line(s).
+    pub fn expand_selection_to_line(&mut self) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .expand_selection_to_line(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Adds a vertical cursor directly above (`up == true`) or below the extreme cursor.
+    pub fn add_cursor_vertical(&mut self, up: bool) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .add_cursor_vertical(&self.session.buffer, up, MAX_MULTI_CURSOR_LIMIT)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Deletes backward across all active cursors.
+    pub fn backspace(&mut self) -> Result<(), WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_backspace_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("backspace", edits, after, false)
+    }
+
+    /// Deletes forward across all active cursors.
+    pub fn delete_forward(&mut self) -> Result<(), WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_delete_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("delete", edits, after, false)
+    }
+
+    /// Toggles line comments across all touched lines using the file's prefix.
+    pub fn toggle_line_comment(&mut self) -> Result<(), WebError> {
+        let prefix = comment_prefix_for_path(&self.rel_path);
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_toggle_comment_edits(&self.session.buffer, prefix)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("toggle_comment", edits, after, false)
+    }
+
+    /// Duplicates each cursor's line or selected span.
+    pub fn duplicate_line_or_selection(&mut self) -> Result<(), WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_duplicate_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("duplicate_line", edits, after, false)
+    }
+
+    /// Deletes all touched lines across all active cursors.
+    pub fn delete_line(&mut self) -> Result<(), WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_delete_line_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("delete_line", edits, after, false)
+    }
+
+    /// Swaps touched lines up or down.
+    pub fn swap_lines(&mut self, move_up: bool) -> Result<(), WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_swap_lines_edits(&self.session.buffer, move_up)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("swap_lines", edits, after, false)
+    }
+
+    /// Inserts an indented blank line before or after each touched line.
+    pub fn insert_line(&mut self, before: bool) -> Result<(), WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_insert_line_edits(&self.session.buffer, before)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("insert_line", edits, after, false)
+    }
+
+    /// Indents or outdents touched lines using the active indentation unit.
+    pub fn indent_lines(&mut self, indent: bool) -> Result<(), WebError> {
+        let unit = self.indentation.indent_unit();
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_indent_edits(&self.session.buffer, indent, &unit)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("indent_lines", edits, after, false)
+    }
+
+    /// Joins each selection's lines (or current and next line) with one space.
+    pub fn join_lines(&mut self) -> Result<(), WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_join_lines_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("join_lines", edits, after, false)
+    }
+
+    /// Transforms case across all active selections (or words under empty carets).
+    pub fn transform_case(&mut self, kind: CaseTransform) -> Result<(), WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_case_transform_edits(&self.session.buffer, kind)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("transform_case", edits, after, false)
+    }
+
+    /// Transposes characters around carets or cycles selected texts.
+    pub fn transpose(&mut self) -> Result<(), WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_transpose_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("transpose", edits, after, false)
+    }
+
+    /// Sorts, reverses, or deduplicates the buffer lines.
+    pub fn sort_lines(&mut self, op: LinePermuteOp) -> Result<(), WebError> {
+        let range = ByteOffset(0)..self.session.buffer.len_bytes();
+        let edits = permute_lines_edits(&self.session.buffer, range, op)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        let after = map_cursors_through_edits(&self.session.buffer, &self.session.cursors, &edits);
+        self.apply_cursor_edits("sort_lines", edits, after, false)
+    }
+
+    /// Copies selected text (or whole line when carets are empty) into the island clipboard.
+    pub fn copy_selection(&mut self) -> Result<String, WebError> {
+        let payload = self
+            .session
+            .cursors
+            .build_copy_payload(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        let text = payload.text.clone();
+        self.clipboard = Some(payload);
+        Ok(text)
+    }
+
+    /// Cuts selected text (or whole line when carets are empty) into the island clipboard.
+    pub fn cut_selection(&mut self) -> Result<String, WebError> {
+        let (payload, edits, after) = self
+            .session
+            .cursors
+            .build_cut_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        let text = payload.text.clone();
+        self.clipboard = Some(payload);
+        self.apply_cursor_edits("cut", edits, after, false)?;
+        Ok(text)
+    }
+
+    /// Pastes `text` across all active cursors using whole-line semantics when matching clipboard.
+    pub fn paste_text(&mut self, text: &str) -> Result<(), WebError> {
+        let payload = match self.clipboard.as_ref() {
+            Some(cur) if cur.text == text => cur.clone(),
+            _ => CopyCutPayload {
+                text: text.to_owned(),
+                whole_line: false,
+            },
+        };
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_paste_payload_edits(&self.session.buffer, &payload)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("paste", edits, after, false)
+    }
+
+    /// Converts leading indentation between spaces and hard tabs.
+    pub fn convert_indentation(&mut self, to_spaces: bool) -> Result<usize, WebError> {
+        let edits = build_convert_indentation_edits(
+            &self.session.buffer,
+            to_spaces,
+            self.indentation.tab_size,
+        )
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        let count = edits.len();
+        self.indentation.use_spaces = to_spaces;
+        if count > 0 {
+            let after =
+                map_cursors_through_edits(&self.session.buffer, &self.session.cursors, &edits);
+            self.apply_cursor_edits("convert_indentation", edits, after, false)?;
+        }
+        Ok(count)
+    }
+
+    /// Detects indentation style from the current buffer content.
+    pub fn detect_indentation(&mut self) -> IndentationStyle {
+        let detected = detect_indentation(&self.session.buffer, self.indentation.tab_size);
+        self.indentation = detected;
+        detected
+    }
+
+    /// Updates buffer line-ending mode (`LF` or `CRLF`).
+    pub fn set_line_ending(&mut self, line_ending: LineEnding) -> Result<bool, WebError> {
+        let changed = self
+            .session
+            .buffer
+            .set_line_ending(line_ending)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if changed {
+            self.dirty = true;
+        }
+        Ok(changed)
+    }
+
+    /// Trims trailing ASCII spaces and tabs from every line.
+    pub fn trim_trailing_whitespace(&mut self) -> Result<usize, WebError> {
+        let edits = build_trim_trailing_whitespace_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        let count = edits.len();
+        if count > 0 {
+            let after =
+                map_cursors_through_edits(&self.session.buffer, &self.session.cursors, &edits);
+            self.apply_cursor_edits("trim_trailing_whitespace", edits, after, false)?;
+        }
+        Ok(count)
+    }
+
+    /// Appends a matching final line ending when the buffer is non-empty and lacks one.
+    pub fn ensure_final_newline(&mut self) -> Result<bool, WebError> {
+        let Some(edit) = build_ensure_final_newline_edit(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        let edits = vec![edit];
+        let after = map_cursors_through_edits(&self.session.buffer, &self.session.cursors, &edits);
+        self.apply_cursor_edits("ensure_final_newline", edits, after, false)?;
+        Ok(true)
+    }
+
+    /// Toggles soft word wrap inside the web editor island.
+    pub fn toggle_word_wrap(&mut self) -> bool {
+        self.word_wrap = !self.word_wrap;
+        self.word_wrap
     }
 
     /// Undoes the active transaction.
@@ -1363,5 +1661,43 @@ mod issue_1291_tests {
         assert!(matches!(island.redo(), Ok(true)));
         assert_eq!(island.text(), " bbbb");
         assert_eq!(anchors_and_heads(&island), vec![(3, 3)]);
+    }
+
+    #[test]
+    fn wave5l_web_editor_island_multicursor_hygiene_and_clipboard()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut island = WebEditorIsland::open_text("lib.rs", "\tfoo   \n\tbar\t\n\tfoo");
+        assert!(!island.indentation.use_spaces);
+        assert_eq!(island.convert_indentation(true)?, 3);
+        assert_eq!(island.trim_trailing_whitespace()?, 2);
+        assert!(island.ensure_final_newline()?);
+        assert!(island.set_line_ending(LineEnding::Crlf)?);
+        assert_eq!(
+            island.session.buffer.to_bytes(),
+            b"    foo\r\n    bar\r\n    foo\r\n"
+        );
+
+        // Multi-cursor comment toggle and word wrap.
+        island.select_all();
+        island.toggle_line_comment()?;
+        assert!(island.text().starts_with("    // foo"));
+        island.toggle_line_comment()?;
+        assert!(island.text().starts_with("    foo"));
+        assert!(island.toggle_word_wrap());
+
+        // Copy/cut/paste roundtrip.
+        set_cursors(&mut island, vec![sel(4, 7)]);
+        let copied = island.copy_selection()?;
+        assert_eq!(copied, "foo");
+        let cut = island.cut_selection()?;
+        assert_eq!(cut, "foo");
+        island.paste_text("baz")?;
+        assert!(island.text().starts_with("    baz\n"));
+
+        // Case transform and line sort.
+        island.transform_case(CaseTransform::Upper)?;
+        island.sort_lines(LinePermuteOp::SortAsc)?;
+        assert!(island.text().contains("BAR") || island.text().contains("bar"));
+        Ok(())
     }
 }

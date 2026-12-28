@@ -289,6 +289,10 @@ pub fn render_code_pane(
                 KeymapMode::Vim => "editor: keymap helix",
                 KeymapMode::Helix => "editor: keymap standard",
             };
+            let encoding_label = doc.encoding_label();
+            let indentation_label = doc.indentation_label();
+            let next_indent_to_spaces = !doc.indentation.use_spaces;
+            let wrap_enabled = view.word_wrap;
             let pane_count = view.workspace.splits.root.pane_count();
             let lsp_diag_count = view.shell.ide().lsp_overlay.diagnostics.len();
             let ide_tab_pinned = view.shell.ide().grid.active_tab().is_some_and(|t| t.pinned);
@@ -435,6 +439,68 @@ pub fn render_code_pane(
                                     ))
                                 })
                                 .child(keymap_label),
+                        )
+                        .child(
+                            div()
+                                .id("code-btn-eol")
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .when(!kiosk, |el| {
+                                    el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                        let res = this.toggle_active_line_ending().map(|_| ());
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                })
+                                .child(encoding_label),
+                        )
+                        .child(
+                            div()
+                                .id("code-btn-indent")
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .when(!kiosk, |el| {
+                                    el.cursor_pointer().on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            let res = this
+                                                .convert_active_indentation(next_indent_to_spaces)
+                                                .map(|_| ());
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        },
+                                    ))
+                                })
+                                .child(indentation_label),
+                        )
+                        .child(
+                            div()
+                                .id("code-btn-wrap")
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_xs()
+                                .text_color(rgba8(if wrap_enabled {
+                                    chrome.accent_primary
+                                } else {
+                                    chrome.fg_secondary
+                                }))
+                                .when(!kiosk, |el| {
+                                    el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                        let res = this.toggle_word_wrap().map(|_| ());
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                })
+                                .child(if wrap_enabled { "Wrap" } else { "NoWrap" }),
                         )
                         .child(
                             div()
@@ -1103,9 +1169,9 @@ pub fn render_code_pane(
                                 .id(SharedString::from(format!("code-ln-{line_no}")))
                                 .flex()
                                 .flex_row()
-                                .h(px(TERM_LINE_H))
+                                .min_h(px(TERM_LINE_H))
                                 .px_2()
-                                .whitespace_nowrap()
+                                .when(!this.word_wrap, |el| el.whitespace_nowrap())
                                 .bg(rgba8(if is_cursor {
                                     chrome.bg_selection
                                 } else {
@@ -1861,9 +1927,7 @@ pub fn render_code_pane(
                                 .when(!kiosk, |el| {
                                     el.cursor_pointer().on_click(cx.listener(
                                         move |this, _, _, cx| {
-                                            let res = this
-                                                .apply_lsp_code_action(idx)
-                                                .map(|_| ());
+                                            let res = this.apply_lsp_code_action(idx).map(|_| ());
                                             this.apply_action_status(res);
                                             cx.notify();
                                         },

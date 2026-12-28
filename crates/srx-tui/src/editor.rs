@@ -49,6 +49,10 @@ pub struct TuiEditorState {
     pub pending_chord: srx_kit::PendingChord,
     pub clipboard: Option<srx_editor::CopyCutPayload>,
     pub clipboard_history: Vec<srx_editor::CopyCutPayload>,
+    pub indentation: srx_editor::IndentationStyle,
+    pub word_wrap: bool,
+    pub trim_trailing_whitespace_on_save: bool,
+    pub ensure_newline_at_eof_on_save: bool,
     pub status_message: String,
     pub dirty: bool,
     pub inline_edit: Option<srx_editor::InlineCommandSession>,
@@ -70,6 +74,7 @@ impl TuiEditorState {
     /// Opens UTF-8 `text` under `rel_path`, enabling read-only `LargeFileMode` above `4 MiB`.
     pub fn open_text(rel_path: impl Into<String>, text: &str) -> Self {
         let buffer = RopeBuffer::from_str(text);
+        let indentation = srx_editor::detect_indentation(&buffer, 4);
         let session = EditorSession::new(
             buffer,
             TUI_MAX_EDITABLE_BYTES,
@@ -98,6 +103,10 @@ impl TuiEditorState {
             pending_chord: srx_kit::PendingChord::new(1500),
             clipboard: None,
             clipboard_history: Vec::new(),
+            indentation,
+            word_wrap: false,
+            trim_trailing_whitespace_on_save: false,
+            ensure_newline_at_eof_on_save: false,
             status_message,
             dirty: false,
             inline_edit: None,
@@ -411,10 +420,11 @@ impl TuiEditorState {
                 detail: "Indent blocked in read-only LargeFileMode.".to_owned(),
             });
         }
+        let indent_unit = self.indentation.indent_unit();
         let (edits, after) = self
             .session
             .cursors
-            .build_indent_edits(&self.session.buffer, indent, "    ")
+            .build_indent_edits(&self.session.buffer, indent, &indent_unit)
             .map_err(|e| TuiError::EditorError {
                 detail: e.to_string(),
             })?;
@@ -436,6 +446,125 @@ impl TuiEditorState {
                 detail: e.to_string(),
             })?;
         self.apply_line_op_edits("editor.join_lines", edits, after)
+    }
+
+    /// Converts leading indentation between spaces and hard tabs.
+    pub fn convert_indentation(&mut self, to_spaces: bool) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Convert indentation blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let edits = srx_editor::build_convert_indentation_edits(
+            &self.session.buffer,
+            to_spaces,
+            self.indentation.tab_size,
+        )
+        .map_err(|e| TuiError::EditorError {
+            detail: e.to_string(),
+        })?;
+        let count = edits.len();
+        self.indentation.use_spaces = to_spaces;
+        if count > 0 {
+            let after =
+                clamp_tui_cursors_after_edits(&self.session.buffer, &self.session.cursors, &edits);
+            self.apply_line_op_edits("editor.convert_indentation", edits, after)?;
+        }
+        self.status_message = format!(
+            "Indentation: {} ({count} line(s) updated).",
+            self.indentation.label()
+        );
+        Ok(count)
+    }
+
+    /// Detects indentation style from the current buffer content.
+    pub fn detect_indentation(&mut self) -> srx_editor::IndentationStyle {
+        let detected =
+            srx_editor::detect_indentation(&self.session.buffer, self.indentation.tab_size);
+        self.indentation = detected;
+        self.status_message = format!("Detected indentation: {}.", detected.label());
+        detected
+    }
+
+    /// Switches buffer line-ending mode (`LF` or `CRLF`).
+    pub fn set_line_ending(
+        &mut self,
+        line_ending: srx_editor::LineEnding,
+    ) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Line ending conversion blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let changed = self
+            .session
+            .buffer
+            .set_line_ending(line_ending)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if changed {
+            self.dirty = true;
+        }
+        self.status_message = format!("Line ending: {line_ending:?}.");
+        Ok(changed)
+    }
+
+    /// Trims trailing ASCII spaces and tabs from every line.
+    pub fn trim_trailing_whitespace(&mut self) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Trim trailing whitespace blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let edits = srx_editor::build_trim_trailing_whitespace_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        let count = edits.len();
+        if count > 0 {
+            let after =
+                clamp_tui_cursors_after_edits(&self.session.buffer, &self.session.cursors, &edits);
+            self.apply_line_op_edits("editor.trim_trailing_whitespace", edits, after)?;
+        }
+        self.status_message = format!("Trimmed trailing whitespace on {count} line(s).");
+        Ok(count)
+    }
+
+    /// Appends a matching final line ending when the buffer is non-empty and lacks one.
+    pub fn ensure_final_newline(&mut self) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Ensure final newline blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let Some(edit) = srx_editor::build_ensure_final_newline_edit(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?
+        else {
+            return Ok(false);
+        };
+        let edits = vec![edit];
+        let after =
+            clamp_tui_cursors_after_edits(&self.session.buffer, &self.session.cursors, &edits);
+        self.apply_line_op_edits("editor.ensure_final_newline", edits, after)?;
+        self.status_message = "Added final newline.".to_owned();
+        Ok(true)
+    }
+
+    /// Toggles soft word wrap inside the TUI editor pane.
+    pub fn toggle_word_wrap(&mut self) -> bool {
+        self.word_wrap = !self.word_wrap;
+        self.status_message = format!(
+            "Word wrap {}.",
+            if self.word_wrap {
+                "enabled"
+            } else {
+                "disabled"
+            }
+        );
+        self.word_wrap
     }
 
     /// Returns all 0-based line indices containing any cursor or spanned by a selection.
@@ -1407,6 +1536,22 @@ impl TuiEditorState {
             self.imported_sublime_snippets.push(snippet);
         }
         self.imported_sublime_color_scheme = bundle.color_schemes.into_iter().last();
+        let prefs = srx_kit::extract_sublime_editor_settings(&bundle.settings);
+        if let Some(sz) = prefs.tab_size {
+            self.indentation.tab_size = sz;
+        }
+        if let Some(use_spaces) = prefs.translate_tabs_to_spaces {
+            self.indentation.use_spaces = use_spaces;
+        }
+        if let Some(wrap) = prefs.word_wrap {
+            self.word_wrap = wrap;
+        }
+        if let Some(trim) = prefs.trim_trailing_whitespace_on_save {
+            self.trim_trailing_whitespace_on_save = trim;
+        }
+        if let Some(eof_nl) = prefs.ensure_newline_at_eof_on_save {
+            self.ensure_newline_at_eof_on_save = eof_nl;
+        }
         let total = self.imported_sublime_rules.len()
             + self.imported_sublime_snippets.len()
             + usize::from(self.imported_sublime_color_scheme.is_some());
@@ -1599,6 +1744,34 @@ impl TuiEditorState {
             "editor.replace_next" | "editor.replace_all" | "goto.symbol" | "goto.line" => {
                 self.status_message = format!("Requested {cmd_id}.");
             }
+            "editor.convert_indentation_to_spaces" => {
+                let _ = self.convert_indentation(true)?;
+            }
+            "editor.convert_indentation_to_tabs" => {
+                let _ = self.convert_indentation(false)?;
+            }
+            "editor.detect_indentation" => {
+                let _ = self.detect_indentation();
+            }
+            "editor.toggle_line_ending" => {
+                let next = match self.session.buffer.encoding().line_ending {
+                    srx_editor::LineEnding::Lf => srx_editor::LineEnding::Crlf,
+                    srx_editor::LineEnding::Crlf => srx_editor::LineEnding::Lf,
+                };
+                let _ = self.set_line_ending(next)?;
+            }
+            "editor.trim_trailing_whitespace" => {
+                let _ = self.trim_trailing_whitespace()?;
+            }
+            "editor.ensure_final_newline" => {
+                let _ = self.ensure_final_newline()?;
+            }
+            "view.toggle_word_wrap" => {
+                let _ = self.toggle_word_wrap();
+            }
+            "view.toggle_minimap" | "view.toggle_sidebar" => {
+                self.status_message = format!("Requested {cmd_id}.");
+            }
             _ => return Ok(None),
         }
         Ok(Some(cmd_id))
@@ -1647,6 +1820,59 @@ impl TuiEditorState {
             .char_to_byte(head)
             .unwrap_or_else(|_| self.session.buffer.len_bytes())
     }
+}
+
+fn clamp_tui_cursors_after_edits(
+    buffer: &RopeBuffer,
+    cursors: &MultiCursorState,
+    edits: &[TextEdit],
+) -> MultiCursorState {
+    let mut spans: Vec<(u64, u64, u64)> = edits
+        .iter()
+        .map(|edit| {
+            let start = buffer.byte_to_char(edit.range.start).map_or(0, |c| c.0);
+            let end = buffer
+                .byte_to_char(edit.range.end)
+                .map_or(start, |c| c.0)
+                .max(start);
+            (start, end, edit.replacement.chars().count() as u64)
+        })
+        .collect();
+    spans.sort_unstable();
+    let new_len = spans
+        .iter()
+        .fold(buffer.len_chars().0, |len, &(start, end, repl)| {
+            len.saturating_sub(end - start).saturating_add(repl)
+        });
+    let map = |offset: CharOffset| -> CharOffset {
+        let mut delta: i128 = 0;
+        for &(start, end, repl) in &spans {
+            if offset.0 <= start {
+                break;
+            }
+            if offset.0 < end {
+                let moved = i128::from(start) + delta + i128::from(repl);
+                return CharOffset(u64::try_from(moved).unwrap_or(0).min(new_len));
+            }
+            delta += i128::from(repl) - i128::from(end - start);
+        }
+        let moved = i128::from(offset.0) + delta;
+        CharOffset(u64::try_from(moved).unwrap_or(0).min(new_len))
+    };
+    let mut after = MultiCursorState {
+        primary: cursors.primary,
+        selections: cursors
+            .selections
+            .iter()
+            .map(|sel| CursorSelection {
+                anchor: map(sel.anchor),
+                head: map(sel.head),
+                preferred_col: sel.preferred_col,
+            })
+            .collect(),
+    };
+    after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+    after
 }
 
 fn canonicalize_tui_chord(raw: &str) -> String {
@@ -2073,6 +2299,38 @@ foreground = "#333333"
         let count = red.replace_all_literal("foo", "qux", false, true, true)?;
         assert_eq!(count, 2);
         assert_eq!(red.text(), "Qux bar qux foobar");
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5l_indentation_eol_whitespace_and_settings() -> Result<(), TuiError> {
+        let mut ed = TuiEditorState::open_text("main.rs", "\talpha   \n\t\tbeta\t");
+        assert!(!ed.indentation.use_spaces);
+        assert_eq!(ed.convert_indentation(true)?, 2);
+        assert!(ed.indentation.use_spaces);
+        assert!(ed.set_line_ending(srx_editor::LineEnding::Crlf)?);
+        assert_eq!(ed.trim_trailing_whitespace()?, 2);
+        assert!(ed.ensure_final_newline()?);
+        assert_eq!(
+            ed.session.buffer.to_bytes(),
+            b"    alpha\r\n        beta\r\n"
+        );
+        assert!(ed.toggle_word_wrap());
+
+        let bundle_toml = r#"
+[settings]
+tab_size = 2
+translate_tabs_to_spaces = false
+word_wrap = false
+trim_trailing_white_space_on_save = true
+ensure_newline_at_eof_on_save = true
+"#;
+        assert_eq!(ed.load_sublime_bundle_toml(bundle_toml)?, 0);
+        assert_eq!(ed.indentation.tab_size, 2);
+        assert!(!ed.indentation.use_spaces);
+        assert!(!ed.word_wrap);
+        assert!(ed.trim_trailing_whitespace_on_save);
+        assert!(ed.ensure_newline_at_eof_on_save);
         Ok(())
     }
 }

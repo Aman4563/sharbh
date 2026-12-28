@@ -5,14 +5,16 @@ use crate::security::{MAX_MARKDOWN_PREVIEW_BYTES, PreviewRenderOutput, PreviewRe
 use srx_editor::search_workspace_fs;
 use srx_editor::{
     ByteOffset, CursorSelection, DeclarativeMacro, DefaultModalEngine, DeleteDir, DiffOp,
-    EditorDiagnostic, EditorMacroOp, EditorSession, FoldIndex, GitIgnoreRules, KeymapMode,
-    LineEnding, MAX_MACRO_FUEL_MS, MAX_MULTI_CURSOR_LIMIT, MAX_UNDO_BYTES, MacroRecorder,
-    MacroReplayError, ModalEngine, ModalKey, ModalOutcome, ModelineSettings, MonotonicClock,
-    MotionUnit, MultiBuffer, MultiCursorState, ReplaceOptions, ReplaceReport, RopeBuffer,
-    SearchMatch, SearchQuery, SoftUndoStack, TextBuffer, TextEdit, TokenQuality, TokenSpan,
-    TokenStore, UndoTree, WorkspaceSearchConfig, WorkspaceSearchMatch, WorkspaceSearchStats,
-    auto_close_pair, compute_auto_indent, compute_line_diff, find_matching_bracket,
-    is_likely_binary, parse_modeline, score_fuzzy, search_buffer,
+    EditorDiagnostic, EditorMacroOp, EditorSession, FoldIndex, GitIgnoreRules, IndentationStyle,
+    KeymapMode, LineEnding, MAX_MACRO_FUEL_MS, MAX_MULTI_CURSOR_LIMIT, MAX_UNDO_BYTES,
+    MacroRecorder, MacroReplayError, ModalEngine, ModalKey, ModalOutcome, ModelineSettings,
+    MonotonicClock, MotionUnit, MultiBuffer, MultiCursorState, ReplaceOptions, ReplaceReport,
+    RopeBuffer, SearchMatch, SearchQuery, SoftUndoStack, TextBuffer, TextEdit, TokenQuality,
+    TokenSpan, TokenStore, UndoTree, WorkspaceSearchConfig, WorkspaceSearchMatch,
+    WorkspaceSearchStats, auto_close_pair, build_convert_indentation_edits,
+    build_ensure_final_newline_edit, build_trim_trailing_whitespace_edits, compute_auto_indent,
+    compute_line_diff, detect_indentation, find_matching_bracket, is_likely_binary, parse_modeline,
+    score_fuzzy, search_buffer,
 };
 use srx_kit::{SurfaceError, WorkspaceSplitState};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
@@ -22,6 +24,59 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+fn map_cursors_after_edits(
+    buffer: &RopeBuffer,
+    cursors: &MultiCursorState,
+    edits: &[TextEdit],
+) -> MultiCursorState {
+    let mut spans: Vec<(u64, u64, u64)> = edits
+        .iter()
+        .map(|edit| {
+            let start = buffer.byte_to_char(edit.range.start).map_or(0, |c| c.0);
+            let end = buffer
+                .byte_to_char(edit.range.end)
+                .map_or(start, |c| c.0)
+                .max(start);
+            (start, end, edit.replacement.chars().count() as u64)
+        })
+        .collect();
+    spans.sort_unstable();
+    let new_len = spans
+        .iter()
+        .fold(buffer.len_chars().0, |len, &(start, end, repl)| {
+            len.saturating_sub(end - start).saturating_add(repl)
+        });
+    let map = |offset: CharOffset| -> CharOffset {
+        let mut delta: i128 = 0;
+        for &(start, end, repl) in &spans {
+            if offset.0 <= start {
+                break;
+            }
+            if offset.0 < end {
+                let moved = i128::from(start) + delta + i128::from(repl);
+                return CharOffset(u64::try_from(moved).unwrap_or(0).min(new_len));
+            }
+            delta += i128::from(repl) - i128::from(end - start);
+        }
+        let moved = i128::from(offset.0) + delta;
+        CharOffset(u64::try_from(moved).unwrap_or(0).min(new_len))
+    };
+    let mut after = MultiCursorState {
+        primary: cursors.primary,
+        selections: cursors
+            .selections
+            .iter()
+            .map(|sel| CursorSelection {
+                anchor: map(sel.anchor),
+                head: map(sel.head),
+                preferred_col: sel.preferred_col,
+            })
+            .collect(),
+    };
+    after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+    after
+}
 
 /// Maximum number of files indexed by [`WorkspaceExplorer::scan_dir`].
 pub const MAX_WORKSPACE_FILES: usize = 2_048;
@@ -589,6 +644,9 @@ pub struct EditorDocument {
     pub derived_token_lines: usize,
     pub diagnostics: Vec<EditorDiagnostic>,
     pub modeline: Option<ModelineSettings>,
+    pub indentation: IndentationStyle,
+    pub trim_trailing_whitespace_on_save: bool,
+    pub ensure_newline_at_eof_on_save: bool,
     pub gutter_marks: BTreeMap<usize, GutterMarkKind>,
     pub session: EditorSession,
     pub expected_blake3: [u8; 32],
@@ -620,6 +678,15 @@ impl EditorDocument {
         let tail_start = all_lines.len().saturating_sub(5);
         let parsed_modeline = parse_modeline(&all_lines[..head_end], &all_lines[tail_start..]);
         let modeline = (parsed_modeline != ModelineSettings::default()).then_some(parsed_modeline);
+        let mut indentation = detect_indentation(&buffer, 4);
+        if let Some(m) = &modeline {
+            if let Some(sz) = m.tab_size.and_then(|v| u8::try_from(v).ok()) {
+                indentation.tab_size = sz.clamp(1, 16);
+            }
+            if let Some(hard_tabs) = m.hard_tabs {
+                indentation.use_spaces = !hard_tabs;
+            }
+        }
         let expected_blake3 = *blake3::hash(&bytes).as_bytes();
         let session = EditorSession::new(
             buffer.clone(),
@@ -646,6 +713,9 @@ impl EditorDocument {
             derived_token_lines: 0,
             diagnostics: Vec::new(),
             modeline,
+            indentation,
+            trim_trailing_whitespace_on_save: false,
+            ensure_newline_at_eof_on_save: false,
             gutter_marks: BTreeMap::new(),
             session,
             expected_blake3,
@@ -1015,7 +1085,11 @@ impl EditorDocument {
             LineEnding::Lf => "\n",
             LineEnding::Crlf => "\r\n",
         };
-        let indent = compute_auto_indent(trimmed, 4, true);
+        let indent = compute_auto_indent(
+            trimmed,
+            usize::from(self.indentation.tab_size.clamp(1, 16)),
+            self.indentation.use_spaces,
+        );
         let payload = format!("{eol}{indent}");
         let before = self.cursors.clone();
         let (edits, after) = self
@@ -1499,9 +1573,10 @@ impl EditorDocument {
         }
         self.sync_single_caret_if_line_col_moved();
         self.push_soft_undo();
+        let indent_unit = self.indentation.indent_unit();
         let (edits, after) = self
             .cursors
-            .build_indent_edits(&self.buffer, indent, "    ")
+            .build_indent_edits(&self.buffer, indent, &indent_unit)
             .map_err(|e| SurfaceError::Platform(e.to_string()))?;
         let label = if indent {
             "editor.indent_lines"
@@ -1523,6 +1598,110 @@ impl EditorDocument {
             .build_join_lines_edits(&self.buffer)
             .map_err(|e| SurfaceError::Platform(e.to_string()))?;
         self.apply_cursor_edit_batch("editor.join_lines", edits, after)
+    }
+
+    /// Returns a compact indentation badge such as `"Spaces: 4"` or `"Tabs: 4"`.
+    pub fn indentation_label(&self) -> String {
+        self.indentation.label()
+    }
+
+    /// Updates indentation preferences for this document without rewriting existing text.
+    pub fn set_indentation(&mut self, use_spaces: bool, tab_size: u8) {
+        self.indentation = IndentationStyle {
+            use_spaces,
+            tab_size,
+        }
+        .normalized();
+    }
+
+    /// Detects indentation from buffer content and updates this document's style.
+    pub fn detect_and_apply_indentation(&mut self) -> IndentationStyle {
+        let detected = detect_indentation(&self.buffer, self.indentation.tab_size);
+        self.indentation = detected;
+        detected
+    }
+
+    /// Converts leading indentation in the buffer between spaces and hard tabs.
+    pub fn convert_indentation(
+        &mut self,
+        to_spaces: bool,
+        kiosk_tv: bool,
+    ) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let edits =
+            build_convert_indentation_edits(&self.buffer, to_spaces, self.indentation.tab_size)
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let count = edits.len();
+        self.indentation.use_spaces = to_spaces;
+        if count > 0 {
+            self.push_soft_undo();
+            let after = map_cursors_after_edits(&self.buffer, &self.cursors, &edits);
+            let label = if to_spaces {
+                "editor.convert_indentation_to_spaces"
+            } else {
+                "editor.convert_indentation_to_tabs"
+            };
+            self.apply_cursor_edit_batch(label, edits, after)?;
+        }
+        Ok(count)
+    }
+
+    /// Switches the document line-ending mode (`LF` or `CRLF`) and marks dirty if changed.
+    pub fn set_line_ending(
+        &mut self,
+        line_ending: LineEnding,
+        kiosk_tv: bool,
+    ) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let changed = self
+            .buffer
+            .set_line_ending(line_ending)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if changed {
+            self.dirty = true;
+            self.derived_dirty = true;
+        }
+        Ok(changed)
+    }
+
+    /// Removes trailing ASCII spaces and tabs across all lines with atomic Undo.
+    pub fn trim_trailing_whitespace(&mut self, kiosk_tv: bool) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let edits = build_trim_trailing_whitespace_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let count = edits.len();
+        if count > 0 {
+            self.push_soft_undo();
+            let after = map_cursors_after_edits(&self.buffer, &self.cursors, &edits);
+            self.apply_cursor_edit_batch("editor.trim_trailing_whitespace", edits, after)?;
+        }
+        Ok(count)
+    }
+
+    /// Appends a final line ending matching the document mode if non-empty and missing one.
+    pub fn ensure_final_newline(&mut self, kiosk_tv: bool) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let Some(edit) = build_ensure_final_newline_edit(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        self.push_soft_undo();
+        let edits = vec![edit];
+        let after = map_cursors_after_edits(&self.buffer, &self.cursors, &edits);
+        self.apply_cursor_edit_batch("editor.ensure_final_newline", edits, after)?;
+        Ok(true)
     }
 
     /// Expands every selection to full line(s), advancing by one line on repeat presses.
@@ -2257,7 +2436,8 @@ impl EditorDocument {
             }
             EditorMacroOp::Reindent => {
                 let range = ByteOffset(0)..self.buffer.len_bytes();
-                let edits = srx_editor::reindent_edits(&self.buffer, range, "    ")
+                let indent_unit = self.indentation.indent_unit();
+                let edits = srx_editor::reindent_edits(&self.buffer, range, &indent_unit)
                     .map_err(|e| SurfaceError::Platform(e.to_string()))?;
                 let changed = edits.iter().any(|edit| {
                     self.buffer.slice_utf8(edit.range.clone()).ok().as_deref()
@@ -2581,6 +2761,12 @@ impl EditorDocument {
                 self.rel_path
             )));
         }
+        if self.trim_trailing_whitespace_on_save {
+            let _ = self.trim_trailing_whitespace(kiosk_tv)?;
+        }
+        if self.ensure_newline_at_eof_on_save {
+            let _ = self.ensure_final_newline(kiosk_tv)?;
+        }
         let bytes = self.buffer.to_bytes();
         let matcher = LinearSecretMatcher::default();
         if let ScrubStatus::SecretFound { .. } = matcher.scan(&bytes) {
@@ -2647,6 +2833,12 @@ impl EditorDocument {
                 "protected path write denied: {}",
                 self.rel_path
             )));
+        }
+        if self.trim_trailing_whitespace_on_save {
+            let _ = self.trim_trailing_whitespace(kiosk_tv)?;
+        }
+        if self.ensure_newline_at_eof_on_save {
+            let _ = self.ensure_final_newline(kiosk_tv)?;
         }
         let bytes = self.buffer.to_bytes();
         let matcher = LinearSecretMatcher::default();
@@ -3312,6 +3504,7 @@ impl WorkspaceWorkbenchState {
                 MAX_MULTI_CURSOR_LIMIT,
                 20,
             );
+            let indentation = detect_indentation(&buffer, 4);
             let doc = EditorDocument {
                 rel_path: rel_path.clone(),
                 buffer,
@@ -3330,6 +3523,9 @@ impl WorkspaceWorkbenchState {
                 derived_token_lines: 0,
                 diagnostics: Vec::new(),
                 modeline: None,
+                indentation,
+                trim_trailing_whitespace_on_save: false,
+                ensure_newline_at_eof_on_save: false,
                 gutter_marks: BTreeMap::new(),
                 session,
                 expected_blake3,
@@ -3472,6 +3668,9 @@ mod tests {
             derived_token_lines: 0,
             diagnostics: Vec::new(),
             modeline: None,
+            indentation: IndentationStyle::default(),
+            trim_trailing_whitespace_on_save: false,
+            ensure_newline_at_eof_on_save: false,
             gutter_marks: BTreeMap::new(),
             session,
             expected_blake3: expected_hash,
@@ -3614,5 +3813,35 @@ mod tests {
         assert!(doc.derived_token_lines >= 350);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wave5l_editor_document_hygiene_and_save_hooks() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!("srx-ws-wave5l-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("sample.rs"), "\talpha   \n\t\tbeta\t")?;
+
+        let mut doc = EditorDocument::open_confined(&dir, "sample.rs")?;
+        assert!(!doc.indentation.use_spaces);
+        assert_eq!(doc.indentation_label(), "Tabs: 4");
+
+        assert_eq!(doc.convert_indentation(true, false)?, 2);
+        assert_eq!(doc.indentation_label(), "Spaces: 4");
+        assert!(doc.set_line_ending(LineEnding::Crlf, false)?);
+        assert_eq!(doc.encoding_label(), "UTF-8 CRLF");
+        assert!(matches!(
+            doc.trim_trailing_whitespace(true),
+            Err(SurfaceError::TvKioskReadOnly)
+        ));
+
+        doc.trim_trailing_whitespace_on_save = true;
+        doc.ensure_newline_at_eof_on_save = true;
+        let _ = doc.save_confined(&dir, false)?;
+        let saved = std::fs::read(&dir.join("sample.rs"))?;
+        assert_eq!(saved, b"    alpha\r\n        beta\r\n");
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 }
