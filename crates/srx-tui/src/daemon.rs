@@ -217,8 +217,12 @@ impl DaemonBridge {
     #[cfg(unix)]
     fn connect_fresh(&self) -> Result<LocalRpcClient, String> {
         let sock = self.state_dir.join("client.sock");
-        LocalRpcClient::connect(&sock, SocketPlane::Client)
-            .map_err(|e| format!("cannot connect to srxd at {}: {e}", sock.display()))
+        LocalRpcClient::connect_with_caps(
+            &sock,
+            SocketPlane::Client,
+            srx_proto::CapFlags::PTY_CURSOR_V1.bits(),
+        )
+        .map_err(|e| format!("cannot connect to srxd at {}: {e}", sock.display()))
     }
 
     #[cfg(unix)]
@@ -1543,7 +1547,7 @@ impl DaemonBridge {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
-    /// Sends `CMD_SESSION_SPAWN` (`0x0050`) to `srxd`'s `client.sock`.
+    /// Sends `CMD_SESSION_SPAWN` (`0x0040`) to `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn spawn_session(&self, req: &SessionSpawnReq) -> Result<LiveSessionInfo, String> {
         self.call_json(CMD_SESSION_SPAWN, req)
@@ -1554,7 +1558,7 @@ impl DaemonBridge {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
-    /// Sends `CMD_SESSION_READ` (`0x0053`) to `srxd`'s `client.sock`.
+    /// Sends `CMD_SESSION_READ` (`0x0043`) to `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn read_session(&self, req: &SessionReadReq) -> Result<SessionReadResp, String> {
         self.call_json(CMD_SESSION_READ, req)
@@ -1565,7 +1569,73 @@ impl DaemonBridge {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
-    /// Sends `CMD_SESSION_WRITE` (`0x0052`) to `srxd`'s `client.sock`.
+    /// Reads PTY output via `CMD_SESSION_READ_V2` (`0x0046`) when `PTY_CURSOR_V1` is negotiated,
+    /// falling back to projected `CMD_SESSION_READ` (`0x0043`) for legacy daemons.
+    #[cfg(unix)]
+    pub fn read_session_v2(
+        &self,
+        session_id: &str,
+        tracker: &mut srx_kit::TerminalCursorTracker,
+        max_bytes: Option<u32>,
+    ) -> Result<(srx_proto::SessionReadV2Resp, srx_kit::CursorUpdate), String> {
+        let after_seq = tracker.after_seq();
+        let expected_generation = tracker.expected_generation();
+        let resp: srx_proto::SessionReadV2Resp = self.with_client(|client| {
+            let negotiated =
+                client.negotiated_caps() & srx_proto::CapFlags::PTY_CURSOR_V1.bits() != 0;
+            if negotiated {
+                let req = srx_proto::SessionReadV2Req {
+                    session_id: session_id.to_owned(),
+                    after_seq,
+                    expected_generation,
+                    max_bytes,
+                };
+                let body = serde_json::to_vec(&req)
+                    .map_err(|e| format!("encode SessionReadV2Req: {e}"))?;
+                let raw = client
+                    .call_raw(srx_proto::CMD_SESSION_READ_V2, body)
+                    .map_err(|e| format!("CMD_SESSION_READ_V2 failed: {e}"))?;
+                serde_json::from_slice(&raw).map_err(|e| format!("decode SessionReadV2Resp: {e}"))
+            } else {
+                let req = SessionReadReq {
+                    session_id: session_id.to_owned(),
+                    after_seq,
+                    max_bytes: max_bytes.map(|n| n as usize),
+                };
+                let body =
+                    serde_json::to_vec(&req).map_err(|e| format!("encode SessionReadReq: {e}"))?;
+                let raw = client
+                    .call_raw(CMD_SESSION_READ, body)
+                    .map_err(|e| format!("CMD_SESSION_READ failed: {e}"))?;
+                let v1: SessionReadResp = serde_json::from_slice(&raw)
+                    .map_err(|e| format!("decode SessionReadResp: {e}"))?;
+                Ok(srx_proto::SessionReadV2Resp {
+                    session_id: v1.session_id,
+                    generation: 0,
+                    next_seq: v1.next_seq,
+                    oldest_available_seq: 0,
+                    truncated: false,
+                    data_utf8: v1.data_utf8,
+                    alive: v1.alive,
+                    exit_code: v1.exit_code,
+                })
+            }
+        })?;
+        let update = tracker.apply(&resp);
+        Ok((resp, update))
+    }
+
+    #[cfg(not(unix))]
+    pub fn read_session_v2(
+        &self,
+        _session_id: &str,
+        _tracker: &mut srx_kit::TerminalCursorTracker,
+        _max_bytes: Option<u32>,
+    ) -> Result<(srx_proto::SessionReadV2Resp, srx_kit::CursorUpdate), String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Sends `CMD_SESSION_WRITE` (`0x0042`) to `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn write_session(&self, req: &SessionWriteReq) -> Result<(), String> {
         self.call_raw_ack(CMD_SESSION_WRITE, req)
@@ -1576,7 +1646,7 @@ impl DaemonBridge {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
-    /// Sends `CMD_SESSION_KILL` (`0x0055`) to `srxd`'s `client.sock`.
+    /// Sends `CMD_SESSION_KILL` (`0x0045`) to `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn kill_session(&self, req: &SessionKillReq) -> Result<(), String> {
         self.call_raw_ack(CMD_SESSION_KILL, req)
@@ -1587,7 +1657,7 @@ impl DaemonBridge {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
-    /// Sends `CMD_APPROVAL_DECIDE` (`0x0061`) to `srxd`'s `client.sock`.
+    /// Sends `CMD_APPROVAL_DECIDE` (`0x0051`) to `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn decide_approval(
         &self,
@@ -1604,7 +1674,7 @@ impl DaemonBridge {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
-    /// Sends `CMD_GATE_LIST` (`0x004A`) to `srxd`'s `client.sock`.
+    /// Sends `CMD_GATE_LIST` (`0x003B`) to `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn list_gates(&self, run_id: &str) -> Result<Vec<GateRecord>, String> {
         self.call_json(
@@ -1620,7 +1690,7 @@ impl DaemonBridge {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
-    /// Sends `CMD_GATE_RESOLVE` (`0x0049`) to `srxd`'s `client.sock`.
+    /// Sends `CMD_GATE_RESOLVE` (`0x003A`) to `srxd`'s `client.sock`.
     #[cfg(unix)]
     pub fn resolve_gate(&self, req: &GateResolveReq) -> Result<GateResolveResp, String> {
         self.call_json(CMD_GATE_RESOLVE, req)
@@ -5208,5 +5278,172 @@ mod approval_binding_tests {
         stop.store(true, Ordering::Release);
         let _ = server.join();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_session_v2_uses_negotiated_v2_and_falls_back_to_v1_projection() {
+        use srx_kit::{CursorResetReason, CursorUpdate, TerminalCursorTracker};
+        use srx_proto::{
+            CapFlags, ClientHello, FrameFlags, KIND_SERVER_HELLO, ProtoVersion, RpcEnvelope,
+            ServerHello, StreamSeqTracker, read_wire_frame, write_wire_frame,
+        };
+        use std::os::unix::net::UnixListener;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+        fn spawn_mock_pty_server(
+            name: &str,
+            caps: u64,
+        ) -> (
+            PathBuf,
+            Arc<AtomicBool>,
+            Arc<AtomicU64>,
+            std::thread::JoinHandle<()>,
+        ) {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let dir = std::env::temp_dir().join(format!("srx-tui-{name}-{nanos}"));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+            let sock = dir.join("client.sock");
+            let listener = UnixListener::bind(&sock).unwrap_or_else(|e| panic!("bind: {e}"));
+            let _ = listener.set_nonblocking(true);
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_c = Arc::clone(&stop);
+            let generation = Arc::new(AtomicU64::new(7));
+            let gen_c = Arc::clone(&generation);
+            let handle = std::thread::spawn(move || {
+                while !stop_c.load(Ordering::Acquire) {
+                    let Ok((mut stream, _)) = listener.accept() else {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    };
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                    let mut rx = StreamSeqTracker::new();
+                    let Ok((_h, hello_env)) = read_wire_frame(&mut stream, true, &mut rx) else {
+                        continue;
+                    };
+                    let offered = postcard::from_bytes::<ClientHello>(&hello_env.body_bytes)
+                        .map(|h| h.client_caps)
+                        .unwrap_or(0);
+                    let sh = ServerHello {
+                        negotiated: ProtoVersion::CURRENT,
+                        daemon_nonce: [3u8; 32],
+                        requires_reconnect_mac: false,
+                        session_caps: offered & caps,
+                    };
+                    let sh_env = RpcEnvelope {
+                        proto_version: ProtoVersion::CURRENT,
+                        kind: KIND_SERVER_HELLO,
+                        body_bytes: postcard::to_allocvec(&sh).unwrap_or_default(),
+                        ext_bytes: Vec::new(),
+                    };
+                    if write_wire_frame(
+                        &mut stream,
+                        SocketPlane::Client,
+                        FrameFlags::empty(),
+                        0,
+                        &sh_env,
+                        true,
+                    )
+                    .is_err()
+                    {
+                        continue;
+                    }
+                    if read_wire_frame(&mut stream, true, &mut rx).is_err() {
+                        continue;
+                    }
+                    let mut send_seq = 1u64;
+                    while let Ok((_h, env)) = read_wire_frame(&mut stream, false, &mut rx) {
+                        let body = match env.kind {
+                            srx_proto::CMD_SESSION_READ_V2 => {
+                                serde_json::to_vec(&srx_proto::SessionReadV2Resp {
+                                    session_id: "sess-1".into(),
+                                    generation: gen_c.load(Ordering::Acquire),
+                                    next_seq: 4,
+                                    oldest_available_seq: 0,
+                                    truncated: false,
+                                    data_utf8: "ok".into(),
+                                    alive: true,
+                                    exit_code: None,
+                                })
+                                .unwrap_or_default()
+                            }
+                            CMD_SESSION_READ => serde_json::to_vec(&SessionReadResp {
+                                session_id: "sess-1".into(),
+                                next_seq: 2,
+                                data_utf8: "legacy".into(),
+                                alive: true,
+                                exit_code: None,
+                            })
+                            .unwrap_or_default(),
+                            _ => b"{}".to_vec(),
+                        };
+                        let resp = RpcEnvelope {
+                            proto_version: ProtoVersion::CURRENT,
+                            kind: env.kind,
+                            body_bytes: body,
+                            ext_bytes: Vec::new(),
+                        };
+                        if write_wire_frame(
+                            &mut stream,
+                            SocketPlane::Client,
+                            FrameFlags::empty(),
+                            send_seq,
+                            &resp,
+                            false,
+                        )
+                        .is_err()
+                        {
+                            break;
+                        }
+                        send_seq += 1;
+                    }
+                }
+            });
+            (dir, stop, generation, handle)
+        }
+
+        // 1. Negotiated v2 path detects generation reset.
+        let (dir_v2, stop_v2, gen_v2, h_v2) =
+            spawn_mock_pty_server("pty-v2", CapFlags::PTY_CURSOR_V1.bits());
+        let bridge_v2 = DaemonBridge::new(dir_v2.clone());
+        let mut tracker = TerminalCursorTracker::new();
+        let (r1, u1) = bridge_v2
+            .read_session_v2("sess-1", &mut tracker, Some(4096))
+            .unwrap_or_else(|e| panic!("v2 read1: {e}"));
+        assert_eq!(r1.generation, 7);
+        assert_eq!(u1, CursorUpdate::Append);
+        gen_v2.store(8, Ordering::Release);
+        let (r2, u2) = bridge_v2
+            .read_session_v2("sess-1", &mut tracker, Some(4096))
+            .unwrap_or_else(|e| panic!("v2 read2: {e}"));
+        assert_eq!(r2.generation, 8);
+        assert_eq!(
+            u2,
+            CursorUpdate::Reset(CursorResetReason::GenerationChanged)
+        );
+        stop_v2.store(true, Ordering::Release);
+        let _ = h_v2.join();
+        let _ = std::fs::remove_dir_all(&dir_v2);
+
+        // 2. Legacy daemon without PTY_CURSOR_V1 projects v1 CMD_SESSION_READ cleanly.
+        let (dir_v1, stop_v1, _gen_v1, h_v1) = spawn_mock_pty_server("pty-v1", 0);
+        let bridge_v1 = DaemonBridge::new(dir_v1.clone());
+        let mut tracker_v1 = TerminalCursorTracker::new();
+        let (rv1, uv1) = bridge_v1
+            .read_session_v2("sess-1", &mut tracker_v1, Some(4096))
+            .unwrap_or_else(|e| panic!("v1 fallback: {e}"));
+        assert_eq!(rv1.generation, 0);
+        assert_eq!(rv1.data_utf8, "legacy");
+        assert_eq!(uv1, CursorUpdate::Append);
+        stop_v1.store(true, Ordering::Release);
+        let _ = h_v1.join();
+        let _ = std::fs::remove_dir_all(&dir_v1);
     }
 }

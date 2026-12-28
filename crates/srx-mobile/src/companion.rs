@@ -422,6 +422,7 @@ pub struct PredictiveTerminalState {
     pub ctrl_latched: bool,
     pub alt_latched: bool,
     pub meta_latched: bool,
+    pub cursor: srx_kit::TerminalCursorTracker,
 }
 
 impl Drop for PredictiveTerminalState {
@@ -487,6 +488,30 @@ impl PredictiveTerminalState {
         self.alt_latched = false;
         self.meta_latched = false;
         out
+    }
+
+    /// Applies a `CMD_SESSION_READ_V2` response, zeroizing buffers on cursor reset.
+    pub fn apply_session_read_v2(
+        &mut self,
+        resp: &srx_proto::SessionReadV2Resp,
+    ) -> srx_kit::CursorUpdate {
+        let update = self.cursor.apply(resp);
+        match update {
+            srx_kit::CursorUpdate::Reset(_) => {
+                self.confirmed.zeroize();
+                self.confirmed.clear();
+                self.speculative.zeroize();
+                self.speculative.clear();
+                if !resp.data_utf8.is_empty() {
+                    let _ = self.reconcile_daemon_echo(&resp.data_utf8);
+                }
+            }
+            srx_kit::CursorUpdate::Append => {
+                let _ = self.reconcile_daemon_echo(&resp.data_utf8);
+            }
+            srx_kit::CursorUpdate::StateChange | srx_kit::CursorUpdate::Idle => {}
+        }
+        update
     }
 }
 
@@ -4976,5 +5001,57 @@ mod sse_and_escape_tests {
         let mut target = OfflineDraftQueue::new();
         assert!(target.open_encrypted_drafts(&bad_blob, &key_mat).is_err());
         assert_eq!(target.len(), 0);
+    }
+
+    #[test]
+    fn predictive_terminal_state_apply_session_read_v2_zeroizes_on_reset() {
+        let mut st = PredictiveTerminalState::default();
+        st.push_speculative("echo");
+        let r1 = srx_proto::SessionReadV2Resp {
+            session_id: "s1".into(),
+            generation: 1,
+            next_seq: 4,
+            oldest_available_seq: 0,
+            truncated: false,
+            data_utf8: "ec".into(),
+            alive: true,
+            exit_code: None,
+        };
+        assert_eq!(st.apply_session_read_v2(&r1), srx_kit::CursorUpdate::Append);
+        assert_eq!(st.confirmed, "ec");
+        assert_eq!(st.speculative, "ho");
+
+        let r_reset = srx_proto::SessionReadV2Resp {
+            session_id: "s1".into(),
+            generation: 2,
+            next_seq: 3,
+            oldest_available_seq: 0,
+            truncated: false,
+            data_utf8: "fresh".into(),
+            alive: true,
+            exit_code: None,
+        };
+        assert_eq!(
+            st.apply_session_read_v2(&r_reset),
+            srx_kit::CursorUpdate::Reset(srx_kit::CursorResetReason::GenerationChanged)
+        );
+        assert_eq!(st.confirmed, "fresh");
+        assert!(st.speculative.is_empty());
+
+        let r_huge = srx_proto::SessionReadV2Resp {
+            session_id: "s1".into(),
+            generation: 2,
+            next_seq: 100,
+            oldest_available_seq: 0,
+            truncated: false,
+            data_utf8: "x".repeat(MAX_PREDICTIVE_CONFIRMED_BYTES + 1024),
+            alive: true,
+            exit_code: None,
+        };
+        assert_eq!(
+            st.apply_session_read_v2(&r_huge),
+            srx_kit::CursorUpdate::Append
+        );
+        assert_eq!(st.confirmed.len(), MAX_PREDICTIVE_CONFIRMED_BYTES);
     }
 }

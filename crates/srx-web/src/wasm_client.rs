@@ -106,6 +106,8 @@ pub struct GlyphGrid {
     rows: u16,
     cells: Vec<GlyphCell>,
     dirty_rows: Vec<bool>,
+    cursor_col: u16,
+    cursor_row: u16,
 }
 
 impl GlyphGrid {
@@ -119,6 +121,94 @@ impl GlyphGrid {
             rows: clamped_rows,
             cells: vec![GlyphCell::default(); total],
             dirty_rows: vec![false; usize::from(clamped_rows)],
+            cursor_col: 0,
+            cursor_row: 0,
+        }
+    }
+
+    /// Clears all cells to defaults, marks every row dirty, and resets the stream cursor.
+    pub fn clear(&mut self) {
+        self.cells.fill(GlyphCell::default());
+        self.dirty_rows.fill(true);
+        self.cursor_col = 0;
+        self.cursor_row = 0;
+    }
+
+    fn scroll_up_one_row(&mut self) {
+        let cols = usize::from(self.cols);
+        let rows = usize::from(self.rows);
+        if rows <= 1 {
+            self.cells.fill(GlyphCell::default());
+        } else {
+            self.cells.copy_within(cols..cols * rows, 0);
+            self.cells[cols * (rows - 1)..cols * rows].fill(GlyphCell::default());
+        }
+        self.dirty_rows.fill(true);
+    }
+
+    /// Appends UTF-8 terminal stream output at the tracked cursor with wrapping and scrolling.
+    pub fn write_utf8_stream(&mut self, text: &str, fg_rgba: [u8; 4]) {
+        let default_bg = GlyphCell::default().bg_rgba;
+        for ch in text.chars() {
+            match ch {
+                '\r' => self.cursor_col = 0,
+                '\n' => {
+                    self.cursor_col = 0;
+                    if self.cursor_row.saturating_add(1) < self.rows {
+                        self.cursor_row = self.cursor_row.saturating_add(1);
+                    } else {
+                        self.scroll_up_one_row();
+                    }
+                }
+                '\t' => {
+                    let next_stop = (self.cursor_col / 4).saturating_add(1).saturating_mul(4);
+                    if next_stop >= self.cols {
+                        self.cursor_col = 0;
+                        if self.cursor_row.saturating_add(1) < self.rows {
+                            self.cursor_row = self.cursor_row.saturating_add(1);
+                        } else {
+                            self.scroll_up_one_row();
+                        }
+                    } else {
+                        self.cursor_col = next_stop;
+                    }
+                }
+                c if c.is_control() => {}
+                c => {
+                    let w = srx_kit::text::char_display_width(c) as u16;
+                    if w == 0 {
+                        continue;
+                    }
+                    if self.cursor_col.saturating_add(w) > self.cols {
+                        self.cursor_col = 0;
+                        if self.cursor_row.saturating_add(1) < self.rows {
+                            self.cursor_row = self.cursor_row.saturating_add(1);
+                        } else {
+                            self.scroll_up_one_row();
+                        }
+                    }
+                    let cell = GlyphCell {
+                        ch: c,
+                        fg_rgba,
+                        bg_rgba: default_bg,
+                        ..GlyphCell::default()
+                    };
+                    self.set_cell(self.cursor_col, self.cursor_row, cell);
+                    if w == 2 && self.cursor_col.saturating_add(1) < self.cols {
+                        self.set_cell(
+                            self.cursor_col + 1,
+                            self.cursor_row,
+                            GlyphCell {
+                                ch: ' ',
+                                fg_rgba,
+                                bg_rgba: default_bg,
+                                ..GlyphCell::default()
+                            },
+                        );
+                    }
+                    self.cursor_col = self.cursor_col.saturating_add(w).min(self.cols);
+                }
+            }
         }
     }
 
@@ -182,6 +272,8 @@ impl GlyphGrid {
         self.rows = new_rows;
         self.cells = next;
         self.dirty_rows = vec![true; usize::from(new_rows)];
+        self.cursor_col = self.cursor_col.min(new_cols.saturating_sub(1));
+        self.cursor_row = self.cursor_row.min(new_rows.saturating_sub(1));
     }
 
     /// Writes UTF-8 text horizontally from `(col, row)`, stepping by Unicode display width.
@@ -765,6 +857,7 @@ pub struct WebClientRuntime {
     pub morph_slider: MorphSliderState,
     pub host_snapshot: HostCapabilitySnapshot,
     pub effect_intent: EffectIntent,
+    pub terminal_cursor: srx_kit::TerminalCursorTracker,
     last_morph_now_ms: u64,
 }
 
@@ -832,8 +925,31 @@ impl WebClientRuntime {
             morph_slider,
             host_snapshot,
             effect_intent,
+            terminal_cursor: srx_kit::TerminalCursorTracker::new(),
             last_morph_now_ms: 0,
         }
+    }
+
+    /// Applies a `CMD_SESSION_READ_V2` response to the glyph grid and cursor tracker.
+    pub fn apply_terminal_read_v2(
+        &mut self,
+        resp: &srx_proto::SessionReadV2Resp,
+    ) -> srx_kit::CursorUpdate {
+        let fg = GlyphCell::default().fg_rgba;
+        let update = self.terminal_cursor.apply(resp);
+        match update {
+            srx_kit::CursorUpdate::Reset(_) => {
+                self.grid.clear();
+                if !resp.data_utf8.is_empty() {
+                    self.grid.write_utf8_stream(&resp.data_utf8, fg);
+                }
+            }
+            srx_kit::CursorUpdate::Append => {
+                self.grid.write_utf8_stream(&resp.data_utf8, fg);
+            }
+            srx_kit::CursorUpdate::StateChange | srx_kit::CursorUpdate::Idle => {}
+        }
+        update
     }
 
     /// Updates viewport dimensions, glyph grid, responsive breakpoint, and TV overscan viewport.
@@ -1016,6 +1132,68 @@ mod editor_island_tests {
         assert_eq!(
             tv.set_morph_slider(false, 100, Some(FidelityProfile::Optical), 100),
             Err(SurfaceError::TvKioskReadOnly)
+        );
+    }
+
+    #[test]
+    fn web_client_runtime_apply_terminal_read_v2_handles_append_reset_state_and_idle() {
+        let mut rt = WebClientRuntime::new(1440, 900, true, false);
+        let r1 = srx_proto::SessionReadV2Resp {
+            session_id: "s1".into(),
+            generation: 10,
+            next_seq: 5,
+            oldest_available_seq: 0,
+            truncated: false,
+            data_utf8: "hi".into(),
+            alive: true,
+            exit_code: None,
+        };
+        assert_eq!(
+            rt.apply_terminal_read_v2(&r1),
+            srx_kit::CursorUpdate::Append
+        );
+        assert_eq!(
+            rt.grid.render_dom_accessibility_lines(),
+            vec!["hi".to_owned()]
+        );
+
+        let r_idle = srx_proto::SessionReadV2Resp {
+            data_utf8: String::new(),
+            ..r1.clone()
+        };
+        assert_eq!(
+            rt.apply_terminal_read_v2(&r_idle),
+            srx_kit::CursorUpdate::Idle
+        );
+
+        let r_exit = srx_proto::SessionReadV2Resp {
+            alive: false,
+            exit_code: Some(0),
+            data_utf8: String::new(),
+            ..r1.clone()
+        };
+        assert_eq!(
+            rt.apply_terminal_read_v2(&r_exit),
+            srx_kit::CursorUpdate::StateChange
+        );
+
+        let r_reset = srx_proto::SessionReadV2Resp {
+            generation: 11,
+            next_seq: 2,
+            oldest_available_seq: 0,
+            truncated: false,
+            data_utf8: "new".into(),
+            alive: true,
+            exit_code: None,
+            session_id: "s1".into(),
+        };
+        assert_eq!(
+            rt.apply_terminal_read_v2(&r_reset),
+            srx_kit::CursorUpdate::Reset(srx_kit::CursorResetReason::GenerationChanged)
+        );
+        assert_eq!(
+            rt.grid.render_dom_accessibility_lines(),
+            vec!["new".to_owned()]
         );
     }
 }
