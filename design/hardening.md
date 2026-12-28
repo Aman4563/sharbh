@@ -525,7 +525,7 @@ All counters use crate-local `AtomicU64` values with `pub fn <name>() -> u64` re
 * **Completed follow-ups:** `srx-oracle` and `srx-index` use `DbCustodyLock` and pre-open mode `0600`. The dossier [dossiers/poracode/README.md](../dossiers/poracode/README.md) exists on `main`.
 * **Completed `FF-003` policy:** `srx-remote::forward` and `srx-relay::sni` enforce fail-closed wildcard HTTPS port forwarding with opaque DNS labels.
 * **Completed experiments:** `srx-kernel::experiment` and `srx-oracle::experiment` support bounded parallel agent experiments with deterministic blind-oracle ranking.
-* **Deferred UX features (`v0.2.0` to `v0.4.0`):** Evaluate app-control MCP parity, full SSH environment sync, and `srx-computer` overlays.
+* **Completed UX parity:** `srx-mcp::app_control`, `srx-remote::env_sync`, and `srx-computer::overlay` provide app-control MCP, SSH environment sync, and visual overlays.
 
 ---
 
