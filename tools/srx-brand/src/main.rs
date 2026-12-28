@@ -1,4 +1,4 @@
-use srx_brand::{check_brand, sync_brand, PillarKind};
+use srx_brand::{PillarKind, check_brand, sync_brand};
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;

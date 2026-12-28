@@ -2,7 +2,7 @@
 
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncoder};
-use image::imageops::{crop_imm, resize, FilterType};
+use image::imageops::{FilterType, crop_imm, resize};
 use image::{ColorType, ImageEncoder, Rgb, RgbImage};
 use std::f32::consts::PI;
 use std::fs::{self, File};
@@ -211,7 +211,10 @@ pub fn expected_asset_specs(spec: PillarSpec) -> Vec<(String, u32, u32)> {
         .map(|(p, w, h)| (p.to_owned(), w, h))
         .collect();
     list.push((
-        format!("brand/wallpapers/desktop-{}-foundry-2560x1440.jpg", spec.slug),
+        format!(
+            "brand/wallpapers/desktop-{}-foundry-2560x1440.jpg",
+            spec.slug
+        ),
         2560,
         1440,
     ));
@@ -224,7 +227,10 @@ pub fn expected_asset_specs(spec: PillarSpec) -> Vec<(String, u32, u32)> {
         1440,
     ));
     list.push((
-        format!("brand/wallpapers/mobile-{}-foundry-1290x2796.jpg", spec.slug),
+        format!(
+            "brand/wallpapers/mobile-{}-foundry-1290x2796.jpg",
+            spec.slug
+        ),
         1290,
         2796,
     ));
@@ -367,9 +373,8 @@ pub fn composite_squircle_icon(
         for x in 0..size {
             let dx = ((x as f32 + 0.5) - half).abs() - inner;
             let dy = ((y as f32 + 0.5) - half).abs() - inner;
-            let outside = (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt()
-                + dx.max(dy).min(0.0)
-                - radius;
+            let outside =
+                (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt() + dx.max(dy).min(0.0) - radius;
             if outside > 1.0 {
                 continue;
             }
@@ -479,8 +484,7 @@ fn save_jpeg(img: &RgbImage, dst: &Path, quality: u8) -> Result<(), String> {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Cannot create directory {}: {e}", parent.display()))?;
     }
-    let file =
-        File::create(dst).map_err(|e| format!("Cannot create {}: {e}", dst.display()))?;
+    let file = File::create(dst).map_err(|e| format!("Cannot create {}: {e}", dst.display()))?;
     let mut writer = BufWriter::new(file);
     let mut enc = JpegEncoder::new_with_quality(&mut writer, quality);
     enc.encode_image(img)
@@ -492,13 +496,16 @@ fn save_best_png(img: &RgbImage, dst: &Path) -> Result<(), String> {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Cannot create directory {}: {e}", parent.display()))?;
     }
-    let file =
-        File::create(dst).map_err(|e| format!("Cannot create {}: {e}", dst.display()))?;
+    let file = File::create(dst).map_err(|e| format!("Cannot create {}: {e}", dst.display()))?;
     let writer = BufWriter::new(file);
-    let enc =
-        PngEncoder::new_with_quality(writer, CompressionType::Best, PngFilterType::Adaptive);
-    enc.write_image(img.as_raw(), img.width(), img.height(), ColorType::Rgb8.into())
-        .map_err(|e| format!("Cannot encode {}: {e}", dst.display()))
+    let enc = PngEncoder::new_with_quality(writer, CompressionType::Best, PngFilterType::Adaptive);
+    enc.write_image(
+        img.as_raw(),
+        img.width(),
+        img.height(),
+        ColorType::Rgb8.into(),
+    )
+    .map_err(|e| format!("Cannot encode {}: {e}", dst.display()))
 }
 
 fn inspect_asset(repo_root: &Path, rel_path: &str) -> Result<AssetRecord, String> {
@@ -552,28 +559,29 @@ pub fn parse_manifest_yaml(text: &str) -> Result<BrandManifest, String> {
     let mut assets: Vec<AssetRecord> = Vec::new();
     let mut current: Option<PartialAsset> = None;
 
-    let flush = |cur: &mut Option<PartialAsset>, out: &mut Vec<AssetRecord>| -> Result<(), String> {
-        if let Some(item) = cur.take() {
-            out.push(AssetRecord {
-                path: item
-                    .path
-                    .ok_or_else(|| "Manifest asset entry missing 'path'.".to_owned())?,
-                width: item
-                    .width
-                    .ok_or_else(|| "Manifest asset entry missing 'width'.".to_owned())?,
-                height: item
-                    .height
-                    .ok_or_else(|| "Manifest asset entry missing 'height'.".to_owned())?,
-                bytes: item
-                    .bytes
-                    .ok_or_else(|| "Manifest asset entry missing 'bytes'.".to_owned())?,
-                sha256: item
-                    .sha256
-                    .ok_or_else(|| "Manifest asset entry missing 'sha256'.".to_owned())?,
-            });
-        }
-        Ok(())
-    };
+    let flush =
+        |cur: &mut Option<PartialAsset>, out: &mut Vec<AssetRecord>| -> Result<(), String> {
+            if let Some(item) = cur.take() {
+                out.push(AssetRecord {
+                    path: item
+                        .path
+                        .ok_or_else(|| "Manifest asset entry missing 'path'.".to_owned())?,
+                    width: item
+                        .width
+                        .ok_or_else(|| "Manifest asset entry missing 'width'.".to_owned())?,
+                    height: item
+                        .height
+                        .ok_or_else(|| "Manifest asset entry missing 'height'.".to_owned())?,
+                    bytes: item
+                        .bytes
+                        .ok_or_else(|| "Manifest asset entry missing 'bytes'.".to_owned())?,
+                    sha256: item
+                        .sha256
+                        .ok_or_else(|| "Manifest asset entry missing 'sha256'.".to_owned())?,
+                });
+            }
+            Ok(())
+        };
 
     for raw_line in text.lines() {
         let trimmed = raw_line.trim();
@@ -667,7 +675,8 @@ pub fn sync_brand(
     let icon_512 = build_framed_icon_512(&src, spec.canvas);
     save_jpeg(&icon_512, &repo_root.join("brand/assets/icon.jpg"), 88)?;
 
-    let mut avatar = RgbImage::from_pixel(512, 512, Rgb([spec.canvas.0, spec.canvas.1, spec.canvas.2]));
+    let mut avatar =
+        RgbImage::from_pixel(512, 512, Rgb([spec.canvas.0, spec.canvas.1, spec.canvas.2]));
     composite_squircle_icon(&mut avatar, &icon_512, 24, 24, 464, 108.0, spec.rim);
     save_best_png(&avatar, &repo_root.join("brand/social/avatar-mark-512.png"))?;
 
@@ -882,7 +891,10 @@ mod tests {
 
         let manifest = sync_brand(&root, PillarKind::Prangri, None, false)?;
         assert_eq!(manifest.pillar, "prangri");
-        assert_eq!(check_brand(&root, PillarKind::Prangri)?, manifest.assets.len());
+        assert_eq!(
+            check_brand(&root, PillarKind::Prangri)?,
+            manifest.assets.len()
+        );
 
         // Mutate master image and confirm check fails closed on drift.
         let mut drifted = master;
@@ -899,7 +911,8 @@ mod tests {
 
     #[test]
     fn sharbh_canvas_matches_brand_tokens_recessed() -> Result<(), String> {
-        let sharbh_toml = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand/themes/sharbh.toml");
+        let sharbh_toml =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand/themes/sharbh.toml");
         let text = fs::read_to_string(&sharbh_toml)
             .map_err(|e| format!("Failed to read {}: {e}", sharbh_toml.display()))?;
         let mut in_dark_chrome = false;
@@ -915,10 +928,17 @@ mod tests {
                 break;
             }
         }
-        let hex = found.ok_or_else(|| "Missing bg_recessed in [themes.sharbh-dark.chrome]".to_owned())?;
+        let hex =
+            found.ok_or_else(|| "Missing bg_recessed in [themes.sharbh-dark.chrome]".to_owned())?;
         let spec = PillarKind::Sharbh.spec();
-        let expected = format!("#{:02X}{:02X}{:02X}", spec.canvas.0, spec.canvas.1, spec.canvas.2);
-        assert_eq!(expected, hex, "PillarKind::Sharbh.canvas drifted from sharbh-dark bg_recessed");
+        let expected = format!(
+            "#{:02X}{:02X}{:02X}",
+            spec.canvas.0, spec.canvas.1, spec.canvas.2
+        );
+        assert_eq!(
+            expected, hex,
+            "PillarKind::Sharbh.canvas drifted from sharbh-dark bg_recessed"
+        );
         Ok(())
     }
 
