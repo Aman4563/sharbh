@@ -32,6 +32,7 @@ pub use codemode::{
 pub use error::WasmError;
 pub use hub::{
     CedarWasiV2PolicyGate, HubWasiActivation, HubWasiActivationRequest, activate_hub_wasi_plugin,
+    verify_hub_wasi_sigstore,
 };
 pub use module::{
     FuncType, MAX_WASM_BLOCK_DEPTH, MAX_WASM_CALL_DEPTH, MAX_WASM_VALUE_STACK, NullHostDispatcher,

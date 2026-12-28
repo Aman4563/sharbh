@@ -5,9 +5,10 @@
 use crate::error::WasmError;
 use crate::runtime::{SandboxedWasmHost, WasiV2PolicyGate};
 use srx_policy::{
-    ActionRisk, AgentMode, AutonomyMode, CedarPolicyEngine, EgressTier, PluginCrlState,
-    PluginEntityAttrs, PolicyContext, PolicyRequest, PolicyVerdict, SandboxTier, SessionId,
-    SurfaceKind, TrustRank, sha256_hex_lower, verify_wasi_plugin_capability_proof,
+    ActionRisk, AgentMode, AutonomyMode, CedarPolicyEngine, EgressTier, OfflineSigstoreBundle,
+    OfflineSigstoreTrustedRoot, PluginCrlState, PluginEntityAttrs, PolicyContext, PolicyRequest,
+    PolicyVerdict, SandboxTier, SessionId, SurfaceKind, TrustRank, VerifiedSigstoreBundle,
+    sha256_hex_lower, verify_offline_sigstore_bundle, verify_wasi_plugin_capability_proof,
 };
 use srx_proto::{HubManifest, TufRevocationMetadata};
 use srx_wit::{
@@ -210,6 +211,7 @@ pub struct HubWasiActivationRequest<'a> {
     pub session_id: SessionId,
     pub now_ns: i64,
     pub repo_id: &'a str,
+    pub sigstore: Option<(&'a OfflineSigstoreBundle, &'a OfflineSigstoreTrustedRoot)>,
 }
 
 /// Verified, loaded `HubArtifactClass::WasiPlugin` handle and its bound `Cedar` policy gate.
@@ -218,6 +220,27 @@ pub struct HubWasiActivation {
     pub world: WasiPluginWorldKind,
     pub policy_gate: Arc<CedarWasiV2PolicyGate>,
     pub effective_limits: ExtensionLimits,
+    pub sigstore: Option<VerifiedSigstoreBundle>,
+}
+
+/// Verifies an offline Sigstore/Rekor bundle against `trusted_root` and binds both the
+/// artifact SHA-256 digest and signer identity to `plugin_manifest.sigstore_pin` (`FF-172`).
+pub fn verify_hub_wasi_sigstore(
+    wasm_bytes: &[u8],
+    plugin_manifest: &PluginManifest,
+    bundle: &OfflineSigstoreBundle,
+    trusted_root: &OfflineSigstoreTrustedRoot,
+) -> Result<VerifiedSigstoreBundle, WasmError> {
+    let actual_sha256_hex = sha256_hex_lower(wasm_bytes);
+    let verified = verify_offline_sigstore_bundle(bundle, trusted_root, Some(&actual_sha256_hex))
+        .map_err(|e| WasmError::SignatureVerificationFailed(e.to_string()))?;
+    if verified.signer_id != plugin_manifest.sigstore_pin.subject {
+        return Err(WasmError::SignatureVerificationFailed(format!(
+            "Sigstore signer '{}' does not match PluginManifest sigstore_pin.subject '{}'",
+            verified.signer_id, plugin_manifest.sigstore_pin.subject
+        )));
+    }
+    Ok(verified)
 }
 
 /// Verifies a Hub `WasiPlugin` manifest, `WasiCapabilityProof`, `TUF` revocation list,
@@ -305,6 +328,16 @@ pub fn activate_hub_wasi_plugin(
         .map_err(|e| WasmError::PolicyDenied(format!("Hub Cedar overlay rejected: {e}")))?,
     );
 
+    let sigstore = match req.sigstore {
+        Some((bundle, trusted_root)) => Some(verify_hub_wasi_sigstore(
+            req.wasm_bytes,
+            req.plugin_manifest,
+            bundle,
+            trusted_root,
+        )?),
+        None => None,
+    };
+
     let plugin_id = host.verify_and_load_manifest_and_wasm(req.plugin_manifest, req.wasm_bytes)?;
     let plugin_attrs = PluginEntityAttrs {
         plugin_id: plugin_id.clone(),
@@ -328,6 +361,7 @@ pub fn activate_hub_wasi_plugin(
         world,
         policy_gate,
         effective_limits: req.plugin_manifest.limits.clone(),
+        sigstore,
     })
 }
 
@@ -552,6 +586,7 @@ mod tests {
             session_id: SessionId([2u8; 16]),
             now_ns: 1_000,
             repo_id: "Tantrh/plugins",
+            sigstore: None,
         };
         assert!(matches!(
             activate_hub_wasi_plugin(&host, &base),
@@ -577,6 +612,7 @@ mod tests {
             session_id: SessionId([2u8; 16]),
             now_ns: 1_000,
             repo_id: "Tantrh/plugins",
+            sigstore: None,
         };
         assert!(matches!(
             activate_hub_wasi_plugin(&host, &rev_req),
@@ -606,6 +642,7 @@ mod tests {
             session_id: SessionId([2u8; 16]),
             now_ns: 1_000,
             repo_id: "Tantrh/plugins",
+            sigstore: None,
         };
         assert!(matches!(
             activate_hub_wasi_plugin(&host, &over_limit_req),
@@ -633,6 +670,7 @@ mod tests {
             session_id: SessionId([2u8; 16]),
             now_ns: 1_000,
             repo_id: "Tantrh/plugins",
+            sigstore: None,
         };
         assert!(matches!(
             activate_hub_wasi_plugin(&host, &over_cap_req),
@@ -657,6 +695,7 @@ mod tests {
             session_id: SessionId([2u8; 16]),
             now_ns: 1_000,
             repo_id: "Tantrh/plugins",
+            sigstore: None,
         };
         assert!(matches!(
             activate_hub_wasi_plugin(&host, &permit_req),
@@ -676,11 +715,95 @@ mod tests {
             session_id: SessionId([2u8; 16]),
             now_ns: 1_000,
             repo_id: "Tantrh/plugins",
+            sigstore: None,
         };
         let act = activate_hub_wasi_plugin(&host, &ok_req)?;
         assert_eq!(act.plugin_id, "hub-add");
         assert_eq!(act.world, WasiPluginWorldKind::ToolProvider);
         assert!(host.is_loaded("hub-add"));
+        Ok(())
+    }
+
+    #[test]
+    fn verify_hub_wasi_sigstore_binds_subject_and_rejects_tampered_bundle() -> Result<(), WasmError>
+    {
+        let sk = SigningKey::from_bytes(&[0x33u8; 32]);
+        let wasm = crate::asm_fixture::add_module();
+        let world = "sharbh:core/tool-provider@2.0.0";
+        let plugin_manifest = sign_manifest(
+            &sk,
+            "hub-sigstore",
+            world,
+            &wasm,
+            vec![WitCapability::BlobRead],
+            ExtensionLimits::default(),
+        );
+        let tlog_seed = [0x61u8; 32];
+        let signer_seed = [0x62u8; 32];
+        let encode_hex =
+            |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
+        let tlog_vk_hex = encode_hex(
+            &SigningKey::from_bytes(&tlog_seed)
+                .verifying_key()
+                .to_bytes(),
+        );
+        let signer_vk_hex = encode_hex(
+            &SigningKey::from_bytes(&signer_seed)
+                .verifying_key()
+                .to_bytes(),
+        );
+        let root = OfflineSigstoreTrustedRoot {
+            schema_version: srx_policy::OFFLINE_SIGSTORE_SCHEMA_VERSION,
+            tlog_id: "rekor-local-v1".to_owned(),
+            tlog_origin: "rekor.sharbh.internal/v1".to_owned(),
+            tlog_public_key_hex: tlog_vk_hex,
+            signer_identities: vec![srx_policy::TrustedSignerIdentity {
+                id: plugin_manifest.sigstore_pin.subject.clone(),
+                public_key_hex: signer_vk_hex,
+                valid_from_secs: Some(1_700_000_000),
+                valid_until_secs: Some(2_000_000_000),
+            }],
+        };
+        let wasm_sha = sha256_hex_lower(&wasm);
+        let bundle = srx_policy::sign_offline_sigstore_bundle(
+            "rekor-local-v1",
+            "rekor.sharbh.internal/v1",
+            &plugin_manifest.sigstore_pin.subject,
+            &wasm_sha,
+            1_750_000_000,
+            &signer_seed,
+            &tlog_seed,
+            &[b"peer-leaf"],
+            0,
+        )
+        .map_err(|e| WasmError::SignatureVerificationFailed(e.to_string()))?;
+
+        let verified = verify_hub_wasi_sigstore(&wasm, &plugin_manifest, &bundle, &root)?;
+        assert_eq!(verified.signer_id, plugin_manifest.sigstore_pin.subject);
+        assert_eq!(verified.rekor_integrated_ns, 1_750_000_000 * 1_000_000_000);
+
+        let mut wrong_subj = plugin_manifest.clone();
+        wrong_subj.sigstore_pin.subject = "repo:Tantrh/other".to_owned();
+        assert!(matches!(
+            verify_hub_wasi_sigstore(&wasm, &wrong_subj, &bundle, &root),
+            Err(WasmError::SignatureVerificationFailed(_))
+        ));
+
+        let mut tampered = bundle.clone();
+        let first = tampered.artifact_signature_hex.as_bytes().first().copied();
+        let flipped = if first == Some(b'0') { '1' } else { '0' };
+        tampered
+            .artifact_signature_hex
+            .replace_range(0..1, &flipped.to_string());
+        assert!(matches!(
+            verify_hub_wasi_sigstore(&wasm, &plugin_manifest, &tampered, &root),
+            Err(WasmError::SignatureVerificationFailed(_))
+        ));
+
+        assert!(matches!(
+            verify_hub_wasi_sigstore(b"wrong-wasm", &plugin_manifest, &bundle, &root),
+            Err(WasmError::SignatureVerificationFailed(_))
+        ));
         Ok(())
     }
 
@@ -741,6 +864,7 @@ mod tests {
                 session_id: SessionId([3u8; 16]),
                 now_ns: 2_000,
                 repo_id: "Tantrh/plugins",
+                sigstore: None,
             },
         )?;
 

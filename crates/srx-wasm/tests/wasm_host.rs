@@ -2418,3 +2418,250 @@ fn srx_wasm_cli_invoke_hub_plugin_outliner_read_and_query_enforces_cedar_and_rej
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn srx_wasm_cli_verify_and_invoke_hub_plugin_enforces_offline_sigstore_bundle()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-wasm");
+    let dir = std::env::temp_dir().join(format!("srx-wasm-hub-sigstore-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+
+    let sk = SigningKey::from_bytes(&[0x95u8; 32]);
+    let encode_hex =
+        |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
+    let pk_hex = encode_hex(&sk.verifying_key().to_bytes());
+
+    let tlog_seed = [0x61u8; 32];
+    let signer_seed = [0x62u8; 32];
+    let tlog_vk_hex = encode_hex(
+        &SigningKey::from_bytes(&tlog_seed)
+            .verifying_key()
+            .to_bytes(),
+    );
+    let signer_vk_hex = encode_hex(
+        &SigningKey::from_bytes(&signer_seed)
+            .verifying_key()
+            .to_bytes(),
+    );
+
+    let wasm = asm_fixture::add_module();
+    let wasm_digest = sha256(&wasm);
+    let wasm_hex = srx_policy::sha256_hex_lower(&wasm);
+    let world = "sharbh:core/tool-provider@2.0.0";
+    let cedar_src = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"InvokeTool",
+    resource == Srx::Tool::"forbidden.tool"
+);"#;
+    let proof_caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
+
+    let make_plugin_manifest =
+        |subject: &str| -> Result<PluginManifest, Box<dyn std::error::Error>> {
+            let mut pm = PluginManifest {
+                plugin_id: "cli-hub-sigstore".to_owned(),
+                version: "2.0.0".to_owned(),
+                wit_world: world.to_owned(),
+                wasm_sha256: wasm_digest,
+                declared_capabilities: vec![WitCapability::BlobRead],
+                limits: ExtensionLimits::default(),
+                sigstore_pin: SigstorePin {
+                    oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+                    subject: subject.to_owned(),
+                    repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
+                    expected_sha256: wasm_digest,
+                },
+                signer_public_key: [0u8; 32],
+                signature: Vec::new(),
+            };
+            sign_plugin_manifest(&mut pm, &sk)?;
+            Ok(pm)
+        };
+
+    let hub_manifest = srx_proto::HubManifest {
+        schema_version: 1,
+        id: "cli-hub-sigstore".to_owned(),
+        class: srx_proto::HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: wasm_hex.clone(),
+        byte_size: wasm.len() as u64,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![wasm_hex.clone()],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
+            wit_world: world.to_owned(),
+            declared_capabilities: proof_caps.clone(),
+            cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
+            max_fuel_budget: ExtensionLimits::default().fuel_budget,
+            max_linear_memory_bytes: ExtensionLimits::default().max_linear_memory_bytes,
+            max_wall_timeout_ms: ExtensionLimits::default().wall_timeout_ms,
+            max_table_elements: ExtensionLimits::default().max_table_elements,
+        }),
+    };
+
+    let subject = "repo:Tantrh/plugins";
+    let root = srx_policy::OfflineSigstoreTrustedRoot {
+        schema_version: srx_policy::OFFLINE_SIGSTORE_SCHEMA_VERSION,
+        tlog_id: "rekor-local-v1".to_owned(),
+        tlog_origin: "rekor.sharbh.internal/v1".to_owned(),
+        tlog_public_key_hex: tlog_vk_hex,
+        signer_identities: vec![srx_policy::TrustedSignerIdentity {
+            id: subject.to_owned(),
+            public_key_hex: signer_vk_hex,
+            valid_from_secs: Some(1_700_000_000),
+            valid_until_secs: Some(2_000_000_000),
+        }],
+    };
+    let integrated_secs = 1_750_000_000_i64;
+    let bundle = srx_policy::sign_offline_sigstore_bundle(
+        "rekor-local-v1",
+        "rekor.sharbh.internal/v1",
+        subject,
+        &wasm_hex,
+        integrated_secs,
+        &signer_seed,
+        &tlog_seed,
+        &[b"peer-leaf"],
+        0,
+    )?;
+    let mut tampered_bundle = bundle.clone();
+    let first = tampered_bundle
+        .artifact_signature_hex
+        .as_bytes()
+        .first()
+        .copied();
+    let flipped = if first == Some(b'0') { '1' } else { '0' };
+    tampered_bundle
+        .artifact_signature_hex
+        .replace_range(0..1, &flipped.to_string());
+
+    let wasm_path = dir.join("add.wasm");
+    let hub_path = dir.join("hub.json");
+    let plugin_path = dir.join("plugin.json");
+    let bad_plugin_path = dir.join("bad-plugin.json");
+    let cedar_path = dir.join("overlay.cedar");
+    let bundle_path = dir.join("sigstore-bundle.json");
+    let tampered_path = dir.join("sigstore-tampered.json");
+    let root_path = dir.join("sigstore-root.json");
+    let spec_path = dir.join("spec.json");
+
+    std::fs::write(&wasm_path, &wasm)?;
+    std::fs::write(&hub_path, serde_json::to_vec(&hub_manifest)?)?;
+    std::fs::write(
+        &plugin_path,
+        serde_json::to_vec(&make_plugin_manifest(subject)?)?,
+    )?;
+    std::fs::write(
+        &bad_plugin_path,
+        serde_json::to_vec(&make_plugin_manifest("repo:Tantrh/other")?)?,
+    )?;
+    std::fs::write(&cedar_path, cedar_src)?;
+    std::fs::write(&bundle_path, serde_json::to_vec(&bundle)?)?;
+    std::fs::write(&tampered_path, serde_json::to_vec(&tampered_bundle)?)?;
+    std::fs::write(&root_path, serde_json::to_vec(&root)?)?;
+
+    let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
+    let write_spec = |pm_path: &std::path::Path,
+                      b_path: &std::path::Path,
+                      r_path: Option<&std::path::Path>|
+     -> Result<(), Box<dyn std::error::Error>> {
+        let mut obj = json!({
+            "hub_manifest_path": hub_path,
+            "plugin_manifest_path": pm_path,
+            "wasm_path": wasm_path,
+            "cedar_policy_path": cedar_path,
+            "trusted_signers_hex": [pk_hex],
+            "allowed_capabilities": proof_caps,
+            "allow_wasi_plugins": true,
+            "repo_id": "Tantrh/plugins",
+            "sigstore_bundle_path": b_path,
+        });
+        if let Some(rp) = r_path {
+            obj["sigstore_trusted_root_path"] = json!(rp);
+        }
+        std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
+        Ok(())
+    };
+
+    // 1. Missing trusted root path fails closed.
+    write_spec(&plugin_path, &bundle_path, None)?;
+    let missing_root = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(!missing_root.status.success());
+
+    // 2. Symlinked bundle path fails closed.
+    #[cfg(unix)]
+    {
+        let link_bundle = dir.join("sigstore-link.json");
+        std::os::unix::fs::symlink(&bundle_path, &link_bundle)?;
+        write_spec(&plugin_path, &link_bundle, Some(&root_path))?;
+        let sym_out = Command::new(bin)
+            .args(["--verify-hub-plugin", spec_str, "--json"])
+            .output()?;
+        assert!(!sym_out.status.success());
+    }
+
+    // 3. Tampered bundle fails closed.
+    write_spec(&plugin_path, &tampered_path, Some(&root_path))?;
+    let tampered_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(!tampered_out.status.success());
+
+    // 4. Mismatched PluginManifest sigstore_pin.subject fails closed.
+    write_spec(&bad_plugin_path, &bundle_path, Some(&root_path))?;
+    let mismatch_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(!mismatch_out.status.success());
+
+    // 5. Valid bundle + root verifies and executes cleanly.
+    write_spec(&plugin_path, &bundle_path, Some(&root_path))?;
+    let verify_out = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(
+        verify_out.status.success(),
+        "verify-hub-plugin with sigstore failed: {}",
+        String::from_utf8_lossy(&verify_out.stderr)
+    );
+    let verified: Value = serde_json::from_slice(&verify_out.stdout)?;
+    assert_eq!(verified["verified"], true);
+    assert_eq!(verified["sigstore_verified"], true);
+    assert_eq!(verified["sigstore_signer_id"], subject);
+    assert_eq!(
+        verified["sigstore_rekor_integrated_ns"],
+        integrated_secs * 1_000_000_000
+    );
+
+    let invoke_out = Command::new(bin)
+        .args([
+            "--invoke-hub-plugin",
+            spec_str,
+            "--export",
+            "add",
+            "--args-json",
+            "[19,23]",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        invoke_out.status.success(),
+        "invoke-hub-plugin with sigstore failed: {}",
+        String::from_utf8_lossy(&invoke_out.stderr)
+    );
+    let invoked: Value = serde_json::from_slice(&invoke_out.stdout)?;
+    assert_eq!(invoked["ok"], true);
+    assert_eq!(invoked["values"], json!([42]));
+    assert_eq!(invoked["sigstore_verified"], true);
+    assert_eq!(invoked["sigstore_signer_id"], subject);
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

@@ -688,6 +688,10 @@ struct HubPluginVerifySpec {
     outliner_targets: Vec<HubOutlinerTargetSpec>,
     #[serde(default)]
     outliner_pages: Vec<HubOutlinerPageSpec>,
+    #[serde(default)]
+    sigstore_bundle_path: Option<String>,
+    #[serde(default)]
+    sigstore_trusted_root_path: Option<String>,
 }
 
 fn sanitize_terminal_text(raw: &str) -> String {
@@ -853,6 +857,37 @@ fn load_and_activate_hub_plugin(
         None => None,
     };
 
+    let sigstore_pair = match (
+        spec.sigstore_bundle_path.as_deref(),
+        spec.sigstore_trusted_root_path.as_deref(),
+    ) {
+        (Some(bundle_path), Some(root_path)) => {
+            let bundle_bytes = read_regular_file_nofollow(
+                Path::new(bundle_path),
+                srx_policy::MAX_SIGSTORE_BUNDLE_BYTES as u64,
+                "sigstore bundle",
+            )?;
+            let bundle: srx_policy::OfflineSigstoreBundle = serde_json::from_slice(&bundle_bytes)
+                .map_err(|e| format!("invalid sigstore bundle: {e}"))?;
+            let root_bytes = read_regular_file_nofollow(
+                Path::new(root_path),
+                srx_policy::MAX_SIGSTORE_BUNDLE_BYTES as u64,
+                "sigstore trusted root",
+            )?;
+            let root: srx_policy::OfflineSigstoreTrustedRoot =
+                serde_json::from_slice(&root_bytes)
+                    .map_err(|e| format!("invalid sigstore trusted root: {e}"))?;
+            Some((bundle, root))
+        }
+        (None, None) => None,
+        _ => {
+            return Err(
+                "sigstore_bundle_path and sigstore_trusted_root_path must both be provided"
+                    .to_owned(),
+            );
+        }
+    };
+
     let wasm_bytes = read_portable_wasm_nofollow(Path::new(&spec.wasm_path))?;
     let sha256 = sha256_hex_lower(&wasm_bytes);
     let allowed_caps: std::collections::BTreeSet<String> =
@@ -884,6 +919,7 @@ fn load_and_activate_hub_plugin(
             session_id: SessionId([0u8; 16]),
             now_ns: 0,
             repo_id: &spec.repo_id,
+            sigstore: sigstore_pair.as_ref().map(|(b, r)| (b, r)),
         },
     )
     .map_err(|e| e.to_string())?;
@@ -914,6 +950,9 @@ fn run_verify_hub_plugin(spec_path: &str, json_output: bool) -> Result<(), Strin
             "aot_enabled": host.aot_enabled(),
             "fuel_budget": act.effective_limits.fuel_budget,
             "max_linear_memory_bytes": act.effective_limits.max_linear_memory_bytes,
+            "sigstore_verified": act.sigstore.is_some(),
+            "sigstore_signer_id": act.sigstore.as_ref().map(|s| s.signer_id.as_str()),
+            "sigstore_rekor_integrated_ns": act.sigstore.as_ref().map(|s| s.rekor_integrated_ns),
         });
         let rendered = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
         println!("{rendered}");
@@ -1129,6 +1168,9 @@ fn run_invoke_hub_plugin(
             "events": ctx.events.events(),
             "ui_slot_patches": ctx.ui_slots.patches(),
             "outliner_proposals": outliner_proposals,
+            "sigstore_verified": act.sigstore.is_some(),
+            "sigstore_signer_id": act.sigstore.as_ref().map(|s| s.signer_id.as_str()),
+            "sigstore_rekor_integrated_ns": act.sigstore.as_ref().map(|s| s.rekor_integrated_ns),
         });
         let rendered = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
         println!("{rendered}");
