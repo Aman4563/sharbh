@@ -244,6 +244,28 @@ enum WebhookCliAction {
         #[arg(long)]
         json: bool,
     },
+    /// Drain queued BlindMailbox webhooks from srx-relay via two-phase HTTP peek/ack.
+    Drain {
+        profile: String,
+        #[arg(long)]
+        relay_addr: String,
+        #[arg(long)]
+        token_file: PathBuf,
+        #[arg(long)]
+        recipient_hex: String,
+        #[arg(long)]
+        secret_file: PathBuf,
+        #[arg(long)]
+        daemon_state_dir: Option<PathBuf>,
+        #[arg(long, default_value_t = srx_bots::DEFAULT_DRAIN_BATCH_LIMIT)]
+        batch_limit: usize,
+        #[arg(long)]
+        allow_remote: bool,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[cfg(unix)]
@@ -1055,6 +1077,130 @@ fn run(action: BotsAction) -> ExitCode {
                         for r in &rows {
                             println!("{} {:<8} {}", hex_slice(&r.dlq_id), r.provider, r.reason);
                         }
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+            WebhookCliAction::Drain {
+                profile,
+                relay_addr,
+                token_file,
+                recipient_hex,
+                secret_file,
+                daemon_state_dir,
+                batch_limit,
+                allow_remote,
+                state_dir,
+                json,
+            } => {
+                use sha2::{Digest, Sha256};
+                use srx_bots::{
+                    BotStateStore, MAX_DRAIN_BATCHES, RelayHttpDrainConfig, RelayWebhookDrainer,
+                    drain_relay_to_profile, profile_space::derive_profile_subkey_hkdf,
+                };
+                use std::sync::Arc;
+                use zeroize::Zeroizing;
+
+                let token_bytes = match read_regular_bounded(&token_file, 1024) {
+                    Ok(b) => Zeroizing::new(b),
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let token = match String::from_utf8(token_bytes.to_vec()) {
+                    Ok(s) => Zeroizing::new(s.trim().to_owned()),
+                    Err(e) => {
+                        eprintln!("ERROR: invalid UTF-8 token file: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let secret_bytes = match read_regular_bounded(&secret_file, MAX_SECRET_FILE_BYTES) {
+                    Ok(b) => Zeroizing::new(b),
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let mut secret_trimmed = secret_bytes.to_vec();
+                while matches!(secret_trimmed.last(), Some(b'\n' | b'\r')) {
+                    secret_trimmed.pop();
+                }
+                let secret_trimmed = Zeroizing::new(secret_trimmed);
+                let recipient_node_id =
+                    match decode_hex_fixed::<32>(&recipient_hex, "recipient_hex") {
+                        Ok(v) => v,
+                        Err(e) => {
+                            eprintln!("ERROR: {e}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+
+                let base = state_dir.unwrap_or_else(default_bots_state_dir);
+                let handle = match open_profile_space(&base, &profile) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let seed_hash: [u8; 32] = Sha256::digest(&*secret_trimmed).into();
+                let subkey = match derive_profile_subkey_hkdf(&seed_hash, &profile) {
+                    Ok(k) => k,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let store_arc = match BotStateStore::open(&handle.db_path) {
+                    Ok(s) => Arc::new(s),
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let mut wh_cfg = match WebhookConfig::new(secret_trimmed.to_vec()) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                wh_cfg.max_body_bytes = 1024 * 1024;
+                let mut drainer =
+                    RelayWebhookDrainer::new(WebhookVerifier::with_state_store(wh_cfg, store_arc));
+                let drain_cfg = RelayHttpDrainConfig {
+                    relay_addr,
+                    bearer_token: token.to_string(),
+                    recipient_node_id,
+                    batch_limit,
+                    max_batches: MAX_DRAIN_BATCHES,
+                    allow_remote,
+                    daemon_state_dir,
+                };
+                let now_ns = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_nanos() as i64)
+                    .unwrap_or(0);
+                match drain_relay_to_profile(&drain_cfg, &handle, &subkey, &mut drainer, now_ns) {
+                    Ok(report) => {
+                        if json {
+                            return print_json(&json!(report));
+                        }
+                        println!(
+                            "drained: peeked={} verified={} replayed={} rejected={} acked={} pending_chunks={} dispatched={}",
+                            report.peeked_envelopes,
+                            report.verified_webhooks,
+                            report.replayed_envelopes,
+                            report.rejected_envelopes,
+                            report.acked_envelopes,
+                            report.pending_incomplete_manifests,
+                            report.dispatched_routines.len()
+                        );
                         ExitCode::SUCCESS
                     }
                     Err(e) => {

@@ -44,6 +44,129 @@ pub const MAX_DRAIN_ASSEMBLED_BYTES: usize = 960 * 1024;
 pub const DRAIN_INCOMPLETE_CHUNK_TTL_NS: i64 = 300 * 1_000_000_000;
 /// Maximum concurrent incomplete chunk manifests tracked per recipient.
 pub const MAX_DRAIN_INFLIGHT_MANIFESTS: usize = 2;
+/// Small fixed padding bucket used by `srx-relay` `BlindMailbox` envelopes (`4 KiB`).
+pub const MAILBOX_PAD_SMALL_BYTES: usize = 4_096;
+/// Large fixed padding bucket used by `srx-relay` `BlindMailbox` envelopes (`64 KiB`).
+pub const MAILBOX_PAD_LARGE_BYTES: usize = 65_536;
+
+/// Removes the `[len: u32 LE][raw][zero-pad]` bucket padding emitted by `srx-relay` `BlindMailbox`.
+pub fn unpad_mailbox_ciphertext(padded: &[u8]) -> Result<Vec<u8>, BotError> {
+    if padded.len() != MAILBOX_PAD_SMALL_BYTES && padded.len() != MAILBOX_PAD_LARGE_BYTES {
+        return Err(BotError::InvalidInput(format!(
+            "padded mailbox ciphertext must be {MAILBOX_PAD_SMALL_BYTES} or {MAILBOX_PAD_LARGE_BYTES} bytes, got {}",
+            padded.len()
+        )));
+    }
+    let len = u32::from_le_bytes([padded[0], padded[1], padded[2], padded[3]]) as usize;
+    if len == 0 || len.checked_add(4).is_none_or(|total| total > padded.len()) {
+        return Err(BotError::InvalidInput(format!(
+            "padded mailbox length prefix {len} invalid for {} byte bucket",
+            padded.len()
+        )));
+    }
+    if padded.len() == MAILBOX_PAD_LARGE_BYTES && 4 + len <= MAILBOX_PAD_SMALL_BYTES {
+        return Err(BotError::InvalidInput(
+            "non-canonical mailbox padding bucket".to_owned(),
+        ));
+    }
+    if padded[4 + len..].iter().any(|&b| b != 0) {
+        return Err(BotError::InvalidInput(
+            "non-zero trailing pad bytes in mailbox ciphertext".to_owned(),
+        ));
+    }
+    Ok(padded[4..4 + len].to_vec())
+}
+
+/// Optional chunked wrapper placed inside a `BlindMailbox` padded envelope for webhooks `> 60 KiB`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelayedWebhookChunkEnvelope {
+    #[serde(default)]
+    pub manifest_sha256_hex: Option<String>,
+    #[serde(default)]
+    pub chunk_index: Option<u8>,
+    #[serde(default)]
+    pub chunk_count: Option<u8>,
+    pub payload_bytes: Vec<u8>,
+}
+
+/// Compact binary header magic (`"SRXC"`) for `60 KiB` webhook chunks inside `64 KiB` buckets.
+pub const WEBHOOK_CHUNK_FRAME_MAGIC: &[u8; 4] = b"SRXC";
+/// Fixed header length (`4` magic + `32` manifest SHA-256 + `1` index + `1` count).
+pub const WEBHOOK_CHUNK_FRAME_HEADER_LEN: usize = 38;
+
+/// Encodes one webhook chunk into a compact binary frame (`38 B` overhead) fitting `64 KiB` buckets.
+pub fn encode_chunk_frame(
+    manifest_sha256: &[u8; 32],
+    chunk_index: u8,
+    chunk_count: u8,
+    payload: &[u8],
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(WEBHOOK_CHUNK_FRAME_HEADER_LEN + payload.len());
+    out.extend_from_slice(WEBHOOK_CHUNK_FRAME_MAGIC);
+    out.extend_from_slice(manifest_sha256);
+    out.push(chunk_index);
+    out.push(chunk_count);
+    out.extend_from_slice(payload);
+    out
+}
+
+/// Unpads and decodes a raw `srx-relay` `BlindMailbox` envelope into a [`PeekedMailboxItem`].
+pub fn decode_peeked_mailbox_envelope(
+    envelope_id: [u8; 16],
+    seq: u64,
+    padded_ciphertext: &[u8],
+) -> Result<PeekedMailboxItem, BotError> {
+    let unpadded = unpad_mailbox_ciphertext(padded_ciphertext)?;
+    if unpadded.len() >= WEBHOOK_CHUNK_FRAME_HEADER_LEN
+        && unpadded.starts_with(WEBHOOK_CHUNK_FRAME_MAGIC)
+    {
+        let mut manifest = [0u8; 32];
+        manifest.copy_from_slice(&unpadded[4..36]);
+        let chunk_index = unpadded[36];
+        let chunk_count = unpadded[37];
+        return Ok(PeekedMailboxItem {
+            envelope_id,
+            seq,
+            manifest_sha256: Some(manifest),
+            chunk_index: Some(chunk_index),
+            chunk_count: Some(chunk_count),
+            plaintext_bytes: unpadded[WEBHOOK_CHUNK_FRAME_HEADER_LEN..].to_vec(),
+        });
+    }
+    if let Ok(chunk) = serde_json::from_slice::<RelayedWebhookChunkEnvelope>(&unpadded) {
+        let manifest_sha256 = match chunk.manifest_sha256_hex {
+            Some(ref hex_str) => {
+                let bytes = hex_decode(hex_str)?;
+                if bytes.len() != 32 {
+                    return Err(BotError::InvalidInput(
+                        "manifest_sha256_hex must decode to 32 bytes".to_owned(),
+                    ));
+                }
+                let mut fixed = [0u8; 32];
+                fixed.copy_from_slice(&bytes);
+                Some(fixed)
+            }
+            None => None,
+        };
+        return Ok(PeekedMailboxItem {
+            envelope_id,
+            seq,
+            manifest_sha256,
+            chunk_index: chunk.chunk_index,
+            chunk_count: chunk.chunk_count,
+            plaintext_bytes: chunk.payload_bytes,
+        });
+    }
+    Ok(PeekedMailboxItem {
+        envelope_id,
+        seq,
+        manifest_sha256: None,
+        chunk_index: None,
+        chunk_count: None,
+        plaintext_bytes: unpadded,
+    })
+}
 
 const PROVIDER_MAX_SKEW_SECS: i64 = 300;
 const MAX_STRIPE_HEADER_PAIRS: usize = 32;
@@ -1068,5 +1191,29 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn unpad_mailbox_ciphertext_matches_le_framing_and_strict_checks() {
+        let raw = b"hello mailbox";
+        let mut small = vec![0u8; MAILBOX_PAD_SMALL_BYTES];
+        small[..4].copy_from_slice(&(raw.len() as u32).to_le_bytes());
+        small[4..4 + raw.len()].copy_from_slice(raw);
+        assert_eq!(unpad_mailbox_ciphertext(&small).ok(), Some(raw.to_vec()));
+
+        // Reject len == 0.
+        let zero_len = vec![0u8; MAILBOX_PAD_SMALL_BYTES];
+        assert!(unpad_mailbox_ciphertext(&zero_len).is_err());
+
+        // Reject non-zero trailing pad byte.
+        let mut dirty_pad = small;
+        dirty_pad[MAILBOX_PAD_SMALL_BYTES - 1] = 1;
+        assert!(unpad_mailbox_ciphertext(&dirty_pad).is_err());
+
+        // Reject non-canonical large bucket for small payload.
+        let mut non_canon = vec![0u8; MAILBOX_PAD_LARGE_BYTES];
+        non_canon[..4].copy_from_slice(&(raw.len() as u32).to_le_bytes());
+        non_canon[4..4 + raw.len()].copy_from_slice(raw);
+        assert!(unpad_mailbox_ciphertext(&non_canon).is_err());
     }
 }

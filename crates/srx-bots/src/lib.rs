@@ -10,6 +10,7 @@
 //! guards, and an offline `bot-eval` harness.
 
 pub mod connector;
+pub mod drain;
 pub mod eval;
 pub mod importer;
 pub mod memory;
@@ -607,6 +608,10 @@ impl BotStateStore {
     }
 }
 
+pub use drain::{
+    DEFAULT_DRAIN_BATCH_LIMIT, DispatchedRoutineRecord, LiveDrainReport, MAX_DRAIN_BATCHES,
+    MAX_DRAIN_HTTP_RESPONSE_BYTES, RelayHttpDrainConfig, drain_relay_to_profile,
+};
 pub use memory::{
     BotFileOrigin, DEFAULT_UPKEEP_MAX_TOKENS, HARD_UPKEEP_MAX_TOKENS, LoadedBotDoc,
     LookAroundReport, LookAroundRequest, MAX_EXTERNAL_ENTRIES_PER_SOURCE,
@@ -640,12 +645,14 @@ pub use templates::{
 };
 pub use webhook::{
     DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_FUTURE_SKEW_SECS, DEFAULT_MAX_SEEN_NONCES,
-    DEFAULT_REPLAY_WINDOW_SECS, DRAIN_INCOMPLETE_CHUNK_TTL_NS, MAILBOX_REPLAY_RETENTION_SECS,
-    MAX_DRAIN_ASSEMBLED_BYTES, MAX_DRAIN_CHUNK_COUNT, MAX_DRAIN_CHUNK_NET_BYTES,
-    MAX_DRAIN_INFLIGHT_MANIFESTS, MAX_FUTURE_SKEW_SECS, MAX_REPLAY_WINDOW_SECS,
-    MAX_WEBHOOK_BODY_BYTES, MAX_WEBHOOK_SEEN_NONCES, MailboxDrainBatchOutcome, PeekedMailboxItem,
-    RelayWebhookDrainer, RelayedWebhookPayload, VerifiedWebhook, WebhookConfig,
-    WebhookProviderProfile, WebhookVerifier,
+    DEFAULT_REPLAY_WINDOW_SECS, DRAIN_INCOMPLETE_CHUNK_TTL_NS, MAILBOX_PAD_LARGE_BYTES,
+    MAILBOX_PAD_SMALL_BYTES, MAILBOX_REPLAY_RETENTION_SECS, MAX_DRAIN_ASSEMBLED_BYTES,
+    MAX_DRAIN_CHUNK_COUNT, MAX_DRAIN_CHUNK_NET_BYTES, MAX_DRAIN_INFLIGHT_MANIFESTS,
+    MAX_FUTURE_SKEW_SECS, MAX_REPLAY_WINDOW_SECS, MAX_WEBHOOK_BODY_BYTES, MAX_WEBHOOK_SEEN_NONCES,
+    MailboxDrainBatchOutcome, PeekedMailboxItem, RelayWebhookDrainer, RelayedWebhookChunkEnvelope,
+    RelayedWebhookPayload, VerifiedWebhook, WEBHOOK_CHUNK_FRAME_HEADER_LEN,
+    WEBHOOK_CHUNK_FRAME_MAGIC, WebhookConfig, WebhookProviderProfile, WebhookVerifier,
+    decode_peeked_mailbox_envelope, encode_chunk_frame, unpad_mailbox_ciphertext,
 };
 
 /// Typed errors returned by `srx-bots`.
