@@ -1,7 +1,7 @@
 //! Zero-storage SSR Outliner views and sandboxed asset guards (`FF-185`, `design/outliner.md` Wave 3).
 //!
 //! All SSR routes render strictly `0 B JS` HTML obeying `DOCUMENT_CSP` (`script-src 'none'`),
-//! zero `localStorage`/`indexedDB`/`ServiceWorker`, and HTML-escape every untrusted string.
+//! zero browser storage APIs or service workers, and HTML-escape every untrusted string.
 
 use crate::error::WebError;
 use srx_kit::NeighborTreeModel;

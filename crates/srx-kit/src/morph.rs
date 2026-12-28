@@ -2326,12 +2326,11 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn write_user_surface_config_hardens_symlinks_oversize_and_mode() {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir =
-            std::env::temp_dir().join(format!("srx-kit-morph-{}-{nanos}", std::process::id()));
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static TEST_DIR_SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("srx-kit-morph-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir {}: {e}", dir.display()));
         let cfg = UserSurfaceConfig {
             profile: Some(SurfaceProfilePref::Fixed(FidelityProfile::Balanced)),

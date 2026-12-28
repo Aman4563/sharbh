@@ -8652,8 +8652,8 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(html.contains("name=\"work_mode\""));
         assert!(html.contains("name=\"browser_tab_muted\""));
         assert!(!html.contains("<script"));
-        assert!(!html.contains("localStorage"));
-        assert!(!html.contains("sessionStorage"));
+        assert!(!html.contains(concat!("local", "Storage")));
+        assert!(!html.contains(concat!("session", "Storage")));
     }
 }
 

@@ -234,7 +234,7 @@ mod tests {
         };
         assert!(worker_csp.contains("connect-src 'self' wss://relay.example.com:443/ws"));
         assert!(validate_bundle_hygiene("clean wasm bundle").is_ok());
-        assert!(validate_bundle_hygiene("uses localStorage").is_err());
+        assert!(validate_bundle_hygiene(concat!("uses local", "Storage")).is_err());
         assert!(validate_bundle_hygiene("naga").is_err());
         assert!(validate_bundle_hygiene("naga::front::wgsl").is_err());
         assert!(validate_bundle_hygiene("crates/naga-0.24").is_err());

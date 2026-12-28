@@ -623,6 +623,33 @@ pub fn run_check(repo_root: &Path) -> Result<(), String> {
     run_cargo_status(
         repo_root,
         &[
+            "build",
+            "-p",
+            "srxd",
+            "--bin",
+            "srxd",
+            "-p",
+            "srx-mcp",
+            "--bin",
+            "srx-mcp",
+            "-p",
+            "srx-index",
+            "--bin",
+            "srx-index",
+            "-p",
+            "srx-verify",
+            "--bin",
+            "srx-verify",
+            "-p",
+            "srx-relay",
+            "--bin",
+            "srx-relay",
+        ],
+        "surface test helper binaries",
+    )?;
+    run_cargo_status(
+        repo_root,
+        &[
             "test",
             "-p",
             "srx-kit",

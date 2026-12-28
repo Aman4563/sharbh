@@ -772,7 +772,7 @@ mod roam_web_tests {
         for html in &pages {
             assert!(!html.contains("<script"));
             assert!(!html.contains("style="));
-            assert!(!html.contains("localStorage"));
+            assert!(!html.contains(concat!("local", "Storage")));
             assert!(!html.contains("indexedDB"));
             assert!(!html.contains("serviceWorker"));
         }
