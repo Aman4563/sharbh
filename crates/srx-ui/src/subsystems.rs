@@ -1560,9 +1560,11 @@ mod marketplace_tests {
             "hi!"
         );
 
-        let mut market = super::MarketplacePanelState::default();
-        market.query = "  plug\u{E0041}  ".to_owned();
-        market.selected_shard = Some(" s\u{200B}1 ".to_owned());
+        let mut market = super::MarketplacePanelState {
+            query: "  plug\u{E0041}  ".to_owned(),
+            selected_shard: Some(" s\u{200B}1 ".to_owned()),
+            ..Default::default()
+        };
         market.apply_search_response(&srx_proto::MarketSearchResp {
             tap: "hub".to_owned(),
             snapshot_version: 1,
