@@ -391,6 +391,8 @@ impl SharbhDesktopView {
             ("Task: Rerun Last", "Task", "refresh"),
             ("Debugger: Start (F4)", "Debug", "alert"),
             ("Editor: Insert Snippet", "Snippet", "code"),
+            ("Editor: Inline Assistant Start", "Inline", "code"),
+            ("Editor: Inline Assistant Regenerate", "Regen", "refresh"),
             ("Editor: Inline Assistant Accept", "AI", "check"),
             ("Editor: Inline Assistant Reject", "AI", "x"),
             ("Edit Prediction: Accept Next Word", "Tab", "check"),
@@ -1620,6 +1622,14 @@ impl SharbhDesktopView {
             }
             "Editor: Insert Snippet" => {
                 let res = self.execute_palette_action("editor: insert snippet");
+                self.apply_action_status(res);
+            }
+            "Editor: Inline Assistant Start" => {
+                let res = self.execute_palette_action("editor: inline assistant start");
+                self.apply_action_status(res);
+            }
+            "Editor: Inline Assistant Regenerate" => {
+                let res = self.execute_palette_action("editor: inline assistant regenerate");
                 self.apply_action_status(res);
             }
             "Editor: Inline Assistant Accept" => {
@@ -3288,6 +3298,95 @@ impl SharbhDesktopView {
                 self.workspace.sync_active_doc_into_map();
                 self.refresh_active_code_lenses();
                 self.status_message = format!("Inserted snippet ({} B).", expanded.text.len());
+            }
+            "editor: inline assistant start" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let Some(doc) = self.workspace.active_doc.as_ref() else {
+                    return Err(SurfaceError::Platform(
+                        "no active editor document".to_owned(),
+                    ));
+                };
+                let primary_sel = doc
+                    .cursors
+                    .selections
+                    .get(doc.cursors.primary)
+                    .filter(|s| !s.is_empty());
+                let (start_byte, end_byte) = if let Some(sel) = primary_sel {
+                    let s_ch = srx_editor::CharOffset(sel.anchor.0.min(sel.head.0));
+                    let e_ch = srx_editor::CharOffset(sel.anchor.0.max(sel.head.0));
+                    let s_b = doc
+                        .buffer
+                        .char_to_byte(s_ch)
+                        .unwrap_or(srx_editor::ByteOffset(0))
+                        .0 as usize;
+                    let e_b = doc
+                        .buffer
+                        .char_to_byte(e_ch)
+                        .unwrap_or(srx_editor::ByteOffset(0))
+                        .0 as usize;
+                    (s_b.min(e_b), s_b.max(e_b))
+                } else if let Some(range) = doc.buffer.line_byte_range(doc.cursor_line as u64) {
+                    (range.start.0 as usize, range.end.0 as usize)
+                } else {
+                    (0, 0)
+                };
+                let selected = doc
+                    .buffer
+                    .slice_utf8(
+                        srx_editor::ByteOffset(start_byte as u64)
+                            ..srx_editor::ByteOffset(end_byte as u64),
+                    )
+                    .unwrap_or_default();
+                let rev = doc.buffer.rev();
+                let raw_prompt = self.editor_line_buf.trim();
+                let raw_prompt = if raw_prompt.is_empty() {
+                    "Refactor active line"
+                } else {
+                    raw_prompt
+                };
+                let prompt = crate::zed_runtime::sanitize_runtime_output(raw_prompt, 256);
+                let proposed = propose_inline_assistant_transform(&selected, &prompt, 1);
+                self.zed_inline
+                    .start(prompt.clone(), rev, start_byte, end_byte, proposed, kiosk)?;
+                self.mark_region_dirty(PartRegion::MainStage);
+                self.status_message = format!("Inline Assistant ready (gen 1): {prompt}");
+            }
+            "editor: inline assistant regenerate" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let Some((prompt, start_byte, end_byte, next_gen)) =
+                    self.zed_inline.draft().map(|d| {
+                        (
+                            d.prompt.clone(),
+                            d.start_byte,
+                            d.end_byte,
+                            d.generation.saturating_add(1),
+                        )
+                    })
+                else {
+                    return Err(SurfaceError::Platform(
+                        "no active inline assistant draft".to_owned(),
+                    ));
+                };
+                let Some(doc) = self.workspace.active_doc.as_ref() else {
+                    return Err(SurfaceError::Platform(
+                        "no active editor document".to_owned(),
+                    ));
+                };
+                let selected = doc
+                    .buffer
+                    .slice_utf8(
+                        srx_editor::ByteOffset(start_byte as u64)
+                            ..srx_editor::ByteOffset(end_byte as u64),
+                    )
+                    .unwrap_or_default();
+                let next_text = propose_inline_assistant_transform(&selected, &prompt, next_gen);
+                self.zed_inline.regenerate(next_text, kiosk)?;
+                self.mark_region_dirty(PartRegion::MainStage);
+                self.status_message = format!("Inline Assistant regenerated (gen {next_gen}).");
             }
             "editor: inline assistant accept" => {
                 if kiosk {
@@ -5794,6 +5893,44 @@ pub(crate) fn rel_path_from_workspace_file_uri(
         None
     } else {
         Some(out)
+    }
+}
+
+fn propose_inline_assistant_transform(selected: &str, prompt: &str, generation: u32) -> String {
+    let clean_prompt = crate::zed_runtime::sanitize_runtime_output(prompt, 256);
+    let lower = clean_prompt.to_ascii_lowercase();
+    let trim_lines = |text: &str| {
+        let trailing_nl = text.ends_with('\n');
+        let mut out = text
+            .lines()
+            .map(|l| l.trim_end_matches([' ', '\t']))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if trailing_nl {
+            out.push('\n');
+        }
+        out
+    };
+    if lower.contains("trim") || lower.contains("clean") {
+        return trim_lines(selected);
+    }
+    if lower.contains("upper") {
+        return selected.to_ascii_uppercase();
+    }
+    if lower.contains("doc") || lower.contains("comment") {
+        return if generation > 1 {
+            format!("/// {clean_prompt} (v{generation})\n{selected}")
+        } else {
+            format!("/// {clean_prompt}\n{selected}")
+        };
+    }
+    let trimmed = trim_lines(selected);
+    if generation > 1 {
+        format!("// {clean_prompt} (rev {generation})\n{trimmed}")
+    } else if trimmed == selected {
+        format!("// {clean_prompt}\n{trimmed}")
+    } else {
+        trimmed
     }
 }
 

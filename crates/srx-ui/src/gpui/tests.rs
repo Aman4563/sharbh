@@ -8524,3 +8524,105 @@ fn gpui_sublime_wave5n_nav_history_subword_switch_header_and_replace_in_files()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn zed_phase28_inline_assistant_start_regenerate_accept_and_kiosk_guard() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p28a-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("main.rs"), "fn demo() {}   \n");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+    let ops_before = view.zed_delta.ops().len();
+
+    // Start scrubs secrets in prompt and creates gen 1 draft on active line.
+    view.editor_line_buf = "Add comment sk-test-secret-123".to_owned();
+    assert!(
+        view.execute_palette_action("editor: inline assistant start")
+            .is_ok()
+    );
+    let d1 = view
+        .zed_inline
+        .draft()
+        .unwrap_or_else(|| panic!("expected active draft"));
+    assert_eq!(d1.generation, 1);
+    assert!(!d1.prompt.contains("sk-test-secret-123"));
+    assert!(d1.prompt.contains("[REDACTED:SRX]"));
+    let p1 = d1.proposed_text.clone();
+    assert!(p1.starts_with("/// "));
+
+    // Regenerate advances generation and updates proposed_text.
+    assert!(
+        view.execute_palette_action("editor: inline assistant regenerate")
+            .is_ok()
+    );
+    let d2 = view
+        .zed_inline
+        .draft()
+        .unwrap_or_else(|| panic!("expected regenerated draft"));
+    assert_eq!(d2.generation, 2);
+    assert_ne!(d2.proposed_text, p1);
+    assert!(d2.proposed_text.contains("(v2)"));
+    let expected = d2.proposed_text.clone();
+
+    // Accept applies transform, marks dirty, records zed_delta op, and clears draft.
+    assert!(
+        view.execute_palette_action("editor: inline assistant accept")
+            .is_ok()
+    );
+    assert!(view.zed_inline.draft().is_none());
+    assert!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| d.dirty)
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some(expected.as_str())
+    );
+    assert!(view.zed_delta.ops().len() > ops_before);
+
+    // TV kiosk refuses start, regenerate, and accept.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(kiosk.open_workspace_file("main.rs").is_ok());
+    assert!(matches!(
+        kiosk.execute_palette_action("editor: inline assistant start"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.execute_palette_action("editor: inline assistant regenerate"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.execute_palette_action("editor: inline assistant accept"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

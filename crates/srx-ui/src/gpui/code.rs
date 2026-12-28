@@ -1340,6 +1340,14 @@ pub fn render_code_pane(
                 .child(list_el);
 
             let inline_assistant_bar = if let Some(draft) = view.zed_inline.draft() {
+                let preview_line: String = draft
+                    .proposed_text
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or(&draft.proposed_text)
+                    .chars()
+                    .take(64)
+                    .collect();
                 div()
                     .flex()
                     .flex_row()
@@ -1353,12 +1361,26 @@ pub fn render_code_pane(
                     .border_color(rgba8(chrome.accent_primary))
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .child(format!(
-                                "Inline Assistant (gen {}): {}",
-                                draft.generation, draft.prompt
-                            )),
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .child(format!(
+                                        "Inline Assistant (gen {}): {}",
+                                        draft.generation, draft.prompt
+                                    )),
+                            )
+                            .when(!preview_line.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.fg_muted))
+                                        .child(format!("Preview: {preview_line}")),
+                                )
+                            }),
                     )
                     .when(!kiosk, |el| {
                         el.child(
@@ -1367,6 +1389,25 @@ pub fn render_code_pane(
                                 .flex_row()
                                 .items_center()
                                 .gap_1()
+                                .child(
+                                    div()
+                                        .id("code-inline-regen")
+                                        .px_2()
+                                        .py_1()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_recessed))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this.execute_palette_action(
+                                                "editor: inline assistant regenerate",
+                                            );
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Regen"),
+                                )
                                 .child(
                                     div()
                                         .id("code-inline-accept")
