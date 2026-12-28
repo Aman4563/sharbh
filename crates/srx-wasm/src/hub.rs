@@ -281,6 +281,12 @@ pub fn activate_hub_wasi_plugin(
             "Hub WASI 0.3 plugins are disabled (allow_wasi_plugins=false)".to_owned(),
         ));
     }
+    if req.hub_manifest.is_blind_holdout {
+        return Err(WasmError::PolicyDenied(format!(
+            "manifest '{}' is a blind holdout and cannot be activated",
+            req.hub_manifest.id
+        )));
+    }
     verify_wasi_plugin_capability_proof(
         req.hub_manifest,
         req.cedar_policy_src,
@@ -376,6 +382,16 @@ pub fn activate_hub_wasi_plugin(
         )?),
         None => None,
     };
+
+    if let Some(verified) = sigstore.as_ref()
+        && req.now_ns > 0
+        && verified.rekor_integrated_ns > req.now_ns
+    {
+        let _ = host.revoke_plugin(&req.plugin_manifest.plugin_id);
+        return Err(WasmError::SignatureVerificationFailed(
+            "Sigstore Rekor integrated time is in the future relative to now_ns".to_owned(),
+        ));
+    }
 
     if let (Some(verified), Some((_, trusted_root)), Some(revocation)) =
         (sigstore.as_ref(), req.sigstore, req.revocation)
@@ -1143,6 +1159,52 @@ mod tests {
                 WitPolicyGateVerdict::Forbid
             );
         }
+
+        // 3. Blind holdout Hub manifest is rejected before compilation/load.
+        let mut blind_hub = hub.clone();
+        blind_hub.is_blind_holdout = true;
+        let host = SandboxedWasmHost::new(vec![pk]);
+        let blind_req = HubWasiActivationRequest {
+            hub_manifest: &blind_hub,
+            plugin_manifest: &pm,
+            wasm_bytes: &wasm,
+            cedar_policy_src: FORBID_OVERLAY,
+            allowed_capabilities: &allow,
+            allow_wasi_plugins: true,
+            revocation: None,
+            crl_state: PluginCrlState::Fresh,
+            receipt_verifying_key: pk,
+            session_id: SessionId([3u8; 16]),
+            now_ns: 1_750_000_000_000_000_000,
+            repo_id: "Tantrh/plugins",
+            sigstore: Some((&bundle, &root)),
+        };
+        assert!(matches!(
+            activate_hub_wasi_plugin(&host, &blind_req),
+            Err(WasmError::PolicyDenied(_))
+        ));
+
+        // 4. Future-dated Sigstore Rekor entry relative to now_ns fails closed.
+        let host = SandboxedWasmHost::new(vec![pk]);
+        let future_req = HubWasiActivationRequest {
+            hub_manifest: &hub,
+            plugin_manifest: &pm,
+            wasm_bytes: &wasm,
+            cedar_policy_src: FORBID_OVERLAY,
+            allowed_capabilities: &allow,
+            allow_wasi_plugins: true,
+            revocation: None,
+            crl_state: PluginCrlState::Fresh,
+            receipt_verifying_key: pk,
+            session_id: SessionId([4u8; 16]),
+            now_ns: 1_749_999_999_000_000_000,
+            repo_id: "Tantrh/plugins",
+            sigstore: Some((&bundle, &root)),
+        };
+        assert!(matches!(
+            activate_hub_wasi_plugin(&host, &future_req),
+            Err(WasmError::SignatureVerificationFailed(_))
+        ));
         Ok(())
     }
 }

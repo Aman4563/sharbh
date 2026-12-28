@@ -760,6 +760,12 @@ pub enum PluginAction {
         /// Optional expected artifact SHA-256 hex digest (64 lowercase hex).
         #[arg(long)]
         artifact_sha256: Option<String>,
+        /// Optional TufRevocationMetadata JSON file checked against digests and key IDs.
+        #[arg(long)]
+        revocation: Option<PathBuf>,
+        /// Optional pinned UTC timestamp in seconds for CRL expiry and Rekor future checks.
+        #[arg(long)]
+        now_utc_secs: Option<i64>,
         /// Emit machine-readable JSON output.
         #[arg(long)]
         json: bool,
@@ -3581,8 +3587,15 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             bundle,
             trusted_root,
             artifact_sha256,
+            revocation,
+            now_utc_secs,
             json,
         } => {
+            if let Some(now) = now_utc_secs
+                && now <= 0
+            {
+                return Err("--now-utc-secs must be positive".to_owned());
+            }
             let bundle_bytes = crate::hub::read_regular_bounded(
                 &bundle,
                 srx_policy::MAX_SIGSTORE_BUNDLE_BYTES,
@@ -3605,6 +3618,60 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                 artifact_sha256.as_deref(),
             )
             .map_err(|e| format!("offline Sigstore verification failed: {e}"))?;
+            if let Some(now) = now_utc_secs
+                && verified.rekor_integrated_ns / 1_000_000_000 > now
+            {
+                return Err(
+                    "Sigstore Rekor integrated time is in the future relative to --now-utc-secs"
+                        .to_owned(),
+                );
+            }
+            if let Some(rev_path) = revocation {
+                let rev_bytes = crate::hub::read_regular_bounded(
+                    &rev_path,
+                    1024 * 1024,
+                    "tuf-revocation.json",
+                )?;
+                let crl: srx_proto::TufRevocationMetadata = serde_json::from_slice(&rev_bytes)
+                    .map_err(|e| format!("invalid TufRevocationMetadata JSON: {e}"))?;
+                if crl.expires_utc_secs <= 0 {
+                    return Err("TUF CRL expires_utc_secs must be positive".to_owned());
+                }
+                if let Some(now) = now_utc_secs
+                    && now >= crl.expires_utc_secs
+                {
+                    return Err(format!(
+                        "TUF CRL epoch {} is expired at --now-utc-secs={now}",
+                        crl.epoch
+                    ));
+                }
+                let digest_revoked = crl
+                    .revoked_manifest_sha256s
+                    .iter()
+                    .any(|rev| ct_eq_ascii_lower(rev.trim(), &verified.artifact_sha256_hex));
+                if digest_revoked {
+                    return Err(format!(
+                        "artifact digest is revoked by TUF CRL epoch {}",
+                        crl.epoch
+                    ));
+                }
+                let matched_signer_pk = parsed_root
+                    .signer_identities
+                    .iter()
+                    .find(|s| s.id == verified.signer_id)
+                    .map(|s| s.public_key_hex.as_str())
+                    .unwrap_or("");
+                if is_tuf_key_revoked(&crl, &verified.signer_id)
+                    || is_tuf_key_revoked(&crl, &verified.tlog_id)
+                    || is_tuf_key_revoked(&crl, &parsed_root.tlog_public_key_hex)
+                    || is_tuf_key_revoked(&crl, matched_signer_pk)
+                {
+                    return Err(format!(
+                        "Sigstore key or transparency log is revoked by TUF CRL epoch {}",
+                        crl.epoch
+                    ));
+                }
+            }
             if json {
                 emit_json(&verified)?;
             } else {
@@ -4263,6 +4330,30 @@ fn is_unsafe_hub_wasi_char(c: char) -> bool {
                 | '\u{FFF9}'..='\u{FFFB}'
                 | '\u{E0000}'..='\u{E007F}'
         )
+}
+
+fn ct_eq_ascii_lower(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= core::hint::black_box(x.to_ascii_lowercase() ^ y.to_ascii_lowercase());
+    }
+    core::hint::black_box(diff) == 0
+}
+
+fn is_tuf_key_revoked(crl: &srx_proto::TufRevocationMetadata, candidate: &str) -> bool {
+    let trimmed_candidate = candidate.trim();
+    if trimmed_candidate.is_empty() {
+        return false;
+    }
+    crl.revoked_key_ids.iter().any(|rev| {
+        let trimmed_rev = rev.trim();
+        !trimmed_rev.is_empty() && ct_eq_ascii_lower(trimmed_rev, trimmed_candidate)
+    })
 }
 
 fn sanitize_hub_wasi_display(raw: &str) -> String {

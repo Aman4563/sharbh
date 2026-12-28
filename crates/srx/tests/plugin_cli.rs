@@ -1623,6 +1623,120 @@ fn plugin_cli_ff172_offline_sigstore_verify_and_rekor_witness_precedence()
         .output()?;
     assert!(!vs_bad.status.success());
 
+    // 2b. Non-positive --now-utc-secs fails closed.
+    let vs_bad_clock = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "verify-sigstore",
+            "--bundle",
+            fresh_path.to_str().unwrap_or(""),
+            "--trusted-root",
+            root_path.to_str().unwrap_or(""),
+            "--artifact-sha256",
+            jcs_sha,
+            "--now-utc-secs",
+            "0",
+        ])
+        .output()?;
+    assert!(!vs_bad_clock.status.success());
+
+    // 2c. Future-dated Rekor integrated time relative to --now-utc-secs fails closed.
+    let vs_future = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "verify-sigstore",
+            "--bundle",
+            fresh_path.to_str().unwrap_or(""),
+            "--trusted-root",
+            root_path.to_str().unwrap_or(""),
+            "--artifact-sha256",
+            jcs_sha,
+            "--now-utc-secs",
+            &(fresh_secs - 1).to_string(),
+        ])
+        .output()?;
+    assert!(!vs_future.status.success());
+
+    // 2d-f. TUF CRL non-positive expiry, expired CRL, revoked digest, and revoked key/tlog fail closed.
+    let crl_path = base.join("verify-sigstore-crl.json");
+    let valid_now = fresh_secs + 60;
+    for (epoch, expires_utc_secs, revoked_keys, revoked_digests) in [
+        (1u64, 0i64, vec![], vec![]),
+        (2, valid_now, vec![], vec![]),
+        (3, valid_now + 3_600, vec![], vec![jcs_sha.to_owned()]),
+        (4, valid_now + 3_600, vec![root.tlog_id.clone()], vec![]),
+        (
+            5,
+            valid_now + 3_600,
+            vec!["ci@sharbh.test".to_owned()],
+            vec![],
+        ),
+    ] {
+        let crl = srx_proto::TufRevocationMetadata {
+            epoch,
+            expires_utc_secs,
+            revoked_key_ids: revoked_keys,
+            revoked_manifest_sha256s: revoked_digests,
+        };
+        std::fs::write(&crl_path, serde_json::to_vec(&crl)?)?;
+        let denied = Command::new(srx_bin())
+            .args([
+                "plugin",
+                "verify-sigstore",
+                "--bundle",
+                fresh_path.to_str().unwrap_or(""),
+                "--trusted-root",
+                root_path.to_str().unwrap_or(""),
+                "--artifact-sha256",
+                jcs_sha,
+                "--revocation",
+                crl_path.to_str().unwrap_or(""),
+                "--now-utc-secs",
+                &valid_now.to_string(),
+            ])
+            .output()?;
+        assert!(
+            !denied.status.success(),
+            "expected CRL epoch {epoch} rejection"
+        );
+    }
+
+    // 2g. Valid --revocation and --now-utc-secs succeed.
+    let ok_crl = srx_proto::TufRevocationMetadata {
+        epoch: 6,
+        expires_utc_secs: valid_now + 3_600,
+        revoked_key_ids: Vec::new(),
+        revoked_manifest_sha256s: Vec::new(),
+    };
+    std::fs::write(&crl_path, serde_json::to_vec(&ok_crl)?)?;
+    let vs_crl_ok = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "verify-sigstore",
+            "--bundle",
+            fresh_path.to_str().unwrap_or(""),
+            "--trusted-root",
+            root_path.to_str().unwrap_or(""),
+            "--artifact-sha256",
+            jcs_sha,
+            "--revocation",
+            crl_path.to_str().unwrap_or(""),
+            "--now-utc-secs",
+            &valid_now.to_string(),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        vs_crl_ok.status.success(),
+        "verify-sigstore with valid CRL failed: {}",
+        String::from_utf8_lossy(&vs_crl_ok.stderr)
+    );
+    let vs_crl_json: serde_json::Value = serde_json::from_slice(&vs_crl_ok.stdout)?;
+    assert_eq!(
+        vs_crl_json["rekor_integrated_ns"],
+        fresh_secs * 1_000_000_000
+    );
+
     // 3. Fresh Rekor witness (1 h) overrides backdated official tap (100 h) -> BLOCKED.
     let blocked = Command::new(srx_bin())
         .args([
