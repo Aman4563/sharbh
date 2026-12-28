@@ -128,6 +128,7 @@ pub enum DapStepAction {
 pub struct DapWorkbenchModel {
     pub active: bool,
     pub paused: bool,
+    pub session_id: Option<String>,
     pub last_action: Option<DapStepAction>,
     next_bp_id: u64,
     breakpoints: Vec<DapBreakpoint>,
@@ -220,6 +221,7 @@ impl DapWorkbenchModel {
             DapStepAction::Stop => {
                 self.active = false;
                 self.paused = false;
+                self.session_id = None;
             }
             DapStepAction::Pause => {
                 self.active = true;
@@ -271,6 +273,7 @@ pub struct ReplCell {
 #[derive(Debug, Default)]
 pub struct ReplWorkbenchModel {
     pub trust: ReplTrustState,
+    pub session_id: Option<String>,
     next_cell_id: u64,
     cells: Vec<ReplCell>,
     pub interrupted: bool,
@@ -336,9 +339,58 @@ impl ReplWorkbenchModel {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         self.cells.clear();
+        self.session_id = None;
         self.interrupted = false;
         Ok(())
     }
+
+    /// Updates a queued cell's scrubbed output and marks it completed.
+    pub fn complete_cell(&mut self, id: u64, raw_output: &str) {
+        if let Some(cell) = self.cells.iter_mut().find(|c| c.id == id) {
+            cell.output = sanitize_runtime_output(raw_output, MAX_REPL_OUTPUT_BYTES);
+            cell.completed = true;
+        }
+    }
+}
+
+/// Extracts the `# %%` / `// %%` fenced REPL cell enclosing `cursor_line_0based`,
+/// or falls back to that single trimmed line (capped at `16 KiB`).
+pub fn extract_repl_cell_at_line(doc_text: &str, cursor_line_0based: usize) -> String {
+    const MAX_CELL_BYTES: usize = 16 * 1024;
+    let lines: Vec<&str> = doc_text.lines().collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    let idx = cursor_line_0based.min(lines.len().saturating_sub(1));
+    let is_fence = |line: &str| {
+        let t = line.trim_start();
+        t.starts_with("# %%") || t.starts_with("// %%")
+    };
+    let has_fences = lines.iter().any(|l| is_fence(l));
+    let raw = if has_fences {
+        let start = (0..=idx)
+            .rev()
+            .find(|&i| is_fence(lines[i]))
+            .map_or(0, |i| i + 1);
+        let end = ((idx + 1)..lines.len())
+            .find(|&i| is_fence(lines[i]))
+            .unwrap_or(lines.len());
+        if start >= end {
+            lines[idx].trim().to_owned()
+        } else {
+            lines[start..end].join("\n").trim().to_owned()
+        }
+    } else {
+        lines[idx].trim().to_owned()
+    };
+    if raw.len() <= MAX_CELL_BYTES {
+        return raw;
+    }
+    let mut cut = MAX_CELL_BYTES;
+    while !raw.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    raw[..cut].to_owned()
 }
 
 /// Remote workspace transport kind (`FF-110`, `FF-111`, `FF-113`, `FF-164`).

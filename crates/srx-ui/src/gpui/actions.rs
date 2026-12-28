@@ -5,10 +5,10 @@ use crate::daemon::{DesktopDaemonClient, DesktopLiveAction, DesktopLiveResult};
 use crate::gpui_app::{MainStageOverlay, ReviewSubTab, SettingsSection, SharbhDesktopView};
 use crate::zed_delta::UiDeltaAuthor;
 use crate::zed_runtime::DapStepAction;
-use srx_editor::KeymapMode;
+use srx_editor::{KeymapMode, TextBuffer};
 use srx_icons::theme::ThemeId;
 use srx_kit::{PartRegion, SurfaceError, WorkspaceMode};
-use srx_proto::SessionSpawnReq;
+use srx_proto::{SessionSpawnReq, SessionWriteReq};
 
 impl SharbhDesktopView {
     /// Returns filtered `(label, shortcut_or_hint, icon_name)` rows for the `Cmd+K` palette.
@@ -1587,6 +1587,19 @@ impl SharbhDesktopView {
             }
             "debug: step over" => {
                 self.zed_dap.step(DapStepAction::StepOver, kiosk)?;
+                if let Some(sid) = self.zed_dap.session_id.clone()
+                    && let Some(dir) = self.shell.daemon_state_dir()
+                {
+                    let req = SessionWriteReq {
+                        session_id: sid,
+                        data_utf8: "next\n".to_owned(),
+                    };
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let _ = DesktopDaemonClient::new(dir)
+                            .execute(DesktopLiveAction::WriteSession(req));
+                        Box::new(|_view| {})
+                    });
+                }
                 self.status_message = "DAP step over requested (paused).".to_owned();
             }
             "debug: toggle breakpoint" => {
@@ -1628,18 +1641,90 @@ impl SharbhDesktopView {
                 if kiosk {
                     return Err(SurfaceError::TvKioskReadOnly);
                 }
-                let code = self
+                let (code, doc_cwd) = self
                     .workspace
                     .active_doc
                     .as_ref()
                     .map(|doc| {
-                        doc.buffer
-                            .line_utf8(doc.cursor_line as u64)
-                            .unwrap_or_default()
+                        let full = doc
+                            .buffer
+                            .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
+                            .unwrap_or_default();
+                        let cell = crate::zed_runtime::extract_repl_cell_at_line(
+                            &full,
+                            doc.cursor_line,
+                        );
+                        (
+                            cell,
+                            self.workspace
+                                .root
+                                .as_ref()
+                                .map(|p| p.display().to_string()),
+                        )
                     })
                     .unwrap_or_default();
-                let cell_id = self.zed_repl.queue_cell(code, "queued", kiosk)?;
-                self.status_message = format!("Queued REPL cell #{cell_id}.");
+                let cell_id = self.zed_repl.queue_cell(code.clone(), "queued", kiosk)?;
+                self.terminal_drawer_open = true;
+                self.mark_region_dirty(PartRegion::TerminalDock);
+                if let Some(dir) = self.shell.daemon_state_dir() {
+                    let existing_sid = self.zed_repl.session_id.clone();
+                    let payload = format!("{code}\n");
+                    self.status_message = format!("Executing REPL cell #{cell_id}...");
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let client = DesktopDaemonClient::new(dir);
+                        let sid = match existing_sid {
+                            Some(s) => Some(s),
+                            None => {
+                                let req = SessionSpawnReq {
+                                    worktree_id: None,
+                                    cwd: doc_cwd,
+                                    program: None,
+                                    args: Vec::new(),
+                                    cols: Some(120),
+                                    rows: Some(32),
+                                };
+                                match client.execute(DesktopLiveAction::SpawnSession(req)) {
+                                    Ok(DesktopLiveResult::Session(info)) => Some(info.session_id),
+                                    _ => None,
+                                }
+                            }
+                        };
+                        let outcome = match sid {
+                            Some(session_id) => {
+                                let wreq = SessionWriteReq {
+                                    session_id: session_id.clone(),
+                                    data_utf8: payload,
+                                };
+                                match client.execute(DesktopLiveAction::WriteSession(wreq)) {
+                                    Ok(_) => Ok(session_id),
+                                    Err(err) => Err(err.to_string()),
+                                }
+                            }
+                            None => Err("failed to spawn REPL PTY session".to_owned()),
+                        };
+                        Box::new(move |view| match outcome {
+                            Ok(session_id) => {
+                                view.zed_repl.session_id = Some(session_id.clone());
+                                view.selected_session = Some(session_id.clone());
+                                view.zed_repl.complete_cell(
+                                    cell_id,
+                                    &format!("sent to session {session_id}"),
+                                );
+                                view.status_message = format!(
+                                    "Executed REPL cell #{cell_id} (session {session_id})."
+                                );
+                            }
+                            Err(err) => {
+                                view.zed_repl
+                                    .complete_cell(cell_id, &format!("error: {err}"));
+                                view.status_message =
+                                    format!("REPL cell #{cell_id} failed: {err}");
+                            }
+                        })
+                    });
+                } else {
+                    self.status_message = format!("Queued REPL cell #{cell_id}.");
+                }
             }
             "remote: list" => {
                 let total = self.zed_remote.sessions().len();
@@ -2045,9 +2130,7 @@ impl SharbhDesktopView {
             }
             "debugger: start" => {
                 let label = self.zed_delta.start_debug_config(None, kiosk)?;
-                self.zed_dap.active = true;
-                self.zed_dap.paused = false;
-                self.status_message = format!("Started debugger target: {label}.");
+                self.launch_zed_debugger_in_terminal(&label);
             }
             "editor: insert snippet" => {
                 if kiosk {
@@ -2632,6 +2715,88 @@ impl SharbhDesktopView {
             });
         } else {
             self.status_message = format!("Spawned Zed task: {label}.");
+        }
+    }
+
+    fn launch_zed_debugger_in_terminal(&mut self, label: &str) {
+        let cfg = self
+            .zed_delta
+            .debug_configs
+            .iter()
+            .find(|c| c.label == label)
+            .cloned();
+        let stop_on_entry = cfg.as_ref().is_some_and(|c| c.stop_on_entry);
+        self.zed_dap.active = true;
+        self.zed_dap.paused = stop_on_entry;
+        self.zed_dap
+            .push_console_line(&format!("Starting debugger target: {label}"));
+        self.terminal_drawer_open = true;
+        self.mark_region_dirty(PartRegion::TerminalDock);
+
+        if let Some(cfg) = cfg
+            && let Some(dir) = self.shell.daemon_state_dir()
+        {
+            let bad_arg = |s: &str| {
+                s.contains("..")
+                    || s.chars()
+                        .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+            };
+            if cfg.adapter.trim().is_empty()
+                || bad_arg(&cfg.adapter)
+                || cfg.program.as_deref().is_some_and(bad_arg)
+            {
+                self.zed_dap.active = false;
+                self.zed_dap.paused = false;
+                self.zed_dap
+                    .push_console_line("Refused unsafe debugger adapter or program path.");
+                self.status_message =
+                    format!("Debugger target '{label}' refused (unsafe path/arg).");
+                return;
+            }
+            let mut args = Vec::new();
+            if let Some(prog) = cfg.program {
+                args.push(prog);
+            }
+            args.extend(cfg.args);
+            let cwd = cfg
+                .cwd
+                .or_else(|| self.workspace.root.as_ref().map(|p| p.display().to_string()));
+            let req = SessionSpawnReq {
+                worktree_id: None,
+                cwd,
+                program: Some(cfg.adapter),
+                args,
+                cols: Some(120),
+                rows: Some(32),
+            };
+            let dbg_label = label.to_owned();
+            self.status_message = format!("Spawning debugger target: {dbg_label}...");
+            let _ = self.dispatch_bg_ipc(move || {
+                let res =
+                    DesktopDaemonClient::new(dir).execute(DesktopLiveAction::SpawnSession(req));
+                Box::new(move |view| match res {
+                    Ok(DesktopLiveResult::Session(info)) => {
+                        let sid = info.session_id;
+                        view.selected_session = Some(sid.clone());
+                        view.zed_dap.session_id = Some(sid.clone());
+                        view.zed_dap
+                            .push_console_line(&format!("Attached debugger PTY session {sid}."));
+                        view.status_message =
+                            format!("Debugging '{dbg_label}' (session {sid}).");
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        view.zed_dap.active = false;
+                        view.zed_dap.paused = false;
+                        view.zed_dap
+                            .push_console_line(&format!("Debugger launch failed: {err}"));
+                        view.status_message =
+                            format!("Debugger '{dbg_label}' launch failed: {err}");
+                    }
+                })
+            });
+        } else {
+            self.status_message = format!("Started debugger target: {label}.");
         }
     }
 }

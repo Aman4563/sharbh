@@ -14,8 +14,97 @@ use std::collections::VecDeque;
 
 /// Maximum retained edit prediction history entries.
 pub const MAX_PREDICTION_HISTORY: usize = 64;
+/// Maximum document prefix scanned for local typing-triggered predictions (`64 KiB`).
+pub const MAX_LOCAL_PREDICTION_SCAN_BYTES: usize = 64 * 1024;
+/// Maximum suffix length proposed by local typing-triggered predictions (`256 B`).
+pub const MAX_LOCAL_PREDICTION_SUFFIX_BYTES: usize = 256;
 /// Maximum retained Agent Panel transcript messages.
 pub const MAX_AGENT_TRANSCRIPT_MESSAGES: usize = 256;
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn is_ident_start_byte(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_'
+}
+
+/// Computes a fast, pure-Rust local edit prediction suffix for the active cursor prefix.
+///
+/// Strategy 1 completes the trailing identifier (`len >= 3`) from the shortest longer
+/// matching identifier in `full_doc_text` (capped at `64 KiB`).
+/// Strategy 2 proposes idiomatic Rust/TS structural suffixes when applicable.
+pub fn suggest_local_prediction(
+    line_prefix: &str,
+    full_doc_text: &str,
+    rel_path: &str,
+) -> Option<(&'static str, String)> {
+    let scan_end = if full_doc_text.len() > MAX_LOCAL_PREDICTION_SCAN_BYTES {
+        let mut cut = MAX_LOCAL_PREDICTION_SCAN_BYTES;
+        while !full_doc_text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        cut
+    } else {
+        full_doc_text.len()
+    };
+    let doc = &full_doc_text[..scan_end];
+
+    let bytes = line_prefix.as_bytes();
+    let mut tok_start = bytes.len();
+    while tok_start > 0 && is_ident_byte(bytes[tok_start - 1]) {
+        tok_start -= 1;
+    }
+    let prefix = &line_prefix[tok_start..];
+    if prefix.len() >= 3 && is_ident_start_byte(prefix.as_bytes()[0]) {
+        let mut best: Option<&str> = None;
+        let doc_bytes = doc.as_bytes();
+        let mut i = 0usize;
+        while i < doc_bytes.len() {
+            if is_ident_start_byte(doc_bytes[i]) {
+                let start = i;
+                while i < doc_bytes.len() && is_ident_byte(doc_bytes[i]) {
+                    i += 1;
+                }
+                let tok = &doc[start..i];
+                if tok.len() > prefix.len()
+                    && tok.starts_with(prefix)
+                    && best.is_none_or(|b| tok.len() < b.len())
+                {
+                    best = Some(tok);
+                }
+            } else {
+                i += 1;
+            }
+        }
+        if let Some(full) = best {
+            let suffix = &full[prefix.len()..];
+            if !suffix.is_empty() && suffix.len() <= MAX_LOCAL_PREDICTION_SUFFIX_BYTES {
+                return Some(("local-symbol", suffix.to_owned()));
+            }
+        }
+    }
+
+    let is_code = rel_path.ends_with(".rs")
+        || rel_path.ends_with(".ts")
+        || rel_path.ends_with(".tsx")
+        || rel_path.ends_with(".js");
+    if is_code {
+        let trimmed = line_prefix.trim_end();
+        if trimmed.ends_with("if let Some(") {
+            return Some(("syntax-snippet", "val) {}".to_owned()));
+        }
+        if let Some(after_fn) = trimmed.strip_prefix("fn ")
+            && let Some(ident) = after_fn.strip_suffix('(')
+            && !ident.is_empty()
+            && ident.bytes().all(is_ident_byte)
+        {
+            return Some(("syntax-snippet", ") {}".to_owned()));
+        }
+    }
+
+    None
+}
 
 /// Display posture for Zed-style Edit Prediction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -5841,3 +5841,99 @@ fn gpui_sublime_wave5i_line_ops_comment_toggle_find_next_prev_and_cursor_lines()
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase20_live_dap_repl_and_typing_triggered_prediction() {
+    let dir = std::env::temp_dir().join(format!("srx-zed-phase20-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let zed_dir = dir.join(".zed");
+    std::fs::create_dir_all(&zed_dir).unwrap_or_else(|e| panic!("mkdir .zed: {e}"));
+    std::fs::write(dir.join("main.rs"), "fn compute_delta_hash() {}\n\n")
+        .unwrap_or_else(|e| panic!("write main.rs: {e}"));
+    std::fs::write(dir.join("nb.py"), "# %%\n1 + 1\n2 + 2\n# %%\n")
+        .unwrap_or_else(|e| panic!("write nb.py: {e}"));
+    std::fs::write(
+        zed_dir.join("debug.json"),
+        r#"[{"label":"Debug app","adapter":"codelldb","request":"launch","program":"./app","stopOnEntry":true}]"#,
+    )
+    .unwrap_or_else(|e| panic!("write debug.json: {e}"));
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.execute_palette_action("zed: import workspace config")
+        .unwrap_or_else(|e| panic!("import zed config: {e}"));
+
+    // 1. Typing "comp" automatically proposes "ute_delta_hash" and Tab accepts it.
+    view.open_workspace_file("main.rs")
+        .unwrap_or_else(|e| panic!("open main.rs: {e}"));
+    view.active_input = InputTarget::EditorCanvas;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 1;
+        doc.cursor_col = 0;
+        doc.sync_cursor_state_from_line_col();
+    }
+    for ch in ["c", "o", "m", "p"] {
+        assert!(view.handle_key_input_full(ch, Some(ch), false, false, false, false));
+    }
+    let pred = view
+        .zed_prediction
+        .active()
+        .unwrap_or_else(|| panic!("expected auto typing-triggered prediction"));
+    assert_eq!(pred.replacement, "ute_delta_hash");
+    assert_eq!(pred.reason, "local-symbol");
+    let ops_before = view.zed_delta.ops().len();
+    assert!(view.handle_key_input_full("tab", None, false, false, false, false));
+    let line1 = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| d.buffer.line_utf8(1))
+        .unwrap_or_default();
+    assert!(line1.starts_with("compute_delta_hash"), "got: {line1:?}");
+    assert!(view.zed_delta.ops().len() > ops_before);
+
+    // 2. Trust-gated debugger: start activates DAP, sets stop_on_entry pause, logs console, opens drawer.
+    view.terminal_drawer_open = false;
+    assert!(view.execute_palette_action("debugger: start").is_err());
+    view.zed_delta
+        .grant_workspace_trust(false)
+        .unwrap_or_else(|e| panic!("grant trust: {e}"));
+    view.execute_palette_action("debugger: start")
+        .unwrap_or_else(|e| panic!("debugger start: {e}"));
+    assert!(view.zed_dap.active);
+    assert!(view.zed_dap.paused);
+    assert!(view.terminal_drawer_open);
+    assert!(
+        view.zed_dap
+            .console()
+            .iter()
+            .any(|l| l.contains("Debug app"))
+    );
+
+    // 3. Trust-gated repl: run cell extracts the full fenced cell block and opens terminal drawer.
+    view.open_workspace_file("nb.py")
+        .unwrap_or_else(|e| panic!("open nb.py: {e}"));
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 1;
+        doc.cursor_col = 0;
+        doc.sync_cursor_state_from_line_col();
+    }
+    view.terminal_drawer_open = false;
+    assert!(view.execute_palette_action("repl: run cell").is_err());
+    view.zed_repl
+        .grant_trust("local-user", false)
+        .unwrap_or_else(|e| panic!("grant repl trust: {e}"));
+    view.execute_palette_action("repl: run cell")
+        .unwrap_or_else(|e| panic!("repl run cell: {e}"));
+    assert!(view.terminal_drawer_open);
+    let cells = view.zed_repl.cells();
+    assert_eq!(cells.len(), 1);
+    assert_eq!(cells[0].code, "1 + 1\n2 + 2");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

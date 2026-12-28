@@ -5,7 +5,7 @@ use crate::gpui_app::{InputTarget, MAX_INPUT_BUF_BYTES, SharbhDesktopView};
 use crate::terminal::encode_keystroke_with_alt;
 use crate::zed_delta::UiDeltaAuthor;
 use gpui::ScrollStrategy;
-use srx_editor::{KeymapMode, ModalEngine, ModalKey};
+use srx_editor::{KeymapMode, ModalEngine, ModalKey, TextBuffer};
 use srx_kit::DpadDir;
 
 fn event_matches_sublime_rule(
@@ -1142,6 +1142,9 @@ impl SharbhDesktopView {
                             let _ = self.zed_collab.on_local_edit();
                         }
                         self.workspace.sync_active_doc_into_map();
+                        if res.is_ok() {
+                            self.trigger_typing_edit_prediction();
+                        }
                         self.refresh_active_code_lenses();
                         self.apply_action_status(res);
                         return true;
@@ -1294,5 +1297,41 @@ impl SharbhDesktopView {
             return true;
         }
         false
+    }
+
+    fn trigger_typing_edit_prediction(&mut self) {
+        if self.shell.is_kiosk_tv() || self.zed_inline.draft().is_some() {
+            return;
+        }
+        let Some(doc) = self.workspace.active_doc.as_ref() else {
+            return;
+        };
+        let Some(line_range) = doc.buffer.line_byte_range(doc.cursor_line as u64) else {
+            return;
+        };
+        let line_text = doc.buffer.slice_utf8(line_range.clone()).unwrap_or_default();
+        let trimmed = line_text
+            .strip_suffix("\r\n")
+            .or_else(|| line_text.strip_suffix('\n'))
+            .unwrap_or(&line_text);
+        let rel_byte = trimmed
+            .char_indices()
+            .nth(doc.cursor_col)
+            .map(|(b, _)| b)
+            .unwrap_or(trimmed.len());
+        let line_prefix = &trimmed[..rel_byte];
+        let byte_offset = line_range.start.0.saturating_add(rel_byte as u64) as usize;
+        let full_text = doc
+            .buffer
+            .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
+            .unwrap_or_default();
+        let rel_path = doc.rel_path.clone();
+        let rev = doc.buffer.rev();
+        if let Some((reason, suffix)) =
+            crate::zed_ai::suggest_local_prediction(line_prefix, &full_text, &rel_path)
+        {
+            self.zed_prediction
+                .propose(rev, rel_path, byte_offset, suffix, reason);
+        }
     }
 }
