@@ -2,8 +2,8 @@
 
 use crate::core::sim::{
     BowlMutator, BreakerMutator, CycleMutator, DriftMutator, GolfMutator, HockeyMutator,
-    Match3Mutator, MazeMutator, PinballMutator, PoolMutator, RunnerMutator, StackMutator,
-    StarMutator, TowerMutator, WorldPack,
+    Match3Mutator, MazeMutator, PinballMutator, PoolMutator, RollMutator, RunnerMutator,
+    StackMutator, StarMutator, TowerMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -67,6 +67,10 @@ impl WorldPack for SharbhWorld {
         "CYBER CYCLE"
     }
 
+    fn roll_title(self) -> &'static str {
+        "CYBER ROLL"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -121,6 +125,10 @@ impl WorldPack for SharbhWorld {
 
     fn cycle_mutator(self) -> CycleMutator {
         CycleMutator::CedarJump
+    }
+
+    fn roll_mutator(self) -> RollMutator {
+        RollMutator::CedarMagnet
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -248,6 +256,10 @@ impl WorldPack for SharbhWorld {
 
     fn cycle_caption_start(self) -> &'static str {
         "A/D or Left/Right steer 90 deg, W/Up turbo, Space/B Cedar Jump over light-ribbons."
+    }
+
+    fn roll_caption_start(self) -> &'static str {
+        "WASD/Arrows tilt marble, Space/B activates Cedar Magnet rail-guard. Reach the vortex."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

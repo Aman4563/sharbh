@@ -575,7 +575,8 @@ pub fn verify_site_all(
                 || rel_out == "learn/play/hockey/index.html"
                 || rel_out == "learn/play/stack/index.html"
                 || rel_out == "learn/play/maze/index.html"
-                || rel_out == "learn/play/cycle/index.html")
+                || rel_out == "learn/play/cycle/index.html"
+                || rel_out == "learn/play/roll/index.html")
         {
             if lower.contains("<noscript") {
                 return Err(SiteError::SecurityViolation(format!(
@@ -1031,6 +1032,7 @@ fn verify_website_headers_all(
             "/learn/play/stack/*",
             "/learn/play/maze/*",
             "/learn/play/cycle/*",
+            "/learn/play/roll/*",
         ] {
             let sec = sections.get(pat).ok_or_else(|| {
                 SiteError::SecurityViolation(format!("_headers missing '{pat}' section."))
@@ -1086,6 +1088,7 @@ fn verify_website_headers_all(
             "/learn/play/stack/*",
             "/learn/play/maze/*",
             "/learn/play/cycle/*",
+            "/learn/play/roll/*",
         ] {
             if sections.contains_key(pat) {
                 return Err(SiteError::SecurityViolation(format!(
@@ -1280,7 +1283,9 @@ fn verify_flagship_script_tag(
             )));
         }
     }
-    let want_gid = if rel_out.contains("/cycle/") {
+    let want_gid = if rel_out.contains("/roll/") {
+        "data-game-id=\"15\""
+    } else if rel_out.contains("/cycle/") {
         "data-game-id=\"14\""
     } else if rel_out.contains("/maze/") {
         "data-game-id=\"13\""
@@ -2832,7 +2837,7 @@ mod tests {
         let csp = "  ! Content-Security-Policy\n  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'\n";
         let metro_only = format!("{base}\n/learn/play/metro/*\n{csp}");
         let valid_flagship = format!(
-            "{metro_only}\n/learn/play/vault/*\n{csp}\n/learn/play/breaker/*\n{csp}\n/learn/play/bastion/*\n{csp}\n/learn/play/pinball/*\n{csp}\n/learn/play/drift/*\n{csp}\n/learn/play/vanguard/*\n{csp}\n/learn/play/green/*\n{csp}\n/learn/play/billiards/*\n{csp}\n/learn/play/bowling/*\n{csp}\n/learn/play/hockey/*\n{csp}\n/learn/play/stack/*\n{csp}\n/learn/play/maze/*\n{csp}\n/learn/play/cycle/*\n{csp}"
+            "{metro_only}\n/learn/play/vault/*\n{csp}\n/learn/play/breaker/*\n{csp}\n/learn/play/bastion/*\n{csp}\n/learn/play/pinball/*\n{csp}\n/learn/play/drift/*\n{csp}\n/learn/play/vanguard/*\n{csp}\n/learn/play/green/*\n{csp}\n/learn/play/billiards/*\n{csp}\n/learn/play/bowling/*\n{csp}\n/learn/play/hockey/*\n{csp}\n/learn/play/stack/*\n{csp}\n/learn/play/maze/*\n{csp}\n/learn/play/cycle/*\n{csp}\n/learn/play/roll/*\n{csp}"
         );
 
         assert!(verify_website_headers_all(&valid_flagship, false, false, false, true).is_ok());
@@ -2849,7 +2854,7 @@ mod tests {
             "Referrer-Policy:",
         ] {
             let poisoned = format!(
-                "{metro_only}  {bad_tok} bad\n\n/learn/play/vault/*\n{csp}\n/learn/play/breaker/*\n{csp}\n/learn/play/bastion/*\n{csp}\n/learn/play/pinball/*\n{csp}\n/learn/play/drift/*\n{csp}\n/learn/play/vanguard/*\n{csp}\n/learn/play/green/*\n{csp}\n/learn/play/billiards/*\n{csp}\n/learn/play/bowling/*\n{csp}\n/learn/play/hockey/*\n{csp}\n/learn/play/stack/*\n{csp}\n/learn/play/maze/*\n{csp}\n/learn/play/cycle/*\n{csp}"
+                "{metro_only}  {bad_tok} bad\n\n/learn/play/vault/*\n{csp}\n/learn/play/breaker/*\n{csp}\n/learn/play/bastion/*\n{csp}\n/learn/play/pinball/*\n{csp}\n/learn/play/drift/*\n{csp}\n/learn/play/vanguard/*\n{csp}\n/learn/play/green/*\n{csp}\n/learn/play/billiards/*\n{csp}\n/learn/play/bowling/*\n{csp}\n/learn/play/hockey/*\n{csp}\n/learn/play/stack/*\n{csp}\n/learn/play/maze/*\n{csp}\n/learn/play/cycle/*\n{csp}\n/learn/play/roll/*\n{csp}"
             );
             assert!(
                 verify_website_headers_all(&poisoned, false, false, false, true).is_err(),
@@ -2958,6 +2963,20 @@ mod tests {
             verify_flagship_script_tag(
                 "learn/play/cycle/index.html",
                 &cycle_html,
+                Some(boot_rel),
+                Some(boot_sri),
+                Some(wasm_rel),
+                Some(wasm_sri),
+            )
+            .is_ok()
+        );
+        let roll_html = format!(
+            r#"<!doctype html><html><head><script type="application/ld+json">{{"@context":"https://schema.org","@type":"WebPage"}}</script></head><body><script src="/assets/prefs.js?v=012345abcdef" integrity="{prefs_sri}" crossorigin="anonymous"></script><script type="module" src="/{boot_rel}?v=012345abcdef" integrity="{boot_sri}" crossorigin="anonymous" data-game-id="15" data-wasm="/{wasm_rel}?v=fedcba987654" data-wasm-sri="{wasm_sri}"></script></body></html>"#
+        );
+        assert!(
+            verify_flagship_script_tag(
+                "learn/play/roll/index.html",
+                &roll_html,
                 Some(boot_rel),
                 Some(boot_sri),
                 Some(wasm_rel),

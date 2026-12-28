@@ -26,3 +26,7 @@ kata: 12-sri-pin-check|architect|intermediate|rustc_test|main.rs|accepts_only_va
 hint: 12-sri-pin-check|Strip "sha256-", check length == 44, and check all bytes are ASCII alphanumeric or '+', '/', '='.
 kata: 13-maze-path-guard|developer|beginner|rustc_test|main.rs|rejects_out_of_bounds_and_wall_maze_step|Guard Maze Grid Step Bounds|Reject negative, out-of-bounds, overflow, and wall cells fail-closed.
 hint: 13-maze-path-guard|Check x >= 0 and y >= 0, bounds against width/height, checked_mul/checked_add, and matches!(walls.get(idx), Some(false)).
+kata: 14-cycle-ribbon-cap|developer|beginner|rustc_test|main.rs|caps_ribbon_cell_count_and_rejects_self_overlap|Cap Light-Cycle Ribbon Cells|Reject ribbon appends at max_cells or when next overlaps an occupied cell.
+hint: 14-cycle-ribbon-cap|Return false when cells.len() >= max_cells, else return !cells.contains(&next).
+kata: 15-roll-tilt-clamp|architect|intermediate|rustc_test|main.rs|clamps_non_finite_and_oversized_tilt_inputs|Clamp Tilt Vector Magnitude|Return (0.0, 0.0) on non-finite inputs and scale tilt vectors with magnitude > 1.0.
+hint: 15-roll-tilt-clamp|Check tx.is_finite() and ty.is_finite(), compute tx.hypot(ty), and divide by mag when mag > 1.0.

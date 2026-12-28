@@ -988,4 +988,44 @@ mod tests {
         assert!(!frame.instances.is_empty());
         assert!(emit_boot_js().contains("gid===14"));
     }
+
+    #[test]
+    fn cyber_roll_initializes_rolls_and_renders() {
+        use crate::core::protocol::{GAME_ID_ROLL, IN_JUMP, IN_RIGHT, IN_SWAP};
+        use crate::core::roll::RollGame;
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_ROLL, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("roll init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok_and(|n| n > 1_000));
+
+        let mut g = RollGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_JUMP | IN_RIGHT | IN_SWAP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        for _ in 0..30 {
+            g.tick(
+                1.0 / 60.0,
+                InputState {
+                    actions: IN_JUMP,
+                    ..InputState::default()
+                },
+                &mut aud,
+            );
+        }
+        assert!(g.marble_pos()[2] < -0.5);
+        assert!(g.gems_collected() >= 1);
+        assert!(g.score() >= 100);
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(emit_boot_js().contains("gid===15"));
+    }
 }
