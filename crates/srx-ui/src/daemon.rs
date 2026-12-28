@@ -3905,6 +3905,226 @@ impl DesktopDaemonClient {
         ))
     }
 
+    /// Starts a sandboxed LSP server via `srxd` -> `srx-index serve` (`CMD_LSP_START`, `0x0830`).
+    #[cfg(unix)]
+    pub fn lsp_start(
+        &self,
+        req: &srx_proto::LspStartReq,
+    ) -> Result<srx_proto::LspStartResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_START, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_start(
+        &self,
+        _req: &srx_proto::LspStartReq,
+    ) -> Result<srx_proto::LspStartResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Sends `textDocument/didOpen` to the active LSP server (`CMD_LSP_DID_OPEN`, `0x0831`).
+    #[cfg(unix)]
+    pub fn lsp_did_open(
+        &self,
+        req: &srx_proto::LspDidOpenReq,
+    ) -> Result<srx_proto::LspAckResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_DID_OPEN, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_did_open(
+        &self,
+        _req: &srx_proto::LspDidOpenReq,
+    ) -> Result<srx_proto::LspAckResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Sends full `textDocument/didChange` to the active LSP server (`CMD_LSP_DID_CHANGE`, `0x0832`).
+    #[cfg(unix)]
+    pub fn lsp_did_change(
+        &self,
+        req: &srx_proto::LspDidChangeReq,
+    ) -> Result<srx_proto::LspAckResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_DID_CHANGE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_did_change(
+        &self,
+        _req: &srx_proto::LspDidChangeReq,
+    ) -> Result<srx_proto::LspAckResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `textDocument/hover` (`CMD_LSP_HOVER`, `0x0833`).
+    #[cfg(unix)]
+    pub fn lsp_hover(
+        &self,
+        req: &srx_proto::LspHoverReq,
+    ) -> Result<srx_proto::LspHoverResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_HOVER, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_hover(
+        &self,
+        _req: &srx_proto::LspHoverReq,
+    ) -> Result<srx_proto::LspHoverResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `textDocument/definition` (`CMD_LSP_DEFINITION`, `0x0834`).
+    #[cfg(unix)]
+    pub fn lsp_definition(
+        &self,
+        req: &srx_proto::LspDefinitionReq,
+    ) -> Result<srx_proto::LspDefinitionResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_DEFINITION, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_definition(
+        &self,
+        _req: &srx_proto::LspDefinitionReq,
+    ) -> Result<srx_proto::LspDefinitionResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `textDocument/completion` (`CMD_LSP_COMPLETION`, `0x0835`).
+    #[cfg(unix)]
+    pub fn lsp_completion(
+        &self,
+        req: &srx_proto::LspCompletionReq,
+    ) -> Result<srx_proto::LspCompletionResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_COMPLETION, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_completion(
+        &self,
+        _req: &srx_proto::LspCompletionReq,
+    ) -> Result<srx_proto::LspCompletionResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Pulls diagnostics via `textDocument/diagnostic` (`CMD_LSP_DIAGNOSTICS`, `0x0836`).
+    #[cfg(unix)]
+    pub fn lsp_diagnostics(
+        &self,
+        req: &srx_proto::LspDiagnosticsReq,
+    ) -> Result<srx_proto::LspDiagnosticsResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_DIAGNOSTICS, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_diagnostics(
+        &self,
+        _req: &srx_proto::LspDiagnosticsReq,
+    ) -> Result<srx_proto::LspDiagnosticsResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `textDocument/codeAction` (`CMD_LSP_CODE_ACTIONS`, `0x0837`).
+    #[cfg(unix)]
+    pub fn lsp_code_actions(
+        &self,
+        req: &srx_proto::LspCodeActionsReq,
+    ) -> Result<srx_proto::LspCodeActionsResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_CODE_ACTIONS, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_code_actions(
+        &self,
+        _req: &srx_proto::LspCodeActionsReq,
+    ) -> Result<srx_proto::LspCodeActionsResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `textDocument/documentSymbol` (`CMD_LSP_DOC_SYMBOLS`, `0x0838`).
+    #[cfg(unix)]
+    pub fn lsp_doc_symbols(
+        &self,
+        req: &srx_proto::LspDocSymbolsReq,
+    ) -> Result<srx_proto::LspDocSymbolsResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_DOC_SYMBOLS, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_doc_symbols(
+        &self,
+        _req: &srx_proto::LspDocSymbolsReq,
+    ) -> Result<srx_proto::LspDocSymbolsResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Queries `textDocument/formatting` (`CMD_LSP_FORMAT`, `0x0839`).
+    #[cfg(unix)]
+    pub fn lsp_format(
+        &self,
+        req: &srx_proto::LspFormatReq,
+    ) -> Result<srx_proto::LspFormatResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_FORMAT, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_format(
+        &self,
+        _req: &srx_proto::LspFormatReq,
+    ) -> Result<srx_proto::LspFormatResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    /// Stops a sandboxed LSP server (`CMD_LSP_STOP`, `0x083A`).
+    #[cfg(unix)]
+    pub fn lsp_stop(
+        &self,
+        req: &srx_proto::LspStopReq,
+    ) -> Result<srx_proto::LspAckResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_STOP, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_stop(
+        &self,
+        _req: &srx_proto::LspStopReq,
+    ) -> Result<srx_proto::LspAckResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     #[cfg(not(unix))]
     pub fn auth_provider(
         &self,

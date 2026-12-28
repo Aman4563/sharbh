@@ -6062,3 +6062,131 @@ fn zed_phase21_dap_steps_and_collab_p2p_actions_enforce_kiosk_and_validation() {
         );
     }
 }
+
+#[test]
+fn zed_phase22_lsp_actions_populate_overlays_and_enforce_kiosk() {
+    let dir = std::env::temp_dir().join(format!("srx-zed-phase22-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    std::fs::write(
+        dir.join("lib.rs"),
+        "fn compute_delta_hash() -> u64 {   \n    42\n}\nfn caller() {\n    compute_delta_hash();\n}\n",
+    )
+    .unwrap_or_else(|e| panic!("write lib.rs: {e}"));
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.open_workspace_file("lib.rs")
+        .unwrap_or_else(|e| panic!("open lib.rs: {e}"));
+
+    // 1. All 8 new LSP actions appear in the Cmd+K palette.
+    view.palette_query = ">LSP:".to_owned();
+    let labels: Vec<String> = view
+        .filtered_palette_entries()
+        .into_iter()
+        .map(|(l, _, _)| l)
+        .collect();
+    for required in [
+        "LSP: Start Language Server",
+        "LSP: Hover",
+        "LSP: Go to Definition",
+        "LSP: Trigger Completion",
+        "LSP: Refresh Diagnostics",
+        "LSP: Code Actions",
+        "LSP: Document Symbols",
+        "LSP: Format Document",
+        "LSP: Dismiss Popups",
+    ] {
+        assert!(
+            labels.iter().any(|l| l == required),
+            "missing '{required}' in {labels:?}"
+        );
+    }
+
+    // 2. Position cursor on `compute_delta_hash` call at line 4, col 6.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 4;
+        doc.cursor_col = 6;
+        doc.sync_cursor_state_from_line_col();
+    }
+    view.execute_palette_action("lsp: hover")
+        .unwrap_or_else(|e| panic!("hover: {e}"));
+    assert!(
+        view.shell
+            .ide()
+            .lsp_overlay
+            .hover_card
+            .as_deref()
+            .is_some_and(|c| c.contains("compute_delta_hash"))
+    );
+    view.execute_palette_action("lsp: completion")
+        .unwrap_or_else(|e| panic!("completion: {e}"));
+    assert!(
+        view.shell
+            .ide()
+            .lsp_overlay
+            .completions
+            .iter()
+            .any(|c| c.label == "compute_delta_hash")
+    );
+    view.execute_palette_action("lsp: document symbols")
+        .unwrap_or_else(|e| panic!("doc symbols: {e}"));
+    assert!(
+        view.shell
+            .ide()
+            .lsp_overlay
+            .doc_symbols
+            .iter()
+            .any(|s| s.name == "compute_delta_hash" && s.line == 0)
+    );
+    view.execute_palette_action("lsp: goto definition")
+        .unwrap_or_else(|e| panic!("goto def: {e}"));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(0)
+    );
+    view.execute_palette_action("lsp: format document")
+        .unwrap_or_else(|e| panic!("format: {e}"));
+    let line0 = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| d.buffer.line_utf8(0))
+        .unwrap_or_default();
+    assert!(!line0.trim_end_matches('\n').ends_with(' '));
+    view.execute_palette_action("lsp: dismiss popups")
+        .unwrap_or_else(|e| panic!("dismiss: {e}"));
+    assert!(view.shell.ide().lsp_overlay.hover_card.is_none());
+    assert!(view.shell.ide().lsp_overlay.completions.is_empty());
+
+    // 3. TV kiosk stays strictly read-only for mutating LSP actions, allows read-only hover/symbols/dismiss.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk
+        .open_workspace_file("lib.rs")
+        .unwrap_or_else(|e| panic!("kiosk open: {e}"));
+    for cmd in ["lsp: start server", "lsp: code actions", "lsp: format document"] {
+        assert!(
+            matches!(
+                kiosk.execute_palette_action(cmd),
+                Err(SurfaceError::TvKioskReadOnly)
+            ),
+            "expected TvKioskReadOnly for '{cmd}'"
+        );
+    }
+    assert!(kiosk.execute_palette_action("lsp: hover").is_ok());
+    assert!(kiosk.execute_palette_action("lsp: document symbols").is_ok());
+    assert!(kiosk.execute_palette_action("lsp: dismiss popups").is_ok());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
