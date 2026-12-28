@@ -7,9 +7,10 @@ use srx_proto::EgressTier;
 use srx_relay::{
     BlindTlsRelayServer, BridgeConfig, GatewayConfig, H3_ALPN, MAX_WT_DATAGRAM_BYTES, RelayConfig,
     RelayError, UpstreamProxy, WebTransportCapsule, WebTransportConnectRequest,
-    WebTransportDatagram, WebTransportPolicy, decode_h3_frame, decode_wt_capsule,
-    decode_wt_datagram, default_webtransport_h3_settings, encode_h3_frame, encode_wt_capsule,
-    encode_wt_datagram, parse_host_port, serve_bridge, serve_gateway,
+    WebTransportDatagram, WebTransportPolicy, WebTransportSessionTable, WebTransportUdpConfig,
+    bind_webtransport_udp, decode_h3_frame, decode_wt_capsule, decode_wt_datagram,
+    default_webtransport_h3_settings, encode_h3_frame, encode_wt_capsule, encode_wt_datagram,
+    parse_host_port, recv_webtransport_udp_datagram, serve_bridge, serve_gateway,
     validate_webtransport_handshake,
 };
 use std::env;
@@ -293,7 +294,7 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
     })
 }
 
-fn run_h3_check(as_json: bool) -> Result<(), String> {
+async fn run_h3_check(as_json: bool) -> Result<(), String> {
     let settings = default_webtransport_h3_settings(8);
     let wire = encode_h3_frame(&settings).map_err(|e| e.to_string())?;
     let (decoded, used) = decode_h3_frame(&wire).map_err(|e| e.to_string())?;
@@ -340,6 +341,47 @@ fn run_h3_check(as_json: bool) -> Result<(), String> {
         return Err("WebTransport datagram round-trip mismatch".to_owned());
     }
 
+    let udp_cfg = WebTransportUdpConfig {
+        listen_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+        policy: allow.clone(),
+    };
+    let server = bind_webtransport_udp(&udp_cfg)
+        .await
+        .map_err(|e| e.to_string())?;
+    let server_addr = server.local_addr().map_err(|e| e.to_string())?;
+    let client = tokio::net::UdpSocket::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut table = WebTransportSessionTable::new(4).map_err(|e| e.to_string())?;
+    table
+        .open_session(&req, &allow, 1)
+        .map_err(|e| e.to_string())?;
+    client
+        .send_to(&dg_wire, server_addr)
+        .await
+        .map_err(|e| e.to_string())?;
+    let (recv_dg, _peer) = recv_webtransport_udp_datagram(&server, &udp_cfg, &table)
+        .await
+        .map_err(|e| e.to_string())?;
+    if recv_dg != dg {
+        return Err("WebTransport loopback UDP round-trip mismatch".to_owned());
+    }
+    table
+        .apply_capsule(1, &WebTransportCapsule::DrainSession)
+        .map_err(|e| e.to_string())?;
+    table
+        .apply_capsule(
+            1,
+            &WebTransportCapsule::CloseSession {
+                error_code: 0,
+                reason: "check-done".to_owned(),
+            },
+        )
+        .map_err(|e| e.to_string())?;
+    if !table.is_empty() {
+        return Err("WebTransport session table did not empty after CloseSession".to_owned());
+    }
+
     if as_json {
         println!(
             "{}",
@@ -350,11 +392,12 @@ fn run_h3_check(as_json: bool) -> Result<(), String> {
                 "wt_airgap": "blocked",
                 "wt_capsule": "pass",
                 "wt_datagram": "pass",
+                "wt_udp_loopback": "pass",
             })
         );
     } else {
         println!(
-            "srx-relay h3-check OK: alpn={H3_ALPN} h3_settings=pass wt_airgap=blocked wt_capsule=pass wt_datagram=pass"
+            "srx-relay h3-check OK: alpn={H3_ALPN} h3_settings=pass wt_airgap=blocked wt_capsule=pass wt_datagram=pass wt_udp_loopback=pass"
         );
     }
     Ok(())
@@ -383,7 +426,7 @@ async fn main() -> ExitCode {
             println!("srx-relay {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        RelayCommand::H3Check { as_json } => match run_h3_check(as_json) {
+        RelayCommand::H3Check { as_json } => match run_h3_check(as_json).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("error: {e}");
@@ -628,6 +671,10 @@ mod tests {
             Ok(RelayCommand::Help)
         ));
         assert!(parse_cli_args(&args(&["h3-check", "--bogus"])).is_err());
-        assert!(run_h3_check(true).is_ok());
+    }
+
+    #[tokio::test]
+    async fn h3_check_passes_with_live_udp_loopback() {
+        assert!(run_h3_check(true).await.is_ok());
     }
 }

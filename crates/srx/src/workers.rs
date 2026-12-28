@@ -83,6 +83,13 @@ pub enum ProtocolsAction {
         #[arg(long)]
         json: bool,
     },
+    /// Run live self-checks across all protocol helper binaries.
+    Check {
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        require_all: bool,
+    },
     /// Serve A2A v1.0 JSON-RPC tasks over stdin/stdout via srx-agent.
     A2aServe,
     /// Verify AG-UI SSE framing and secret scrubbing via srx-agent.
@@ -273,6 +280,95 @@ pub fn cmd_relay(action: RelayAction) -> Result<ExitCode, String> {
     }
 }
 
+fn sanitize_probe_line(raw: &[u8]) -> String {
+    let text = String::from_utf8_lossy(raw);
+    text.lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !srx_proto::is_invisible_or_control(*c))
+        .take(200)
+        .collect()
+}
+
+fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String> {
+    const CHECKS: &[(&str, &str, &[&str])] = &[
+        ("ag_ui", "srx-agent", &["ag-ui-check", "--json"]),
+        ("dap", "srx-debug-worker", &["--self-test", "--json"]),
+        ("h3_wt", "srx-relay", &["h3-check", "--json"]),
+        ("mcp_ui", "srx-webview", &["--self-test"]),
+    ];
+    let mut checks = serde_json::Map::new();
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+    let mut missing = 0usize;
+    let mut ok = true;
+
+    for &(key, bin_name, probe_args) in CHECKS {
+        let Some(bin) = srx_sys::resolve_helper_bin(bin_name) else {
+            missing = missing.saturating_add(1);
+            if require_all {
+                ok = false;
+            }
+            checks.insert(
+                key.to_owned(),
+                serde_json::json!({ "status": "missing", "helper": bin_name }),
+            );
+            continue;
+        };
+        match Command::new(&bin).args(probe_args).output() {
+            Ok(output) if output.status.success() => {
+                passed = passed.saturating_add(1);
+                checks.insert(
+                    key.to_owned(),
+                    serde_json::json!({ "status": "pass", "helper": bin_name }),
+                );
+            }
+            Ok(output) => {
+                failed = failed.saturating_add(1);
+                ok = false;
+                let detail = if !output.stderr.is_empty() {
+                    sanitize_probe_line(&output.stderr)
+                } else {
+                    sanitize_probe_line(&output.stdout)
+                };
+                checks.insert(
+                    key.to_owned(),
+                    serde_json::json!({ "status": "fail", "helper": bin_name, "detail": detail }),
+                );
+            }
+            Err(err) => {
+                failed = failed.saturating_add(1);
+                ok = false;
+                checks.insert(
+                    key.to_owned(),
+                    serde_json::json!({
+                        "status": "fail",
+                        "helper": bin_name,
+                        "detail": sanitize_probe_line(err.to_string().as_bytes()),
+                    }),
+                );
+            }
+        }
+    }
+
+    let val = serde_json::json!({
+        "ok": ok,
+        "passed": passed,
+        "failed": failed,
+        "missing": missing,
+        "checks": checks,
+    });
+    let human =
+        format!("srx protocols check: ok={ok} passed={passed} failed={failed} missing={missing}");
+    print_or_json(&val, json, &human)?;
+    Ok(if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
 pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
     match action {
         ProtocolsAction::Status { json } => {
@@ -284,6 +380,7 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
             print_or_json(&val, json, &human)?;
             Ok(ExitCode::SUCCESS)
         }
+        ProtocolsAction::Check { json, require_all } => run_protocols_check(json, require_all),
         ProtocolsAction::A2aServe => exec_sibling_helper("srx-agent", &["a2a-serve".to_owned()]),
         ProtocolsAction::AgUiCheck { json } => {
             let mut args = vec!["ag-ui-check".to_owned()];
@@ -328,6 +425,7 @@ mod tests {
         assert!(validate_cli_path_arg(Path::new("../escape.scip"), "--file").is_err());
         assert!(validate_cli_path_arg(Path::new("bad\u{202e}.scip"), "--file").is_err());
         assert!(validate_cli_path_arg(Path::new(""), "--file").is_err());
+        assert_eq!(sanitize_probe_line("ok\u{202e}\nsecond".as_bytes()), "ok");
         Ok(())
     }
 }

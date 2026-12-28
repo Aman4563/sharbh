@@ -1,0 +1,483 @@
+#![forbid(unsafe_code)]
+
+//! Live end-to-end multi-binary protocol conformance sweep (`ADR-0035`).
+//!
+//! Set `SRX_REQUIRE_ALL_PROTOCOL_BINS=1` after building `srx`, `srx-index`, `srx-agent`,
+//! `srx-debug`, `srx-relay`, and `srx-webview` to fail if any sibling binary is missing.
+
+use serde_json::{Value, json};
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn srx_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_srx"))
+}
+
+fn require_sibling(name: &str) -> Result<Option<PathBuf>, String> {
+    let dir = srx_bin()
+        .parent()
+        .ok_or_else(|| "srx binary has no parent directory".to_owned())?
+        .to_path_buf();
+    let candidate = dir.join(if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    });
+    if candidate.is_file() {
+        return Ok(Some(candidate));
+    }
+    if std::env::var_os("SRX_REQUIRE_ALL_PROTOCOL_BINS").is_some() {
+        return Err(format!(
+            "required sibling binary '{name}' missing at {}",
+            candidate.display()
+        ));
+    }
+    Ok(None)
+}
+
+fn temp_dir(label: &str) -> Result<PathBuf, String> {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!(
+        "srx-proto-e2e-{label}-{}-{stamp}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+fn run_ndjson_session(args: &[&str], lines: &[Value]) -> Result<(i32, Vec<Value>), String> {
+    let mut child = Command::new(srx_bin())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawn srx {}: {e}", args.join(" ")))?;
+    {
+        let stdin = child
+            .stdin
+            .as_mut()
+            .ok_or_else(|| "child stdin unavailable".to_owned())?;
+        for msg in lines {
+            let enc = serde_json::to_string(msg).map_err(|e| e.to_string())?;
+            writeln!(stdin, "{enc}").map_err(|e| format!("write stdin: {e}"))?;
+        }
+        stdin.flush().map_err(|e| format!("flush stdin: {e}"))?;
+    }
+    drop(child.stdin.take());
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("wait_with_output: {e}"))?;
+    let mut responses = Vec::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let val: Value =
+            serde_json::from_str(trimmed).map_err(|e| format!("bad json line '{trimmed}': {e}"))?;
+        responses.push(val);
+    }
+    Ok((out.status.code().unwrap_or(-1), responses))
+}
+
+fn frame_lsp(msg: &Value) -> Result<Vec<u8>, String> {
+    let body = serde_json::to_vec(msg).map_err(|e| e.to_string())?;
+    let header = format!("Content-Length: {}\r\n\r\n", body.len());
+    let mut out = Vec::with_capacity(header.len() + body.len());
+    out.extend_from_slice(header.as_bytes());
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
+fn read_all_lsp_frames(bytes: &[u8]) -> Result<Vec<Value>, String> {
+    let mut reader = BufReader::new(bytes);
+    let mut frames = Vec::new();
+    let mut line = String::new();
+    loop {
+        let mut content_len: Option<usize> = None;
+        loop {
+            line.clear();
+            let n = reader
+                .read_line(&mut line)
+                .map_err(|e| format!("read lsp header: {e}"))?;
+            if n == 0 {
+                return Ok(frames);
+            }
+            let trimmed = line.trim_end_matches(['\r', '\n']);
+            if trimmed.is_empty() {
+                break;
+            }
+            if let Some(rest) = trimmed.strip_prefix("Content-Length:") {
+                let len = rest
+                    .trim()
+                    .parse::<usize>()
+                    .map_err(|e| format!("bad Content-Length: {e}"))?;
+                content_len = Some(len);
+            }
+        }
+        let Some(len) = content_len else {
+            return Err("LSP frame missing Content-Length".to_owned());
+        };
+        let mut body = vec![0u8; len];
+        reader
+            .read_exact(&mut body)
+            .map_err(|e| format!("read lsp body: {e}"))?;
+        let val: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+        frames.push(val);
+    }
+}
+
+fn build_minimal_scip(tool_name: &str) -> Vec<u8> {
+    let name = tool_name.as_bytes();
+    let mut tool_info = Vec::with_capacity(2 + name.len());
+    tool_info.push((1 << 3) | 2);
+    tool_info.push(name.len() as u8);
+    tool_info.extend_from_slice(name);
+    let mut meta = Vec::with_capacity(2 + tool_info.len());
+    meta.push((2 << 3) | 2);
+    meta.push(tool_info.len() as u8);
+    meta.extend_from_slice(&tool_info);
+    let mut index = Vec::with_capacity(2 + meta.len());
+    index.push((1 << 3) | 2);
+    index.push(meta.len() as u8);
+    index.extend_from_slice(&meta);
+    index
+}
+
+fn write_and_cleanup(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    fs::write(path, bytes).map_err(|e| format!("write {}: {e}", path.display()))
+}
+
+#[test]
+fn acp_live_stdio_initialize_and_session_new() -> Result<(), String> {
+    let ws = temp_dir("acp")?;
+    let state = temp_dir("acp-state")?;
+    let state_str = state.to_string_lossy().into_owned();
+    let cwd_str = ws.to_string_lossy().into_owned();
+    let (code, resps) = run_ndjson_session(
+        &["acp", "--state-dir", &state_str],
+        &[
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": { "protocolVersion": 1 }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "session/new",
+                "params": { "cwd": cwd_str }
+            }),
+        ],
+    )?;
+    let _ = fs::remove_dir_all(&ws);
+    let _ = fs::remove_dir_all(&state);
+    assert_eq!(code, 0);
+    assert!(resps.len() >= 2, "expected 2 ACP responses, got {resps:?}");
+    assert_eq!(resps[0]["result"]["protocolVersion"], 1);
+    let sid = resps[1]["result"]["sessionId"]
+        .as_str()
+        .ok_or_else(|| format!("missing sessionId in {:?}", resps[1]))?;
+    assert!(!sid.is_empty());
+    Ok(())
+}
+
+#[test]
+fn mcp_serve_live_stdio_fail_closed_and_enabled_roundtrip() -> Result<(), String> {
+    let ws = temp_dir("mcp")?;
+    let state = temp_dir("mcp-state")?;
+    let ws_str = ws.to_string_lossy().into_owned();
+    let state_str = state.to_string_lossy().into_owned();
+
+    let (_code_off, off_resps) = run_ndjson_session(
+        &[
+            "mcp",
+            "serve",
+            "--state-dir",
+            &state_str,
+            "--workspace",
+            &ws_str,
+        ],
+        &[
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": { "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }
+            }),
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }),
+        ],
+    )?;
+    assert_eq!(
+        off_resps.get(1).map(|r| &r["error"]["code"]),
+        Some(&json!(-32001)),
+        "expected fail-closed -32001 on tools/list, got {off_resps:?}"
+    );
+
+    let (code_on, on_resps) = run_ndjson_session(
+        &[
+            "mcp",
+            "serve",
+            "--enable",
+            "--state-dir",
+            &state_str,
+            "--workspace",
+            &ws_str,
+        ],
+        &[
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": { "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }
+            }),
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }),
+            json!({ "jsonrpc": "2.0", "id": 3, "method": "resources/list", "params": {} }),
+            json!({ "jsonrpc": "2.0", "id": 4, "method": "prompts/list", "params": {} }),
+        ],
+    )?;
+    let _ = fs::remove_dir_all(&ws);
+    let _ = fs::remove_dir_all(&state);
+    assert_eq!(code_on, 0);
+    assert_eq!(on_resps.len(), 4, "expected 4 MCP responses: {on_resps:?}");
+    assert_eq!(on_resps[0]["result"]["protocolVersion"], "2025-11-25");
+    let tools = on_resps[1]["result"]["tools"]
+        .as_array()
+        .ok_or_else(|| "missing tools array".to_owned())?;
+    assert!(!tools.is_empty());
+    Ok(())
+}
+
+#[test]
+fn lsp_serve_and_scip_inspect_live_via_srx() -> Result<(), String> {
+    if require_sibling("srx-index")?.is_none() {
+        return Ok(());
+    }
+    let dir = temp_dir("lsp")?;
+    let uri = "file:///workspace/src/lib.rs";
+    let msgs = [
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "capabilities": { "general": { "positionEncodings": ["utf-8", "utf-16"] } } }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": uri,
+                    "languageId": "rust",
+                    "version": 1,
+                    "text": "pub fn greet() {}\n// bidi \u{202e} comment\n"
+                }
+            }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "textDocument/documentSymbol",
+            "params": { "textDocument": { "uri": uri } }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "textDocument/diagnostic",
+            "params": { "textDocument": { "uri": uri } }
+        }),
+        json!({ "jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": null }),
+        json!({ "jsonrpc": "2.0", "method": "exit" }),
+    ];
+
+    let mut child = Command::new(srx_bin())
+        .args(["index", "lsp-serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawn srx index lsp-serve: {e}"))?;
+    {
+        let stdin = child
+            .stdin
+            .as_mut()
+            .ok_or_else(|| "lsp stdin unavailable".to_owned())?;
+        for msg in &msgs {
+            stdin
+                .write_all(&frame_lsp(msg)?)
+                .map_err(|e| format!("write lsp: {e}"))?;
+        }
+        stdin.flush().map_err(|e| format!("flush lsp: {e}"))?;
+    }
+    drop(child.stdin.take());
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("wait lsp: {e}"))?;
+    assert!(out.status.success(), "lsp-serve failed: {:?}", out.stderr);
+    let frames = read_all_lsp_frames(&out.stdout)?;
+    assert!(
+        frames.iter().any(|f| f.to_string().contains("greet")),
+        "expected greet symbol in {frames:?}"
+    );
+    assert!(
+        frames.iter().any(|f| f["id"] == 3
+            && f["result"]["items"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())),
+        "expected BiDi diagnostic item in {frames:?}"
+    );
+
+    let scip_path = dir.join("index.scip");
+    write_and_cleanup(&scip_path, &build_minimal_scip("rust-analyzer"))?;
+    let scip_out = Command::new(srx_bin())
+        .args([
+            "index",
+            "scip-inspect",
+            "--file",
+            &scip_path.to_string_lossy(),
+            "--json",
+        ])
+        .output()
+        .map_err(|e| format!("run scip-inspect: {e}"))?;
+    let _ = fs::remove_dir_all(&dir);
+    assert!(scip_out.status.success());
+    let summary: Value = serde_json::from_slice(&scip_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(summary["tool_name"], "rust-analyzer");
+    Ok(())
+}
+
+#[test]
+fn a2a_serve_live_stdio_roundtrip_and_secret_scrubbing_via_srx() -> Result<(), String> {
+    if require_sibling("srx-agent")?.is_none() {
+        return Ok(());
+    }
+    let fake_secret = format!("{}{}", "sk-", "proj-1234567890abcdefghij1234567890");
+    let mut child = Command::new(srx_bin())
+        .args(["protocols", "a2a-serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawn a2a-serve: {e}"))?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "a2a stdin unavailable".to_owned())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "a2a stdout unavailable".to_owned())?;
+    let mut reader = BufReader::new(stdout);
+
+    let send_req = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "message/send",
+        "params": {
+            "contextId": "ctx-e2e",
+            "message": {
+                "role": "user",
+                "parts": [{ "kind": "text", "text": format!("token {fake_secret}") }]
+            }
+        }
+    });
+    writeln!(
+        stdin,
+        "{}",
+        serde_json::to_string(&send_req).map_err(|e| e.to_string())?
+    )
+    .map_err(|e| e.to_string())?;
+    stdin.flush().map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    reader.read_line(&mut line).map_err(|e| e.to_string())?;
+    assert!(!line.contains(&fake_secret), "A2A leaked synthetic secret");
+    let send_resp: Value = serde_json::from_str(line.trim()).map_err(|e| e.to_string())?;
+    assert_eq!(send_resp["result"]["state"], "submitted");
+    let task_id = send_resp["result"]["id"]
+        .as_str()
+        .ok_or_else(|| "missing task id".to_owned())?
+        .to_owned();
+
+    let get_req =
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tasks/get", "params": { "id": task_id } });
+    writeln!(
+        stdin,
+        "{}",
+        serde_json::to_string(&get_req).map_err(|e| e.to_string())?
+    )
+    .map_err(|e| e.to_string())?;
+    stdin.flush().map_err(|e| e.to_string())?;
+    line.clear();
+    reader.read_line(&mut line).map_err(|e| e.to_string())?;
+    let get_resp: Value = serde_json::from_str(line.trim()).map_err(|e| e.to_string())?;
+    assert_eq!(get_resp["result"]["context_id"], "ctx-e2e");
+
+    let cancel_req =
+        json!({ "jsonrpc": "2.0", "id": 3, "method": "tasks/cancel", "params": { "id": task_id } });
+    writeln!(
+        stdin,
+        "{}",
+        serde_json::to_string(&cancel_req).map_err(|e| e.to_string())?
+    )
+    .map_err(|e| e.to_string())?;
+    stdin.flush().map_err(|e| e.to_string())?;
+    line.clear();
+    reader.read_line(&mut line).map_err(|e| e.to_string())?;
+    let cancel_resp: Value = serde_json::from_str(line.trim()).map_err(|e| e.to_string())?;
+    assert_eq!(cancel_resp["result"]["state"], "canceled");
+
+    drop(stdin);
+    let status = child.wait().map_err(|e| e.to_string())?;
+    assert!(status.success());
+    Ok(())
+}
+
+#[test]
+fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
+    for bin in [
+        "srx-index",
+        "srx-agent",
+        "srx-debug-worker",
+        "srx-relay",
+        "srx-webview",
+    ] {
+        if require_sibling(bin)?.is_none() {
+            return Ok(());
+        }
+    }
+
+    let status_out = Command::new(srx_bin())
+        .args(["protocols", "status", "--json"])
+        .output()
+        .map_err(|e| format!("run protocols status: {e}"))?;
+    assert!(status_out.status.success());
+    let status: Value = serde_json::from_slice(&status_out.stdout).map_err(|e| e.to_string())?;
+    let available = status["available"]
+        .as_u64()
+        .ok_or_else(|| "missing available count".to_owned())?;
+    assert!(available >= 5, "expected >=5 helpers, got {status}");
+
+    let check_out = Command::new(srx_bin())
+        .args(["protocols", "check", "--json", "--require-all"])
+        .output()
+        .map_err(|e| format!("run protocols check: {e}"))?;
+    assert!(
+        check_out.status.success(),
+        "protocols check failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&check_out.stdout),
+        String::from_utf8_lossy(&check_out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&check_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(report["ok"], true);
+    assert_eq!(report["passed"], 4);
+    assert_eq!(report["failed"], 0);
+    assert_eq!(report["missing"], 0);
+    Ok(())
+}
