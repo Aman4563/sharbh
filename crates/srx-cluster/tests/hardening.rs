@@ -603,6 +603,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allowed_capabilities: &allowlist,
         allow_wasi_plugins: false,
         revocation: None,
+        sigstore: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &disabled),
@@ -618,6 +619,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allowed_capabilities: &allowlist,
         allow_wasi_plugins: true,
         revocation: None,
+        sigstore: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &blind_req),
@@ -633,6 +635,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allowed_capabilities: &allowlist,
         allow_wasi_plugins: true,
         revocation: None,
+        sigstore: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &permit_req),
@@ -653,6 +656,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allowed_capabilities: &allowlist,
         allow_wasi_plugins: true,
         revocation: Some(&crl),
+        sigstore: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &revoked_req),
@@ -669,6 +673,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allowed_capabilities: &allowlist,
         allow_wasi_plugins: true,
         revocation: None,
+        sigstore: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &mismatch_req),
@@ -685,6 +690,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allowed_capabilities: &narrow_caps,
         allow_wasi_plugins: true,
         revocation: None,
+        sigstore: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &unallowed_req),
@@ -700,6 +706,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allowed_capabilities: &allowlist,
         allow_wasi_plugins: true,
         revocation: None,
+        sigstore: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &bad_world_req),
@@ -714,6 +721,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allowed_capabilities: &allowlist,
         allow_wasi_plugins: true,
         revocation: None,
+        sigstore: None,
     };
     let manifest = target
         .prepare_verified_hub_wasi_burst(&mut fsm, true, true, &ok_req)
@@ -748,6 +756,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allowed_capabilities: &allowlist,
         allow_wasi_plugins: true,
         revocation: None,
+        sigstore: None,
     };
     assert!(
         target
@@ -766,6 +775,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allowed_capabilities: &allowlist,
         allow_wasi_plugins: true,
         revocation: None,
+        sigstore: None,
     };
     assert!(
         target
@@ -786,6 +796,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allowed_capabilities: &comma_allow,
         allow_wasi_plugins: true,
         revocation: None,
+        sigstore: None,
     };
     assert!(
         target
@@ -806,11 +817,203 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allowed_capabilities: &allowlist,
         allow_wasi_plugins: true,
         revocation: None,
+        sigstore: None,
     };
     assert!(
         target
             .prepare_verified_hub_wasi_burst(&mut fsm, true, true, &dup_pin_req)
             .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_cluster::VerifiedHubWasiBurstRequest;
+    use srx_policy::{
+        OFFLINE_SIGSTORE_SCHEMA_VERSION, OfflineSigstoreTrustedRoot, TrustedSignerIdentity,
+        ed25519_public_key_hex, sign_offline_sigstore_bundle,
+    };
+    use srx_proto::{HubArtifactClass, HubManifest, WasiCapabilityProof};
+    use std::collections::BTreeSet;
+
+    let id_str = "spiffe://sharbh.internal/ns/srx/sa/wasi-sigstore";
+    let mut pins = SpiffePinRegistry::new();
+    pins.pin(SpiffeId::parse(id_str)?, digest(0xEF))?;
+    let target = K8sJobTarget::new(pins);
+    let mut fsm = ClusterOfflineFsm::new();
+
+    let artifact_hex = "ab".repeat(32);
+    let other_hex = "cd".repeat(32);
+    let forbid_cedar = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"InvokeTool",
+    resource == Srx::Tool::"forbidden.tool"
+);"#;
+    let forbid_sha256 = srx_policy::sha256_hex_lower(forbid_cedar.as_bytes());
+    let caps = vec!["sharbh:core/cas-store@2.0.0".to_owned()];
+    let allowlist: BTreeSet<String> = caps.iter().cloned().collect();
+
+    let mut job = base_spec(TenantId::parse("tenant-a")?, id_str, digest(0xEF));
+    job.runtime_class = "wasmtime".to_owned();
+    job.image = format!("ghcr.io/tantrh/signed-plugin@sha256:{artifact_hex}");
+
+    let make_manifest = |sha256: String| HubManifest {
+        schema_version: 1,
+        id: "acme/signed-plugin".to_owned(),
+        class: HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: sha256.clone(),
+        byte_size: 1024,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![sha256],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(WasiCapabilityProof {
+            wit_world: "sharbh:core/tool-provider@2.0.0".to_owned(),
+            declared_capabilities: caps.clone(),
+            cedar_policy_sha256: forbid_sha256.clone(),
+            max_fuel_budget: 1_000_000,
+            max_linear_memory_bytes: 1_048_576,
+            max_wall_timeout_ms: 30_000,
+            max_table_elements: 1024,
+        }),
+    };
+
+    let signer_seed = [0x61u8; 32];
+    let other_signer_seed = [0x62u8; 32];
+    let tlog_seed = [0x71u8; 32];
+    let signer_id = "repo:Tantrh/plugins";
+    let tlog_id = "rekor-local-v1";
+    let tlog_origin = "rekor.sharbh.internal/v1";
+    let integrated_secs = 1_750_000_000_i64;
+    let integrated_ns = integrated_secs * 1_000_000_000;
+
+    let root = OfflineSigstoreTrustedRoot {
+        schema_version: OFFLINE_SIGSTORE_SCHEMA_VERSION,
+        tlog_id: tlog_id.to_owned(),
+        tlog_origin: tlog_origin.to_owned(),
+        tlog_public_key_hex: ed25519_public_key_hex(&tlog_seed)?,
+        signer_identities: vec![TrustedSignerIdentity {
+            id: signer_id.to_owned(),
+            public_key_hex: ed25519_public_key_hex(&signer_seed)?,
+            valid_from_secs: Some(1_700_000_000),
+            valid_until_secs: Some(2_000_000_000),
+        }],
+    };
+    let valid_bundle = sign_offline_sigstore_bundle(
+        tlog_id,
+        tlog_origin,
+        signer_id,
+        &artifact_hex,
+        integrated_secs,
+        &signer_seed,
+        &tlog_seed,
+        &[],
+        0,
+    )?;
+
+    // 1. Valid bundle + pinned root succeeds and stamps Sigstore annotations.
+    let valid_manifest = make_manifest(artifact_hex.clone());
+    let ok_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+        sigstore: Some((&valid_bundle, &root)),
+    };
+    let manifest = target
+        .prepare_verified_hub_wasi_burst(&mut fsm, true, true, &ok_req)
+        .map_err(|(_, reason)| reason)?;
+    let ann = &manifest.job_json["metadata"]["annotations"];
+    assert_eq!(ann["sharbh.dev/sigstore-signer-id"], signer_id);
+    assert_eq!(ann["sharbh.dev/sigstore-tlog-id"], tlog_id);
+    assert_eq!(
+        ann["sharbh.dev/sigstore-rekor-integrated-ns"],
+        integrated_ns.to_string()
+    );
+    assert_eq!(ann["sharbh.dev/sigstore-log-index"], "0");
+
+    // 2. Uppercase hub_manifest.sha256 normalizes to match lowercase bundle digest.
+    let upper_manifest = make_manifest(artifact_hex.to_ascii_uppercase());
+    let upper_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &upper_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+        sigstore: Some((&valid_bundle, &root)),
+    };
+    assert!(
+        target
+            .prepare_verified_hub_wasi_burst(&mut fsm, true, true, &upper_req)
+            .is_ok()
+    );
+
+    // 3. Tampered artifact_signature_hex fails closed.
+    let mut tampered_bundle = valid_bundle.clone();
+    tampered_bundle.artifact_signature_hex = "00".repeat(64);
+    let tampered_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+        sigstore: Some((&tampered_bundle, &root)),
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &tampered_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 4. Bundle signed for a different 64-hex artifact digest fails closed.
+    let wrong_digest_bundle = sign_offline_sigstore_bundle(
+        tlog_id,
+        tlog_origin,
+        signer_id,
+        &other_hex,
+        integrated_secs,
+        &signer_seed,
+        &tlog_seed,
+        &[],
+        0,
+    )?;
+    let wrong_digest_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+        sigstore: Some((&wrong_digest_bundle, &root)),
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &wrong_digest_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 5. Mismatched/untrusted OfflineSigstoreTrustedRoot fails closed.
+    let mut wrong_root = root;
+    wrong_root.signer_identities[0].public_key_hex = ed25519_public_key_hex(&other_signer_seed)?;
+    let wrong_root_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+        sigstore: Some((&valid_bundle, &wrong_root)),
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &wrong_root_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
     Ok(())
 }

@@ -6,6 +6,7 @@ use crate::spiffe::SpiffePinRegistry;
 use crate::types::{HOLD_EXIT_CODE, HoldReason};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use srx_policy::{OfflineSigstoreBundle, OfflineSigstoreTrustedRoot};
 use srx_proto::{HubManifest, PlatformTag, TrustRank, TufRevocationMetadata};
 use std::collections::BTreeSet;
 use subtle::ConstantTimeEq;
@@ -67,6 +68,7 @@ pub struct VerifiedHubWasiBurstRequest<'a> {
     pub allowed_capabilities: &'a BTreeSet<String>,
     pub allow_wasi_plugins: bool,
     pub revocation: Option<&'a TufRevocationMetadata>,
+    pub sigstore: Option<(&'a OfflineSigstoreBundle, &'a OfflineSigstoreTrustedRoot)>,
 }
 
 fn ct_eq_ascii_lower(a: &str, b: &str) -> bool {
@@ -603,7 +605,8 @@ impl K8sJobTarget {
     }
 
     /// Verifies a Hub `WasiPlugin` manifest, `WasiCapabilityProof`, forbid-only `Cedar` overlay,
-    /// `TUF` CRL revocation list, and `@sha256:` image pin before rendering a hardened K8s burst Job (`FF-172`).
+    /// `TUF` CRL revocation list, optional offline Sigstore/Rekor `TrustedRoot` bundle, and
+    /// `@sha256:` image pin before rendering a hardened K8s burst Job (`FF-172`).
     pub fn prepare_verified_hub_wasi_burst(
         &self,
         fsm: &mut ClusterOfflineFsm,
@@ -670,6 +673,26 @@ impl K8sJobTarget {
                 ));
             }
         }
+
+        let verified_sigstore = if let Some((bundle, trusted_root)) = req.sigstore {
+            let expected_sha256 = req.hub_manifest.sha256.to_ascii_lowercase();
+            let verified = srx_policy::verify_offline_sigstore_bundle(
+                bundle,
+                trusted_root,
+                Some(&expected_sha256),
+            )
+            .map_err(|e| {
+                (
+                    HOLD_EXIT_CODE,
+                    HoldReason::InvalidJobSpec(format!(
+                        "Hub WASI offline Sigstore verification failed: {e}"
+                    )),
+                )
+            })?;
+            Some(verified)
+        } else {
+            None
+        };
 
         if req.job.image.matches("@sha256:").count() != 1 {
             return Err((
@@ -810,6 +833,24 @@ impl K8sJobTarget {
                 json!(proof.max_table_elements.to_string()),
             );
             annotations.insert("sharbh.dev/wasi-capabilities".to_owned(), json!(caps_csv));
+            if let Some(verified) = verified_sigstore {
+                annotations.insert(
+                    "sharbh.dev/sigstore-signer-id".to_owned(),
+                    json!(verified.signer_id),
+                );
+                annotations.insert(
+                    "sharbh.dev/sigstore-tlog-id".to_owned(),
+                    json!(verified.tlog_id),
+                );
+                annotations.insert(
+                    "sharbh.dev/sigstore-rekor-integrated-ns".to_owned(),
+                    json!(verified.rekor_integrated_ns.to_string()),
+                );
+                annotations.insert(
+                    "sharbh.dev/sigstore-log-index".to_owned(),
+                    json!(verified.log_index.to_string()),
+                );
+            }
         }
         Ok(manifest)
     }

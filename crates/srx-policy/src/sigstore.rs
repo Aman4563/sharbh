@@ -377,6 +377,17 @@ pub fn canonical_rekor_log_entry_jcs(
     .to_string()
 }
 
+/// Derives the 64-char lowercase hex Ed25519 verifying key from a non-zero 32-byte seed.
+pub fn ed25519_public_key_hex(seed: &[u8; 32]) -> Result<String, SigstoreError> {
+    if seed.iter().all(|&b| b == 0) {
+        return Err(SigstoreError::InvalidField(
+            "Ed25519 signing seed must not be all-zero".to_owned(),
+        ));
+    }
+    let verifying_key = SigningKey::from_bytes(seed).verifying_key();
+    Ok(hex_encode(&verifying_key.to_bytes()))
+}
+
 /// Signs an [`OfflineSigstoreBundle`] and builds its RFC 6962 inclusion proof.
 #[allow(clippy::too_many_arguments)]
 pub fn sign_offline_sigstore_bundle(
@@ -921,6 +932,23 @@ mod tests {
             ),
             Err(SigstoreError::InvalidField(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn ed25519_public_key_hex_rejects_zero_and_matches_verifying_key() -> Result<(), SigstoreError>
+    {
+        let zero_seed = [0u8; 32];
+        assert!(matches!(
+            ed25519_public_key_hex(&zero_seed),
+            Err(SigstoreError::InvalidField(_))
+        ));
+
+        let seed = [0x11u8; 32];
+        let expected = hex_encode(&SigningKey::from_bytes(&seed).verifying_key().to_bytes());
+        let actual = ed25519_public_key_hex(&seed)?;
+        assert_eq!(actual.len(), 64);
+        assert_eq!(actual, expected);
         Ok(())
     }
 }

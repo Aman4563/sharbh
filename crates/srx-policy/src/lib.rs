@@ -101,8 +101,9 @@ pub use sigstore::{
     RekorInclusionProof, SIGSTORE_ARTIFACT_DOMAIN, SigstoreError, TrustedSignerIdentity,
     VerifiedSigstoreBundle, build_rfc6962_inclusion_proof, canonical_rekor_log_entry_jcs,
     compute_rfc6962_leaf_hash, compute_rfc6962_node_hash, compute_rfc6962_tree_root,
-    rekor_checkpoint_signing_bytes, sign_offline_sigstore_bundle, sigstore_artifact_signing_bytes,
-    verify_offline_sigstore_bundle, verify_rfc6962_inclusion_proof,
+    ed25519_public_key_hex, rekor_checkpoint_signing_bytes, sign_offline_sigstore_bundle,
+    sigstore_artifact_signing_bytes, verify_offline_sigstore_bundle,
+    verify_rfc6962_inclusion_proof,
 };
 
 #[cfg(test)]
