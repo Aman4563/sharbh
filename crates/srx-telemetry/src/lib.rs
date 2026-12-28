@@ -21,8 +21,8 @@ pub use distill::{
 };
 pub use error::TelemetryError;
 pub use otlp::{
-    MAX_OTLP_BATCH_SPANS, MAX_OTLP_ENDPOINT_BYTES, OtlpExportConfig, export_otlp_batch,
-    map_span_to_otlp_json, validate_otlp_endpoint,
+    MAX_OTLP_BATCH_SPANS, MAX_OTLP_ENDPOINT_BYTES, MAX_OTLP_HTTP_RESPONSE_BYTES, OtlpExportConfig,
+    export_otlp_batch, map_span_to_otlp_json, send_otlp_batch_http, validate_otlp_endpoint,
 };
 pub use ring::{
     DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_FILES, DiagTopReport, LocalTelemetryStore, MinuteRollup,

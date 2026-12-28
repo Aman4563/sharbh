@@ -144,6 +144,7 @@ fn run_probe() -> Result<(), String> {
                 error: Some(err.to_string()),
                 stderr_tail: String::new(),
                 list_tools: None,
+                negotiated_protocol_version: None,
             });
         }
     };
@@ -151,6 +152,7 @@ fn run_probe() -> Result<(), String> {
         .initialize(&req.client_name, &req.client_version)
         .and_then(|_| client.ping())
         .and_then(|_| client.list_tools());
+    let negotiated_protocol_version = client.negotiated_protocol_version().map(str::to_owned);
     let stderr_tail = scrub_bounded_stderr(&client.stderr_contents(), MAX_WORKER_STDERR_BYTES);
     let _ = client.shutdown();
     let resp = match handshake {
@@ -159,12 +161,14 @@ fn run_probe() -> Result<(), String> {
             error: None,
             stderr_tail,
             list_tools: Some(list_tools),
+            negotiated_protocol_version,
         },
         Err(err) => McpWorkerProbeResp {
             ok: false,
             error: Some(err.to_string()),
             stderr_tail,
             list_tools: None,
+            negotiated_protocol_version,
         },
     };
     write_json_stdout(&resp)

@@ -13,6 +13,8 @@ pub const MAX_DAP_HEADER_BYTES: usize = 8_192;
 pub const MAX_DAP_HEADERS: usize = 16;
 /// Maximum pending `setBreakpoints` requests tracked for response correlation.
 const MAX_PENDING_BP_REQUESTS: usize = 256;
+/// Maximum interleaved DAP events or mismatched messages drained per request.
+const MAX_DAP_DRAINED_EVENTS: usize = 256;
 /// Maximum distinct files retained inside `DapSessionState::breakpoints`.
 const MAX_TRACKED_BP_FILES: usize = 256;
 /// Maximum breakpoint specifications accepted per `setBreakpoints` call.
@@ -648,6 +650,237 @@ impl DapSessionState {
     }
 }
 
+/// Exchanges one DAP request over buffered duplex streams, draining interleaved events.
+pub fn exchange_dap_request<R: std::io::BufRead, W: std::io::Write>(
+    reader: &mut R,
+    writer: &mut W,
+    state: &mut DapSessionState,
+    console: &mut crate::disasm::AnsiDebugConsole,
+    drained_events: &mut Vec<DapMessage>,
+    req: &DapMessage,
+) -> Result<DapMessage, DebugError> {
+    let DapMessage::Request { seq: req_seq, .. } = req else {
+        return Err(DebugError::InvalidFrame(
+            "expected DapMessage::Request".to_owned(),
+        ));
+    };
+    let req_seq = *req_seq;
+    let frame = encode_dap_frame(req)?;
+    writer
+        .write_all(&frame)
+        .and_then(|()| writer.flush())
+        .map_err(|e| DebugError::InvalidFrame(format!("write dap request failed: {e}")))?;
+
+    let mut drained = 0usize;
+    loop {
+        let Some(msg) = read_dap_frame_from_bufread(reader)? else {
+            return Err(DebugError::InvalidFrame(
+                "DAP adapter closed stream before sending response".to_owned(),
+            ));
+        };
+        match &msg {
+            DapMessage::Event { event, body, .. } => {
+                state.apply_event(&msg);
+                if event == "output"
+                    && let Some(text) = body
+                        .as_ref()
+                        .and_then(|b| b.get("output"))
+                        .and_then(serde_json::Value::as_str)
+                {
+                    let category = match body
+                        .as_ref()
+                        .and_then(|b| b.get("category"))
+                        .and_then(serde_json::Value::as_str)
+                    {
+                        Some("stderr") => crate::disasm::ConsoleCategory::Stderr,
+                        Some("telemetry") => crate::disasm::ConsoleCategory::Telemetry,
+                        Some("console") => crate::disasm::ConsoleCategory::Console,
+                        _ => crate::disasm::ConsoleCategory::Stdout,
+                    };
+                    let now_ns = i64::try_from(
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0, |d| d.as_nanos()),
+                    )
+                    .unwrap_or(i64::MAX);
+                    console.push(category, text, now_ns);
+                }
+                if drained_events.len() < MAX_DAP_DRAINED_EVENTS {
+                    drained_events.push(msg);
+                }
+                drained += 1;
+            }
+            DapMessage::Response { request_seq, .. } if *request_seq == req_seq => {
+                state.apply_response(&msg);
+                return Ok(msg);
+            }
+            _ => {
+                drained += 1;
+            }
+        }
+        if drained > MAX_DAP_DRAINED_EVENTS {
+            return Err(DebugError::InvalidFrame(format!(
+                "DAP event drain limit ({MAX_DAP_DRAINED_EVENTS}) exceeded"
+            )));
+        }
+    }
+}
+
+/// Live sandboxed DAP client backed by [`srx_sandbox::LocalSandboxProvider::spawn_piped`].
+pub struct SandboxedDapClient {
+    provider: std::sync::Arc<srx_sandbox::LocalSandboxProvider>,
+    handle: srx_sandbox::SandboxHandle,
+    stdin: std::process::ChildStdin,
+    stdout: std::io::BufReader<std::process::ChildStdout>,
+    state: DapSessionState,
+    console: crate::disasm::AnsiDebugConsole,
+    drained_events: Vec<DapMessage>,
+}
+
+impl SandboxedDapClient {
+    /// Spawns a confined DAP adapter from `plan` via `provider.spawn_piped`.
+    pub fn spawn_confined(
+        plan: &crate::sandbox::ConfinedAdapterPlan,
+        provider: std::sync::Arc<srx_sandbox::LocalSandboxProvider>,
+        workspace_root: &std::path::Path,
+        env: BTreeMap<String, String>,
+    ) -> Result<Self, DebugError> {
+        let mut command = Vec::with_capacity(1 + plan.args.len());
+        command.push(plan.program.to_string_lossy().into_owned());
+        command.extend(plan.args.iter().cloned());
+        let spec = srx_sandbox::SandboxSpec {
+            session_id: srx_proto::SessionId([0u8; 16]),
+            requested_tier: plan.sandbox_tier,
+            egress_tier: plan.egress_tier,
+            worktree_root: workspace_root.to_string_lossy().into_owned(),
+            read_only_mounts: Vec::new(),
+            command,
+            clean_env: env,
+            wall_timeout: std::time::Duration::from_secs(3600),
+            memory_limit_bytes: 2 * 1024 * 1024 * 1024,
+            cpu_quota_percent: 200,
+            max_pids: 128,
+            local_ca_bundle_path: None,
+            proxy_listen_addr: None,
+            writable_dirs: Vec::new(),
+            allow_unix_socket_dir: None,
+            inherit_handles: Vec::new(),
+        };
+        Self::spawn_piped_spec(&spec, provider)
+    }
+
+    /// Spawns a confined DAP adapter directly from a [`srx_sandbox::SandboxSpec`].
+    pub fn spawn_piped_spec(
+        spec: &srx_sandbox::SandboxSpec,
+        provider: std::sync::Arc<srx_sandbox::LocalSandboxProvider>,
+    ) -> Result<Self, DebugError> {
+        let child = provider
+            .spawn_piped(spec)
+            .map_err(|e| DebugError::PolicyDenied(format!("sandboxed DAP spawn failed: {e}")))?;
+        Ok(Self {
+            provider,
+            handle: child.handle,
+            stdin: child.stdin,
+            stdout: std::io::BufReader::new(child.stdout),
+            state: DapSessionState::new(),
+            console: crate::disasm::AnsiDebugConsole::new(),
+            drained_events: Vec::new(),
+        })
+    }
+
+    /// Returns the active [`DapSessionState`].
+    pub const fn state(&self) -> &DapSessionState {
+        &self.state
+    }
+
+    /// Returns mutable access to the active [`DapSessionState`].
+    pub fn state_mut(&mut self) -> &mut DapSessionState {
+        &mut self.state
+    }
+
+    /// Returns the secret-scrubbed [`crate::disasm::AnsiDebugConsole`].
+    pub const fn console(&self) -> &crate::disasm::AnsiDebugConsole {
+        &self.console
+    }
+
+    /// Takes buffered DAP events drained during prior requests.
+    pub fn take_events(&mut self) -> Vec<DapMessage> {
+        std::mem::take(&mut self.drained_events)
+    }
+
+    /// Sends `req` and waits for the matching DAP response while draining events.
+    pub fn send_request_and_wait(&mut self, req: DapMessage) -> Result<DapMessage, DebugError> {
+        exchange_dap_request(
+            &mut self.stdout,
+            &mut self.stdin,
+            &mut self.state,
+            &mut self.console,
+            &mut self.drained_events,
+            &req,
+        )
+    }
+
+    /// Sends DAP `initialize` and waits for the adapter response.
+    pub fn initialize(&mut self, adapter_id: &str) -> Result<DapMessage, DebugError> {
+        let req = self.state.build_initialize_request(adapter_id);
+        self.send_request_and_wait(req)
+    }
+
+    /// Sends DAP `configurationDone` and waits for the adapter response.
+    pub fn configuration_done(&mut self) -> Result<DapMessage, DebugError> {
+        let req = self.state.build_configuration_done_request();
+        self.send_request_and_wait(req)
+    }
+
+    /// Sends DAP `setBreakpoints` and updates tracked breakpoint verification state.
+    pub fn set_breakpoints(
+        &mut self,
+        file_path: &str,
+        specs: &[BreakpointSpec],
+    ) -> Result<DapMessage, DebugError> {
+        let req = self.state.build_set_breakpoints_request(file_path, specs);
+        self.send_request_and_wait(req)
+    }
+
+    /// Evaluates an expression only after passing [`crate::sandbox::evaluate_dap_expression_policy`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn evaluate_checked(
+        &mut self,
+        expression: &str,
+        frame_id: Option<u64>,
+        context: &str,
+        approval_granted: bool,
+        policy: &dyn srx_policy::PolicyEngine,
+        base_ctx: &srx_policy::PolicyContext,
+        now_ns: i64,
+    ) -> Result<DapMessage, DebugError> {
+        crate::sandbox::evaluate_dap_expression_policy(
+            expression,
+            approval_granted,
+            policy,
+            base_ctx,
+            now_ns,
+        )?;
+        let req = self
+            .state
+            .build_evaluate_request(expression, frame_id, context);
+        self.send_request_and_wait(req)
+    }
+
+    /// Sends a safe detach `disconnect` request (`terminateDebuggee: false`).
+    pub fn safe_detach(&mut self) -> Result<DapMessage, DebugError> {
+        let req = self.state.build_safe_detach_request();
+        self.send_request_and_wait(req)
+    }
+}
+
+impl Drop for SandboxedDapClient {
+    fn drop(&mut self) {
+        use srx_sandbox::SandboxProvider;
+        let _ = self.provider.terminate_tree(&self.handle);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -742,5 +975,135 @@ mod tests {
             }
         }
         assert!(matches!(read_dap_frame_from_bufread(&mut cursor), Ok(None)));
+    }
+
+    #[test]
+    fn exchange_dap_request_drains_output_events_scrubs_secrets_and_updates_state()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let secret = format!("{}{}", "sk-", "proj-1234567890abcdefghij1234567890");
+        let mut incoming = Vec::new();
+        incoming.extend_from_slice(&encode_dap_frame(&DapMessage::Event {
+            seq: 1,
+            event: "output".to_owned(),
+            body: Some(json!({
+                "category": "stdout",
+                "output": format!("leaked {secret}\n")
+            })),
+        })?);
+        incoming.extend_from_slice(&encode_dap_frame(&DapMessage::Response {
+            seq: 2,
+            request_seq: 1,
+            success: true,
+            command: "initialize".to_owned(),
+            message: None,
+            body: Some(json!({})),
+        })?);
+        incoming.extend_from_slice(&encode_dap_frame(&DapMessage::Response {
+            seq: 3,
+            request_seq: 2,
+            success: true,
+            command: "setBreakpoints".to_owned(),
+            message: None,
+            body: Some(json!({ "breakpoints": [{ "id": 7, "verified": true }] })),
+        })?);
+        incoming.extend_from_slice(&encode_dap_frame(&DapMessage::Response {
+            seq: 4,
+            request_seq: 3,
+            success: true,
+            command: "disconnect".to_owned(),
+            message: None,
+            body: None,
+        })?);
+
+        let mut reader = std::io::BufReader::new(std::io::Cursor::new(incoming));
+        let mut writer = Vec::new();
+        let mut state = DapSessionState::new();
+        let mut console = crate::disasm::AnsiDebugConsole::new();
+        let mut events = Vec::new();
+
+        let init_req = state.build_initialize_request("lldb-dap");
+        let init_resp = exchange_dap_request(
+            &mut reader,
+            &mut writer,
+            &mut state,
+            &mut console,
+            &mut events,
+            &init_req,
+        )?;
+        assert!(state.initialized);
+        assert!(matches!(
+            init_resp,
+            DapMessage::Response { success: true, .. }
+        ));
+        assert_eq!(events.len(), 1);
+        let entry = console.entries().front().ok_or("missing console entry")?;
+        assert!(!entry.plain_text.contains(&secret));
+
+        let bp_req = state.build_set_breakpoints_request(
+            "src/lib.rs",
+            &[BreakpointSpec {
+                file_path: "src/lib.rs".to_owned(),
+                line: 42,
+                condition: None,
+                log_message: None,
+            }],
+        );
+        let _ = exchange_dap_request(
+            &mut reader,
+            &mut writer,
+            &mut state,
+            &mut console,
+            &mut events,
+            &bp_req,
+        )?;
+        assert!(state.breakpoints["src/lib.rs"][0].verified);
+        assert_eq!(state.breakpoints["src/lib.rs"][0].id, 7);
+
+        let detach_req = state.build_safe_detach_request();
+        let _ = exchange_dap_request(
+            &mut reader,
+            &mut writer,
+            &mut state,
+            &mut console,
+            &mut events,
+            &detach_req,
+        )?;
+        assert!(state.terminated);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sandboxed_dap_client_spawns_via_spawn_piped_and_terminates_on_drop()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::Write;
+        let spec = srx_sandbox::SandboxSpec {
+            session_id: srx_proto::SessionId([9u8; 16]),
+            requested_tier: srx_proto::SandboxTier::Tier3WorktreeOnly,
+            egress_tier: srx_proto::EgressTier::AirgapLocal,
+            worktree_root: std::env::temp_dir().to_string_lossy().into_owned(),
+            read_only_mounts: Vec::new(),
+            command: vec!["/bin/cat".to_owned()],
+            clean_env: BTreeMap::new(),
+            wall_timeout: std::time::Duration::from_secs(30),
+            memory_limit_bytes: 512 * 1024 * 1024,
+            cpu_quota_percent: 100,
+            max_pids: 32,
+            local_ca_bundle_path: None,
+            proxy_listen_addr: None,
+            writable_dirs: Vec::new(),
+            allow_unix_socket_dir: None,
+            inherit_handles: Vec::new(),
+        };
+        let provider = std::sync::Arc::new(srx_sandbox::LocalSandboxProvider::new(false));
+        let mut client = SandboxedDapClient::spawn_piped_spec(&spec, provider)?;
+        let req = client.state_mut().build_threads_request();
+        let wire = encode_dap_frame(&req)?;
+        client.stdin.write_all(&wire)?;
+        client.stdin.flush()?;
+        let echoed = read_dap_frame_from_bufread(&mut client.stdout)?;
+        assert_eq!(echoed, Some(req));
+        drop(client);
+        Ok(())
     }
 }

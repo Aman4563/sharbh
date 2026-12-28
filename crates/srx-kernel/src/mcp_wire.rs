@@ -228,6 +228,8 @@ pub struct McpWorkerProbeResp {
     pub error: Option<String>,
     pub stderr_tail: String,
     pub list_tools: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub negotiated_protocol_version: Option<String>,
 }
 
 /// Request sent to sibling `srx-mcp call` over stdin JSON.

@@ -12,8 +12,8 @@ pub mod types;
 
 pub use dap::{
     BreakpointSpec, BreakpointState, DapMessage, DapSessionState, MAX_DAP_FRAME_BYTES,
-    MAX_DAP_HEADER_BYTES, MAX_DAP_HEADERS, decode_dap_frame, encode_dap_frame,
-    read_dap_frame_from_reader,
+    MAX_DAP_HEADER_BYTES, MAX_DAP_HEADERS, SandboxedDapClient, decode_dap_frame, encode_dap_frame,
+    exchange_dap_request, read_dap_frame_from_bufread, read_dap_frame_from_reader,
 };
 pub use disasm::{
     AnsiDebugConsole, ConsoleCategory, ConsoleEntry, DisassemblyInstruction, DisassemblyView,

@@ -564,3 +564,70 @@ pub fn ingest_incident_alert(raw_json: &[u8]) -> Result<IncidentAlert, VerifyErr
         redaction_count,
     })
 }
+
+#[cfg(test)]
+mod roundtrip_tests {
+    use super::*;
+
+    #[test]
+    fn ingests_srx_telemetry_sarif_210_with_rules_and_primary_location_hash()
+    -> Result<(), VerifyError> {
+        let payload = serde_json::json!({
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "version": "2.1.0",
+            "runs": [{
+                "tool": {
+                    "driver": {
+                        "name": "srx-lint",
+                        "version": "0.0.1",
+                        "rules": [{ "id": "SRX001" }]
+                    }
+                },
+                "results": [{
+                    "ruleId": "SRX001",
+                    "level": "error",
+                    "message": { "text": "detected finding" },
+                    "partialFingerprints": {
+                        "primaryLocationLineHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                    },
+                    "locations": [{
+                        "physicalLocation": {
+                            "artifactLocation": { "uri": "src/lib.rs" },
+                            "region": { "startLine": 12, "startColumn": 3 }
+                        }
+                    }]
+                }]
+            }]
+        });
+        let bytes = serde_json::to_vec(&payload)
+            .map_err(|e| VerifyError::InvalidInput(format!("serialize: {e}")))?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = std::env::temp_dir().join(format!(
+            "srx-verify-sarif-rt-{}-{stamp}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src"))
+            .map_err(|e| VerifyError::InvalidInput(format!("mkdir: {e}")))?;
+        std::fs::write(dir.join("src/lib.rs"), b"pub fn ok() {}\n")
+            .map_err(|e| VerifyError::InvalidInput(format!("write: {e}")))?;
+        let root = ConfinedDir::open(&dir)
+            .map_err(|e| VerifyError::InvalidInput(format!("open confined dir: {e}")))?;
+        let report = ingest_sarif_bytes(&bytes, &root, false)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(report.findings.len(), 1);
+        assert_eq!(report.findings[0].rule_id, "SRX001");
+        assert_eq!(report.findings[0].artifact_uri, "src/lib.rs");
+        assert_eq!(
+            report.findings[0].location,
+            FindingLocation::LineRange {
+                start_line: 12,
+                end_line: 12
+            }
+        );
+        assert!(!report.findings[0].fingerprint.is_empty());
+        Ok(())
+    }
+}

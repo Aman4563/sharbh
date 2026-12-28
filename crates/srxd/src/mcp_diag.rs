@@ -110,6 +110,7 @@ struct CachedServerDiag {
     binary_sha256_hex: Option<String>,
     tools: Vec<McpToolStubDto>,
     tool_meta: BTreeMap<String, CachedToolMeta>,
+    negotiated_protocol_version: Option<String>,
 }
 
 /// In-memory diagnostic and grant state held by `DaemonRuntime` (zero background threads).
@@ -830,6 +831,7 @@ fn probe_single_entry(
                 binary_sha256_hex: None,
                 tools: Vec::new(),
                 tool_meta: BTreeMap::new(),
+                negotiated_protocol_version: None,
             };
         }
     };
@@ -844,6 +846,7 @@ fn probe_single_entry(
             binary_sha256_hex: None,
             tools: Vec::new(),
             tool_meta: BTreeMap::new(),
+            negotiated_protocol_version: None,
         };
     };
     let sha_hex = digest_to_hex(&expected_digest);
@@ -873,6 +876,7 @@ fn probe_single_entry(
                     binary_sha256_hex: Some(sha_hex),
                     tools,
                     tool_meta,
+                    negotiated_protocol_version: resp.negotiated_protocol_version,
                 }
             } else {
                 CachedServerDiag {
@@ -885,6 +889,7 @@ fn probe_single_entry(
                     binary_sha256_hex: Some(sha_hex),
                     tools: Vec::new(),
                     tool_meta: BTreeMap::new(),
+                    negotiated_protocol_version: resp.negotiated_protocol_version,
                 }
             }
         }
@@ -906,6 +911,7 @@ fn probe_single_entry(
                 binary_sha256_hex: Some(sha_hex),
                 tools: Vec::new(),
                 tool_meta: BTreeMap::new(),
+                negotiated_protocol_version: resp.negotiated_protocol_version,
             }
         }
         Err(err) => CachedServerDiag {
@@ -923,6 +929,7 @@ fn probe_single_entry(
             binary_sha256_hex: Some(sha_hex),
             tools: Vec::new(),
             tool_meta: BTreeMap::new(),
+            negotiated_protocol_version: None,
         },
     }
 }
@@ -987,8 +994,14 @@ impl DaemonRuntime {
         .unwrap_or(u32::MAX);
         let tools = collect_bounded_tools(&entries, &guard.servers);
         let total_tools = u32::try_from(tools.len()).unwrap_or(u32::MAX);
+        let protocol_version = guard
+            .servers
+            .values()
+            .find_map(|d| d.negotiated_protocol_version.as_deref())
+            .unwrap_or(MCP_PROTOCOL_VERSION)
+            .to_owned();
         Ok(McpStatusResp {
-            protocol_version: MCP_PROTOCOL_VERSION.to_owned(),
+            protocol_version,
             server_count: u32::try_from(servers.len()).unwrap_or(u32::MAX),
             healthy_count,
             total_tools,
@@ -1024,7 +1037,7 @@ impl DaemonRuntime {
             results.push((entry.server_id.clone(), diag));
         }
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let (servers, tools, healthy_count, ok, summary) = {
+        let (servers, tools, healthy_count, ok, summary, protocol_version) = {
             let mut guard = self
                 .mcp_state
                 .lock()
@@ -1075,8 +1088,14 @@ impl DaemonRuntime {
                     elapsed_ms
                 )
             };
+            let protocol_version = guard
+                .servers
+                .values()
+                .find_map(|d| d.negotiated_protocol_version.as_deref())
+                .unwrap_or(MCP_PROTOCOL_VERSION)
+                .to_owned();
             guard.last_diagnostic = Some(summary.clone());
-            (servers, tools, healthy_count, ok, summary)
+            (servers, tools, healthy_count, ok, summary, protocol_version)
         };
         let total_tools = u32::try_from(tools.len()).unwrap_or(u32::MAX);
         let probed_count = u32::try_from(targets.len()).unwrap_or(u32::MAX);
@@ -1085,6 +1104,7 @@ impl DaemonRuntime {
             serde_json::json!({
                 "event": "mcp_probe",
                 "ok": ok,
+                "protocol_version": protocol_version,
                 "probed_count": probed_count,
                 "healthy_count": healthy_count,
                 "total_tools": total_tools,
@@ -1093,7 +1113,7 @@ impl DaemonRuntime {
         )?;
         Ok(McpProbeResp {
             ok,
-            protocol_version: MCP_PROTOCOL_VERSION.to_owned(),
+            protocol_version,
             probed_count,
             healthy_count,
             total_tools,

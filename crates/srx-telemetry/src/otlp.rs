@@ -108,6 +108,94 @@ pub fn map_span_to_otlp_json(
 pub const MAX_OTLP_ENDPOINT_BYTES: usize = 512;
 /// Maximum spans permitted in a single OTLP export batch.
 pub const MAX_OTLP_BATCH_SPANS: usize = 4_096;
+/// Maximum HTTP response body size accepted from loopback OTLP collector/proxy (`64 KiB`).
+pub const MAX_OTLP_HTTP_RESPONSE_BYTES: usize = 64 * 1024;
+
+/// Sends a scrubbed opt-in OTLP/HTTP JSON trace batch strictly through a loopback `srx-proxy` socket.
+pub fn send_otlp_batch_http(
+    config: &OtlpExportConfig,
+    events: &[AdeSpanEvent],
+    proxy_addr: std::net::SocketAddr,
+    timeout: std::time::Duration,
+) -> Result<u16, TelemetryError> {
+    use std::io::{Read, Write};
+    if !proxy_addr.ip().is_loopback() || proxy_addr.port() == 0 {
+        return Err(TelemetryError::InvalidConfig(
+            "OTLP HTTP proxy_addr must be a loopback socket".to_owned(),
+        ));
+    }
+    let batch = export_otlp_batch(config, events)?;
+    let (host, path) = config
+        .endpoint
+        .as_deref()
+        .and_then(|ep| {
+            ep.strip_prefix("https://")
+                .or_else(|| ep.strip_prefix("http://"))
+        })
+        .map_or_else(
+            || (proxy_addr.to_string(), "/v1/traces".to_owned()),
+            |rest| match rest.find('/') {
+                Some(idx) => {
+                    let h = rest[..idx].to_owned();
+                    let p = if rest[idx..].is_empty() {
+                        "/v1/traces".to_owned()
+                    } else {
+                        rest[idx..].to_owned()
+                    };
+                    (h, p)
+                }
+                None => (rest.to_owned(), "/v1/traces".to_owned()),
+            },
+        );
+    let body = serde_json::to_vec(&batch)
+        .map_err(|e| TelemetryError::InvalidConfig(format!("serialize OTLP batch failed: {e}")))?;
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let mut stream = std::net::TcpStream::connect_timeout(&proxy_addr, timeout)
+        .map_err(|e| TelemetryError::InvalidConfig(format!("connect OTLP proxy failed: {e}")))?;
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    stream
+        .write_all(head.as_bytes())
+        .and_then(|()| stream.write_all(&body))
+        .and_then(|()| stream.flush())
+        .map_err(|e| {
+            TelemetryError::InvalidConfig(format!("write OTLP HTTP request failed: {e}"))
+        })?;
+    let mut raw = Vec::new();
+    stream
+        .take((MAX_OTLP_HTTP_RESPONSE_BYTES + 1) as u64)
+        .read_to_end(&mut raw)
+        .map_err(|e| {
+            TelemetryError::InvalidConfig(format!("read OTLP HTTP response failed: {e}"))
+        })?;
+    if raw.len() > MAX_OTLP_HTTP_RESPONSE_BYTES {
+        return Err(TelemetryError::InvalidConfig(
+            "OTLP HTTP response exceeded 64 KiB cap".to_owned(),
+        ));
+    }
+    let first_line = raw
+        .split(|&b| b == b'\n')
+        .next()
+        .and_then(|l| std::str::from_utf8(l).ok())
+        .unwrap_or("");
+    let status: u16 = first_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| {
+            TelemetryError::InvalidConfig("malformed OTLP HTTP status line".to_owned())
+        })?;
+    if (200..300).contains(&status) {
+        Ok(status)
+    } else {
+        Err(TelemetryError::InvalidConfig(format!(
+            "OTLP HTTP export failed with status {status}"
+        )))
+    }
+}
 
 fn is_non_canonical_numeric_ipv4(host: &str) -> bool {
     let labels: Vec<&str> = host.split('.').collect();
@@ -357,5 +445,107 @@ mod tests {
         ev.parent_span_id = Some([0xabu8; 8]);
         let with_parent = super::map_span_to_otlp_json(&ev, false, true);
         assert_eq!(with_parent["parentSpanId"], "abababababababab");
+    }
+
+    #[test]
+    fn send_otlp_batch_http_enforces_opt_in_loopback_and_scrubs_on_wire()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::{Read, Write};
+        use std::net::{SocketAddr, TcpListener};
+        use std::thread;
+        use std::time::Duration;
+
+        let ev = srx_proto::AdeSpanEvent {
+            trace_id: [1u8; 16],
+            span_id: [2u8; 8],
+            parent_span_id: None,
+            change_id: None,
+            session_id: srx_proto::SessionId([3u8; 16]),
+            bucket: srx_proto::SpanBucket::Llm,
+            operation: "chat".to_owned(),
+            start_unix_ns: 100,
+            end_unix_ns: 200,
+            status_ok: true,
+            dropped_spans_total: 0,
+            attrs: vec![
+                ("input_tokens".to_owned(), "256".to_owned()),
+                (
+                    "error_type".to_owned(),
+                    format!("Bearer {}{}", "sk-", "proj-1234567890abcdefghij1234567890"),
+                ),
+            ],
+        };
+        let non_loopback: SocketAddr = "198.51.100.10:4318".parse()?;
+        assert!(matches!(
+            super::send_otlp_batch_http(
+                &super::OtlpExportConfig::default(),
+                std::slice::from_ref(&ev),
+                non_loopback,
+                Duration::from_secs(2),
+            ),
+            Err(super::TelemetryError::InvalidConfig(_))
+        ));
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        assert_eq!(
+            super::send_otlp_batch_http(
+                &super::OtlpExportConfig::default(),
+                std::slice::from_ref(&ev),
+                addr,
+                Duration::from_secs(2),
+            ),
+            Err(super::TelemetryError::OptInRequired)
+        );
+        let cfg = super::OtlpExportConfig {
+            enabled: true,
+            endpoint: Some(format!("http://{addr}/v1/traces")),
+            include_prompt_text: false,
+        };
+        let srv = thread::spawn(move || -> String {
+            if let Some(Ok(mut stream)) = listener.incoming().next() {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                loop {
+                    match stream.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            buf.extend_from_slice(&chunk[..n]);
+                            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                let head = String::from_utf8_lossy(&buf[..pos]);
+                                let cl = head
+                                    .lines()
+                                    .find_map(|l| {
+                                        let (k, v) = l.split_once(':')?;
+                                        k.trim()
+                                            .eq_ignore_ascii_case("content-length")
+                                            .then(|| v.trim().parse::<usize>().ok())
+                                            .flatten()
+                                    })
+                                    .unwrap_or(0);
+                                if buf.len() >= pos + 4 + cl {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                );
+                let _ = stream.flush();
+                return String::from_utf8_lossy(&buf).into_owned();
+            }
+            String::new()
+        });
+        let status = super::send_otlp_batch_http(&cfg, &[ev], addr, Duration::from_secs(2))?;
+        assert_eq!(status, 200);
+        let raw_req = srv.join().map_err(|_| "server panicked")?;
+        assert!(raw_req.starts_with("POST /v1/traces HTTP/1.1\r\n"));
+        assert!(raw_req.contains("Content-Type: application/json\r\n"));
+        assert!(!raw_req.contains("sk-proj-"));
+        assert!(!raw_req.contains("\"parentSpanId\""));
+        assert!(raw_req.contains("\"intValue\":\"256\""));
+        Ok(())
     }
 }

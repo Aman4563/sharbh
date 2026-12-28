@@ -24,6 +24,7 @@ pub struct SseEvent {
 pub struct ParsedSseDelta {
     pub text_delta: String,
     pub reasoning_delta: String,
+    pub thinking_signature: Option<String>,
     pub tool_call_delta: Option<String>,
     pub usage: Option<LlmUsage>,
     pub done: bool,
@@ -950,6 +951,7 @@ pub fn parse_sse_event(
             Ok(ParsedSseDelta {
                 text_delta,
                 reasoning_delta: String::new(),
+                thinking_signature: None,
                 tool_call_delta: None,
                 usage: None,
                 done,
@@ -1041,6 +1043,15 @@ pub fn parse_sse_event(
                         delta.reasoning_delta.push_str(t);
                     }
                 }
+                "response.output_item.added" | "response.output_item.done" => {
+                    if let Some(item) = val.get("item")
+                        && item.get("type").and_then(serde_json::Value::as_str)
+                            == Some("function_call")
+                        && let Ok(serialized) = serde_json::to_string(item)
+                    {
+                        delta.tool_call_delta = Some(serialized);
+                    }
+                }
                 "response.function_call_arguments.delta" => {
                     if let Some(t) = val.get("delta").and_then(serde_json::Value::as_str) {
                         delta.tool_call_delta = Some(t.to_owned());
@@ -1088,6 +1099,9 @@ pub fn parse_sse_event(
                             d.get("thinking").and_then(serde_json::Value::as_str)
                         {
                             delta.reasoning_delta.push_str(thinking);
+                        }
+                        if let Some(sig) = d.get("signature").and_then(serde_json::Value::as_str) {
+                            delta.thinking_signature = Some(sig.to_owned());
                         }
                         if let Some(partial) =
                             d.get("partial_json").and_then(serde_json::Value::as_str)
@@ -1514,5 +1528,42 @@ mod adr0035_tests {
         let parsed: serde_json::Value =
             serde_json::from_str(&raw).unwrap_or_else(|e| panic!("json parse failed: {e}"));
         assert_eq!(parsed.get("store").and_then(|v| v.as_bool()), Some(false));
+    }
+
+    #[test]
+    fn parses_anthropic_thinking_signature_and_responses_output_item_events()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let thinking = parse_sse_event(
+            WireProtocol::AnthropicMessages,
+            Some("content_block_delta"),
+            r#"{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"plan step"}}"#,
+        )?;
+        assert_eq!(thinking.reasoning_delta, "plan step");
+        assert!(thinking.thinking_signature.is_none());
+
+        let sig = parse_sse_event(
+            WireProtocol::AnthropicMessages,
+            Some("content_block_delta"),
+            r#"{"type":"content_block_delta","delta":{"type":"signature_delta","signature":"sig-abc-123"}}"#,
+        )?;
+        assert_eq!(sig.thinking_signature.as_deref(), Some("sig-abc-123"));
+
+        let added = parse_sse_event(
+            WireProtocol::OpenAiResponses,
+            Some("response.output_item.added"),
+            r#"{"type":"response.output_item.added","item":{"type":"function_call","call_id":"call_1","name":"search","arguments":""}}"#,
+        )?;
+        let item_json = added.tool_call_delta.ok_or("missing tool_call_delta")?;
+        let item: serde_json::Value = serde_json::from_str(&item_json)?;
+        assert_eq!(item["call_id"], "call_1");
+        assert_eq!(item["name"], "search");
+
+        let args = parse_sse_event(
+            WireProtocol::OpenAiResponses,
+            Some("response.function_call_arguments.delta"),
+            r#"{"type":"response.function_call_arguments.delta","delta":"{\"q\":\"rust\"}"}"#,
+        )?;
+        assert_eq!(args.tool_call_delta.as_deref(), Some(r#"{"q":"rust"}"#));
+        Ok(())
     }
 }
