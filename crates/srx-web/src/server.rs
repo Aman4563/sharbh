@@ -1749,15 +1749,17 @@ fn dispatch(
                             },
                         )
                         .ok();
+                        let templates = crate::outliner::list_web_vault_templates(workspace_dir);
                         HttpResponse::html(
                             200,
-                            crate::outliner::render_journal_page_interactive(
+                            crate::outliner::render_journal_page_with_templates(
                                 safe_path,
                                 &markdown,
                                 backlinks.as_ref(),
                                 Some(&token),
                                 None,
                                 role == "Operator",
+                                &templates,
                             ),
                         )
                     } else {
@@ -1792,15 +1794,17 @@ fn dispatch(
                             },
                         )
                         .ok();
+                        let templates = crate::outliner::list_web_vault_templates(workspace_dir);
                         HttpResponse::html(
                             200,
-                            crate::outliner::render_journal_page_interactive(
+                            crate::outliner::render_journal_page_with_templates(
                                 &rel_path,
                                 &markdown,
                                 backlinks.as_ref(),
                                 Some(&token),
                                 None,
                                 role == "Operator",
+                                &templates,
                             ),
                         )
                     } else {
@@ -2750,15 +2754,281 @@ fn dispatch(
                 },
             )
             .ok();
+            let templates = crate::outliner::list_web_vault_templates(workspace_dir);
             HttpResponse::html(
                 200,
-                crate::outliner::render_journal_page_interactive(
+                crate::outliner::render_journal_page_with_templates(
                     safe_path,
                     &updated,
                     backlinks.as_ref(),
                     Some(token),
                     Some(&notice),
                     true,
+                    &templates,
+                ),
+            )
+        }
+        ("POST", "/outliner/template/apply") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can modify outliner data."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let rel = form.get("rel_path").map(String::as_str).unwrap_or("");
+            let safe_path = match validate_outliner_ssr_path(rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let expected_hex = form
+                .get("expected_blake3")
+                .map(String::as_str)
+                .unwrap_or("");
+            let Some(expected_blake3) = decode_hex_32(expected_hex) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid expected_blake3.".to_owned()),
+                );
+            };
+            let tpl_name = form
+                .get("template")
+                .map(String::as_str)
+                .unwrap_or("")
+                .trim();
+            if tpl_name.is_empty() || tpl_name.chars().count() > 128 {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid template name.".to_owned()),
+                );
+            }
+            let (current, current_digest) =
+                match crate::outliner::safe_read_vault_note(workspace_dir, safe_path) {
+                    Ok(Some((t, d))) => (t, d),
+                    Ok(None) => (
+                        String::new(),
+                        srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str("")),
+                    ),
+                    Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                };
+            if current_digest != expected_blake3 {
+                let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+                return HttpResponse::html(
+                    409,
+                    crate::outliner::render_journal_page_with_templates(
+                        safe_path,
+                        &current,
+                        None,
+                        Some(token),
+                        Some("CAS conflict: note changed on disk."),
+                        true,
+                        &templates,
+                    ),
+                );
+            }
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    current.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    safe_path,
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Secret detected in note; edit blocked.".to_owned()),
+                );
+            }
+            let Some(tpl) = crate::outliner::find_web_vault_template(
+                workspace_dir,
+                safe_path,
+                &current,
+                tpl_name,
+            ) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest(format!("Template '{tpl_name}' not found.")),
+                );
+            };
+            let now_secs = (now_ns / 1_000_000_000).max(0);
+            let today_rel = crate::outliner::default_today_journal_rel_path(now_secs);
+            let today_ymd = crate::outliner::parse_journal_ymd(&today_rel).unwrap_or((2026, 1, 1));
+            let tree = srx_editor::outliner::parse_outliner(safe_path, true, &current);
+            let (start_byte, end_byte, replacement) = if let Some(last_idx) =
+                tree.blocks.len().checked_sub(1)
+                && let Some(edit) = srx_editor::outliner::insert_template_after_block_edit(
+                    &current, &tree, last_idx, &tpl, today_ymd,
+                ) {
+                (edit.range.start.0, edit.range.end.0, edit.replacement)
+            } else {
+                let mut buf = String::new();
+                if !current.is_empty() && !current.ends_with('\n') {
+                    buf.push('\n');
+                }
+                let is_org = safe_path.ends_with(".org");
+                for (rel_depth, raw_line) in &tpl.lines {
+                    let expanded =
+                        srx_editor::outliner::expand_template_placeholders(raw_line, today_ymd);
+                    if is_org {
+                        let stars = (usize::from(*rel_depth) + 1).clamp(1, 16);
+                        for _ in 0..stars {
+                            buf.push('*');
+                        }
+                        buf.push(' ');
+                    } else {
+                        buf.push_str(&"  ".repeat(usize::from(*rel_depth)));
+                        buf.push_str("- ");
+                    }
+                    buf.push_str(&expanded);
+                    buf.push('\n');
+                }
+                (current.len() as u64, current.len() as u64, buf)
+            };
+            let s_idx = start_byte as usize;
+            let e_idx = end_byte as usize;
+            if s_idx > e_idx
+                || e_idx > current.len()
+                || !current.is_char_boundary(s_idx)
+                || !current.is_char_boundary(e_idx)
+            {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid template insertion range.".to_owned()),
+                );
+            }
+            let mut updated = current.clone();
+            updated.replace_range(s_idx..e_idx, &replacement);
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    updated.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    safe_path,
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Secret detected in template output.".to_owned()),
+                );
+            }
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let notice = match crate::daemon::patch_daemon_outliner_file(
+                state_dir,
+                &srx_proto::OutlinerPatchFileReq {
+                    vault_root: vault_root.clone(),
+                    rel_path: safe_path.to_owned(),
+                    expected_blake3: current_digest,
+                    edits: vec![srx_proto::OutlinerPatchOp {
+                        start_byte,
+                        end_byte,
+                        replacement,
+                    }],
+                },
+            ) {
+                Ok(r) if !r.conflict && r.diagnostic.is_none() => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_patch",
+                        &session.role,
+                        safe_path,
+                        "OK",
+                    );
+                    format!("Inserted template '{}'.", tpl.name)
+                }
+                Ok(r) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_patch",
+                        &session.role,
+                        safe_path,
+                        "DENY",
+                    );
+                    let msg = r
+                        .diagnostic
+                        .unwrap_or_else(|| "CAS conflict on note.".to_owned());
+                    let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+                    return HttpResponse::html(
+                        409,
+                        crate::outliner::render_journal_page_with_templates(
+                            safe_path,
+                            &current,
+                            None,
+                            Some(token),
+                            Some(&msg),
+                            true,
+                            &templates,
+                        ),
+                    );
+                }
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let backlinks = crate::daemon::query_daemon_graph_backlinks(
+                state_dir,
+                &srx_proto::GraphBacklinksReq {
+                    vault_root,
+                    target_slug: slug_from_rel_path(safe_path),
+                    include_unlinked: true,
+                    cursor: None,
+                    limit: 64,
+                },
+            )
+            .ok();
+            let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+            HttpResponse::html(
+                200,
+                crate::outliner::render_journal_page_with_templates(
+                    safe_path,
+                    &updated,
+                    backlinks.as_ref(),
+                    Some(token),
+                    Some(&notice),
+                    true,
+                    &templates,
                 ),
             )
         }
@@ -2913,15 +3183,17 @@ fn dispatch(
                 },
             )
             .ok();
+            let templates = crate::outliner::list_web_vault_templates(workspace_dir);
             HttpResponse::html(
                 200,
-                crate::outliner::render_journal_page_interactive(
+                crate::outliner::render_journal_page_with_templates(
                     safe_path,
                     &updated,
                     backlinks.as_ref(),
                     Some(token),
                     Some(&notice),
                     true,
+                    &templates,
                 ),
             )
         }

@@ -732,6 +732,16 @@ impl SharbhDesktopView {
                     self.mark_region_dirty(srx_kit::PartRegion::MainStage);
                     return true;
                 }
+                "k" if mod_primary && shift && !alt => {
+                    let _ = self.outliner.delete_focused_subtree();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
+                "backspace" if mod_primary && shift => {
+                    let _ = self.outliner.delete_focused_subtree();
+                    self.mark_region_dirty(srx_kit::PartRegion::MainStage);
+                    return true;
+                }
                 "enter" if mod_primary => {
                     let _ = self.outliner.toggle_focused_task();
                     self.mark_region_dirty(srx_kit::PartRegion::MainStage);

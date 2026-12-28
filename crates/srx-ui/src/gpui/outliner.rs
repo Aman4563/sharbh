@@ -92,6 +92,7 @@ pub struct DesktopOutlinerState {
     pub preferred_workflow_later: bool,
     pub favorites: Vec<String>,
     pub default_home: Option<String>,
+    pub available_templates: Vec<String>,
     pub force_layout: Option<srx_proto::GraphForceLayoutResp>,
     pub selected_graph_node: Option<String>,
     pub active_whiteboard_slug: Option<String>,
@@ -161,6 +162,7 @@ impl Default for DesktopOutlinerState {
             preferred_workflow_later: false,
             favorites: Vec::new(),
             default_home: None,
+            available_templates: Vec::new(),
             force_layout: None,
             selected_graph_node: None,
             active_whiteboard_slug: None,
@@ -445,6 +447,51 @@ impl DesktopOutlinerState {
         out
     }
 
+    /// Scans the active buffer and configured `pages_dir` (`<= 128` files) for unique template names.
+    pub fn refresh_available_templates(&mut self) {
+        let mut names = Vec::new();
+        for tpl in srx_editor::outliner::extract_templates(&self.source_text, &self.block_tree) {
+            if !names
+                .iter()
+                .any(|n: &String| n.eq_ignore_ascii_case(&tpl.name))
+            {
+                names.push(tpl.name);
+            }
+        }
+        if let Some(root) = self.vault_root.clone() {
+            let settings = read_configured_vault_settings(Some(&root));
+            let pages_dir = root.join(&settings.pages_dir);
+            if let Ok(entries) = std::fs::read_dir(&pages_dir) {
+                for entry in entries.flatten().take(128) {
+                    let path = entry.path();
+                    let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
+                        continue;
+                    };
+                    if !file_name.ends_with(".md") && !file_name.ends_with(".org") {
+                        continue;
+                    }
+                    let rel = format!("{}/{file_name}", settings.pages_dir);
+                    if let Ok(Some(text)) = Self::safe_read_vault_file(&root, &rel) {
+                        let tree = parse_outliner(&rel, true, &text);
+                        for tpl in srx_editor::outliner::extract_templates(&text, &tree) {
+                            if names.len() >= 32 {
+                                break;
+                            }
+                            if !names.iter().any(|n| n.eq_ignore_ascii_case(&tpl.name)) {
+                                names.push(tpl.name);
+                            }
+                        }
+                    }
+                    if names.len() >= 32 {
+                        break;
+                    }
+                }
+            }
+        }
+        names.sort_by_key(|a| a.to_ascii_lowercase());
+        self.available_templates = names;
+    }
+
     /// Reads `<vault_root>/.srx/logseq.toml` and syncs workflow, default home, and favorites.
     pub fn sync_vault_settings(&mut self) {
         let settings = read_configured_vault_settings(self.vault_root.as_deref());
@@ -457,6 +504,7 @@ impl DesktopOutlinerState {
                 self.favorites.push(fav);
             }
         }
+        self.refresh_available_templates();
     }
 
     /// Toggles `self.active_slug` in the session favorites list (cap 64).
@@ -1621,6 +1669,26 @@ pub fn render_outliner_stage(
                         }))
                         .child("Next >"),
                 )
+                .when_some(state.default_home.clone(), |el, home| {
+                    el.child(
+                        div()
+                            .id("outliner-home-btn")
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_canvas))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_outliner_slug(&home, None);
+                                cx.notify();
+                            }))
+                            .child("Home"),
+                    )
+                })
                 .child(
                     div()
                         .id("outliner-save-btn")
@@ -1907,6 +1975,45 @@ pub fn render_outliner_stage(
 
     if state.active_tab == DesktopOutlinerTab::Whiteboard {
         return body.child(crate::gpui::canvas::render_whiteboard_panel(view, cx));
+    }
+
+    if !state.available_templates.is_empty() && !view.shell.is_kiosk_tv() {
+        let mut tpl_bar = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .child("Templates:"),
+            );
+        for (idx, tpl_name) in state.available_templates.iter().take(12).enumerate() {
+            let name_clone = tpl_name.clone();
+            tpl_bar = tpl_bar.child(
+                div()
+                    .id(SharedString::from(format!("outliner-tpl-chip-{idx}")))
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Err(err) = this.outliner.apply_template_from_vault(&name_clone) {
+                            this.outliner.last_error = Some(err);
+                        }
+                        cx.notify();
+                    }))
+                    .child(format!("+ {tpl_name}")),
+            );
+        }
+        body = body.child(tpl_bar);
     }
 
     if !state.favorites.is_empty() {
@@ -3286,6 +3393,8 @@ favorites = ["Architecture", "../escape", "Roadmap"]
             vault_root: Some(dir.clone()),
             ..Default::default()
         };
+        st.sync_vault_settings();
+        assert_eq!(st.available_templates, vec!["standup".to_owned()]);
         st.load_document_from_disk("journals/2026_12_28.md", "- Log\n", true);
         let count = st
             .apply_template_from_vault("standup")

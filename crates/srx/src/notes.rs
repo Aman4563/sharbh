@@ -200,6 +200,37 @@ pub enum NotesAction {
         #[arg(long)]
         json: bool,
     },
+    /// List and apply reusable Logseq `template:: <name>` block templates.
+    Template {
+        #[command(subcommand)]
+        action: TemplateAction,
+    },
+}
+
+/// Subcommands for `srx notes template`.
+#[derive(Debug, Subcommand)]
+pub enum TemplateAction {
+    /// List discovered `template:: <name>` definitions in the vault.
+    List {
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Expand and insert a named template into a vault note via CAS patch write.
+    Apply {
+        name: String,
+        #[arg(long)]
+        path: String,
+        #[arg(long, default_value_t = 0)]
+        block: usize,
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Subcommands for `srx notes whiteboard`.
@@ -374,9 +405,77 @@ fn local_tz_offset_secs() -> i64 {
     0
 }
 
-/// Formats `journals/YYYY_MM_DD.md` for an explicit date or current local day (UTC fallback).
-pub fn journal_rel_path(date_override: Option<&str>) -> Result<String, String> {
+fn read_cli_vault_dirs(vault_root: &Path) -> (String, String, bool) {
+    let (mut pages, mut journals, mut is_org) = ("pages".to_owned(), "journals".to_owned(), false);
+    let overlay = vault_root.join(".srx").join("logseq.toml");
+    let Ok(bytes) = read_regular_capped(&overlay, 64 * 1024, "logseq.toml") else {
+        return (pages, journals, is_org);
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return (pages, journals, is_org);
+    };
+    let mut in_outliner = false;
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') {
+            in_outliner = line == "[outliner]";
+            continue;
+        }
+        if !in_outliner {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let val = v.trim().trim_matches('"').trim_matches('\'');
+        if val.is_empty()
+            || val.contains("..")
+            || val.contains('\\')
+            || val.chars().any(char::is_control)
+        {
+            continue;
+        }
+        match k.trim() {
+            "pages_directory" => pages = val.trim_matches('/').to_owned(),
+            "journals_directory" => journals = val.trim_matches('/').to_owned(),
+            "preferred_format" => is_org = val.eq_ignore_ascii_case("org"),
+            _ => {}
+        }
+    }
+    (pages, journals, is_org)
+}
+
+fn journal_rel_path_for_vault(
+    vault_root: Option<&Path>,
+    date_override: Option<&str>,
+) -> Result<String, String> {
+    let (journals_dir, ext) = match vault_root {
+        Some(root) => {
+            let (_, j, is_org) = read_cli_vault_dirs(root);
+            (j, if is_org { "org" } else { "md" })
+        }
+        None => ("journals".to_owned(), "md"),
+    };
+    let now_local_secs = || {
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_secs()).unwrap_or(0))
+            .unwrap_or(0);
+        secs.saturating_add(local_tz_offset_secs())
+    };
     if let Some(raw) = date_override {
+        let lower = raw.trim().to_ascii_lowercase();
+        let delta = match lower.as_str() {
+            "today" => Some(0i64),
+            "yesterday" => Some(-1i64),
+            "tomorrow" => Some(1i64),
+            _ => None,
+        };
+        if let Some(d_off) = delta {
+            let shifted = now_local_secs().saturating_add(d_off * 86_400).max(0) as u64;
+            let (y, m, d) = unix_secs_to_utc_ymd(shifted);
+            return Ok(format!("{journals_dir}/{y:04}_{m:02}_{d:02}.{ext}"));
+        }
         let normalized = raw.trim().replace('-', "_");
         let parts: Vec<&str> = normalized.split('_').collect();
         if parts.len() != 3
@@ -386,18 +485,20 @@ pub fn journal_rel_path(date_override: Option<&str>) -> Result<String, String> {
             || !parts.iter().all(|p| p.bytes().all(|b| b.is_ascii_digit()))
         {
             return Err(format!(
-                "invalid --date '{raw}'; expected YYYY-MM-DD or YYYY_MM_DD"
+                "invalid --date '{raw}'; expected today|yesterday|tomorrow|YYYY-MM-DD|YYYY_MM_DD"
             ));
         }
-        return Ok(format!("journals/{normalized}.md"));
+        return Ok(format!("{journals_dir}/{normalized}.{ext}"));
     }
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_secs()).unwrap_or(0))
-        .unwrap_or(0);
-    let local_secs = secs.saturating_add(local_tz_offset_secs()).max(0) as u64;
+    let local_secs = now_local_secs().max(0) as u64;
     let (y, m, d) = unix_secs_to_utc_ymd(local_secs);
-    Ok(format!("journals/{y:04}_{m:02}_{d:02}.md"))
+    Ok(format!("{journals_dir}/{y:04}_{m:02}_{d:02}.{ext}"))
+}
+
+/// Formats `journals/YYYY_MM_DD.md` for an explicit date or current local day (UTC fallback).
+#[cfg(test)]
+pub fn journal_rel_path(date_override: Option<&str>) -> Result<String, String> {
+    journal_rel_path_for_vault(None, date_override)
 }
 
 fn is_marked_vault(root: &Path) -> bool {
@@ -422,7 +523,7 @@ pub fn cmd_journal(action: JournalAction, global_json: bool) -> Result<ExitCode,
             json,
         } => {
             let root = resolve_vault_root(vault)?;
-            let rel = journal_rel_path(date.as_deref())?;
+            let rel = journal_rel_path_for_vault(Some(&root), date.as_deref())?;
             let marked = is_marked_vault(&root);
             let status = if marked {
                 let dir = state_dir.unwrap_or_else(default_state_dir);
@@ -480,7 +581,7 @@ pub fn cmd_journal(action: JournalAction, global_json: bool) -> Result<ExitCode,
             json,
         } => {
             let root = resolve_vault_root(vault)?;
-            let rel = journal_rel_path(date.as_deref())?;
+            let rel = journal_rel_path_for_vault(Some(&root), date.as_deref())?;
             let target = root.join(&rel);
             let current_bytes = match std::fs::symlink_metadata(&target) {
                 Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file() => {
@@ -527,6 +628,180 @@ pub fn cmd_journal(action: JournalAction, global_json: bool) -> Result<ExitCode,
             })
         }
     }
+}
+
+#[derive(Debug, Clone)]
+struct CliTemplate {
+    name: String,
+    include_parent: bool,
+    lines: Vec<(usize, String)>,
+}
+
+fn expand_cli_template_placeholders(body: &str, today_secs: u64) -> String {
+    let fmt_day = |delta_days: i64| -> String {
+        let shifted = (today_secs as i64)
+            .saturating_add(delta_days.saturating_mul(86_400))
+            .max(0) as u64;
+        let (y, m, d) = unix_secs_to_utc_ymd(shifted);
+        format!("[[{y:04}-{m:02}-{d:02}]]")
+    };
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(open) = rest.find("<%") {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 2..];
+        let Some(close) = after.find("%>") else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        match after[..close].trim().to_ascii_lowercase().as_str() {
+            "today" => out.push_str(&fmt_day(0)),
+            "tomorrow" => out.push_str(&fmt_day(1)),
+            "yesterday" => out.push_str(&fmt_day(-1)),
+            _ => out.push_str(&rest[open..open + 2 + close + 2]),
+        }
+        rest = &after[close + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn parse_cli_block_line(line: &str, is_org: bool) -> Option<(usize, &str)> {
+    if is_org {
+        let stars = line.bytes().take_while(|&b| b == b'*').count();
+        if stars > 0 && stars <= 16 && line.as_bytes().get(stars) == Some(&b' ') {
+            return Some((stars - 1, &line[stars + 1..]));
+        }
+        return None;
+    }
+    let indent = line
+        .bytes()
+        .take_while(|&b| b == b' ' || b == b'\t')
+        .count();
+    let rest = &line[indent..];
+    let body = rest
+        .strip_prefix("- ")
+        .or_else(|| rest.strip_prefix("* "))?;
+    Some((indent / 2, body))
+}
+
+fn extract_cli_templates(text: &str, is_org: bool) -> Vec<CliTemplate> {
+    struct RawBlock<'a> {
+        depth: usize,
+        body: &'a str,
+        template_name: Option<String>,
+        include_parent: bool,
+    }
+    let mut blocks: Vec<RawBlock<'_>> = Vec::new();
+    for raw in text.lines() {
+        let no_cr = raw.strip_suffix('\r').unwrap_or(raw);
+        if let Some((depth, body)) = parse_cli_block_line(no_cr, is_org) {
+            blocks.push(RawBlock {
+                depth,
+                body,
+                template_name: None,
+                include_parent: true,
+            });
+            continue;
+        }
+        let trimmed = no_cr.trim();
+        if let Some(last) = blocks.last_mut() {
+            if let Some(val) = trimmed.strip_prefix("template::") {
+                let name = val.trim();
+                if !name.is_empty() && name.chars().count() <= 128 {
+                    last.template_name = Some(name.to_owned());
+                }
+            } else if let Some(val) = trimmed.strip_prefix("template-including-parent::")
+                && val.trim().eq_ignore_ascii_case("false")
+            {
+                last.include_parent = false;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (idx, blk) in blocks.iter().enumerate() {
+        let Some(name) = blk.template_name.as_ref() else {
+            continue;
+        };
+        let mut lines = Vec::new();
+        if blk.include_parent {
+            lines.push((0usize, blk.body.trim().to_owned()));
+        }
+        for child in blocks.iter().skip(idx + 1).take(63) {
+            if child.depth <= blk.depth {
+                break;
+            }
+            let raw_rel = child.depth - blk.depth;
+            let rel = if blk.include_parent {
+                raw_rel
+            } else {
+                raw_rel.saturating_sub(1)
+            };
+            lines.push((rel, child.body.trim().to_owned()));
+        }
+        if !lines.is_empty() {
+            out.push(CliTemplate {
+                name: name.clone(),
+                include_parent: blk.include_parent,
+                lines,
+            });
+        }
+    }
+    out
+}
+
+fn insert_cli_template_after_block(
+    text: &str,
+    is_org: bool,
+    target_block: usize,
+    tpl: &CliTemplate,
+    today_secs: u64,
+) -> Option<(u64, u64, String)> {
+    let mut offset = 0usize;
+    let mut cur_idx = 0usize;
+    let mut found_depth: Option<usize> = None;
+    let mut insert_at = text.len();
+    for seg in text.split_inclusive('\n') {
+        let no_nl = seg
+            .strip_suffix("\r\n")
+            .or_else(|| seg.strip_suffix('\n'))
+            .unwrap_or(seg);
+        if let Some((depth, _)) = parse_cli_block_line(no_nl, is_org) {
+            if let Some(base_d) = found_depth {
+                if depth <= base_d {
+                    insert_at = offset;
+                    break;
+                }
+            } else if cur_idx == target_block {
+                found_depth = Some(depth);
+                insert_at = offset + seg.len();
+            }
+            cur_idx += 1;
+        }
+        offset += seg.len();
+    }
+    let base_depth = found_depth?;
+    let mut out = String::new();
+    if insert_at > 0 && text.as_bytes().get(insert_at - 1) != Some(&b'\n') {
+        out.push('\n');
+    }
+    for (rel_depth, raw_body) in &tpl.lines {
+        let expanded = expand_cli_template_placeholders(raw_body, today_secs);
+        let depth = base_depth.saturating_add(*rel_depth);
+        if is_org {
+            let stars = (depth + 1).clamp(1, 16);
+            for _ in 0..stars {
+                out.push('*');
+            }
+            out.push(' ');
+        } else {
+            out.push_str(&"  ".repeat(depth));
+            out.push_str("- ");
+        }
+        out.push_str(&expanded);
+        out.push('\n');
+    }
+    Some((insert_at as u64, insert_at as u64, out))
 }
 
 /// Executes `srx notes`.
@@ -1262,6 +1537,172 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
             }
             Ok(ExitCode::SUCCESS)
         }
+        NotesAction::Template { action } => match action {
+            TemplateAction::List { vault, json } => {
+                let root = resolve_vault_root(vault)?;
+                let (pages_dir, journals_dir, _) = read_cli_vault_dirs(&root);
+                let mut rows = Vec::new();
+                for dir_name in [pages_dir, journals_dir] {
+                    let abs_dir = root.join(&dir_name);
+                    let Ok(entries) = std::fs::read_dir(&abs_dir) else {
+                        continue;
+                    };
+                    for entry in entries.flatten().take(128) {
+                        let path = entry.path();
+                        let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+                            continue;
+                        };
+                        if !fname.ends_with(".md") && !fname.ends_with(".org") {
+                            continue;
+                        }
+                        let rel = format!("{dir_name}/{fname}");
+                        let Ok(bytes) = read_regular_capped(&path, MAX_OUTLINER_FILE_BYTES, &rel)
+                        else {
+                            continue;
+                        };
+                        let text = String::from_utf8_lossy(&bytes);
+                        let is_org = fname.ends_with(".org");
+                        for tpl in extract_cli_templates(&text, is_org) {
+                            rows.push(serde_json::json!({
+                                "name": tpl.name,
+                                "rel_path": rel,
+                                "include_parent": tpl.include_parent,
+                                "lines": tpl.lines.len(),
+                            }));
+                        }
+                    }
+                }
+                rows.sort_by(|a, b| {
+                    a["name"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_ascii_lowercase()
+                        .cmp(&b["name"].as_str().unwrap_or("").to_ascii_lowercase())
+                });
+                let payload = serde_json::json!({
+                    "vault_root": root.to_string_lossy(),
+                    "templates": rows,
+                });
+                let human = format!(
+                    "templates: {}",
+                    payload["templates"].as_array().map_or(0, Vec::len)
+                );
+                print_or_json(&payload, json || global_json, &human)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            TemplateAction::Apply {
+                name,
+                path,
+                block,
+                vault,
+                state_dir,
+                json,
+            } => {
+                if !srx_policy::is_safe_vault_rel_path(&path) {
+                    return Err(format!("unsafe vault relative path: {path}"));
+                }
+                let root = resolve_vault_root(vault)?;
+                let target = root.join(&path);
+                let current_bytes = read_regular_capped(&target, MAX_OUTLINER_FILE_BYTES, &path)?;
+                let current = String::from_utf8(current_bytes.clone())
+                    .map_err(|_| format!("{path} must be valid UTF-8"))?;
+                let expected_blake3 = *blake3::hash(&current_bytes).as_bytes();
+                let target_is_org = path.ends_with(".org");
+                let needle = name.trim();
+                let mut found = extract_cli_templates(&current, target_is_org)
+                    .into_iter()
+                    .find(|t| t.name.eq_ignore_ascii_case(needle));
+                if found.is_none() {
+                    let (pages_dir, journals_dir, _) = read_cli_vault_dirs(&root);
+                    for dir_name in [pages_dir, journals_dir] {
+                        let abs_dir = root.join(&dir_name);
+                        let Ok(entries) = std::fs::read_dir(&abs_dir) else {
+                            continue;
+                        };
+                        for entry in entries.flatten().take(128) {
+                            let ep = entry.path();
+                            let Some(fname) = ep.file_name().and_then(|n| n.to_str()) else {
+                                continue;
+                            };
+                            if !fname.ends_with(".md") && !fname.ends_with(".org") {
+                                continue;
+                            }
+                            let rel = format!("{dir_name}/{fname}");
+                            let Ok(bytes) = read_regular_capped(&ep, MAX_OUTLINER_FILE_BYTES, &rel)
+                            else {
+                                continue;
+                            };
+                            let text = String::from_utf8_lossy(&bytes);
+                            if let Some(tpl) = extract_cli_templates(&text, fname.ends_with(".org"))
+                                .into_iter()
+                                .find(|t| t.name.eq_ignore_ascii_case(needle))
+                            {
+                                found = Some(tpl);
+                                break;
+                            }
+                        }
+                        if found.is_some() {
+                            break;
+                        }
+                    }
+                }
+                let Some(tpl) = found else {
+                    return Err(format!("template '{needle}' not found"));
+                };
+                let secs = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let line_count = tpl.lines.len();
+                let (start_byte, end_byte, replacement) =
+                    insert_cli_template_after_block(&current, target_is_org, block, &tpl, secs)
+                        .ok_or_else(|| "cannot insert template at requested block".to_owned())?;
+                if matches!(
+                    srx_policy::SecretMatcher::scan(
+                        &srx_policy::LinearSecretMatcher::default(),
+                        replacement.as_bytes()
+                    ),
+                    srx_policy::ScrubStatus::SecretFound { .. }
+                ) {
+                    return Err("template output blocked: secret detected".to_owned());
+                }
+                let dir = state_dir.unwrap_or_else(default_state_dir);
+                let resp: OutlinerPatchFileResp = rpc_call_structured(
+                    &dir,
+                    SocketPlane::Client,
+                    CMD_OUTLINER_PATCH_FILE,
+                    &OutlinerPatchFileReq {
+                        vault_root: root.to_string_lossy().into_owned(),
+                        rel_path: path.clone(),
+                        expected_blake3,
+                        edits: vec![OutlinerPatchOp {
+                            start_byte,
+                            end_byte,
+                            replacement,
+                        }],
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+                let payload = serde_json::json!({
+                    "template": tpl.name,
+                    "rel_path": path,
+                    "lines_inserted": line_count,
+                    "bytes_written": resp.bytes_written,
+                    "conflict": resp.conflict,
+                    "diagnostic": resp.diagnostic,
+                });
+                let human = format!(
+                    "template '{}' applied to {} ({line_count} lines, conflict={})",
+                    tpl.name, path, resp.conflict
+                );
+                print_or_json(&payload, json || global_json, &human)?;
+                Ok(if resp.conflict || resp.diagnostic.is_some() {
+                    ExitCode::FAILURE
+                } else {
+                    ExitCode::SUCCESS
+                })
+            }
+        },
     }
 }
 

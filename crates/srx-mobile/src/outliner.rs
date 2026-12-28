@@ -16,6 +16,132 @@ pub const MAX_MOBILE_OUTLINER_QUERY_BYTES: usize = 4_096;
 /// Maximum single block text byte length.
 pub const MAX_MOBILE_OUTLINER_BLOCK_BYTES: usize = 4_096;
 
+fn split_sexp_clauses(input: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut start: Option<usize> = None;
+    for (idx, ch) in input.char_indices() {
+        match ch {
+            '(' => {
+                if depth == 0 {
+                    start = Some(idx.saturating_add(1));
+                }
+                depth = depth.saturating_add(1);
+                if depth > 16 {
+                    return None;
+                }
+            }
+            ')' => {
+                if depth == 0 {
+                    return None;
+                }
+                depth = depth.saturating_sub(1);
+                if depth == 0
+                    && let Some(s) = start.take()
+                {
+                    let inner = input.get(s..idx)?.trim();
+                    if !inner.is_empty() {
+                        out.push(inner.to_owned());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    (depth == 0).then_some(out)
+}
+
+fn eval_mobile_clause(slug: &str, block: &str, clause: &str, depth: usize) -> bool {
+    if depth > 8 {
+        return false;
+    }
+    let trimmed = clause.trim();
+    if let Some(rest) = trimmed.strip_prefix("and ") {
+        return split_sexp_clauses(rest).is_some_and(|cs| {
+            !cs.is_empty()
+                && cs
+                    .iter()
+                    .all(|c| eval_mobile_clause(slug, block, c, depth + 1))
+        });
+    }
+    if let Some(rest) = trimmed.strip_prefix("or ") {
+        return split_sexp_clauses(rest).is_some_and(|cs| {
+            cs.iter()
+                .any(|c| eval_mobile_clause(slug, block, c, depth + 1))
+        });
+    }
+    if let Some(rest) = trimmed.strip_prefix("not ") {
+        return split_sexp_clauses(rest).is_some_and(|cs| {
+            !cs.is_empty()
+                && !cs
+                    .iter()
+                    .any(|c| eval_mobile_clause(slug, block, c, depth + 1))
+        });
+    }
+    let mut parts = trimmed.split_whitespace();
+    let Some(head) = parts.next() else {
+        return false;
+    };
+    let args: Vec<&str> = parts.collect();
+    let block_upper = block.to_ascii_uppercase();
+    let block_lower = block.to_ascii_lowercase();
+    match head {
+        "task" | "todo" => {
+            let lead = block_upper
+                .trim_start_matches('-')
+                .trim_start_matches('*')
+                .trim_start();
+            args.iter().any(|kw| {
+                let target = kw.to_ascii_uppercase();
+                lead == target || lead.starts_with(&format!("{target} "))
+            })
+        }
+        "tag" => args.first().is_some_and(|t| {
+            let tag_l = t.trim_start_matches('#').to_ascii_lowercase();
+            block_lower.contains(&format!("#{tag_l}"))
+                || block_lower.contains(&format!("[[{tag_l}]]"))
+        }),
+        "page" => args.first().is_some_and(|p| {
+            let p_l = p.trim().to_ascii_lowercase();
+            slug.eq_ignore_ascii_case(&p_l) || block_lower.contains(&format!("[[{p_l}]]"))
+        }),
+        "priority" => args.first().is_some_and(|p| {
+            let badge = match p.to_ascii_uppercase().as_str() {
+                "A" | "1" => "[#A]",
+                "B" | "2" => "[#B]",
+                "C" | "3" => "[#C]",
+                _ => return false,
+            };
+            block_upper.contains(badge)
+        }),
+        _ => block_lower.contains(&trimmed.to_ascii_lowercase()),
+    }
+}
+
+/// Evaluates a bounded offline Logseq query expression against one mobile outliner block.
+pub fn matches_mobile_query(slug: &str, block: &str, query_raw: &str) -> bool {
+    let trimmed = query_raw.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let inner = trimmed
+        .strip_prefix("{{query")
+        .and_then(|s| s.strip_suffix("}}"))
+        .unwrap_or(trimmed)
+        .trim();
+    if inner.starts_with('(')
+        && let Some(clauses) = split_sexp_clauses(inner)
+        && !clauses.is_empty()
+    {
+        return clauses
+            .iter()
+            .all(|c| eval_mobile_clause(slug, block, c, 0));
+    }
+    block
+        .to_ascii_lowercase()
+        .contains(&inner.to_ascii_lowercase())
+}
+
 fn scrub_text(raw: &str) -> String {
     raw.chars()
         .filter(|&c| !c.is_control() && !crate::security::is_bidi_or_invisible_control(c))
@@ -347,14 +473,28 @@ impl MobileOutlinerStore {
                 Ok(self.summary_for_slug(&slug, None))
             }
             OutlinerFrameAction::Query => {
-                let needle = scrub_text(&frame.query_expr.unwrap_or_default())
-                    .trim()
-                    .to_ascii_lowercase();
+                let raw_expr = scrub_text(&frame.query_expr.unwrap_or_default());
+                let trimmed_expr = raw_expr.trim();
+                let upper_expr = trimmed_expr.to_ascii_uppercase();
+                if trimmed_expr.contains(":view") || upper_expr.contains("#+BEGIN_QUERY") {
+                    return Ok(OutlinerFrameResponse {
+                        graph_rev: self.graph_rev,
+                        active_slug: self.active_slug.clone(),
+                        rel_path: self.active_rel_path.clone(),
+                        blocks_rendered: 0,
+                        backlink_count: 0,
+                        neighbor_count: 0,
+                        diagnostic: Some(
+                            "unsupported query: :view lambdas and #+BEGIN_QUERY rejected offline"
+                                .to_owned(),
+                        ),
+                    });
+                }
                 let cap = usize::try_from(frame.limit).unwrap_or(64).clamp(1, 256);
                 let mut matches = Vec::new();
                 for (slug, page) in &self.pages {
                     for block in &page.blocks {
-                        if needle.is_empty() || block.to_ascii_lowercase().contains(&needle) {
+                        if matches_mobile_query(slug, block, trimmed_expr) {
                             matches.push(format!("{slug}: {block}"));
                             if matches.len() >= cap {
                                 break;
@@ -470,5 +610,70 @@ impl MobileOutlinerStore {
             &slug,
             Some("replayed offline draft".to_owned()),
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn structured_logseq_query_filters_and_rejects_view_lambdas() {
+        let mut store = MobileOutlinerStore::new();
+        let seed = [
+            ("pages/arch.md", "- TODO [#A] Ship parser #core"),
+            ("pages/arch.md", "- DONE Old draft #core"),
+            ("pages/ops.md", "- DOING Rotate key #infra"),
+        ];
+        for (target, body) in seed {
+            let _ = store.handle_frame(
+                OutlinerFrameRequest {
+                    action: OutlinerFrameAction::AppendBlock,
+                    target: Some(target.to_owned()),
+                    query_expr: Some(body.to_owned()),
+                    include_unlinked: false,
+                    depth: 1,
+                    limit: 20,
+                    vault_root: String::new(),
+                },
+                SurfaceKind::Mobile,
+            );
+        }
+
+        let run_q = |store: &mut MobileOutlinerStore, expr: &str| {
+            store.handle_frame(
+                OutlinerFrameRequest {
+                    action: OutlinerFrameAction::Query,
+                    target: None,
+                    query_expr: Some(expr.to_owned()),
+                    include_unlinked: false,
+                    depth: 1,
+                    limit: 20,
+                    vault_root: String::new(),
+                },
+                SurfaceKind::Mobile,
+            )
+        };
+
+        let and_res = run_q(&mut store, "{{query (and (task TODO) (tag core))}}");
+        assert_eq!(and_res.map(|r| r.blocks_rendered).ok(), Some(1));
+
+        let or_res = run_q(&mut store, "(or (priority A) (page ops))");
+        assert_eq!(or_res.map(|r| r.blocks_rendered).ok(), Some(2));
+
+        let not_res = run_q(&mut store, "(not (task DONE))");
+        assert_eq!(not_res.map(|r| r.blocks_rendered).ok(), Some(2));
+
+        let plain_res = run_q(&mut store, "Rotate key");
+        assert_eq!(plain_res.map(|r| r.blocks_rendered).ok(), Some(1));
+
+        let bad_view = run_q(&mut store, "(and (task TODO) (:view (fn [])))");
+        assert_eq!(bad_view.as_ref().map(|r| r.blocks_rendered).ok(), Some(0));
+        assert!(
+            bad_view
+                .ok()
+                .and_then(|r| r.diagnostic)
+                .is_some_and(|d| d.contains(":view"))
+        );
     }
 }

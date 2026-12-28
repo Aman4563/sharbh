@@ -1190,6 +1190,79 @@ mod unix_web_outliner_live_e2e {
                 || toggled_disk.contains("NOW Ship Wave 15"),
             "toggled_disk={toggled_disk:?}"
         );
+
+        // 15. Wave 19: template selector dropdown & Operator-only POST /outliner/template/apply.
+        fs::write(
+            vault.0.join("pages/templates.md"),
+            "- Standup\n  template:: standup\n  template-including-parent:: false\n  - Focus <% today %>\n  - Blockers\n",
+        )
+        .unwrap_or_else(|e| panic!("write templates.md: {e}"));
+        let j_tpl = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/journal?path=journals/2026_12_27.md",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        assert_strict_zero_js_csp(&j_tpl, "GET /journal with template selector");
+        assert!(j_tpl.body.contains("action=\"/outliner/template/apply\""));
+        assert!(
+            j_tpl
+                .body
+                .contains("<option value=\"standup\">standup</option>")
+        );
+        let tpl_form_pos = j_tpl
+            .body
+            .find("action=\"/outliner/template/apply\"")
+            .unwrap_or(0);
+        let tpl_slice = &j_tpl.body[tpl_form_pos..];
+        let th_start = tpl_slice
+            .find(wb_hash_marker)
+            .map(|i| i + wb_hash_marker.len())
+            .unwrap_or_else(|| panic!("missing template expected_blake3"));
+        let th_end = tpl_slice[th_start..]
+            .find('"')
+            .map(|i| th_start + i)
+            .unwrap_or(th_start);
+        let tpl_hex = tpl_slice[th_start..th_end].to_owned();
+
+        let obs_tpl = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/template/apply",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=journals/2026_12_27.md&expected_blake3={tpl_hex}&template=standup",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_tpl.status, 403);
+
+        let op_tpl = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/template/apply",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=journals/2026_12_27.md&expected_blake3={tpl_hex}&template=standup",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_tpl, "POST /outliner/template/apply");
+        assert!(op_tpl.body.contains("Inserted template"));
+        let after_tpl_disk = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read after template apply: {e}"));
+        assert!(
+            after_tpl_disk.contains("Focus [["),
+            "after_tpl_disk={after_tpl_disk:?}"
+        );
+        assert!(
+            after_tpl_disk.contains("Blockers"),
+            "after_tpl_disk={after_tpl_disk:?}"
+        );
     }
 
     #[test]

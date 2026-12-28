@@ -577,6 +577,90 @@ pub fn render_outliner_blocks_html(
     out
 }
 
+/// Lists up to `32` unique sorted `template:: <name>` entries under configured `pages_dir` (`<= 128` files).
+pub fn list_web_vault_templates(workspace_dir: &std::path::Path) -> Vec<String> {
+    let settings = read_web_vault_settings(workspace_dir);
+    let pages_dir = workspace_dir.join(&settings.pages_dir);
+    let Ok(entries) = std::fs::read_dir(&pages_dir) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    for entry in entries.flatten().take(128) {
+        let path = entry.path();
+        let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !fname.ends_with(".md") && !fname.ends_with(".org") {
+            continue;
+        }
+        let rel = format!("{}/{fname}", settings.pages_dir);
+        let Ok(Some((text, _))) = safe_read_vault_note(workspace_dir, &rel) else {
+            continue;
+        };
+        let tree = srx_editor::outliner::parse_outliner(&rel, true, &text);
+        for tpl in srx_editor::outliner::extract_templates(&text, &tree) {
+            if names.len() >= 32 {
+                break;
+            }
+            if !names
+                .iter()
+                .any(|n: &String| n.eq_ignore_ascii_case(&tpl.name))
+            {
+                names.push(tpl.name);
+            }
+        }
+        if names.len() >= 32 {
+            break;
+        }
+    }
+    names.sort_by_key(|a| a.to_ascii_lowercase());
+    names
+}
+
+/// Finds a named template across the active note and configured `pages_dir` (`<= 128` files).
+pub fn find_web_vault_template(
+    workspace_dir: &std::path::Path,
+    active_rel: &str,
+    active_md: &str,
+    template_name: &str,
+) -> Option<srx_editor::outliner::OutlinerTemplate> {
+    let needle = template_name.trim();
+    if needle.is_empty() || needle.chars().count() > 128 {
+        return None;
+    }
+    let active_tree = srx_editor::outliner::parse_outliner(active_rel, true, active_md);
+    if let Some(tpl) = srx_editor::outliner::extract_templates(active_md, &active_tree)
+        .into_iter()
+        .find(|t| t.name.eq_ignore_ascii_case(needle))
+    {
+        return Some(tpl);
+    }
+    let settings = read_web_vault_settings(workspace_dir);
+    let pages_dir = workspace_dir.join(&settings.pages_dir);
+    let entries = std::fs::read_dir(&pages_dir).ok()?;
+    for entry in entries.flatten().take(128) {
+        let path = entry.path();
+        let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !fname.ends_with(".md") && !fname.ends_with(".org") {
+            continue;
+        }
+        let rel = format!("{}/{fname}", settings.pages_dir);
+        let Ok(Some((text, _))) = safe_read_vault_note(workspace_dir, &rel) else {
+            continue;
+        };
+        let tree = srx_editor::outliner::parse_outliner(&rel, true, &text);
+        if let Some(tpl) = srx_editor::outliner::extract_templates(&text, &tree)
+            .into_iter()
+            .find(|t| t.name.eq_ignore_ascii_case(needle))
+        {
+            return Some(tpl);
+        }
+    }
+    None
+}
+
 /// Renders the `0 B JS` interactive `/journal` view with rich blocks, task toggles, and append form.
 pub fn render_journal_page_interactive(
     rel_path: &str,
@@ -585,6 +669,27 @@ pub fn render_journal_page_interactive(
     session_token: Option<&str>,
     notice: Option<&str>,
     is_operator: bool,
+) -> String {
+    render_journal_page_with_templates(
+        rel_path,
+        markdown,
+        backlinks,
+        session_token,
+        notice,
+        is_operator,
+        &[],
+    )
+}
+
+/// Renders the `0 B JS` interactive `/journal` view including an Operator template selector form.
+pub fn render_journal_page_with_templates(
+    rel_path: &str,
+    markdown: &str,
+    backlinks: Option<&GraphBacklinksResp>,
+    session_token: Option<&str>,
+    notice: Option<&str>,
+    is_operator: bool,
+    templates: &[String],
 ) -> String {
     let digest = srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(markdown));
     let blake3_hex = bytes_to_hex(&digest);
@@ -628,6 +733,23 @@ pub fn render_journal_page_interactive(
             html_escape(tok),
             html_escape(rel_path)
         ));
+        if !templates.is_empty() {
+            body.push_str(&format!(
+                "<form method=\"post\" action=\"/outliner/template/apply\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<select name=\"template\">",
+                html_escape(tok),
+                html_escape(rel_path),
+                html_escape(&blake3_hex)
+            ));
+            for name in templates.iter().take(32) {
+                let esc = html_escape(name);
+                body.push_str(&format!("<option value=\"{esc}\">{esc}</option>"));
+            }
+            body.push_str("</select><button type=\"submit\">Insert Template</button></form>");
+        }
     }
     body.push_str(&render_outliner_blocks_html(
         rel_path,
@@ -1520,5 +1642,35 @@ mod tests {
         );
         assert_zero_js_zero_storage(&obs_html);
         assert!(!obs_html.contains("action=\"/outliner/task/toggle\""));
+    }
+
+    #[test]
+    fn template_selector_escapes_names_and_is_operator_only_zero_js() {
+        let tpls = vec!["standup".to_owned(), "<script>evil</script>".to_owned()];
+        let op_html = render_journal_page_with_templates(
+            "journals/2026_12_28.md",
+            "- Entry\n",
+            None,
+            Some("tok"),
+            None,
+            true,
+            &tpls,
+        );
+        assert_zero_js_zero_storage(&op_html);
+        assert!(op_html.contains("action=\"/outliner/template/apply\""));
+        assert!(op_html.contains("<option value=\"standup\">standup</option>"));
+        assert!(op_html.contains("&lt;script&gt;evil&lt;/script&gt;"));
+
+        let obs_html = render_journal_page_with_templates(
+            "journals/2026_12_28.md",
+            "- Entry\n",
+            None,
+            Some("obs"),
+            None,
+            false,
+            &tpls,
+        );
+        assert_zero_js_zero_storage(&obs_html);
+        assert!(!obs_html.contains("action=\"/outliner/template/apply\""));
     }
 }

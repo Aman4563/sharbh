@@ -453,5 +453,44 @@ mod unix_cli_outliner_live_e2e {
                 .is_some_and(|y| y.contains("CliNote")),
             "{pdf_list}"
         );
+
+        // Wave 19: srx notes template list & apply against live srxd.
+        fs::write(
+            vault.0.join("pages/templates.md"),
+            "- Standup\n  template:: standup\n  template-including-parent:: false\n  - Daily plan <% today %>\n  - Risks\n",
+        )
+        .unwrap_or_else(|e| panic!("write templates.md: {e}"));
+        let tpl_list = run_srx_json(
+            &srx_bin,
+            &["notes", "template", "list", "--vault", &vault_s, "--json"],
+        );
+        assert!(
+            tpl_list["templates"]
+                .as_array()
+                .is_some_and(|arr| arr.iter().any(|t| t["name"] == "standup")),
+            "{tpl_list}"
+        );
+        let tpl_apply = run_srx_json(
+            &srx_bin,
+            &[
+                "notes",
+                "template",
+                "apply",
+                "standup",
+                "--path",
+                "journals/2026_12_27.md",
+                "--vault",
+                &vault_s,
+                "--state-dir",
+                &state_s,
+                "--json",
+            ],
+        );
+        assert_eq!(tpl_apply["conflict"], false, "{tpl_apply}");
+        assert_eq!(tpl_apply["lines_inserted"], 2, "{tpl_apply}");
+        let disk_after_tpl = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read after template apply: {e}"));
+        assert!(disk_after_tpl.contains("Daily plan [["), "{disk_after_tpl}");
+        assert!(disk_after_tpl.contains("Risks"), "{disk_after_tpl}");
     }
 }
