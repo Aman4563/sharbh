@@ -173,9 +173,9 @@ flowchart TD
 * Waves `0`, `1A`, `1B`, `2A`, and `2B` are implemented on `main` across `srx-proto`, `srx-sandbox`, `srx-editor`, `srxd`, `srx-kernel`, `srx-mcp`, `srx-index`, `srx-debug`, `srx-telemetry`, `srx-verify`, `srx-llm`, `srx-agent`, and `srx`.
 * The `v0.2.0` pure-Rust modules landed on `main`: `srx-webview` `ui://` HTML validator and bridge, zero-`protoc` binary `.scip` decoder, pure-Rust `SharbhLspServer`, `A2A v1.0`, and `AG-UI` SSE.
 * The `v0.4.0` infrastructure modules landed on `main`: pure-Rust Git 3.0 binary reftable reader (`srx-vcs`), RFC 9114 HTTP/3 and WebTransport framing (`srx-relay`), `WASI 0.3` dual-world negotiation (`srx-wit`), and `wasmtime 48.0.12` `aot-wasmtime` (`srx-wasm`).
+* `srx-relay` now includes optional feature `quic-quinn` (`quinn` `0.11`, `rustls` `0.23`, and `ring`) for TLS 1.3 ALPN `h3` WebTransport datagrams. Default `srx-relay` builds keep zero QUIC dependencies.
 * Updated [design/README.md](./README.md), [adr/README.md](../adr/README.md), [specs/README.md](../specs/README.md), [specs/proto.md](../specs/proto.md), [specs/compute.md](../specs/compute.md), [specs/agent.md](../specs/agent.md), [specs/sandbox.md](../specs/sandbox.md), [features/freeze.md](../features/freeze.md), [design/roadmap.md](./roadmap.md), [design/settings.md](./settings.md), and `.agents/rules/sharbh.md` (rendered to [AGENTS.md](../AGENTS.md)).
 * Aligned core protocol dossiers (`a2a`, `acp`, `lsp-dap`, `mcp`, `scip`, `wasm-wasi`), refreshed `features/ledger.yaml`, and exposed unified `srx protocols`, `srx index`, and `srx relay` CLI commands.
-* Remaining follow-on: live UDP/QUIC transport binding for `srx-relay::h3_wt` after a QUIC crate clears license audit.
 
 ## Research Evidence Base
 

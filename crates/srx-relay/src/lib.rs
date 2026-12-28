@@ -41,6 +41,11 @@ pub use h3_wt::{
     encode_wt_capsule, encode_wt_datagram, recv_webtransport_udp_datagram,
     validate_webtransport_handshake,
 };
+#[cfg(feature = "quic-quinn")]
+pub use h3_wt::{
+    bind_quic_h3_endpoint, build_quic_h3_client_config, build_quic_h3_server_config,
+    recv_quic_wt_datagram, send_quic_wt_datagram,
+};
 pub use proxy::{connect_via_http_proxy, connect_via_socks5_domain};
 pub use push::{
     BlindMailbox, BlindMailboxEnvelope, BridgeSession, CHALLENGE_TTL_NS, EncryptedPushBox,

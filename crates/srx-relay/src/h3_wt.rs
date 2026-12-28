@@ -1407,3 +1407,286 @@ mod tests {
         Ok(())
     }
 }
+
+/// Optional `quinn` + `rustls` (`ring`) QUIC/TLS 1.3 ALPN `"h3"` transport helpers.
+#[cfg(feature = "quic-quinn")]
+pub mod quic {
+    use super::{
+        H3_ALPN, MAX_WT_DATAGRAM_BYTES, WebTransportDatagram, WebTransportSessionTable,
+        WebTransportUdpConfig, decode_wt_datagram, encode_wt_datagram,
+    };
+    use crate::RelayError;
+    use rustls_pki_types::{CertificateDer, PrivateKeyDer};
+    use std::sync::Arc;
+
+    const QUIC_DATAGRAM_RECV_BUFFER_BYTES: usize = 65_536;
+    const QUIC_DATAGRAM_SEND_BUFFER_BYTES: usize = 65_536;
+
+    fn quic_transport_config() -> quinn::TransportConfig {
+        let mut transport = quinn::TransportConfig::default();
+        transport.datagram_receive_buffer_size(Some(QUIC_DATAGRAM_RECV_BUFFER_BYTES));
+        transport.datagram_send_buffer_size(QUIC_DATAGRAM_SEND_BUFFER_BYTES);
+        transport
+    }
+
+    /// Builds a `quinn::ServerConfig` using explicit `rustls` `ring` crypto and ALPN `"h3"`.
+    pub fn build_quic_h3_server_config(
+        cert_chain: Vec<CertificateDer<'static>>,
+        key_der: PrivateKeyDer<'static>,
+    ) -> Result<quinn::ServerConfig, RelayError> {
+        // `deny.toml` pins `ring` over `aws-lc-rs` in default builds.
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let mut tls = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|e| RelayError::ConfigInvalid {
+                detail: format!("QUIC TLS server protocol version error: {e}"),
+            })?
+            .with_no_client_auth()
+            .with_single_cert(cert_chain, key_der)
+            .map_err(|e| RelayError::ConfigInvalid {
+                detail: format!("QUIC TLS server certificate error: {e}"),
+            })?;
+        tls.alpn_protocols = vec![H3_ALPN.as_bytes().to_vec()];
+        let quic_crypto = quinn::crypto::rustls::QuicServerConfig::try_from(tls).map_err(|e| {
+            RelayError::ConfigInvalid {
+                detail: format!("QUIC server crypto config error: {e}"),
+            }
+        })?;
+        let mut server = quinn::ServerConfig::with_crypto(Arc::new(quic_crypto));
+        server.transport_config(Arc::new(quic_transport_config()));
+        Ok(server)
+    }
+
+    /// Builds a `quinn::ClientConfig` using explicit `rustls` `ring` crypto and ALPN `"h3"`.
+    pub fn build_quic_h3_client_config(
+        root_cert: CertificateDer<'static>,
+    ) -> Result<quinn::ClientConfig, RelayError> {
+        let mut roots = rustls::RootCertStore::empty();
+        roots
+            .add(root_cert)
+            .map_err(|e| RelayError::ConfigInvalid {
+                detail: format!("QUIC TLS root certificate error: {e}"),
+            })?;
+        // `deny.toml` pins `ring` over `aws-lc-rs` in default builds.
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let mut tls = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|e| RelayError::ConfigInvalid {
+                detail: format!("QUIC TLS client protocol version error: {e}"),
+            })?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        tls.alpn_protocols = vec![H3_ALPN.as_bytes().to_vec()];
+        let quic_crypto = quinn::crypto::rustls::QuicClientConfig::try_from(tls).map_err(|e| {
+            RelayError::ConfigInvalid {
+                detail: format!("QUIC client crypto config error: {e}"),
+            }
+        })?;
+        let mut client = quinn::ClientConfig::new(Arc::new(quic_crypto));
+        client.transport_config(Arc::new(quic_transport_config()));
+        Ok(client)
+    }
+
+    /// Validates fail-closed `AirgapLocal` and loopback policy before binding a QUIC endpoint.
+    pub fn bind_quic_h3_endpoint(
+        cfg: &WebTransportUdpConfig,
+        server_config: quinn::ServerConfig,
+    ) -> Result<quinn::Endpoint, RelayError> {
+        cfg.validate()?;
+        quinn::Endpoint::server(server_config, cfg.listen_addr)
+            .map_err(|e| RelayError::Io(e.to_string()))
+    }
+
+    /// Encodes and sends one WebTransport datagram over a live QUIC connection.
+    pub async fn send_quic_wt_datagram(
+        conn: &quinn::Connection,
+        dgram: &WebTransportDatagram,
+        max_bytes: usize,
+    ) -> Result<(), RelayError> {
+        let limit = max_bytes.min(MAX_WT_DATAGRAM_BYTES);
+        let wire = encode_wt_datagram(dgram, limit)?;
+        conn.send_datagram(wire.into())
+            .map_err(|e| RelayError::Io(e.to_string()))
+    }
+
+    /// Receives, validates policy, decodes, and checks session membership for one QUIC datagram.
+    pub async fn recv_quic_wt_datagram(
+        conn: &quinn::Connection,
+        cfg: &WebTransportUdpConfig,
+        table: &WebTransportSessionTable,
+    ) -> Result<WebTransportDatagram, RelayError> {
+        cfg.validate()?;
+        let raw = conn
+            .read_datagram()
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let dgram = decode_wt_datagram(&raw, cfg.policy.max_datagram_bytes)?;
+        table.accept_datagram(&dgram)?;
+        Ok(dgram)
+    }
+}
+
+#[cfg(feature = "quic-quinn")]
+pub use quic::{
+    bind_quic_h3_endpoint, build_quic_h3_client_config, build_quic_h3_server_config,
+    recv_quic_wt_datagram, send_quic_wt_datagram,
+};
+
+#[cfg(all(test, feature = "quic-quinn"))]
+mod quic_tests {
+    use super::*;
+    use std::net::SocketAddr;
+    use std::time::Duration;
+
+    fn test_self_signed_cert() -> Result<
+        (
+            rustls_pki_types::CertificateDer<'static>,
+            rustls_pki_types::PrivateKeyDer<'static>,
+        ),
+        RelayError,
+    > {
+        let cert =
+            rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).map_err(|e| {
+                RelayError::ConfigInvalid {
+                    detail: format!("rcgen failed: {e}"),
+                }
+            })?;
+        let cert_der = cert.cert.der().clone();
+        let key_der = rustls_pki_types::PrivateKeyDer::Pkcs8(
+            rustls_pki_types::PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()),
+        );
+        Ok((cert_der, key_der))
+    }
+
+    fn test_policy() -> WebTransportPolicy {
+        WebTransportPolicy {
+            airgap_local: false,
+            allowed_origins: vec!["https://app.sharbh.dev".to_owned()],
+            max_sessions: 4,
+            max_datagram_bytes: MAX_WT_DATAGRAM_BYTES,
+        }
+    }
+
+    #[tokio::test]
+    async fn quic_h3_bind_blocks_airgap_and_non_loopback() -> Result<(), RelayError> {
+        let (cert_der, key_der) = test_self_signed_cert()?;
+        let server_cfg = build_quic_h3_server_config(vec![cert_der], key_der)?;
+        let airgap = WebTransportUdpConfig {
+            listen_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            policy: WebTransportPolicy::default(),
+        };
+        assert_eq!(
+            bind_quic_h3_endpoint(&airgap, server_cfg.clone()).err(),
+            Some(RelayError::AirgapBlocked)
+        );
+        let public = WebTransportUdpConfig {
+            listen_addr: SocketAddr::from(([198, 51, 100, 1], 4433)),
+            policy: test_policy(),
+        };
+        assert!(bind_quic_h3_endpoint(&public, server_cfg).is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn quic_h3_loopback_tls13_alpn_and_wt_datagram_roundtrip() -> Result<(), RelayError> {
+        let (cert_der, key_der) = test_self_signed_cert()?;
+        let server_cfg = build_quic_h3_server_config(vec![cert_der.clone()], key_der)?;
+        let client_cfg = build_quic_h3_client_config(cert_der)?;
+
+        let cfg = WebTransportUdpConfig {
+            listen_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            policy: test_policy(),
+        };
+        let server_ep = bind_quic_h3_endpoint(&cfg, server_cfg)?;
+        let server_addr = server_ep
+            .local_addr()
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+
+        let mut client_ep = quinn::Endpoint::client(SocketAddr::from(([127, 0, 0, 1], 0)))
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        client_ep.set_default_client_config(client_cfg);
+
+        let connect_fut = async {
+            client_ep
+                .connect(server_addr, "localhost")
+                .map_err(|e| RelayError::Io(e.to_string()))?
+                .await
+                .map_err(|e| RelayError::Io(e.to_string()))
+        };
+        let accept_fut = async {
+            server_ep
+                .accept()
+                .await
+                .ok_or_else(|| RelayError::Io("missing incoming QUIC connection".to_owned()))?
+                .await
+                .map_err(|e| RelayError::Io(e.to_string()))
+        };
+        let (client_conn, server_conn) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::try_join!(connect_fut, accept_fut)
+        })
+        .await
+        .map_err(|_| RelayError::Io("QUIC handshake timed out".to_owned()))??;
+
+        let negotiated_alpn = client_conn
+            .handshake_data()
+            .and_then(|d| d.downcast::<quinn::crypto::rustls::HandshakeData>().ok())
+            .and_then(|hd| hd.protocol);
+        assert_eq!(negotiated_alpn.as_deref(), Some(b"h3".as_slice()));
+
+        let req = WebTransportConnectRequest {
+            alpn: H3_ALPN.to_owned(),
+            method: "CONNECT".to_owned(),
+            protocol: "webtransport".to_owned(),
+            scheme: "https".to_owned(),
+            authority: "localhost:443".to_owned(),
+            path: "/wt".to_owned(),
+            origin: "https://app.sharbh.dev".to_owned(),
+        };
+        let mut table = WebTransportSessionTable::new(4)?;
+        table.open_session(&req, &cfg.policy, 9)?;
+
+        let dgram = WebTransportDatagram {
+            quarter_stream_id: 9,
+            payload: b"quic-wt-live".to_vec(),
+        };
+        send_quic_wt_datagram(&client_conn, &dgram, MAX_WT_DATAGRAM_BYTES).await?;
+        let received = tokio::time::timeout(
+            Duration::from_secs(5),
+            recv_quic_wt_datagram(&server_conn, &cfg, &table),
+        )
+        .await
+        .map_err(|_| RelayError::Io("QUIC datagram receive timed out".to_owned()))??;
+        assert_eq!(received, dgram);
+
+        table.apply_capsule(9, &WebTransportCapsule::DrainSession)?;
+        assert_eq!(
+            table.get(9).map(|e| e.state),
+            Some(WebTransportSessionState::Draining)
+        );
+        table.apply_capsule(
+            9,
+            &WebTransportCapsule::CloseSession {
+                error_code: 0,
+                reason: "done".to_owned(),
+            },
+        )?;
+        assert!(table.is_empty());
+
+        send_quic_wt_datagram(&client_conn, &dgram, MAX_WT_DATAGRAM_BYTES).await?;
+        let closed_err = tokio::time::timeout(
+            Duration::from_secs(5),
+            recv_quic_wt_datagram(&server_conn, &cfg, &table),
+        )
+        .await
+        .map_err(|_| RelayError::Io("QUIC closed datagram receive timed out".to_owned()))?;
+        assert!(closed_err.is_err());
+
+        client_conn.close(0u32.into(), b"done");
+        server_conn.close(0u32.into(), b"done");
+        client_ep.wait_idle().await;
+        server_ep.wait_idle().await;
+        Ok(())
+    }
+}
