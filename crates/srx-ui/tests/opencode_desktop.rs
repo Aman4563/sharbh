@@ -732,6 +732,76 @@ mod unix_ui_opencode_tests {
         let _ = fs::remove_dir_all(&state_dir);
         let _ = fs::remove_dir_all(&work_dir);
     }
+
+    #[cfg(any(feature = "gpui-headless", feature = "gpui-native"))]
+    #[test]
+    fn wave13_live_prompt_transcript_hydration_and_timeline_find_roundtrip() {
+        use srx_icons::theme::ThemeId;
+        use srx_ui::gpui_app::SharbhDesktopView;
+
+        let srxd_bin = find_srxd();
+        let state_dir = temp_dir("ui-w13-s");
+        let work_dir = temp_dir("ui-w13-w");
+
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args(["--state-dir"])
+                .arg(&state_dir)
+                .args(["--workspace"])
+                .arg(&work_dir)
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+
+        let sock = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !sock.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(sock.exists(), "srxd client.sock did not appear");
+
+        let client = DesktopDaemonClient::new(state_dir.clone());
+        let sid = client
+            .create_chat_session(&ChatSessionCreateReq::default())
+            .unwrap_or_else(|e| panic!("create session: {e}"))
+            .session_id;
+
+        let mut view = SharbhDesktopView::with_workspace_deferred(
+            Some(state_dir.clone()),
+            Some(work_dir.clone()),
+            false,
+            ThemeId::SharbhDark,
+            false,
+        );
+        let _ = view.oc_switch_session(sid.clone());
+        assert!(
+            view.oc
+                .complete_session_refresh(&sid, "rev-w13".to_owned(), Vec::new(), None)
+        );
+        view.oc.chat_composer.input = "Check sandbox confinement".to_owned();
+        view.submit_chat_composer_live();
+
+        let node_deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < node_deadline {
+            let _ = view.drain_daemon_worker_responses();
+            if !view.oc.nodes.is_empty() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(
+            !view.oc.nodes.is_empty(),
+            "srxd prompt did not hydrate view.oc.nodes"
+        );
+
+        view.oc.timeline_find = "confinement".to_owned();
+        assert!(!view.oc.filtered_nodes().is_empty());
+        view.oc.timeline_find = "nonexistent-wave13".to_owned();
+        assert!(view.oc.filtered_nodes().is_empty());
+
+        let _ = fs::remove_dir_all(&state_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+    }
 }
 
 #[test]

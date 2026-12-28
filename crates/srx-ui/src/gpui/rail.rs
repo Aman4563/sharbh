@@ -2,17 +2,103 @@
 
 use crate::gpui::assets::{file_icon, icon};
 use crate::gpui::tokens::{
-    chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg_palette, rgba8,
+    chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, morph_chrome_bg_palette,
+    pane_border_ref, rgba8,
 };
-use crate::gpui_app::SharbhDesktopView;
+use crate::gpui::widgets::SrxTextInput;
+use crate::gpui_app::{InputTarget, SharbhDesktopView};
+use crate::security::DropPasteGuard;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 const MAX_TREE_ROWS: usize = 128;
 const MAX_FLAT_FILTER_ROWS: usize = 64;
+
+fn render_rail_session_search(
+    view: &SharbhDesktopView,
+    chip_r: f32,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let chrome = spec.chrome();
+    let focused = view.active_input == InputTarget::OcSessionSearch;
+    let display = if focused {
+        view.ime_state.display_with_preedit(&view.oc.session_query)
+    } else {
+        view.oc.session_query.clone()
+    };
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .px_2()
+        .child(
+            div()
+                .id("rail-sess-search")
+                .debug_selector(|| "rail-sess-search".to_owned())
+                .flex_1()
+                .min_w_0()
+                .px_2()
+                .py_0p5()
+                .rounded(px(chip_r))
+                .bg(rgba8(chrome.bg_canvas))
+                .border_1()
+                .border_color(rgba8(pane_border_ref(focused, theme_id, chrome)))
+                .text_xs()
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let _ = this.focus_input(InputTarget::OcSessionSearch);
+                    cx.notify();
+                }))
+                .child({
+                    let guard = DropPasteGuard::new();
+                    let bounds_slot = if focused {
+                        view.ime_state.bounds_cell()
+                    } else {
+                        Rc::new(Cell::new(None))
+                    };
+                    SrxTextInput {
+                        id: "oc-session-search",
+                        guard: &guard,
+                        text: &display,
+                        placeholder: "Filter sessions...",
+                        focused,
+                        fg: rgba8(chrome.fg_primary),
+                        muted: rgba8(chrome.fg_muted),
+                        caret_bg: rgba8(chrome.accent_primary),
+                        bounds_slot,
+                    }
+                    .render()
+                }),
+        )
+        .when(!view.oc.session_query.is_empty(), |el| {
+            el.child(
+                div()
+                    .id("rail-sess-search-clear")
+                    .debug_selector(|| "rail-sess-search-clear".to_owned())
+                    .flex_shrink_0()
+                    .px_1()
+                    .py_0p5()
+                    .rounded(px(chip_r))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.oc.session_query.clear();
+                        cx.notify();
+                    }))
+                    .child("×"),
+            )
+        })
+}
 
 /// One visible directory or file row rendered in the explorer rail.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -890,6 +976,10 @@ pub fn render_rail(
                                     )
                                 }),
                         ),
+                )
+                .when(
+                    !kiosk && (!view.oc.sessions.is_empty() || !view.oc.session_query.is_empty()),
+                    |el| el.child(render_rail_session_search(view, chip_r, cx)),
                 )
                 .child(sess_list),
         )

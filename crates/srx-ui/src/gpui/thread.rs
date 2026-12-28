@@ -29,6 +29,150 @@ fn card_kind_meta(kind: ThreadCardKind) -> (&'static str, &'static str) {
     }
 }
 
+fn render_oc_transcript_section(
+    view: &SharbhDesktopView,
+    pad: f32,
+    card_r: f32,
+    chip_r: f32,
+    border: srx_icons::theme::Rgba8,
+) -> impl IntoElement {
+    const MAX_VISIBLE_OC_NODES: usize = 64;
+    let spec = view.shell.active_palette();
+    let chrome = spec.chrome();
+    let filtered = view.oc.filtered_nodes();
+    let total = view.oc.nodes.len();
+    let header_label = if view.oc.timeline_find.trim().is_empty() {
+        format!("SESSION TRANSCRIPT ({total})")
+    } else {
+        format!("SESSION TRANSCRIPT ({} / {total})", filtered.len())
+    };
+    let mut section = div()
+        .id("thread-oc-transcript")
+        .debug_selector(|| "thread-oc-transcript".to_owned())
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p(px(pad))
+        .rounded(px(card_r))
+        .bg(rgba8(chrome.bg_recessed))
+        .border_1()
+        .border_color(rgba8(border))
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba8(chrome.fg_muted))
+                .child(header_label),
+        );
+    if filtered.is_empty() {
+        return section.child(
+            div()
+                .id("thread-oc-transcript-empty")
+                .debug_selector(|| "thread-oc-transcript-empty".to_owned())
+                .text_xs()
+                .text_color(rgba8(chrome.fg_muted))
+                .child("No matching timeline messages."),
+        );
+    }
+    let skip_n = filtered.len().saturating_sub(MAX_VISIBLE_OC_NODES);
+    for (idx, node) in filtered.into_iter().skip(skip_n).enumerate() {
+        let model_label = node
+            .model_id
+            .as_deref()
+            .filter(|m| !m.trim().is_empty())
+            .map(str::to_owned);
+        let reasoning_text = node
+            .reasoning
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+            .map(str::to_owned);
+        let tainted = node.tainted;
+        section = section.child(
+            div()
+                .id(SharedString::from(format!("thread-oc-node-{idx}")))
+                .debug_selector(move || format!("thread-oc-node-{idx}"))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .rounded(px(chip_r))
+                .bg(rgba8(chrome.bg_elevated))
+                .border_1()
+                .border_color(rgba8(border))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(chrome.accent_primary))
+                                .child(node.role.to_ascii_uppercase()),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_muted))
+                                .child(format!("t{}", node.turn_index)),
+                        )
+                        .when_some(model_label, |el, model| {
+                            el.child(
+                                div()
+                                    .px_1()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_recessed))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_secondary))
+                                    .child(model),
+                            )
+                        })
+                        .when(tainted, |el| {
+                            el.child(
+                                div()
+                                    .id(SharedString::from(format!("thread-oc-node-tainted-{idx}")))
+                                    .debug_selector(move || format!("thread-oc-node-tainted-{idx}"))
+                                    .px_1()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_recessed))
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgba8(chrome.status_warn))
+                                    .child("Tainted"),
+                            )
+                        }),
+                )
+                .when(view.oc.show_thinking, |el| {
+                    el.when_some(reasoning_text, |el2, reasoning| {
+                        el2.child(
+                            div()
+                                .id(SharedString::from(format!(
+                                    "thread-oc-node-thinking-{idx}"
+                                )))
+                                .debug_selector(move || format!("thread-oc-node-thinking-{idx}"))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_muted))
+                                .child(format!("Thinking: {reasoning}")),
+                        )
+                    })
+                })
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(node.content.clone()),
+                ),
+        );
+    }
+    section
+}
+
 /// Renders the calm `ThreadFirst` Mission-Control stage backed by live `srxd` state.
 pub fn render_thread_stage(
     view: &SharbhDesktopView,
@@ -253,6 +397,11 @@ pub fn render_thread_stage(
     }
     for card in view.oc.thread_cards.iter().skip(skip_cards) {
         feed = feed.child(render_thread_card(view, card, pad, cx));
+    }
+    if !view.oc.nodes.is_empty() {
+        feed = feed.child(render_oc_transcript_section(
+            view, pad, card_r, chip_r, border,
+        ));
     }
 
     let artifacts_strip = div()
@@ -1133,6 +1282,72 @@ pub fn render_thread_stage(
                         .child(label),
                 );
             }
+            let find_focused = view.active_input == InputTarget::OcTimelineFind;
+            let find_display = if find_focused {
+                view.ime_state.display_with_preedit(&view.oc.timeline_find)
+            } else {
+                view.oc.timeline_find.clone()
+            };
+            bar = bar
+                .child(
+                    div()
+                        .id("thread-oc-find-input")
+                        .debug_selector(|| "thread-oc-find-input".to_owned())
+                        .flex_1()
+                        .min_w(px(140.0))
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_canvas))
+                        .border_1()
+                        .border_color(rgba8(pane_border_ref(find_focused, theme_id, chrome)))
+                        .text_xs()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.focus_input(InputTarget::OcTimelineFind);
+                            cx.notify();
+                        }))
+                        .child({
+                            let guard = DropPasteGuard::new();
+                            let bounds_slot = if find_focused {
+                                view.ime_state.bounds_cell()
+                            } else {
+                                Rc::new(Cell::new(None))
+                            };
+                            SrxTextInput {
+                                id: "oc-timeline-find",
+                                guard: &guard,
+                                text: &find_display,
+                                placeholder: "Find in timeline...",
+                                focused: find_focused,
+                                fg: rgba8(chrome.fg_primary),
+                                muted: rgba8(chrome.fg_muted),
+                                caret_bg: rgba8(chrome.accent_primary),
+                                bounds_slot,
+                            }
+                            .render()
+                        }),
+                )
+                .when(!view.oc.timeline_find.is_empty(), |row| {
+                    row.child(
+                        div()
+                            .id("thread-oc-find-clear")
+                            .debug_selector(|| "thread-oc-find-clear".to_owned())
+                            .flex_shrink_0()
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(chip_r))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.oc.timeline_find.clear();
+                                cx.notify();
+                            }))
+                            .child("Clear"),
+                    )
+                });
             el.child(bar)
         })
         .when_some(view.oc.btw_answer.clone(), |el, answer| {

@@ -2705,3 +2705,166 @@ fn prangri_catalog_presenters_render_in_editor_diagnostics_and_quota() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn wave13_session_search_timeline_find_and_thinking_transcript_headless_e2e() {
+    fn seed_session(id: &str, title: &str) -> srx_proto::ChatSessionRecord {
+        srx_proto::ChatSessionRecord {
+            session_id: id.to_owned(),
+            parent_session_id: None,
+            repo_id: "sharbh".to_owned(),
+            title: title.to_owned(),
+            agent_mode: "Build".to_owned(),
+            autonomy_mode: "Manual".to_owned(),
+            sandbox_tier: "Standard".to_owned(),
+            egress_tier: "AirgapLocal".to_owned(),
+            tainted: false,
+            archived: false,
+            created_ns: 0,
+            updated_ns: 0,
+            worktree_id: None,
+            terminal_session_id: None,
+            browser_profile_id: None,
+        }
+    }
+
+    fn seed_nodes() -> Vec<srx_proto::ChatNodeRecord> {
+        vec![
+            srx_proto::ChatNodeRecord {
+                node_id: "node-0".to_owned(),
+                session_id: "sess-alpha".to_owned(),
+                turn_index: 1,
+                role: "user".to_owned(),
+                content: "Inspect airgap policy".to_owned(),
+                model_id: None,
+                reasoning: None,
+                trust_rank: 3,
+                tainted: false,
+                payload_cas_hex: "00".repeat(32),
+                created_ns: 1,
+            },
+            srx_proto::ChatNodeRecord {
+                node_id: "node-1".to_owned(),
+                session_id: "sess-alpha".to_owned(),
+                turn_index: 2,
+                role: "assistant".to_owned(),
+                content: "Verified Cedar fail-closed rule".to_owned(),
+                model_id: Some("local-qwen".to_owned()),
+                reasoning: Some("Checked policy AST first.".to_owned()),
+                trust_rank: 2,
+                tainted: true,
+                payload_cas_hex: "11".repeat(32),
+                created_ns: 2,
+            },
+        ]
+    }
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    view.update(vcx, |v, cx| {
+        v.sidebar_collapsed = false;
+        v.oc.sessions = vec![
+            seed_session("sess-alpha", "Alpha Router"),
+            seed_session("sess-beta", "Beta Sandbox"),
+        ];
+        v.oc.active_session_id = Some("sess-alpha".to_owned());
+        v.oc.nodes = seed_nodes();
+        v.oc.show_thinking = true;
+        cx.notify();
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    assert!(vcx.debug_bounds("rail-sess-search").is_some());
+    assert!(vcx.debug_bounds("rail-sess-0").is_some());
+    assert!(vcx.debug_bounds("rail-sess-1").is_some());
+    assert!(vcx.debug_bounds("thread-oc-find-input").is_some());
+    assert!(vcx.debug_bounds("thread-oc-transcript").is_some());
+    assert!(vcx.debug_bounds("thread-oc-node-0").is_some());
+    assert!(vcx.debug_bounds("thread-oc-node-1").is_some());
+    assert!(vcx.debug_bounds("thread-oc-node-tainted-1").is_some());
+    assert!(vcx.debug_bounds("thread-oc-node-thinking-1").is_some());
+
+    // Session search filters rail list cleanly.
+    let search_bounds = must_some(vcx.debug_bounds("rail-sess-search"), "rail-sess-search");
+    vcx.simulate_click(bounds_center(search_bounds), Modifiers::none());
+    view.update(vcx, |v, cx| {
+        assert_eq!(v.active_input, InputTarget::OcSessionSearch);
+        v.oc.session_query = "beta".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("rail-sess-search-clear").is_some());
+    assert!(vcx.debug_bounds("rail-sess-0").is_some());
+    assert!(vcx.debug_bounds("rail-sess-1").is_none());
+
+    view.update(vcx, |v, cx| {
+        v.oc.session_query.clear();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("rail-sess-1").is_some());
+
+    // Timeline find narrows transcript nodes and respects show_thinking toggle.
+    view.update(vcx, |v, cx| {
+        v.oc.timeline_find = "Cedar".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("thread-oc-find-clear").is_some());
+    assert!(vcx.debug_bounds("thread-oc-node-0").is_some());
+    assert!(vcx.debug_bounds("thread-oc-node-1").is_none());
+    assert!(vcx.debug_bounds("thread-oc-node-thinking-0").is_some());
+
+    view.update(vcx, |v, cx| {
+        assert!(!v.oc_toggle_show_thinking());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("thread-oc-node-thinking-0").is_none());
+
+    view.update(vcx, |v, cx| {
+        v.oc.timeline_find = "no-match-xyz".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("thread-oc-transcript-empty").is_some());
+
+    // TV Kiosk renders the isolated read-only wallboard and hides Desktop transcript and search UI.
+    let mut kcx = TestAppContext::single();
+    let (_kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace_deferred(
+            None,
+            None,
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        v.set_focus_handle(handle.clone());
+        v.sidebar_collapsed = false;
+        v.oc.sessions = vec![
+            seed_session("sess-alpha", "Alpha Router"),
+            seed_session("sess-beta", "Beta Sandbox"),
+        ];
+        v.oc.active_session_id = Some("sess-alpha".to_owned());
+        v.oc.nodes = seed_nodes();
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    assert!(kvcx.debug_bounds("thread-oc-transcript").is_none());
+    assert!(kvcx.debug_bounds("thread-oc-node-0").is_none());
+    assert!(kvcx.debug_bounds("rail-sess-search").is_none());
+    assert!(kvcx.debug_bounds("thread-oc-find-input").is_none());
+}
