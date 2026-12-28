@@ -489,6 +489,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Documents persistent teammates and ProfileSpace architecture in design/bots.md alongside 980 audited clean-room dossiers and converged Tantrh submodule tips (eea921f7e).",
         local_cmd: "cargo xtask docs check",
     },
+    Act1ProofAnchor {
+        title: "Prangri M1-M3A Component Adoption in srx-kit & srx-ui",
+        commit_ref: "4f6d49083",
+        anchor_rel: "crates/srx-kit/tests/components_parity.rs",
+        boundary: "Adopts Prangri M1-M3A components at code level across srx-kit and srx-ui with live parity verification.",
+        local_cmd: "cargo test -p srx-kit --test components_parity",
+    },
+    Act1ProofAnchor {
+        title: "Live WorkerPipe IPC, Authenticated iroh P2P & Streamable HTTP MCP/ACP/LSP 3.18",
+        commit_ref: "8011136c5",
+        anchor_rel: "crates/srxd/tests/collab_live_rpc.rs",
+        boundary: "Wires live WorkerPipe IPC and authenticated iroh P2P frames (c936420ec), LSP 3.18, Streamable HTTP MCP 2025-11-25, daemon-backed ACP v1, DAP lifecycle, and block-aware SCIP (67b030c99, 8011136c5).",
+        local_cmd: "cargo test -p srxd --test collab_live_rpc",
+    },
+    Act1ProofAnchor {
+        title: "Native Pure-Rust olmo2/olmoe GGUF & WYSIWYG Outliner Across GUI/TUI/Web/Mobile",
+        commit_ref: "b7ba05c3a",
+        anchor_rel: "crates/srx-llm/tests/gqa_parity.rs",
+        boundary: "Adds native pure-Rust olmo2 and olmoe GGUF inference with Olmo chat template (b7ba05c3a) plus interactive WYSIWYG outliner editing, CAS auto-save, 2D whiteboard, PDF split-view, and SSR/WASM outliner bindings (8787cf204, b2be151b8, 99f722f5f).",
+        local_cmd: "cargo test -p srx-llm --test gqa_parity",
+    },
+    Act1ProofAnchor {
+        title: "PBR v3 Flagship Core, Phase 0 L4 Bot Gates & 996 Audited Dossiers",
+        commit_ref: "74559183f",
+        anchor_rel: "crates/srx-bots/src/room.rs",
+        boundary: "Hardens Phase 0 L4 trust and replay gates in srx-bots (59134ca4e), merges PBR v3 hero rigs, 3D ball spin, contact shadows, and Space focus (74559183f), and registers 996 clean-room dossiers (592e6f2aa).",
+        local_cmd: "cargo test -p srx-bots",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -535,7 +563,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 68);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 72);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -610,6 +638,10 @@ mod tests {
             "Cyber Maze",
             "pages_directory",
             "ProfileSpace",
+            "Prangri M1-M3A",
+            "WorkerPipe IPC",
+            "olmo2 and olmoe GGUF",
+            "996 clean-room dossiers",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

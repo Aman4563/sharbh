@@ -1976,6 +1976,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "toolkit" => Some("Guide &middot; Toolkit &amp; Golden Vectors"),
         "protocols" => Some("Guide &middot; Protocols"),
         "bots" => Some("Guide &middot; Persistent Teammates"),
+        "frontier" => Some("Guide &middot; Frontier Architecture"),
         "linkedin" => Some("Guide &middot; LinkedIn Presence"),
         "gtm" => Some("Guide &middot; GTM Strategy"),
         "business" => Some("Guide &middot; Business Model"),

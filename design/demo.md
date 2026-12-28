@@ -387,3 +387,7 @@ Execute each phase inside a dedicated Git worktree under `~/Knowledge/worktrees/
 ### Phase 37 — 68 Act-1 Anchors, 52-Game Neon Maze Quartet, and Vyuha Wave X Sync (Wave X)
 
 57. [x] Expand `tools/srx-site/src/proofs.rs` to `68` Act-1 build-verified anchors (`72d85a41d`, `94ba11d0b`, `f3278172c`, `faea464c5`), register `"bots"` in `guide_eyebrow`, sync `980` dossiers and the `52`-game Neon Maze Quartet across `tantrh.com`, and verify all five live Tantrh domains.
+
+### Phase 38 — 72 Act-1 Anchors, PBR v3 + 52 Katas, 996 Dossiers, and Vyuha Wave Y Sync (Wave Y)
+
+58. [x] Expand `tools/srx-site/src/proofs.rs` to `72` Act-1 build-verified anchors (`4f6d49083`, `8011136c5`, `b7ba05c3a`, `74559183f`), align `996` dossiers and `13` offline katas (`52` total) across `tantrh.com`, and verify all five live Tantrh domains.
