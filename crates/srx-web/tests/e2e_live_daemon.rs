@@ -104,6 +104,43 @@ mod unix_e2e_web_daemon_tests {
         }
     }
 
+    fn send_http_bytes(
+        addr: SocketAddr,
+        method: &str,
+        path: &str,
+        extra_headers: &[(&str, &str)],
+    ) -> (u16, Vec<u8>) {
+        let mut stream = TcpStream::connect(addr).unwrap_or_else(|e| panic!("connect: {e}"));
+        let mut req =
+            format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
+        for (k, v) in extra_headers {
+            req.push_str(k);
+            req.push_str(": ");
+            req.push_str(v);
+            req.push_str("\r\n");
+        }
+        req.push_str("\r\n");
+        stream
+            .write_all(req.as_bytes())
+            .unwrap_or_else(|e| panic!("write: {e}"));
+        let mut raw = Vec::new();
+        stream
+            .read_to_end(&mut raw)
+            .unwrap_or_else(|e| panic!("read_to_end: {e}"));
+        let sep = raw
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .unwrap_or_else(|| panic!("missing header separator"));
+        let head = String::from_utf8_lossy(&raw[..sep]);
+        let status = head
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(0);
+        (status, raw[sep + 4..].to_vec())
+    }
+
     fn spawn_one_shot(server: Arc<WebServer>) -> thread::JoinHandle<()> {
         thread::spawn(move || {
             let _ = server.serve_once();
@@ -4390,6 +4427,34 @@ done\n",
         assert!(!airgap_tv.body.to_ascii_lowercase().contains("<form"));
         assert!(!airgap_tv.body.to_ascii_lowercase().contains("<script"));
 
+        let unauth_bin = {
+            let h = spawn_one_shot(Arc::clone(&airgap_server));
+            let resp = send_http_bytes(
+                airgap_addr,
+                "GET",
+                "/api/v1/daemon/proximity/telemetry.bin",
+                &[],
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(unauth_bin.0, 401);
+        let airgap_tok = extract_form_token(&airgap_ws.body);
+        let airgap_auth = format!("Bearer {airgap_tok}");
+        let ag_bin = {
+            let h = spawn_one_shot(Arc::clone(&airgap_server));
+            let resp = send_http_bytes(
+                airgap_addr,
+                "GET",
+                "/api/v1/daemon/proximity/telemetry.bin",
+                &[("Authorization", &airgap_auth)],
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(ag_bin.0, 200);
+        assert_eq!(ag_bin.1, vec![0u8; srx_kit::DTN_TELEMETRY_WIRE_BYTES]);
+
         drop(airgap_daemon);
         let _ = fs::remove_dir_all(&airgap_state);
         let _ = fs::remove_dir_all(&airgap_work);
@@ -4671,6 +4736,24 @@ done\n",
         let st_val: Value = serde_json::from_str(&st_http.body)
             .unwrap_or_else(|e| panic!("parse status json: {e}"));
         assert_eq!(st_val["radio_active"], true);
+
+        let lan_bin = {
+            let h = spawn_one_shot(Arc::clone(&lan_server));
+            let resp = send_http_bytes(
+                lan_addr,
+                "GET",
+                "/api/v1/daemon/proximity/telemetry.bin",
+                &[("Authorization", &auth_hdr)],
+            );
+            let _ = h.join();
+            resp
+        };
+        assert_eq!(lan_bin.0, 200);
+        assert_eq!(lan_bin.1.len(), srx_kit::DTN_TELEMETRY_WIRE_BYTES);
+        let decoded_tel = srx_kit::ProximitySurfaceView::active(60, None)
+            .with_dtn_telemetry_wire(&lan_bin.1)
+            .unwrap_or_else(|e| panic!("decode telemetry.bin: {e}"));
+        assert!(decoded_tel.dtn_spool_summary().is_some());
 
         // Pair rejects foreground_manual=false (400) and accepts foreground_manual=true (200).
         let bad_pair = {

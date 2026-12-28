@@ -402,6 +402,20 @@ impl HttpResponse {
         }
     }
 
+    fn octet_stream(status: u16, body: Vec<u8>) -> Self {
+        Self {
+            status,
+            reason: status_reason(status),
+            content_type: "application/octet-stream",
+            headers: vec![
+                ("X-Content-Type-Options", "nosniff".to_owned()),
+                ("Cache-Control", "no-store".to_owned()),
+                ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
+            ],
+            body,
+        }
+    }
+
     fn err_json(err: &WebError) -> Self {
         Self::json(
             err.http_status(),
@@ -3670,12 +3684,8 @@ fn dispatch(
         }
         (
             "POST",
-            "/browser/open"
-            | "/browser/pull"
-            | "/browser/takeover"
-            | "/browser/input"
-            | "/browser/resume"
-            | "/browser/close",
+            "/browser/open" | "/browser/pull" | "/browser/takeover" | "/browser/input"
+            | "/browser/resume" | "/browser/close",
         ) => {
             let authed_op = bearer_token(&req.headers)
                 .and_then(|tok| {
@@ -11606,6 +11616,41 @@ fn dispatch(
             };
             match query_daemon_proximity_view(sd, cfg.egress) {
                 Ok(view) => HttpResponse::json(200, json!(view)),
+                Err(err) => HttpResponse::err_json(&err),
+            }
+        }
+        ("GET", "/api/v1/daemon/proximity/telemetry.bin") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            let active = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+                .is_some();
+            if !active {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            }
+            if cfg.egress == EgressTier::AirgapLocal {
+                return HttpResponse::octet_stream(
+                    200,
+                    vec![0u8; srx_kit::DTN_TELEMETRY_WIRE_BYTES],
+                );
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::octet_stream(
+                    200,
+                    vec![0u8; srx_kit::DTN_TELEMETRY_WIRE_BYTES],
+                );
+            };
+            match query_daemon_proximity_view(sd, cfg.egress)
+                .and_then(|v| v.to_dtn_telemetry_wire().map_err(WebError::BadRequest))
+            {
+                Ok(wire) => HttpResponse::octet_stream(200, wire.to_vec()),
                 Err(err) => HttpResponse::err_json(&err),
             }
         }
