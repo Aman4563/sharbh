@@ -177,7 +177,7 @@ pub const CMD_DAP_EVALUATE: u16 = 0x0375;
 pub const CMD_DAP_STOP: u16 = 0x0376;
 pub const CMD_DAP_WORKER_ERROR: u16 = 0x037F;
 
-/// Live async LSP `3.18`/`3.17` RPCs (`0x0830..=0x083A`, `Lane::Lsp`, `ADR-0035`).
+/// Live async LSP `3.18`/`3.17` RPCs (`0x0830..=0x083E`, `Lane::Lsp`, `ADR-0035`).
 pub const CMD_LSP_START: u16 = 0x0830;
 pub const CMD_LSP_DID_OPEN: u16 = 0x0831;
 pub const CMD_LSP_DID_CHANGE: u16 = 0x0832;
@@ -189,6 +189,10 @@ pub const CMD_LSP_CODE_ACTIONS: u16 = 0x0837;
 pub const CMD_LSP_DOC_SYMBOLS: u16 = 0x0838;
 pub const CMD_LSP_FORMAT: u16 = 0x0839;
 pub const CMD_LSP_STOP: u16 = 0x083A;
+pub const CMD_LSP_REFERENCES: u16 = 0x083B;
+pub const CMD_LSP_RENAME: u16 = 0x083C;
+pub const CMD_LSP_SIGNATURE_HELP: u16 = 0x083D;
+pub const CMD_LSP_INLAY_HINTS: u16 = 0x083E;
 
 /// Maximum inline edit context window size sent in `InlineEditStartReq` (`64 KiB`).
 pub const MAX_INLINE_EDIT_CONTEXT_BYTES: usize = 64 * 1024;
@@ -6366,6 +6370,110 @@ pub struct LspStopReq {
     pub language_id: String,
 }
 
+/// Request payload for `CMD_LSP_REFERENCES` (`0x083B`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspReferencesReq {
+    pub language_id: String,
+    pub uri: String,
+    pub pos: LspPosDto,
+    pub include_declaration: bool,
+}
+
+/// Response payload for `CMD_LSP_REFERENCES` (`0x083B`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspReferencesResp {
+    #[serde(default)]
+    pub locations: Vec<LspLocationDto>,
+}
+
+/// Request payload for `CMD_LSP_RENAME` (`0x083C`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspRenameReq {
+    pub language_id: String,
+    pub uri: String,
+    pub pos: LspPosDto,
+    pub new_name: String,
+}
+
+/// Per-file text edits returned by `CMD_LSP_RENAME`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspFileEditsDto {
+    pub uri: String,
+    #[serde(default)]
+    pub edits: Vec<LspTextEditDto>,
+}
+
+/// Response payload for `CMD_LSP_RENAME` (`0x083C`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspRenameResp {
+    #[serde(default)]
+    pub files: Vec<LspFileEditsDto>,
+}
+
+/// Request payload for `CMD_LSP_SIGNATURE_HELP` (`0x083D`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspSignatureHelpReq {
+    pub language_id: String,
+    pub uri: String,
+    pub pos: LspPosDto,
+}
+
+/// Single signature item returned by `CMD_LSP_SIGNATURE_HELP`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspSignatureInfoDto {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub documentation: Option<String>,
+    #[serde(default)]
+    pub parameters: Vec<String>,
+}
+
+/// Response payload for `CMD_LSP_SIGNATURE_HELP` (`0x083D`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspSignatureHelpResp {
+    #[serde(default)]
+    pub signatures: Vec<LspSignatureInfoDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_signature: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_parameter: Option<u32>,
+}
+
+/// Request payload for `CMD_LSP_INLAY_HINTS` (`0x083E`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspInlayHintsReq {
+    pub language_id: String,
+    pub uri: String,
+    pub range: LspRangeDto,
+}
+
+/// Single inlay hint item returned by `CMD_LSP_INLAY_HINTS`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspInlayHintDto {
+    pub position: LspPosDto,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<u32>,
+}
+
+/// Response payload for `CMD_LSP_INLAY_HINTS` (`0x083E`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspInlayHintsResp {
+    #[serde(default)]
+    pub hints: Vec<LspInlayHintDto>,
+}
+
 #[cfg(test)]
 mod dap_rpc_tests {
     use super::*;
@@ -6457,6 +6565,10 @@ mod dap_rpc_tests {
             rpc_kind::CMD_LSP_DOC_SYMBOLS,
             rpc_kind::CMD_LSP_FORMAT,
             rpc_kind::CMD_LSP_STOP,
+            rpc_kind::CMD_LSP_REFERENCES,
+            rpc_kind::CMD_LSP_RENAME,
+            rpc_kind::CMD_LSP_SIGNATURE_HELP,
+            rpc_kind::CMD_LSP_INLAY_HINTS,
         ];
         for (idx, op) in ops.iter().enumerate() {
             assert_eq!(*op, rpc_kind::LSP_RANGE_START + idx as u16);
@@ -6503,6 +6615,69 @@ mod dap_rpc_tests {
         assert_eq!(
             serde_json::from_str::<LspDiagnosticsResp>(&encoded).ok(),
             Some(diags)
+        );
+        let refs = LspReferencesReq {
+            language_id: String::from("rust"),
+            uri: String::from("file:///repo/src/lib.rs"),
+            pos: LspPosDto {
+                line: 2,
+                character: 4,
+            },
+            include_declaration: true,
+        };
+        let encoded = serde_json::to_string(&refs).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<LspReferencesReq>(&encoded).ok(),
+            Some(refs)
+        );
+        assert!(
+            serde_json::from_str::<LspReferencesReq>(
+                r#"{"language_id":"rust","uri":"u","pos":{"line":0,"character":0},"include_declaration":true,"extra":1}"#
+            )
+            .is_err()
+        );
+        let rename = LspRenameResp {
+            files: alloc::vec![LspFileEditsDto {
+                uri: String::from("file:///repo/src/lib.rs"),
+                edits: alloc::vec![LspTextEditDto {
+                    range: LspRangeDto::default(),
+                    new_text: String::from("renamed"),
+                }],
+            }],
+        };
+        let encoded = serde_json::to_string(&rename).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<LspRenameResp>(&encoded).ok(),
+            Some(rename)
+        );
+        let sig = LspSignatureHelpResp {
+            signatures: alloc::vec![LspSignatureInfoDto {
+                label: String::from("fn foo(x: u64)"),
+                documentation: Some(String::from("doc")),
+                parameters: alloc::vec![String::from("x: u64")],
+            }],
+            active_signature: Some(0),
+            active_parameter: Some(0),
+        };
+        let encoded = serde_json::to_string(&sig).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<LspSignatureHelpResp>(&encoded).ok(),
+            Some(sig)
+        );
+        let hints = LspInlayHintsResp {
+            hints: alloc::vec![LspInlayHintDto {
+                position: LspPosDto {
+                    line: 0,
+                    character: 10,
+                },
+                label: String::from(": u64"),
+                kind: Some(1),
+            }],
+        };
+        let encoded = serde_json::to_string(&hints).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<LspInlayHintsResp>(&encoded).ok(),
+            Some(hints)
         );
     }
 }

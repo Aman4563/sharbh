@@ -10,12 +10,15 @@ use srx_policy::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
     CMD_LSP_CODE_ACTIONS, CMD_LSP_COMPLETION, CMD_LSP_DEFINITION, CMD_LSP_DIAGNOSTICS,
     CMD_LSP_DID_CHANGE, CMD_LSP_DID_OPEN, CMD_LSP_DOC_SYMBOLS, CMD_LSP_FORMAT, CMD_LSP_HOVER,
+    CMD_LSP_INLAY_HINTS, CMD_LSP_REFERENCES, CMD_LSP_RENAME, CMD_LSP_SIGNATURE_HELP,
     CMD_LSP_START, CMD_LSP_STOP, LspAckResp, LspCodeActionDto, LspCodeActionsReq,
     LspCodeActionsResp, LspCompletionDto, LspCompletionReq, LspCompletionResp, LspDefinitionReq,
     LspDefinitionResp, LspDiagnosticDto, LspDiagnosticsReq, LspDiagnosticsResp, LspDidChangeReq,
-    LspDidOpenReq, LspDocSymbolsReq, LspDocSymbolsResp, LspFormatReq, LspFormatResp, LspHoverReq,
-    LspHoverResp, LspLocationDto, LspPosDto, LspRangeDto, LspStartReq, LspStartResp, LspStopReq,
-    LspSymbolDto, LspTextEditDto, SandboxTier, is_invisible_or_control,
+    LspDidOpenReq, LspDocSymbolsReq, LspDocSymbolsResp, LspFileEditsDto, LspFormatReq,
+    LspFormatResp, LspHoverReq, LspHoverResp, LspInlayHintDto, LspInlayHintsReq, LspInlayHintsResp,
+    LspLocationDto, LspPosDto, LspRangeDto, LspReferencesReq, LspReferencesResp, LspRenameReq,
+    LspRenameResp, LspSignatureHelpReq, LspSignatureHelpResp, LspSignatureInfoDto, LspStartReq,
+    LspStartResp, LspStopReq, LspSymbolDto, LspTextEditDto, SandboxTier, is_invisible_or_control,
 };
 use srx_sandbox::LocalSandboxProvider;
 use std::collections::{BTreeMap, VecDeque};
@@ -56,9 +59,9 @@ impl LspSessionManager {
         }
     }
 
-    /// Returns `true` if `kind` belongs to `CMD_LSP_START..=CMD_LSP_STOP`.
+    /// Returns `true` if `kind` belongs to `CMD_LSP_START..=CMD_LSP_INLAY_HINTS`.
     pub fn is_lsp_opcode(kind: u16) -> bool {
-        (CMD_LSP_START..=CMD_LSP_STOP).contains(&kind)
+        (CMD_LSP_START..=CMD_LSP_INLAY_HINTS).contains(&kind)
     }
 
     /// Shuts down and drops every active sandboxed LSP server.
@@ -118,6 +121,22 @@ impl LspSessionManager {
             CMD_LSP_STOP => {
                 let req: LspStopReq = decode_json(body)?;
                 encode_json(&self.stop(req)?)
+            }
+            CMD_LSP_REFERENCES => {
+                let req: LspReferencesReq = decode_json(body)?;
+                encode_json(&self.references(req)?)
+            }
+            CMD_LSP_RENAME => {
+                let req: LspRenameReq = decode_json(body)?;
+                encode_json(&self.rename(req)?)
+            }
+            CMD_LSP_SIGNATURE_HELP => {
+                let req: LspSignatureHelpReq = decode_json(body)?;
+                encode_json(&self.signature_help(req)?)
+            }
+            CMD_LSP_INLAY_HINTS => {
+                let req: LspInlayHintsReq = decode_json(body)?;
+                encode_json(&self.inlay_hints(req)?)
             }
             _ => Err((
                 "unsupported".to_owned(),
@@ -395,6 +414,108 @@ impl LspSessionManager {
         }
         self.order.retain(|id| id != &req.language_id);
         Ok(LspAckResp { ok: true })
+    }
+
+    fn references(&mut self, req: LspReferencesReq) -> Result<LspReferencesResp, (String, String)> {
+        let locs = {
+            let client = self.require_client(&req.language_id)?;
+            client
+                .references(&req.uri, to_pos(req.pos), req.include_declaration)
+                .map_err(|e| ("lsp_error".to_owned(), e.to_string()))?
+        };
+        Ok(LspReferencesResp {
+            locations: locs
+                .into_iter()
+                .take(MAX_LSP_SYMBOL_ITEMS)
+                .map(|l| LspLocationDto {
+                    uri: l.uri,
+                    range: from_range(l.range),
+                })
+                .collect(),
+        })
+    }
+
+    fn rename(&mut self, req: LspRenameReq) -> Result<LspRenameResp, (String, String)> {
+        validate_clean_no_traversal("new_name", &req.new_name)?;
+        let edit = {
+            let client = self.require_client(&req.language_id)?;
+            client
+                .rename(&req.uri, to_pos(req.pos), &req.new_name)
+                .map_err(|e| ("lsp_error".to_owned(), e.to_string()))?
+        };
+        let files = edit
+            .map(|we| {
+                we.changes
+                    .into_iter()
+                    .map(|(uri, edits)| LspFileEditsDto {
+                        uri,
+                        edits: edits
+                            .into_iter()
+                            .map(|e| LspTextEditDto {
+                                range: from_range(e.range),
+                                new_text: e.new_text,
+                            })
+                            .collect(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(LspRenameResp { files })
+    }
+
+    fn signature_help(
+        &mut self,
+        req: LspSignatureHelpReq,
+    ) -> Result<LspSignatureHelpResp, (String, String)> {
+        let raw = {
+            let client = self.require_client(&req.language_id)?;
+            client
+                .signature_help(&req.uri, to_pos(req.pos))
+                .map_err(|e| ("lsp_error".to_owned(), e.to_string()))?
+        };
+        Ok(match raw {
+            Some(sh) => LspSignatureHelpResp {
+                signatures: sh
+                    .signatures
+                    .into_iter()
+                    .map(|s| LspSignatureInfoDto {
+                        label: self.scrub(&s.label),
+                        documentation: s.documentation.map(|d| self.scrub(&d)),
+                        parameters: s.parameters.into_iter().map(|p| self.scrub(&p)).collect(),
+                    })
+                    .collect(),
+                active_signature: sh.active_signature,
+                active_parameter: sh.active_parameter,
+            },
+            None => LspSignatureHelpResp {
+                signatures: Vec::new(),
+                active_signature: None,
+                active_parameter: None,
+            },
+        })
+    }
+
+    fn inlay_hints(
+        &mut self,
+        req: LspInlayHintsReq,
+    ) -> Result<LspInlayHintsResp, (String, String)> {
+        let raw = {
+            let client = self.require_client(&req.language_id)?;
+            client
+                .inlay_hints(&req.uri, to_range(req.range))
+                .map_err(|e| ("lsp_error".to_owned(), e.to_string()))?
+        };
+        Ok(LspInlayHintsResp {
+            hints: raw
+                .into_iter()
+                .take(MAX_LSP_SYMBOL_ITEMS)
+                .map(|h| LspInlayHintDto {
+                    position: from_pos(h.position),
+                    label: self.scrub(&h.label),
+                    kind: h.kind,
+                })
+                .collect(),
+        })
     }
 }
 

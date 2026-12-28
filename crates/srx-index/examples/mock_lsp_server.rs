@@ -57,6 +57,10 @@ fn main() -> ExitCode {
                     "documentSymbolProvider": true,
                     "codeActionProvider": true,
                     "documentFormattingProvider": true,
+                    "referencesProvider": true,
+                    "renameProvider": true,
+                    "signatureHelpProvider": { "triggerCharacters": ["(", ","] },
+                    "inlayHintProvider": true,
                     "diagnosticProvider": {
                         "interFileDependencies": false,
                         "workspaceDiagnostics": false
@@ -133,6 +137,65 @@ fn main() -> ExitCode {
                     "end": { "line": 0, "character": 4 }
                 },
                 "newText": "fn"
+            }]),
+            "textDocument/references" => {
+                let uri = params
+                    .and_then(|p| p.get("textDocument"))
+                    .and_then(|t| t.get("uri"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("file:///src/lib.rs");
+                json!([
+                    {
+                        "uri": uri,
+                        "range": {
+                            "start": { "line": 0, "character": 3 },
+                            "end": { "line": 0, "character": 21 }
+                        }
+                    },
+                    {
+                        "uri": uri,
+                        "range": {
+                            "start": { "line": 4, "character": 8 },
+                            "end": { "line": 4, "character": 26 }
+                        }
+                    }
+                ])
+            }
+            "textDocument/rename" => {
+                let uri = params
+                    .and_then(|p| p.get("textDocument"))
+                    .and_then(|t| t.get("uri"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("file:///src/lib.rs");
+                let new_name = params
+                    .and_then(|p| p.get("newName"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("renamed_sym");
+                json!({
+                    "changes": {
+                        uri: [{
+                            "range": {
+                                "start": { "line": 0, "character": 3 },
+                                "end": { "line": 0, "character": 21 }
+                            },
+                            "newText": new_name
+                        }]
+                    }
+                })
+            }
+            "textDocument/signatureHelp" => json!({
+                "signatures": [{
+                    "label": "fn compute_delta_hash(seed: u64) -> u64",
+                    "documentation": "doc token=ghp_1234567890abcdefghijklmnopqrstuvwx",
+                    "parameters": [{ "label": "seed: u64" }]
+                }],
+                "activeSignature": 0,
+                "activeParameter": 0
+            }),
+            "textDocument/inlayHint" => json!([{
+                "position": { "line": 0, "character": 21 },
+                "label": ": u64",
+                "kind": 1
             }]),
             "shutdown" => {
                 let _ = send(

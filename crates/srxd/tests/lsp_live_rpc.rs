@@ -4,11 +4,14 @@
 use srx_proto::{
     CMD_LSP_CODE_ACTIONS, CMD_LSP_COMPLETION, CMD_LSP_DEFINITION, CMD_LSP_DIAGNOSTICS,
     CMD_LSP_DID_CHANGE, CMD_LSP_DID_OPEN, CMD_LSP_DOC_SYMBOLS, CMD_LSP_FORMAT, CMD_LSP_HOVER,
+    CMD_LSP_INLAY_HINTS, CMD_LSP_REFERENCES, CMD_LSP_RENAME, CMD_LSP_SIGNATURE_HELP,
     CMD_LSP_START, CMD_LSP_STOP, LspAckResp, LspCodeActionsReq, LspCodeActionsResp,
     LspCompletionReq, LspCompletionResp, LspDefinitionReq, LspDefinitionResp, LspDiagnosticsReq,
     LspDiagnosticsResp, LspDidOpenReq, LspDocSymbolsReq, LspDocSymbolsResp, LspFormatReq,
-    LspFormatResp, LspHoverReq, LspHoverResp, LspPosDto, LspRangeDto, LspStartReq, LspStartResp,
-    LspStopReq, RpcEnvelope, SocketPlane,
+    LspFormatResp, LspHoverReq, LspHoverResp, LspInlayHintsReq, LspInlayHintsResp, LspPosDto,
+    LspRangeDto, LspReferencesReq, LspReferencesResp, LspRenameReq, LspRenameResp,
+    LspSignatureHelpReq, LspSignatureHelpResp, LspStartReq, LspStartResp, LspStopReq, RpcEnvelope,
+    SocketPlane,
 };
 use srxd::{DaemonConfig, DaemonError, DaemonRuntime};
 use std::path::PathBuf;
@@ -76,6 +79,10 @@ fn lsp_rpcs_reject_worker_plane() {
         CMD_LSP_DOC_SYMBOLS,
         CMD_LSP_FORMAT,
         CMD_LSP_STOP,
+        CMD_LSP_REFERENCES,
+        CMD_LSP_RENAME,
+        CMD_LSP_SIGNATURE_HELP,
+        CMD_LSP_INLAY_HINTS,
     ] {
         let env = RpcEnvelope {
             proto_version: srxd::DAEMON_PROTO_VERSION,
@@ -270,13 +277,87 @@ fn lsp_live_lifecycle_and_secret_scrubbing_via_srx_index_worker() {
         CMD_LSP_FORMAT,
         &LspFormatReq {
             language_id: "rust".to_owned(),
-            uri: file_uri,
+            uri: file_uri.clone(),
             tab_size: 4,
             insert_spaces: true,
         },
     );
     assert_eq!(fmt.edits.len(), 1);
     assert_eq!(fmt.edits[0].new_text, "fn");
+
+    let refs: LspReferencesResp = call_json(
+        &rt,
+        CMD_LSP_REFERENCES,
+        &LspReferencesReq {
+            language_id: "rust".to_owned(),
+            uri: file_uri.clone(),
+            pos: LspPosDto {
+                line: 0,
+                character: 5,
+            },
+            include_declaration: true,
+        },
+    );
+    assert_eq!(refs.locations.len(), 2);
+
+    let rename: LspRenameResp = call_json(
+        &rt,
+        CMD_LSP_RENAME,
+        &LspRenameReq {
+            language_id: "rust".to_owned(),
+            uri: file_uri.clone(),
+            pos: LspPosDto {
+                line: 0,
+                character: 5,
+            },
+            new_name: "compute_fast_hash".to_owned(),
+        },
+    );
+    assert_eq!(rename.files.len(), 1);
+    assert_eq!(rename.files[0].edits[0].new_text, "compute_fast_hash");
+
+    let sig: LspSignatureHelpResp = call_json(
+        &rt,
+        CMD_LSP_SIGNATURE_HELP,
+        &LspSignatureHelpReq {
+            language_id: "rust".to_owned(),
+            uri: file_uri.clone(),
+            pos: LspPosDto {
+                line: 0,
+                character: 22,
+            },
+        },
+    );
+    assert_eq!(sig.signatures.len(), 1);
+    assert!(
+        sig.signatures[0]
+            .documentation
+            .as_deref()
+            .is_some_and(|d| !d.contains("ghp_1234567890abcdefghijklmnopqrstuvwx")),
+        "expected secret token redacted in signatureHelp doc: {:?}",
+        sig.signatures[0].documentation
+    );
+
+    let hints: LspInlayHintsResp = call_json(
+        &rt,
+        CMD_LSP_INLAY_HINTS,
+        &LspInlayHintsReq {
+            language_id: "rust".to_owned(),
+            uri: file_uri,
+            range: LspRangeDto {
+                start: LspPosDto {
+                    line: 0,
+                    character: 0,
+                },
+                end: LspPosDto {
+                    line: 10,
+                    character: 0,
+                },
+            },
+        },
+    );
+    assert_eq!(hints.hints.len(), 1);
+    assert_eq!(hints.hints[0].label, ": u64");
 
     let stopped: LspAckResp = call_json(
         &rt,

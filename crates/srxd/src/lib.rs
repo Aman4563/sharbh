@@ -119,6 +119,7 @@ pub use srx_proto::{
     CMD_INLINE_EDIT_CHUNK, CMD_INLINE_EDIT_START, CMD_LEARN_APPLY, CMD_LEARN_DRAFT,
     CMD_LSP_CODE_ACTIONS, CMD_LSP_COMPLETION, CMD_LSP_DEFINITION, CMD_LSP_DIAGNOSTICS,
     CMD_LSP_DID_CHANGE, CMD_LSP_DID_OPEN, CMD_LSP_DOC_SYMBOLS, CMD_LSP_FORMAT, CMD_LSP_HOVER,
+    CMD_LSP_INLAY_HINTS, CMD_LSP_REFERENCES, CMD_LSP_RENAME, CMD_LSP_SIGNATURE_HELP,
     CMD_LSP_START, CMD_LSP_STOP, CMD_MACHINE_LIST, CMD_MACHINE_MANAGE, CMD_MAILBOX_CHECK,
     CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE,
     CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_RENDER_PREVIEW, CMD_MEDIA_STAT_RANGE, CMD_ORG_FREEZE,
@@ -4426,7 +4427,9 @@ impl DaemonRuntime {
             }
             CMD_LSP_START | CMD_LSP_DID_OPEN | CMD_LSP_DID_CHANGE | CMD_LSP_HOVER
             | CMD_LSP_DEFINITION | CMD_LSP_COMPLETION | CMD_LSP_DIAGNOSTICS
-            | CMD_LSP_CODE_ACTIONS | CMD_LSP_DOC_SYMBOLS | CMD_LSP_FORMAT | CMD_LSP_STOP => {
+            | CMD_LSP_CODE_ACTIONS | CMD_LSP_DOC_SYMBOLS | CMD_LSP_FORMAT | CMD_LSP_STOP
+            | CMD_LSP_REFERENCES | CMD_LSP_RENAME | CMD_LSP_SIGNATURE_HELP
+            | CMD_LSP_INLAY_HINTS => {
                 if plane == SocketPlane::Worker {
                     return Err(DaemonError::UnauthorizedPlane(env.kind));
                 }
@@ -4446,6 +4449,18 @@ impl DaemonRuntime {
                                 "invalid LSP {label} (empty, control, BiDi, or traversal)"
                             )));
                         }
+                    }
+                } else if env.kind == CMD_LSP_RENAME {
+                    let req: srx_proto::LspRenameReq = decode_json(&env.body_bytes)?;
+                    if req.new_name.trim().is_empty()
+                        || req.new_name.chars().any(srx_proto::is_invisible_or_control)
+                        || std::path::Path::new(&req.new_name)
+                            .components()
+                            .any(|c| matches!(c, std::path::Component::ParentDir))
+                    {
+                        return Err(DaemonError::BadRequest(
+                            "invalid LSP new_name (empty, control, BiDi, or traversal)".to_owned(),
+                        ));
                     }
                 }
                 let resp_bytes = self
