@@ -494,6 +494,73 @@ pub fn render_integrated_top_bar(
         .child(drawer_toggles)
 }
 
+impl SharbhDesktopView {
+    /// Attaches a user-global `config.toml` path and restores saved workbench preferences.
+    pub fn attach_user_surface_config_path(&mut self, path: std::path::PathBuf) {
+        let cfg = crate::state::load_user_surface_config(&path).unwrap_or_default();
+        self.sync_tab_strip_guards();
+        self.tab_strip.set_orientation(cfg.tabs_orientation);
+        self.tab_strip.set_visibility(if cfg.tabs_auto_hide {
+            TabStripVisibility::AutoHide
+        } else {
+            TabStripVisibility::Pinned
+        });
+        self.chat_composer_model
+            .set_send_on_enter(cfg.send_on_enter);
+        self.workbench_surface_cfg = cfg;
+        self.user_surface_config_path = Some(path);
+    }
+
+    fn persist_user_surface_config(&self) {
+        if let Some(path) = self.user_surface_config_path.as_deref() {
+            let _ = crate::state::save_user_surface_config(path, &self.workbench_surface_cfg);
+        }
+    }
+
+    /// Synchronizes kiosk and `SafetyCapsule` lock flags onto `tab_strip` and `chat_stream`.
+    pub fn sync_tab_strip_guards(&mut self) {
+        self.tab_strip.kiosk_tv = self.shell.is_kiosk_tv();
+        self.tab_strip.safety_capsule_open = self.approval_capsule_open;
+        self.chat_stream.set_visibility(self.window_dormant, false);
+    }
+
+    /// Evaluates one horizontal 2-finger trackpad scroll sample against `tab_strip`.
+    pub fn apply_tab_strip_scroll(&mut self, dx_px: f32, dy_px: f32) -> srx_kit::SwipeDecision {
+        self.sync_tab_strip_guards();
+        self.swipe_tracker.on_scroll(
+            dx_px,
+            dy_px,
+            self.workbench_surface_cfg.gestures_enabled,
+            &mut self.tab_strip,
+        )
+    }
+
+    /// Toggles session-strip orientation between vertical and horizontal.
+    pub fn toggle_tab_strip_orientation(&mut self) {
+        let next = match self.tab_strip.orientation {
+            TabStripOrientation::Vertical => TabStripOrientation::Horizontal,
+            TabStripOrientation::Horizontal => TabStripOrientation::Vertical,
+        };
+        self.sync_tab_strip_guards();
+        self.tab_strip.set_orientation(next);
+        self.workbench_surface_cfg.tabs_orientation = self.tab_strip.orientation;
+        self.persist_user_surface_config();
+    }
+
+    /// Toggles auto-hide behavior on the session strip.
+    pub fn toggle_tab_strip_auto_hide(&mut self) {
+        let next = match self.tab_strip.visibility {
+            TabStripVisibility::Pinned => TabStripVisibility::AutoHide,
+            TabStripVisibility::AutoHide => TabStripVisibility::Pinned,
+        };
+        self.sync_tab_strip_guards();
+        self.tab_strip.set_visibility(next);
+        self.workbench_surface_cfg.tabs_auto_hide =
+            self.tab_strip.visibility == TabStripVisibility::AutoHide;
+        self.persist_user_surface_config();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

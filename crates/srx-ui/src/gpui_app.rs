@@ -41,10 +41,8 @@ use gpui::{WindowBackgroundAppearance, point};
 use srx_editor::TextBuffer;
 use srx_icons::theme::ThemeId;
 #[cfg(test)]
-use srx_kit::{DiffScopeMode, PacingTier, ReviewHunkEntry};
-use srx_kit::{
-    OverlayKind, PartFlushReport, PartRegion, PlanDagLayout, SurfaceError, WorkspaceMode,
-};
+use srx_kit::{DiffScopeMode, PacingTier, ReviewHunkEntry, SurfaceError};
+use srx_kit::{OverlayKind, PartFlushReport, PartRegion, PlanDagLayout, WorkspaceMode};
 #[cfg(test)]
 use srx_proto::ChangeId;
 use srx_proto::{
@@ -239,7 +237,7 @@ pub struct SharbhDesktopView {
     pub editor_clipboard: Option<srx_editor::CopyCutPayload>,
     pub editor_clipboard_history: Vec<srx_editor::CopyCutPayload>,
     pub session_input_buf: String,
-    focus_handle: Option<FocusHandle>,
+    pub(crate) focus_handle: Option<FocusHandle>,
     pub status_message: String,
     pub(crate) worktree_counter: u32,
     pub(crate) run_counter: u32,
@@ -790,22 +788,6 @@ impl SharbhDesktopView {
         view
     }
 
-    /// Attaches a GPUI [`FocusHandle`] created inside a live window context.
-    pub fn set_focus_handle(&mut self, handle: FocusHandle) {
-        self.focus_handle = Some(handle);
-    }
-
-    /// Toggles collapsed state for an explorer directory path and returns `true` if now collapsed.
-    pub fn toggle_dir_collapsed(&mut self, dir: &str) -> bool {
-        if self.collapsed_dirs.contains(dir) {
-            self.collapsed_dirs.remove(dir);
-            false
-        } else {
-            self.collapsed_dirs.insert(dir.to_owned());
-            true
-        }
-    }
-
     /// Creates a desktop view with an optional workspace root and verified sidecar font profile.
     pub fn with_workspace_and_fonts(
         state_dir: Option<PathBuf>,
@@ -887,56 +869,6 @@ impl SharbhDesktopView {
         }
         view.observe_quota_rotation();
         view
-    }
-
-    /// Runs deferred initial `sync_daemon()` and `workspace.rescan()` after frame 0 (`FF-175`).
-    pub fn run_deferred_initial_sync(&mut self) {
-        if !self.pending_deferred_sync {
-            return;
-        }
-        self.pending_deferred_sync = false;
-        if self.shell.daemon_state_dir().is_some() {
-            match self.shell.sync_daemon() {
-                Ok(state) => {
-                    self.selected_worktree = state.worktrees.first().map(|w| w.id.clone());
-                    self.selected_run = state.runs.first().map(|r| r.id.clone());
-                    self.selected_session = state.sessions.first().map(|s| s.session_id.clone());
-                    self.status_message = format!(
-                        "Synced srxd: {} worktrees, {} sessions.",
-                        state.worktrees.len(),
-                        state.sessions.len()
-                    );
-                    self.observe_quota_rotation();
-                }
-                Err(_) => {
-                    self.status_message = "Daemon offline. Click Refresh to retry.".to_owned();
-                }
-            }
-        }
-        if self.workspace.root.is_some() {
-            match self.workspace.rescan() {
-                Ok(count) => {
-                    if self.status_message.starts_with("No daemon path set.")
-                        || self.status_message.starts_with("Connecting")
-                    {
-                        self.status_message = format!("Indexed {count} workspace files.");
-                    }
-                }
-                Err(err) => {
-                    self.status_message = format!("Workspace scan failed: {err}");
-                }
-            }
-        }
-        self.mark_region_dirty(PartRegion::TopBar);
-        self.mark_region_dirty(PartRegion::MainStage);
-        self.mark_region_dirty(PartRegion::StatusBar);
-    }
-
-    pub(crate) fn apply_action_status(&mut self, res: Result<(), SurfaceError>) {
-        if let Err(err) = res {
-            self.status_message = format!("Action failed: {err}");
-            self.mark_region_dirty(PartRegion::StatusBar);
-        }
     }
 }
 
@@ -1549,121 +1481,6 @@ fn default_user_surface_config_path() -> Option<PathBuf> {
             .join("srx")
             .join("config.toml")
     })
-}
-
-impl SharbhDesktopView {
-    /// Attaches a user-global `config.toml` path and restores saved workbench preferences.
-    pub fn attach_user_surface_config_path(&mut self, path: PathBuf) {
-        let cfg = crate::state::load_user_surface_config(&path).unwrap_or_default();
-        self.sync_tab_strip_guards();
-        self.tab_strip.set_orientation(cfg.tabs_orientation);
-        self.tab_strip.set_visibility(if cfg.tabs_auto_hide {
-            srx_kit::TabStripVisibility::AutoHide
-        } else {
-            srx_kit::TabStripVisibility::Pinned
-        });
-        self.chat_composer_model
-            .set_send_on_enter(cfg.send_on_enter);
-        self.workbench_surface_cfg = cfg;
-        self.user_surface_config_path = Some(path);
-    }
-
-    fn persist_user_surface_config(&self) {
-        if let Some(path) = self.user_surface_config_path.as_deref() {
-            let _ = crate::state::save_user_surface_config(path, &self.workbench_surface_cfg);
-        }
-    }
-
-    /// Synchronizes kiosk and `SafetyCapsule` lock flags onto `tab_strip` and `chat_stream`.
-    pub fn sync_tab_strip_guards(&mut self) {
-        self.tab_strip.kiosk_tv = self.shell.is_kiosk_tv();
-        self.tab_strip.safety_capsule_open = self.approval_capsule_open;
-        self.chat_stream.set_visibility(self.window_dormant, false);
-    }
-
-    /// Evaluates one horizontal 2-finger trackpad scroll sample against `tab_strip`.
-    pub fn apply_tab_strip_scroll(&mut self, dx_px: f32, dy_px: f32) -> srx_kit::SwipeDecision {
-        self.sync_tab_strip_guards();
-        self.swipe_tracker.on_scroll(
-            dx_px,
-            dy_px,
-            self.workbench_surface_cfg.gestures_enabled,
-            &mut self.tab_strip,
-        )
-    }
-
-    /// Toggles session-strip orientation between vertical and horizontal.
-    pub fn toggle_tab_strip_orientation(&mut self) {
-        let next = match self.tab_strip.orientation {
-            srx_kit::TabStripOrientation::Vertical => srx_kit::TabStripOrientation::Horizontal,
-            srx_kit::TabStripOrientation::Horizontal => srx_kit::TabStripOrientation::Vertical,
-        };
-        self.sync_tab_strip_guards();
-        self.tab_strip.set_orientation(next);
-        self.workbench_surface_cfg.tabs_orientation = self.tab_strip.orientation;
-        self.persist_user_surface_config();
-    }
-
-    /// Toggles auto-hide behavior on the session strip.
-    pub fn toggle_tab_strip_auto_hide(&mut self) {
-        let next = match self.tab_strip.visibility {
-            srx_kit::TabStripVisibility::Pinned => srx_kit::TabStripVisibility::AutoHide,
-            srx_kit::TabStripVisibility::AutoHide => srx_kit::TabStripVisibility::Pinned,
-        };
-        self.sync_tab_strip_guards();
-        self.tab_strip.set_visibility(next);
-        self.workbench_surface_cfg.tabs_auto_hide =
-            self.tab_strip.visibility == srx_kit::TabStripVisibility::AutoHide;
-        self.persist_user_surface_config();
-    }
-
-    /// Drains coalesced push events from `chat_stream` into `chat_timeline`.
-    pub fn drain_chat_stream_into_timeline(
-        &mut self,
-    ) -> crate::gpui::chat_stream::CoalescedChatBatch {
-        let batch = self.chat_stream.drain_batch();
-        for ev in &batch.events {
-            match &ev.kind {
-                srx_proto::ChatStreamEventKind::TextDelta { text } => {
-                    self.chat_composer_model.set_streaming(true);
-                    self.chat_timeline.push_delta(text);
-                }
-                srx_proto::ChatStreamEventKind::ReasoningDelta { text } => {
-                    self.chat_composer_model.set_streaming(true);
-                    let _ = self.chat_timeline.push_thinking("Thinking", text);
-                }
-                srx_proto::ChatStreamEventKind::ToolCallStart { .. } => {
-                    self.chat_composer_model.set_streaming(true);
-                }
-                srx_proto::ChatStreamEventKind::ToolCallOutput {
-                    call_id,
-                    inline_output,
-                    total_bytes,
-                    ..
-                } => {
-                    let body = inline_output
-                        .clone()
-                        .unwrap_or_else(|| format!("[spilled to CAS: {total_bytes} B]"));
-                    let _ = self
-                        .chat_timeline
-                        .push_tool_output(format!("Tool {call_id}"), body);
-                }
-                srx_proto::ChatStreamEventKind::TurnCompleted { .. }
-                | srx_proto::ChatStreamEventKind::TurnCancelled
-                | srx_proto::ChatStreamEventKind::TurnFailed { .. } => {
-                    self.chat_composer_model.set_streaming(false);
-                    self.chat_timeline.seal_turn();
-                }
-                _ => {}
-            }
-        }
-        batch
-    }
-
-    /// Enables strict main-thread IPC assertions in debug and test builds.
-    pub fn enable_chat_stream_guard(&self) {
-        crate::gpui::chat_stream::enable_strict_main_thread_ipc_guard();
-    }
 }
 
 #[cfg(test)]

@@ -3162,7 +3162,9 @@ fn desktop_community_themes_preserve_family_across_polarity_and_cvd_toggles() {
         "github",
         "onedark",
     ] {
-        let tref = ThemeRef::from_slug(slug).expect("community slug must resolve");
+        let Some(tref) = ThemeRef::from_slug(slug) else {
+            panic!("community slug must resolve: {slug}");
+        };
         view.shell.set_theme_ref(tref, false);
         assert_eq!(view.shell.theme_ref(), tref);
     }

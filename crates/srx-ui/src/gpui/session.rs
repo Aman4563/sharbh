@@ -8,7 +8,7 @@ use crate::terminal::{
     DEFAULT_TERM_COLS, DEFAULT_TERM_ROWS, MAX_TERM_COLS, MAX_TERM_ROWS, MIN_TERM_COLS,
     MIN_TERM_ROWS, TerminalScreen, format_pty_paste,
 };
-use gpui::{AsyncApp, Bounds, Context, Pixels, WeakEntity};
+use gpui::{AsyncApp, Bounds, Context, FocusHandle, Pixels, WeakEntity};
 use srx_kit::{PacingTier, PartRegion, SurfaceError};
 use srx_proto::{
     RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq, SessionResizeReq, SessionSpawnReq,
@@ -801,6 +801,72 @@ impl SharbhDesktopView {
                 self.inspector_open || self.terminal_drawer_open,
                 ts_ms,
             );
+        }
+    }
+
+    /// Attaches a GPUI [`FocusHandle`] created inside a live window context.
+    pub fn set_focus_handle(&mut self, handle: FocusHandle) {
+        self.focus_handle = Some(handle);
+    }
+
+    /// Toggles collapsed state for an explorer directory path and returns `true` if now collapsed.
+    pub fn toggle_dir_collapsed(&mut self, dir: &str) -> bool {
+        if self.collapsed_dirs.contains(dir) {
+            self.collapsed_dirs.remove(dir);
+            false
+        } else {
+            self.collapsed_dirs.insert(dir.to_owned());
+            true
+        }
+    }
+
+    /// Runs deferred initial `sync_daemon()` and `workspace.rescan()` after frame 0 (`FF-175`).
+    pub fn run_deferred_initial_sync(&mut self) {
+        if !self.pending_deferred_sync {
+            return;
+        }
+        self.pending_deferred_sync = false;
+        if self.shell.daemon_state_dir().is_some() {
+            match self.shell.sync_daemon() {
+                Ok(state) => {
+                    self.selected_worktree = state.worktrees.first().map(|w| w.id.clone());
+                    self.selected_run = state.runs.first().map(|r| r.id.clone());
+                    self.selected_session = state.sessions.first().map(|s| s.session_id.clone());
+                    self.status_message = format!(
+                        "Synced srxd: {} worktrees, {} sessions.",
+                        state.worktrees.len(),
+                        state.sessions.len()
+                    );
+                    self.observe_quota_rotation();
+                }
+                Err(_) => {
+                    self.status_message = "Daemon offline. Click Refresh to retry.".to_owned();
+                }
+            }
+        }
+        if self.workspace.root.is_some() {
+            match self.workspace.rescan() {
+                Ok(count) => {
+                    if self.status_message.starts_with("No daemon path set.")
+                        || self.status_message.starts_with("Connecting")
+                    {
+                        self.status_message = format!("Indexed {count} workspace files.");
+                    }
+                }
+                Err(err) => {
+                    self.status_message = format!("Workspace scan failed: {err}");
+                }
+            }
+        }
+        self.mark_region_dirty(PartRegion::TopBar);
+        self.mark_region_dirty(PartRegion::MainStage);
+        self.mark_region_dirty(PartRegion::StatusBar);
+    }
+
+    pub(crate) fn apply_action_status(&mut self, res: Result<(), SurfaceError>) {
+        if let Err(err) = res {
+            self.status_message = format!("Action failed: {err}");
+            self.mark_region_dirty(PartRegion::StatusBar);
         }
     }
 }

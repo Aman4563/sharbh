@@ -5,6 +5,7 @@
 //! and caps elapsed-time ticks at `<= 1 Hz` when unoccluded.
 
 use crate::daemon::{WorkerWakeupFn, set_strict_main_thread_ipc_guard};
+use crate::gpui_app::SharbhDesktopView;
 use srx_proto::{CHAT_EVENT_REPLAY_RING_CAP, ChatStreamEvent, ChatStreamEventKind};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -166,6 +167,54 @@ impl ChatStreamCoordinator {
     pub fn pending_len(&self) -> usize {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.pending.len()
+    }
+}
+
+impl SharbhDesktopView {
+    /// Drains coalesced push events from `chat_stream` into `chat_timeline`.
+    pub fn drain_chat_stream_into_timeline(&mut self) -> CoalescedChatBatch {
+        let batch = self.chat_stream.drain_batch();
+        for ev in &batch.events {
+            match &ev.kind {
+                ChatStreamEventKind::TextDelta { text } => {
+                    self.chat_composer_model.set_streaming(true);
+                    self.chat_timeline.push_delta(text);
+                }
+                ChatStreamEventKind::ReasoningDelta { text } => {
+                    self.chat_composer_model.set_streaming(true);
+                    let _ = self.chat_timeline.push_thinking("Thinking", text);
+                }
+                ChatStreamEventKind::ToolCallStart { .. } => {
+                    self.chat_composer_model.set_streaming(true);
+                }
+                ChatStreamEventKind::ToolCallOutput {
+                    call_id,
+                    inline_output,
+                    total_bytes,
+                    ..
+                } => {
+                    let body = inline_output
+                        .clone()
+                        .unwrap_or_else(|| format!("[spilled to CAS: {total_bytes} B]"));
+                    let _ = self
+                        .chat_timeline
+                        .push_tool_output(format!("Tool {call_id}"), body);
+                }
+                ChatStreamEventKind::TurnCompleted { .. }
+                | ChatStreamEventKind::TurnCancelled
+                | ChatStreamEventKind::TurnFailed { .. } => {
+                    self.chat_composer_model.set_streaming(false);
+                    self.chat_timeline.seal_turn();
+                }
+                _ => {}
+            }
+        }
+        batch
+    }
+
+    /// Enables strict main-thread IPC assertions in debug and test builds.
+    pub fn enable_chat_stream_guard(&self) {
+        enable_strict_main_thread_ipc_guard();
     }
 }
 
