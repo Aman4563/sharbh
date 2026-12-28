@@ -1859,6 +1859,9 @@ pub fn parse_and_validate_did_web(did: &str) -> Result<String, IdentityError> {
             "did:web is empty, oversized, or contains unsafe chars",
         ));
     }
+    if contains_recovery_kit_prefix(did) {
+        return Err(invalid("did:web must not contain recovery kit material"));
+    }
     let lower = did.to_ascii_lowercase();
     if lower.contains("..")
         || lower.contains("%2e")
@@ -1925,6 +1928,11 @@ fn validate_https_issuer_host(url: &str, label: &str) -> Result<String, Identity
     {
         return Err(invalid(&format!("{label} is empty, oversized, or unsafe")));
     }
+    if contains_recovery_kit_prefix(url) {
+        return Err(invalid(&format!(
+            "{label} must not contain recovery kit material"
+        )));
+    }
     let Some(rest) = url.strip_prefix("https://") else {
         return Err(invalid(&format!("{label} must use https://")));
     };
@@ -1961,6 +1969,7 @@ pub fn validate_rfc8628_device_auth(start: &OidcDeviceAuthStart) -> Result<(), I
         || start.device_code.trim() != start.device_code
         || start.device_code.len() > 512
         || start.device_code.chars().any(is_unsafe_identity_char)
+        || contains_recovery_kit_prefix(&start.device_code)
     {
         return Err(invalid("RFC 8628 device_code is invalid"));
     }
@@ -1968,6 +1977,7 @@ pub fn validate_rfc8628_device_auth(start: &OidcDeviceAuthStart) -> Result<(), I
         || start.user_code.trim() != start.user_code
         || start.user_code.len() > 64
         || start.user_code.chars().any(is_unsafe_identity_char)
+        || contains_recovery_kit_prefix(&start.user_code)
     {
         return Err(invalid("RFC 8628 user_code is invalid"));
     }
@@ -2188,6 +2198,7 @@ pub fn verify_oidc_jwt_with_jwks(
         || expected_audience.trim() != expected_audience
         || expected_audience.len() > 256
         || expected_audience.chars().any(is_unsafe_identity_char)
+        || contains_recovery_kit_prefix(expected_audience)
     {
         return Err(invalid("expected_audience is invalid"));
     }
@@ -2235,6 +2246,7 @@ pub fn verify_oidc_jwt_with_jwks(
             && k.trim() == k
             && k.len() <= 256
             && !k.chars().any(is_unsafe_identity_char)
+            && !contains_recovery_kit_prefix(k)
     }) else {
         return Err(invalid("JWT header must specify a valid non-empty kid"));
     };
@@ -2479,6 +2491,7 @@ pub fn verify_oidc_jwt_with_jwks(
                 && s.trim() == *s
                 && s.len() <= 256
                 && !s.chars().any(is_unsafe_identity_char)
+                && !contains_recovery_kit_prefix(s)
         })
         .ok_or_else(|| invalid("JWT missing or invalid sub claim"))?;
     let aud_ok = match claims.get("aud") {

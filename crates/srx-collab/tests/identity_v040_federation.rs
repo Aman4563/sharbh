@@ -1791,3 +1791,121 @@ fn oidc_batch_az_rejects_embedded_key_headers_bad_typ_private_jwk_and_bad_claims
         }
     }
 }
+
+#[test]
+fn oidc_did_web_and_rfc8628_reject_recovery_kit_material() {
+    for bad_did in [
+        "did:web:srx-rk1-secret.example",
+        "did:web:example.com:SRX-RK1-leak",
+    ] {
+        assert!(matches!(
+            parse_and_validate_did_web(bad_did),
+            Err(IdentityError::Failure(
+                IdentityFailureCode::FederationTokenInvalid,
+                _
+            ))
+        ));
+    }
+
+    let ok_start = OidcDeviceAuthStart {
+        device_code: "dev-123".to_owned(),
+        user_code: "ABCD-EFGH".to_owned(),
+        verification_uri: "https://idp.example.com/device".to_owned(),
+        expires_in_secs: 600,
+        interval_secs: 5,
+    };
+    let mut bad_uri = ok_start.clone();
+    bad_uri.verification_uri = "https://idp.example.com/sRx-Rk1-leak".to_owned();
+    assert!(validate_rfc8628_device_auth(&bad_uri).is_err());
+
+    let mut bad_dev = ok_start.clone();
+    bad_dev.device_code = "prefix-SRX-RK1-secret".to_owned();
+    assert!(validate_rfc8628_device_auth(&bad_dev).is_err());
+
+    let mut bad_user = ok_start;
+    bad_user.user_code = "srx-rk1-code".to_owned();
+    assert!(validate_rfc8628_device_auth(&bad_user).is_err());
+
+    let sk = SigningKey::from_bytes(&[0x77u8; 32]);
+    let now = 1_700_000_000i64;
+    let claims = serde_json::json!({
+        "iss": "https://idp.example.com",
+        "sub": "alice",
+        "aud": "sharbh-cli",
+        "iat": now - 10,
+        "exp": now + 300,
+    });
+    let jwt = sign_jwt(&sk, "EdDSA", "kid-ok", &claims);
+    let jwks = jwks_for(&sk, "kid-ok");
+
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &jwt,
+            &jwks,
+            "https://SRX-RK1-SECRET.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &jwt,
+            &jwks,
+            "https://idp.example.com",
+            "aud-srx-rk1-leak",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    let rk_kid = "kid-sRx-Rk1-leak";
+    let jwt_rk_kid = sign_jwt(&sk, "EdDSA", rk_kid, &claims);
+    let jwks_rk_kid = jwks_for(&sk, rk_kid);
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &jwt_rk_kid,
+            &jwks_rk_kid,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    let claims_rk_sub = serde_json::json!({
+        "iss": "https://idp.example.com",
+        "sub": "alice-srx-rk1-leak",
+        "aud": "sharbh-cli",
+        "iat": now - 10,
+        "exp": now + 300,
+    });
+    let jwt_rk_sub = sign_jwt(&sk, "EdDSA", "kid-ok", &claims_rk_sub);
+    assert!(
+        verify_oidc_jwt_with_jwks(
+            &jwt_rk_sub,
+            &jwks,
+            "https://idp.example.com",
+            "sharbh-cli",
+            None,
+            now
+        )
+        .is_err()
+    );
+
+    let long_kid = "k".repeat(200);
+    let jwt_long_kid = sign_jwt(&sk, "EdDSA", &long_kid, &claims);
+    let jwks_long_kid = jwks_for(&sk, &long_kid);
+    let rec = verify_oidc_jwt_with_jwks(
+        &jwt_long_kid,
+        &jwks_long_kid,
+        "https://idp.example.com",
+        "sharbh-cli",
+        None,
+        now,
+    );
+    assert!(rec.is_ok());
+}

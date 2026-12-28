@@ -504,6 +504,25 @@ fn identity_db_rejects_malformed_federation_zero_revoke_and_rk_profile_slug() {
     assert!(store.update_recovery_key([0x44; 32], 0).is_err());
     assert!(validate_profile_slug("srx-rk1-leak").is_err());
 
+    assert!(
+        store
+            .record_federated_binding(&FederatedBindingRow {
+                attestation_id: [0xCD; 32],
+                jwks_kid: "k".repeat(256),
+                ..base.clone()
+            })
+            .is_ok()
+    );
+    assert!(
+        store
+            .record_federated_binding(&FederatedBindingRow {
+                attestation_id: [0xCE; 32],
+                jwks_kid: "k".repeat(257),
+                ..base
+            })
+            .is_err()
+    );
+
     drop(store);
     let _ = fs::remove_dir_all(&dir);
 }

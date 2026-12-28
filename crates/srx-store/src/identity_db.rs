@@ -22,7 +22,7 @@ const MAX_DEK_STANZA_BYTES: usize = 16_384;
 const MAX_FEDERATED_ISSUER_BYTES: usize = 512;
 const MAX_FEDERATED_SUBJECT_BYTES: usize = 256;
 const MAX_FEDERATED_AUDIENCE_BYTES: usize = 256;
-const MAX_FEDERATED_KID_BYTES: usize = 128;
+const MAX_FEDERATED_KID_BYTES: usize = 256;
 const MAX_FEDERATED_DID_WEB_BYTES: usize = 512;
 
 fn contains_recovery_kit_prefix(value: &str) -> bool {
