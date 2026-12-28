@@ -7302,3 +7302,137 @@ fn gpui_sublime_wave5l_indentation_eol_whitespace_word_wrap_and_bundle_settings(
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn workbench_tab_strip_gestures_hot_zone_and_dormant_chat_stream_pipeline() {
+    use crate::daemon::{BackendDriver, MockEchoBackendDriver};
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    // Orientation and auto-hide toggles sync UserSurfaceConfig and TabStripState.
+    assert_eq!(
+        view.tab_strip.orientation,
+        srx_kit::TabStripOrientation::Vertical
+    );
+    view.toggle_tab_strip_orientation();
+    assert_eq!(
+        view.tab_strip.orientation,
+        srx_kit::TabStripOrientation::Horizontal
+    );
+    assert_eq!(
+        view.workbench_surface_cfg.tabs_orientation,
+        srx_kit::TabStripOrientation::Horizontal
+    );
+    view.toggle_tab_strip_auto_hide();
+    assert!(view.workbench_surface_cfg.tabs_auto_hide);
+
+    // 2-finger swipe respects gestures_enabled, capsule lock, and kiosk TV.
+    view.workbench_surface_cfg.gestures_enabled = false;
+    assert_eq!(
+        view.apply_tab_strip_scroll(40.0, 2.0),
+        srx_kit::SwipeDecision::Ignore
+    );
+    view.workbench_surface_cfg.gestures_enabled = true;
+    assert_eq!(
+        view.apply_tab_strip_scroll(40.0, 2.0),
+        srx_kit::SwipeDecision::Reveal
+    );
+    assert!(view.tab_strip.revealed);
+
+    view.approval_capsule_open = true;
+    assert_eq!(
+        view.apply_tab_strip_scroll(-40.0, 2.0),
+        srx_kit::SwipeDecision::Ignore
+    );
+    assert!(view.tab_strip.revealed);
+    view.approval_capsule_open = false;
+    assert_eq!(
+        view.apply_tab_strip_scroll(-40.0, 2.0),
+        srx_kit::SwipeDecision::Dismiss
+    );
+    assert!(!view.tab_strip.revealed);
+
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    kiosk.toggle_tab_strip_orientation();
+    assert_eq!(
+        kiosk.tab_strip.orientation,
+        srx_kit::TabStripOrientation::Vertical
+    );
+    assert_eq!(
+        kiosk.apply_tab_strip_scroll(40.0, 2.0),
+        srx_kit::SwipeDecision::Ignore
+    );
+
+    // End-to-end MockEchoBackendDriver -> ChatStreamCoordinator -> IncrementalMarkdownDoc.
+    let coord = view.chat_stream.clone();
+    let driver = MockEchoBackendDriver::new();
+    driver
+        .subscribe_events(
+            0,
+            Box::new(move |ev| {
+                let _ = coord.push_event(ev, 100);
+            }),
+            None,
+        )
+        .unwrap_or_else(|e| panic!("subscribe: {e}"));
+    let _ = driver
+        .start_turn(&srx_proto::ChatPromptReq {
+            session_id: "s-1".to_owned(),
+            prompt: "check Result<Vec<T>, E> && a < b".to_owned(),
+            delivery: srx_proto::InboxDeliveryMode::Steer,
+            agent_mode: "build".to_owned(),
+            model_id: None,
+            attachments: Vec::new(),
+            btw: false,
+        })
+        .unwrap_or_else(|e| panic!("start_turn: {e}"));
+    let batch = view.drain_chat_stream_into_timeline();
+    assert!(!batch.events.is_empty());
+    assert!(view.chat_timeline.block_count() > 0);
+
+    // Composer preserves generics verbatim and respects IME Enter guard.
+    assert!(
+        !view
+            .chat_composer_model
+            .insert_text("Result<Vec<T>, E>")
+            .unwrap_or(true)
+    );
+    assert_eq!(view.chat_composer_model.text(), "Result<Vec<T>, E>");
+    view.chat_composer_model.set_ime_active(true);
+    assert!(
+        !view
+            .chat_composer_model
+            .should_submit_on_enter(false, false)
+    );
+
+    // ChromeLayoutSolver invariants at 768 px, 1280 px, and 200% Dynamic Type.
+    let narrow = srx_kit::ChromeLayoutSolver::solve(srx_kit::ChromeLayoutInput {
+        viewport_width_px: 768.0,
+        rail_width_px: 248.0,
+        fixed_right_chrome_px: 380.0,
+        dynamic_type_scale: 1.0,
+        is_macos: true,
+        is_fullscreen: false,
+        main_stage_is_split: false,
+        tab_count: 5,
+        orientation: srx_kit::TabStripOrientation::Horizontal,
+        visibility: srx_kit::TabStripVisibility::Pinned,
+    });
+    assert!(narrow.collapsed_to_pill);
+    assert_eq!(narrow.drag_corridor_px, srx_kit::MIN_DRAG_CORRIDOR_PX);
+
+    let scaled = srx_kit::ChromeLayoutSolver::solve(srx_kit::ChromeLayoutInput {
+        viewport_width_px: 1280.0,
+        rail_width_px: 248.0,
+        fixed_right_chrome_px: 308.0,
+        dynamic_type_scale: 2.0,
+        is_macos: true,
+        is_fullscreen: true,
+        main_stage_is_split: false,
+        tab_count: 4,
+        orientation: srx_kit::TabStripOrientation::Horizontal,
+        visibility: srx_kit::TabStripVisibility::AutoHide,
+    });
+    assert_eq!(scaled.top_bar_height_px, 80.0);
+    assert!(!scaled.top_hot_zone_enabled);
+}

@@ -251,6 +251,13 @@ pub struct SharbhDesktopView {
     pub media_preview_zoom: f32,
     pub media_pdf_page: usize,
     pub last_webview_health: Option<srx_proto::WebviewHealthResp>,
+    pub workbench_surface_cfg: crate::state::UserSurfaceConfig,
+    pub tab_strip: srx_kit::TabStripState,
+    pub swipe_tracker: crate::gpui::tabs::TwoFingerSwipeTracker,
+    pub edge_hot_zone: crate::gpui::tabs::EdgeHotZoneState,
+    pub chat_stream: crate::gpui::chat_stream::ChatStreamCoordinator,
+    pub chat_timeline: crate::gpui::markdown::IncrementalMarkdownDoc,
+    pub chat_composer_model: crate::gpui::composer::ComposerModel,
     #[allow(dead_code)]
     pub(crate) platform_subscriptions: Vec<Subscription>,
 }
@@ -504,6 +511,29 @@ impl SharbhDesktopView {
 
         let daemon_wakeup = std::sync::Arc::new(WakeupFlag::default());
         let bg_ipc = BgIpcDispatcher::new(std::sync::Arc::clone(&daemon_wakeup));
+        let workbench_surface_cfg = crate::state::UserSurfaceConfig::default();
+        let tab_strip = srx_kit::TabStripState {
+            orientation: workbench_surface_cfg.tabs_orientation,
+            visibility: if workbench_surface_cfg.tabs_auto_hide {
+                srx_kit::TabStripVisibility::AutoHide
+            } else {
+                srx_kit::TabStripVisibility::Pinned
+            },
+            kiosk_tv,
+            ..srx_kit::TabStripState::default()
+        };
+        let chat_wakeup_flag = std::sync::Arc::clone(&daemon_wakeup);
+        let chat_stream = crate::gpui::chat_stream::ChatStreamCoordinator::new(
+            crate::gpui::chat_stream::CHAT_COALESCE_DEFAULT_MS,
+            Some(std::sync::Arc::new(move || chat_wakeup_flag.notify())),
+        );
+        let chat_timeline_root = workspace
+            .root
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut chat_composer_model = crate::gpui::composer::ComposerModel::new();
+        chat_composer_model.set_send_on_enter(workbench_surface_cfg.send_on_enter);
         let boot_ms = u64::try_from(boot_start.elapsed().as_millis()).unwrap_or(0);
         shell.record_shell_boot_telemetry(boot_ms, boot_ms, layout_migration_outcome);
 
@@ -698,6 +728,13 @@ impl SharbhDesktopView {
             media_preview_zoom: 1.0,
             media_pdf_page: 0,
             last_webview_health: None,
+            workbench_surface_cfg,
+            tab_strip,
+            swipe_tracker: crate::gpui::tabs::TwoFingerSwipeTracker::default(),
+            edge_hot_zone: crate::gpui::tabs::EdgeHotZoneState::default(),
+            chat_stream,
+            chat_timeline: crate::gpui::markdown::IncrementalMarkdownDoc::new(chat_timeline_root),
+            chat_composer_model,
             platform_subscriptions: Vec::new(),
         };
         if let Some(dir) = view.shell.daemon_state_dir()
@@ -1154,6 +1191,16 @@ impl Render for SharbhDesktopView {
                     }
                 }),
             )
+            .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
+                if this.workbench_surface_cfg.gestures_enabled {
+                    let delta = ev.delta.pixel_delta(gpui::px(18.0));
+                    let decision =
+                        this.apply_tab_strip_scroll(f32::from(delta.x), f32::from(delta.y));
+                    if decision != srx_kit::SwipeDecision::Ignore {
+                        cx.notify();
+                    }
+                }
+            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 let ks = &event.keystroke;
                 // Smart clipboard handling inside focused editor canvas.
@@ -1284,13 +1331,42 @@ impl Render for SharbhDesktopView {
                 ));
         }
 
+        self.sync_tab_strip_guards();
         if !self.distraction_free {
-            root = root.child(crate::gpui::chrome::render_titlebar(
-                self,
-                window.is_fullscreen(),
-                viewport_w_f32,
-                cx,
-            ));
+            if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
+                let tab_labels: Vec<String> = if self.oc.sessions.is_empty() {
+                    vec!["Session".to_owned()]
+                } else {
+                    self.oc
+                        .sessions
+                        .iter()
+                        .take(12)
+                        .map(|s| s.title.clone())
+                        .collect()
+                };
+                let active_idx = self
+                    .oc
+                    .active_session_id
+                    .as_deref()
+                    .and_then(|sid| self.oc.sessions.iter().position(|s| s.session_id == sid))
+                    .unwrap_or(0);
+                root = root.child(crate::gpui::tabs::render_integrated_top_bar(
+                    self,
+                    viewport_w_f32,
+                    window.is_fullscreen(),
+                    self.tab_strip.orientation,
+                    &tab_labels,
+                    active_idx,
+                    cx,
+                ));
+            } else {
+                root = root.child(crate::gpui::chrome::render_titlebar(
+                    self,
+                    window.is_fullscreen(),
+                    viewport_w_f32,
+                    cx,
+                ));
+            }
         }
         root = root.child(middle);
         if !self.distraction_free {
@@ -1376,6 +1452,91 @@ impl Render for SharbhDesktopView {
             }
         }
         root.into_any_element()
+    }
+}
+
+impl SharbhDesktopView {
+    /// Synchronizes kiosk and `SafetyCapsule` lock flags onto `tab_strip` and `chat_stream`.
+    pub fn sync_tab_strip_guards(&mut self) {
+        self.tab_strip.kiosk_tv = self.shell.is_kiosk_tv();
+        self.tab_strip.safety_capsule_open = self.approval_capsule_open;
+        self.chat_stream.set_visibility(self.window_dormant, false);
+    }
+
+    /// Evaluates one horizontal 2-finger trackpad scroll sample against `tab_strip`.
+    pub fn apply_tab_strip_scroll(&mut self, dx_px: f32, dy_px: f32) -> srx_kit::SwipeDecision {
+        self.sync_tab_strip_guards();
+        self.swipe_tracker.on_scroll(
+            dx_px,
+            dy_px,
+            self.workbench_surface_cfg.gestures_enabled,
+            &mut self.tab_strip,
+        )
+    }
+
+    /// Toggles session-strip orientation between vertical and horizontal.
+    pub fn toggle_tab_strip_orientation(&mut self) {
+        let next = match self.tab_strip.orientation {
+            srx_kit::TabStripOrientation::Vertical => srx_kit::TabStripOrientation::Horizontal,
+            srx_kit::TabStripOrientation::Horizontal => srx_kit::TabStripOrientation::Vertical,
+        };
+        self.sync_tab_strip_guards();
+        self.tab_strip.set_orientation(next);
+        self.workbench_surface_cfg.tabs_orientation = self.tab_strip.orientation;
+    }
+
+    /// Toggles auto-hide behavior on the session strip.
+    pub fn toggle_tab_strip_auto_hide(&mut self) {
+        let next = match self.tab_strip.visibility {
+            srx_kit::TabStripVisibility::Pinned => srx_kit::TabStripVisibility::AutoHide,
+            srx_kit::TabStripVisibility::AutoHide => srx_kit::TabStripVisibility::Pinned,
+        };
+        self.sync_tab_strip_guards();
+        self.tab_strip.set_visibility(next);
+        self.workbench_surface_cfg.tabs_auto_hide =
+            self.tab_strip.visibility == srx_kit::TabStripVisibility::AutoHide;
+    }
+
+    /// Drains coalesced push events from `chat_stream` into `chat_timeline`.
+    pub fn drain_chat_stream_into_timeline(
+        &mut self,
+    ) -> crate::gpui::chat_stream::CoalescedChatBatch {
+        let batch = self.chat_stream.drain_batch();
+        for ev in &batch.events {
+            match &ev.kind {
+                srx_proto::ChatStreamEventKind::TextDelta { text } => {
+                    self.chat_timeline.push_delta(text);
+                }
+                srx_proto::ChatStreamEventKind::ReasoningDelta { text } => {
+                    let _ = self.chat_timeline.push_thinking("Thinking", text);
+                }
+                srx_proto::ChatStreamEventKind::ToolCallOutput {
+                    call_id,
+                    inline_output,
+                    total_bytes,
+                    ..
+                } => {
+                    let body = inline_output
+                        .clone()
+                        .unwrap_or_else(|| format!("[spilled to CAS: {total_bytes} B]"));
+                    let _ = self
+                        .chat_timeline
+                        .push_tool_output(format!("Tool {call_id}"), body);
+                }
+                srx_proto::ChatStreamEventKind::TurnCompleted { .. }
+                | srx_proto::ChatStreamEventKind::TurnCancelled
+                | srx_proto::ChatStreamEventKind::TurnFailed { .. } => {
+                    self.chat_timeline.seal_turn();
+                }
+                _ => {}
+            }
+        }
+        batch
+    }
+
+    /// Enables strict main-thread IPC assertions in debug and test builds.
+    pub fn enable_chat_stream_guard(&self) {
+        crate::gpui::chat_stream::enable_strict_main_thread_ipc_guard();
     }
 }
 
