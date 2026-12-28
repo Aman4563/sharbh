@@ -18,7 +18,8 @@ use srx_icons::{FileTint, OpticalSize, resolve_file_icon};
 use srx_kit::tv::{TV_OVERSCAN_PERCENT, TvFocusProfile, TvSanitizedView, canonical_wallboard_grid};
 use srx_kit::{
     AirgapSurfaceView, CANONICAL_SURFACE_DEFAULTS, DiffHunkRisk, FidelityProfile,
-    IdentityDetailView, IdentityStatusView, MeshBannerState, ProximitySurfaceView, UiDensity,
+    IdentityDetailView, IdentityStatusView, MeshBannerState, OpticalFrontierSurfaceView,
+    ProximitySurfaceView, UiDensity,
     classify_hunk_risk, density_metrics, format_ambient_usage_badge, morph_badge_radius_px,
     morph_card_radius_px, morph_control_radius_px, morph_inner_radius_px, morph_pill_radius_px,
     pill_padding_metrics,
@@ -2113,6 +2114,45 @@ pub fn render_proximity_disclosure_card_html(
         power = html_escape(&proximity.controller_power_disclosure),
         ttl = html_escape(&ttl_text),
         fallback = html_escape(&proximity.oversize_fallback_hint),
+    )
+}
+
+/// Renders a zero-JS, strict-CSP optical `SyncFrontier` card, failing closed on invalid input.
+pub fn render_optical_frontier_card_html(frontier: &OpticalFrontierSurfaceView) -> String {
+    if frontier.validate().is_err() {
+        return String::new();
+    }
+    let summary = frontier.summary_line();
+    let frames = format!("{}/{}", frontier.frame_count, frontier.frame_count);
+    let sig_status = if frontier.signature_verified {
+        "SIG:VERIFIED"
+    } else {
+        "SIG:UNVERIFIED"
+    };
+    let airgap_status = if frontier.airgap_enforced {
+        "AirgapLocal"
+    } else {
+        "Standard"
+    };
+    format!(
+        "<section class=\"card optical-frontier-card\" data-surface=\"optical-frontier\" role=\"region\" aria-label=\"Optical SyncFrontier\">\
+<h2>Optical SyncFrontier</h2>\
+<p class=\"muted\"><code>{summary}</code></p>\
+<dl class=\"kv\">\
+<dt>workspace_id</dt><dd><code>{ws}</code></dd>\
+<dt>repo_head_short</dt><dd><code>{head}</code></dd>\
+<dt>frames</dt><dd>{frames}</dd>\
+<dt>signature</dt><dd>{sig}</dd>\
+<dt>airgap</dt><dd>{airgap}</dd>\
+<dt>transport</dt><dd>Zero-RF optical QR transfer (no radio emitted).</dd>\
+</dl>\
+</section>\n",
+        summary = html_escape(&summary),
+        ws = html_escape(&frontier.workspace_id),
+        head = html_escape(&frontier.repo_head_short),
+        frames = html_escape(&frames),
+        sig = html_escape(sig_status),
+        airgap = html_escape(airgap_status),
     )
 }
 
@@ -7796,6 +7836,65 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(active_card.contains("srx bundle export --change &lt;id&gt;"));
         assert!(!active_card.contains("<form"));
         assert!(!active_card.contains("<script"));
+    }
+
+    #[test]
+    fn optical_frontier_card_renders_strict_csp_html_and_fails_closed() {
+        let verified = OpticalFrontierSurfaceView {
+            workspace_id: "ws-airgap-25".to_owned(),
+            repo_head_short: "0123456789ab".to_owned(),
+            frame_count: 1,
+            signature_verified: true,
+            airgap_enforced: true,
+        };
+        let html = render_optical_frontier_card_html(&verified);
+        assert!(html.contains("optical-frontier-card"));
+        assert!(html.contains("data-surface=\"optical-frontier\""));
+        assert!(html.contains("role=\"region\""));
+        assert!(html.contains("aria-label=\"Optical SyncFrontier\""));
+        assert!(html.contains("[QR:1/1 SIG:VERIFIED AIRGAP]"));
+        assert!(html.contains("ws-airgap-25"));
+        assert!(html.contains("0123456789ab"));
+        assert!(html.contains("SIG:VERIFIED"));
+        assert!(html.contains("AirgapLocal"));
+        let lower = html.to_ascii_lowercase();
+        assert!(!lower.contains("<script"));
+        assert!(!lower.contains("javascript:"));
+        assert!(!lower.contains("onload="));
+        assert!(!lower.contains("onclick="));
+
+        let unverified = OpticalFrontierSurfaceView {
+            workspace_id: "ws-lan-25".to_owned(),
+            repo_head_short: "abcdef01".to_owned(),
+            frame_count: 3,
+            signature_verified: false,
+            airgap_enforced: false,
+        };
+        let unverified_html = render_optical_frontier_card_html(&unverified);
+        assert!(unverified_html.contains("[QR:3/3 SIG:UNVERIFIED]"));
+        assert!(unverified_html.contains("SIG:UNVERIFIED"));
+        assert!(unverified_html.contains("Standard"));
+        assert!(!unverified_html.contains("AIRGAP"));
+
+        let forged_ws = OpticalFrontierSurfaceView {
+            workspace_id: "ws<script>".to_owned(),
+            ..verified.clone()
+        };
+        let forged_head = OpticalFrontierSurfaceView {
+            repo_head_short: "not-hex!".to_owned(),
+            ..verified.clone()
+        };
+        let zero_frames = OpticalFrontierSurfaceView {
+            frame_count: 0,
+            ..verified.clone()
+        };
+        let nine_frames = OpticalFrontierSurfaceView {
+            frame_count: 9,
+            ..verified
+        };
+        for invalid in [forged_ws, forged_head, zero_frames, nine_frames] {
+            assert!(render_optical_frontier_card_html(&invalid).is_empty());
+        }
     }
 
     #[test]
