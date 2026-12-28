@@ -49,7 +49,9 @@ use crate::daemon::{
     sync_daemon_pins, toggle_daemon_schedule, update_daemon_chat_session, update_daemon_run,
     update_daemon_settings, update_daemon_task, update_daemon_worktree_card,
     validate_blob_filter_name, validate_identity_hex_64, validate_identity_label,
-    validate_mesh_intent, voice_daemon_session, write_daemon_session,
+    validate_mesh_intent, viewport_daemon_close, viewport_daemon_frame_pull,
+    viewport_daemon_input_send, viewport_daemon_open, viewport_daemon_resume,
+    viewport_daemon_takeover, voice_daemon_session, write_daemon_session,
 };
 use crate::error::WebError;
 use crate::market::{
@@ -3605,6 +3607,234 @@ fn dispatch(
                     true,
                 ),
             )
+        }
+        ("GET", "/browser") => {
+            let sid = req
+                .query
+                .get("session")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty() && s.len() <= 64)
+                .unwrap_or("");
+            let msg = req
+                .query
+                .get("msg")
+                .map(|s| s.chars().take(128).collect::<String>());
+            let err_q = req
+                .query
+                .get("err")
+                .map(|s| s.chars().take(256).collect::<String>());
+            let mut session_opt: Option<srx_proto::ViewportSessionDto> = None;
+            let mut dirty_rect_count = 0usize;
+            let mut byte_len = 0u64;
+            let mut err_live: Option<String> = err_q;
+            if let Some(sd) = cfg.state_dir.as_deref()
+                && !sid.is_empty()
+            {
+                match viewport_daemon_frame_pull(
+                    sd,
+                    &srx_proto::ViewportFramePullReq {
+                        session_id: sid.to_owned(),
+                        actor_role: Some("Operator".to_owned()),
+                        surface_kind: Some(SurfaceKind::Web),
+                    },
+                ) {
+                    Ok(resp) => {
+                        dirty_rect_count = resp.dirty_rect_count;
+                        byte_len = resp.byte_len;
+                        session_opt = Some(resp.session);
+                    }
+                    Err(e) => {
+                        if err_live.is_none() {
+                            err_live = Some(e.to_string());
+                        }
+                    }
+                }
+            }
+            let html = crate::viewport::render_browser_takeover_page(
+                &crate::viewport::BrowserTakeoverViewModel {
+                    session: session_opt.as_ref(),
+                    dirty_rect_count,
+                    byte_len,
+                    status_message: msg.as_deref(),
+                    error_message: err_live.as_deref(),
+                    daemon_connected: cfg.state_dir.is_some(),
+                },
+            );
+            HttpResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/html; charset=utf-8",
+                headers: document_headers(),
+                body: html.into_bytes(),
+            }
+        }
+        (
+            "POST",
+            "/browser/open"
+            | "/browser/pull"
+            | "/browser/takeover"
+            | "/browser/input"
+            | "/browser/resume"
+            | "/browser/close",
+        ) => {
+            let authed_op = bearer_token(&req.headers)
+                .and_then(|tok| {
+                    auth.lock()
+                        .ok()
+                        .and_then(|mut a| a.get_session(tok, now_ns))
+                })
+                .is_some_and(|s| s.role == "Operator");
+            if !authed_op {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "viewport_mutation",
+                    "Observer",
+                    &req.path,
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden(
+                        "Browser takeover mutation requires Operator role.".to_owned(),
+                    ),
+                );
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Io(std::io::Error::new(
+                        std::io::ErrorKind::NotConnected,
+                        "Browser takeover requires connected srxd daemon.",
+                    )),
+                );
+            };
+            let form = parse_form(&req.body);
+            let sid = form
+                .get("session_id")
+                .map(|s| s.trim())
+                .unwrap_or("")
+                .to_owned();
+            let result: Result<String, WebError> = if sid.is_empty() || sid.len() > 64 {
+                Err(WebError::BadRequest(
+                    "session_id must be 1..=64 bytes.".to_owned(),
+                ))
+            } else {
+                match req.path.as_str() {
+                    "/browser/open" => {
+                        let url = form.get("url").map(|s| s.trim()).unwrap_or("").to_owned();
+                        let width = form.get("width").and_then(|s| s.parse::<u32>().ok());
+                        let height = form.get("height").and_then(|s| s.parse::<u32>().ok());
+                        viewport_daemon_open(
+                            sd,
+                            &srx_proto::ViewportSessionOpenReq {
+                                session_id: sid.clone(),
+                                url,
+                                width,
+                                height,
+                                actor_role: Some("Operator".to_owned()),
+                                surface_kind: Some(SurfaceKind::Web),
+                            },
+                        )
+                        .map(|_| format!("/browser?session={sid}&msg=opened"))
+                    }
+                    "/browser/pull" => viewport_daemon_frame_pull(
+                        sd,
+                        &srx_proto::ViewportFramePullReq {
+                            session_id: sid.clone(),
+                            actor_role: Some("Operator".to_owned()),
+                            surface_kind: Some(SurfaceKind::Web),
+                        },
+                    )
+                    .map(|_| format!("/browser?session={sid}&msg=pulled")),
+                    "/browser/takeover" => {
+                        let accept = form
+                            .get("accept")
+                            .map(|v| v == "true" || v == "1")
+                            .unwrap_or(false);
+                        viewport_daemon_takeover(
+                            sd,
+                            &srx_proto::ViewportTakeoverReq {
+                                session_id: sid.clone(),
+                                accept,
+                                actor_role: Some("Operator".to_owned()),
+                                surface_kind: Some(SurfaceKind::Web),
+                            },
+                        )
+                        .map(|_| {
+                            if accept {
+                                format!("/browser?session={sid}&msg=takeover_active")
+                            } else {
+                                format!("/browser?session={sid}&msg=takeover_requested")
+                            }
+                        })
+                    }
+                    "/browser/input" => {
+                        let kind = form.get("kind").map(|s| s.trim()).unwrap_or("").to_owned();
+                        let payload_json = form
+                            .get("payload_json")
+                            .map(String::as_str)
+                            .unwrap_or("{}")
+                            .to_owned();
+                        viewport_daemon_input_send(
+                            sd,
+                            &srx_proto::ViewportInputSendReq {
+                                session_id: sid.clone(),
+                                kind,
+                                payload_json,
+                                actor_role: Some("Operator".to_owned()),
+                                surface_kind: Some(SurfaceKind::Web),
+                            },
+                        )
+                        .map(|_| format!("/browser?session={sid}&msg=input_sent"))
+                    }
+                    "/browser/resume" => viewport_daemon_resume(
+                        sd,
+                        &srx_proto::ViewportTakeoverResumeReq {
+                            session_id: sid.clone(),
+                            actor_role: Some("Operator".to_owned()),
+                            surface_kind: Some(SurfaceKind::Web),
+                        },
+                    )
+                    .map(|_| format!("/browser?session={sid}&msg=resumed")),
+                    "/browser/close" => viewport_daemon_close(
+                        sd,
+                        &srx_proto::ViewportSessionCloseReq {
+                            session_id: sid.clone(),
+                            actor_role: Some("Operator".to_owned()),
+                            surface_kind: Some(SurfaceKind::Web),
+                        },
+                    )
+                    .map(|_| format!("/browser?session={sid}&msg=closed")),
+                    _ => Err(WebError::BadRequest(
+                        "Unknown browser takeover route.".to_owned(),
+                    )),
+                }
+            };
+            match result {
+                Ok(dest) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "viewport_mutation",
+                        "Operator",
+                        &req.path,
+                        "ALLOW",
+                    );
+                    HttpResponse::see_other(&dest)
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "viewport_mutation",
+                        "Operator",
+                        &req.path,
+                        "DENY",
+                    );
+                    HttpResponse::err_html(cfg.egress, &err)
+                }
+            }
         }
         ("GET", "/roam") => {
             let (mask, start_app) = if let Some(sd) = cfg.state_dir.as_deref() {

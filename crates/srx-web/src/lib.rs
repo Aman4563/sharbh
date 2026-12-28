@@ -21,6 +21,8 @@ pub mod security;
 pub mod server;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ui;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod viewport;
 pub mod wasm_abi;
 pub mod wasm_client;
 #[cfg(not(target_arch = "wasm32"))]
@@ -51,7 +53,9 @@ pub use daemon::{
     run_daemon_relay_probe, run_daemon_schedule_now, run_daemon_verify_self_test,
     sanitize_terminal_output, search_daemon_marketplace, spawn_daemon_session,
     spawn_daemon_subagent, start_daemon_loop, stop_daemon_blob_transfer, toggle_daemon_schedule,
-    update_daemon_run, update_daemon_settings, update_daemon_worktree_card, write_daemon_session,
+    update_daemon_run, update_daemon_settings, update_daemon_worktree_card, viewport_daemon_close,
+    viewport_daemon_frame_pull, viewport_daemon_input_send, viewport_daemon_open,
+    viewport_daemon_resume, viewport_daemon_takeover, write_daemon_session,
 };
 
 pub use error::WebError;
@@ -88,6 +92,8 @@ pub use ui::{
     render_tv_wallboard_with_ptc_trace, render_workspace_page, render_workspace_page_for_view,
     render_workspace_page_with_ptc_trace, theme_css_href,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use viewport::{BrowserTakeoverViewModel, render_browser_takeover_page};
 pub use wasm_abi::{
     MAX_WASM_IO_BYTES, RC_EDIT_FAILED, RC_INVALID_UTF8, RC_NO_CHANGE, RC_OK, RC_OUT_OF_RANGE,
     RC_POISONED, RC_REGEX_ERROR, RC_SERIALIZE_ERROR, RC_TOO_LARGE, RC_UNINIT,

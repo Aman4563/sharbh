@@ -42,12 +42,14 @@ use srx_proto::{
     ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq, ThreadCheckpointRecord,
     ThreadCheckpointRevertReq, ThreadCheckpointRevertResp, ThreadCreateReq, ThreadHandoffReq,
     ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq, ThreadRecord,
-    ThreadSwitchModelReq, UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp, VoiceSessionReq,
-    VoiceSessionResp, WebviewHealthResp, WebviewRestartReq, WebviewRestartResp,
-    WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerStartReq,
-    WorktreeCardUpdateReq, WorktreeCommitReq, WorktreeCommitResp, WorktreeCreateReq,
-    WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq, WorktreePrDraftResp, WorktreePushReq,
-    WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
+    ThreadSwitchModelReq, UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp,
+    ViewportFramePullReq, ViewportFramePullResp, ViewportInputSendReq, ViewportInputSendResp,
+    ViewportSessionCloseReq, ViewportSessionCloseResp, ViewportSessionDto, ViewportSessionOpenReq,
+    ViewportTakeoverReq, ViewportTakeoverResumeReq, VoiceSessionReq, VoiceSessionResp,
+    WebviewHealthResp, WebviewRestartReq, WebviewRestartResp, WorkDispatchRequest,
+    WorkDispatchResponse, WorkerDoneReq, WorkerStartReq, WorktreeCardUpdateReq, WorktreeCommitReq,
+    WorktreeCommitResp, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq,
+    WorktreePrDraftResp, WorktreePushReq, WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -1232,7 +1234,8 @@ mod unix {
         LocalRpcClient::connect_with_caps(
             &sock,
             SocketPlane::Client,
-            srx_proto::CapFlags::PTY_CURSOR_V1.bits(),
+            srx_proto::CapFlags::PTY_CURSOR_V1.bits()
+                | srx_proto::CapFlags::BROWSER_VIEWPORT_V1.bits(),
         )
         .map_err(|e| WebError::BadRequest(format!("srxd unavailable: {e}")))
     }
@@ -7231,6 +7234,62 @@ where
             "Daemon IPC is unavailable on this platform.".to_owned(),
         ))
     }
+}
+
+/// Opens a split-tier interactive browser viewport session via `srxd` (`0x0DA0`, `ADR-0037`).
+pub fn viewport_daemon_open(
+    state_dir: &Path,
+    req: &ViewportSessionOpenReq,
+) -> Result<ViewportSessionDto, WebError> {
+    call_daemon_roam_json(state_dir, srx_proto::CMD_VIEWPORT_SESSION_OPEN, Some(req))
+}
+
+/// Pulls the latest viewport frame metadata from `srxd` (`0x0DA1`, `ADR-0037`).
+pub fn viewport_daemon_frame_pull(
+    state_dir: &Path,
+    req: &ViewportFramePullReq,
+) -> Result<ViewportFramePullResp, WebError> {
+    call_daemon_roam_json(state_dir, srx_proto::CMD_VIEWPORT_FRAME_PULL, Some(req))
+}
+
+/// Sends a validated viewport input event via `srxd` (`0x0DA2`, `ADR-0037`).
+pub fn viewport_daemon_input_send(
+    state_dir: &Path,
+    req: &ViewportInputSendReq,
+) -> Result<ViewportInputSendResp, WebError> {
+    call_daemon_roam_json(state_dir, srx_proto::CMD_VIEWPORT_INPUT_SEND, Some(req))
+}
+
+/// Requests or accepts human takeover on an interactive viewport session (`0x0DA3`, `ADR-0037`).
+pub fn viewport_daemon_takeover(
+    state_dir: &Path,
+    req: &ViewportTakeoverReq,
+) -> Result<ViewportSessionDto, WebError> {
+    call_daemon_roam_json(
+        state_dir,
+        srx_proto::CMD_VIEWPORT_TAKEOVER_REQUEST,
+        Some(req),
+    )
+}
+
+/// Resumes agent control from an active or pending takeover session (`0x0DA4`, `ADR-0037`).
+pub fn viewport_daemon_resume(
+    state_dir: &Path,
+    req: &ViewportTakeoverResumeReq,
+) -> Result<ViewportSessionDto, WebError> {
+    call_daemon_roam_json(
+        state_dir,
+        srx_proto::CMD_VIEWPORT_TAKEOVER_RESUME,
+        Some(req),
+    )
+}
+
+/// Closes an interactive viewport session and reaps its resources (`0x0DA5`, `ADR-0037`).
+pub fn viewport_daemon_close(
+    state_dir: &Path,
+    req: &ViewportSessionCloseReq,
+) -> Result<ViewportSessionCloseResp, WebError> {
+    call_daemon_roam_json(state_dir, srx_proto::CMD_VIEWPORT_SESSION_CLOSE, Some(req))
 }
 
 #[cfg(test)]
