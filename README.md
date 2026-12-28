@@ -484,7 +484,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 
 <!-- srx:sync:start:readme_research_drawer -->
 * [principles/README.md](./principles/README.md) — 15 normative core principles (`P-01`–`P-15`), conflict precedence, and literature backing.
-* [dossiers/README.md](./dossiers/README.md) — Master index of 1004 tool dossiers, 3 workspace audits, and 23 `anomalyco` projects.
+* [dossiers/README.md](./dossiers/README.md) — Master index of 1004 tool dossiers, 3 Room A source-inspected audits, and 23 `anomalyco` projects.
 * [design/landscape.md](./design/landscape.md) — 16-track verdict ledger (`275 Supersede`, `64 Foundation`, `545 Interop`, `120 Disqualified`), crate audit, and threat model.
 * [features/README.md](./features/README.md) — 20 feature docs (`16` subsystem specs, `matrix.md`, `freeze.md`, `unified.md`, and `wishlist.md`).
 * [research/README.md](./research/README.md) — 452 verified academic papers (`catalog.yaml`, `papers.yaml`, `references.bib`, and 12 domain briefs).
@@ -504,6 +504,7 @@ The **Sharbh Trika** pairs [**Sharbh**](https://sharbh.dev/) (`sr` / `srx`, cent
 * [design/inference.md](./design/inference.md) — Local-first hybrid LLM inference (`ADR-0011`), `WeightCasStore`, and KV telemetry.
 * [design/quota.md](./design/quota.md) — Subscription quota tracking (`31 d`), sticky multi-account rotation, `TrustRing` policy, and `v0.1` minimal 3-tool canvas (`ADR-0030`).
 * [design/sovereignty.md](./design/sovereignty.md) — Hostile-takeover and copyright-claim defense across Sharbh, Shulni, and Prangri.
+* [design/labs.md](./design/labs.md) — External Room A reference corpus in `SharbhLabs`, `Tantrh` rival cleanup, and zero-code-reuse boundary.
 * [design/airgap.md](./design/airgap.md) — Zero-RF air-gap operation and offline transfer bundles.
 * [design/proximity.md](./design/proximity.md) — Orthogonal BLE 5 proximity mesh DTN for offline sync.
 * [design/swarm.md](./design/swarm.md) — Swarm command lifecycle, functional roles, and merge orchestration.

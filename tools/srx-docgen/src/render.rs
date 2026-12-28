@@ -90,7 +90,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
         ),
         "readme_research_drawer" => format!(
             "* [principles/README.md](./principles/README.md) — {p_count} normative core principles (`P-01`–`P-{p_count:02}`), conflict precedence, and literature backing.\n\
-             * [dossiers/README.md](./dossiers/README.md) — Master index of {total_d} tool dossiers, 3 workspace audits, and 23 `anomalyco` projects.\n\
+             * [dossiers/README.md](./dossiers/README.md) — Master index of {total_d} tool dossiers, 3 Room A source-inspected audits, and 23 `anomalyco` projects.\n\
              * [design/landscape.md](./design/landscape.md) — 16-track verdict ledger (`{sup} Supersede`, `{fnd} Foundation`, `{intp} Interop`, `{dis} Disqualified`), crate audit, and threat model.\n\
              * [features/README.md](./features/README.md) — {fdoc} feature docs (`{fsub}` subsystem specs, `matrix.md`, `freeze.md`, `unified.md`, and `wishlist.md`).\n\
              * [research/README.md](./research/README.md) — {papers} verified academic papers (`catalog.yaml`, `papers.yaml`, `references.bib`, and {briefs} domain briefs).\n\
@@ -110,6 +110,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * [design/inference.md](./design/inference.md) — Local-first hybrid LLM inference (`ADR-0011`), `WeightCasStore`, and KV telemetry.\n\
              * [design/quota.md](./design/quota.md) — Subscription quota tracking (`31 d`), sticky multi-account rotation, `TrustRing` policy, and `v0.1` minimal 3-tool canvas (`ADR-0030`).\n\
              * [design/sovereignty.md](./design/sovereignty.md) — Hostile-takeover and copyright-claim defense across Sharbh, Shulni, and Prangri.\n\
+             * [design/labs.md](./design/labs.md) — External Room A reference corpus in `SharbhLabs`, `Tantrh` rival cleanup, and zero-code-reuse boundary.\n\
              * [design/airgap.md](./design/airgap.md) — Zero-RF air-gap operation and offline transfer bundles.\n\
              * [design/proximity.md](./design/proximity.md) — Orthogonal BLE 5 proximity mesh DTN for offline sync.\n\
              * [design/swarm.md](./design/swarm.md) — Swarm command lifecycle, functional roles, and merge orchestration.\n\
@@ -217,6 +218,7 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
              * **Local-first hybrid inference (`ADR-0011`):** [design/inference.md](./design/inference.md)\n\
              * **Subscription quota and multi-account rotation (`ADR-0030`):** [design/quota.md](./design/quota.md)\n\
              * **Sovereignty and clean-room defense:** [design/sovereignty.md](./design/sovereignty.md)\n\
+             * **Room A reference corpus (`SharbhLabs`):** [design/labs.md](./design/labs.md)\n\
              * **Zero-RF air-gap bundles:** [design/airgap.md](./design/airgap.md)\n\
              * **BLE 5 proximity mesh:** [design/proximity.md](./design/proximity.md)\n\
              * **Swarm lifecycle and roles:** [design/swarm.md](./design/swarm.md)\n\

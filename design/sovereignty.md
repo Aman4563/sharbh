@@ -26,6 +26,7 @@ To match solo-founder execution at `0.0.1`, the architecture splits into two tie
 | Document or Location | Single-Source Scope |
 | :--- | :--- |
 | `design/sovereignty.md` (this document) | Technical, clean-room, provenance, governance, and security defense across `Tantrh` repositories. |
+| [labs.md](./labs.md) | External Room A reference corpus in `SharbhLabs`, `Tantrh` rival fork cleanup, zero-code-reuse isolation, and Zone 2 boundary. |
 | [business.md](./business.md) | Two-pillar commercial model, Trinity Artifact Taxonomy, commercial `SWOT`/`TCO`/`JTBD`/`FMEA`, and `sharbh-enterprise` wall. |
 | [gtm.md](./gtm.md) | Commercial Go-to-Market (`GTM`) strategy and acquisition channels (not duplicated here). |
 | [ADR-0019](../adr/0019-licensing.md) and [ADR-0020](../adr/0020-commercial.md) | Normative `Apache-2.0` cutover, `sn-base` `LLVM-exception`, DCO-only rule, `P-01` update, submodule allowlist, and zero-entitlement commercial boundary. |
@@ -208,6 +209,7 @@ GitHub Organizations, DNS registrars, and `crates.io` lack native cryptographic 
 * **Zone 1 (Clean-Room):** Code, specs, and tests superseding `Disqualified`, copyleft, source-available, or proprietary rivals (`zed`, proprietary ADEs). Input enters only via ASD-STE100 behavioral specifications and black-box `Bucket D` acceptance tests (holdout behavioral tests isolated from agent authoring).
 * **Zone 2 (Attributed Permissive Upstream):** Audited permissive dependencies (`Apache-2.0`, `MIT`, `BSD`, `ISC`, `CC0-1.0`), patched `vendor/` crates, legacy `Lucide` icons (until [icons.md](./icons.md) completes cutover), and selectively adapted `rscode` (`Apache-2.0`, per [sharbh.md](./sharbh.md)) modules in `crates/srx-editor/src/diff.rs` and `crates/srx-editor/src/tokens.rs`.
 * **Honest Clean-Room Limit:** A solo founder reading rival code in Room A and writing Rust in Room B is procedural risk reduction, not legal clean-room immunity (which requires separate personnel). Spec-only prompts also do not eliminate LLM memorization risk.
+* **Room A Reference Corpus (`SharbhLabs`):** External zero-commit rival forks live in `SharbhLabs` and mount ephemerally under `SRX_ROOM_A_DIR` outside `Tantrh` workspaces ([labs.md](./labs.md)). Zero code crosses from `SharbhLabs` or Room A into `Tantrh/sharbh`. `SharbhLabs` stays excluded from `Tantrh/.github` `org-parity-audit.yml` and separate from `ADR-0019` Zone 2.
 
 #### 3.2 Submodule Eviction and Identity Remediation
 

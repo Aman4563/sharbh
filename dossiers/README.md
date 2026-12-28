@@ -49,13 +49,15 @@
 
 ---
 
-## Checked-Out Workspace Repositories (3 Source-Inspected Audits)
+## Room A Source-Inspected Audits (3 Snapshots)
+
+These audits inspect ephemeral Room A snapshots outside the workspace per [design/labs.md](../design/labs.md).
 
 | Repository | Dossier | License Status | Verdict | Key Note |
 | :--- | :--- | :--- | :--- | :--- |
-| `opencode/` | [opencode](./opencode/README.md) | **MIT** | **Supersede** | v2.6.4 TS/Bun + 4 Rust workspaces (`opencode-ai`, `opencode-pty`, `desktop`, `cli-rs`); no LSP runtime in v2.6.4 |
-| `rscode/` | [rscode](./rscode/README.md) | **Apache-2.0** (VS Code MIT `NOTICE.txt`) | **Supersede** | **NOT an ADE** — removed all AI/agents/MCP/remote; proves Electron-free Rust GPU editor speed (`234 MiB`) |
-| `orca/` | [orca](./orca/README.md) | **MIT** (`cloud/` private connectors) | **Supersede** | v1.4.214 Electron/34k TS + Rust `orca-terminal-host`/CoW clone; zero local merge queue, default Full Access |
+| `anomalyco/opencode` | [opencode](./opencode/README.md) | **MIT** | **Supersede** | v2.6.4 TS/Bun + 4 Rust workspaces (`opencode-ai`, `opencode-pty`, `desktop`, `cli-rs`); no LSP runtime in v2.6.4 |
+| `rokartur/rscode` | [rscode](./rscode/README.md) | **Apache-2.0** (VS Code MIT `NOTICE.txt`) | **Supersede** | **NOT an ADE** — removed all AI/agents/MCP/remote; proves Electron-free Rust GPU editor speed (`234 MiB`) |
+| `stablyai/orca` | [orca](./orca/README.md) | **MIT** (`cloud/` private connectors) | **Supersede** | v1.4.214 Electron/34k TS + Rust `orca-terminal-host`/CoW clone; zero local merge queue, default Full Access |
 
 ---
 

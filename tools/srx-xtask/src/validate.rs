@@ -11,6 +11,7 @@ pub fn run_with_options(repo_root: &Path, strict: bool) -> Result<(), String> {
     check_github_script_policy(repo_root, &mut errors);
     check_toml_files(repo_root, &mut errors);
     check_workspace_hygiene(repo_root, &mut errors);
+    check_manifest_path_containment(repo_root, &mut errors);
     check_cleanroom_assets(repo_root, &mut errors);
     check_wxs_manifest(repo_root, &mut errors);
     check_brand_svgs(repo_root, &mut errors);
@@ -1710,6 +1711,278 @@ fn check_cleanroom_assets(repo_root: &Path, errors: &mut Vec<String>) {
                     "deny.toml must scope `zlib-rs` strictly to `allow = [\"Zlib\"]` (P-01)."
                         .to_owned(),
                 );
+            }
+        }
+        check_deny_sources_no_git(&active, errors);
+    }
+}
+
+fn allow_org_inline_has_entries(body: &str) -> bool {
+    body.contains('"')
+        || body.contains('\'')
+        || body
+            .split('[')
+            .skip(1)
+            .filter_map(|part| part.split(']').next())
+            .any(|inner| inner.chars().any(|c| !c.is_ascii_whitespace() && c != ','))
+}
+
+fn check_deny_sources_no_git(active: &str, errors: &mut Vec<String>) {
+    let mut section = String::new();
+    let mut in_allow_git = false;
+    let mut allow_git_nonempty = false;
+    let mut in_allow_org_inline = false;
+    let mut allow_org_nonempty = false;
+    let mut in_allow_org_array = false;
+
+    for raw_line in active.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if in_allow_git {
+            if let Some((body, _)) = trimmed.split_once(']') {
+                if body.chars().any(|c| !c.is_ascii_whitespace() && c != ',') {
+                    allow_git_nonempty = true;
+                }
+                if allow_git_nonempty {
+                    errors.push(
+                        "deny.toml [sources] must keep `allow-git = []` empty (P-01 / design/labs.md)."
+                            .to_owned(),
+                    );
+                }
+                in_allow_git = false;
+                allow_git_nonempty = false;
+            } else if trimmed
+                .chars()
+                .any(|c| !c.is_ascii_whitespace() && c != ',')
+            {
+                allow_git_nonempty = true;
+            }
+            continue;
+        }
+        if in_allow_org_inline {
+            if let Some((body, _)) = trimmed.split_once('}') {
+                if allow_org_inline_has_entries(body) {
+                    allow_org_nonempty = true;
+                }
+                if allow_org_nonempty {
+                    errors.push(
+                        "deny.toml [sources] must not allow external Git organizations via `allow-org` (P-01 / design/labs.md)."
+                            .to_owned(),
+                    );
+                }
+                in_allow_org_inline = false;
+                allow_org_nonempty = false;
+            } else if allow_org_inline_has_entries(trimmed) {
+                allow_org_nonempty = true;
+            }
+            continue;
+        }
+        if in_allow_org_array {
+            if let Some((body, _)) = trimmed.split_once(']') {
+                if body.chars().any(|c| !c.is_ascii_whitespace() && c != ',') {
+                    allow_org_nonempty = true;
+                }
+                if allow_org_nonempty {
+                    errors.push(
+                        "deny.toml [sources.allow-org] must stay empty (P-01 / design/labs.md)."
+                            .to_owned(),
+                    );
+                }
+                in_allow_org_array = false;
+                allow_org_nonempty = false;
+            } else if trimmed
+                .chars()
+                .any(|c| !c.is_ascii_whitespace() && c != ',')
+            {
+                allow_org_nonempty = true;
+            }
+            continue;
+        }
+
+        if let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            section = inner.trim().to_owned();
+            continue;
+        }
+        let Some((lhs, rhs)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let key = lhs.trim();
+        let val = rhs.trim();
+
+        if section == "sources" {
+            if key == "allow-git" {
+                if let Some(rest) = val.strip_prefix('[') {
+                    if let Some((body, _)) = rest.split_once(']') {
+                        if body.chars().any(|c| !c.is_ascii_whitespace() && c != ',') {
+                            errors.push(
+                                "deny.toml [sources] must keep `allow-git = []` empty (P-01 / design/labs.md)."
+                                    .to_owned(),
+                            );
+                        }
+                    } else {
+                        in_allow_git = true;
+                        allow_git_nonempty =
+                            rest.chars().any(|c| !c.is_ascii_whitespace() && c != ',');
+                    }
+                } else if !val.is_empty() {
+                    errors.push(
+                        "deny.toml [sources] must keep `allow-git = []` empty (P-01 / design/labs.md)."
+                            .to_owned(),
+                    );
+                }
+            } else if key == "allow-org" {
+                if let Some(rest) = val.strip_prefix('{') {
+                    if let Some((body, _)) = rest.split_once('}') {
+                        if allow_org_inline_has_entries(body) {
+                            errors.push(
+                                "deny.toml [sources] must not allow external Git organizations via `allow-org` (P-01 / design/labs.md)."
+                                    .to_owned(),
+                            );
+                        }
+                    } else {
+                        in_allow_org_inline = true;
+                        allow_org_nonempty = allow_org_inline_has_entries(rest);
+                    }
+                } else if !val.is_empty() {
+                    errors.push(
+                        "deny.toml [sources] must not allow external Git organizations via `allow-org` (P-01 / design/labs.md)."
+                            .to_owned(),
+                    );
+                }
+            }
+        } else if section == "sources.allow-org" || section.starts_with("sources.allow-org.") {
+            if let Some(rest) = val.strip_prefix('[') {
+                if let Some((body, _)) = rest.split_once(']') {
+                    if body.chars().any(|c| !c.is_ascii_whitespace() && c != ',') {
+                        errors.push(
+                            "deny.toml [sources.allow-org] must stay empty (P-01 / design/labs.md)."
+                                .to_owned(),
+                        );
+                    }
+                } else {
+                    in_allow_org_array = true;
+                    allow_org_nonempty = rest.chars().any(|c| !c.is_ascii_whitespace() && c != ',');
+                }
+            } else if !val.is_empty() {
+                errors.push(
+                    "deny.toml [sources.allow-org] must stay empty (P-01 / design/labs.md)."
+                        .to_owned(),
+                );
+            }
+        }
+    }
+}
+
+fn manifest_path_escapes_root(manifest_rel: &str, raw_path: &str) -> bool {
+    let norm = raw_path.replace('\\', "/");
+    let bytes = norm.as_bytes();
+    if norm.is_empty()
+        || norm.starts_with('/')
+        || norm.starts_with('~')
+        || norm.contains('$')
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+    {
+        return true;
+    }
+    let mut depth = manifest_rel.rsplit_once('/').map_or(0usize, |(parent, _)| {
+        parent
+            .split('/')
+            .filter(|seg| !seg.is_empty() && *seg != ".")
+            .count()
+    });
+    for seg in norm.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if depth == 0 {
+                    return true;
+                }
+                depth -= 1;
+            }
+            _ => depth += 1,
+        }
+    }
+    false
+}
+
+fn check_manifest_path_containment(repo_root: &Path, errors: &mut Vec<String>) {
+    let mut manifests = Vec::new();
+    for rel in ["Cargo.toml", "fuzz/Cargo.toml"] {
+        let p = repo_root.join(rel);
+        if let Ok(meta) = fs::symlink_metadata(&p)
+            && !meta.file_type().is_symlink()
+            && meta.is_file()
+        {
+            manifests.push((rel.to_owned(), p));
+        }
+    }
+    for root_name in ["crates", "tools"] {
+        let base = repo_root.join(root_name);
+        let Ok(base_meta) = fs::symlink_metadata(&base) else {
+            continue;
+        };
+        if base_meta.file_type().is_symlink() || !base_meta.is_dir() {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&base) else {
+            continue;
+        };
+        let mut dirs: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        dirs.sort();
+        for dir in dirs {
+            let Ok(dmeta) = fs::symlink_metadata(&dir) else {
+                continue;
+            };
+            if dmeta.file_type().is_symlink() || !dmeta.is_dir() {
+                continue;
+            }
+            let manifest = dir.join("Cargo.toml");
+            if let Ok(mmeta) = fs::symlink_metadata(&manifest)
+                && !mmeta.file_type().is_symlink()
+                && mmeta.is_file()
+            {
+                let rel = manifest
+                    .strip_prefix(repo_root)
+                    .unwrap_or(&manifest)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                manifests.push((rel, manifest));
+            }
+        }
+    }
+
+    for (rel, path) in manifests {
+        let text = match crate::dispatch::read_regular_utf8_capped(&path, MAX_MANIFEST_BYTES) {
+            Ok(t) => t,
+            Err(e) => {
+                errors.push(format!("Cannot read manifest '{rel}': {e}"));
+                continue;
+            }
+        };
+        let mut section = String::new();
+        for (idx, raw_line) in text.lines().enumerate() {
+            let line = strip_toml_comment(raw_line).trim();
+            if line.is_empty() {
+                continue;
+            }
+            if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                section = inner.trim().to_owned();
+                continue;
+            }
+            let in_dep_section =
+                is_k_inv_15_dep_section(&section) || k_inv_15_dep_table_crate(&section).is_some();
+            if !in_dep_section {
+                continue;
+            }
+            if let Some(raw_path) = extract_toml_string_field(line, "path")
+                && manifest_path_escapes_root(&rel, raw_path)
+            {
+                errors.push(format!(
+                    "Manifest '{rel}:{}' declares escaping dependency path '{raw_path}' outside repository root (P-01 / design/labs.md).",
+                    idx + 1
+                ));
             }
         }
     }
@@ -4987,6 +5260,123 @@ mod validate_hardening_tests {
         assert!(
             sku_errs.iter().any(|m| m.contains("gated_m4")),
             "expected gated_m4 error for mandrh: {sku_errs:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn deny_sources_rejects_nonempty_allow_git_and_allow_org() {
+        for clean in [
+            "[sources]\nunknown-registry = \"deny\"\nunknown-git = \"deny\"\n",
+            "[sources]\nunknown-git = \"deny\"\nallow-git = []\n",
+            "[sources]\nunknown-git = \"deny\"\nallow-git = [\n]\nallow-org = { github = [] }\n",
+            "[sources]\nunknown-git = \"deny\"\n[sources.allow-org]\ngithub = []\n",
+        ] {
+            let mut errs = Vec::new();
+            super::check_deny_sources_no_git(clean, &mut errs);
+            assert!(errs.is_empty(), "expected clean deny.toml, got: {errs:?}");
+        }
+
+        for (bad, needle) in [
+            (
+                "[sources]\nallow-git = [\"https://github.com/SharbhLabs/opencode\"]\n",
+                "allow-git = []",
+            ),
+            (
+                "[sources]\nallow-git = [\n  \"https://github.com/SharbhLabs/zed\"\n]\n",
+                "allow-git = []",
+            ),
+            (
+                "[sources]\nallow-org = { github = [\"SharbhLabs\"] }\n",
+                "allow-org",
+            ),
+            (
+                "[sources.allow-org]\ngithub = [\"SharbhLabs\"]\n",
+                "sources.allow-org",
+            ),
+            (
+                "[sources.allow-org]\ngithub = [\n  \"SharbhLabs\"\n]\n",
+                "sources.allow-org",
+            ),
+        ] {
+            let mut errs = Vec::new();
+            super::check_deny_sources_no_git(bad, &mut errs);
+            assert!(
+                errs.iter().any(|e| e.contains(needle)),
+                "expected error containing '{needle}' for:\n{bad}\ngot: {errs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn manifest_path_containment_allows_internal_and_rejects_escaping_paths()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-path-contain")?;
+        for rel in ["fuzz", "crates/srx-ui", "tools/srx-xtask"] {
+            fs::create_dir_all(dir.join(rel))?;
+        }
+        fs::write(
+            dir.join("Cargo.toml"),
+            "[workspace]\n[workspace.dependencies]\nsrx-proto = { path = \"crates/srx-proto\" }\n",
+        )?;
+        fs::write(
+            dir.join("fuzz/Cargo.toml"),
+            "[package]\nname = \"f\"\n[dependencies]\nsrx-proto = { path = \"../crates/srx-proto\" }\n",
+        )?;
+        fs::write(
+            dir.join("crates/srx-ui/Cargo.toml"),
+            "[package]\nname = \"srx-ui\"\n[[bin]]\nname = \"ui\"\npath = \"src/main.rs\"\n[dependencies]\nsrx-proto = { path = \"../srx-proto\" }\n[patch.crates-io]\ngpui = { path = \"../../vendor/gpui_platform_apple\" }\n",
+        )?;
+        fs::write(
+            dir.join("tools/srx-xtask/Cargo.toml"),
+            "[package]\nname = \"srx-xtask\"\n[dependencies]\nsrx-proto = { path = \"../../crates/srx-proto\" }\n",
+        )?;
+        let mut errs = Vec::new();
+        super::check_manifest_path_containment(&dir, &mut errs);
+        assert!(errs.is_empty(), "expected clean manifests, got: {errs:?}");
+
+        fs::create_dir_all(dir.join("crates/srx-bad"))?;
+        fs::create_dir_all(dir.join("tools/srx-bad"))?;
+        fs::write(
+            dir.join("Cargo.toml"),
+            "[workspace.dependencies]\nopencode = { path = \"../room-a/opencode\" }\n[patch.crates-io]\nrscode = { path = \"~/room-a/rscode\" }\n",
+        )?;
+        fs::write(
+            dir.join("fuzz/Cargo.toml"),
+            "[dependencies]\nopencode = { path = \"../../room-a/opencode\" }\n",
+        )?;
+        fs::write(
+            dir.join("crates/srx-bad/Cargo.toml"),
+            "[dependencies]\nzed = { path = \"../../../room-a/zed\" }\nenvdep = { path = \"$SRX_ROOM_A_DIR/opencode\" }\n",
+        )?;
+        fs::write(
+            dir.join("tools/srx-bad/Cargo.toml"),
+            "[dependencies.orca]\npath = \"/Volumes/RoomA/orca\"\n",
+        )?;
+        let mut bad_errs = Vec::new();
+        super::check_manifest_path_containment(&dir, &mut bad_errs);
+        for needle in [
+            "../room-a/opencode",
+            "~/room-a/rscode",
+            "../../room-a/opencode",
+            "../../../room-a/zed",
+            "$SRX_ROOM_A_DIR/opencode",
+            "/Volumes/RoomA/orca",
+        ] {
+            assert!(
+                bad_errs.iter().any(|e| e.contains(needle)),
+                "expected error containing '{needle}', got: {bad_errs:?}"
+            );
+        }
+
+        let live_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut live_errs = Vec::new();
+        super::check_manifest_path_containment(&live_root, &mut live_errs);
+        assert!(
+            live_errs.is_empty(),
+            "live repo must pass path containment: {live_errs:?}"
         );
 
         let _ = fs::remove_dir_all(&dir);

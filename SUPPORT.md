@@ -29,6 +29,7 @@ Sharbh holds pre-code architecture specifications at version `0.0.1`. Read the d
 * **Local-first hybrid inference (`ADR-0011`):** [design/inference.md](./design/inference.md)
 * **Subscription quota and multi-account rotation (`ADR-0030`):** [design/quota.md](./design/quota.md)
 * **Sovereignty and clean-room defense:** [design/sovereignty.md](./design/sovereignty.md)
+* **Room A reference corpus (`SharbhLabs`):** [design/labs.md](./design/labs.md)
 * **Zero-RF air-gap bundles:** [design/airgap.md](./design/airgap.md)
 * **BLE 5 proximity mesh:** [design/proximity.md](./design/proximity.md)
 * **Swarm lifecycle and roles:** [design/swarm.md](./design/swarm.md)
