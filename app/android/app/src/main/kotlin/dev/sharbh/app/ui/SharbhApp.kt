@@ -5136,6 +5136,15 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                         }
                     }) { Text("Add Note") }
                     OutlinedButton(onClick = {
+                        val note = canvasNote.ifBlank { "Mobile box" }
+                        canvasNote = ""
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { client.canvasOp("global", "append", note, 1) }
+                                .onSuccess { refreshTick++ }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text("+ Box") }
+                    OutlinedButton(onClick = {
                         scope.launch(Dispatchers.IO) {
                             runCatching { client.canvasOp("global", "undo", "") }
                                 .onSuccess { refreshTick++ }
@@ -5476,6 +5485,20 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                                 .onFailure { notice = it.message }
                         }
                     }) { Text(if (docOutline) "Full" else "Outline") }
+                }
+                doc.headings.take(6).forEach { heading ->
+                    OutlinedButton(onClick = {
+                        val title = docTitle ?: return@OutlinedButton
+                        val sec = heading.trimStart('#').trim()
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { client.fetchRoamDocs(title, false, sec) }
+                                .onSuccess {
+                                    docOutline = false
+                                    docPreview = it
+                                }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text(heading) }
                 }
                 Text(doc.body.take(400), style = MaterialTheme.typography.bodySmall)
             }

@@ -1824,14 +1824,14 @@ class GatewayClient(
         return RoamOnboardingDto.fromJson(JSONObject(postRaw("/api/v1/roam/onboarding", body)))
     }
 
-    fun canvasOp(placeId: String = "global", action: String = "list", text: String = ""): String {
+    fun canvasOp(placeId: String = "global", action: String = "list", text: String = "", tool: Int = 5): String {
         ensureWritable()
         val payload = if (text.isEmpty()) "" else JSONObject().put("text", text).toString()
         val body = JSONObject()
             .put("place_id", placeId)
             .put("author_id", "android-mobile")
             .put("action", action)
-            .put("tool", 2)
+            .put("tool", tool)
             .put("payload_json", payload)
             .put("is_tv_kiosk", false)
         return postRaw("/api/v1/roam/canvas", body)
@@ -1873,8 +1873,11 @@ class GatewayClient(
         return postRaw("/api/v1/roam/presence", body)
     }
 
-    fun fetchRoamDocs(doc: String, outline: Boolean = false): RoamDocsRespDto {
+    fun fetchRoamDocs(doc: String, outline: Boolean = false, section: String? = null): RoamDocsRespDto {
         val body = JSONObject().put("doc", doc).put("outline", outline)
+        if (!section.isNullOrBlank()) {
+            body.put("section", section)
+        }
         return RoamDocsRespDto.fromJson(JSONObject(postRaw("/api/v1/roam/docs", body)))
     }
 

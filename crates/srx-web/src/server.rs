@@ -5389,10 +5389,21 @@ fn dispatch(
             }
         }
         ("GET", "/places") => {
-            let show_all = req
-                .query
-                .get("all")
-                .is_some_and(|v| v == "1" || v == "true");
+            let show_all = match req.query.get("all").map(String::as_str) {
+                Some("1") | Some("true") => true,
+                Some("0") | Some("false") => false,
+                _ => cfg
+                    .state_dir
+                    .as_deref()
+                    .and_then(|sd| {
+                        crate::daemon::call_daemon_roam_json::<
+                            (),
+                            srx_proto::AntigravitySettingsDto,
+                        >(sd, srx_proto::CMD_SETTINGS_GET, None)
+                        .ok()
+                    })
+                    .is_some_and(|s| s.roam_show_all_things),
+            };
             let include_archived = req
                 .query
                 .get("archived")
@@ -5606,13 +5617,23 @@ fn dispatch(
             }
         }
         ("GET", "/canvas") => {
+            let place_id = req
+                .query
+                .get("place")
+                .map(|s| s.trim())
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+                })
+                .unwrap_or("global");
             let html = if let Some(sd) = cfg.state_dir.as_deref()
                 && let Ok(ops) =
                     crate::daemon::call_daemon_roam_json::<_, Vec<srx_proto::RoamCanvasOpDto>>(
                         sd,
                         srx_proto::CMD_ROAM_CANVAS_OP,
                         Some(&srx_proto::RoamCanvasOpReq {
-                            place_id: "global".to_owned(),
+                            place_id: place_id.to_owned(),
                             author_id: "web".to_owned(),
                             action: "list".to_owned(),
                             tool: srx_proto::RoamCanvasTool::Text,
@@ -5620,7 +5641,19 @@ fn dispatch(
                             is_tv_kiosk: false,
                         }),
                     ) {
-                crate::roam::render_roam_canvas_live(&ops)
+                let places =
+                    crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceListResp>(
+                        sd,
+                        srx_proto::CMD_ROAM_PLACE_LIST,
+                        Some(&srx_proto::RoamPlaceListReq {
+                            include_archived: false,
+                            include_config_things: false,
+                            limit: 100,
+                        }),
+                    )
+                    .map(|r| r.places)
+                    .unwrap_or_default();
+                crate::roam::render_roam_canvas_live(place_id, &places, &ops)
             } else {
                 crate::roam::render_roam_canvas()
             };
@@ -5663,6 +5696,16 @@ fn dispatch(
         }
         ("GET", "/search") => {
             let q = req.query.get("q").map(String::as_str).unwrap_or("");
+            let place_filter = req
+                .query
+                .get("place")
+                .map(|s| s.trim())
+                .unwrap_or("");
+            let place_id = if place_filter.is_empty() {
+                None
+            } else {
+                Some(place_filter.to_owned())
+            };
             let html = if !q.is_empty()
                 && let Some(sd) = cfg.state_dir.as_deref()
                 && let Ok(resp) =
@@ -5671,11 +5714,11 @@ fn dispatch(
                         srx_proto::CMD_ROAM_SEARCH_MESSAGES,
                         Some(&srx_proto::RoamSearchMessagesReq {
                             query: q.to_owned(),
-                            place_id: None,
+                            place_id,
                             limit: 50,
                         }),
                     ) {
-                crate::roam::render_roam_search_live(q, &resp.hits)
+                crate::roam::render_roam_search_live(q, place_filter, &resp.hits)
             } else {
                 crate::roam::render_roam_search(q)
             };
@@ -6251,6 +6294,21 @@ fn dispatch(
                         Some("eraser") => srx_proto::RoamCanvasTool::Eraser,
                         _ => srx_proto::RoamCanvasTool::Text,
                     };
+                    let raw_place = form
+                        .get("place_id")
+                        .map(|s| s.trim())
+                        .filter(|s| {
+                            !s.is_empty()
+                                && s.bytes().all(|b| {
+                                    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')
+                                })
+                        })
+                        .unwrap_or("global");
+                    let redir = if raw_place == "global" {
+                        "/canvas".to_owned()
+                    } else {
+                        format!("/canvas?place={raw_place}")
+                    };
                     match payload_res {
                         Ok(payload_json) => crate::daemon::call_daemon_roam_json::<
                             _,
@@ -6259,7 +6317,7 @@ fn dispatch(
                             sd,
                             srx_proto::CMD_ROAM_CANVAS_OP,
                             Some(&srx_proto::RoamCanvasOpReq {
-                                place_id: "global".to_owned(),
+                                place_id: raw_place.to_owned(),
                                 author_id: "web-operator".to_owned(),
                                 action: action.to_owned(),
                                 tool,
@@ -6267,7 +6325,7 @@ fn dispatch(
                                 is_tv_kiosk: false,
                             }),
                         )
-                        .map(|_| "/canvas".to_owned()),
+                        .map(|_| redir),
                         Err(e) => Err(e),
                     }
                 }

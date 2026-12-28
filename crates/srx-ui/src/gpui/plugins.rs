@@ -1115,18 +1115,25 @@ pub fn render_live_daemon_plugins_section(
                             .text_color(rgba8(chrome.fg_primary))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                let next = match this.roam.workspace.chat_mode {
-                                    srx_proto::RoamChatMode::Auto => {
-                                        srx_proto::RoamChatMode::People
-                                    }
-                                    srx_proto::RoamChatMode::People => {
-                                        srx_proto::RoamChatMode::Agent
-                                    }
-                                    srx_proto::RoamChatMode::Agent => srx_proto::RoamChatMode::Auto,
-                                };
-                                this.roam.set_chat_mode(next);
-                                this.status_message = format!("Roam chat mode: {next:?}");
-                                cx.notify();
+                                if !this.shell.is_kiosk_tv() {
+                                    let (next, mode_str) = match this.roam.workspace.chat_mode {
+                                        srx_proto::RoamChatMode::Auto => {
+                                            (srx_proto::RoamChatMode::People, "people")
+                                        }
+                                        srx_proto::RoamChatMode::People => {
+                                            (srx_proto::RoamChatMode::Agent, "agent")
+                                        }
+                                        srx_proto::RoamChatMode::Agent => {
+                                            (srx_proto::RoamChatMode::Auto, "auto")
+                                        }
+                                    };
+                                    this.roam.set_chat_mode(next);
+                                    this.settings_desk.model.roam_chat_mode_default =
+                                        mode_str.to_owned();
+                                    this.persist_settings_to_daemon();
+                                    this.status_message = format!("Roam chat mode: {next:?}");
+                                    cx.notify();
+                                }
                             }))
                             .child(match view.roam.workspace.chat_mode {
                                 srx_proto::RoamChatMode::Auto => "Mode: Auto",
@@ -1640,6 +1647,51 @@ pub fn render_live_daemon_plugins_section(
                     }))
                     .child("+ Widget"),
             )
+            .child({
+                let role_place = active_place.clone();
+                div()
+                    .id("roam-role-editor-btn")
+                    .px_2()
+                    .py(gpui::px(1.0))
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(dir) = this.shell.daemon_state_dir() {
+                            let req = srx_proto::RoamRoleSetReq {
+                                place_id: role_place.clone(),
+                                principal_id: "desktop-user".to_owned(),
+                                principal_kind: "User".to_owned(),
+                                role: srx_proto::RoamRole::Editor,
+                                is_tv_kiosk: false,
+                                ..srx_proto::RoamRoleSetReq::default()
+                            };
+                            spawn_plugin_rpc(
+                                cx,
+                                move || {
+                                    crate::daemon::DesktopDaemonClient::new(dir).roam_role_set(&req)
+                                },
+                                |this, res| {
+                                    this.status_message = match res {
+                                        Ok(r) => {
+                                            this.refresh_roam_from_daemon();
+                                            format!(
+                                                "Set {} role on {} to {:?}.",
+                                                r.principal_id, r.place_id, r.role
+                                            )
+                                        }
+                                        Err(e) => format!("Set role failed: {e}"),
+                                    };
+                                },
+                            );
+                        }
+                    }))
+                    .child("Set Editor")
+            })
             .child(
                 div()
                     .id("roam-invite-create-btn")
@@ -1802,27 +1854,83 @@ pub fn render_live_daemon_plugins_section(
     }
     ws_card = ws_card.child(
         div()
-            .text_xs()
-            .text_color(rgba8(chrome.fg_muted))
-            .child(format!(
-                "Presence: {}",
-                if view.roam.workspace.presence.is_empty() {
-                    "0".to_owned()
-                } else {
-                    format!(
-                        "{} ({})",
-                        view.roam.workspace.presence.len(),
-                        view.roam
-                            .workspace
-                            .presence
-                            .iter()
-                            .take(4)
-                            .map(|m| m.display_name.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    )
-                }
-            )),
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .child(format!(
+                        "Presence: {}",
+                        if view.roam.workspace.presence.is_empty() {
+                            "0".to_owned()
+                        } else {
+                            format!(
+                                "{} ({})",
+                                view.roam.workspace.presence.len(),
+                                view.roam
+                                    .workspace
+                                    .presence
+                                    .iter()
+                                    .take(4)
+                                    .map(|m| m.display_name.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )
+                        }
+                    )),
+            )
+            .when(!kiosk && !view.roam.workspace.presence.is_empty(), |el| {
+                el.child(
+                    div()
+                        .id("roam-presence-leave-btn")
+                        .px_2()
+                        .py(gpui::px(1.0))
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(dir) = this.shell.daemon_state_dir() {
+                                let req = srx_proto::RoamPresenceSyncReq {
+                                    session_id: "default".to_owned(),
+                                    member: Some(srx_proto::RoamPresenceDto {
+                                        principal_id: "desktop-operator".to_owned(),
+                                        display_name: String::new(),
+                                        is_agent: false,
+                                        role: srx_proto::RoamRole::Admin,
+                                        cursor_x: None,
+                                        cursor_y: None,
+                                        last_seen_ns: -1,
+                                    }),
+                                };
+                                spawn_plugin_rpc(
+                                    cx,
+                                    move || {
+                                        crate::daemon::DesktopDaemonClient::new(dir)
+                                            .roam_presence_sync(&req)
+                                    },
+                                    |this, res| {
+                                        this.status_message = match res {
+                                            Ok(_) => {
+                                                this.refresh_roam_from_daemon();
+                                                "Checked out of presence.".to_owned()
+                                            }
+                                            Err(e) => format!("Check out failed: {e}"),
+                                        };
+                                    },
+                                );
+                            }
+                        }))
+                        .child("Check Out"),
+                )
+            }),
     );
     let resolved_things = srx_kit::roam::resolve_inherited_things(
         &view.roam.workspace.places,

@@ -111,6 +111,8 @@ impl DaemonRuntime {
         let ts = now_ns();
         self.ensure_global_roam_place(ts)?;
         let mut stored = req.clone();
+        let (clean_title, _) = scrub_roam_text(&stored.title);
+        stored.title = clean_title;
         stored.updated_ns = ts;
         self.lock_roam_kernel()?
             .upsert_roam_place(&stored, ts)
@@ -131,8 +133,17 @@ impl DaemonRuntime {
                 "thing_id and place_id must be non-empty".to_owned(),
             ));
         }
+        if req.title.trim().is_empty() {
+            return Err(DaemonError::BadRequest(
+                "thing title must be non-empty".to_owned(),
+            ));
+        }
         let ts = now_ns();
         let mut stored = req.clone();
+        let (clean_title, _) = scrub_roam_text(&stored.title);
+        let (clean_payload, _) = scrub_roam_text(&stored.payload_json);
+        stored.title = clean_title;
+        stored.payload_json = clean_payload;
         stored.updated_ns = ts;
         self.lock_roam_kernel()?
             .upsert_roam_thing(&stored, ts)
@@ -461,6 +472,16 @@ impl DaemonRuntime {
         let archived_places = places.len().saturating_sub(active_places);
         let pending_inbox = inbox.iter().filter(|i| i.status == "pending").count();
         let active_invites = invites.iter().filter(|i| i.revoked_ns.is_none()).count();
+        let ts = now_ns();
+        let presence_count = presence_registry()
+            .lock()
+            .ok()
+            .map(|mut map| {
+                let members = map.entry(req.session_id.clone()).or_default();
+                members.retain(|cur| ts.saturating_sub(cur.last_seen_ns) <= ROAM_PRESENCE_TTL_NS);
+                members.len()
+            })
+            .unwrap_or(0);
         Ok(RoamStepsInfoResp {
             session_id: req.session_id.clone(),
             steps: vec![
@@ -498,7 +519,7 @@ impl DaemonRuntime {
                 active_plugins
             ),
             context_summary: format!(
-                "Pending Inbox: {pending_inbox} · Canvas ops (global): {}",
+                "Pending Inbox: {pending_inbox} · Presence: {presence_count} · Canvas ops (global): {}",
                 canvas_ops.len()
             ),
             data_summary: format!(
@@ -2183,6 +2204,53 @@ mod roam_daemon_tests {
             principal_id: "op-ttl".to_owned(),
             last_answered_ns: 42,
         })?;
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
+    }
+
+    #[test]
+    fn place_and_thing_upsert_scrub_secrets_and_reject_blank_thing_title()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("place-thing-scrub")?;
+        let fake_tok = "ghp_1234567890abcdefghijklmnopqrstuvwx99";
+        let place = rt.handle_roam_place_upsert(&RoamPlaceDto {
+            place_id: "p-scrub".to_owned(),
+            parent_id: Some("global".to_owned()),
+            kind: RoamPlaceKind::Project,
+            title: format!("Lab {fake_tok}"),
+            private_flag: false,
+            inherit_things: true,
+            pinned: false,
+            archived: false,
+            updated_ns: 0,
+        })?;
+        assert!(!place.title.contains("ghp_1234567890"));
+
+        assert!(
+            rt.handle_roam_thing_upsert(&RoamThingDto {
+                thing_id: "t-empty".to_owned(),
+                place_id: "p-scrub".to_owned(),
+                kind: srx_proto::RoamThingKind::Document,
+                inherit_mode: srx_proto::RoamInheritMode::OverrideHere,
+                title: "   ".to_owned(),
+                payload_json: "{}".to_owned(),
+                updated_ns: 0,
+            })
+            .is_err()
+        );
+
+        let thing = rt.handle_roam_thing_upsert(&RoamThingDto {
+            thing_id: "t-scrub".to_owned(),
+            place_id: "p-scrub".to_owned(),
+            kind: srx_proto::RoamThingKind::Document,
+            inherit_mode: srx_proto::RoamInheritMode::OverrideHere,
+            title: format!("Note {fake_tok}"),
+            payload_json: format!("{{\"body\":\"{fake_tok}\"}}"),
+            updated_ns: 0,
+        })?;
+        assert!(!thing.title.contains("ghp_1234567890"));
+        assert!(!thing.payload_json.contains("ghp_1234567890"));
 
         let _ = std::fs::remove_dir_all(base);
         Ok(())

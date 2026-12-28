@@ -2219,7 +2219,7 @@ public final class GatewayClient: @unchecked Sendable {
     }
 
     /// Lists or mutates Roam collaborative canvas ops (`POST /api/v1/roam/canvas`, blocked in TV kiosk mode).
-    public func canvasOp(placeId: String = "global", action: String = "list", text: String = "") async throws -> [RoamCanvasOpDto] {
+    public func canvasOp(placeId: String = "global", action: String = "list", text: String = "", tool: Int = 5) async throws -> [RoamCanvasOpDto] {
         try ensureWritable()
         let payload = text.isEmpty ? "" : "{\"text\":\"\(text.replacingOccurrences(of: "\"", with: "\\\""))\"}"
         let data = try await postData(
@@ -2228,7 +2228,7 @@ public final class GatewayClient: @unchecked Sendable {
                 "place_id": placeId,
                 "author_id": "apple-mobile",
                 "action": action,
-                "tool": 2,
+                "tool": tool,
                 "payload_json": payload,
                 "is_tv_kiosk": false,
             ]
@@ -2296,12 +2296,13 @@ public final class GatewayClient: @unchecked Sendable {
         return []
     }
 
-    /// Reads plugin documentation outline or body (`POST /api/v1/roam/docs`).
-    public func fetchRoamDocs(doc: String, outline: Bool = false) async throws -> RoamDocsRespDto {
-        let data = try await postData(
-            "/api/v1/roam/docs",
-            body: ["doc": doc, "outline": outline]
-        )
+    /// Reads plugin documentation outline, section, or body (`POST /api/v1/roam/docs`).
+    public func fetchRoamDocs(doc: String, outline: Bool = false, section: String? = nil) async throws -> RoamDocsRespDto {
+        var body: [String: Any] = ["doc": doc, "outline": outline]
+        if let section, !section.isEmpty {
+            body["section"] = section
+        }
+        let data = try await postData("/api/v1/roam/docs", body: body)
         return try decoder.decode(RoamDocsRespDto.self, from: data)
     }
 

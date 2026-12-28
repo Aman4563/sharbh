@@ -399,7 +399,23 @@ pub fn render_roam_places_live(
 }
 
 /// Renders `GET /canvas` with live canvas operation history (`0 B JS`).
-pub fn render_roam_canvas_live(ops: &[srx_proto::RoamCanvasOpDto]) -> String {
+pub fn render_roam_canvas_live(
+    place_id: &str,
+    places: &[srx_proto::RoamPlaceDto],
+    ops: &[srx_proto::RoamCanvasOpDto],
+) -> String {
+    let pid_esc = esc(place_id);
+    let mut place_links = String::new();
+    for p in places.iter().filter(|p| !p.archived).take(12) {
+        let p_q = pct_encode_query(&p.place_id);
+        place_links.push_str(&format!(
+            "<a href=\"/canvas?place={p_q}\">{}</a> ",
+            esc(&p.title)
+        ));
+    }
+    if place_links.is_empty() {
+        place_links.push_str("<a href=\"/canvas?place=global\">Global</a>");
+    }
     let mut svg_items = String::new();
     let mut history = String::new();
     let mut draw_idx: usize = 0;
@@ -461,14 +477,17 @@ pub fn render_roam_canvas_live(ops: &[srx_proto::RoamCanvasOpDto]) -> String {
         "Canvas",
         &format!(
             "<h1>Collaborative Canvas</h1>\
+<p>Place: <code>{pid_esc}</code> · Switch: {place_links}</p>\
 <svg viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Shared Canvas\">\
 <rect x=\"1\" y=\"1\" width=\"398\" height=\"178\" fill=\"none\" stroke=\"currentColor\"/>{svg_items}</svg>\
 <form method=\"post\" action=\"/canvas/op\">\
+<input type=\"hidden\" name=\"place_id\" value=\"{pid_esc}\">\
 <input type=\"hidden\" name=\"action\" value=\"append\">\
 <label>Tool <select name=\"tool\"><option value=\"text\" selected>Text</option><option value=\"box\">Box</option><option value=\"ellipse\">Ellipse</option><option value=\"line\">Line</option><option value=\"arrow\">Arrow</option><option value=\"pen\">Pen</option><option value=\"eraser\">Eraser</option></select></label>\
 <label>Note to Agent <input name=\"text\" required></label>\
 <button type=\"submit\">Add Canvas Op</button></form>\
 <form method=\"post\" action=\"/canvas/op\">\
+<input type=\"hidden\" name=\"place_id\" value=\"{pid_esc}\">\
 <input type=\"hidden\" name=\"action\" value=\"undo\">\
 <button type=\"submit\">Undo Last Op</button></form>\
 <section><h2>Operations ({})</h2><ul>{history}</ul></section>",
@@ -800,7 +819,11 @@ pub fn render_roam_move_preview(preview: &srx_proto::RoamPlaceMoveResp) -> Strin
 }
 
 /// Renders `GET /search` with live hits from `srxd`.
-pub fn render_roam_search_live(query: &str, hits: &[srx_proto::RoamMessageHitDto]) -> String {
+pub fn render_roam_search_live(
+    query: &str,
+    place_filter: &str,
+    hits: &[srx_proto::RoamMessageHitDto],
+) -> String {
     let mut html = String::new();
     for h in hits {
         html.push_str(&format!(
@@ -814,9 +837,12 @@ pub fn render_roam_search_live(query: &str, hits: &[srx_proto::RoamMessageHitDto
         "Message Search",
         &format!(
             "<h1>Message Search</h1><form method=\"get\" action=\"/search\">\
-<label>Query <input name=\"q\" value=\"{}\"></label><button type=\"submit\">Search</button></form>\
+<label>Query <input name=\"q\" value=\"{}\"></label>\
+<label>Place <input name=\"place\" value=\"{}\" placeholder=\"all\"></label>\
+<button type=\"submit\">Search</button></form>\
 <p>Searches scrubbed committed text without waking idle session workers.</p><ul>{html}</ul>",
-            esc(query)
+            esc(query),
+            esc(place_filter)
         ),
     )
 }
@@ -835,15 +861,19 @@ mod roam_web_tests {
             render_roam_steps(),
             render_roam_session_info(),
             render_roam_canvas(),
-            render_roam_canvas_live(&[srx_proto::RoamCanvasOpDto {
-                op_id: "op-1".to_owned(),
-                place_id: "global".to_owned(),
-                author_id: "web-operator".to_owned(),
-                tool: srx_proto::RoamCanvasTool::Box,
-                payload_json: "{\"text\":\"hi\"}".to_owned(),
-                undone: false,
-                created_ns: 1,
-            }]),
+            render_roam_canvas_live(
+                "global",
+                &[],
+                &[srx_proto::RoamCanvasOpDto {
+                    op_id: "op-1".to_owned(),
+                    place_id: "global".to_owned(),
+                    author_id: "web-operator".to_owned(),
+                    tool: srx_proto::RoamCanvasTool::Box,
+                    payload_json: "{\"text\":\"hi\"}".to_owned(),
+                    undone: false,
+                    created_ns: 1,
+                }],
+            ),
             render_roam_places_live(
                 true,
                 true,

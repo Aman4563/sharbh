@@ -3184,6 +3184,11 @@ public struct RoamSheetView: View {
                                 canvasNote = ""
                                 Task { await store.appendRoamCanvasNote(note) }
                             }
+                            Button("+ Box") {
+                                let note = canvasNote.isEmpty ? "Mobile box" : canvasNote
+                                canvasNote = ""
+                                Task { await store.appendRoamCanvasNote(note, tool: 1) }
+                            }
                             Button("Undo") {
                                 Task { await store.undoRoamCanvasOp() }
                             }
@@ -3359,6 +3364,15 @@ public struct RoamSheetView: View {
                             Button(store.roamDocOutline ? "Full" : "Outline") {
                                 if let title = store.roamDocTitle {
                                     Task { await store.loadRoamDoc(doc: title, outline: !store.roamDocOutline) }
+                                }
+                            }
+                            .font(.caption2)
+                        }
+                        ForEach(Array(doc.headings.prefix(6)), id: \.self) { heading in
+                            Button(heading) {
+                                if let title = store.roamDocTitle {
+                                    let sec = heading.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+                                    Task { await store.loadRoamDoc(doc: title, outline: false, section: sec) }
                                 }
                             }
                             .font(.caption2)

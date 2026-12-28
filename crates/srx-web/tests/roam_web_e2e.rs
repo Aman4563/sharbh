@@ -444,6 +444,33 @@ mod unix_roam_web_e2e {
         assert_zero_js(&c_after, "/canvas after undo");
         assert!(!c_after.body.contains("hello-web"));
 
+        let cs_add = call(
+            &server,
+            addr,
+            "POST",
+            "/canvas/op",
+            &form_hdr,
+            &format!("action=append&tool=box&place_id={new_place_id}&text=scoped-box"),
+        );
+        assert_eq!(cs_add.status, 303);
+        assert_eq!(
+            location_header(&cs_add.head),
+            Some(format!("/canvas?place={new_place_id}").as_str())
+        );
+        let cs_page = call(
+            &server,
+            addr,
+            "GET",
+            &format!("/canvas?place={new_place_id}"),
+            &auth_hdr,
+            "",
+        );
+        assert_zero_js(&cs_page, "/canvas?place=...");
+        assert!(cs_page.body.contains("scoped-box"));
+        let cs_global = call(&server, addr, "GET", "/canvas", &auth_hdr, "");
+        assert_zero_js(&cs_global, "/canvas global isolation");
+        assert!(!cs_global.body.contains("scoped-box"));
+
         // 5. Invite create -> landing 200 -> revoke -> 303 /invites.
         let i_post = call(
             &server,
@@ -628,5 +655,14 @@ mod unix_roam_web_e2e {
         assert_zero_js(&search, "/search?q=web-marker");
         assert!(search.body.contains("web-marker"));
         assert!(!search.body.contains("ghp_1234567890"));
+        let search_scoped = call(
+            &server,
+            addr,
+            "GET",
+            "/search?q=web-marker&place=global",
+            &auth_hdr,
+            "",
+        );
+        assert_zero_js(&search_scoped, "/search?q=web-marker&place=global");
     }
 }

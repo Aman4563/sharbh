@@ -1693,10 +1693,10 @@ public final class SharbhStore: ObservableObject {
         }
     }
 
-    public func appendRoamCanvasNote(_ text: String) async {
+    public func appendRoamCanvasNote(_ text: String, tool: Int = 5) async {
         guard !client.tvKiosk, !text.isEmpty else { return }
         do {
-            roamCanvasOps = try await client.canvasOp(placeId: "global", action: "append", text: text)
+            roamCanvasOps = try await client.canvasOp(placeId: "global", action: "append", text: text, tool: tool)
         } catch {
             lastErrorMessage = error.localizedDescription
         }
@@ -1741,9 +1741,9 @@ public final class SharbhStore: ObservableObject {
         }
     }
 
-    public func loadRoamDoc(doc: String, outline: Bool = false) async {
+    public func loadRoamDoc(doc: String, outline: Bool = false, section: String? = nil) async {
         do {
-            roamDocPreview = try await client.fetchRoamDocs(doc: doc, outline: outline)
+            roamDocPreview = try await client.fetchRoamDocs(doc: doc, outline: outline, section: section)
             roamDocTitle = doc
             roamDocOutline = outline
         } catch {

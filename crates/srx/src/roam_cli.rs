@@ -74,6 +74,10 @@ pub enum RoamAction {
         #[arg(long)]
         title: Option<String>,
         #[arg(long)]
+        parent: Option<String>,
+        #[arg(long)]
+        isolated: bool,
+        #[arg(long)]
         target: Option<String>,
         #[arg(long)]
         dry_run: bool,
@@ -254,7 +258,7 @@ pub enum RoamAction {
         #[arg(long)]
         json: bool,
     },
-    /// Hot-reload report placeholder (verifies daemon ping).
+    /// Reload Roam plugins and configuration from srxd.
     Apply {
         #[arg(long)]
         state_dir: Option<PathBuf>,
@@ -698,6 +702,8 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
             op,
             id,
             title,
+            parent,
+            isolated,
             target,
             dry_run,
             all_things,
@@ -709,11 +715,11 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                 "create" => {
                     let dto = RoamPlaceDto {
                         place_id: id.unwrap_or_else(|| "project-1".to_owned()),
-                        parent_id: Some("global".to_owned()),
+                        parent_id: Some(parent.unwrap_or_else(|| "global".to_owned())),
                         kind: RoamPlaceKind::Project,
                         title: title.unwrap_or_else(|| "Untitled Place".to_owned()),
                         private_flag: false,
-                        inherit_things: true,
+                        inherit_things: !isolated,
                         pinned: false,
                         archived: false,
                         updated_ns: 0,
@@ -1605,6 +1611,32 @@ mod roam_cli_tests {
             RoamAction::Canvas { tool, text, .. } => {
                 assert_eq!(tool, "box");
                 assert_eq!(text.as_deref(), Some("Arch"));
+            }
+            other => panic!("unexpected action: {other:?}"),
+        }
+        let pl = Wrap::try_parse_from([
+            "roam",
+            "place",
+            "create",
+            "--title",
+            "Lab",
+            "--parent",
+            "global",
+            "--isolated",
+        ])
+        .unwrap_or_else(|e| panic!("place create parse failed: {e}"));
+        match pl.action {
+            RoamAction::Place {
+                op,
+                title,
+                parent,
+                isolated,
+                ..
+            } => {
+                assert_eq!(op, "create");
+                assert_eq!(title.as_deref(), Some("Lab"));
+                assert_eq!(parent.as_deref(), Some("global"));
+                assert!(isolated);
             }
             other => panic!("unexpected action: {other:?}"),
         }
