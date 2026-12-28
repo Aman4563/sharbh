@@ -55,6 +55,43 @@ const MAX_DIFF_HUNKS: usize = 512;
 const MAX_HUNK_LINES: usize = 512;
 const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
 
+/// Validated response returned by `CMD_PROXIMITY_PAIR` (`0x0A0D`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct ProximityPairView {
+    pub paired: bool,
+    pub session_id: String,
+    pub peer_short_fingerprint: String,
+    pub remaining_ttl_secs: u64,
+    pub foreground_manual_only: bool,
+    pub disclosure: String,
+}
+
+fn validate_proximity_fingerprint(fp: &str) -> Result<(), String> {
+    if !(4..=64).contains(&fp.len()) || !fp.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err(
+            "peer_short_fingerprint must be 4..=64 ASCII alphanumeric or '-' chars".to_owned(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_proximity_change_id(change_id: &str) -> Result<(), String> {
+    if change_id.is_empty() || change_id.len() > 64 {
+        return Err("change_id length must be within 1..=64".to_owned());
+    }
+    if change_id.starts_with('-') || change_id.contains("..") {
+        return Err("change_id must not start with '-' or contain '..'".to_owned());
+    }
+    if !change_id
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err("change_id contains invalid ASCII characters".to_owned());
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 #[derive(serde::Deserialize)]
 struct PingEgressWire {
@@ -3119,6 +3156,107 @@ impl DaemonBridge {
         &self,
         _reason: Option<&str>,
     ) -> Result<srx_kit::ProximitySurfaceView, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Pairs one foreground manual BLE 5 proximity peer (`CMD_PROXIMITY_PAIR`), failing closed under `AirgapLocal`.
+    #[cfg(unix)]
+    pub fn pair_proximity(
+        &self,
+        egress: srx_proto::EgressTier,
+        peer_short_fingerprint: &str,
+        foreground_manual: bool,
+    ) -> Result<ProximityPairView, String> {
+        if egress == srx_proto::EgressTier::AirgapLocal {
+            return Err("BLE proximity pairing is blocked under AirgapLocal".to_owned());
+        }
+        if !foreground_manual {
+            return Err("Proximity pairing requires foreground_manual=true".to_owned());
+        }
+        validate_proximity_fingerprint(peer_short_fingerprint)?;
+        #[derive(serde::Serialize)]
+        struct PairBody<'a> {
+            peer_short_fingerprint: &'a str,
+            foreground_manual: bool,
+        }
+        self.call_json(
+            rpc_kind::CMD_PROXIMITY_PAIR,
+            &PairBody {
+                peer_short_fingerprint,
+                foreground_manual,
+            },
+        )
+    }
+
+    #[cfg(not(unix))]
+    pub fn pair_proximity(
+        &self,
+        egress: srx_proto::EgressTier,
+        peer_short_fingerprint: &str,
+        foreground_manual: bool,
+    ) -> Result<ProximityPairView, String> {
+        if egress == srx_proto::EgressTier::AirgapLocal {
+            return Err("BLE proximity pairing is blocked under AirgapLocal".to_owned());
+        }
+        if !foreground_manual {
+            return Err("Proximity pairing requires foreground_manual=true".to_owned());
+        }
+        validate_proximity_fingerprint(peer_short_fingerprint)?;
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Enqueues a bounded proximity payload (`CMD_PROXIMITY_ENQUEUE`), failing closed under `AirgapLocal`.
+    #[cfg(unix)]
+    pub fn enqueue_proximity(
+        &self,
+        egress: srx_proto::EgressTier,
+        byte_len: u64,
+        confirm_large: bool,
+        change_id: Option<&str>,
+    ) -> Result<srx_kit::ProximitySurfaceView, String> {
+        if egress == srx_proto::EgressTier::AirgapLocal {
+            return Err("BLE proximity enqueue is blocked under AirgapLocal".to_owned());
+        }
+        if byte_len == 0 {
+            return Err("Proximity payload byte_len must be > 0".to_owned());
+        }
+        if let Some(id) = change_id {
+            validate_proximity_change_id(id)?;
+        }
+        #[derive(serde::Serialize)]
+        struct EnqueueBody<'a> {
+            byte_len: u64,
+            confirm_large: bool,
+            change_id: Option<&'a str>,
+        }
+        let wire: ProximityStatusWire = self.call_json(
+            rpc_kind::CMD_PROXIMITY_ENQUEUE,
+            &EnqueueBody {
+                byte_len,
+                confirm_large,
+                change_id,
+            },
+        )?;
+        Ok(proximity_wire_to_view(&wire))
+    }
+
+    #[cfg(not(unix))]
+    pub fn enqueue_proximity(
+        &self,
+        egress: srx_proto::EgressTier,
+        byte_len: u64,
+        _confirm_large: bool,
+        change_id: Option<&str>,
+    ) -> Result<srx_kit::ProximitySurfaceView, String> {
+        if egress == srx_proto::EgressTier::AirgapLocal {
+            return Err("BLE proximity enqueue is blocked under AirgapLocal".to_owned());
+        }
+        if byte_len == 0 {
+            return Err("Proximity payload byte_len must be > 0".to_owned());
+        }
+        if let Some(id) = change_id {
+            validate_proximity_change_id(id)?;
+        }
         Err("live UDS TUI client requires Unix".to_owned())
     }
 

@@ -317,6 +317,46 @@ fn tui_daemon_bridge_proximity_enable_disable_and_airgap_fail_closed() -> Result
             .enable_proximity(EgressTier::LanVpnMesh, Some(86_401))
             .is_err()
     );
+    assert!(
+        bridge
+            .pair_proximity(EgressTier::AirgapLocal, "ABCD-1234", true)
+            .is_err()
+    );
+    assert!(
+        bridge
+            .pair_proximity(EgressTier::LanVpnMesh, "ABCD-1234", false)
+            .is_err()
+    );
+    assert!(
+        bridge
+            .pair_proximity(EgressTier::LanVpnMesh, "ab", true)
+            .is_err()
+    );
+    assert!(
+        bridge
+            .pair_proximity(EgressTier::LanVpnMesh, "BAD FP!", true)
+            .is_err()
+    );
+    assert!(
+        bridge
+            .enqueue_proximity(EgressTier::AirgapLocal, 128, false, None)
+            .is_err()
+    );
+    assert!(
+        bridge
+            .enqueue_proximity(EgressTier::LanVpnMesh, 0, false, None)
+            .is_err()
+    );
+    assert!(
+        bridge
+            .enqueue_proximity(EgressTier::LanVpnMesh, 128, false, Some("-opt"))
+            .is_err()
+    );
+    assert!(
+        bridge
+            .enqueue_proximity(EgressTier::LanVpnMesh, 128, false, Some("../escape"))
+            .is_err()
+    );
 
     let server = std::thread::spawn(move || {
         while !stop_srv.load(std::sync::atomic::Ordering::Relaxed) {
@@ -363,6 +403,12 @@ fn tui_daemon_bridge_proximity_enable_disable_and_airgap_fail_closed() -> Result
                     k if k == rpc_kind::CMD_PROXIMITY_ENABLE => {
                         br#"{"active":true,"remaining_ttl_secs":600,"transport_mode":"l2cap_coc","spool_queued":4,"spool_control":1,"spool_bulk":3,"spool_tombstones":2}"#.to_vec()
                     }
+                    k if k == rpc_kind::CMD_PROXIMITY_PAIR => {
+                        br#"{"paired":true,"session_id":"sess-w17","peer_short_fingerprint":"ABCD-1234","remaining_ttl_secs":590,"foreground_manual_only":true,"disclosure":"manual foreground only"}"#.to_vec()
+                    }
+                    k if k == rpc_kind::CMD_PROXIMITY_ENQUEUE => {
+                        br#"{"active":true,"remaining_ttl_secs":580,"transport_mode":"l2cap_coc","spool_queued":3,"spool_control":1,"spool_bulk":2,"spool_tombstones":0}"#.to_vec()
+                    }
                     k if k == rpc_kind::CMD_PROXIMITY_DISABLE => br#"{"active":false}"#.to_vec(),
                     _ => b"{}".to_vec(),
                 };
@@ -395,6 +441,20 @@ fn tui_daemon_bridge_proximity_enable_disable_and_airgap_fail_closed() -> Result
     assert_eq!(
         enabled.dtn_spool_summary().as_deref(),
         Some("[BLE:L2CAP] q=4 ctrl=1 bulk=3 tomb=2")
+    );
+
+    let paired = bridge.pair_proximity(EgressTier::LanVpnMesh, "ABCD-1234", true)?;
+    assert!(paired.paired);
+    assert!(paired.foreground_manual_only);
+    assert_eq!(paired.peer_short_fingerprint, "ABCD-1234");
+    assert_eq!(paired.session_id, "sess-w17");
+
+    let enqueued =
+        bridge.enqueue_proximity(EgressTier::LanVpnMesh, 1_024, false, Some("chg-17"))?;
+    assert!(enqueued.radio_active);
+    assert_eq!(
+        enqueued.dtn_spool_summary().as_deref(),
+        Some("[BLE:L2CAP] q=3 ctrl=1 bulk=2 tomb=0")
     );
 
     let disabled = bridge.disable_proximity(Some("wave15_test"))?;
