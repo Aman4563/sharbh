@@ -446,6 +446,7 @@ pub fn verify_site_all(
     // Fail on duplicate @keyframes declarations in emitted CSS.
     for css_name in [
         "assets/site.css",
+        "assets/themes.css",
         "assets/studio.css",
         "assets/pitch.css",
         "assets/arcade.css",
@@ -455,7 +456,10 @@ pub fn verify_site_all(
         if css_path.is_file() {
             let css = fs::read_to_string(&css_path)?;
             check_duplicate_keyframes(&css_path, &css)?;
-            if css_name == "assets/site.css" || css_name == "assets/studio.css" {
+            if css_name == "assets/site.css"
+                || css_name == "assets/themes.css"
+                || css_name == "assets/studio.css"
+            {
                 check_css_urls(out_dir, &css_path, &css)?;
             }
             if css_name == "assets/site.css" {
