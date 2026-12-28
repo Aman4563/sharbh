@@ -37,6 +37,9 @@ namespace Srx {
         meshAllowCompute: Bool,
         meshAllowInfer: Bool,
         donorSandboxTier: String,
+        botProfileSlug: String,
+        targetBotProfileSlug: String,
+        botCrossProfileReceipt: Bool,
     };
 
     entity User;

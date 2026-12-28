@@ -13,7 +13,9 @@ pub mod connector;
 pub mod eval;
 pub mod importer;
 pub mod memory;
+pub mod profile_space;
 pub mod room;
+pub mod routine;
 pub mod templates;
 pub mod webhook;
 
@@ -150,6 +152,39 @@ CREATE TABLE IF NOT EXISTS bot_trigger_buckets (
     window_start_sec INTEGER NOT NULL,
     fire_count INTEGER NOT NULL CHECK (fire_count >= 0),
     PRIMARY KEY (trigger_id, window_start_sec)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS bot_step_intents (
+    intent_id BLOB PRIMARY KEY CHECK (length(intent_id) = 16),
+    run_id BLOB NOT NULL CHECK (length(run_id) = 16),
+    idempotency_key BLOB NOT NULL UNIQUE CHECK (length(idempotency_key) = 32),
+    phase TEXT NOT NULL CHECK (phase IN ('Pending','Dispatching','AmbiguousInFlight','Committed','Aborted')),
+    non_idempotent INTEGER NOT NULL CHECK (non_idempotent IN (0, 1)),
+    payload_ref BLOB NOT NULL CHECK (length(payload_ref) = 32),
+    updated_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS bot_gate_preconditions (
+    gate_id BLOB PRIMARY KEY CHECK (length(gate_id) = 16),
+    dep_class TEXT NOT NULL CHECK (dep_class IN ('ExternalOnly','RepoScoped')),
+    step_input_digest BLOB NOT NULL CHECK (length(step_input_digest) = 32),
+    route_digest BLOB NULL CHECK (route_digest IS NULL OR length(route_digest) = 32),
+    profile_policy_epoch INTEGER NOT NULL CHECK (profile_policy_epoch >= 0),
+    head_oid BLOB NULL CHECK (head_oid IS NULL OR length(head_oid) = 20 OR length(head_oid) = 32),
+    expires_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS bot_memory_entries (
+    entry_id TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    trust_rank INTEGER NOT NULL CHECK (trust_rank BETWEEN 0 AND 4),
+    source_id TEXT NULL,
+    updated_ns INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS bot_profile_spend (
+    day_utc INTEGER PRIMARY KEY,
+    spent_micro_usd INTEGER NOT NULL CHECK (spent_micro_usd >= 0)
 ) STRICT;
 "#;
 
@@ -537,6 +572,39 @@ impl BotStateStore {
             .map_err(|e| BotError::Storage(format!("commit tx: {e}")))?;
         Ok(next_count)
     }
+
+    pub(crate) fn with_conn_mut<T, F>(&self, f: F) -> Result<T, BotError>
+    where
+        F: FnOnce(&mut Connection) -> Result<T, BotError>,
+    {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| BotError::Storage("bot state lock poisoned".to_owned()))?;
+        f(&mut conn)
+    }
+
+    /// Counts rows currently stored in `bot_webhook_dlq`.
+    pub fn count_webhook_dlq(&self) -> Result<usize, BotError> {
+        self.with_conn_mut(|conn| {
+            let count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM bot_webhook_dlq", [], |row| row.get(0))
+                .map_err(|e| BotError::Storage(format!("count webhook dlq: {e}")))?;
+            Ok(usize::try_from(count.max(0)).unwrap_or(0))
+        })
+    }
+
+    /// Counts active rows currently stored in `bot_trigger_buckets`.
+    pub fn count_trigger_buckets(&self) -> Result<usize, BotError> {
+        self.with_conn_mut(|conn| {
+            let count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM bot_trigger_buckets", [], |row| {
+                    row.get(0)
+                })
+                .map_err(|e| BotError::Storage(format!("count trigger buckets: {e}")))?;
+            Ok(usize::try_from(count.max(0)).unwrap_or(0))
+        })
+    }
 }
 
 pub use memory::{
@@ -547,10 +615,25 @@ pub use memory::{
     MAX_VERIFIED_LANE_ENTRIES, MemoryEntry, MemoryUpkeepConfig, MemoryUpkeepResult,
     load_bot_markdown, run_look_around, run_memory_upkeep, trust_rank_for_origin,
 };
+pub use profile_space::{
+    DEFAULT_MEMORY_READ_FLOOR, MAX_ACTIVE_PROFILES_PER_HOST, MAX_PROXY_SESSIONS_PER_HOST,
+    MAX_PROXY_SESSIONS_PER_PROFILE, MAX_TRIGGER_BUCKETS_PER_HOST, MAX_TRIGGER_BUCKETS_PER_PROFILE,
+    MemoryLaneView, ProfileMemoryRecord, ProfileQuotaLedger, ProfileSpaceHandle,
+    ProfileSpaceSummary, create_profile_space, derive_profile_subkey_hkdf, insert_profile_memory,
+    list_profile_spaces, promote_memory_entry, read_profile_memory_filtered, transfer_profile_file,
+};
 pub use room::{
     BotIdentity, GroupRoom, MAX_ROOM_MEMBERS, MAX_ROOM_MENTIONS, MAX_ROOM_MESSAGES,
     MAX_ROOM_SEEN_IDS, RecordedRoomMessage, SignedRoomMessage, extract_mentions,
     propagate_taint_rank, sign_room_message, verify_room_message,
+};
+pub use routine::{
+    CAS_OFFLOAD_THRESHOLD_BYTES, EXTERNAL_GATE_MAX_TTL_NS, GateDepClass, GatePreconditionRecord,
+    HOLD_EXIT_CODE, MAX_MENTION_HOP_DEPTH, MissedSchedulePolicy, RoutineStatusReport,
+    StepIntentPhase, StepIntentRecord, begin_step_intent, charge_daily_spend,
+    check_mention_hop_cap, coalesce_missed_runs, emit_bot_audit, list_step_intents,
+    mark_step_dispatching, read_cas_payload, reconcile_ambiguous_intent, record_gate_precondition,
+    recover_crashed_intents, routine_status_report, verify_gate_precondition,
 };
 pub use templates::{
     BOT_TEMPLATE_COUNT, BotTemplate, BotTemplateView, builtin_templates, find_template,
@@ -592,6 +675,8 @@ pub enum BotError {
     RateLimited(String),
     #[error("airgap policy blocked network trigger or bridge: {0}")]
     AirgapBlocked(String),
+    #[error("availability hold (exit {code}): {0}", code = HOLD_EXIT_CODE)]
+    AvailabilityHold(String),
     #[error("policy denied bot operation: {0}")]
     PolicyDenied(String),
     #[error("storage error: {0}")]

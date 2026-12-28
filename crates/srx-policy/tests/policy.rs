@@ -900,7 +900,10 @@ fn pilot_kit_cedar_addon_validates_strictly_and_enforces_forbid_rules() {
             "meshRuntimeClass": "Disabled",
             "meshAllowCompute": false,
             "meshAllowInfer": false,
-            "donorSandboxTier": "Tier1MicroVm"
+            "donorSandboxTier": "Tier1MicroVm",
+            "botProfileSlug": "",
+            "targetBotProfileSlug": "",
+            "botCrossProfileReceipt": false
         });
         Context::from_json_value(json, None).unwrap_or_else(|e| panic!("Context parse failed: {e}"))
     };

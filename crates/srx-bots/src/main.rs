@@ -5,13 +5,17 @@
 
 use clap::{Parser, Subcommand, ValueEnum};
 use serde_json::json;
+use srx_bots::profile_space::open_profile_space;
 use srx_bots::{
-    BotTemplateView, ImportFormat, MemoryEntry, MemoryUpkeepConfig, WebhookConfig, WebhookVerifier,
-    builtin_templates, default_offline_eval_suite, import_bot_dir, load_eval_suite,
-    run_memory_upkeep, run_offline_eval_suite,
+    BotTemplateView, DEFAULT_MEMORY_READ_FLOOR, HOLD_EXIT_CODE, ImportFormat, MemoryEntry,
+    MemoryUpkeepConfig, WebhookConfig, WebhookVerifier, builtin_templates, create_profile_space,
+    default_offline_eval_suite, import_bot_dir, list_profile_spaces, list_step_intents,
+    load_eval_suite, promote_memory_entry, read_profile_memory_filtered,
+    reconcile_ambiguous_intent, recover_crashed_intents, routine_status_report, run_memory_upkeep,
+    run_offline_eval_suite, transfer_profile_file,
 };
-use srx_policy::LinearSecretMatcher;
-use srx_proto::TrustRank;
+use srx_policy::{CedarPolicyEngine, LinearSecretMatcher, SessionId};
+use srx_proto::{DeclassificationReceipt, TrustRank};
 use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -93,6 +97,150 @@ enum BotsAction {
         memory: PathBuf,
         #[arg(long, default_value_t = 2048)]
         max_tokens: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Manage isolated ADR-0031 bot profile spaces.
+    Profile {
+        #[command(subcommand)]
+        action: ProfileCliAction,
+    },
+    /// Inspect or promote profile-scoped three-lane memory entries.
+    Memory {
+        #[command(subcommand)]
+        action: MemoryCliAction,
+    },
+    /// Inspect, resume, or reconcile durable approval-gated routines.
+    Routine {
+        #[command(subcommand)]
+        action: RoutineCliAction,
+    },
+    /// Inspect configured webhook profiles and dead-letter queue entries.
+    Webhook {
+        #[command(subcommand)]
+        action: WebhookCliAction,
+    },
+    /// Print bot profile count, DLQ depth, and ambiguous-intent diagnostics.
+    Diag {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify profile directory modes, srx-bots.db permissions, and proxy readiness.
+    Doctor {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ProfileCliAction {
+    List {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    Create {
+        slug: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    Transfer {
+        from: String,
+        to: String,
+        path: String,
+        #[arg(long)]
+        receipt_file: PathBuf,
+        #[arg(long)]
+        verify_key_hex: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MemoryCliAction {
+    List {
+        profile: String,
+        #[arg(long)]
+        min_rank: Option<u8>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    Promote {
+        profile: String,
+        entry_id: String,
+        #[arg(long)]
+        receipt_file: PathBuf,
+        #[arg(long)]
+        verify_key_hex: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum ReconcileOutcomeArg {
+    Committed,
+    Aborted,
+}
+
+#[derive(Debug, Subcommand)]
+enum RoutineCliAction {
+    Status {
+        profile: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    Resume {
+        profile: String,
+        run_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    Reconcile {
+        profile: String,
+        intent_id: String,
+        #[arg(long, value_enum)]
+        outcome: ReconcileOutcomeArg,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum WebhookCliAction {
+    List {
+        profile: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    Dlq {
+        profile: String,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -184,6 +332,64 @@ fn print_json(val: &serde_json::Value) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn default_bots_state_dir() -> PathBuf {
+    if let Some(xdg) = std::env::var_os("XDG_STATE_HOME") {
+        return PathBuf::from(xdg).join("sharbh");
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join(".local/state/sharbh");
+    }
+    PathBuf::from(".srx")
+}
+
+fn decode_hex_fixed<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], String> {
+    let s = raw.trim();
+    if s.len() != N * 2 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("{label} must be {} ASCII hex chars", N * 2));
+    }
+    let mut out = [0u8; N];
+    let bytes = s.as_bytes();
+    for (i, slot) in out.iter_mut().enumerate() {
+        let hi = char::from(bytes[i * 2])
+            .to_digit(16)
+            .ok_or_else(|| format!("invalid hex in {label}"))?;
+        let lo = char::from(bytes[i * 2 + 1])
+            .to_digit(16)
+            .ok_or_else(|| format!("invalid hex in {label}"))?;
+        *slot = u8::try_from((hi << 4) | lo).map_err(|_| format!("invalid hex in {label}"))?;
+    }
+    Ok(out)
+}
+
+fn hex_slice(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn parse_trust_rank(raw: Option<u8>) -> Result<TrustRank, String> {
+    match raw {
+        None => Ok(DEFAULT_MEMORY_READ_FLOOR),
+        Some(0) => Ok(TrustRank::UntrustedExternal),
+        Some(1) => Ok(TrustRank::RepoUnverified),
+        Some(2) => Ok(TrustRank::ToolOutput),
+        Some(3) => Ok(TrustRank::VerifiedArtifact),
+        Some(4) => Ok(TrustRank::OperatorSigned),
+        Some(other) => Err(format!("invalid trust rank {other} (expected 0..=4)")),
+    }
+}
+
+fn now_unix_ns() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
 }
 
 fn run(action: BotsAction) -> ExitCode {
@@ -402,6 +608,529 @@ fn run(action: BotsAction) -> ExitCode {
                     eprintln!("ERROR: {e}");
                     ExitCode::FAILURE
                 }
+            }
+        }
+        BotsAction::Profile { action } => match action {
+            ProfileCliAction::List { state_dir, json } => {
+                let base = state_dir.unwrap_or_else(default_bots_state_dir);
+                match list_profile_spaces(&base) {
+                    Ok(profiles) => {
+                        if json {
+                            let Ok(val) = serde_json::to_value(&profiles) else {
+                                eprintln!("ERROR: failed to serialize profiles");
+                                return ExitCode::FAILURE;
+                            };
+                            return print_json(&val);
+                        }
+                        for p in &profiles {
+                            println!(
+                                "{:<24} mode_0600={} dlq={} buckets={} ambiguous={}",
+                                p.slug,
+                                p.db_mode_0600,
+                                p.dlq_count,
+                                p.trigger_buckets,
+                                p.ambiguous_intents
+                            );
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+            ProfileCliAction::Create {
+                slug,
+                state_dir,
+                json,
+            } => {
+                let base = state_dir.unwrap_or_else(default_bots_state_dir);
+                match create_profile_space(&base, &slug) {
+                    Ok(handle) => {
+                        if json {
+                            return print_json(&json!({
+                                "ok": true,
+                                "slug": handle.slug,
+                                "dir": handle.dir.display().to_string(),
+                                "db_path": handle.db_path.display().to_string(),
+                            }));
+                        }
+                        println!("OK: created profile '{}'", handle.slug);
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+            ProfileCliAction::Transfer {
+                from,
+                to,
+                path,
+                receipt_file,
+                verify_key_hex,
+                state_dir,
+                json,
+            } => {
+                let base = state_dir.unwrap_or_else(default_bots_state_dir);
+                let vk = match decode_hex_fixed::<32>(&verify_key_hex, "verify_key_hex") {
+                    Ok(k) => k,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let raw = match read_regular_bounded(&receipt_file, MAX_CLI_FILE_BYTES) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let receipt: DeclassificationReceipt = match serde_json::from_slice(&raw) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("ERROR: invalid receipt JSON: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let policy = match CedarPolicyEngine::new(vk) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        eprintln!("ERROR: cedar init: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                match transfer_profile_file(
+                    &base,
+                    &from,
+                    &to,
+                    &path,
+                    &policy,
+                    &receipt,
+                    &vk,
+                    None,
+                    SessionId([0x01; 16]),
+                    now_unix_ns(),
+                ) {
+                    Ok(dest) => {
+                        if json {
+                            return print_json(&json!({
+                                "ok": true,
+                                "dest": dest.display().to_string(),
+                            }));
+                        }
+                        println!("OK: transferred to {}", dest.display());
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+        },
+        BotsAction::Memory { action } => match action {
+            MemoryCliAction::List {
+                profile,
+                min_rank,
+                state_dir,
+                json,
+            } => {
+                let base = state_dir.unwrap_or_else(default_bots_state_dir);
+                let floor = match parse_trust_rank(min_rank) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let handle = match open_profile_space(&base, &profile) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                match read_profile_memory_filtered(&handle.store, floor) {
+                    Ok(view) => {
+                        if json {
+                            let Ok(val) = serde_json::to_value(&view) else {
+                                eprintln!("ERROR: failed to serialize memory view");
+                                return ExitCode::FAILURE;
+                            };
+                            return print_json(&val);
+                        }
+                        for rec in &view.entries {
+                            println!(
+                                "[rank:{}] {} {}",
+                                rec.trust_rank as u8, rec.entry_id, rec.text
+                            );
+                        }
+                        println!(
+                            "{} unverified notes excluded",
+                            view.excluded_unverified_count
+                        );
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+            MemoryCliAction::Promote {
+                profile,
+                entry_id,
+                receipt_file,
+                verify_key_hex,
+                state_dir,
+                json,
+            } => {
+                let base = state_dir.unwrap_or_else(default_bots_state_dir);
+                let vk = match decode_hex_fixed::<32>(&verify_key_hex, "verify_key_hex") {
+                    Ok(k) => k,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let raw = match read_regular_bounded(&receipt_file, MAX_CLI_FILE_BYTES) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let receipt: DeclassificationReceipt = match serde_json::from_slice(&raw) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("ERROR: invalid receipt JSON: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let handle = match open_profile_space(&base, &profile) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                match promote_memory_entry(&handle.store, &entry_id, &receipt, &vk, now_unix_ns()) {
+                    Ok(rec) => {
+                        if json {
+                            let Ok(val) = serde_json::to_value(&rec) else {
+                                eprintln!("ERROR: failed to serialize record");
+                                return ExitCode::FAILURE;
+                            };
+                            return print_json(&val);
+                        }
+                        println!("OK: promoted '{}' to {:?}", rec.entry_id, rec.trust_rank);
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+        },
+        BotsAction::Routine { action } => match action {
+            RoutineCliAction::Status {
+                profile,
+                state_dir,
+                json,
+            } => {
+                let base = state_dir.unwrap_or_else(default_bots_state_dir);
+                let handle = match open_profile_space(&base, &profile) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                match routine_status_report(&handle.store) {
+                    Ok(report) => {
+                        if json {
+                            let Ok(val) = serde_json::to_value(&report) else {
+                                eprintln!("ERROR: failed to serialize routine report");
+                                return ExitCode::FAILURE;
+                            };
+                            return print_json(&val);
+                        }
+                        println!(
+                            "total={} pending={} dispatching={} ambiguous={} committed={} aborted={}",
+                            report.total_intents,
+                            report.pending_count,
+                            report.dispatching_count,
+                            report.ambiguous_count,
+                            report.committed_count,
+                            report.aborted_count
+                        );
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+            RoutineCliAction::Resume {
+                profile,
+                run_id,
+                state_dir,
+                json,
+            } => {
+                let base = state_dir.unwrap_or_else(default_bots_state_dir);
+                let run_bytes = match decode_hex_fixed::<16>(&run_id, "run_id") {
+                    Ok(b) => b,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let handle = match open_profile_space(&base, &profile) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let (ambig, reset) = match recover_crashed_intents(&handle.store, now_unix_ns()) {
+                    Ok(pair) => pair,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let intents = match list_step_intents(&handle.store) {
+                    Ok(list) => list,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let matching: Vec<_> = intents.iter().filter(|i| i.run_id == run_bytes).collect();
+                let blocked_ambig = matching
+                    .iter()
+                    .any(|i| i.phase == srx_bots::StepIntentPhase::AmbiguousInFlight);
+                if blocked_ambig {
+                    if json {
+                        let _ = print_json(&json!({
+                            "ok": false,
+                            "status": "AmbiguousInFlight",
+                            "recovered_ambiguous": ambig,
+                            "reset_pending": reset,
+                        }));
+                    } else {
+                        eprintln!(
+                            "ERROR: run '{run_id}' has AmbiguousInFlight step; reconcile first"
+                        );
+                    }
+                    return ExitCode::from(HOLD_EXIT_CODE);
+                }
+                if json {
+                    return print_json(&json!({
+                        "ok": true,
+                        "run_id": run_id,
+                        "matching_intents": matching.len(),
+                        "recovered_ambiguous": ambig,
+                        "reset_pending": reset,
+                    }));
+                }
+                println!(
+                    "OK: run '{}' ready (matching={} reset_pending={})",
+                    run_id,
+                    matching.len(),
+                    reset
+                );
+                ExitCode::SUCCESS
+            }
+            RoutineCliAction::Reconcile {
+                profile,
+                intent_id,
+                outcome,
+                state_dir,
+                json,
+            } => {
+                let base = state_dir.unwrap_or_else(default_bots_state_dir);
+                let id_bytes = match decode_hex_fixed::<16>(&intent_id, "intent_id") {
+                    Ok(b) => b,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let handle = match open_profile_space(&base, &profile) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let committed = matches!(outcome, ReconcileOutcomeArg::Committed);
+                match reconcile_ambiguous_intent(&handle.store, id_bytes, committed, now_unix_ns())
+                {
+                    Ok(phase) => {
+                        if json {
+                            return print_json(&json!({
+                                "ok": true,
+                                "intent_id": intent_id,
+                                "phase": phase.as_str(),
+                            }));
+                        }
+                        println!(
+                            "OK: intent '{}' reconciled to {}",
+                            intent_id,
+                            phase.as_str()
+                        );
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+        },
+        BotsAction::Webhook { action } => match action {
+            WebhookCliAction::List {
+                profile,
+                state_dir,
+                json,
+            } => {
+                let base = state_dir.unwrap_or_else(default_bots_state_dir);
+                let _handle = match open_profile_space(&base, &profile) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                let providers = ["srx", "github", "slack", "stripe"];
+                if json {
+                    return print_json(&json!({
+                        "profile": profile,
+                        "providers": providers,
+                    }));
+                }
+                for p in providers {
+                    println!("{p}");
+                }
+                ExitCode::SUCCESS
+            }
+            WebhookCliAction::Dlq {
+                profile,
+                limit,
+                state_dir,
+                json,
+            } => {
+                let base = state_dir.unwrap_or_else(default_bots_state_dir);
+                let handle = match open_profile_space(&base, &profile) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                match handle.store.list_webhook_dlq(limit) {
+                    Ok(rows) => {
+                        let items: Vec<_> = rows
+                            .iter()
+                            .map(|r| {
+                                json!({
+                                    "dlq_id": hex_slice(&r.dlq_id),
+                                    "provider": r.provider,
+                                    "reason": r.reason,
+                                    "payload_sha256": hex_slice(&r.payload_sha256),
+                                    "received_ns": r.received_ns,
+                                })
+                            })
+                            .collect();
+                        if json {
+                            return print_json(&json!({ "profile": profile, "dlq": items }));
+                        }
+                        for r in &rows {
+                            println!("{} {:<8} {}", hex_slice(&r.dlq_id), r.provider, r.reason);
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("ERROR: {e}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+        },
+        BotsAction::Diag { state_dir, json } => {
+            let base = state_dir.unwrap_or_else(default_bots_state_dir);
+            match list_profile_spaces(&base) {
+                Ok(profiles) => {
+                    let dlq_total: usize = profiles.iter().map(|p| p.dlq_count).sum();
+                    let ambiguous_total: usize = profiles.iter().map(|p| p.ambiguous_intents).sum();
+                    let buckets_total: usize = profiles.iter().map(|p| p.trigger_buckets).sum();
+                    if json {
+                        return print_json(&json!({
+                            "profile_count": profiles.len(),
+                            "dlq_total": dlq_total,
+                            "ambiguous_intents_total": ambiguous_total,
+                            "trigger_buckets_total": buckets_total,
+                            "max_mention_hops": srx_bots::MAX_MENTION_HOP_DEPTH,
+                            "max_active_profiles": srx_bots::MAX_ACTIVE_PROFILES_PER_HOST,
+                        }));
+                    }
+                    println!(
+                        "bots: profiles={} dlq={} ambiguous={} trigger_buckets={}",
+                        profiles.len(),
+                        dlq_total,
+                        ambiguous_total,
+                        buckets_total
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("ERROR: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        BotsAction::Doctor { state_dir, json } => {
+            let base = state_dir.unwrap_or_else(default_bots_state_dir);
+            let profiles = match list_profile_spaces(&base) {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("ERROR: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let modes_ok = profiles.iter().all(|p| p.db_mode_0600);
+            let proxy_ready = std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(|dir| dir.join("srx-proxy").is_file()))
+                .unwrap_or(false);
+            let ok = modes_ok;
+            if json {
+                let _ = print_json(&json!({
+                    "ok": ok,
+                    "profile_count": profiles.len(),
+                    "all_db_mode_0600": modes_ok,
+                    "proxy_sibling_present": proxy_ready,
+                }));
+            } else {
+                println!(
+                    "bots doctor: ok={} profiles={} all_db_mode_0600={} proxy_sibling={}",
+                    ok,
+                    profiles.len(),
+                    modes_ok,
+                    proxy_ready
+                );
+            }
+            if ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(HOLD_EXIT_CODE)
             }
         }
     }

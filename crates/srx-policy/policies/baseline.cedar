@@ -671,6 +671,30 @@ forbid (
     (principal is Srx::Peer && principal.surfaceKind == "TvKiosk")
 };
 
+// Invariant 17a (design/bots.md): Forbid cross-profile bot access without an explicit transfer receipt.
+@id("inv-17a-profile-isolation")
+forbid (
+    principal,
+    action,
+    resource
+) when {
+    context.botProfileSlug != "" &&
+    context.targetBotProfileSlug != "" &&
+    context.botProfileSlug != context.targetBotProfileSlug &&
+    !context.botCrossProfileReceipt
+};
+
+// Invariant 17b (design/bots.md): Forbid cross-profile bot transfers that failed secret scrubbing.
+@id("inv-17b-profile-transfer-scrub")
+forbid (
+    principal,
+    action,
+    resource
+) when {
+    context.botCrossProfileReceipt &&
+    !context.scrubbedClean
+};
+
 // Baseline permit allowing safe operations unless a forbid invariant fires.
 @id("base-permit-safe-defaults")
 permit (

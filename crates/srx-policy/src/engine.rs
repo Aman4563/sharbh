@@ -173,6 +173,35 @@ pub struct IdentityPolicyContext {
     pub attestation_tier: u8,
 }
 
+/// Sidecar multi-profile bot isolation attributes (`design/bots.md`, `inv-17a`/`inv-17b`).
+///
+/// Kept outside [`PolicyContext`] so existing callers and struct literals remain unchanged.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BotProfilePolicyContext {
+    pub active_profile_slug: Option<String>,
+    pub target_profile_slug: Option<String>,
+    #[serde(default)]
+    pub has_transfer_receipt: bool,
+}
+
+fn validate_bot_profile_slug_attr(raw: Option<&str>) -> Result<&str, PolicyError> {
+    let Some(slug) = raw else {
+        return Ok("");
+    };
+    if slug.is_empty()
+        || slug.len() > 32
+        || slug
+            .bytes()
+            .any(|b| !(b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_'))
+    {
+        return Err(PolicyError::EntityParse(format!(
+            "invalid bot profile slug '{slug}'"
+        )));
+    }
+    Ok(slug)
+}
+
 impl Default for AirgapEvalAttrs {
     fn default() -> Self {
         Self {
@@ -806,6 +835,7 @@ impl CedarPolicyEngine {
             .map_err(|e| PolicyError::EntityParse(e.to_string()))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build_context(
         &self,
         req: &PolicyRequest,
@@ -814,7 +844,12 @@ impl CedarPolicyEngine {
         blob_is_public: bool,
         airgap_attrs: AirgapEvalAttrs,
         mesh: &MeshPolicyContext,
+        bot_profile: &BotProfilePolicyContext,
     ) -> Result<Context, PolicyError> {
+        let active_slug =
+            validate_bot_profile_slug_attr(bot_profile.active_profile_slug.as_deref())?;
+        let target_slug =
+            validate_bot_profile_slug_attr(bot_profile.target_profile_slug.as_deref())?;
         let protected_path = if matches!(req.resource_type.as_str(), "File" | "Repo")
             && matches!(
                 req.action.as_str(),
@@ -968,6 +1003,18 @@ impl CedarPolicyEngine {
                 "donorSandboxTier".to_owned(),
                 RestrictedExpression::new_string(mesh.donor_sandbox_tier.clone()),
             ),
+            (
+                "botProfileSlug".to_owned(),
+                RestrictedExpression::new_string(active_slug.to_owned()),
+            ),
+            (
+                "targetBotProfileSlug".to_owned(),
+                RestrictedExpression::new_string(target_slug.to_owned()),
+            ),
+            (
+                "botCrossProfileReceipt".to_owned(),
+                RestrictedExpression::new_bool(bot_profile.has_transfer_receipt),
+            ),
         ]);
 
         Context::from_pairs(ctx_map).map_err(|e| PolicyError::EntityParse(e.to_string()))
@@ -991,6 +1038,7 @@ impl CedarPolicyEngine {
             AirgapEvalAttrs::default(),
             &MeshPolicyContext::default(),
             None,
+            &BotProfilePolicyContext::default(),
             now_ns,
         )
     }
@@ -1010,6 +1058,7 @@ impl CedarPolicyEngine {
             AirgapEvalAttrs::default(),
             &MeshPolicyContext::default(),
             None,
+            &BotProfilePolicyContext::default(),
             now_ns,
         )
     }
@@ -1029,6 +1078,7 @@ impl CedarPolicyEngine {
             airgap_attrs,
             &MeshPolicyContext::default(),
             None,
+            &BotProfilePolicyContext::default(),
             now_ns,
         )
     }
@@ -1051,6 +1101,7 @@ impl CedarPolicyEngine {
             },
             &MeshPolicyContext::default(),
             None,
+            &BotProfilePolicyContext::default(),
             now_ns,
         )
     }
@@ -1070,6 +1121,7 @@ impl CedarPolicyEngine {
             AirgapEvalAttrs::default(),
             mesh,
             None,
+            &BotProfilePolicyContext::default(),
             now_ns,
         )
     }
@@ -1089,6 +1141,27 @@ impl CedarPolicyEngine {
             AirgapEvalAttrs::default(),
             &MeshPolicyContext::default(),
             Some(identity),
+            &BotProfilePolicyContext::default(),
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with sidecar multi-profile bot isolation attributes (`design/bots.md`).
+    pub fn evaluate_with_bot_profile_attrs(
+        &self,
+        request: &PolicyRequest,
+        bot_profile: &BotProfilePolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            None,
+            bot_profile,
             now_ns,
         )
     }
@@ -1103,6 +1176,7 @@ impl CedarPolicyEngine {
         airgap_attrs: AirgapEvalAttrs,
         mesh: &MeshPolicyContext,
         identity: Option<&IdentityPolicyContext>,
+        bot_profile: &BotProfilePolicyContext,
         now_ns: i64,
     ) -> Result<PolicyDecision, PolicyError> {
         validate_mesh_context(mesh)?;
@@ -1137,6 +1211,7 @@ impl CedarPolicyEngine {
             blob_is_public,
             airgap_attrs,
             mesh,
+            bot_profile,
         )?;
 
         let cedar_req = Request::new(p_uid, a_uid, r_uid, context, Some(&self.schema))
