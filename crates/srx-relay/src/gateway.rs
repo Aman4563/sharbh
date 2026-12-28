@@ -563,9 +563,114 @@ impl DaemonEventBroker {
     }
 }
 
+enum GatewayMailboxBackend {
+    Segmented(crate::push::SegmentedMailboxStore),
+    InMemory(crate::push::BlindMailbox),
+}
+
+impl GatewayMailboxBackend {
+    fn open_for_state_dir(state_dir: &Path, now_ns: i64) -> Self {
+        if let Ok(meta) = std::fs::symlink_metadata(state_dir)
+            && !meta.file_type().is_symlink()
+            && meta.file_type().is_dir()
+            && let Ok(store) = crate::push::SegmentedMailboxStore::open(
+                state_dir.join("mailbox"),
+                crate::push::MAX_MAILBOX_GLOBAL_BYTES,
+                now_ns,
+            )
+        {
+            return Self::Segmented(store);
+        }
+        Self::InMemory(crate::push::BlindMailbox::new())
+    }
+
+    fn deposit(
+        &mut self,
+        env: crate::push::BlindMailboxEnvelope,
+        now_ns: i64,
+    ) -> Result<usize, RelayError> {
+        match self {
+            Self::Segmented(store) => {
+                let _ = store.deposit(env, now_ns)?;
+                Ok(store.pending_count())
+            }
+            Self::InMemory(mem) => {
+                mem.deposit(env, now_ns)?;
+                Ok(mem.pending_count())
+            }
+        }
+    }
+
+    fn peek(
+        &mut self,
+        recipient_node_id: [u8; 32],
+        after_seq: u64,
+        limit: usize,
+        now_ns: i64,
+    ) -> Vec<crate::push::PeekedEnvelope> {
+        match self {
+            Self::Segmented(store) => store.peek(recipient_node_id, after_seq, limit, now_ns),
+            Self::InMemory(mem) => mem.peek(recipient_node_id, after_seq, limit, now_ns),
+        }
+    }
+
+    fn ack(
+        &mut self,
+        recipient_node_id: [u8; 32],
+        envelope_ids: &[[u8; 16]],
+        now_ns: i64,
+    ) -> Result<usize, RelayError> {
+        match self {
+            Self::Segmented(store) => store.ack(recipient_node_id, envelope_ids, now_ns),
+            Self::InMemory(mem) => Ok(mem.ack(recipient_node_id, envelope_ids)),
+        }
+    }
+
+    fn fetch_and_drain(
+        &mut self,
+        recipient_node_id: [u8; 32],
+        now_ns: i64,
+    ) -> Result<Vec<crate::push::BlindMailboxEnvelope>, RelayError> {
+        match self {
+            Self::Segmented(store) => {
+                let peeked = store.peek(
+                    recipient_node_id,
+                    0,
+                    crate::push::MAX_MAILBOX_PER_RECIPIENT_V3,
+                    now_ns,
+                );
+                let ids: Vec<[u8; 16]> = peeked.iter().map(|p| p.envelope.envelope_id).collect();
+                if !ids.is_empty() {
+                    let _ = store.ack(recipient_node_id, &ids, now_ns)?;
+                }
+                Ok(peeked.into_iter().map(|p| p.envelope).collect())
+            }
+            Self::InMemory(mem) => Ok(mem.fetch_and_drain(recipient_node_id, now_ns)),
+        }
+    }
+
+    fn purge_expired(&mut self, now_ns: i64) -> usize {
+        match self {
+            Self::Segmented(store) => store.prune_expired(now_ns).unwrap_or(0),
+            Self::InMemory(mem) => mem.purge_expired(now_ns),
+        }
+    }
+
+    fn pending_count(&self) -> usize {
+        match self {
+            Self::Segmented(store) => store.pending_count(),
+            Self::InMemory(mem) => mem.pending_count(),
+        }
+    }
+
+    const fn is_persistent(&self) -> bool {
+        matches!(self, Self::Segmented(_))
+    }
+}
+
 struct GatewayRuntimeState {
     config: GatewayConfig,
-    mailbox: Arc<Mutex<crate::push::BlindMailbox>>,
+    mailbox: Arc<Mutex<GatewayMailboxBackend>>,
     broker: Arc<DaemonEventBroker>,
     sse_hub: Arc<Mutex<crate::push::SseFanoutHub>>,
     sse_wake: Arc<Notify>,
@@ -595,9 +700,11 @@ pub async fn serve_gateway(
 ) -> Result<(), RelayError> {
     config.validate()?;
     let broker = DaemonEventBroker::spawn(config.state_dir.clone(), Arc::clone(&shutdown));
+    let mailbox_backend =
+        GatewayMailboxBackend::open_for_state_dir(&config.state_dir, gateway_now_ns());
     let runtime = Arc::new(GatewayRuntimeState {
         config,
-        mailbox: Arc::new(Mutex::new(crate::push::BlindMailbox::new())),
+        mailbox: Arc::new(Mutex::new(mailbox_backend)),
         broker: Arc::clone(&broker),
         sse_hub: Arc::new(Mutex::new(crate::push::SseFanoutHub::new(
             MAX_SSE_HUB_SUBSCRIBER_BYTES,
@@ -1241,7 +1348,7 @@ async fn handle_client(
             }
         };
         if deposit.ttl_secs == 0 || deposit.ttl_secs > MAX_MAILBOX_TTL_SECS {
-            let err = serde_json::json!({ "error": "ttl_secs must be between 1 and 86400" });
+            let err = serde_json::json!({ "error": "ttl_secs must be between 1 and 1209600" });
             return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
         }
         let envelope_id = match decode_hex_fixed::<16>(&deposit.envelope_id_hex) {
@@ -1309,7 +1416,7 @@ async fn handle_client(
             let mut guard = mailbox
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.deposit(env, now_ns).map(|()| guard.pending_count())
+            guard.deposit(env, now_ns)
         };
         return match outcome {
             Ok(pending_total) => {
@@ -1455,17 +1562,33 @@ async fn handle_client(
                 }
             }
         }
-        let acked = {
+        let now_ns = gateway_now_ns();
+        let ack_res = {
             let mut guard = mailbox
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.ack(recipient_node_id, &ids)
+            guard.ack(recipient_node_id, &ids, now_ns)
         };
-        let body = serde_json::json!({
-            "recipient_node_id_hex": encode_hex_lower(&recipient_node_id),
-            "acked": acked,
-        });
-        return write_json(&mut stream, 200, "OK", &body, origin.as_deref()).await;
+        return match ack_res {
+            Ok(acked) => {
+                let body = serde_json::json!({
+                    "recipient_node_id_hex": encode_hex_lower(&recipient_node_id),
+                    "acked": acked,
+                });
+                write_json(&mut stream, 200, "OK", &body, origin.as_deref()).await
+            }
+            Err(e) => {
+                let err = serde_json::json!({ "error": sanitize_gateway_error(&e.to_string()) });
+                write_json(
+                    &mut stream,
+                    500,
+                    "Internal Server Error",
+                    &err,
+                    origin.as_deref(),
+                )
+                .await
+            }
+        };
     }
 
     if req.method == "POST" && req.path == "/api/v1/identity/mailbox/drain" {
@@ -1495,11 +1618,25 @@ async fn handle_client(
             }
         };
         let now_ns = gateway_now_ns();
-        let envelopes = {
+        let envelopes_res = {
             let mut guard = mailbox
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.fetch_and_drain(recipient_node_id, now_ns)
+        };
+        let envelopes = match envelopes_res {
+            Ok(v) => v,
+            Err(e) => {
+                let err = serde_json::json!({ "error": sanitize_gateway_error(&e.to_string()) });
+                return write_json(
+                    &mut stream,
+                    500,
+                    "Internal Server Error",
+                    &err,
+                    origin.as_deref(),
+                )
+                .await;
+            }
         };
         let encoded: Vec<serde_json::Value> = envelopes
             .into_iter()
@@ -1526,15 +1663,16 @@ async fn handle_client(
             return write_json(&mut stream, 400, "Bad Request", &err, origin.as_deref()).await;
         }
         let now_ns = gateway_now_ns();
-        let pending_envelopes = {
+        let (pending_envelopes, persistent) = {
             let mut guard = mailbox
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let _ = guard.purge_expired(now_ns);
-            guard.pending_count()
+            (guard.pending_count(), guard.is_persistent())
         };
         let body = serde_json::json!({
             "pending_envelopes": pending_envelopes,
+            "persistent": persistent,
             "pad_buckets_bytes": [
                 crate::push::MAILBOX_PAD_SMALL_BYTES,
                 crate::push::MAILBOX_PAD_LARGE_BYTES,
