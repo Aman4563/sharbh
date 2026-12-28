@@ -56,7 +56,7 @@ pub fn compute_inverse_edits(
     let mut ordered: Vec<&TextEdit> = forward.iter().collect();
     ordered.sort_by_key(|e| (e.range.start.0, e.range.end.0));
 
-    let mut inverse = Vec::with_capacity(ordered.len());
+    let mut inverse: Vec<TextEdit> = Vec::with_capacity(ordered.len());
     let mut shift: i128 = 0;
     let mut prev_end: Option<u64> = None;
 
@@ -80,10 +80,17 @@ pub fn compute_inverse_edits(
         let inv_end_i128 = inv_start_i128.saturating_add(new_len);
         let inv_start = u64::try_from(inv_start_i128.max(0)).unwrap_or(0);
         let inv_end = u64::try_from(inv_end_i128.max(0)).unwrap_or(0);
-        inverse.push(TextEdit {
-            range: ByteOffset(inv_start)..ByteOffset(inv_end),
-            replacement: removed_text,
-        });
+        if let Some(last) = inverse.last_mut()
+            && last.range.end == ByteOffset(inv_start)
+        {
+            last.range.end = ByteOffset(inv_end);
+            last.replacement.push_str(&removed_text);
+        } else {
+            inverse.push(TextEdit {
+                range: ByteOffset(inv_start)..ByteOffset(inv_end),
+                replacement: removed_text,
+            });
+        }
         shift = shift.saturating_add(new_len).saturating_sub(old_len);
     }
 
@@ -499,5 +506,41 @@ fn merge_single_edit(
         prev_inv.replacement = combined;
         prev_inv.range.start = next_inv.range.start;
         prev_inv.range.end = next_inv.range.start;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::buffer::CursorSelection;
+    use srx_proto::CharOffset;
+
+    #[test]
+    fn undo_merges_touching_deletions_without_overlapping_point_error() -> Result<(), BufferError> {
+        let orig = "z beta z\ngamma alpha\n";
+        let mut buf = RopeBuffer::from_str(orig);
+        let mut tree = UndoTree::default();
+        let before = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        let after = before.clone();
+        let edits = vec![
+            TextEdit {
+                range: ByteOffset(0)..ByteOffset(8),
+                replacement: String::new(),
+            },
+            TextEdit {
+                range: ByteOffset(9)..ByteOffset(20),
+                replacement: String::new(),
+            },
+            TextEdit {
+                range: ByteOffset(20)..ByteOffset(21),
+                replacement: String::new(),
+            },
+        ];
+        tree.apply_and_record(&mut buf, "editor.backspace", edits, before, after, 1, false)?;
+        assert_eq!(buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?, "\n");
+        let restored = tree.undo(&mut buf)?;
+        assert!(restored.is_some());
+        assert_eq!(buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?, orig);
+        Ok(())
     }
 }
