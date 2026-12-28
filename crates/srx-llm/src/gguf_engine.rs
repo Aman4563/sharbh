@@ -56,6 +56,8 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "granitemoe"
             | "olmo2"
             | "olmoe"
+            | "smollm3"
+            | "mistral3"
     )
 }
 
@@ -246,6 +248,7 @@ enum ChatTemplateStyle {
     Gemma,
     Granite,
     Olmo,
+    Mistral,
     Raw,
 }
 
@@ -1095,7 +1098,7 @@ fn collect_stop_tokens(
     (stops, eot)
 }
 
-/// Detects `ChatML`, `Llama-3`, `Phi3`, `Gemma`, `Granite`, `Olmo`, or raw prompt style from embedded tokenizer special tokens.
+/// Detects `ChatML`, `Llama-3`, `Phi3`, `Olmo`, `Gemma`, `Granite`, `Mistral`, or raw prompt style from embedded tokenizer special tokens.
 fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateStyle, bool) {
     let has_tok = |t: &str| tokenizer.token_to_id(t).is_some_and(|id| id < vocab_u32);
     let has_think = has_tok("<think>") && has_tok("</think>");
@@ -1117,6 +1120,8 @@ fn detect_chat_template(tokenizer: &Tokenizer, vocab_u32: u32) -> (ChatTemplateS
         && has_tok("<|end_of_text|>")
     {
         (ChatTemplateStyle::Granite, has_think)
+    } else if has_tok("[INST]") && has_tok("[/INST]") {
+        (ChatTemplateStyle::Mistral, has_think)
     } else {
         (ChatTemplateStyle::Raw, has_think)
     }
@@ -1187,6 +1192,13 @@ fn format_instruct_prompt<'a>(
                 std::borrow::Cow::Borrowed(prompt)
             } else {
                 std::borrow::Cow::Owned(format!("<|user|>\n{prompt}\n<|assistant|>\n"))
+            }
+        }
+        ChatTemplateStyle::Mistral => {
+            if prompt.contains("[INST]") {
+                std::borrow::Cow::Borrowed(prompt)
+            } else {
+                std::borrow::Cow::Owned(format!("[INST] {prompt} [/INST]"))
             }
         }
     }
@@ -1418,6 +1430,8 @@ fn load_weights_on_device(
         "granitemoe" => Some("granitemoe"),
         "olmo2" => Some("olmo2"),
         "olmoe" => Some("olmoe"),
+        "smollm3" => Some("smollm3"),
+        "mistral3" => Some("mistral3"),
         _ => None,
     };
     let n_expert = prefix
@@ -1436,6 +1450,8 @@ fn load_weights_on_device(
                     | "granitemoe"
                     | "olmo2"
                     | "olmoe"
+                    | "smollm3"
+                    | "mistral3"
             )
             || n_expert > 1)
     {
@@ -1942,6 +1958,15 @@ mod tests {
             (ChatTemplateStyle::Granite, false)
         );
 
+        let mut mistral_vocab = Vocab::default();
+        mistral_vocab.insert("[INST]".to_owned(), 0u32);
+        mistral_vocab.insert("[/INST]".to_owned(), 1u32);
+        let mistral_tok = Tokenizer::new(BPE::new(mistral_vocab, Vec::new()));
+        assert_eq!(
+            detect_chat_template(&mistral_tok, 2),
+            (ChatTemplateStyle::Mistral, false)
+        );
+
         let mut raw_vocab = Vocab::default();
         raw_vocab.insert("hi".to_owned(), 0u32);
         let raw_tok = Tokenizer::new(BPE::new(raw_vocab, Vec::new()));
@@ -2160,6 +2185,36 @@ mod tests {
                 pre_asst
             ),
             pre_asst
+        );
+
+        // Mistral wrapping, EditPredict raw preservation, and idempotency.
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Mistral,
+                false,
+                ModelIntent::EditPredict,
+                &json_g,
+                "fn main() {}"
+            ),
+            "fn main() {}"
+        );
+        let wrapped_mistral = format_instruct_prompt(
+            ChatTemplateStyle::Mistral,
+            false,
+            ModelIntent::Quick,
+            &json_g,
+            "hi",
+        );
+        assert_eq!(wrapped_mistral, "[INST] hi [/INST]");
+        assert_eq!(
+            format_instruct_prompt(
+                ChatTemplateStyle::Mistral,
+                false,
+                ModelIntent::Quick,
+                &json_g,
+                &wrapped_mistral
+            ),
+            wrapped_mistral
         );
     }
 

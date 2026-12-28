@@ -81,6 +81,8 @@ pub struct ArchSpec {
     pub expert_used_count: usize,
     pub norm_topk_prob: bool,
     pub qk_norm_full_proj: bool,
+    pub no_rope_layer_step: Option<usize>,
+    pub attn_temp_scale: Option<(f32, usize)>,
 }
 
 fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
@@ -96,12 +98,14 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "granitemoe" => Some("granitemoe"),
         "olmo2" => Some("olmo2"),
         "olmoe" => Some("olmoe"),
+        "smollm3" => Some("smollm3"),
+        "mistral3" => Some("mistral3"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -126,7 +130,7 @@ impl ArchSpec {
                 .or_else(|| meta_bool(ct, &format!("{prefix}.expert_weights_norm")))
                 .unwrap_or(matches!(
                     arch,
-                    "llama" | "mistral" | "qwen3" | "qwen3moe" | "granitemoe"
+                    "llama" | "mistral" | "mistral3" | "qwen3" | "qwen3moe" | "granitemoe"
                 ));
             (raw_expert_count, used, norm)
         } else {
@@ -277,15 +281,45 @@ impl ArchSpec {
         } else {
             head_dim as f32
         };
-        let attn_scale_override = if matches!(arch, "granite" | "granitemoe") {
-            match meta_f32(ct, &format!("{prefix}.attention.scale")) {
-                Some(s) => {
-                    if !s.is_finite() || s <= 0.0 {
-                        candle_core::bail!("invalid attention.scale={s}");
+        let attn_scale_override =
+            if matches!(arch, "granite" | "granitemoe" | "smollm3" | "mistral3") {
+                match meta_f32(ct, &format!("{prefix}.attention.scale")) {
+                    Some(s) => {
+                        if !s.is_finite() || s <= 0.0 {
+                            candle_core::bail!("invalid attention.scale={s}");
+                        }
+                        Some(s)
                     }
-                    Some(s)
+                    None => None,
                 }
-                None => None,
+            } else {
+                None
+            };
+        let no_rope_layer_step = if arch == "smollm3" {
+            match meta_u32(ct, "smollm3.rope.no_rope_layer_step") {
+                Some(0) => candle_core::bail!("invalid no_rope_layer_step=0"),
+                Some(step) => Some(step as usize),
+                None => Some(4),
+            }
+        } else {
+            None
+        };
+        let attn_temp_scale = if arch == "mistral3" {
+            match meta_f32(ct, "mistral3.attention.temperature_scale") {
+                Some(s) if !s.is_finite() || s < 0.0 => {
+                    candle_core::bail!("invalid attention.temperature_scale={s}");
+                }
+                Some(s) if s > 0.0 => {
+                    let floor_scale = meta_u32(ct, "mistral3.rope.scaling.original_context_length")
+                        .unwrap_or(0) as usize;
+                    if floor_scale == 0 {
+                        candle_core::bail!(
+                            "mistral3 attention.temperature_scale requires rope.scaling.original_context_length > 0"
+                        );
+                    }
+                    Some((s, floor_scale))
+                }
+                _ => None,
             }
         } else {
             None
@@ -334,6 +368,8 @@ impl ArchSpec {
             expert_used_count,
             norm_topk_prob,
             qk_norm_full_proj,
+            no_rope_layer_step,
+            attn_temp_scale,
         })
     }
 }
@@ -768,10 +804,11 @@ struct GqaLayer {
     post_ffn_norm: Option<RmsNorm>,
     sliding_window: Option<usize>,
     use_local_rope: bool,
+    skip_rope: bool,
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, and OLMoE.
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, and Mistral3.
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -2264,6 +2301,13 @@ fn load_gqa_layers<R: Read + Seek>(
     let mut layers = Vec::with_capacity(end_layer.saturating_sub(start_layer));
     for layer_idx in start_layer..end_layer {
         let pfx = format!("blk.{layer_idx}");
+        if spec.arch == "mistral3"
+            && ct
+                .tensor_infos
+                .contains_key(&format!("{pfx}.ffn_norm_ada_down.weight"))
+        {
+            candle_core::bail!("mistral3 AdaRMSNorm ({pfx}.ffn_norm_ada_down.weight) unsupported");
+        }
         let fused_qkv_name = format!("{pfx}.attn_qkv.weight");
         let q_name = format!("{pfx}.attn_q.weight");
         let k_name = format!("{pfx}.attn_k.weight");
@@ -2602,6 +2646,9 @@ fn load_gqa_layers<R: Read + Seek>(
             None
         };
         let use_local_rope = spec.rope_freq_base_local.is_some() && is_sliding;
+        let skip_rope = spec
+            .no_rope_layer_step
+            .is_some_and(|step| (layer_idx + 1).is_multiple_of(step));
 
         layers.push(GqaLayer {
             qkv,
@@ -2614,6 +2661,7 @@ fn load_gqa_layers<R: Read + Seek>(
             post_ffn_norm,
             sliding_window,
             use_local_rope,
+            skip_rope,
             ffn,
         });
     }
@@ -2720,6 +2768,20 @@ fn run_gqa_layers(
         None
     };
 
+    let q_temp_scale = if let Some((temp_scale, floor_scale)) = spec.attn_temp_scale {
+        let mut scales = Vec::with_capacity(seq_len);
+        let floor_f64 = floor_scale as f64;
+        let ts_f64 = f64::from(temp_scale);
+        for i in 0..seq_len {
+            let pos = (index_pos + i) as f64;
+            let s = (((pos / floor_f64).floor() + 1.0).ln() * ts_f64 + 1.0) as f32;
+            scales.push(s);
+        }
+        Some(Tensor::from_vec(scales, (1, 1, seq_len, 1), device)?)
+    } else {
+        None
+    };
+
     for (layer_idx, layer) in layers.iter().enumerate() {
         let residual = &h;
         let x = match layer.attn_norm.as_ref() {
@@ -2746,6 +2808,8 @@ fn run_gqa_layers(
             && kv_dtype == DType::F16
             && layer.q_norm.is_none()
             && layer.k_norm.is_none()
+            && !layer.skip_rope
+            && q_temp_scale.is_none()
             && layer_rope.cos_f16.is_some()
             && layer_rope.sin_f16.is_some()
             && matches!(
@@ -2908,20 +2972,29 @@ fn run_gqa_layers(
                 }
             }
 
-            let q = apply_rope(
-                &q,
-                &layer_rope.cos,
-                &layer_rope.sin,
-                spec.rope_dim,
-                spec.rope_is_neox,
-            )?;
-            let k = apply_rope(
-                &k,
-                &layer_rope.cos,
-                &layer_rope.sin,
-                spec.rope_dim,
-                spec.rope_is_neox,
-            )?;
+            let (mut q, k) = if layer.skip_rope {
+                (q, k)
+            } else {
+                (
+                    apply_rope(
+                        &q,
+                        &layer_rope.cos,
+                        &layer_rope.sin,
+                        spec.rope_dim,
+                        spec.rope_is_neox,
+                    )?,
+                    apply_rope(
+                        &k,
+                        &layer_rope.cos,
+                        &layer_rope.sin,
+                        spec.rope_dim,
+                        spec.rope_is_neox,
+                    )?,
+                )
+            };
+            if let Some(ref ts) = q_temp_scale {
+                q = q.broadcast_mul(ts)?;
+            }
 
             let k_kv = if k.dtype() != kv_dtype {
                 k.to_dtype(kv_dtype)?
