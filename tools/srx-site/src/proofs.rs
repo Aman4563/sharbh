@@ -881,6 +881,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Guards srx-tui posture fail-closed under AirgapLocal (cbee52b05), hardens DesktopShell posture_badges with DTN spool (ca73aac5d), ships Cyber Meteor 3D vector field with Kata 21 in the 84-game, 84-kata quartet (98d4ba254), and retries live font header checks on edge propagation (5328a0a81).",
         local_cmd: "cargo test -p srx-ui --lib",
     },
+    Act1ProofAnchor {
+        title: "srxd Lazy Worker Pool, Review/Eval RPCs & Mandrh Host RPC Client",
+        commit_ref: "2960e8545",
+        anchor_rel: "crates/srxd/src/mandrh_rpc.rs",
+        boundary: "Adds lazy worker pool supervision, review/eval RPC dispatch, and a Mandrh host RPC client in srxd (2960e8545), alongside a zero-dep StateSyncAdapter trait seam in srx-cluster (4eae82d2d) and Tier1DispatchRouter / SandboxBackendKind doctor status in srx-sandbox (c8ee1fad6).",
+        local_cmd: "cargo test -p srxd --lib",
+    },
+    Act1ProofAnchor {
+        title: "Wave 103 Multi-Cloud Dossiers (1,069) & Deterministic VCS/SCIP Diff",
+        commit_ref: "acfcb27f3",
+        anchor_rel: "crates/srx-vcs/src/hunk.rs",
+        boundary: "Expands clean-room dossiers from 1,061 to 1,069 with multi-cloud CAPI, CSI, livenessprobe, and SPIFFE audits (acfcb27f3), adds deterministic hunk grouping, Tier 0/2 conflict guard, and full-span SCIP export diff (c9c51adb4), and adds unlinked mention linking and datalog page tags in srx-outliner (681c4e364).",
+        local_cmd: "cargo test -p srx-vcs --lib",
+    },
+    Act1ProofAnchor {
+        title: "Prangri M3B Batch 6 (48-Widget Parity), Zed Inline Assistant & Computer Overlays",
+        commit_ref: "07269c10d",
+        anchor_rel: "crates/srx-kit/src/catalog_batch6.rs",
+        boundary: "Adopts Prangri M3B Batch 6 widgets for 48-widget Settings parity in srx-kit/srx-ui (07269c10d), wires Zed Inline Assistant diff preview (277167008), REPL kernel/Delta provenance controls (914ae6753), fail-closed SSH environment snapshot/sync (313f9d0ce), and computer visual action overlays with INV-GUI-10 redaction masks (68af425e6).",
+        local_cmd: "cargo test -p srx-kit --lib",
+    },
+    Act1ProofAnchor {
+        title: "Cyber Missile Kata 22, PBR v7 Core & Fail-Closed Optical Frontier",
+        commit_ref: "5eaee760a",
+        anchor_rel: "tools/srx-flagship/src/core/missile.rs",
+        boundary: "Ships Cyber Missile 3D sky shield and Kata 22 (5eaee760a), upgrades runner, match3, breaker, and drift to PBR v7 (94914ae07), validates optical frontier summary fail-closed across CLI, web, mobile, TUI, and desktop (240108214, bd4dbfb6a, 5e3833808), and hardens Roam canvas/presence secret scrubbing (bcde0aca9).",
+        local_cmd: "cargo test -p srx-flagship --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -927,7 +955,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 124);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 128);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1058,6 +1086,12 @@ mod tests {
             "NavHistory",
             "ActionListModel",
             "Cyber Meteor",
+            "StateSyncAdapter",
+            "1,069",
+            "48-widget Settings parity",
+            "INV-GUI-10",
+            "Cyber Missile",
+            "PBR v7",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
