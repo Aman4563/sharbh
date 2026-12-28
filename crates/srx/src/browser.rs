@@ -5,10 +5,11 @@
 use crate::{default_state_dir, print_or_json};
 use clap::Subcommand;
 use srx_proto::{
-    CMD_VIEWPORT_FRAME_PULL, CMD_VIEWPORT_SESSION_CLOSE, CMD_VIEWPORT_SESSION_OPEN,
-    CMD_VIEWPORT_TAKEOVER_REQUEST, CMD_VIEWPORT_TAKEOVER_RESUME, SurfaceKind, ViewportFramePullReq,
-    ViewportFramePullResp, ViewportSessionCloseReq, ViewportSessionCloseResp, ViewportSessionDto,
-    ViewportSessionOpenReq, ViewportTakeoverReq, ViewportTakeoverResumeReq,
+    CMD_VIEWPORT_FRAME_PULL, CMD_VIEWPORT_INPUT_SEND, CMD_VIEWPORT_SESSION_CLOSE,
+    CMD_VIEWPORT_SESSION_OPEN, CMD_VIEWPORT_TAKEOVER_REQUEST, CMD_VIEWPORT_TAKEOVER_RESUME,
+    MAX_VIEWPORT_INPUT_PAYLOAD_BYTES, SurfaceKind, ViewportFramePullReq, ViewportFramePullResp,
+    ViewportInputSendReq, ViewportInputSendResp, ViewportSessionCloseReq, ViewportSessionCloseResp,
+    ViewportSessionDto, ViewportSessionOpenReq, ViewportTakeoverReq, ViewportTakeoverResumeReq,
 };
 use std::path::{Path, PathBuf};
 
@@ -33,6 +34,19 @@ pub enum BrowserAction {
     Pull {
         #[arg(long)]
         id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Send one bounded input event (`click|move|type|text|key|scroll|pinch`) to an active session.
+    Input {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        kind: String,
+        #[arg(long, default_value = "{}")]
+        payload: String,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -67,6 +81,39 @@ pub enum BrowserAction {
         #[arg(long)]
         json: bool,
     },
+}
+
+fn build_input_req(
+    session_id: String,
+    kind: String,
+    payload_json: String,
+) -> Result<ViewportInputSendReq, String> {
+    if session_id.is_empty() || session_id.len() > 64 {
+        return Err("session_id must be 1..=64 bytes".to_owned());
+    }
+    let kind_norm = kind.trim().to_ascii_lowercase();
+    if !matches!(
+        kind_norm.as_str(),
+        "click" | "move" | "type" | "text" | "key" | "scroll" | "pinch"
+    ) {
+        return Err(format!(
+            "unsupported input kind '{kind}'; use click, move, type, text, key, scroll, or pinch"
+        ));
+    }
+    if payload_json.len() > MAX_VIEWPORT_INPUT_PAYLOAD_BYTES
+        || payload_json
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+    {
+        return Err("input payload exceeds 4 KiB or contains control/BiDi chars".to_owned());
+    }
+    Ok(ViewportInputSendReq {
+        session_id,
+        kind: kind_norm,
+        payload_json,
+        actor_role: Some("Operator".to_owned()),
+        surface_kind: Some(SurfaceKind::Cli),
+    })
 }
 
 fn build_open_req(
@@ -169,6 +216,26 @@ pub fn handle_browser_command(action: BrowserAction, global_json: bool) -> Resul
                 ),
             )
         }
+        BrowserAction::Input {
+            id,
+            kind,
+            payload,
+            state_dir,
+            json,
+        } => {
+            let sd = state_dir.unwrap_or_else(default_state_dir);
+            let req = build_input_req(id, kind, payload)?;
+            let resp: ViewportInputSendResp = viewport_rpc(&sd, CMD_VIEWPORT_INPUT_SEND, &req)?;
+            let val = serde_json::to_value(&resp).map_err(|e| e.to_string())?;
+            print_or_json(
+                &val,
+                json || global_json,
+                &format!(
+                    "Viewport '{}' accepted input kind={}",
+                    resp.session.session_id, resp.accepted_kind
+                ),
+            )
+        }
         BrowserAction::Takeover {
             id,
             accept,
@@ -263,5 +330,31 @@ mod tests {
             Some(720),
         );
         assert!(ok.is_ok());
+    }
+
+    #[test]
+    fn build_input_req_validates_kind_length_and_controls() {
+        for kind in ["click", "move", "type", "text", "key", "scroll", "pinch"] {
+            assert!(
+                build_input_req("vp-1".to_owned(), kind.to_owned(), "{}".to_owned()).is_ok(),
+                "expected valid kind {kind}"
+            );
+        }
+        assert!(build_input_req("".to_owned(), "click".to_owned(), "{}".to_owned()).is_err());
+        assert!(
+            build_input_req("vp-1".to_owned(), "eval".to_owned(), "{}".to_owned()).is_err()
+        );
+        assert!(
+            build_input_req(
+                "vp-1".to_owned(),
+                "text".to_owned(),
+                "a".repeat(MAX_VIEWPORT_INPUT_PAYLOAD_BYTES + 1)
+            )
+            .is_err()
+        );
+        assert!(
+            build_input_req("vp-1".to_owned(), "text".to_owned(), "bad\u{202E}txt".to_owned())
+                .is_err()
+        );
     }
 }

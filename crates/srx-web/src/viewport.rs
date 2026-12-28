@@ -140,7 +140,8 @@ Tier A Allowlist Only | Tier B Fail-Closed | TvKiosk Denied</p>",
     body.push_str(&format!(
         "<form method=\"post\" action=\"/browser/input\">\
 <input name=\"session_id\" value=\"{esc_sid}\" placeholder=\"session_id\" required> \
-<select name=\"kind\"><option value=\"click\">click</option><option value=\"type\">type</option>\
+<select name=\"kind\"><option value=\"click\">click</option><option value=\"move\">move</option>\
+<option value=\"type\">type</option><option value=\"text\">text</option>\
 <option value=\"key\">key</option><option value=\"scroll\">scroll</option>\
 <option value=\"pinch\">pinch</option></select> \
 <input name=\"payload_json\" value=\"{{}}\" required> \
@@ -161,7 +162,7 @@ Tier A Allowlist Only | Tier B Fail-Closed | TvKiosk Denied</p>",
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
 <title>Browser Takeover · Sharbh</title></head>\
 <body><nav><a href=\"/\">Workspace</a> | <a href=\"/roam\">Roam</a> | \
-<a href=\"/browser\">Browser</a></nav><main>{body}</main></body></html>"
+<a href=\"/browser\">Browser</a> | <a href=\"/spaces\">Spaces</a></nav><main>{body}</main></body></html>"
     )
 }
 
@@ -196,6 +197,9 @@ mod tests {
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(html.contains("HumanTakeoverActive"));
         assert!(html.contains("TierA"));
+        assert!(html.contains("href=\"/spaces\""));
+        assert!(html.contains("value=\"text\""));
+        assert!(html.contains("value=\"move\""));
         for action in [
             "action=\"/browser/open\"",
             "action=\"/browser/pull\"",
