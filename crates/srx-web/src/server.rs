@@ -19,7 +19,8 @@ use crate::daemon::{
     export_daemon_chat, fetch_daemon_collab_cursors, fetch_daemon_delta_snapshot,
     fetch_daemon_pool_status, fetch_daemon_quota_summary, fetch_daemon_usage,
     fetch_daemon_worktree_diff, finish_daemon_worker, fork_daemon_delta_worktree,
-    fork_daemon_session, get_daemon_chat_session, get_daemon_plan_item, get_daemon_settings,
+    fork_daemon_session, frontier_daemon_call_json, get_daemon_chat_session,
+    get_daemon_plan_item, get_daemon_settings,
     get_daemon_tasks_summary, get_daemon_webview_health, grant_daemon_mcp_tool,
     handoff_daemon_thread, import_daemon_chat, interrupt_daemon_chat,
     invoke_daemon_plugin_slot_action, invoke_daemon_ptc_read_span, invoke_daemon_ptc_resume,
@@ -31,7 +32,8 @@ use crate::daemon::{
     list_daemon_plan_items, list_daemon_plugin_slots, list_daemon_plugins, list_daemon_schedules,
     list_daemon_subagents, list_daemon_tasks, list_daemon_thread_checkpoints,
     list_daemon_thread_queue, list_daemon_threads, manage_daemon_machine, message_daemon_subagent,
-    move_daemon_chat, mutate_daemon_plan, pair_daemon_proximity, parse_identity_surface_kind,
+    move_daemon_chat, mutate_daemon_plan, pair_daemon_proximity, parse_frontier_hex_16,
+    parse_identity_surface_kind,
     push_daemon_thread_queue, push_daemon_worktree, query_daemon_blob_surface,
     query_daemon_identity_status, query_daemon_mcp_grants, query_daemon_mcp_status,
     query_daemon_mesh_banner, query_daemon_proximity_view, query_daemon_snapshot,
@@ -5324,6 +5326,238 @@ fn dispatch(
                         auth,
                         now_ns,
                         "viewport_mutation",
+                        "Operator",
+                        &req.path,
+                        "DENY",
+                    );
+                    HttpResponse::err_html(cfg.egress, &err)
+                }
+            }
+        }
+        ("GET", "/frontier") => {
+            let session_hex = req
+                .query
+                .get("session")
+                .map(|s| s.trim())
+                .filter(|s| s.len() <= 64)
+                .unwrap_or("");
+            let branch_hex = req
+                .query
+                .get("branch")
+                .map(|s| s.trim())
+                .filter(|s| s.len() <= 64)
+                .unwrap_or("");
+            let msg = req
+                .query
+                .get("msg")
+                .map(|s| s.chars().take(128).collect::<String>());
+            let mut err_live = req
+                .query
+                .get("err")
+                .map(|s| s.chars().take(256).collect::<String>());
+            let mut replay_turns: Vec<serde_json::Value> = Vec::new();
+            let mut outbox_entries: Vec<serde_json::Value> = Vec::new();
+            let mut local_rules: Vec<serde_json::Value> = Vec::new();
+            if let Some(sd) = cfg.state_dir.as_deref() {
+                match frontier_daemon_call_json(
+                    sd,
+                    srx_proto::rpc_kind::CMD_RULE_LIST,
+                    &serde_json::json!({ "state": serde_json::Value::Null }),
+                ) {
+                    Ok(v) => {
+                        if let Some(arr) = v["rules"].as_array() {
+                            local_rules = arr.clone();
+                        }
+                    }
+                    Err(e) if err_live.is_none() => err_live = Some(e.to_string()),
+                    Err(_) => {}
+                }
+                if !session_hex.is_empty() {
+                    match parse_frontier_hex_16(session_hex).and_then(|sid| {
+                        frontier_daemon_call_json(
+                            sd,
+                            srx_proto::rpc_kind::CMD_REPLAY_TAPE_INSPECT,
+                            &serde_json::json!({ "session_id": sid, "limit": 50 }),
+                        )
+                    }) {
+                        Ok(v) => {
+                            if let Some(arr) = v["turns"].as_array() {
+                                replay_turns = arr.clone();
+                            }
+                        }
+                        Err(e) if err_live.is_none() => err_live = Some(e.to_string()),
+                        Err(_) => {}
+                    }
+                }
+                if !branch_hex.is_empty() {
+                    match parse_frontier_hex_16(branch_hex).and_then(|bid| {
+                        frontier_daemon_call_json(
+                            sd,
+                            srx_proto::rpc_kind::CMD_OUTBOX_LIST,
+                            &serde_json::json!({
+                                "branch_id": bid,
+                                "state": serde_json::Value::Null,
+                                "limit": 50
+                            }),
+                        )
+                    }) {
+                        Ok(v) => {
+                            if let Some(arr) = v["entries"].as_array() {
+                                outbox_entries = arr.clone();
+                            }
+                        }
+                        Err(e) if err_live.is_none() => err_live = Some(e.to_string()),
+                        Err(_) => {}
+                    }
+                }
+            }
+            let html = crate::frontier::render_frontier_page(
+                &crate::frontier::FrontierViewModel {
+                    session_hex,
+                    branch_hex,
+                    replay_turns: &replay_turns,
+                    outbox_entries: &outbox_entries,
+                    local_rules: &local_rules,
+                    status_message: msg.as_deref(),
+                    error_message: err_live.as_deref(),
+                    daemon_connected: cfg.state_dir.is_some(),
+                },
+            );
+            HttpResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/html; charset=utf-8",
+                headers: document_headers(),
+                body: html.into_bytes(),
+            }
+        }
+        (
+            "POST",
+            "/frontier/outbox/discard" | "/frontier/rules/promote" | "/frontier/rules/quarantine",
+        ) => {
+            let authed_op = bearer_token(&req.headers)
+                .and_then(|tok| {
+                    auth.lock()
+                        .ok()
+                        .and_then(|mut a| a.get_session(tok, now_ns))
+                })
+                .is_some_and(|s| s.role == "Operator");
+            if !authed_op {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "frontier_mutation",
+                    "Observer",
+                    &req.path,
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden(
+                        "Frontier mutation requires Operator role.".to_owned(),
+                    ),
+                );
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Io(std::io::Error::new(
+                        std::io::ErrorKind::NotConnected,
+                        "Frontier mutation requires connected srxd daemon.",
+                    )),
+                );
+            };
+            let form = parse_form(&req.body);
+            let result: Result<String, WebError> = match req.path.as_str() {
+                "/frontier/outbox/discard" => {
+                    let s_raw = form.get("session_id").map(|s| s.as_str()).unwrap_or("");
+                    let b_raw = form.get("keep_branch_id").map(|s| s.as_str()).unwrap_or("");
+                    parse_frontier_hex_16(s_raw).and_then(|sid| {
+                        parse_frontier_hex_16(b_raw).and_then(|bid| {
+                            frontier_daemon_call_json(
+                                sd,
+                                srx_proto::rpc_kind::CMD_OUTBOX_DISCARD,
+                                &serde_json::json!({
+                                    "session_id": sid,
+                                    "keep_branch_id": bid,
+                                    "now_ns": now_ns
+                                }),
+                            )
+                            .map(|_| format!("/frontier?session={}&branch={}&msg=discarded", s_raw.trim(), b_raw.trim()))
+                        })
+                    })
+                }
+                "/frontier/rules/promote" => {
+                    let rule_id = form.get("rule_id").map(|s| s.trim()).unwrap_or("");
+                    if rule_id.is_empty()
+                        || rule_id.len() > 128
+                        || rule_id
+                            .chars()
+                            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+                    {
+                        Err(WebError::BadRequest("invalid rule_id.".to_owned()))
+                    } else {
+                        let clean_ok = matches!(
+                            form.get("clean_control_ok").map(|s| s.as_str()),
+                            Some("1" | "true" | "on")
+                        );
+                        let planted_ok = matches!(
+                            form.get("planted_positive_ok").map(|s| s.as_str()),
+                            Some("1" | "true" | "on")
+                        );
+                        frontier_daemon_call_json(
+                            sd,
+                            srx_proto::rpc_kind::CMD_RULE_PROMOTE,
+                            &serde_json::json!({
+                                "rule_id": rule_id,
+                                "clean_control_ok": clean_ok,
+                                "planted_positive_ok": planted_ok,
+                                "now_ns": now_ns
+                            }),
+                        )
+                        .map(|_| "/frontier?msg=promoted".to_owned())
+                    }
+                }
+                "/frontier/rules/quarantine" => {
+                    let rule_id = form.get("rule_id").map(|s| s.trim()).unwrap_or("");
+                    if rule_id.is_empty()
+                        || rule_id.len() > 128
+                        || rule_id
+                            .chars()
+                            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+                    {
+                        Err(WebError::BadRequest("invalid rule_id.".to_owned()))
+                    } else {
+                        frontier_daemon_call_json(
+                            sd,
+                            srx_proto::rpc_kind::CMD_RULE_QUARANTINE,
+                            &serde_json::json!({
+                                "rule_id": rule_id,
+                                "now_ns": now_ns
+                            }),
+                        )
+                        .map(|_| "/frontier?msg=quarantined".to_owned())
+                    }
+                }
+                _ => Err(WebError::BadRequest("Unknown frontier route.".to_owned())),
+            };
+            match result {
+                Ok(dest) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "frontier_mutation",
+                        "Operator",
+                        &req.path,
+                        "ALLOW",
+                    );
+                    HttpResponse::see_other(&dest)
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "frontier_mutation",
                         "Operator",
                         &req.path,
                         "DENY",

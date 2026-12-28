@@ -7296,6 +7296,37 @@ pub fn viewport_daemon_close(
     call_daemon_roam_json(state_dir, srx_proto::CMD_VIEWPORT_SESSION_CLOSE, Some(req))
 }
 
+/// Calls an `ADR-0038` `FRONTIER_RANGE` (`0x0DB0..=0x0DBB`) daemon RPC with JSON payloads.
+pub fn frontier_daemon_call_json(
+    state_dir: &Path,
+    opcode: u16,
+    req: &serde_json::Value,
+) -> Result<serde_json::Value, WebError> {
+    call_daemon_roam_json(state_dir, opcode, Some(req))
+}
+
+/// Parses a strict 32-character ASCII hexadecimal identifier into `[u8; 16]`.
+pub fn parse_frontier_hex_16(raw: &str) -> Result<[u8; 16], WebError> {
+    let trimmed = raw.trim();
+    if trimmed.len() != 32
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+    {
+        return Err(WebError::BadRequest(
+            "expected exactly 32 hexadecimal characters for 16-byte identifier".to_owned(),
+        ));
+    }
+    let mut out = [0u8; 16];
+    for (i, chunk) in trimmed.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let pair = std::str::from_utf8(chunk)
+            .map_err(|_| WebError::BadRequest("identifier must be valid ASCII hex".to_owned()))?;
+        out[i] = u8::from_str_radix(pair, 16)
+            .map_err(|_| WebError::BadRequest(format!("invalid hex byte '{pair}'")))?;
+    }
+    Ok(out)
+}
+
 /// Creates a multi-principal Team Space via `srxd` (`0x0DC0`, `ADR-0036`).
 pub fn space_daemon_create(
     state_dir: &Path,
