@@ -33,10 +33,13 @@ pub use h3_wt::{
     H3_SETTING_MAX_FIELD_SECTION_SIZE, H3_SETTING_QPACK_BLOCKED_STREAMS,
     H3_SETTING_QPACK_MAX_TABLE_CAPACITY, H3_SETTING_WEBTRANSPORT_MAX_SESSIONS, H3Frame,
     MAX_H3_FRAME_BYTES, MAX_H3_SETTINGS_ENTRIES, MAX_QUIC_VARINT, MAX_WT_CLOSE_REASON_BYTES,
-    MAX_WT_DATAGRAM_BYTES, WebTransportCapsule, WebTransportConnectRequest, WebTransportDatagram,
-    WebTransportPolicy, decode_h3_frame, decode_quic_varint, decode_wt_capsule, decode_wt_datagram,
-    default_webtransport_h3_settings, encode_h3_frame, encode_quic_varint, encode_wt_capsule,
-    encode_wt_datagram, validate_webtransport_handshake,
+    MAX_WT_DATAGRAM_BYTES, MAX_WT_QUARTER_STREAM_ID, MAX_WT_TABLE_SESSIONS, WebTransportCapsule,
+    WebTransportConnectRequest, WebTransportDatagram, WebTransportPolicy, WebTransportSessionEntry,
+    WebTransportSessionState, WebTransportSessionTable, WebTransportUdpConfig,
+    bind_webtransport_udp, decode_h3_frame, decode_quic_varint, decode_wt_capsule,
+    decode_wt_datagram, default_webtransport_h3_settings, encode_h3_frame, encode_quic_varint,
+    encode_wt_capsule, encode_wt_datagram, recv_webtransport_udp_datagram,
+    validate_webtransport_handshake,
 };
 pub use proxy::{connect_via_http_proxy, connect_via_socks5_domain};
 pub use push::{

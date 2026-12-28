@@ -4,7 +4,9 @@
 //! Zero external QUIC crates and zero `unsafe` code. Default policy fails closed under `AirgapLocal`.
 
 use crate::RelayError;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::SocketAddr;
+use tokio::net::UdpSocket;
 
 /// ALPN identifier negotiated for HTTP/3 and WebTransport over HTTP/3.
 pub const H3_ALPN: &str = "h3";
@@ -20,6 +22,8 @@ pub const MAX_H3_SETTINGS_ENTRIES: usize = 64;
 pub const MAX_WT_DATAGRAM_BYTES: usize = 1_200;
 /// Maximum UTF-8 byte length for a `CLOSE_WEBTRANSPORT_SESSION` reason string.
 pub const MAX_WT_CLOSE_REASON_BYTES: usize = 1_024;
+/// Hard ceiling for concurrent sessions held in one [`WebTransportSessionTable`].
+pub const MAX_WT_TABLE_SESSIONS: usize = 1_024;
 const MAX_WT_HANDSHAKE_FIELD_BYTES: usize = 2_048;
 
 /// RFC 9114 HTTP/3 frame types.
@@ -713,6 +717,203 @@ pub fn decode_wt_datagram(
     })
 }
 
+/// Lifecycle state for an active WebTransport session entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebTransportSessionState {
+    Active,
+    Draining,
+}
+
+/// Metadata tracked for one validated WebTransport session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebTransportSessionEntry {
+    pub quarter_stream_id: u64,
+    pub origin: String,
+    pub state: WebTransportSessionState,
+}
+
+/// Bounded session registry enforcing handshake policy, capsule transitions, and datagram checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebTransportSessionTable {
+    max_sessions: usize,
+    sessions: BTreeMap<u64, WebTransportSessionEntry>,
+}
+
+impl WebTransportSessionTable {
+    /// Creates a bounded session table capped to `1..=MAX_WT_TABLE_SESSIONS`.
+    pub fn new(max_sessions: usize) -> Result<Self, RelayError> {
+        if max_sessions == 0 || max_sessions > MAX_WT_TABLE_SESSIONS {
+            return Err(RelayError::ConfigInvalid {
+                detail: format!("WebTransport session cap must be in 1..={MAX_WT_TABLE_SESSIONS}"),
+            });
+        }
+        Ok(Self {
+            max_sessions,
+            sessions: BTreeMap::new(),
+        })
+    }
+
+    /// Validates an Extended CONNECT handshake and registers a new session by quarter-stream ID.
+    pub fn open_session(
+        &mut self,
+        req: &WebTransportConnectRequest,
+        policy: &WebTransportPolicy,
+        quarter_stream_id: u64,
+    ) -> Result<&WebTransportSessionEntry, RelayError> {
+        validate_webtransport_handshake(req, policy)?;
+        if quarter_stream_id > MAX_WT_QUARTER_STREAM_ID {
+            return Err(RelayError::ConfigInvalid {
+                detail: "WebTransport quarter_stream_id exceeds RFC 9297 ceiling".to_owned(),
+            });
+        }
+        let effective_cap = self.max_sessions.min(policy.max_sessions as usize);
+        if self.sessions.len() >= effective_cap {
+            return Err(RelayError::ConfigInvalid {
+                detail: "WebTransport session table capacity exceeded".to_owned(),
+            });
+        }
+        if self.sessions.contains_key(&quarter_stream_id) {
+            return Err(RelayError::ConfigInvalid {
+                detail: format!("duplicate WebTransport quarter_stream_id {quarter_stream_id}"),
+            });
+        }
+        self.sessions.insert(
+            quarter_stream_id,
+            WebTransportSessionEntry {
+                quarter_stream_id,
+                origin: req.origin.clone(),
+                state: WebTransportSessionState::Active,
+            },
+        );
+        self.sessions
+            .get(&quarter_stream_id)
+            .ok_or_else(|| RelayError::ConfigInvalid {
+                detail: "failed to retrieve inserted WebTransport session".to_owned(),
+            })
+    }
+
+    /// Applies a `DRAIN_WEBTRANSPORT_SESSION` or `CLOSE_WEBTRANSPORT_SESSION` capsule.
+    pub fn apply_capsule(
+        &mut self,
+        quarter_stream_id: u64,
+        capsule: &WebTransportCapsule,
+    ) -> Result<(), RelayError> {
+        match capsule {
+            WebTransportCapsule::DrainSession => {
+                let Some(entry) = self.sessions.get_mut(&quarter_stream_id) else {
+                    return Err(RelayError::ConfigInvalid {
+                        detail: format!("unknown WebTransport session {quarter_stream_id}"),
+                    });
+                };
+                entry.state = WebTransportSessionState::Draining;
+                Ok(())
+            }
+            WebTransportCapsule::CloseSession { .. } => {
+                if self.sessions.remove(&quarter_stream_id).is_none() {
+                    return Err(RelayError::ConfigInvalid {
+                        detail: format!("unknown WebTransport session {quarter_stream_id}"),
+                    });
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Checks that an incoming datagram belongs to a registered session.
+    pub fn accept_datagram(
+        &self,
+        dgram: &WebTransportDatagram,
+    ) -> Result<&WebTransportSessionEntry, RelayError> {
+        self.sessions
+            .get(&dgram.quarter_stream_id)
+            .ok_or_else(|| RelayError::ConfigInvalid {
+                detail: format!(
+                    "datagram rejected for unregistered WebTransport session {}",
+                    dgram.quarter_stream_id
+                ),
+            })
+    }
+
+    /// Looks up a registered session by quarter-stream ID.
+    #[must_use]
+    pub fn get(&self, quarter_stream_id: u64) -> Option<&WebTransportSessionEntry> {
+        self.sessions.get(&quarter_stream_id)
+    }
+
+    /// Returns the number of currently registered sessions.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.sessions.len()
+    }
+
+    /// Returns `true` if no sessions are registered.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.sessions.is_empty()
+    }
+}
+
+/// Fail-closed configuration for a loopback-only WebTransport UDP socket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebTransportUdpConfig {
+    pub listen_addr: SocketAddr,
+    pub policy: WebTransportPolicy,
+}
+
+impl WebTransportUdpConfig {
+    /// Rejects `AirgapLocal`, non-loopback addresses, zero limits, and oversized MTU caps.
+    pub fn validate(&self) -> Result<(), RelayError> {
+        if self.policy.airgap_local {
+            return Err(RelayError::AirgapBlocked);
+        }
+        if !self.listen_addr.ip().is_loopback() {
+            return Err(RelayError::ConfigInvalid {
+                detail: "WebTransport UDP listener requires loopback address".to_owned(),
+            });
+        }
+        if self.policy.max_sessions == 0
+            || self.policy.max_datagram_bytes == 0
+            || self.policy.max_datagram_bytes > MAX_WT_DATAGRAM_BYTES
+        {
+            return Err(RelayError::ConfigInvalid {
+                detail: "WebTransport UDP policy limits out of range".to_owned(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Validates `cfg` and binds a loopback-only UDP socket for WebTransport datagrams.
+pub async fn bind_webtransport_udp(cfg: &WebTransportUdpConfig) -> Result<UdpSocket, RelayError> {
+    cfg.validate()?;
+    UdpSocket::bind(cfg.listen_addr)
+        .await
+        .map_err(|e| RelayError::Io(e.to_string()))
+}
+
+/// Receives, bounds-checks, decodes, and session-validates one WebTransport UDP datagram.
+pub async fn recv_webtransport_udp_datagram(
+    socket: &UdpSocket,
+    cfg: &WebTransportUdpConfig,
+    sessions: &WebTransportSessionTable,
+) -> Result<(WebTransportDatagram, SocketAddr), RelayError> {
+    cfg.validate()?;
+    let mut buf = [0u8; MAX_WT_DATAGRAM_BYTES + 1];
+    let (n, peer) = socket
+        .recv_from(&mut buf)
+        .await
+        .map_err(|e| RelayError::Io(e.to_string()))?;
+    let limit = cfg.policy.max_datagram_bytes.min(MAX_WT_DATAGRAM_BYTES);
+    if n > limit {
+        return Err(RelayError::ConfigInvalid {
+            detail: format!("WebTransport UDP datagram exceeds {limit}-byte MTU limit"),
+        });
+    }
+    let dgram = decode_wt_datagram(&buf[..n], cfg.policy.max_datagram_bytes)?;
+    sessions.accept_datagram(&dgram)?;
+    Ok((dgram, peer))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -966,6 +1167,105 @@ mod tests {
         encode_quic_varint(bad_qsid, &mut raw_dg)?;
         raw_dg.push(b'x');
         assert!(decode_wt_datagram(&raw_dg, MAX_WT_DATAGRAM_BYTES).is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn udp_bind_blocks_airgap_and_non_loopback() -> Result<(), RelayError> {
+        let airgap = WebTransportUdpConfig {
+            listen_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            policy: WebTransportPolicy::default(),
+        };
+        assert_eq!(
+            bind_webtransport_udp(&airgap).await.err(),
+            Some(RelayError::AirgapBlocked)
+        );
+
+        let public = WebTransportUdpConfig {
+            listen_addr: SocketAddr::from(([0, 0, 0, 0], 0)),
+            policy: WebTransportPolicy {
+                airgap_local: false,
+                allowed_origins: vec!["https://app.sharbh.dev".to_owned()],
+                max_sessions: 4,
+                max_datagram_bytes: MAX_WT_DATAGRAM_BYTES,
+            },
+        };
+        assert!(bind_webtransport_udp(&public).await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn udp_loopback_roundtrip_enforces_session_table_and_capsule_lifecycle()
+    -> Result<(), RelayError> {
+        let policy = WebTransportPolicy {
+            airgap_local: false,
+            allowed_origins: vec!["https://app.sharbh.dev".to_owned()],
+            max_sessions: 2,
+            max_datagram_bytes: MAX_WT_DATAGRAM_BYTES,
+        };
+        let cfg = WebTransportUdpConfig {
+            listen_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            policy: policy.clone(),
+        };
+        let server = bind_webtransport_udp(&cfg).await?;
+        let server_addr = server
+            .local_addr()
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        let client = UdpSocket::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+
+        let req = WebTransportConnectRequest {
+            alpn: "h3".to_owned(),
+            method: "CONNECT".to_owned(),
+            protocol: "webtransport".to_owned(),
+            scheme: "https".to_owned(),
+            authority: "relay.example:443".to_owned(),
+            path: "/wt".to_owned(),
+            origin: "https://app.sharbh.dev".to_owned(),
+        };
+        let mut table = WebTransportSessionTable::new(4)?;
+        assert!(table.is_empty());
+        table.open_session(&req, &policy, 7)?;
+        assert_eq!(table.len(), 1);
+
+        let dgram = WebTransportDatagram {
+            quarter_stream_id: 7,
+            payload: b"wt-loopback".to_vec(),
+        };
+        let wire = encode_wt_datagram(&dgram, MAX_WT_DATAGRAM_BYTES)?;
+        client
+            .send_to(&wire, server_addr)
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+
+        let (received, _peer) = recv_webtransport_udp_datagram(&server, &cfg, &table).await?;
+        assert_eq!(received, dgram);
+
+        table.apply_capsule(7, &WebTransportCapsule::DrainSession)?;
+        assert_eq!(
+            table.get(7).map(|e| e.state),
+            Some(WebTransportSessionState::Draining)
+        );
+
+        table.apply_capsule(
+            7,
+            &WebTransportCapsule::CloseSession {
+                error_code: 0,
+                reason: "done".to_owned(),
+            },
+        )?;
+        assert!(table.is_empty());
+
+        client
+            .send_to(&wire, server_addr)
+            .await
+            .map_err(|e| RelayError::Io(e.to_string()))?;
+        assert!(
+            recv_webtransport_udp_datagram(&server, &cfg, &table)
+                .await
+                .is_err()
+        );
         Ok(())
     }
 }
