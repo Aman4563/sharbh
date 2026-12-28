@@ -8,6 +8,7 @@ pub mod frames;
 pub mod outliner;
 pub mod security;
 pub mod types;
+pub mod widgets;
 pub mod x25519;
 
 pub use companion::{
