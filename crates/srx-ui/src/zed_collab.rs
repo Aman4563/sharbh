@@ -9,6 +9,46 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Maximum peer follow relationships retained in [`CollabWorkbenchModel`].
 pub const MAX_UI_FOLLOW_PEERS: usize = 256;
+/// Maximum remote peer presence entries retained in [`CollabWorkbenchModel`].
+pub const MAX_UI_COLLAB_PEERS: usize = 256;
+/// Maximum collaboration channels retained in [`CollabWorkbenchModel`].
+pub const MAX_UI_COLLAB_CHANNELS: usize = 128;
+const MAX_COLLAB_FIELD_BYTES: usize = 128;
+const MAX_COLLAB_DOC_PATH_BYTES: usize = 1_024;
+
+fn is_valid_collab_token(raw: &str, max_bytes: usize) -> bool {
+    !raw.trim().is_empty()
+        && raw.len() <= max_bytes
+        && !raw
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format(c))
+}
+
+fn is_valid_collab_doc_path(path: &str) -> bool {
+    use std::path::{Component, Path};
+    if path.len() > MAX_COLLAB_DOC_PATH_BYTES
+        || path.contains('\\')
+        || path
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format(c))
+    {
+        return false;
+    }
+    if path.is_empty() {
+        return true;
+    }
+    if path.starts_with('/') {
+        return false;
+    }
+    let p = Path::new(path);
+    !p.is_absolute()
+        && !p.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+}
 
 /// Decodes an exact 64-character ASCII hex peer node ID, rejecting all-zero IDs.
 #[cfg(any(feature = "gpui-native", feature = "gpui-headless"))]
@@ -94,18 +134,51 @@ impl CollabWorkbenchModel {
             return Err(SurfaceError::TvKioskReadOnly);
         }
         let url = url.into();
+        if url
+            .chars()
+            .any(|c| c.is_control() || is_invisible_format(c))
+        {
+            return Err(SurfaceError::Platform(
+                "relay URL contains control or invisible characters".to_owned(),
+            ));
+        }
         let validated = validate_relay_authority(url.trim())
             .map_err(|e| SurfaceError::Platform(e.to_string()))?;
-        self.relay_url = Some(validated.canonical_url);
+        let canonical = validated.canonical_url;
+        let lower = canonical.to_ascii_lowercase();
+        let after_scheme = lower
+            .strip_prefix("https://")
+            .or_else(|| lower.strip_prefix("wss://"))
+            .ok_or_else(|| SurfaceError::Platform("unsupported relay scheme".to_owned()))?;
+        let host = after_scheme
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or("")
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .trim_end_matches('.');
+        if host == "zed.dev" || host.ends_with(".zed.dev") {
+            return Err(SurfaceError::Platform(
+                "external Zed Cloud relay blocked".to_owned(),
+            ));
+        }
+        self.relay_url = Some(canonical);
         Ok(())
     }
 
     /// Updates incoming remote peer presence (allowed on TV kiosks for read-only viewing).
     pub fn upsert_peer_presence(&mut self, presence: UiPeerPresence) -> Result<(), SurfaceError> {
-        if presence.peer_id.trim().is_empty()
-            || presence.display_name.chars().any(is_invisible_format)
+        if !is_valid_collab_token(&presence.peer_id, MAX_COLLAB_FIELD_BYTES)
+            || !is_valid_collab_token(&presence.display_name, MAX_COLLAB_FIELD_BYTES)
+            || !is_valid_collab_doc_path(&presence.doc_path)
         {
             return Err(SurfaceError::Platform("invalid peer presence".to_owned()));
+        }
+        if !self.peers.contains_key(&presence.peer_id) && self.peers.len() >= MAX_UI_COLLAB_PEERS {
+            return Err(SurfaceError::PlanCapExceeded {
+                detail: format!("collab peer cap reached ({MAX_UI_COLLAB_PEERS})"),
+            });
         }
         self.peers.insert(presence.peer_id.clone(), presence);
         Ok(())
@@ -114,10 +187,16 @@ impl CollabWorkbenchModel {
     /// Updates the peer follow graph, ignoring cycles and enforcing [`MAX_UI_FOLLOW_PEERS`].
     pub fn set_peer_follow(&mut self, follower: impl Into<String>, target: Option<String>) {
         let f = follower.into();
+        if !is_valid_collab_token(&f, MAX_COLLAB_FIELD_BYTES) {
+            return;
+        }
         let Some(t) = target else {
             self.peer_follows.remove(&f);
             return;
         };
+        if !is_valid_collab_token(&t, MAX_COLLAB_FIELD_BYTES) {
+            return;
+        }
         if t == f {
             self.peer_follows.remove(&f);
             return;
@@ -138,6 +217,9 @@ impl CollabWorkbenchModel {
 
     /// Starts following a remote peer unless doing so creates a follow cycle.
     pub fn follow_peer(&mut self, target_id: &str) -> Result<(), SurfaceError> {
+        if !is_valid_collab_token(target_id, MAX_COLLAB_FIELD_BYTES) {
+            return Err(SurfaceError::Platform("invalid target peer id".to_owned()));
+        }
         if target_id == self.local_peer_id {
             return Err(SurfaceError::Platform("cannot follow self".to_owned()));
         }
@@ -191,8 +273,15 @@ impl CollabWorkbenchModel {
         }
         let id = id.into();
         let name = name.into();
-        if id.trim().is_empty() || name.trim().is_empty() || name.chars().any(is_invisible_format) {
+        if !is_valid_collab_token(&id, MAX_COLLAB_FIELD_BYTES)
+            || !is_valid_collab_token(&name, MAX_COLLAB_FIELD_BYTES)
+        {
             return Err(SurfaceError::Platform("invalid channel".to_owned()));
+        }
+        if !self.channels.contains_key(&id) && self.channels.len() >= MAX_UI_COLLAB_CHANNELS {
+            return Err(SurfaceError::PlanCapExceeded {
+                detail: format!("collab channel cap reached ({MAX_UI_COLLAB_CHANNELS})"),
+            });
         }
         let notes_doc_id = format!("srx:channel:{id}:notes");
         let mut members = BTreeSet::new();
@@ -244,5 +333,106 @@ impl CollabWorkbenchModel {
             self.local_muted = true;
         }
         Ok(self.local_deafened)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_peer(id: &str, name: &str, doc_path: &str) -> UiPeerPresence {
+        UiPeerPresence {
+            peer_id: id.to_owned(),
+            display_name: name.to_owned(),
+            doc_path: doc_path.to_owned(),
+            line: 1,
+            col: 1,
+            muted: false,
+            deafened: false,
+        }
+    }
+
+    #[test]
+    fn hardens_relay_url_peer_presence_and_channel_bounds() {
+        let mut model = CollabWorkbenchModel::new("local");
+        for bad in [
+            "http://relay.example.com",
+            "javascript:alert(1)",
+            "file:///tmp",
+            "wss://collab.zed.dev",
+            "https://relay.sharbh.local\n",
+            "https://relay\u{200B}.sharbh.local",
+            "https://relay\u{E0041}.sharbh.local",
+        ] {
+            assert!(
+                model.set_relay_url(bad, false).is_err(),
+                "expected relay URL rejection for {bad:?}"
+            );
+        }
+        assert!(
+            model
+                .set_relay_url("https://relay.sharbh.local", false)
+                .is_ok()
+        );
+        assert!(
+            model
+                .set_relay_url("wss://relay.sharbh.local", false)
+                .is_ok()
+        );
+
+        let huge_field = "p".repeat(MAX_COLLAB_FIELD_BYTES + 1);
+        assert!(
+            model
+                .upsert_peer_presence(sample_peer("p\u{E0041}", "Ok", "src/a.rs"))
+                .is_err()
+        );
+        assert!(
+            model
+                .upsert_peer_presence(sample_peer("p1", "Bad\u{200B}", "src/a.rs"))
+                .is_err()
+        );
+        assert!(
+            model
+                .upsert_peer_presence(sample_peer(&huge_field, "Ok", "src/a.rs"))
+                .is_err()
+        );
+        assert!(
+            model
+                .upsert_peer_presence(sample_peer("p1", "Ok", "../secret"))
+                .is_err()
+        );
+
+        for i in 0..MAX_UI_COLLAB_PEERS {
+            assert!(
+                model
+                    .upsert_peer_presence(sample_peer(&format!("p{i}"), "Peer", "src/lib.rs"))
+                    .is_ok()
+            );
+        }
+        assert!(
+            model
+                .upsert_peer_presence(sample_peer("p0", "Peer Updated", "src/lib.rs"))
+                .is_ok()
+        );
+        assert!(matches!(
+            model.upsert_peer_presence(sample_peer("overflow", "Peer", "src/lib.rs")),
+            Err(SurfaceError::PlanCapExceeded { .. })
+        ));
+
+        assert!(model.create_channel("c\u{E0041}", "Ok", false).is_err());
+        assert!(model.create_channel("c1", "Bad\u{202E}", false).is_err());
+        assert!(model.create_channel(&huge_field, "Ok", false).is_err());
+        for i in 0..MAX_UI_COLLAB_CHANNELS {
+            assert!(
+                model
+                    .create_channel(format!("c{i}"), "Channel", false)
+                    .is_ok()
+            );
+        }
+        assert!(model.create_channel("c0", "Updated", false).is_ok());
+        assert!(matches!(
+            model.create_channel("overflow", "Channel", false),
+            Err(SurfaceError::PlanCapExceeded { .. })
+        ));
     }
 }

@@ -20,6 +20,16 @@ pub const MAX_LOCAL_PREDICTION_SCAN_BYTES: usize = 64 * 1024;
 pub const MAX_LOCAL_PREDICTION_SUFFIX_BYTES: usize = 256;
 /// Maximum retained Agent Panel transcript messages.
 pub const MAX_AGENT_TRANSCRIPT_MESSAGES: usize = 256;
+/// Maximum UTF-8 bytes allowed in a tool name passed to [`AgentPanelController::authorize_tool_call`].
+pub const MAX_TOOL_NAME_BYTES: usize = 256;
+/// Maximum UTF-8 bytes allowed in an edit prediction replacement.
+pub const MAX_PREDICTION_BYTES: usize = 64 * 1024;
+/// Maximum UTF-8 bytes allowed in a single Agent Panel message body.
+pub const MAX_AGENT_MESSAGE_BYTES: usize = 32 * 1024;
+/// Maximum context mentions attached to a single Agent Panel message.
+pub const MAX_AGENT_MESSAGE_MENTIONS: usize = 64;
+/// Maximum cumulative UTF-8 bytes retained in the Agent Panel transcript ring.
+pub const MAX_AGENT_TRANSCRIPT_TOTAL_BYTES: usize = 2 * 1024 * 1024;
 
 fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
@@ -156,14 +166,25 @@ impl EditPredictionController {
         replacement: impl Into<String>,
         reason: impl Into<String>,
     ) -> u64 {
+        let rel_path = rel_path.into();
+        let replacement = replacement.into();
+        if replacement.is_empty()
+            || replacement.len() > MAX_PREDICTION_BYTES
+            || rel_path.trim().is_empty()
+            || rel_path
+                .chars()
+                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+        {
+            return 0;
+        }
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
         self.active = Some(EditPredictionProposal {
             id,
             buffer_rev,
-            rel_path: rel_path.into(),
+            rel_path,
             byte_offset,
-            replacement: replacement.into(),
+            replacement,
             reason: reason.into(),
         });
         if self.history.len() >= MAX_PREDICTION_HISTORY {
@@ -193,6 +214,9 @@ impl EditPredictionController {
         let Some(prop) = self.active.take() else {
             return Ok(None);
         };
+        if prop.replacement.is_empty() {
+            return Ok(None);
+        }
         if buf.rev() != prop.buffer_rev {
             return Err(SurfaceError::Platform(
                 "stale prediction revision".to_owned(),
@@ -220,6 +244,10 @@ impl EditPredictionController {
         let Some(prop) = self.active.as_mut() else {
             return Ok(None);
         };
+        if prop.replacement.is_empty() {
+            self.active = None;
+            return Ok(None);
+        }
         if buf.rev() != prop.buffer_rev {
             self.active = None;
             return Err(SurfaceError::Platform(
@@ -261,6 +289,10 @@ impl EditPredictionController {
         let Some(prop) = self.active.as_mut() else {
             return Ok(None);
         };
+        if prop.replacement.is_empty() {
+            self.active = None;
+            return Ok(None);
+        }
         if buf.rev() != prop.buffer_rev {
             self.active = None;
             return Err(SurfaceError::Platform(
@@ -499,12 +531,45 @@ impl AgentPanelController {
         if kiosk_tv {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        if self.transcript.len() >= MAX_AGENT_TRANSCRIPT_MESSAGES {
-            self.transcript.pop_front();
+        let role = role.into();
+        let text = text.into();
+        if role.trim().is_empty()
+            || role.len() > 64
+            || role
+                .chars()
+                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+        {
+            return Err(SurfaceError::Platform(
+                "invalid agent message role".to_owned(),
+            ));
+        }
+        if text.len() > MAX_AGENT_MESSAGE_BYTES {
+            return Err(SurfaceError::PlanCapExceeded {
+                detail: format!("agent message exceeds {MAX_AGENT_MESSAGE_BYTES} bytes"),
+            });
+        }
+        if mentions.len() > MAX_AGENT_MESSAGE_MENTIONS {
+            return Err(SurfaceError::PlanCapExceeded {
+                detail: format!("agent message mentions exceed {MAX_AGENT_MESSAGE_MENTIONS}"),
+            });
+        }
+        let msg_bytes = role.len().saturating_add(text.len());
+        let mut total_bytes: usize = self.transcript.iter().fold(0usize, |acc, m| {
+            acc.saturating_add(m.role.len())
+                .saturating_add(m.text.len())
+        });
+        while self.transcript.len() >= MAX_AGENT_TRANSCRIPT_MESSAGES
+            || (total_bytes.saturating_add(msg_bytes) > MAX_AGENT_TRANSCRIPT_TOTAL_BYTES
+                && !self.transcript.is_empty())
+        {
+            if let Some(evicted) = self.transcript.pop_front() {
+                total_bytes = total_bytes
+                    .saturating_sub(evicted.role.len().saturating_add(evicted.text.len()));
+            }
         }
         self.transcript.push_back(AgentPanelMessage {
-            role: role.into(),
-            text: text.into(),
+            role,
+            text,
             mentions,
         });
         Ok(())
@@ -519,6 +584,17 @@ impl AgentPanelController {
     ) -> Result<PolicyVerdict, SurfaceError> {
         if kiosk_tv {
             return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if tool_name.trim().is_empty()
+            || tool_name.len() > MAX_TOOL_NAME_BYTES
+            || tool_name
+                .chars()
+                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+        {
+            return Err(SurfaceError::Platform(
+                "invalid tool name: empty, oversized, or contains control/invisible characters"
+                    .to_owned(),
+            ));
         }
         match self.profile {
             AgentProfileKind::Minimal => {
@@ -638,5 +714,75 @@ mod tests {
                 rule_id: "agent-unscrubbed-secret".to_owned(),
             })
         );
+    }
+
+    #[test]
+    fn validates_tool_names_rejects_empty_predictions_and_bounds_transcript() {
+        let panel = AgentPanelController::new(AgentProfileKind::Write);
+        let huge_tool = "t".repeat(MAX_TOOL_NAME_BYTES + 1);
+        for bad in [
+            "",
+            "   ",
+            huge_tool.as_str(),
+            "tool\nname",
+            "tool\x1b[31m",
+            "tool\u{202E}",
+            "tool\u{200B}",
+            "tool\u{E0041}",
+        ] {
+            assert!(
+                panel.authorize_tool_call(bad, false, false).is_err(),
+                "expected tool name rejection for {bad:?}"
+            );
+        }
+
+        let buf = RopeBuffer::from_str("fn main() {}");
+        let mut pred = EditPredictionController::default();
+        assert_eq!(pred.propose(buf.rev(), "src/main.rs", 0, "", "empty"), 0);
+        assert!(pred.active().is_none());
+        assert_eq!(pred.history_len(), 0);
+        let huge_pred = "a".repeat(MAX_PREDICTION_BYTES + 1);
+        assert_eq!(
+            pred.propose(buf.rev(), "src/main.rs", 0, huge_pred, "huge"),
+            0
+        );
+        assert_eq!(
+            pred.propose(buf.rev(), "src/\u{E0041}.rs", 0, "ok", "tag"),
+            0
+        );
+
+        let mut bounded = AgentPanelController::new(AgentProfileKind::Write);
+        assert!(
+            bounded
+                .push_message("user\u{200B}", "hi", Vec::new(), false)
+                .is_err()
+        );
+        let huge_msg = "x".repeat(MAX_AGENT_MESSAGE_BYTES + 1);
+        assert!(matches!(
+            bounded.push_message("user", huge_msg, Vec::new(), false),
+            Err(SurfaceError::PlanCapExceeded { .. })
+        ));
+        let many_mentions = vec![ContextMention::Diff; MAX_AGENT_MESSAGE_MENTIONS + 1];
+        assert!(matches!(
+            bounded.push_message("user", "hi", many_mentions, false),
+            Err(SurfaceError::PlanCapExceeded { .. })
+        ));
+
+        let big_chunk = "b".repeat(MAX_AGENT_MESSAGE_BYTES);
+        let fit_count = MAX_AGENT_TRANSCRIPT_TOTAL_BYTES / (4 + MAX_AGENT_MESSAGE_BYTES);
+        for _ in 0..(fit_count + 5) {
+            assert!(
+                bounded
+                    .push_message("user", &big_chunk, Vec::new(), false)
+                    .is_ok()
+            );
+        }
+        let total: usize = bounded
+            .transcript()
+            .iter()
+            .map(|m| m.role.len() + m.text.len())
+            .sum();
+        assert!(total <= MAX_AGENT_TRANSCRIPT_TOTAL_BYTES);
+        assert!(bounded.transcript().len() <= MAX_AGENT_TRANSCRIPT_MESSAGES);
     }
 }
