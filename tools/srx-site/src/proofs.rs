@@ -741,6 +741,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Renders live Prangri SrxTextField and SplitTabStrip for 100% presenter coverage (2217e07d1), adds Roam allow_sources subdoc indexing and live presence (9227a5705), syncs PBR v4 core parity (4ba6d6d5a), and reaches 1,013 clean-room dossiers (095c3cb27).",
         local_cmd: "cargo test -p srx-ui --lib",
     },
+    Act1ProofAnchor {
+        title: "Live CUJ 1 Chat/Verify-Before-Apply, 0 B JS Team Spaces & 12-Theme Picker",
+        commit_ref: "1aabb6841",
+        anchor_rel: "crates/srx-agent/src/main.rs",
+        boundary: "Wires live CUJ 1 first-run chat, secret isolation, and verify-before-apply (1aabb6841), adds 0 B JS Team Spaces supervision view (71b893f90), ships pure-CSS 12-theme community picker (1e107b94f), and rejects weak small-order Ed25519 keys (507f7f11e).",
+        local_cmd: "cargo test -p srx-agent --lib",
+    },
+    Act1ProofAnchor {
+        title: "Authenticated Zero-RF Optical SyncFrontier QR Routes & SurfaceView",
+        commit_ref: "788f859e0",
+        anchor_rel: "crates/srx-web/src/server.rs",
+        boundary: "Adds authenticated zero-RF optical SyncFrontier QR encode and decode routes (788f859e0), cross-Trinity G17.5 parity vector (bb7a8a104), fail-closed OpticalFrontierSurfaceView (b64fddd20), and mobile zero-RF posture support (a865a0ac4).",
+        local_cmd: "cargo test -p srx-web --lib",
+    },
+    Act1ProofAnchor {
+        title: "Live AF_UNIX Tier B Mandrh Viewport Bridge, M3B Batch 3 & codemode-runner@2.0.0",
+        commit_ref: "5a089a343",
+        anchor_rel: "crates/srxd/src/mandrh_viewport.rs",
+        boundary: "Wires live AF_UNIX Tier B Mandrh viewport bridge per ADR-0037 (5a089a343), adopts Prangri M3B Batch 3 widgets at 33/43 parity (3ae1849e0), and adds live codemode-runner@2.0.0 CLI tests (3495ce92b).",
+        local_cmd: "cargo test -p srxd --lib",
+    },
+    Act1ProofAnchor {
+        title: "Multi-Cursor Clipboard/Find-Replace, Roam TTL, Cyber Invade & 1,029 Dossiers",
+        commit_ref: "70af76ce0",
+        anchor_rel: "crates/srx-tui/src/editor.rs",
+        boundary: "Wires multi-cursor clipboard, paste history, in-file Find & Replace, and Goto Symbol/Line (70af76ce0), adds Roam presence TTL and read marks (a1a4b2159), ships Cyber Invade with Kata 19 (9af62fdea), and reaches 1,029 clean-room dossiers (db6d21620).",
+        local_cmd: "cargo test -p srx-tui --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -787,7 +815,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 104);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 108);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -898,6 +926,10 @@ mod tests {
             "KERNEL_V14_DDL",
             "SegmentedMailboxStore",
             "SplitTabStrip",
+            "verify-before-apply",
+            "OpticalFrontierSurfaceView",
+            "codemode-runner@2.0.0",
+            "1,029 clean-room dossiers",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
