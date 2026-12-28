@@ -205,6 +205,7 @@ mod platform {
 
     #[link(name = "CoreFoundation", kind = "framework")]
     #[allow(unsafe_code)]
+    // SAFETY: CoreFoundation framework symbols match Apple macOS C ABI signatures and are called only with validated non-null pointers and bounded lengths.
     unsafe extern "C" {
         static kCFBooleanTrue: *const c_void;
         static kCFTypeDictionaryKeyCallBacks: u8;
@@ -233,6 +234,7 @@ mod platform {
 
     #[link(name = "Security", kind = "framework")]
     #[allow(unsafe_code)]
+    // SAFETY: Security framework symbols match Apple macOS C ABI signatures and are called only with owned CF dictionaries and valid out-pointers.
     unsafe extern "C" {
         static kSecClass: *const c_void;
         static kSecClassGenericPassword: *const c_void;
