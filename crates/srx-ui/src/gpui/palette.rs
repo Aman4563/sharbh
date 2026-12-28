@@ -2206,7 +2206,108 @@ pub fn render_settings(
                         )
                     }))
                     .when(!kiosk, |el| {
+                        let pair_qr_uri = view.oc.last_pair_qr_uri.clone();
                         el.child(
+                            div()
+                                .id("set-pair-generate-qr")
+                                .debug_selector(|| "set-pair-generate-qr".to_owned())
+                                .px_3()
+                                .py_1()
+                                .rounded(px(card_r))
+                                .bg(rgba8(chrome.bg_elevated))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.oc_create_pair_qr();
+                                    cx.notify();
+                                }))
+                                .child("Generate Mobile Pair QR"),
+                        )
+                        .when_some(pair_qr_uri, |card_el, uri| {
+                            let rows =
+                                crate::opencode_desk::OpenCodeDeskState::pairing_qr_rows(&uri);
+                            let mut matrix = div()
+                                .id("set-pair-qr-matrix")
+                                .debug_selector(|| "set-pair-qr-matrix".to_owned())
+                                .flex()
+                                .flex_col()
+                                .min_w_0()
+                                .overflow_x_hidden();
+                            for row in rows {
+                                matrix = matrix.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.fg_primary))
+                                        .child(row),
+                                );
+                            }
+                            card_el.child(
+                                div()
+                                    .id("set-pair-qr-card")
+                                    .debug_selector(|| "set-pair-qr-card".to_owned())
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .min_w_0()
+                                    .overflow_x_hidden()
+                                    .p_2()
+                                    .rounded(px(card_r))
+                                    .bg(rgba8(chrome.bg_recessed))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap_2()
+                                            .min_w_0()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(rgba8(chrome.fg_muted))
+                                                    .child("MOBILE PAIRING QR"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id("set-pair-qr-dismiss")
+                                                    .debug_selector(|| {
+                                                        "set-pair-qr-dismiss".to_owned()
+                                                    })
+                                                    .px_2()
+                                                    .py_0p5()
+                                                    .rounded(px(chip_r))
+                                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                    .text_xs()
+                                                    .text_color(rgba8(chrome.fg_muted))
+                                                    .cursor_pointer()
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.oc.last_pair_qr_uri = None;
+                                                        cx.notify();
+                                                    }))
+                                                    .child("Dismiss"),
+                                            ),
+                                    )
+                                    .child(matrix)
+                                    .child(
+                                        div()
+                                            .id("set-pair-qr-uri")
+                                            .debug_selector(|| "set-pair-qr-uri".to_owned())
+                                            .min_w_0()
+                                            .overflow_x_hidden()
+                                            .text_xs()
+                                            .text_color(rgba8(chrome.fg_secondary))
+                                            .child(uri),
+                                    ),
+                            )
+                        })
+                        .child(
                             div()
                                 .id("set-open-pairing-tab")
                                 .px_3()

@@ -4271,3 +4271,139 @@ fn workbench_wave5_code_copy_onboarding_error_banner_autohide_overlay_and_overfl
         assert_eq!(v.oc.active_session_id.as_deref(), Some("ov-2"));
     });
 }
+
+#[test]
+fn wave17_composer_slash_mentions_dx_tip_and_pairing_qr_headless_e2e() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    view.update(vcx, |v, cx| {
+        v.shell.layout.mode = srx_kit::WorkspaceMode::ThreadFirst;
+        v.oc.nodes.clear();
+        v.oc.chat_composer.input = "/comp".to_owned();
+        cx.notify();
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    // 1. Slash suggestion list renders and click fills `/compact `.
+    assert!(vcx.debug_bounds("thread-oc-slash-suggest").is_some());
+    let slash0 = must_some(
+        vcx.debug_bounds("thread-oc-slash-item-0"),
+        "thread-oc-slash-item-0",
+    );
+    vcx.simulate_click(bounds_center(slash0), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.chat_composer.input, "/compact ");
+    });
+    assert!(vcx.debug_bounds("thread-oc-slash-suggest").is_none());
+
+    // 2. Mention chips render and click removes the targeted token.
+    view.update(vcx, |v, cx| {
+        v.oc.chat_composer.input = "Inspect @src/lib.rs and @README.md".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("thread-oc-mentions-bar").is_some());
+    let mention0 = must_some(
+        vcx.debug_bounds("thread-oc-mention-0"),
+        "thread-oc-mention-0",
+    );
+    assert!(vcx.debug_bounds("thread-oc-mention-1").is_some());
+    vcx.simulate_click(bounds_center(mention0), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.chat_composer.input, "Inspect and @README.md");
+    });
+    assert!(vcx.debug_bounds("thread-oc-mention-0").is_some());
+    assert!(vcx.debug_bounds("thread-oc-mention-1").is_none());
+
+    // 3. DX tip renders when oc.nodes is empty and advances on click.
+    let tip_before = view.read_with(vcx, |v, _| v.oc.dx_tip_index);
+    let tip = must_some(vcx.debug_bounds("thread-oc-dx-tip"), "thread-oc-dx-tip");
+    vcx.simulate_click(bounds_center(tip), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.dx_tip_index, tip_before + 1);
+    });
+
+    // 4. Pairing settings QR generate button, card containment, and dismiss.
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Pairing);
+        v.oc.last_pair_qr_uri = None;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("set-pair-generate-qr").is_some());
+    assert!(vcx.debug_bounds("set-pair-qr-card").is_none());
+
+    view.update(vcx, |v, cx| {
+        v.oc.last_pair_qr_uri = Some("sharbh://pair?code=SRX-998877".to_owned());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card pairing");
+    let qr_card = must_some(vcx.debug_bounds("set-pair-qr-card"), "set-pair-qr-card");
+    assert!(vcx.debug_bounds("set-pair-qr-matrix").is_some());
+    assert!(vcx.debug_bounds("set-pair-qr-uri").is_some());
+    let dismiss = must_some(
+        vcx.debug_bounds("set-pair-qr-dismiss"),
+        "set-pair-qr-dismiss",
+    );
+    let eps = px(1.5);
+    assert!(
+        qr_card.origin.x + eps >= card.origin.x
+            && qr_card.origin.x + qr_card.size.width <= card.origin.x + card.size.width + eps,
+        "set-pair-qr-card must fit horizontally inside settings-card: qr={qr_card:?} card={card:?}"
+    );
+    vcx.simulate_click(bounds_center(dismiss), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert!(v.oc.last_pair_qr_uri.is_none());
+    });
+    assert!(vcx.debug_bounds("set-pair-qr-card").is_none());
+
+    // 5. TV Kiosk isolates wallboard and guards oc_remove_at_mention / oc_create_pair_qr.
+    let (kview, kvcx) = cx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace_deferred(
+            None,
+            None,
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        v.set_focus_handle(handle.clone());
+        v.oc.chat_composer.input = "/comp @src/lib.rs".to_owned();
+        v.oc.last_pair_qr_uri = Some("sharbh://pair?code=SRX-112233".to_owned());
+        v.open_settings_section(SettingsSection::Pairing);
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    assert!(kvcx.debug_bounds("thread-oc-slash-suggest").is_none());
+    assert!(kvcx.debug_bounds("thread-oc-mentions-bar").is_none());
+    assert!(kvcx.debug_bounds("thread-oc-dx-tip").is_none());
+    assert!(kvcx.debug_bounds("set-pair-generate-qr").is_none());
+    assert!(kvcx.debug_bounds("set-pair-qr-card").is_none());
+    kview.update(kvcx, |v, _| {
+        let status_before = v.status_message.clone();
+        v.oc_remove_at_mention("src/lib.rs");
+        assert_eq!(v.oc.chat_composer.input, "/comp @src/lib.rs");
+        v.oc_create_pair_qr();
+        assert_eq!(v.status_message, status_before);
+    });
+}

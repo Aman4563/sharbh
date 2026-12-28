@@ -266,6 +266,120 @@ fn render_oc_inbox_strip(
     strip
 }
 
+fn render_oc_composer_assist(
+    view: &SharbhDesktopView,
+    pad: f32,
+    card_r: f32,
+    chip_r: f32,
+    border: srx_icons::theme::Rgba8,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> Option<gpui::AnyElement> {
+    if view.shell.is_kiosk_tv() {
+        return None;
+    }
+    let spec = view.shell.active_palette();
+    let chrome = spec.chrome();
+    let trimmed = view.oc.chat_composer.input.trim_start();
+    let slash_hits: Vec<(&'static str, &'static str)> =
+        if trimmed.starts_with('/') && !trimmed.contains(' ') {
+            crate::opencode_desk::OpenCodeDeskState::filter_slash_commands(trimmed)
+                .into_iter()
+                .take(6)
+                .collect()
+        } else {
+            Vec::new()
+        };
+    let mentions: Vec<String> =
+        crate::opencode_desk::OpenCodeDeskState::parse_at_mentions(&view.oc.chat_composer.input)
+            .into_iter()
+            .take(8)
+            .collect();
+    if slash_hits.is_empty() && mentions.is_empty() {
+        return None;
+    }
+
+    let mut container = div().flex().flex_col().gap_1().min_w_0();
+    if !slash_hits.is_empty() {
+        let mut slash_row = div()
+            .id("thread-oc-slash-suggest")
+            .debug_selector(|| "thread-oc-slash-suggest".to_owned())
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .px(px(pad))
+            .py_1()
+            .rounded(px(card_r))
+            .bg(rgba8(chrome.bg_recessed))
+            .border_1()
+            .border_color(rgba8(border));
+        for (idx, (cmd, desc)) in slash_hits.into_iter().enumerate() {
+            let cmd_fill = cmd;
+            slash_row = slash_row.child(
+                div()
+                    .id(SharedString::from(format!("thread-oc-slash-item-{idx}")))
+                    .debug_selector(move || format!("thread-oc-slash-item-{idx}"))
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.oc.chat_composer.input = format!("{cmd_fill} ");
+                        let _ = this.focus_input(InputTarget::ChatComposer);
+                        cx.notify();
+                    }))
+                    .child(format!("{cmd} · {desc}")),
+            );
+        }
+        container = container.child(slash_row);
+    }
+
+    if !mentions.is_empty() {
+        let mut mentions_row = div()
+            .id("thread-oc-mentions-bar")
+            .debug_selector(|| "thread-oc-mentions-bar".to_owned())
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .min_w_0();
+        for (idx, mention) in mentions.into_iter().enumerate() {
+            let mention_click = mention.clone();
+            mentions_row = mentions_row.child(
+                div()
+                    .id(SharedString::from(format!("thread-oc-mention-{idx}")))
+                    .debug_selector(move || format!("thread-oc-mention-{idx}"))
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_selection))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_xs()
+                    .text_color(rgba8(chrome.accent_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.oc_remove_at_mention(&mention_click);
+                        cx.notify();
+                    }))
+                    .child(format!("@{mention} ×")),
+            );
+        }
+        container = container.child(mentions_row);
+    }
+
+    Some(container.into_any_element())
+}
+
 fn render_workbench_markdown_timeline(
     view: &SharbhDesktopView,
     pad: f32,
@@ -1880,6 +1994,10 @@ pub fn render_thread_stage(
                     |box_el| box_el.child(backend_strip),
                 )
                 .when(has_chips, |box_el| box_el.child(chips_row))
+                .when_some(
+                    render_oc_composer_assist(view, pad, card_r, chip_r, border, cx),
+                    |box_el, assist| box_el.child(assist),
+                )
             .child(
                 div()
                     .flex()
@@ -2071,6 +2189,25 @@ pub fn render_thread_stage(
                             .child("Send"),
                     ),
             )
+            .when(view.oc.nodes.is_empty(), |box_el| {
+                box_el.child(
+                    div()
+                        .id("thread-oc-dx-tip")
+                        .debug_selector(|| "thread-oc-dx-tip".to_owned())
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.oc.next_dx_tip();
+                            cx.notify();
+                        }))
+                        .child(view.oc.current_dx_tip()),
+                )
+            })
         })
 }
 

@@ -1484,7 +1484,10 @@ impl SharbhDesktopView {
         self.status_message = "Offline: select a live session to archive.".to_owned();
     }
 
-    pub(crate) fn oc_create_pair_qr(&mut self) {
+    pub fn oc_create_pair_qr(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
         #[cfg(unix)]
         if let Some(sd) = self.shell.daemon_state_dir() {
             let _ = self.dispatch_bg_ipc(move || {
@@ -1503,6 +1506,29 @@ impl SharbhDesktopView {
             return;
         }
         self.status_message = "Offline: connect with --state-dir to generate Pair QR.".to_owned();
+    }
+
+    /// Removes every `@<mention>` token matching `mention` from `oc.chat_composer.input`.
+    pub fn oc_remove_at_mention(&mut self, mention: &str) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        let needle = mention.trim().trim_start_matches('@');
+        if needle.is_empty() {
+            return;
+        }
+        let kept: Vec<&str> = self
+            .oc
+            .chat_composer
+            .input
+            .split_whitespace()
+            .filter(|tok| {
+                tok.strip_prefix('@')
+                    .map(|rest| rest.trim_end_matches([',', '.', ';', ':', ')', ']']) != needle)
+                    .unwrap_or(true)
+            })
+            .collect();
+        self.oc.chat_composer.input = kept.join(" ");
     }
 
     pub(crate) fn sync_marketplace_async(&mut self) {
