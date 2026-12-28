@@ -713,6 +713,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Wires quota.updated push wakeup in GPUI and reset ETAs in TUI /accounts (7c3b39bf2), adds 17-byte binary DTN telemetry wire methods on TuiApp and DesktopShell (254720677), delegates srx-mobile codec to srx-kit (354abf585), and reaches 18 offline katas (18-pyramid-coord-guard).",
         local_cmd: "cargo test -p srx-tui --test airgap_tui",
     },
+    Act1ProofAnchor {
+        title: "Binary SCIP Protobuf Decoder, MCP Apps ui://, A2A v1.0, AG-UI & Live LSP",
+        commit_ref: "97c30363a",
+        anchor_rel: "crates/srx-agent/src/a2a.rs",
+        boundary: "Adds binary SCIP protobuf decoder, srx-webview MCP Apps ui:// bridge, A2A v1.0, AG-UI SSE, and Sharbh LSP server (97c30363a), plus LSP references, rename, signature help, and inlay hints RPCs with live didChange edits (c1b2438af, 53cd76198).",
+        local_cmd: "cargo test -p srx-agent --lib",
+    },
+    Act1ProofAnchor {
+        title: "KERNEL_V14_DDL replay_turns_v2, ADR-0038 CapFlags & L0 scrub_text_value",
+        commit_ref: "83992f090",
+        anchor_rel: "crates/srx-store/src/ddl.rs",
+        boundary: "Adds KERNEL_V14_DDL replay_turns_v2 and shadow_outbox with Tier 1 tests (83992f090), ADR-0038 CapFlags and FRONTIER_RANGE opcodes (d71b9e6df), and L0 scrub_text_value AST rules (8bc40a353).",
+        local_cmd: "cargo test -p srx-store --lib",
+    },
+    Act1ProofAnchor {
+        title: "Live HTTP BlindMailbox Peek/Ack Drain, 14d SegmentedMailboxStore & Web DTN Route",
+        commit_ref: "1ba2706e1",
+        anchor_rel: "crates/srx-bots/src/drain.rs",
+        boundary: "Backs gateway BlindMailbox HTTP routes with 14d SegmentedMailboxStore (bf37c53d1), adds live HTTP peek/ack drain loop and srxd routine dispatch (1ba2706e1), and exposes authenticated 17-byte DTN telemetry route in srx-web and CLI status JSON (5354197a1, 31d7bdad0).",
+        local_cmd: "cargo test -p srx-bots --lib",
+    },
+    Act1ProofAnchor {
+        title: "100% Live Prangri Settings Presenters, Roam Presence, PBR v4 & 1,013 Dossiers",
+        commit_ref: "2217e07d1",
+        anchor_rel: "crates/srx-ui/src/gpui/palette.rs",
+        boundary: "Renders live Prangri SrxTextField and SplitTabStrip for 100% presenter coverage (2217e07d1), adds Roam allow_sources subdoc indexing and live presence (9227a5705), syncs PBR v4 core parity (4ba6d6d5a), and reaches 1,013 clean-room dossiers (095c3cb27).",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -759,7 +787,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 100);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 104);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -866,6 +894,10 @@ mod tests {
             "Logseq queries",
             "Grok Build",
             "quota.updated",
+            "A2A v1.0",
+            "KERNEL_V14_DDL",
+            "SegmentedMailboxStore",
+            "SplitTabStrip",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
