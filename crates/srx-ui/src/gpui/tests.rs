@@ -3013,6 +3013,62 @@ fn single_scrollback_active_session_text_and_eviction() {
 }
 
 #[test]
+fn gpui_session_read_v2_tracks_generation_clears_on_reset_and_evicts_cleanly() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.selected_session = Some("s-1".to_owned());
+
+    // Initial v2 read adopts generation 3 and appends output.
+    let changed1 = view.apply_session_read_v2_result(
+        "s-1".to_owned(),
+        srx_proto::SessionReadV2Resp {
+            session_id: "s-1".to_owned(),
+            generation: 3,
+            next_seq: 5,
+            oldest_available_seq: 0,
+            truncated: false,
+            data_utf8: "first output\r\n".to_owned(),
+            alive: true,
+            exit_code: None,
+        },
+    );
+    assert!(changed1);
+    assert_eq!(view.session_read_v2_params("s-1"), (5, Some(3)));
+    assert_eq!(view.session_cursors.get("s-1").copied(), Some(5));
+    assert!(view.active_session_text().contains("first output"));
+
+    // Generation bump resets emulator, updates cursor/generation, and tags status_message.
+    let changed2 = view.apply_session_read_v2_result(
+        "s-1".to_owned(),
+        srx_proto::SessionReadV2Resp {
+            session_id: "s-1".to_owned(),
+            generation: 4,
+            next_seq: 2,
+            oldest_available_seq: 0,
+            truncated: false,
+            data_utf8: "fresh gen\r\n".to_owned(),
+            alive: true,
+            exit_code: None,
+        },
+    );
+    assert!(changed2);
+    assert_eq!(view.session_read_v2_params("s-1"), (2, Some(4)));
+    assert_eq!(view.session_cursors.get("s-1").copied(), Some(2));
+    assert!(!view.active_session_text().contains("first output"));
+    assert!(view.active_session_text().contains("fresh gen"));
+    assert!(
+        view.status_message.contains("[resync=GenerationChanged]"),
+        "status={}",
+        view.status_message
+    );
+
+    // Evicting removed session clears both cursor maps.
+    let live: BTreeSet<String> = ["s-other".to_owned()].into_iter().collect();
+    view.evict_removed_sessions(&live);
+    assert!(!view.session_cursors.contains_key("s-1"));
+    assert!(!view.session_cursor_trackers.contains_key("s-1"));
+}
+
+#[test]
 fn community_theme_ref_materializes_distinct_palette_and_preserves_opaque_floors() {
     use crate::gpui::tokens::{morph_chrome_bg_palette, rgba8, zone1_overlay_bg_palette};
     use srx_icons::community::{CommunityThemeId, ThemeRef};

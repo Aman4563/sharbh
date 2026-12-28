@@ -583,6 +583,8 @@ impl SharbhDesktopView {
                     self.terminal_emulators
                         .retain(|id, _| live_ids.contains(id));
                     self.session_cursors.retain(|id, _| live_ids.contains(id));
+                    self.session_cursor_trackers
+                        .retain(|id, _| live_ids.contains(id));
                     self.last_term_dims.retain(|id, _| live_ids.contains(id));
                     should_refresh_roam = true;
                 }

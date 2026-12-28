@@ -8,7 +8,7 @@ use crate::gpui_app::SharbhDesktopView;
 use crate::terminal::{DEFAULT_TERM_COLS, DEFAULT_TERM_ROWS, TerminalScreen};
 use gpui::{AsyncApp, Context, WeakEntity};
 use srx_kit::{PacingTier, PartRegion, SurfaceError};
-use srx_proto::{McpCallResp, McpGrantDto, SessionReadReq, SwarmEventSubscribeRequest};
+use srx_proto::{McpCallResp, McpGrantDto, SwarmEventSubscribeRequest};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -415,6 +415,13 @@ impl SharbhDesktopView {
                     }
                     self.apply_daemon_snapshot(*snapshot);
                 }
+                Ok(DesktopLiveResult::SessionOutputV2(resp)) => {
+                    if let Some(sid) = env.meta.session_id
+                        && self.apply_session_read_v2_result(sid, resp)
+                    {
+                        self.mark_region_dirty(PartRegion::TerminalDock);
+                    }
+                }
                 Ok(DesktopLiveResult::SessionOutput(resp)) => {
                     if let Some(sid) = env.meta.session_id {
                         let after_seq = *self.session_cursors.get(&sid).unwrap_or(&0);
@@ -512,8 +519,9 @@ impl SharbhDesktopView {
                     .read_with(cx, |view, _| {
                         let mut reqs = Vec::new();
                         for sess in view.shell.live_state().sessions.iter().take(4) {
-                            let cursor = *view.session_cursors.get(&sess.session_id).unwrap_or(&0);
-                            reqs.push((sess.session_id.clone(), cursor));
+                            let (after_seq, expected_generation) =
+                                view.session_read_v2_params(&sess.session_id);
+                            reqs.push((sess.session_id.clone(), after_seq, expected_generation));
                         }
                         (
                             view.stream_interval_ms(),
@@ -605,11 +613,12 @@ impl SharbhDesktopView {
                 if !targets.is_empty() && has_worker {
                     let queued = this.update(cx, |view, _| {
                         view.maybe_flush_outliner_autosave();
-                        for (sid, after_seq) in targets {
+                        for (sid, after_seq, expected_generation) in targets {
                             let _ = view.submit_daemon_action(
-                                DesktopLiveAction::ReadSession(SessionReadReq {
+                                DesktopLiveAction::ReadSessionV2(srx_proto::SessionReadV2Req {
                                     session_id: sid.clone(),
                                     after_seq,
+                                    expected_generation,
                                     max_bytes: Some(16_384),
                                 }),
                                 Some(sid),

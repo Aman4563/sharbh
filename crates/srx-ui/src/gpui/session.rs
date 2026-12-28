@@ -11,8 +11,8 @@ use crate::terminal::{
 use gpui::{AsyncApp, Bounds, Context, Pixels, WeakEntity};
 use srx_kit::{PacingTier, PartRegion, SurfaceError};
 use srx_proto::{
-    RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq, SessionReadReq, SessionResizeReq,
-    SessionSpawnReq, SessionWriteReq, WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq,
+    RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq, SessionResizeReq, SessionSpawnReq,
+    SessionWriteReq, WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq,
     WorktreeRemoveReq,
 };
 use std::cell::{Cell, RefCell};
@@ -200,39 +200,80 @@ impl SharbhDesktopView {
         Ok(())
     }
 
-    /// Reads incremental output from the selected PTY session starting at its saved cursor.
-    pub fn poll_selected_session_incremental(&mut self) -> Result<bool, SurfaceError> {
-        let Some(session_id) = self.selected_session.clone() else {
-            return Ok(false);
-        };
-        let after_seq = *self.session_cursors.get(&session_id).unwrap_or(&0);
-        let result = self
-            .shell
-            .dispatch_live_action(DesktopLiveAction::ReadSession(SessionReadReq {
-                session_id: session_id.clone(),
-                after_seq,
-                max_bytes: Some(16_384),
-            }))?;
-        let DesktopLiveResult::SessionOutput(resp) = result else {
-            return Ok(false);
-        };
+    pub(crate) fn session_read_v2_params(&self, session_id: &str) -> (u64, Option<u64>) {
+        if let Some(tracker) = self.session_cursor_trackers.get(session_id)
+            && (tracker.expected_generation().is_some() || tracker.after_seq() > 0)
+        {
+            return (tracker.after_seq(), tracker.expected_generation());
+        }
+        (
+            self.session_cursors.get(session_id).copied().unwrap_or(0),
+            None,
+        )
+    }
+
+    pub(crate) fn apply_session_read_v2_result(
+        &mut self,
+        session_id: String,
+        resp: srx_proto::SessionReadV2Resp,
+    ) -> bool {
+        let tracker = self
+            .session_cursor_trackers
+            .entry(session_id.clone())
+            .or_default();
+        let update = tracker.apply(&resp);
+        let prev_seq = *self.session_cursors.get(&session_id).unwrap_or(&0);
         self.session_cursors
             .insert(session_id.clone(), resp.next_seq);
-        let mut changed = false;
+        if matches!(update, srx_kit::CursorUpdate::Reset(_))
+            && let Some(term) = self.terminal_emulators.get_mut(&session_id)
+        {
+            term.clear();
+        }
         if !resp.data_utf8.is_empty() {
             self.terminal_emulators
                 .entry(session_id.clone())
                 .or_insert_with(|| TerminalScreen::new(DEFAULT_TERM_COLS, DEFAULT_TERM_ROWS))
                 .feed(&resp.data_utf8);
             self.stream_poll_count = self.stream_poll_count.saturating_add(1);
-            changed = true;
         }
-        if resp.next_seq != after_seq || !resp.alive {
-            let state = if resp.alive { "alive" } else { "exited" };
+        let state = if resp.alive { "alive" } else { "exited" };
+        if let srx_kit::CursorUpdate::Reset(reason) = update {
+            self.status_message = format!(
+                "Session {session_id}: gen={} seq={} ({state}) [resync={reason:?}].",
+                resp.generation, resp.next_seq
+            );
+        } else if resp.next_seq != prev_seq || !resp.alive {
             self.status_message = format!("Session {session_id}: seq={} ({state}).", resp.next_seq);
-            changed = true;
         }
-        Ok(changed)
+        matches!(
+            update,
+            srx_kit::CursorUpdate::Reset(_) | srx_kit::CursorUpdate::StateChange
+        ) || !resp.data_utf8.is_empty()
+            || resp.next_seq != prev_seq
+            || !resp.alive
+    }
+
+    /// Reads incremental output from the selected PTY session starting at its saved cursor.
+    pub fn poll_selected_session_incremental(&mut self) -> Result<bool, SurfaceError> {
+        let Some(session_id) = self.selected_session.clone() else {
+            return Ok(false);
+        };
+        let (after_seq, expected_generation) = self.session_read_v2_params(&session_id);
+        let result = self
+            .shell
+            .dispatch_live_action(DesktopLiveAction::ReadSessionV2(
+                srx_proto::SessionReadV2Req {
+                    session_id: session_id.clone(),
+                    after_seq,
+                    expected_generation,
+                    max_bytes: Some(16_384),
+                },
+            ))?;
+        let DesktopLiveResult::SessionOutputV2(resp) = result else {
+            return Ok(false);
+        };
+        Ok(self.apply_session_read_v2_result(session_id, resp))
     }
 
     /// Reads incremental output from the selected PTY session.
@@ -285,6 +326,7 @@ impl SharbhDesktopView {
             }))?;
         self.terminal_emulators.remove(&session_id);
         self.session_cursors.remove(&session_id);
+        self.session_cursor_trackers.remove(&session_id);
         self.last_term_dims.remove(&session_id);
         if self.selected_session.as_deref() == Some(session_id.as_str()) {
             self.selected_session = None;
@@ -318,6 +360,8 @@ impl SharbhDesktopView {
         self.terminal_emulators
             .retain(|id, _| live_ids.contains(id));
         self.session_cursors.retain(|id, _| live_ids.contains(id));
+        self.session_cursor_trackers
+            .retain(|id, _| live_ids.contains(id));
         self.last_term_dims.retain(|id, _| live_ids.contains(id));
     }
 
