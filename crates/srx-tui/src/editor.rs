@@ -46,6 +46,7 @@ pub struct TuiEditorState {
     pub imported_sublime_rules: Vec<KeybindingRule>,
     pub imported_sublime_snippets: Vec<SublimeSnippet>,
     pub imported_sublime_color_scheme: Option<SublimeColorScheme>,
+    pub pending_chord: srx_kit::PendingChord,
     pub status_message: String,
     pub dirty: bool,
     pub inline_edit: Option<srx_editor::InlineCommandSession>,
@@ -92,6 +93,7 @@ impl TuiEditorState {
             imported_sublime_rules: Vec::new(),
             imported_sublime_snippets: Vec::new(),
             imported_sublime_color_scheme: None,
+            pending_chord: srx_kit::PendingChord::new(1500),
             status_message,
             dirty: false,
             inline_edit: None,
@@ -441,6 +443,213 @@ impl TuiEditorState {
             .into_iter()
             .filter_map(|ln| usize::try_from(ln).ok())
             .collect()
+    }
+
+    /// Expands every selection to full line(s), advancing by one line on repeat presses.
+    pub fn expand_selection_to_line(&mut self) -> bool {
+        self.session
+            .cursors
+            .expand_selection_to_line(&self.session.buffer)
+            .unwrap_or(false)
+    }
+
+    /// Adds a vertical caret directly above (`up == true`) or below the extreme cursor.
+    pub fn add_cursor_vertical(&mut self, up: bool) -> bool {
+        let added = self
+            .session
+            .cursors
+            .add_cursor_vertical(&self.session.buffer, up, MAX_MULTI_CURSOR_LIMIT)
+            .unwrap_or(false);
+        if added {
+            let count = self.session.cursors.selections.len();
+            self.status_message = format!("Cursors: {count}");
+        }
+        added
+    }
+
+    /// Moves every cursor by one word boundary forward or backward.
+    pub fn move_word(&mut self, forward: bool, extend: bool) -> bool {
+        self.session
+            .cursors
+            .move_word(&self.session.buffer, forward, extend)
+            .unwrap_or(false)
+    }
+
+    /// Jumps to matching bracket (`select == false`) or expands selection to enclosing brackets.
+    pub fn jump_to_matching_bracket(&mut self, select: bool) -> bool {
+        self.session
+            .cursors
+            .jump_to_matching_bracket(&self.session.buffer, select)
+            .unwrap_or(false)
+    }
+
+    /// Transforms case across all selections (or word under each empty caret).
+    pub fn transform_case(&mut self, kind: srx_editor::CaseTransform) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Case transform blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_case_transform_edits(&self.session.buffer, kind)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.transform_case", edits, after)
+    }
+
+    /// Rotates multi-selection texts or transposes characters around each caret.
+    pub fn transpose(&mut self) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Transpose blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_transpose_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.transpose", edits, after)
+    }
+
+    /// Deletes from each selection to end (`to_end == true`) or start of its line.
+    pub fn delete_to_line_boundary(&mut self, to_end: bool) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Delete to line boundary blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_delete_to_line_boundary_edits(&self.session.buffer, to_end)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        let label = if to_end {
+            "editor.delete_to_eol"
+        } else {
+            "editor.delete_to_bol"
+        };
+        self.apply_line_op_edits(label, edits, after)
+    }
+
+    /// Sorts, reverses, or deduplicates selected lines (or entire buffer when empty).
+    pub fn sort_lines(&mut self, op: srx_editor::LinePermuteOp) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Sort lines blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let range = self
+            .session
+            .cursors
+            .selections
+            .get(self.session.cursors.primary)
+            .filter(|sel| !sel.is_empty())
+            .and_then(|sel| {
+                let (sc, ec) = sel.ordered();
+                let sb = self.session.buffer.char_to_byte(sc).ok()?;
+                let eb = self.session.buffer.char_to_byte(ec).ok()?;
+                let sl = self.session.buffer.byte_to_line(sb).ok()?;
+                let mut el = self.session.buffer.byte_to_line(eb).ok()?;
+                if el > sl
+                    && let Some(r) = self.session.buffer.line_byte_range(el)
+                    && eb == r.start
+                {
+                    el -= 1;
+                }
+                let start = self.session.buffer.line_byte_range(sl)?.start;
+                let end = self.session.buffer.line_byte_range(el)?.end;
+                Some(start..end)
+            })
+            .unwrap_or_else(|| ByteOffset(0)..self.session.buffer.len_bytes());
+        let edits =
+            srx_editor::permute_lines_edits(&self.session.buffer, range, op).map_err(|e| {
+                TuiError::EditorError {
+                    detail: e.to_string(),
+                }
+            })?;
+        let changed = edits.iter().any(|edit| {
+            self.session
+                .buffer
+                .slice_utf8(edit.range.clone())
+                .ok()
+                .as_deref()
+                != Some(edit.replacement.as_str())
+        });
+        if !changed {
+            return Ok(());
+        }
+        let mut after = self.session.cursors.clone();
+        let max_char = self.session.buffer.len_chars();
+        for sel in &mut after.selections {
+            if sel.anchor > max_char {
+                sel.anchor = max_char;
+            }
+            if sel.head > max_char {
+                sel.head = max_char;
+            }
+        }
+        self.apply_line_op_edits("editor.sort_lines", edits, after)
+    }
+
+    /// Inserts `ch` with auto-closing pairs, selection wrap, and closing overtype.
+    pub fn insert_char_auto_pair(&mut self, ch: char) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Auto-pair edit blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        if let Some((edits, after)) = self
+            .session
+            .cursors
+            .build_auto_pair_insert_edits(&self.session.buffer, ch)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?
+        {
+            if edits.is_empty() {
+                self.session.cursors = after;
+                return Ok(());
+            }
+            return self.apply_line_op_edits("editor.auto_pair", edits, after);
+        }
+        self.insert_char(ch)
+    }
+
+    /// Deletes both characters of an empty auto-pair around a caret, else normal backspace.
+    pub fn smart_backspace(&mut self) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Smart backspace blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let before = self.session.cursors.clone();
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_smart_backspace_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        let pair_delete = edits.iter().any(|e| {
+            e.range.end.0.saturating_sub(e.range.start.0) == 2
+                && before.selections.iter().all(|s| s.is_empty())
+        });
+        if !pair_delete {
+            return self.backspace();
+        }
+        self.apply_line_op_edits("editor.smart_backspace", edits, after)?;
+        Ok(true)
     }
 
     /// Pastes `clipboard` across all active cursors (line-per-cursor when counts match).
@@ -1201,6 +1410,29 @@ impl TuiEditorState {
                 self.dirty = true;
                 self.status_message = format!("Applied {cmd_id}.");
             }
+            "editor.toggle_line_comment" => self.toggle_line_comment()?,
+            "editor.duplicate_line" => self.duplicate_line_or_selection()?,
+            "editor.delete_line" => self.delete_line()?,
+            "editor.swap_line_up" => self.swap_lines(true)?,
+            "editor.swap_line_down" => self.swap_lines(false)?,
+            "editor.join_lines" => self.join_lines()?,
+            "editor.indent_lines" => self.indent_lines(true)?,
+            "editor.outdent_lines" => self.indent_lines(false)?,
+            "editor.upper_case" => self.transform_case(srx_editor::CaseTransform::Upper)?,
+            "editor.lower_case" => self.transform_case(srx_editor::CaseTransform::Lower)?,
+            "editor.title_case" => self.transform_case(srx_editor::CaseTransform::Title)?,
+            "editor.swap_case" => self.transform_case(srx_editor::CaseTransform::Swap)?,
+            "editor.transpose" => self.transpose()?,
+            "editor.expand_selection_to_line" => {
+                let _ = self.expand_selection_to_line();
+            }
+            "editor.jump_to_matching_bracket" => {
+                let _ = self.jump_to_matching_bracket(false);
+            }
+            "editor.sort_lines" => self.sort_lines(srx_editor::LinePermuteOp::SortAsc)?,
+            "editor.find_next" | "editor.find_prev" => {
+                self.status_message = format!("Requested {cmd_id}.");
+            }
             _ => return Ok(None),
         }
         Ok(Some(cmd_id))
@@ -1603,6 +1835,46 @@ foreground = "#333333"
         ed.insert_line(true)?;
         assert_eq!(ed.text(), "\nalpha beta\n");
         assert!(ed.active_cursor_lines().contains(&0));
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5j_selection_case_transpose_brackets_and_autopair()
+    -> Result<(), TuiError> {
+        let mut ed = TuiEditorState::open_text("lib.rs", "zeta\nalpha\nbeta\n");
+        ed.sort_lines(srx_editor::LinePermuteOp::SortAsc)?;
+        assert_eq!(ed.text(), "alpha\nbeta\nzeta\n");
+        assert!(ed.expand_selection_to_line());
+        assert_eq!(
+            ed.session.cursors.selections[0].ordered(),
+            (CharOffset(0), CharOffset(6))
+        );
+        assert!(ed.add_cursor_vertical(false));
+        assert_eq!(ed.session.cursors.selections.len(), 2);
+        assert!(ed.collapse_selections_to_primary());
+
+        let _ = ed.goto_compound(":1:2")?;
+        ed.transform_case(srx_editor::CaseTransform::Upper)?;
+        assert_eq!(ed.text(), "ALPHA\nbeta\nzeta\n");
+        ed.transform_case(srx_editor::CaseTransform::Lower)?;
+        assert_eq!(ed.text(), "alpha\nbeta\nzeta\n");
+
+        ed.delete_to_line_boundary(true)?;
+        assert_eq!(ed.text(), "a\nbeta\nzeta\n");
+        ed.insert_char_auto_pair('(')?;
+        assert_eq!(ed.text(), "a()\nbeta\nzeta\n");
+        assert!(ed.smart_backspace()?);
+        assert_eq!(ed.text(), "a\nbeta\nzeta\n");
+
+        let mut bed = TuiEditorState::open_text("main.rs", "fn f(x) {}");
+        let _ = bed.goto_compound(":1:5")?;
+        assert!(bed.jump_to_matching_bracket(false));
+        assert_eq!(bed.session.cursors.selections[0].head, CharOffset(6));
+        let _ = bed.goto_compound(":1:2")?;
+        bed.transpose()?;
+        assert_eq!(bed.text(), "nf f(x) {}");
+        assert!(bed.move_word(true, false));
+        assert!(bed.session.cursors.selections[0].head.0 >= 2);
         Ok(())
     }
 }

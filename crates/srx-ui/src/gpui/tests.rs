@@ -6260,3 +6260,233 @@ fn prangri_live_escape_cancels_ime_preedit_before_closing_overlays() {
     assert!(view.handle_key_input_full("escape", None, false, false, false, false));
     assert!(!view.settings_open);
 }
+
+#[test]
+fn gpui_sublime_wave5j_chords_navigation_brackets_case_transpose_sort_and_autopair() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-sublime-w5j-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(std::fs::write(dir.join("main.rs"), "zeta\nalpha\nbeta\nalpha\n").is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.keymap_preset = srx_kit::KeymapPreset::Sublime;
+    assert!(view.open_workspace_file("main.rs").is_ok());
+    view.active_input = InputTarget::EditorCanvas;
+
+    let buf_text = |v: &SharbhDesktopView| {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default()
+    };
+    let set_buf = |v: &mut SharbhDesktopView, text: &str, caret: u64| {
+        if let Some(doc) = v.workspace.active_doc.as_mut() {
+            assert!(
+                doc.replace_byte_range(
+                    srx_editor::ByteOffset(0)..doc.buffer.len_bytes(),
+                    text,
+                    false,
+                )
+                .is_ok()
+            );
+            doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+                srx_editor::CharOffset(caret),
+            ));
+            doc.sync_cursor_line_col_from_state();
+        }
+    };
+
+    // F9 sorts lines ascending; palette reverses and deduplicates.
+    assert!(view.handle_key_input_full("f9", None, false, false, false, false));
+    assert_eq!(buf_text(&view), "alpha\nalpha\nbeta\nzeta\n");
+    assert!(view.execute_palette_action("editor: unique lines").is_ok());
+    assert_eq!(buf_text(&view), "alpha\nbeta\nzeta\n");
+    assert!(view.execute_palette_action("editor: reverse lines").is_ok());
+    assert_eq!(buf_text(&view), "zeta\nbeta\nalpha\n");
+
+    // Primary+K Primary+U / Primary+L / Primary+K / Primary+Backspace / Primary+B.
+    set_buf(&mut view, "hello world\n", 1);
+    assert!(view.handle_key_input_full("k", None, false, true, false, false));
+    assert!(view.handle_key_input_full("u", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "HELLO world\n");
+
+    assert!(view.handle_key_input_full("k", None, false, true, false, false));
+    assert!(view.handle_key_input_full("l", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "hello world\n");
+
+    set_buf(&mut view, "hello world\n", 5);
+    assert!(view.handle_key_input_full("k", None, false, true, false, false));
+    assert!(view.handle_key_input_full("k", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "hello\n");
+
+    set_buf(&mut view, "hello world\n", 6);
+    assert!(view.handle_key_input_full("k", None, false, true, false, false));
+    assert!(view.handle_key_input_full("backspace", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "world\n");
+
+    let prev_sidebar = view.sidebar_collapsed;
+    assert!(view.handle_key_input_full("k", None, false, true, false, false));
+    assert!(view.handle_key_input_full("b", None, false, true, false, false));
+    assert_ne!(view.sidebar_collapsed, prev_sidebar);
+
+    // Primary+K Primary+D skips the last-added match (8..11) and jumps to 16..19.
+    set_buf(&mut view, "foo bar foo baz foo", 1);
+    assert!(view.handle_key_input_full("d", None, false, true, false, false));
+    assert!(view.handle_key_input_full("d", None, false, true, false, false));
+    assert!(view.handle_key_input_full("k", None, false, true, false, false));
+    assert!(view.handle_key_input_full("d", None, false, true, false, false));
+    let sels_after_skip: Option<Vec<(srx_editor::CharOffset, srx_editor::CharOffset)>> = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .map(|d| d.cursors.selections.iter().map(|s| s.ordered()).collect());
+    assert_eq!(
+        sels_after_skip,
+        Some(vec![
+            (srx_editor::CharOffset(0), srx_editor::CharOffset(3)),
+            (srx_editor::CharOffset(16), srx_editor::CharOffset(19)),
+        ])
+    );
+
+    // Primary+L expands selection to line repeatedly.
+    set_buf(&mut view, "one\ntwo\nthree\n", 1);
+    assert!(view.handle_key_input_full("l", None, false, true, false, false));
+    assert!(view.handle_key_input_full("l", None, false, true, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].ordered()),
+        Some((srx_editor::CharOffset(0), srx_editor::CharOffset(8)))
+    );
+
+    // Ctrl+Shift+Down adds vertical multi-cursor and types across both lines.
+    set_buf(&mut view, "aa\nbb\n", 1);
+    assert!(view.handle_key_input_full("down", None, true, false, true, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections.len()),
+        Some(2)
+    );
+    assert!(view.handle_key_input_full("x", Some("x"), false, false, false, false));
+    assert_eq!(buf_text(&view), "axa\nbxb\n");
+
+    // Alt+Right / Alt+Shift+Right word navigation and selection.
+    set_buf(&mut view, "foo bar", 0);
+    assert!(view.handle_key_input_full("right", None, false, false, true, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].ordered()),
+        Some((srx_editor::CharOffset(0), srx_editor::CharOffset(3)))
+    );
+    assert!(view.handle_key_input_full("right", None, false, false, false, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].head),
+        Some(srx_editor::CharOffset(7))
+    );
+
+    // Ctrl+M jumps to matching bracket; Ctrl+Shift+M expands selection in two steps.
+    set_buf(&mut view, "fn f(a, b) {}", 4);
+    assert!(view.handle_key_input_full("m", None, true, false, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].head),
+        Some(srx_editor::CharOffset(9))
+    );
+    set_buf(&mut view, "fn f(a, b) {}", 6);
+    assert!(view.handle_key_input_full("m", None, true, false, true, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].ordered()),
+        Some((srx_editor::CharOffset(5), srx_editor::CharOffset(9)))
+    );
+    assert!(view.handle_key_input_full("m", None, true, false, true, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].ordered()),
+        Some((srx_editor::CharOffset(4), srx_editor::CharOffset(10)))
+    );
+
+    // Ctrl+T transposes characters around caret and swaps two selections.
+    set_buf(&mut view, "ab cd", 1);
+    assert!(view.handle_key_input_full("t", None, true, false, false, false));
+    assert_eq!(buf_text(&view), "ba cd");
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState {
+            primary: 0,
+            selections: vec![
+                srx_editor::CursorSelection {
+                    anchor: srx_editor::CharOffset(0),
+                    head: srx_editor::CharOffset(2),
+                    preferred_col: None,
+                },
+                srx_editor::CursorSelection {
+                    anchor: srx_editor::CharOffset(3),
+                    head: srx_editor::CharOffset(5),
+                    preferred_col: None,
+                },
+            ],
+        };
+    }
+    assert!(view.handle_key_input_full("t", None, true, false, false, false));
+    assert_eq!(buf_text(&view), "cd ba");
+
+    // Auto-pair insert, overtype, smart backspace, contraction guard, and selection wrap.
+    set_buf(&mut view, "", 0);
+    assert!(view.handle_key_input_full("(", Some("("), false, false, false, false));
+    assert_eq!(buf_text(&view), "()");
+    assert!(view.handle_key_input_full("backspace", None, false, false, false, false));
+    assert_eq!(buf_text(&view), "");
+    assert!(view.handle_key_input_full("(", Some("("), false, false, false, false));
+    assert!(view.handle_key_input_full(")", Some(")"), false, false, false, false));
+    assert_eq!(buf_text(&view), "()");
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].head),
+        Some(srx_editor::CharOffset(2))
+    );
+
+    set_buf(&mut view, "don", 3);
+    assert!(view.handle_key_input_full("'", Some("'"), false, false, false, false));
+    assert!(view.handle_key_input_full("t", Some("t"), false, false, false, false));
+    assert_eq!(buf_text(&view), "don't");
+
+    set_buf(&mut view, "hi", 0);
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_editor::CharOffset(0),
+            head: srx_editor::CharOffset(2),
+            preferred_col: None,
+        });
+    }
+    assert!(view.handle_key_input_full("\"", Some("\""), false, false, false, false));
+    assert_eq!(buf_text(&view), "\"hi\"");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

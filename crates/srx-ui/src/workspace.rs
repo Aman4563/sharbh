@@ -1525,6 +1525,244 @@ impl EditorDocument {
         self.apply_cursor_edit_batch("editor.join_lines", edits, after)
     }
 
+    /// Expands every selection to full line(s), advancing by one line on repeat presses.
+    pub fn expand_selection_to_line(&mut self) -> bool {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let changed = self
+            .cursors
+            .expand_selection_to_line(&self.buffer)
+            .unwrap_or(false);
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        changed
+    }
+
+    /// Adds a vertical caret directly above (`up == true`) or below the extreme cursor.
+    pub fn add_cursor_vertical(&mut self, up: bool) -> bool {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let added = self
+            .cursors
+            .add_cursor_vertical(&self.buffer, up, srx_editor::MAX_MULTI_CURSOR_LIMIT)
+            .unwrap_or(false);
+        if added {
+            self.sync_cursor_line_col_from_state();
+        }
+        added
+    }
+
+    /// Moves every cursor by one word boundary, optionally extending selections.
+    pub fn move_cursor_word_with_extend(&mut self, forward: bool, extend: bool) -> bool {
+        self.sync_single_caret_if_line_col_moved();
+        let moved = self
+            .cursors
+            .move_word(&self.buffer, forward, extend)
+            .unwrap_or(false);
+        if moved {
+            self.sync_cursor_line_col_from_state();
+        }
+        moved
+    }
+
+    /// Moves the primary cursor to the start (`to_end == false`) or end of the document.
+    pub fn move_cursor_doc_boundary(&mut self, to_end: bool, extend: bool) {
+        self.sync_single_caret_if_line_col_moved();
+        let anchor = self
+            .cursors
+            .selections
+            .get(self.cursors.primary)
+            .map(|s| s.anchor)
+            .unwrap_or(CharOffset(0));
+        let head = if to_end {
+            self.buffer.len_chars()
+        } else {
+            CharOffset(0)
+        };
+        self.cursors = MultiCursorState::new(CursorSelection {
+            anchor: if extend { anchor } else { head },
+            head,
+            preferred_col: None,
+        });
+        self.sync_cursor_line_col_from_state();
+    }
+
+    /// Jumps to matching bracket (`select == false`) or expands selection to enclosing brackets.
+    pub fn jump_to_matching_bracket(&mut self, select: bool) -> bool {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let changed = self
+            .cursors
+            .jump_to_matching_bracket(&self.buffer, select)
+            .unwrap_or(false);
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        changed
+    }
+
+    /// Transforms case across all selections (or word under each empty caret).
+    pub fn transform_case(
+        &mut self,
+        kind: srx_editor::CaseTransform,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_case_transform_edits(&self.buffer, kind)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.apply_cursor_edit_batch("editor.transform_case", edits, after)
+    }
+
+    /// Rotates multi-selection texts or transposes characters around each caret.
+    pub fn transpose_at_cursors(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_transpose_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.apply_cursor_edit_batch("editor.transpose", edits, after)
+    }
+
+    /// Deletes from each selection to end (`to_end == true`) or start of its line.
+    pub fn delete_to_line_boundary(
+        &mut self,
+        to_end: bool,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_delete_to_line_boundary_edits(&self.buffer, to_end)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let label = if to_end {
+            "editor.delete_to_eol"
+        } else {
+            "editor.delete_to_bol"
+        };
+        self.apply_cursor_edit_batch(label, edits, after)
+    }
+
+    /// Inserts `ch` with Sublime-style auto-closing pairs, selection wrap, and closing overtype.
+    pub fn insert_char_with_auto_pair(
+        &mut self,
+        ch: char,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        if let Some((edits, after)) = self
+            .cursors
+            .build_auto_pair_insert_edits(&self.buffer, ch)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?
+        {
+            if edits.is_empty() {
+                self.cursors = after;
+                self.sync_cursor_line_col_from_state();
+                return Ok(());
+            }
+            return self.apply_cursor_edit_batch("editor.auto_pair", edits, after);
+        }
+        let mut buf = [0u8; 4];
+        self.insert_text_at_cursor(ch.encode_utf8(&mut buf), kiosk_tv)
+    }
+
+    /// Deletes both characters of an empty auto-pair around a caret, else normal backspace.
+    pub fn smart_backspace_at_cursor(&mut self, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let before = self.cursors.clone();
+        let (edits, after) = self
+            .cursors
+            .build_smart_backspace_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let pair_delete = edits.iter().any(|e| {
+            e.range.end.0.saturating_sub(e.range.start.0) == 2
+                && before.selections.iter().all(|s| s.is_empty())
+        });
+        if !pair_delete {
+            return self.backspace_at_cursor(kiosk_tv);
+        }
+        self.push_soft_undo();
+        self.apply_cursor_edit_batch("editor.smart_backspace", edits, after)
+    }
+
+    /// Sorts, reverses, or deduplicates the selected lines (or entire buffer when empty).
+    pub fn sort_lines(
+        &mut self,
+        op: srx_editor::LinePermuteOp,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let range = self
+            .cursors
+            .selections
+            .get(self.cursors.primary)
+            .filter(|sel| !sel.is_empty())
+            .and_then(|sel| {
+                let (sc, ec) = sel.ordered();
+                let sb = self.buffer.char_to_byte(sc).ok()?;
+                let eb = self.buffer.char_to_byte(ec).ok()?;
+                let sl = self.buffer.byte_to_line(sb).ok()?;
+                let mut el = self.buffer.byte_to_line(eb).ok()?;
+                if el > sl
+                    && let Some(r) = self.buffer.line_byte_range(el)
+                    && eb == r.start
+                {
+                    el -= 1;
+                }
+                let start = self.buffer.line_byte_range(sl)?.start;
+                let end = self.buffer.line_byte_range(el)?.end;
+                Some(start..end)
+            })
+            .unwrap_or_else(|| ByteOffset(0)..self.buffer.len_bytes());
+        let edits = srx_editor::permute_lines_edits(&self.buffer, range, op)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let changed = edits.iter().any(|edit| {
+            self.buffer.slice_utf8(edit.range.clone()).ok().as_deref()
+                != Some(edit.replacement.as_str())
+        });
+        if !changed {
+            return Ok(());
+        }
+        let mut after = self.cursors.clone();
+        let max_char = self.buffer.len_chars();
+        for sel in &mut after.selections {
+            if sel.anchor > max_char {
+                sel.anchor = max_char;
+            }
+            if sel.head > max_char {
+                sel.head = max_char;
+            }
+        }
+        self.apply_cursor_edit_batch("editor.sort_lines", edits, after)
+    }
+
     /// Returns all 0-based line indices containing any cursor or spanned by a selection.
     pub fn active_cursor_lines(&self) -> std::collections::BTreeSet<usize> {
         self.cursors

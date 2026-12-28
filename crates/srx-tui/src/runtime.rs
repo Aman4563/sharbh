@@ -776,6 +776,44 @@ pub fn handle_key_event(
             app.zen_mode = app.editor.distraction_free;
             return TuiLoopAction::Continue;
         }
+        if app.editor.pending_chord.first_stroke.as_deref() == Some("Ctrl+K") {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+            if app.editor.pending_chord.is_expired(now_ms) {
+                app.editor.pending_chord.clear();
+            } else {
+                app.editor.pending_chord.clear();
+                match key.code {
+                    KeyCode::Esc => {
+                        app.editor.status_message = "Cancelled Ctrl+K chord.".to_owned();
+                    }
+                    KeyCode::Char('d' | 'D') => {
+                        let _ = app
+                            .editor
+                            .session
+                            .cursors
+                            .skip_next_match(&app.editor.session.buffer);
+                    }
+                    KeyCode::Char('u' | 'U') => {
+                        let _ = app.editor.transform_case(srx_editor::CaseTransform::Upper);
+                    }
+                    KeyCode::Char('l' | 'L') => {
+                        let _ = app.editor.transform_case(srx_editor::CaseTransform::Lower);
+                    }
+                    KeyCode::Char('k' | 'K') => {
+                        let _ = app.editor.delete_to_line_boundary(true);
+                    }
+                    KeyCode::Backspace => {
+                        let _ = app.editor.delete_to_line_boundary(false);
+                    }
+                    _ => {
+                        app.editor.status_message = "Unknown Ctrl+K chord.".to_owned();
+                    }
+                }
+                return TuiLoopAction::Continue;
+            }
+        }
         match (key.code, key.modifiers) {
             (KeyCode::Esc, KeyModifiers::NONE) => {
                 if app.editor.collapse_selections_to_primary() {
@@ -885,6 +923,18 @@ pub fn handle_key_event(
                 let _ = app.editor.indent_lines(false);
                 return TuiLoopAction::Continue;
             }
+            (KeyCode::Up, mods)
+                if mods.contains(KeyModifiers::ALT) && mods.contains(KeyModifiers::SHIFT) =>
+            {
+                let _ = app.editor.add_cursor_vertical(true);
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Down, mods)
+                if mods.contains(KeyModifiers::ALT) && mods.contains(KeyModifiers::SHIFT) =>
+            {
+                let _ = app.editor.add_cursor_vertical(false);
+                return TuiLoopAction::Continue;
+            }
             (KeyCode::Up, mods) if mods.contains(KeyModifiers::ALT) => {
                 let _ = app.editor.swap_lines(true);
                 return TuiLoopAction::Continue;
@@ -895,6 +945,52 @@ pub fn handle_key_event(
             }
             (KeyCode::Char('j' | 'J'), mods) if mods.contains(KeyModifiers::ALT) => {
                 let _ = app.editor.join_lines();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('k'), mods)
+                if mods.contains(KeyModifiers::CONTROL) && !mods.contains(KeyModifiers::SHIFT) =>
+            {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+                let _ = app.editor.pending_chord.feed("Ctrl+K", now_ms, true);
+                app.editor.status_message =
+                    "Chord: Ctrl+K — D skip, U upper, L lower, K del EOL, Backspace del BOL."
+                        .to_owned();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('l'), mods)
+                if mods.contains(KeyModifiers::CONTROL) && !mods.contains(KeyModifiers::SHIFT) =>
+            {
+                let _ = app.editor.expand_selection_to_line();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('m'), mods)
+                if mods.contains(KeyModifiers::CONTROL) && !mods.contains(KeyModifiers::SHIFT) =>
+            {
+                let _ = app.editor.jump_to_matching_bracket(false);
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('t'), mods)
+                if mods.contains(KeyModifiers::CONTROL) && !mods.contains(KeyModifiers::SHIFT) =>
+            {
+                let _ = app.editor.transpose();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Left, mods) if mods.contains(KeyModifiers::ALT) => {
+                let _ = app
+                    .editor
+                    .move_word(false, mods.contains(KeyModifiers::SHIFT));
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Right, mods) if mods.contains(KeyModifiers::ALT) => {
+                let _ = app
+                    .editor
+                    .move_word(true, mods.contains(KeyModifiers::SHIFT));
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::F(9), KeyModifiers::NONE) => {
+                let _ = app.editor.sort_lines(srx_editor::LinePermuteOp::SortAsc);
                 return TuiLoopAction::Continue;
             }
             (KeyCode::F(11), mods) if mods.contains(KeyModifiers::SHIFT) => {
@@ -7779,5 +7875,86 @@ mod sublime_runtime_tests {
             None,
         );
         assert_eq!(app.editor.text(), "alpha beta\n");
+    }
+
+    #[test]
+    fn tui_runtime_sublime_wave5j_chords_and_navigation_keys() {
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+        app.active_pane = crate::app::TuiPane::Editor;
+        app.editor = crate::editor::TuiEditorState::open_text("lib.rs", "zeta\nalpha\n");
+
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::F(9), KeyModifiers::NONE),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "alpha\nzeta\n");
+
+        let _ = app.editor.goto_compound(":1:2");
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "ALPHA\nzeta\n");
+
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "alpha\nzeta\n");
+
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "lapha\nzeta\n");
+
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(
+            app.editor.session.cursors.selections[0].ordered(),
+            (srx_proto::CharOffset(0), srx_proto::CharOffset(6))
+        );
+
+        let _ = app.editor.goto_compound(":1:1");
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Down, KeyModifiers::ALT | KeyModifiers::SHIFT),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.session.cursors.selections.len(), 2);
     }
 }

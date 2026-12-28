@@ -3,6 +3,7 @@
 
 use crate::gpui_app::{InputTarget, MAX_INPUT_BUF_BYTES, SharbhDesktopView};
 use crate::terminal::encode_keystroke_with_alt;
+use crate::workspace::DEFAULT_EDITOR_PAGE_LINES;
 use crate::zed_delta::UiDeltaAuthor;
 use gpui::ScrollStrategy;
 use srx_editor::{KeymapMode, ModalEngine, ModalKey, TextBuffer};
@@ -424,13 +425,77 @@ impl SharbhDesktopView {
             }
         }
 
+        // Two-stroke Primary+K chord resolution (Sublime keymap & Ctrl+K in EditorCanvas).
+        if self.active_input != InputTarget::TerminalLive
+            && self.pending_chord.first_stroke.as_deref() == Some("Primary+K")
+        {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+            if self.pending_chord.is_expired(now_ms) {
+                self.pending_chord.clear();
+            } else {
+                self.pending_chord.clear();
+                match lower_key.as_str() {
+                    "escape" => {
+                        self.status_message = "Cancelled Primary+K chord.".to_owned();
+                    }
+                    "d" => {
+                        let res = self.dispatch_sublime_command_id("editor.skip_next_match");
+                        self.apply_action_status(res.map(|_| ()));
+                    }
+                    "u" => {
+                        let res = self.transform_case(srx_editor::CaseTransform::Upper);
+                        self.apply_action_status(res);
+                    }
+                    "l" => {
+                        let res = self.transform_case(srx_editor::CaseTransform::Lower);
+                        self.apply_action_status(res);
+                    }
+                    "k" => {
+                        let res = self.delete_to_line_boundary(true);
+                        self.apply_action_status(res);
+                    }
+                    "backspace" => {
+                        let res = self.delete_to_line_boundary(false);
+                        self.apply_action_status(res);
+                    }
+                    "b" => {
+                        self.sidebar_collapsed = !self.sidebar_collapsed;
+                        self.persist_workbench_layout();
+                        self.status_message = if self.sidebar_collapsed {
+                            "Sidebar hidden.".to_owned()
+                        } else {
+                            "Sidebar visible.".to_owned()
+                        };
+                    }
+                    "0" => {
+                        let res = self.execute_palette_action("editor: unfold all");
+                        self.apply_action_status(res);
+                    }
+                    "1" => {
+                        let res = self.execute_palette_action("editor: fold all");
+                        self.apply_action_status(res);
+                    }
+                    _ => {
+                        self.status_message = format!("Unknown Primary+K chord: {key}.");
+                    }
+                }
+                return true;
+            }
+        }
+
         // On macOS Cmd (`platform`) drives workbench chrome; on Windows/Linux Ctrl drives it
         // outside TerminalLive (while preserving Ctrl+K clear inside active inline text inputs).
+        let sublime_editor_focused = self.active_input == InputTarget::EditorCanvas
+            && self.keymap_preset == srx_kit::KeymapPreset::Sublime;
         let workbench_mod = (platform && !ctrl)
             || (ctrl && !platform && self.active_input != InputTarget::TerminalLive);
         if workbench_mod {
             match lower_key.as_str() {
-                "k" if (platform && !ctrl) || self.active_input == InputTarget::None => {
+                "k" if ((platform && !ctrl) || self.active_input == InputTarget::None)
+                    && !(sublime_editor_focused && !shift && !alt) =>
+                {
                     self.open_palette();
                     return true;
                 }
@@ -450,7 +515,9 @@ impl SharbhDesktopView {
                     self.open_palette();
                     return true;
                 }
-                "m" if shift || alt => {
+                "m" if (shift || alt)
+                    && !(sublime_editor_focused && ctrl && !platform && shift && !alt) =>
+                {
                     self.toggle_workspace_mode();
                     return true;
                 }
@@ -463,7 +530,9 @@ impl SharbhDesktopView {
                     self.toggle_terminal_drawer();
                     return true;
                 }
-                "t" if !shift => {
+                "t" if !shift
+                    && !(sublime_editor_focused && ctrl && !platform && !shift && !alt) =>
+                {
                     self.new_terminal_and_focus();
                     return true;
                 }
@@ -982,6 +1051,66 @@ impl SharbhDesktopView {
                 self.refresh_active_code_lenses();
                 return true;
             }
+            if mod_primary
+                && !shift
+                && !alt
+                && lower_key == "k"
+                && (self.keymap_preset == srx_kit::KeymapPreset::Sublime || (ctrl && !platform))
+            {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+                let _ = self.pending_chord.feed("Primary+K", now_ms, true);
+                self.status_message =
+                    "Chord: Primary+K — D skip, U upper, L lower, K del EOL, Backspace del BOL, B sidebar, 0/1 unfold/fold."
+                        .to_owned();
+                return true;
+            }
+            if mod_primary && !shift && !alt && lower_key == "l" {
+                let res = self.expand_selection_to_line().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if (ctrl || alt) && shift && !platform && lower_key == "up" {
+                let res = self.add_cursor_vertical(true).map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if (ctrl || alt) && shift && !platform && lower_key == "down" {
+                let res = self.add_cursor_vertical(false).map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if alt && !mod_primary && lower_key == "left" {
+                let res = self.move_cursor_word(false, shift).map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if alt && !mod_primary && lower_key == "right" {
+                let res = self.move_cursor_word(true, shift).map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && !platform && !shift && !alt && lower_key == "m" {
+                let res = self.jump_to_matching_bracket(false).map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && !platform && shift && !alt && lower_key == "m" {
+                let res = self.jump_to_matching_bracket(true).map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if ctrl && !platform && !shift && !alt && lower_key == "t" {
+                let res = self.transpose_at_cursors();
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && !shift && !alt && lower_key == "f9" {
+                let res = self.sort_lines(srx_editor::LinePermuteOp::SortAsc);
+                self.apply_action_status(res);
+                return true;
+            }
             if mod_primary && !shift && !alt && lower_key == "d" {
                 let res = self.dispatch_sublime_command_id("editor.add_next_match");
                 self.apply_action_status(res.map(|_| ()));
@@ -1121,6 +1250,42 @@ impl SharbhDesktopView {
                     doc.move_cursor_line_boundary(true, shift);
                     return true;
                 }
+                "up" if mod_primary && !alt => {
+                    doc.move_cursor_doc_boundary(false, shift);
+                    self.code_scroll.scroll_to_item(0, ScrollStrategy::Nearest);
+                    return true;
+                }
+                "down" if mod_primary && !alt => {
+                    doc.move_cursor_doc_boundary(true, shift);
+                    let last = doc.visible_line_count().saturating_sub(1);
+                    self.code_scroll
+                        .scroll_to_item(last, ScrollStrategy::Nearest);
+                    return true;
+                }
+                "left" if mod_primary && !alt => {
+                    doc.move_cursor_line_boundary(false, shift);
+                    return true;
+                }
+                "right" if mod_primary && !alt => {
+                    doc.move_cursor_line_boundary(true, shift);
+                    return true;
+                }
+                "pageup" if !mod_primary && !alt => {
+                    doc.move_cursor_line_with_extend(-(DEFAULT_EDITOR_PAGE_LINES as isize), shift);
+                    if let Some(vis) = doc.folds.buffer_to_visible_line(doc.cursor_line as u64) {
+                        self.code_scroll
+                            .scroll_to_item(vis as usize, ScrollStrategy::Nearest);
+                    }
+                    return true;
+                }
+                "pagedown" if !mod_primary && !alt => {
+                    doc.move_cursor_line_with_extend(DEFAULT_EDITOR_PAGE_LINES as isize, shift);
+                    if let Some(vis) = doc.folds.buffer_to_visible_line(doc.cursor_line as u64) {
+                        self.code_scroll
+                            .scroll_to_item(vis as usize, ScrollStrategy::Nearest);
+                    }
+                    return true;
+                }
                 "a" if mod_primary && !shift => {
                     doc.select_all();
                     self.workspace.sync_active_doc_into_map();
@@ -1139,7 +1304,7 @@ impl SharbhDesktopView {
                     return true;
                 }
                 "backspace" => {
-                    let res = doc.backspace_at_cursor(kiosk).map(|_| ());
+                    let res = doc.smart_backspace_at_cursor(kiosk);
                     if res.is_ok() {
                         self.zed_prediction.dismiss();
                         let _ = self.zed_collab.on_local_edit();
@@ -1195,7 +1360,13 @@ impl SharbhDesktopView {
                         _ => None,
                     };
                     if let Some(chunk) = ch {
-                        let res = doc.insert_text_at_cursor(chunk, kiosk);
+                        let res = if chunk.chars().count() == 1
+                            && let Some(c) = chunk.chars().next()
+                        {
+                            doc.insert_char_with_auto_pair(c, kiosk)
+                        } else {
+                            doc.insert_text_at_cursor(chunk, kiosk)
+                        };
                         if res.is_ok() {
                             self.zed_prediction.dismiss();
                             let _ = self.zed_collab.on_local_edit();

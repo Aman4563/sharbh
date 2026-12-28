@@ -535,6 +535,122 @@ impl SharbhDesktopView {
         Ok(())
     }
 
+    /// Expands every selection to full line(s) (`Primary+L`).
+    pub fn expand_selection_to_line(&mut self) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(false);
+        };
+        let changed = doc.expand_selection_to_line();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = "Expanded selection to line(s).".to_owned();
+        Ok(changed)
+    }
+
+    /// Adds a vertical caret directly above (`up == true`) or below the extreme cursor.
+    pub fn add_cursor_vertical(&mut self, up: bool) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(false);
+        };
+        let added = doc.add_cursor_vertical(up);
+        let count = doc.cursors.selections.len();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = format!("Cursors: {count}");
+        Ok(added)
+    }
+
+    /// Moves every cursor by one word boundary forward or backward.
+    pub fn move_cursor_word(&mut self, forward: bool, extend: bool) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(false);
+        };
+        let moved = doc.move_cursor_word_with_extend(forward, extend);
+        self.workspace.sync_active_doc_into_map();
+        Ok(moved)
+    }
+
+    /// Jumps to matching bracket (`Ctrl+M`) or expands selection to brackets (`Ctrl+Shift+M`).
+    pub fn jump_to_matching_bracket(&mut self, select: bool) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(false);
+        };
+        let changed = doc.jump_to_matching_bracket(select);
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if select {
+            "Expanded selection to brackets.".to_owned()
+        } else if changed {
+            "Jumped to matching bracket.".to_owned()
+        } else {
+            "No matching bracket.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Transforms case across selections (or word under each empty caret).
+    pub fn transform_case(&mut self, kind: srx_editor::CaseTransform) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.transform_case(kind, kiosk)?;
+            let _ = self.zed_collab.on_local_edit();
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = match kind {
+            srx_editor::CaseTransform::Upper => "Converted to UPPERCASE.".to_owned(),
+            srx_editor::CaseTransform::Lower => "Converted to lowercase.".to_owned(),
+            srx_editor::CaseTransform::Title => "Converted to Title Case.".to_owned(),
+            srx_editor::CaseTransform::Swap => "Swapped case.".to_owned(),
+        };
+        Ok(())
+    }
+
+    /// Rotates multi-selection texts or transposes characters around each caret (`Ctrl+T`).
+    pub fn transpose_at_cursors(&mut self) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.transpose_at_cursors(kiosk)?;
+            let _ = self.zed_collab.on_local_edit();
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = "Transposed selection/characters.".to_owned();
+        Ok(())
+    }
+
+    /// Deletes from each selection to end (`to_end == true`) or start of its line.
+    pub fn delete_to_line_boundary(&mut self, to_end: bool) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.delete_to_line_boundary(to_end, kiosk)?;
+            let _ = self.zed_collab.on_local_edit();
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if to_end {
+            "Deleted to end of line.".to_owned()
+        } else {
+            "Deleted to beginning of line.".to_owned()
+        };
+        Ok(())
+    }
+
+    /// Sorts, reverses, or deduplicates selected lines (or entire buffer when empty).
+    pub fn sort_lines(&mut self, op: srx_editor::LinePermuteOp) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.sort_lines(op, kiosk)?;
+            let _ = self.zed_collab.on_local_edit();
+        }
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = match op {
+            srx_editor::LinePermuteOp::SortAsc => "Sorted lines ascending.".to_owned(),
+            srx_editor::LinePermuteOp::SortDesc => "Sorted lines descending.".to_owned(),
+            srx_editor::LinePermuteOp::Reverse => "Reversed lines.".to_owned(),
+            srx_editor::LinePermuteOp::Unique => "Removed duplicate lines.".to_owned(),
+        };
+        Ok(())
+    }
+
     /// Passively imports a `.sublime-color-scheme` JSONC document with WCAG AA verification.
     pub fn import_sublime_color_scheme_text(
         &mut self,
@@ -772,6 +888,78 @@ impl SharbhDesktopView {
             "editor.reindent" => self.apply_sublime_buffer_transform("reindent"),
             "editor.wrap_paragraph" => self.apply_sublime_buffer_transform("wrap_paragraph"),
             "editor.permute_lines" => self.apply_sublime_buffer_transform("permute_lines"),
+            "editor.toggle_line_comment" => {
+                self.toggle_line_comment()?;
+                Ok(true)
+            }
+            "editor.duplicate_line" => {
+                self.duplicate_line_or_selection()?;
+                Ok(true)
+            }
+            "editor.delete_line" => {
+                self.delete_line()?;
+                Ok(true)
+            }
+            "editor.swap_line_up" => {
+                self.swap_lines(true)?;
+                Ok(true)
+            }
+            "editor.swap_line_down" => {
+                self.swap_lines(false)?;
+                Ok(true)
+            }
+            "editor.join_lines" => {
+                self.join_lines()?;
+                Ok(true)
+            }
+            "editor.indent_lines" => {
+                self.indent_lines(true)?;
+                Ok(true)
+            }
+            "editor.outdent_lines" => {
+                self.indent_lines(false)?;
+                Ok(true)
+            }
+            "editor.upper_case" => {
+                self.transform_case(srx_editor::CaseTransform::Upper)?;
+                Ok(true)
+            }
+            "editor.lower_case" => {
+                self.transform_case(srx_editor::CaseTransform::Lower)?;
+                Ok(true)
+            }
+            "editor.title_case" => {
+                self.transform_case(srx_editor::CaseTransform::Title)?;
+                Ok(true)
+            }
+            "editor.swap_case" => {
+                self.transform_case(srx_editor::CaseTransform::Swap)?;
+                Ok(true)
+            }
+            "editor.transpose" => {
+                self.transpose_at_cursors()?;
+                Ok(true)
+            }
+            "editor.expand_selection_to_line" => {
+                let _ = self.expand_selection_to_line()?;
+                Ok(true)
+            }
+            "editor.jump_to_matching_bracket" => {
+                let _ = self.jump_to_matching_bracket(false)?;
+                Ok(true)
+            }
+            "editor.sort_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortAsc)?;
+                Ok(true)
+            }
+            "editor.find_next" => {
+                let _ = self.find_next_in_active_doc()?;
+                Ok(true)
+            }
+            "editor.find_prev" => {
+                let _ = self.find_prev_in_active_doc()?;
+                Ok(true)
+            }
             _ => Ok(false),
         }
     }

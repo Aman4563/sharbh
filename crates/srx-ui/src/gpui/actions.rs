@@ -178,6 +178,33 @@ impl SharbhDesktopView {
             ("Editor: Join Lines", "Sublime", "list"),
             ("Editor: Find Next Match", "Cmd+G", "chevron-down"),
             ("Editor: Find Previous Match", "Cmd+Shift+G", "chevron-up"),
+            ("Editor: Expand Selection to Line", "Cmd+L", "list"),
+            (
+                "Editor: Expand Selection to Brackets",
+                "Ctrl+Shift+M",
+                "code",
+            ),
+            ("Editor: Jump to Matching Bracket", "Ctrl+M", "code"),
+            ("Editor: Add Cursor Above", "Ctrl+Shift+Up", "chevron-up"),
+            (
+                "Editor: Add Cursor Below",
+                "Ctrl+Shift+Down",
+                "chevron-down",
+            ),
+            ("Editor: Upper Case", "Cmd+K Cmd+U", "code"),
+            ("Editor: Lower Case", "Cmd+K Cmd+L", "code"),
+            ("Editor: Title Case", "Sublime", "code"),
+            ("Editor: Swap Case", "Sublime", "code"),
+            ("Editor: Transpose", "Ctrl+T", "code"),
+            ("Editor: Sort Lines", "F9", "list"),
+            ("Editor: Reverse Lines", "Sublime", "list"),
+            ("Editor: Unique Lines", "Sublime", "list"),
+            ("Editor: Delete to End of Line", "Cmd+K Cmd+K", "trash"),
+            (
+                "Editor: Delete to Beginning of Line",
+                "Cmd+K Cmd+Backspace",
+                "trash",
+            ),
             ("Editor: Keymap Vim", "Keymap", "code"),
             ("Editor: Keymap Helix", "Keymap", "code"),
             (
@@ -801,6 +828,66 @@ impl SharbhDesktopView {
             }
             "Editor: Find Previous Match" => {
                 let res = self.execute_palette_action("editor: find previous match");
+                self.apply_action_status(res);
+            }
+            "Editor: Expand Selection to Line" => {
+                let res = self.execute_palette_action("editor: expand selection to line");
+                self.apply_action_status(res);
+            }
+            "Editor: Expand Selection to Brackets" => {
+                let res = self.execute_palette_action("editor: expand selection to brackets");
+                self.apply_action_status(res);
+            }
+            "Editor: Jump to Matching Bracket" => {
+                let res = self.execute_palette_action("editor: jump to matching bracket");
+                self.apply_action_status(res);
+            }
+            "Editor: Add Cursor Above" => {
+                let res = self.execute_palette_action("editor: add cursor above");
+                self.apply_action_status(res);
+            }
+            "Editor: Add Cursor Below" => {
+                let res = self.execute_palette_action("editor: add cursor below");
+                self.apply_action_status(res);
+            }
+            "Editor: Upper Case" => {
+                let res = self.execute_palette_action("editor: upper case");
+                self.apply_action_status(res);
+            }
+            "Editor: Lower Case" => {
+                let res = self.execute_palette_action("editor: lower case");
+                self.apply_action_status(res);
+            }
+            "Editor: Title Case" => {
+                let res = self.execute_palette_action("editor: title case");
+                self.apply_action_status(res);
+            }
+            "Editor: Swap Case" => {
+                let res = self.execute_palette_action("editor: swap case");
+                self.apply_action_status(res);
+            }
+            "Editor: Transpose" => {
+                let res = self.execute_palette_action("editor: transpose");
+                self.apply_action_status(res);
+            }
+            "Editor: Sort Lines" => {
+                let res = self.execute_palette_action("editor: sort lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Reverse Lines" => {
+                let res = self.execute_palette_action("editor: reverse lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Unique Lines" => {
+                let res = self.execute_palette_action("editor: unique lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Delete to End of Line" => {
+                let res = self.execute_palette_action("editor: delete to end of line");
+                self.apply_action_status(res);
+            }
+            "Editor: Delete to Beginning of Line" => {
+                let res = self.execute_palette_action("editor: delete to beginning of line");
                 self.apply_action_status(res);
             }
             "Tools: Open File" => {
@@ -1449,6 +1536,51 @@ impl SharbhDesktopView {
             }
             "editor: find previous match" => {
                 let _ = self.find_prev_in_active_doc()?;
+            }
+            "editor: expand selection to line" => {
+                let _ = self.expand_selection_to_line()?;
+            }
+            "editor: expand selection to brackets" => {
+                let _ = self.jump_to_matching_bracket(true)?;
+            }
+            "editor: jump to matching bracket" => {
+                let _ = self.jump_to_matching_bracket(false)?;
+            }
+            "editor: add cursor above" => {
+                let _ = self.add_cursor_vertical(true)?;
+            }
+            "editor: add cursor below" => {
+                let _ = self.add_cursor_vertical(false)?;
+            }
+            "editor: upper case" => {
+                self.transform_case(srx_editor::CaseTransform::Upper)?;
+            }
+            "editor: lower case" => {
+                self.transform_case(srx_editor::CaseTransform::Lower)?;
+            }
+            "editor: title case" => {
+                self.transform_case(srx_editor::CaseTransform::Title)?;
+            }
+            "editor: swap case" => {
+                self.transform_case(srx_editor::CaseTransform::Swap)?;
+            }
+            "editor: transpose" => {
+                self.transpose_at_cursors()?;
+            }
+            "editor: sort lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortAsc)?;
+            }
+            "editor: reverse lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::Reverse)?;
+            }
+            "editor: unique lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::Unique)?;
+            }
+            "editor: delete to end of line" => {
+                self.delete_to_line_boundary(true)?;
+            }
+            "editor: delete to beginning of line" => {
+                self.delete_to_line_boundary(false)?;
             }
             "tools: open file" => {
                 self.open_tool(srx_kit::ToolId::OpenFile)?;

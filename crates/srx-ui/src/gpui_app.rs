@@ -127,6 +127,7 @@ pub struct SharbhDesktopView {
     pub imported_sublime_snippets: Vec<srx_kit::SublimeSnippet>,
     pub imported_sublime_color_scheme: Option<srx_kit::SublimeColorScheme>,
     pub last_sublime_import_report: Option<srx_kit::ImportReport>,
+    pub pending_chord: srx_kit::PendingChord,
     pub ui_density: srx_kit::density::UiDensity,
     pub(crate) pending_deferred_sync: bool,
     pub approval_capsule_open: bool,
@@ -529,6 +530,7 @@ impl SharbhDesktopView {
             imported_sublime_snippets: Vec::new(),
             imported_sublime_color_scheme: None,
             last_sublime_import_report: None,
+            pending_chord: srx_kit::PendingChord::new(1500),
             ui_density: if kiosk_tv {
                 srx_kit::density::UiDensity::Comfortable
             } else {
