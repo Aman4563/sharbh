@@ -1488,11 +1488,56 @@ fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned()
         "/api/v1/roam/places",
         "/api/v1/roam/inbox",
         "/api/v1/roam/invites",
+        "/api/v1/roam/invites/revoke",
         "/api/v1/roam/plugins",
         "/api/v1/roam/plugins/toggle",
+        "/api/v1/roam/plugins/apply",
+        "/api/v1/roam/steps",
+        "/api/v1/roam/onboarding",
+        "/api/v1/roam/canvas",
+        "/api/v1/roam/search",
     ] {
         assert!(swift_gw.contains(needle), "Gateway.swift missing {needle}");
         assert!(kt_gw.contains(needle), "GatewayClient.kt missing {needle}");
+    }
+    for (label, src, sigs) in [
+        (
+            "Gateway.swift",
+            swift_gw.as_str(),
+            [
+                ("func revokeRoamInvite", "/api/v1/roam/invites/revoke"),
+                ("func applyRoamPlugins", "/api/v1/roam/plugins/apply"),
+                ("func syncRoamOnboarding", "/api/v1/roam/onboarding"),
+                ("func canvasOp", "/api/v1/roam/canvas"),
+            ],
+        ),
+        (
+            "GatewayClient.kt",
+            kt_gw.as_str(),
+            [
+                ("fun revokeRoamInvite", "/api/v1/roam/invites/revoke"),
+                ("fun applyRoamPlugins", "/api/v1/roam/plugins/apply"),
+                ("fun syncRoamOnboarding", "/api/v1/roam/onboarding"),
+                ("fun canvasOp", "/api/v1/roam/canvas"),
+            ],
+        ),
+    ] {
+        for (sig, route) in sigs {
+            let start = src
+                .find(sig)
+                .unwrap_or_else(|| panic!("{label} missing {sig}"));
+            let window = &src[start..src.len().min(start + 520)];
+            let guard_pos = window
+                .find("ensureWritable()")
+                .unwrap_or_else(|| panic!("{label} {sig} missing ensureWritable()"));
+            let route_pos = window
+                .find(route)
+                .unwrap_or_else(|| panic!("{label} {sig} missing route {route}"));
+            assert!(
+                guard_pos < route_pos,
+                "{label} {sig} must call ensureWritable() before {route}"
+            );
+        }
     }
     Ok(())
 }
@@ -1525,7 +1570,12 @@ fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard()
     for token in [
         "store.roamPlugins",
         "store.toggleRoamPlugin",
+        "store.applyRoamPlugins",
         "store.respondRoamInbox",
+        "store.roamStepsInfo",
+        "store.completeRoamOnboardingStep",
+        "store.resetRoamOnboarding",
+        "store.appendRoamCanvasNote",
         "!store.client.tvKiosk",
     ] {
         assert!(
@@ -1536,7 +1586,12 @@ fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard()
     for token in [
         "client.fetchRoamPlugins()",
         "client.toggleRoamPlugin",
+        "client.applyRoamPlugins",
         "client.respondRoamInbox",
+        "client.fetchRoamStepsInfo",
+        "client.syncRoamOnboarding",
+        "client.canvasOp",
+        "Dispatchers.IO",
         "!client.tvKiosk",
     ] {
         assert!(

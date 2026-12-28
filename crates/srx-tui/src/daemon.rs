@@ -2169,6 +2169,62 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn roam_place_upsert(
+        &self,
+        req: &srx_proto::RoamPlaceDto,
+    ) -> Result<srx_proto::RoamPlaceDto, String> {
+        self.call_json(srx_proto::CMD_ROAM_PLACE_UPSERT, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_thing_upsert(
+        &self,
+        req: &srx_proto::RoamThingDto,
+    ) -> Result<srx_proto::RoamThingDto, String> {
+        self.call_json(srx_proto::CMD_ROAM_THING_UPSERT, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_role_set(
+        &self,
+        req: &srx_proto::RoamRoleSetReq,
+    ) -> Result<srx_proto::RoamRoleSetResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_ROLE_SET, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_invite_create(
+        &self,
+        req: &srx_proto::RoamInviteCreateReq,
+    ) -> Result<srx_proto::RoamInviteDto, String> {
+        self.call_json(srx_proto::CMD_ROAM_INVITE_CREATE, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_invite_revoke(
+        &self,
+        req: &srx_proto::RoamInviteRevokeReq,
+    ) -> Result<serde_json::Value, String> {
+        self.call_json(srx_proto::CMD_ROAM_INVITE_REVOKE, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_canvas_op(
+        &self,
+        req: &srx_proto::RoamCanvasOpReq,
+    ) -> Result<Vec<srx_proto::RoamCanvasOpDto>, String> {
+        self.call_json(srx_proto::CMD_ROAM_CANVAS_OP, req)
+    }
+
+    #[cfg(unix)]
+    pub fn roam_handoff_reset(
+        &self,
+        req: &srx_proto::RoamHandoffResetReq,
+    ) -> Result<srx_proto::RoamHandoffResetResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_HANDOFF_RESET, req)
+    }
+
+    #[cfg(unix)]
     pub fn thread_archive(
         &self,
         req: &srx_proto::ThreadArchiveReq,

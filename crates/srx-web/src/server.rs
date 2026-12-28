@@ -3264,7 +3264,18 @@ fn dispatch(
                     srx_proto::RoamInviteListResp,
                 >(sd, srx_proto::CMD_ROAM_INVITE_LIST, None)
             {
-                crate::roam::render_roam_invites_live(&resp.invites)
+                let places = crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceListResp>(
+                    sd,
+                    srx_proto::CMD_ROAM_PLACE_LIST,
+                    Some(&srx_proto::RoamPlaceListReq {
+                        include_archived: false,
+                        include_config_things: false,
+                        limit: 100,
+                    }),
+                )
+                .map(|r| r.places)
+                .unwrap_or_default();
+                crate::roam::render_roam_invites_live(&resp.invites, &places)
             } else {
                 crate::roam::render_roam_invites()
             };
@@ -3453,11 +3464,13 @@ fn dispatch(
         | ("POST", "/things/create")
         | ("POST", "/invites/create")
         | ("POST", "/invites/revoke")
+        | ("POST", "/roles/set")
         | ("POST", "/inbox/respond")
         | ("POST", "/canvas/op")
         | ("POST", "/roam/plugins/toggle")
         | ("POST", "/roam/plugins/apply")
-        | ("POST", "/roam/onboarding/step") => {
+        | ("POST", "/roam/onboarding/step")
+        | ("POST", "/roam/handoff") => {
             let authed_op = bearer_token(&req.headers)
                 .and_then(|tok| {
                     auth.lock()
@@ -3602,45 +3615,122 @@ fn dispatch(
                     }
                     _ => Err(WebError::BadRequest("Plugin name is required.".to_owned())),
                 },
-                "/roam/plugins/apply" => crate::daemon::call_daemon_roam_json::<
-                    (),
-                    srx_proto::RoamPluginApplyResp,
-                >(
-                    sd, srx_proto::CMD_ROAM_PLUGIN_APPLY, None
-                )
-                .map(|_| "/roam/plugins"),
+                "/roam/plugins/apply" => {
+                    crate::daemon::call_daemon_roam_json::<(), srx_proto::RoamPluginApplyResp>(
+                        sd,
+                        srx_proto::CMD_ROAM_PLUGIN_APPLY,
+                        None,
+                    )
+                    .map(|_| "/roam/plugins")
+                }
                 "/roam/onboarding/step" => {
-                    match form.get("step").and_then(|v| v.parse::<u8>().ok()) {
-                        Some(step) => crate::daemon::call_daemon_roam_json::<
-                            _,
-                            srx_proto::RoamOnboardingDto,
-                        >(
+                    let is_reset = form
+                        .get("reset")
+                        .is_some_and(|v| v == "1" || v == "true");
+                    if is_reset {
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
                             sd,
                             srx_proto::CMD_ROAM_ONBOARDING_SYNC,
                             Some(&srx_proto::RoamOnboardingDto {
                                 profile_id: "default".to_owned(),
+                                reset: true,
+                                updated_ns: now_ns,
                                 ..srx_proto::RoamOnboardingDto::default()
                             }),
                         )
-                        .and_then(|cur| {
-                            let mask = cur.completed_mask | (1u32 << step.min(11));
-                            crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
+                        .map(|_| "/roam")
+                    } else {
+                        match form.get("step").and_then(|v| v.parse::<u8>().ok()) {
+                            Some(step) => crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
                                 sd,
                                 srx_proto::CMD_ROAM_ONBOARDING_SYNC,
                                 Some(&srx_proto::RoamOnboardingDto {
-                                    profile_id: cur.profile_id,
-                                    completed_mask: mask,
-                                    current_step: step.saturating_add(1).min(11),
-                                    dismissed: cur.dismissed,
-                                    updated_ns: now_ns,
+                                    profile_id: "default".to_owned(),
                                     ..srx_proto::RoamOnboardingDto::default()
                                 }),
                             )
-                        })
-                        .map(|_| "/roam"),
-                        None => Err(WebError::BadRequest(
-                            "Onboarding step index is required.".to_owned(),
-                        )),
+                            .and_then(|cur| {
+                                let mask = cur.completed_mask | (1u32 << step.min(11));
+                                crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamOnboardingDto>(
+                                    sd,
+                                    srx_proto::CMD_ROAM_ONBOARDING_SYNC,
+                                    Some(&srx_proto::RoamOnboardingDto {
+                                        profile_id: cur.profile_id,
+                                        completed_mask: mask,
+                                        current_step: step.saturating_add(1).min(11),
+                                        dismissed: cur.dismissed,
+                                        updated_ns: now_ns,
+                                        ..srx_proto::RoamOnboardingDto::default()
+                                    }),
+                                )
+                            })
+                            .map(|_| "/roam"),
+                            None => Err(WebError::BadRequest(
+                                "Onboarding step index is required.".to_owned(),
+                            )),
+                        }
+                    }
+                }
+                "/roam/handoff" => {
+                    let session_id = form
+                        .get("session_id")
+                        .map(String::as_str)
+                        .unwrap_or("default")
+                        .trim();
+                    let summary = form.get("summary").map(String::as_str).unwrap_or("").trim();
+                    if summary.is_empty() || session_id.is_empty() {
+                        Err(WebError::BadRequest(
+                            "Handoff session_id and summary are required.".to_owned(),
+                        ))
+                    } else {
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamHandoffResetResp>(
+                            sd,
+                            srx_proto::CMD_ROAM_HANDOFF_RESET,
+                            Some(&srx_proto::RoamHandoffResetReq {
+                                session_id: session_id.to_owned(),
+                                summary: summary.to_owned(),
+                                is_tv_kiosk: false,
+                            }),
+                        )
+                        .map(|_| "/roam")
+                    }
+                }
+                "/roles/set" => {
+                    let place_id = form.get("place_id").map(String::as_str).unwrap_or("").trim();
+                    let principal_id = form
+                        .get("principal_id")
+                        .map(String::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    if place_id.is_empty() || principal_id.is_empty() {
+                        Err(WebError::BadRequest(
+                            "place_id and principal_id are required.".to_owned(),
+                        ))
+                    } else {
+                        let role = match form.get("role").map(String::as_str) {
+                            Some("viewer") => srx_proto::RoamRole::Viewer,
+                            Some("editor") => srx_proto::RoamRole::Editor,
+                            Some("admin") => srx_proto::RoamRole::Admin,
+                            _ => srx_proto::RoamRole::Participant,
+                        };
+                        let receipt = form
+                            .get("approval_receipt_id")
+                            .map(|s| s.trim())
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamRoleSetResp>(
+                            sd,
+                            srx_proto::CMD_ROAM_ROLE_SET,
+                            Some(&srx_proto::RoamRoleSetReq {
+                                place_id: place_id.to_owned(),
+                                principal_id: principal_id.to_owned(),
+                                principal_kind: "User".to_owned(),
+                                role,
+                                approval_receipt_id: receipt,
+                                is_tv_kiosk: false,
+                            }),
+                        )
+                        .map(|_| "/invites")
                     }
                 }
                 "/inbox/respond" => match form.get("request_id") {
@@ -3723,6 +3813,12 @@ fn dispatch(
                         Some("editor") => srx_proto::RoamRole::Editor,
                         _ => srx_proto::RoamRole::Participant,
                     };
+                    let scope_place_id = form
+                        .get("scope_place_id")
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("global")
+                        .to_owned();
                     let ttl_secs = form
                         .get("ttl_secs")
                         .and_then(|v| v.parse().ok())
@@ -3735,7 +3831,7 @@ fn dispatch(
                         sd,
                         srx_proto::CMD_ROAM_INVITE_CREATE,
                         Some(&srx_proto::RoamInviteCreateReq {
-                            scope_place_id: "global".to_owned(),
+                            scope_place_id,
                             scope_thing_id: None,
                             role,
                             max_uses,

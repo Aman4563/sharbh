@@ -2903,3 +2903,109 @@ data class RoamPluginRowDto(
         )
     }
 }
+
+data class RoamStepDto(
+    val stepIndex: Int,
+    val kind: String,
+    val label: String,
+    val status: String,
+    val durationMs: Long,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = RoamStepDto(
+            stepIndex = json.optInt("step_index", 0),
+            kind = json.optString("kind"),
+            label = json.optString("label"),
+            status = json.optString("status"),
+            durationMs = json.optLong("duration_ms", 0L),
+        )
+    }
+}
+
+data class RoamStepsInfoDto(
+    val sessionId: String,
+    val steps: List<RoamStepDto>,
+    val overview: String,
+    val traceSummary: String,
+    val promptSummary: String,
+    val contextSummary: String,
+    val dataSummary: String,
+    val tasksSummary: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): RoamStepsInfoDto {
+            val arr = json.optJSONArray("steps")
+            val steps = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull {
+                arr.optJSONObject(it)?.let(RoamStepDto::fromJson)
+            }
+            return RoamStepsInfoDto(
+                sessionId = json.optString("session_id"),
+                steps = steps,
+                overview = json.optString("overview"),
+                traceSummary = json.optString("trace_summary"),
+                promptSummary = json.optString("prompt_summary"),
+                contextSummary = json.optString("context_summary"),
+                dataSummary = json.optString("data_summary"),
+                tasksSummary = json.optString("tasks_summary"),
+            )
+        }
+    }
+}
+
+data class RoamOnboardingDto(
+    val profileId: String,
+    val completedMask: Int,
+    val currentStep: Int,
+    val dismissed: Boolean,
+    val reset: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = RoamOnboardingDto(
+            profileId = json.optString("profile_id", "default"),
+            completedMask = json.optInt("completed_mask", 0),
+            currentStep = json.optInt("current_step", 0),
+            dismissed = json.optBoolean("dismissed", false),
+            reset = json.optBoolean("reset", false),
+        )
+    }
+}
+
+data class RoamCanvasOpDto(
+    val opId: String,
+    val placeId: String,
+    val authorId: String,
+    val tool: Int,
+    val payloadJson: String,
+    val undone: Boolean,
+    val createdNs: Long,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = RoamCanvasOpDto(
+            opId = json.optString("op_id"),
+            placeId = json.optString("place_id"),
+            authorId = json.optString("author_id"),
+            tool = json.optInt("tool", 2),
+            payloadJson = json.optString("payload_json"),
+            undone = json.optBoolean("undone", false),
+            createdNs = json.optLong("created_ns", 0L),
+        )
+    }
+}
+
+data class RoamMessageHitDto(
+    val msgId: String,
+    val sessionId: String,
+    val placeId: String,
+    val senderLabel: String,
+    val snippet: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = RoamMessageHitDto(
+            msgId = json.optString("msg_id"),
+            sessionId = json.optString("session_id"),
+            placeId = json.optString("place_id"),
+            senderLabel = json.optString("sender_label"),
+            snippet = json.optString("snippet"),
+        )
+    }
+}

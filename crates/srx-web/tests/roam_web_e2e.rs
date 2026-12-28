@@ -1,0 +1,362 @@
+#![forbid(unsafe_code)]
+#![deny(rust_2018_idioms)]
+
+//! Live `srxd` E2E verification for zero-JS `srx-web` Roam SSR and PRG POST routes.
+
+#[cfg(unix)]
+mod unix_roam_web_e2e {
+    use srx_proto::EgressTier;
+    use srx_web::{WebSecurityConfig, WebServer};
+    use std::fs;
+    use std::io::{Read, Write};
+    use std::net::{SocketAddr, TcpStream};
+    use std::path::PathBuf;
+    use std::process::{Child, Command};
+    use std::sync::Arc;
+    use std::thread;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    struct ChildGuard(Child);
+
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    struct TempDirGuard(PathBuf);
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct RawResp {
+        status: u16,
+        head: String,
+        body: String,
+    }
+
+    fn temp_dir(tag: &str) -> TempDirGuard {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+            % 1_000_000_000;
+        let dir = std::env::temp_dir().join(format!("srx-roam-web-{tag}-{nanos}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir {tag}: {e}"));
+        TempDirGuard(dir)
+    }
+
+    fn find_srxd() -> PathBuf {
+        let exe = std::env::current_exe().unwrap_or_else(|e| panic!("current_exe: {e}"));
+        for ancestor in exe.ancestors() {
+            let cand = ancestor.join("srxd");
+            if cand.is_file() {
+                return cand;
+            }
+        }
+        panic!("missing srxd binary (run `cargo build -p srxd --bin srxd`)");
+    }
+
+    fn send_http(
+        addr: SocketAddr,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> RawResp {
+        let mut s = TcpStream::connect(addr).unwrap_or_else(|e| panic!("connect: {e}"));
+        let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut req = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n");
+        for (k, v) in headers {
+            req.push_str(&format!("{k}: {v}\r\n"));
+        }
+        if !body.is_empty() {
+            req.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        }
+        req.push_str("Connection: close\r\n\r\n");
+        req.push_str(body);
+        s.write_all(req.as_bytes()).unwrap_or_else(|e| panic!("write: {e}"));
+        let mut raw = Vec::new();
+        let _ = s.read_to_end(&mut raw);
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        let (head, resp_body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+        let status = head
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|c| c.parse::<u16>().ok())
+            .unwrap_or(0);
+        RawResp {
+            status,
+            head: head.to_owned(),
+            body: resp_body.to_owned(),
+        }
+    }
+
+    fn call(
+        server: &Arc<WebServer>,
+        addr: SocketAddr,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> RawResp {
+        let srv = Arc::clone(server);
+        let h = thread::spawn(move || {
+            let _ = srv.serve_once();
+        });
+        let resp = send_http(addr, method, path, headers, body);
+        let _ = h.join();
+        resp
+    }
+
+    fn extract_form_token(html: &str) -> String {
+        let marker = "name=\"session_token\" value=\"";
+        let start = html
+            .find(marker)
+            .map(|i| i + marker.len())
+            .unwrap_or_else(|| panic!("missing session_token in HTML"));
+        let end = html[start..].find('"').map(|i| start + i).unwrap_or(start);
+        html[start..end].to_owned()
+    }
+
+    fn location_header(head: &str) -> Option<&str> {
+        head.lines().find_map(|ln| {
+            let (k, v) = ln.split_once(':')?;
+            if k.eq_ignore_ascii_case("location") {
+                Some(v.trim())
+            } else {
+                None
+            }
+        })
+    }
+
+    fn extract_first_between<'a>(haystack: &'a str, start_pat: &str, end_pat: &str) -> Option<&'a str> {
+        let start = haystack.find(start_pat)? + start_pat.len();
+        let len = haystack[start..].find(end_pat)?;
+        Some(&haystack[start..start + len])
+    }
+
+    fn assert_zero_js(resp: &RawResp, label: &str) {
+        assert_eq!(resp.status, 200, "{label} status={}: {}", resp.status, resp.body);
+        let lower = resp.body.to_ascii_lowercase();
+        assert!(!lower.contains("<script"), "{label} emitted <script");
+        assert!(!lower.contains("style="), "{label} emitted inline style=");
+    }
+
+    #[test]
+    fn live_web_roam_ssr_prg_redirects_guards_and_handoff() {
+        let srxd_bin = find_srxd();
+        let state = temp_dir("state");
+        let work = temp_dir("work");
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args([
+                    "--state-dir",
+                    &state.0.to_string_lossy(),
+                    "--workspace",
+                    &work.0.to_string_lossy(),
+                ])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+        let sock = state.0.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !sock.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(sock.exists(), "srxd client.sock did not appear");
+
+        let server = Arc::new(
+            WebServer::bind(WebSecurityConfig {
+                bind: "127.0.0.1:0".to_owned(),
+                root_dir: None,
+                workspace_dir: Some(work.0.clone()),
+                state_dir: Some(state.0.clone()),
+                relay_urls: Vec::new(),
+                egress: EgressTier::AirgapLocal,
+                allow_remote: false,
+                surface_config_path: None,
+            })
+            .unwrap_or_else(|e| panic!("bind web server: {e}")),
+        );
+        let addr = server.local_addr();
+
+        // 1. Unauthenticated POST /places/create returns 403.
+        let unauth = call(
+            &server,
+            addr,
+            "POST",
+            "/places/create",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            "title=Forbidden",
+        );
+        assert_eq!(unauth.status, 403, "unauth POST must be 403: {}", unauth.body);
+
+        let op_page = call(&server, addr, "POST", "/pair/local", &[], "");
+        assert_eq!(op_page.status, 200);
+        let op_bearer = format!("Bearer {}", extract_form_token(&op_page.body));
+        let auth_hdr = [("Authorization", op_bearer.as_str())];
+        let form_hdr = [
+            ("Authorization", op_bearer.as_str()),
+            ("Content-Type", "application/x-www-form-urlencoded"),
+        ];
+
+        // 2. All Roam GET pages return 200 with zero <script> and zero inline style=.
+        for route in [
+            "/roam",
+            "/places",
+            "/invites",
+            "/inbox",
+            "/canvas",
+            "/steps",
+            "/session-info",
+            "/roam/plugins",
+            "/roam/docs",
+        ] {
+            let r = call(&server, addr, "GET", route, &auth_hdr, "");
+            assert_zero_js(&r, route);
+        }
+
+        // 3. Place create -> 303 /places, Thing create -> 303 /places?all=1.
+        let p_post = call(&server, addr, "POST", "/places/create", &form_hdr, "title=WebPlace");
+        assert_eq!(p_post.status, 303, "places/create: {} {}", p_post.head, p_post.body);
+        assert_eq!(location_header(&p_post.head), Some("/places"));
+        let p_page = call(&server, addr, "GET", "/places", &auth_hdr, "");
+        assert_zero_js(&p_page, "/places after create");
+        assert!(p_page.body.contains("WebPlace"), "missing WebPlace in /places");
+
+        let t_post = call(
+            &server,
+            addr,
+            "POST",
+            "/things/create",
+            &form_hdr,
+            "title=WebThing&place_id=global&kind=instructions",
+        );
+        assert_eq!(t_post.status, 303, "things/create: {} {}", t_post.head, t_post.body);
+        assert_eq!(location_header(&t_post.head), Some("/places?all=1"));
+        let t_page = call(&server, addr, "GET", "/places?all=1", &auth_hdr, "");
+        assert_zero_js(&t_page, "/places?all=1 after create");
+        assert!(t_page.body.contains("WebThing"), "missing WebThing in /places?all=1");
+
+        // 4. Canvas append -> visible, undo -> gone.
+        let c_add = call(
+            &server,
+            addr,
+            "POST",
+            "/canvas/op",
+            &form_hdr,
+            "action=append&text=hello-web",
+        );
+        assert_eq!(c_add.status, 303);
+        assert_eq!(location_header(&c_add.head), Some("/canvas"));
+        let c_page = call(&server, addr, "GET", "/canvas", &auth_hdr, "");
+        assert_zero_js(&c_page, "/canvas after append");
+        assert!(c_page.body.contains("hello-web"));
+
+        let c_undo = call(&server, addr, "POST", "/canvas/op", &form_hdr, "action=undo");
+        assert_eq!(c_undo.status, 303);
+        assert_eq!(location_header(&c_undo.head), Some("/canvas"));
+        let c_after = call(&server, addr, "GET", "/canvas", &auth_hdr, "");
+        assert_zero_js(&c_after, "/canvas after undo");
+        assert!(!c_after.body.contains("hello-web"));
+
+        // 5. Invite create -> landing 200 -> revoke -> 303 /invites.
+        let i_post = call(
+            &server,
+            addr,
+            "POST",
+            "/invites/create",
+            &form_hdr,
+            "scope_place_id=global&role=participant&ttl_secs=3600&max_uses=2",
+        );
+        assert_eq!(i_post.status, 303);
+        assert_eq!(location_header(&i_post.head), Some("/invites"));
+        let i_page = call(&server, addr, "GET", "/invites", &auth_hdr, "");
+        assert_zero_js(&i_page, "/invites after create");
+        let slug = extract_first_between(&i_page.body, "href=\"/r/", "\"")
+            .unwrap_or_else(|| panic!("missing invite slug in /invites: {}", i_page.body))
+            .to_owned();
+        let inv_id = extract_first_between(&i_page.body, "name=\"invite_id\" value=\"", "\"")
+            .unwrap_or_else(|| panic!("missing invite_id in /invites: {}", i_page.body))
+            .to_owned();
+
+        let landing = call(&server, addr, "GET", &format!("/r/{slug}"), &auth_hdr, "");
+        assert_zero_js(&landing, "/r/<slug>");
+
+        let rev = call(
+            &server,
+            addr,
+            "POST",
+            "/invites/revoke",
+            &form_hdr,
+            &format!("invite_id={inv_id}"),
+        );
+        assert_eq!(rev.status, 303);
+        assert_eq!(location_header(&rev.head), Some("/invites"));
+
+        // 6. Onboarding step 0 + step 2 -> [done], reset=1 -> all [todo].
+        for body in ["step=0", "step=2"] {
+            let r = call(&server, addr, "POST", "/roam/onboarding/step", &form_hdr, body);
+            assert_eq!(r.status, 303);
+            assert_eq!(location_header(&r.head), Some("/roam"));
+        }
+        let home_done = call(&server, addr, "GET", "/roam", &auth_hdr, "");
+        assert_zero_js(&home_done, "/roam after steps");
+        assert!(home_done.body.contains("[done] 1."), "step 1 should be done");
+        assert!(home_done.body.contains("[done] 3."), "step 3 should be done");
+
+        let rst = call(&server, addr, "POST", "/roam/onboarding/step", &form_hdr, "reset=1");
+        assert_eq!(rst.status, 303);
+        let home_rst = call(&server, addr, "GET", "/roam", &auth_hdr, "");
+        assert_zero_js(&home_rst, "/roam after reset");
+        assert!(!home_rst.body.contains("[done]"), "onboarding reset should clear done flags");
+
+        // 7. Required plugin toggle refuses; optional toggle + apply returns 303 /roam/plugins.
+        let req_off = call(
+            &server,
+            addr,
+            "POST",
+            "/roam/plugins/toggle",
+            &form_hdr,
+            "name=srx.auth&enabled=false",
+        );
+        assert!(req_off.status >= 400, "required plugin off must fail: {}", req_off.status);
+
+        let opt_off = call(
+            &server,
+            addr,
+            "POST",
+            "/roam/plugins/toggle",
+            &form_hdr,
+            "name=srx.canvas&enabled=false",
+        );
+        assert_eq!(opt_off.status, 303);
+        assert_eq!(location_header(&opt_off.head), Some("/roam/plugins"));
+        let apply = call(&server, addr, "POST", "/roam/plugins/apply", &form_hdr, "");
+        assert_eq!(apply.status, 303);
+        assert_eq!(location_header(&apply.head), Some("/roam/plugins"));
+
+        // 8. Handoff scrubs fake secret and /search finds marker without the secret.
+        let ho = call(
+            &server,
+            addr,
+            "POST",
+            "/roam/handoff",
+            &form_hdr,
+            "session_id=s-web&summary=web-marker+ghp_1234567890abcdefghijklmnopqrstuvwx99",
+        );
+        assert_eq!(ho.status, 303);
+        assert_eq!(location_header(&ho.head), Some("/roam"));
+        let search = call(&server, addr, "GET", "/search?q=web-marker", &auth_hdr, "");
+        assert_zero_js(&search, "/search?q=web-marker");
+        assert!(search.body.contains("web-marker"));
+        assert!(!search.body.contains("ghp_1234567890"));
+    }
+}

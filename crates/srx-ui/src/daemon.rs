@@ -4271,6 +4271,101 @@ impl DesktopDaemonClient {
             "live UDS desktop client requires Unix".to_owned(),
         ))
     }
+
+    #[cfg(unix)]
+    pub fn roam_steps_info(
+        &self,
+        req: &srx_proto::RoamStepsInfoReq,
+    ) -> Result<srx_proto::RoamStepsInfoResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_STEPS_INFO, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_steps_info(
+        &self,
+        _req: &srx_proto::RoamStepsInfoReq,
+    ) -> Result<srx_proto::RoamStepsInfoResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_invite_revoke(
+        &self,
+        req: &srx_proto::RoamInviteRevokeReq,
+    ) -> Result<serde_json::Value, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_INVITE_REVOKE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_invite_revoke(
+        &self,
+        _req: &srx_proto::RoamInviteRevokeReq,
+    ) -> Result<serde_json::Value, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_place_archive(
+        &self,
+        req: &srx_proto::RoamPlaceArchiveReq,
+    ) -> Result<srx_proto::RoamPlaceArchiveResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_PLACE_ARCHIVE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_place_archive(
+        &self,
+        _req: &srx_proto::RoamPlaceArchiveReq,
+    ) -> Result<srx_proto::RoamPlaceArchiveResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_canvas_op(
+        &self,
+        req: &srx_proto::RoamCanvasOpReq,
+    ) -> Result<Vec<srx_proto::RoamCanvasOpDto>, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_CANVAS_OP, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_canvas_op(
+        &self,
+        _req: &srx_proto::RoamCanvasOpReq,
+    ) -> Result<Vec<srx_proto::RoamCanvasOpDto>, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_handoff_reset(
+        &self,
+        req: &srx_proto::RoamHandoffResetReq,
+    ) -> Result<srx_proto::RoamHandoffResetResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_HANDOFF_RESET, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_handoff_reset(
+        &self,
+        _req: &srx_proto::RoamHandoffResetReq,
+    ) -> Result<srx_proto::RoamHandoffResetResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
 }
 
 #[cfg(unix)]

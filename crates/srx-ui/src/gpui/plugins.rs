@@ -798,25 +798,65 @@ pub fn render_live_daemon_plugins_section(
             )
             .child(
                 div()
-                    .id("roam-toggle-show-all-things")
-                    .px_2()
-                    .py(gpui::px(1.0))
-                    .rounded(px(chip_r))
-                    .bg(rgba8(chrome.bg_recessed))
-                    .border_1()
-                    .border_color(rgba8(border))
-                    .text_xs()
-                    .text_color(rgba8(chrome.fg_primary))
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.roam.toggle_show_all_things();
-                        cx.notify();
-                    }))
-                    .child(if view.roam.workspace.show_all_things {
-                        "Show All"
-                    } else {
-                        "Content First"
-                    }),
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .id("roam-toggle-chat-mode")
+                            .px_2()
+                            .py(gpui::px(1.0))
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let next = match this.roam.workspace.chat_mode {
+                                    srx_proto::RoamChatMode::Auto => {
+                                        srx_proto::RoamChatMode::People
+                                    }
+                                    srx_proto::RoamChatMode::People => {
+                                        srx_proto::RoamChatMode::Agent
+                                    }
+                                    srx_proto::RoamChatMode::Agent => srx_proto::RoamChatMode::Auto,
+                                };
+                                this.roam.set_chat_mode(next);
+                                this.status_message = format!("Roam chat mode: {next:?}");
+                                cx.notify();
+                            }))
+                            .child(match view.roam.workspace.chat_mode {
+                                srx_proto::RoamChatMode::Auto => "Mode: Auto",
+                                srx_proto::RoamChatMode::People => "Mode: People",
+                                srx_proto::RoamChatMode::Agent => "Mode: Agent",
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id("roam-toggle-show-all-things")
+                            .px_2()
+                            .py(gpui::px(1.0))
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.roam.toggle_show_all_things();
+                                this.refresh_roam_from_daemon();
+                                cx.notify();
+                            }))
+                            .child(if view.roam.workspace.show_all_things {
+                                "Show All"
+                            } else {
+                                "Content First"
+                            }),
+                    ),
             ),
     );
     if !view.roam.reclaimed_prompts.is_empty() {
@@ -937,6 +977,91 @@ pub fn render_live_daemon_plugins_section(
         );
     }
     ws_card = ws_card.child(places_row);
+    let active_things: Vec<_> = view
+        .roam
+        .workspace
+        .things
+        .iter()
+        .filter(|t| t.place_id == view.roam.workspace.active_place_id)
+        .take(8)
+        .collect();
+    if !active_things.is_empty() {
+        let mut things_col = div().flex().flex_col().gap_1();
+        for t in active_things {
+            things_col = things_col.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .child(format!("{} ({:?})", t.title, t.kind)),
+            );
+        }
+        ws_card = ws_card.child(things_col);
+    }
+    let active_invites: Vec<_> = view
+        .roam
+        .workspace
+        .invites
+        .iter()
+        .filter(|inv| inv.revoked_ns.is_none())
+        .take(6)
+        .collect();
+    for (inv_idx, inv) in active_invites.iter().enumerate() {
+        let inv_id = inv.invite_id.clone();
+        ws_card = ws_card.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .child(format!(
+                            "/r/{} · {:?} ({}/{})",
+                            inv.slug, inv.role, inv.used_count, inv.max_uses
+                        )),
+                )
+                .when(!kiosk, |el| {
+                    el.child(
+                        div()
+                            .id(SharedString::from(format!("roam-invite-revoke-{inv_idx}")))
+                            .px_2()
+                            .py(gpui::px(1.0))
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8(chrome.status_warn))
+                            .text_xs()
+                            .text_color(rgba8(chrome.status_warn))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(dir) = this.shell.daemon_state_dir() {
+                                    let req = srx_proto::RoamInviteRevokeReq {
+                                        invite_id: inv_id.clone(),
+                                        is_tv_kiosk: false,
+                                    };
+                                    spawn_plugin_rpc(
+                                        cx,
+                                        move || {
+                                            crate::daemon::DesktopDaemonClient::new(dir)
+                                                .roam_invite_revoke(&req)
+                                        },
+                                        |this, res| {
+                                            this.status_message = match res {
+                                                Ok(_) => "Revoked Roam invite.".to_owned(),
+                                                Err(e) => format!("Revoke invite failed: {e}"),
+                                            };
+                                        },
+                                    );
+                                }
+                            }))
+                            .child("Revoke"),
+                    )
+                }),
+        );
+    }
     let mut tabs_row = div().flex().flex_row().flex_wrap().gap_1();
     for (t_idx, tab) in srx_kit::RoamSessionInfoTab::ALL.iter().copied().enumerate() {
         let active = view.roam.info_tab == tab;
@@ -971,8 +1096,21 @@ pub fn render_live_daemon_plugins_section(
         div()
             .text_xs()
             .text_color(rgba8(chrome.fg_muted))
-            .child(format!("Info tab: {}", view.roam.info_tab.label())),
+            .child(view.roam.active_info_summary()),
     );
+    if let Some(info) = &view.roam.steps_info {
+        for s in info.steps.iter().take(6) {
+            ws_card = ws_card.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .child(format!(
+                        "#{} {} ({})",
+                        s.step_index, s.label, s.status
+                    )),
+            );
+        }
+    }
     ws_card = ws_card.child(
         div()
             .flex()
@@ -993,38 +1131,89 @@ pub fn render_live_daemon_plugins_section(
             .when(!kiosk, |el| {
                 el.child(
                     div()
-                        .id("roam-onboarding-complete-step")
-                        .px_2()
-                        .py(gpui::px(1.0))
-                        .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_recessed))
-                        .border_1()
-                        .border_color(rgba8(border))
-                        .text_xs()
-                        .text_color(rgba8(chrome.accent_primary))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let step = this.roam.workspace.onboarding.current_step.min(11);
-                            this.roam.workspace.complete_onboarding_step(step);
-                            if let Some(dir) = this.shell.daemon_state_dir() {
-                                let dto = this.roam.workspace.onboarding.clone();
-                                spawn_plugin_rpc(
-                                    cx,
-                                    move || {
-                                        crate::daemon::DesktopDaemonClient::new(dir)
-                                            .roam_onboarding_sync(&dto)
-                                    },
-                                    |this, res| {
-                                        if let Err(e) = res {
-                                            this.status_message =
-                                                format!("Roam onboarding sync failed: {e}");
-                                        }
-                                    },
-                                );
-                            }
-                            cx.notify();
-                        }))
-                        .child("Complete Step"),
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("roam-onboarding-complete-step")
+                                .px_2()
+                                .py(gpui::px(1.0))
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let step = this.roam.workspace.onboarding.current_step.min(11);
+                                    this.roam.workspace.complete_onboarding_step(step);
+                                    if let Some(dir) = this.shell.daemon_state_dir() {
+                                        let dto = this.roam.workspace.onboarding.clone();
+                                        spawn_plugin_rpc(
+                                            cx,
+                                            move || {
+                                                crate::daemon::DesktopDaemonClient::new(dir)
+                                                    .roam_onboarding_sync(&dto)
+                                            },
+                                            |this, res| {
+                                                if let Err(e) = res {
+                                                    this.status_message = format!(
+                                                        "Roam onboarding sync failed: {e}"
+                                                    );
+                                                }
+                                            },
+                                        );
+                                    }
+                                    cx.notify();
+                                }))
+                                .child("Complete Step"),
+                        )
+                        .child(
+                            div()
+                                .id("roam-onboarding-reset")
+                                .px_2()
+                                .py(gpui::px(1.0))
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.status_warn))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.roam.workspace.onboarding.completed_mask = 0;
+                                    this.roam.workspace.onboarding.current_step = 0;
+                                    this.roam.workspace.onboarding.dismissed = false;
+                                    if let Some(dir) = this.shell.daemon_state_dir() {
+                                        let dto = srx_proto::RoamOnboardingDto {
+                                            profile_id: "default".to_owned(),
+                                            reset: true,
+                                            ..srx_proto::RoamOnboardingDto::default()
+                                        };
+                                        spawn_plugin_rpc(
+                                            cx,
+                                            move || {
+                                                crate::daemon::DesktopDaemonClient::new(dir)
+                                                    .roam_onboarding_sync(&dto)
+                                            },
+                                            |this, res| {
+                                                this.status_message = match res {
+                                                    Ok(_) => {
+                                                        "Roam onboarding reset.".to_owned()
+                                                    }
+                                                    Err(e) => format!(
+                                                        "Roam onboarding reset failed: {e}"
+                                                    ),
+                                                };
+                                            },
+                                        );
+                                    }
+                                    cx.notify();
+                                }))
+                                .child("Reset"),
+                        ),
                 )
             }),
     );

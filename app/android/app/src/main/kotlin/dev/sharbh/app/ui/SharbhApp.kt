@@ -5021,27 +5021,50 @@ private fun QuotaScreen(
 
 @Composable
 fun RoamParitySheetScreen(client: GatewayClient) {
+    val scope = rememberCoroutineScope()
     var selectedChip by remember { mutableStateOf("Chat") }
     var notice by remember { mutableStateOf<String?>(null) }
     var places by remember { mutableStateOf<List<RoamPlaceDto>>(emptyList()) }
     var inbox by remember { mutableStateOf<List<RoamInboxItemDto>>(emptyList()) }
+    var invites by remember { mutableStateOf<List<RoamInviteDto>>(emptyList()) }
     var plugins by remember { mutableStateOf<List<RoamPluginRowDto>>(emptyList()) }
+    var stepsInfo by remember { mutableStateOf<RoamStepsInfoDto?>(null) }
+    var onboarding by remember { mutableStateOf<RoamOnboardingDto?>(null) }
+    var canvasOps by remember { mutableStateOf<List<RoamCanvasOpDto>>(emptyList()) }
+    var canvasNote by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchHits by remember { mutableStateOf<List<RoamMessageHitDto>>(emptyList()) }
     var refreshTick by remember { mutableStateOf(0) }
 
     LaunchedEffect(refreshTick) {
-        runCatching {
-            val pObj = JSONObject(client.fetchRoamPlaces())
-            val pArr = pObj.optJSONArray("places") ?: JSONArray()
-            places = (0 until pArr.length()).mapNotNull { pArr.optJSONObject(it)?.let(RoamPlaceDto::fromJson) }
-        }
-        runCatching {
-            val iArr = JSONArray(client.fetchRoamInbox())
-            inbox = (0 until iArr.length()).mapNotNull { iArr.optJSONObject(it)?.let(RoamInboxItemDto::fromJson) }
-        }
-        runCatching {
-            val plObj = JSONObject(client.fetchRoamPlugins())
-            val plArr = plObj.optJSONArray("plugins") ?: JSONArray()
-            plugins = (0 until plArr.length()).mapNotNull { plArr.optJSONObject(it)?.let(RoamPluginRowDto::fromJson) }
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val pObj = JSONObject(client.fetchRoamPlaces())
+                val pArr = pObj.optJSONArray("places") ?: JSONArray()
+                places = (0 until pArr.length()).mapNotNull { pArr.optJSONObject(it)?.let(RoamPlaceDto::fromJson) }
+            }
+            runCatching {
+                val iArr = JSONArray(client.fetchRoamInbox())
+                inbox = (0 until iArr.length()).mapNotNull { iArr.optJSONObject(it)?.let(RoamInboxItemDto::fromJson) }
+            }
+            runCatching {
+                val invObj = JSONObject(client.fetchRoamInvites())
+                val invArr = invObj.optJSONArray("invites") ?: JSONArray()
+                invites = (0 until invArr.length()).mapNotNull { invArr.optJSONObject(it)?.let(RoamInviteDto::fromJson) }
+            }
+            runCatching {
+                val plObj = JSONObject(client.fetchRoamPlugins())
+                val plArr = plObj.optJSONArray("plugins") ?: JSONArray()
+                plugins = (0 until plArr.length()).mapNotNull { plArr.optJSONObject(it)?.let(RoamPluginRowDto::fromJson) }
+            }
+            runCatching { stepsInfo = client.fetchRoamStepsInfo() }
+            if (!client.tvKiosk) {
+                runCatching { onboarding = client.syncRoamOnboarding(0, 0, false) }
+                runCatching {
+                    val cArr = JSONArray(client.canvasOp("global", "list", ""))
+                    canvasOps = (0 until cArr.length()).mapNotNull { cArr.optJSONObject(it)?.let(RoamCanvasOpDto::fromJson) }
+                }
+            }
         }
     }
 
@@ -5058,20 +5081,132 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 OutlinedButton(onClick = { selectedChip = chip }) { Text(chip) }
             }
         }
-        Text("Active view: $selectedChip · Places: ${places.size} · Inbox: ${inbox.size} · Plugins: ${plugins.size}")
+        Text("Active view: $selectedChip · Places: ${places.size} · Inbox: ${inbox.size} · Invites: ${invites.size} · Plugins: ${plugins.size}")
+        if (selectedChip == "Steps" && stepsInfo != null) {
+            Text("Steps (${stepsInfo!!.steps.size})", style = MaterialTheme.typography.titleMedium)
+            stepsInfo!!.steps.forEach { s ->
+                Text("#${s.stepIndex} ${s.label} (${s.status})", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (selectedChip == "Info" && stepsInfo != null) {
+            val info = stepsInfo!!
+            Text("Session Info", style = MaterialTheme.typography.titleMedium)
+            Text(info.overview, style = MaterialTheme.typography.bodySmall)
+            Text(info.traceSummary, style = MaterialTheme.typography.bodySmall)
+            Text(info.promptSummary, style = MaterialTheme.typography.bodySmall)
+            Text(info.contextSummary, style = MaterialTheme.typography.bodySmall)
+            Text(info.dataSummary, style = MaterialTheme.typography.bodySmall)
+            Text(info.tasksSummary, style = MaterialTheme.typography.bodySmall)
+        }
+        if (selectedChip == "Canvas") {
+            Text("Canvas (${canvasOps.size})", style = MaterialTheme.typography.titleMedium)
+            canvasOps.forEach { op ->
+                Text("${op.authorId}: ${op.payloadJson}", style = MaterialTheme.typography.bodySmall)
+            }
+            if (!client.tvKiosk) {
+                OutlinedTextField(
+                    value = canvasNote,
+                    onValueChange = { canvasNote = it },
+                    label = { Text("Canvas note") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        val note = canvasNote
+                        canvasNote = ""
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { client.canvasOp("global", "append", note) }
+                                .onSuccess { refreshTick++ }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text("Add Note") }
+                    OutlinedButton(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { client.canvasOp("global", "undo", "") }
+                                .onSuccess { refreshTick++ }
+                                .onFailure { notice = it.message }
+                        }
+                    }) { Text("Undo") }
+                }
+            }
+        }
+        if (selectedChip == "Search" || searchHits.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Search messages") },
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(onClick = {
+                    val q = searchQuery
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            val sObj = JSONObject(client.searchRoamMessages(q))
+                            val sArr = sObj.optJSONArray("hits") ?: JSONArray()
+                            searchHits = (0 until sArr.length()).mapNotNull { sArr.optJSONObject(it)?.let(RoamMessageHitDto::fromJson) }
+                        }.onFailure { notice = it.message }
+                    }
+                }) { Text("Search") }
+            }
+            searchHits.forEach { h ->
+                Text("[${h.senderLabel}] ${h.snippet}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
         if (!client.tvKiosk) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
-                        runCatching { client.createRoamInvite() }
-                            .onSuccess { notice = "Invite /r/${it.slug}" }
-                            .onFailure { notice = it.message }
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { client.createRoamInvite() }
+                                .onSuccess {
+                                    notice = "Invite /r/${it.slug}"
+                                    refreshTick++
+                                }
+                                .onFailure { notice = it.message }
+                        }
                     },
                 ) { Text("Create Participant Invite") }
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { client.applyRoamPlugins() }
+                            .onSuccess {
+                                notice = "Applied plugins"
+                                refreshTick++
+                            }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("Apply Plugins") }
                 OutlinedButton(onClick = { refreshTick++ }) { Text("Refresh") }
             }
         } else {
             Text("TV kiosk mode is read-only", style = MaterialTheme.typography.bodySmall)
+        }
+        if (places.isNotEmpty()) {
+            Text("Places (${places.size})", style = MaterialTheme.typography.titleMedium)
+            places.forEach { p ->
+                Text("${p.title} (${p.placeId})", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (invites.isNotEmpty()) {
+            Text("Invites (${invites.size})", style = MaterialTheme.typography.titleMedium)
+            invites.forEach { inv ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("/r/${inv.slug} (${inv.usedCount}/${inv.maxUses})")
+                    if (!client.tvKiosk) {
+                        OutlinedButton(onClick = {
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { client.revokeRoamInvite(inv.inviteId) }
+                                    .onSuccess { refreshTick++ }
+                                    .onFailure { notice = it.message }
+                            }
+                        }) { Text("Revoke") }
+                    }
+                }
+            }
         }
         if (inbox.isNotEmpty()) {
             Text("Inbox", style = MaterialTheme.typography.titleMedium)
@@ -5084,14 +5219,18 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                     if (!client.tvKiosk && item.status == "pending") {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = {
-                                runCatching { client.respondRoamInbox(item.requestId, "submitted") }
-                                    .onSuccess { refreshTick++ }
-                                    .onFailure { notice = it.message }
+                                scope.launch(Dispatchers.IO) {
+                                    runCatching { client.respondRoamInbox(item.requestId, "submitted") }
+                                        .onSuccess { refreshTick++ }
+                                        .onFailure { notice = it.message }
+                                }
                             }) { Text("Approve") }
                             OutlinedButton(onClick = {
-                                runCatching { client.respondRoamInbox(item.requestId, "declined") }
-                                    .onSuccess { refreshTick++ }
-                                    .onFailure { notice = it.message }
+                                scope.launch(Dispatchers.IO) {
+                                    runCatching { client.respondRoamInbox(item.requestId, "declined") }
+                                        .onSuccess { refreshTick++ }
+                                        .onFailure { notice = it.message }
+                                }
                             }) { Text("Decline") }
                         }
                     }
@@ -5110,12 +5249,35 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                         Text("Required", style = MaterialTheme.typography.bodySmall)
                     } else if (!client.tvKiosk) {
                         OutlinedButton(onClick = {
-                            runCatching { client.toggleRoamPlugin(plugin.name, !plugin.enabled) }
-                                .onSuccess { refreshTick++ }
-                                .onFailure { notice = it.message }
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { client.toggleRoamPlugin(plugin.name, !plugin.enabled) }
+                                    .onSuccess { refreshTick++ }
+                                    .onFailure { notice = it.message }
+                            }
                         }) { Text(if (plugin.enabled) "Disable" else "Enable") }
                     }
                 }
+            }
+        }
+        val stepNum = ((onboarding?.currentStep ?: 0) + 1).coerceAtMost(12)
+        Text("Craft Your Sharbh: Step $stepNum/12", style = MaterialTheme.typography.titleMedium)
+        if (!client.tvKiosk) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    val curMask = onboarding?.completedMask ?: 0
+                    val s = (onboarding?.currentStep ?: 0).coerceAtMost(11)
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            onboarding = client.syncRoamOnboarding(curMask or (1 shl s), (s + 1).coerceAtMost(11), false)
+                        }.onFailure { notice = it.message }
+                    }
+                }) { Text("Complete Step") }
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { onboarding = client.syncRoamOnboarding(0, 0, true) }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("Reset") }
             }
         }
         notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

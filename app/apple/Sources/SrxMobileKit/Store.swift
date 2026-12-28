@@ -91,6 +91,11 @@ public final class SharbhStore: ObservableObject {
     @Published public var roamPlaces: [RoamPlaceDto] = []
     @Published public var roamInbox: [RoamInboxItemDto] = []
     @Published public var roamPlugins: [RoamPluginRowDto] = []
+    @Published public var roamInvites: [RoamInviteDto] = []
+    @Published public var roamStepsInfo: RoamStepsInfoDto?
+    @Published public var roamOnboarding: RoamOnboardingDto?
+    @Published public var roamCanvasOps: [RoamCanvasOpDto] = []
+    @Published public var roamSearchHits: [RoamMessageHitDto] = []
 
     public var pendingDeviceApprovalCount: Int {
         pairs.filter { !$0.revoked && !$0.approved }.count
@@ -1586,11 +1591,17 @@ public final class SharbhStore: ObservableObject {
                 roamPlaces = (try? JSONDecoder().decode([RoamPlaceDto].self, from: raw)) ?? []
             }
             roamInbox = try await client.fetchRoamInbox()
+            roamInvites = try await client.fetchRoamInvites()
+            roamStepsInfo = try? await client.fetchRoamStepsInfo()
             let pluginsData = try await client.fetchRoamPlugins()
             if let obj = try? JSONSerialization.jsonObject(with: pluginsData) as? [String: Any],
                let arr = obj["plugins"],
                let raw = try? JSONSerialization.data(withJSONObject: arr) {
                 roamPlugins = (try? JSONDecoder().decode([RoamPluginRowDto].self, from: raw)) ?? []
+            }
+            if !client.tvKiosk {
+                roamOnboarding = try? await client.syncRoamOnboarding(completedMask: 0, currentStep: 0, reset: false)
+                roamCanvasOps = (try? await client.canvasOp(placeId: "global", action: "list")) ?? []
             }
         } catch {
             lastErrorMessage = error.localizedDescription
@@ -1601,6 +1612,17 @@ public final class SharbhStore: ObservableObject {
         guard !client.tvKiosk else { return }
         do {
             let _ = try await client.toggleRoamPlugin(name: name, enabled: enabled)
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func applyRoamPlugins() async {
+        guard !client.tvKiosk else { return }
+        do {
+            let _ = try await client.applyRoamPlugins()
+            orcaNotice = "Applied Roam plugins."
             await refreshRoam()
         } catch {
             lastErrorMessage = error.localizedDescription
@@ -1622,6 +1644,65 @@ public final class SharbhStore: ObservableObject {
         do {
             let inv = try await client.createRoamInvite(scopePlaceId: scopePlaceId, role: role)
             orcaNotice = "Created invite /r/\(inv.slug)"
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func revokeRoamInvite(inviteId: String) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let _ = try await client.revokeRoamInvite(inviteId: inviteId)
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func completeRoamOnboardingStep() async {
+        guard !client.tvKiosk else { return }
+        let curMask = roamOnboarding?.completedMask ?? 0
+        let step = min(roamOnboarding?.currentStep ?? 0, 11)
+        let nextMask = curMask | (UInt32(1) << UInt32(step))
+        let nextStep = min(step + 1, 11)
+        do {
+            roamOnboarding = try await client.syncRoamOnboarding(completedMask: nextMask, currentStep: nextStep, reset: false)
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func resetRoamOnboarding() async {
+        guard !client.tvKiosk else { return }
+        do {
+            roamOnboarding = try await client.syncRoamOnboarding(completedMask: 0, currentStep: 0, reset: true)
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func appendRoamCanvasNote(_ text: String) async {
+        guard !client.tvKiosk, !text.isEmpty else { return }
+        do {
+            roamCanvasOps = try await client.canvasOp(placeId: "global", action: "append", text: text)
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func undoRoamCanvasOp() async {
+        guard !client.tvKiosk else { return }
+        do {
+            roamCanvasOps = try await client.canvasOp(placeId: "global", action: "undo")
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func searchRoamMessages(query: String) async {
+        do {
+            roamSearchHits = try await client.searchRoamMessages(query: query)
         } catch {
             lastErrorMessage = error.localizedDescription
         }

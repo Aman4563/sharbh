@@ -57,7 +57,15 @@ pub fn render_roam_home(completed_mask: u32, start_app: &str) -> String {
 <section><h2>App Launcher</h2><ul><li><a href=\"/places\">Places &amp; Things</a></li>\
 <li><a href=\"/canvas\">Collaborative Canvas</a></li><li><a href=\"/widgets\">Declarative Widgets</a></li>\
 <li><a href=\"/inbox\">Unified Request Inbox</a></li></ul></section>\
-<section><h2>Craft Your Sharbh (12 Steps)</h2><ol>{steps_html}</ol></section>",
+<section><h2>Craft Your Sharbh (12 Steps)</h2><ol>{steps_html}</ol>\
+<form method=\"post\" action=\"/roam/onboarding/step\">\
+<input type=\"hidden\" name=\"reset\" value=\"1\">\
+<button type=\"submit\">Reset Onboarding</button></form></section>\
+<section><h2>Handoff &amp; Reset</h2>\
+<form method=\"post\" action=\"/roam/handoff\">\
+<label>Session <input name=\"session_id\" value=\"default\" required></label>\
+<label>Summary <input name=\"summary\" required></label>\
+<button type=\"submit\">Handoff &amp; Reset</button></form></section>",
             esc(start_app)
         ),
     )
@@ -394,8 +402,24 @@ pub fn render_roam_inbox_live(items: &[srx_proto::RoamInboxItemDto]) -> String {
     )
 }
 
-/// Renders `GET /invites` with live invites from `srxd`.
-pub fn render_roam_invites_live(invites: &[srx_proto::RoamInviteDto]) -> String {
+/// Renders `GET /invites` with live invites, place selector, and role setter from `srxd`.
+pub fn render_roam_invites_live(
+    invites: &[srx_proto::RoamInviteDto],
+    places: &[srx_proto::RoamPlaceDto],
+) -> String {
+    let mut place_opts = String::new();
+    for p in places {
+        if !p.archived {
+            place_opts.push_str(&format!(
+                "<option value=\"{id}\">{id} — {}</option>",
+                esc(&p.title),
+                id = esc(&p.place_id)
+            ));
+        }
+    }
+    if place_opts.is_empty() {
+        place_opts.push_str("<option value=\"global\">global — Global</option>");
+    }
     let mut html = String::new();
     for inv in invites {
         let revoke = if inv.revoked_ns.is_none() {
@@ -425,11 +449,20 @@ pub fn render_roam_invites_live(invites: &[srx_proto::RoamInviteDto]) -> String 
         &format!(
             "<h1>Invites &amp; Roles</h1>\
 <p>Roles: <code>Viewer</code> &lt; <code>Participant</code> &lt; <code>Editor</code> &lt; <code>Admin</code> (invite links never grant Admin directly).</p>\
+<section><h2>Create Invite</h2>\
 <form method=\"post\" action=\"/invites/create\">\
+<label>Place <select name=\"scope_place_id\">{place_opts}</select></label>\
 <label>Role <select name=\"role\"><option>viewer</option><option selected>participant</option><option>editor</option></select></label>\
 <label>TTL secs <input name=\"ttl_secs\" type=\"number\" value=\"3600\"></label>\
 <label>Max uses <input name=\"max_uses\" type=\"number\" value=\"0\"></label>\
-<button type=\"submit\">Create Invite (/r/&lt;slug&gt;)</button></form><ul>{html}</ul>"
+<button type=\"submit\">Create Invite (/r/&lt;slug&gt;)</button></form><ul>{html}</ul></section>\
+<section><h2>Set Place Role</h2>\
+<form method=\"post\" action=\"/roles/set\">\
+<label>Place <select name=\"place_id\">{place_opts}</select></label>\
+<label>Principal <input name=\"principal_id\" required></label>\
+<label>Role <select name=\"role\"><option>viewer</option><option selected>participant</option><option>editor</option><option>admin</option></select></label>\
+<label>Approval receipt <input name=\"approval_receipt_id\"></label>\
+<button type=\"submit\">Set Role</button></form></section>"
         ),
     )
 }
@@ -630,17 +663,30 @@ mod roam_web_tests {
                 created_ns: 0,
                 resolved_ns: None,
             }]),
-            render_roam_invites_live(&[srx_proto::RoamInviteDto {
-                invite_id: "i-1".to_owned(),
-                slug: "xyz".to_owned(),
-                scope_place_id: "global".to_owned(),
-                scope_thing_id: None,
-                role: srx_proto::RoamRole::Participant,
-                max_uses: 5,
-                used_count: 0,
-                expires_ns: 100,
-                revoked_ns: None,
-            }]),
+            render_roam_invites_live(
+                &[srx_proto::RoamInviteDto {
+                    invite_id: "i-1".to_owned(),
+                    slug: "xyz".to_owned(),
+                    scope_place_id: "global".to_owned(),
+                    scope_thing_id: None,
+                    role: srx_proto::RoamRole::Participant,
+                    max_uses: 5,
+                    used_count: 0,
+                    expires_ns: 100,
+                    revoked_ns: None,
+                }],
+                &[srx_proto::RoamPlaceDto {
+                    place_id: "global".to_owned(),
+                    parent_id: None,
+                    kind: srx_proto::RoamPlaceKind::Global,
+                    title: "Global".to_owned(),
+                    private_flag: false,
+                    inherit_things: true,
+                    pinned: true,
+                    archived: false,
+                    updated_ns: 0,
+                }],
+            ),
         ];
         for html in &pages {
             assert!(!html.contains("<script"));

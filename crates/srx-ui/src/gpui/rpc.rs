@@ -2448,7 +2448,11 @@ impl SharbhDesktopView {
         if let Ok(resp) = bridge.roam_plugin_list() {
             self.roam.plugins = resp.plugins;
         }
-        if let Ok(resp) = bridge.roam_place_list(&srx_proto::RoamPlaceListReq::default()) {
+        if let Ok(resp) = bridge.roam_place_list(&srx_proto::RoamPlaceListReq {
+            include_archived: false,
+            include_config_things: self.roam.workspace.show_all_things,
+            limit: 100,
+        }) {
             self.roam.workspace.places = resp.places;
             self.roam.workspace.things = resp.things;
         }
@@ -2463,6 +2467,21 @@ impl SharbhDesktopView {
             ..srx_proto::RoamOnboardingDto::default()
         }) {
             self.roam.workspace.onboarding = onb;
+        }
+        if let Ok(info) = bridge.roam_steps_info(&srx_proto::RoamStepsInfoReq {
+            session_id: "default".to_owned(),
+        }) {
+            self.roam.steps_info = Some(info);
+        }
+        if let Ok(ops) = bridge.roam_canvas_op(&srx_proto::RoamCanvasOpReq {
+            place_id: self.roam.workspace.active_place_id.clone(),
+            author_id: "desktop".to_owned(),
+            action: "list".to_owned(),
+            tool: srx_proto::RoamCanvasTool::Text,
+            payload_json: String::new(),
+            is_tv_kiosk: false,
+        }) {
+            self.roam.canvas_ops = ops;
         }
     }
 

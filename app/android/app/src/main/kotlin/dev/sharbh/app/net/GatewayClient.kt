@@ -1792,6 +1792,58 @@ class GatewayClient(
         return postRaw("/api/v1/roam/plugins/toggle", body)
     }
 
+    fun fetchRoamInvites(): String = getRaw("/api/v1/roam/invites")
+
+    fun revokeRoamInvite(inviteId: String): String {
+        ensureWritable()
+        val body = JSONObject()
+            .put("invite_id", inviteId)
+            .put("is_tv_kiosk", false)
+        return postRaw("/api/v1/roam/invites/revoke", body)
+    }
+
+    fun applyRoamPlugins(): String {
+        ensureWritable()
+        return postRaw("/api/v1/roam/plugins/apply", JSONObject())
+    }
+
+    fun fetchRoamStepsInfo(sessionId: String = "default"): RoamStepsInfoDto {
+        val body = JSONObject().put("session_id", sessionId)
+        return RoamStepsInfoDto.fromJson(JSONObject(postRaw("/api/v1/roam/steps", body)))
+    }
+
+    fun syncRoamOnboarding(completedMask: Int, currentStep: Int, reset: Boolean = false): RoamOnboardingDto {
+        ensureWritable()
+        val body = JSONObject()
+            .put("profile_id", "default")
+            .put("completed_mask", completedMask)
+            .put("current_step", currentStep)
+            .put("dismissed", false)
+            .put("reset", reset)
+            .put("updated_ns", 0L)
+        return RoamOnboardingDto.fromJson(JSONObject(postRaw("/api/v1/roam/onboarding", body)))
+    }
+
+    fun canvasOp(placeId: String = "global", action: String = "list", text: String = ""): String {
+        ensureWritable()
+        val payload = if (text.isEmpty()) "" else JSONObject().put("text", text).toString()
+        val body = JSONObject()
+            .put("place_id", placeId)
+            .put("author_id", "android-mobile")
+            .put("action", action)
+            .put("tool", 2)
+            .put("payload_json", payload)
+            .put("is_tv_kiosk", false)
+        return postRaw("/api/v1/roam/canvas", body)
+    }
+
+    fun searchRoamMessages(query: String): String {
+        val body = JSONObject()
+            .put("query", query)
+            .put("limit", 20)
+        return postRaw("/api/v1/roam/search", body)
+    }
+
     companion object {
         const val MAX_MEDIA_BLOB_BYTES: Int = 10 * 1024 * 1024
         private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")

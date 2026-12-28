@@ -2165,4 +2165,91 @@ public final class GatewayClient: @unchecked Sendable {
             ]
         )
     }
+
+    /// Lists scoped Roam invites (`GET /api/v1/roam/invites`).
+    public func fetchRoamInvites() async throws -> [RoamInviteDto] {
+        let data = try await getData("/api/v1/roam/invites")
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let arr = obj["invites"],
+           let raw = try? JSONSerialization.data(withJSONObject: arr) {
+            return (try? decoder.decode([RoamInviteDto].self, from: raw)) ?? []
+        }
+        return []
+    }
+
+    /// Revokes a scoped Roam invite (`POST /api/v1/roam/invites/revoke`, blocked in TV kiosk mode).
+    public func revokeRoamInvite(inviteId: String) async throws -> Data {
+        try ensureWritable()
+        return try await postData(
+            "/api/v1/roam/invites/revoke",
+            body: [
+                "invite_id": inviteId,
+                "is_tv_kiosk": false,
+            ]
+        )
+    }
+
+    /// Reloads Roam plugins without restarting `srxd` (`POST /api/v1/roam/plugins/apply`, blocked in TV kiosk mode).
+    public func applyRoamPlugins() async throws -> Data {
+        try ensureWritable()
+        return try await postData("/api/v1/roam/plugins/apply", body: [:])
+    }
+
+    /// Fetches live Steps and 6-tab Session Info (`POST /api/v1/roam/steps`).
+    public func fetchRoamStepsInfo(sessionId: String = "default") async throws -> RoamStepsInfoDto {
+        let data = try await postData("/api/v1/roam/steps", body: ["session_id": sessionId])
+        return try decoder.decode(RoamStepsInfoDto.self, from: data)
+    }
+
+    /// Syncs or resets 12-step onboarding state (`POST /api/v1/roam/onboarding`, blocked in TV kiosk mode).
+    public func syncRoamOnboarding(completedMask: UInt32, currentStep: UInt8, reset: Bool = false) async throws -> RoamOnboardingDto {
+        try ensureWritable()
+        let data = try await postData(
+            "/api/v1/roam/onboarding",
+            body: [
+                "profile_id": "default",
+                "completed_mask": completedMask,
+                "current_step": currentStep,
+                "dismissed": false,
+                "reset": reset,
+                "updated_ns": 0,
+            ]
+        )
+        return try decoder.decode(RoamOnboardingDto.self, from: data)
+    }
+
+    /// Lists or mutates Roam collaborative canvas ops (`POST /api/v1/roam/canvas`, blocked in TV kiosk mode).
+    public func canvasOp(placeId: String = "global", action: String = "list", text: String = "") async throws -> [RoamCanvasOpDto] {
+        try ensureWritable()
+        let payload = text.isEmpty ? "" : "{\"text\":\"\(text.replacingOccurrences(of: "\"", with: "\\\""))\"}"
+        let data = try await postData(
+            "/api/v1/roam/canvas",
+            body: [
+                "place_id": placeId,
+                "author_id": "apple-mobile",
+                "action": action,
+                "tool": 2,
+                "payload_json": payload,
+                "is_tv_kiosk": false,
+            ]
+        )
+        return try decoder.decode([RoamCanvasOpDto].self, from: data)
+    }
+
+    /// Searches scrubbed committed Roam messages (`POST /api/v1/roam/search`).
+    public func searchRoamMessages(query: String) async throws -> [RoamMessageHitDto] {
+        let data = try await postData(
+            "/api/v1/roam/search",
+            body: [
+                "query": query,
+                "limit": 20,
+            ]
+        )
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let arr = obj["hits"],
+           let raw = try? JSONSerialization.data(withJSONObject: arr) {
+            return (try? decoder.decode([RoamMessageHitDto].self, from: raw)) ?? []
+        }
+        return []
+    }
 }

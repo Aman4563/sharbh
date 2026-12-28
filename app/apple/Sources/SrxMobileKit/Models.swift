@@ -3156,3 +3156,97 @@ public struct RoamPluginRowDto: Identifiable, Codable, Equatable, Sendable {
         case name, title, description, version, source, path, required, enabled, verdict
     }
 }
+
+/// One step entry in the Roam Steps timeline.
+public struct RoamStepDto: Identifiable, Codable, Equatable, Sendable {
+    public let stepIndex: UInt32
+    public let kind: String
+    public let label: String
+    public let status: String
+    public let durationMs: UInt64
+    public var id: UInt32 { stepIndex }
+
+    enum CodingKeys: String, CodingKey {
+        case stepIndex = "step_index"
+        case kind, label, status
+        case durationMs = "duration_ms"
+    }
+}
+
+/// Live Roam Steps and 6-tab Session Info response from `/api/v1/roam/steps`.
+public struct RoamStepsInfoDto: Codable, Equatable, Sendable {
+    public let sessionId: String
+    public let steps: [RoamStepDto]
+    public let overview: String
+    public let traceSummary: String
+    public let promptSummary: String
+    public let contextSummary: String
+    public let dataSummary: String
+    public let tasksSummary: String
+
+    enum CodingKeys: String, CodingKey {
+        case sessionId = "session_id"
+        case steps, overview
+        case traceSummary = "trace_summary"
+        case promptSummary = "prompt_summary"
+        case contextSummary = "context_summary"
+        case dataSummary = "data_summary"
+        case tasksSummary = "tasks_summary"
+    }
+}
+
+/// Persisted 12-step onboarding state from `/api/v1/roam/onboarding`.
+public struct RoamOnboardingDto: Codable, Equatable, Sendable {
+    public let profileId: String
+    public let completedMask: UInt32
+    public let currentStep: UInt8
+    public let dismissed: Bool
+    public let reset: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case profileId = "profile_id"
+        case completedMask = "completed_mask"
+        case currentStep = "current_step"
+        case dismissed, reset
+    }
+}
+
+/// One Roam collaborative canvas operation from `/api/v1/roam/canvas`.
+public struct RoamCanvasOpDto: Identifiable, Codable, Equatable, Sendable {
+    public let opId: String
+    public let placeId: String
+    public let authorId: String
+    public let tool: UInt8
+    public let payloadJson: String
+    public let undone: Bool
+    public let createdNs: Int64
+    public var id: String { opId }
+
+    enum CodingKeys: String, CodingKey {
+        case opId = "op_id"
+        case placeId = "place_id"
+        case authorId = "author_id"
+        case tool
+        case payloadJson = "payload_json"
+        case undone
+        case createdNs = "created_ns"
+    }
+}
+
+/// One scrubbed message search hit from `/api/v1/roam/search`.
+public struct RoamMessageHitDto: Identifiable, Codable, Equatable, Sendable {
+    public let msgId: String
+    public let sessionId: String
+    public let placeId: String
+    public let senderLabel: String
+    public let snippet: String
+    public var id: String { msgId }
+
+    enum CodingKeys: String, CodingKey {
+        case msgId = "msg_id"
+        case sessionId = "session_id"
+        case placeId = "place_id"
+        case senderLabel = "sender_label"
+        case snippet
+    }
+}

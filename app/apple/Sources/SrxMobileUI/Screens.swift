@@ -3129,6 +3129,8 @@ public struct RoamSheetView: View {
     @ObservedObject var store: SharbhStore
     @State private var selectedChip: String = "Chat"
     @State private var chatModeEnabled: Bool = false
+    @State private var canvasNote: String = ""
+    @State private var searchQuery: String = ""
 
     public init(store: SharbhStore) {
         self.store = store
@@ -3148,6 +3150,56 @@ public struct RoamSheetView: View {
                 Toggle("Chat Mode", isOn: $chatModeEnabled)
                     .disabled(store.client.tvKiosk)
             }
+            if selectedChip == "Steps", let info = store.roamStepsInfo {
+                Section("Steps (\(info.steps.count))") {
+                    ForEach(info.steps) { step in
+                        Text("#\(step.stepIndex) \(step.label) (\(step.status))").font(.caption)
+                    }
+                }
+            }
+            if selectedChip == "Info", let info = store.roamStepsInfo {
+                Section("Session Info") {
+                    Text(info.overview).font(.caption)
+                    Text(info.traceSummary).font(.caption)
+                    Text(info.promptSummary).font(.caption)
+                    Text(info.contextSummary).font(.caption)
+                    Text(info.dataSummary).font(.caption)
+                    Text(info.tasksSummary).font(.caption)
+                }
+            }
+            if selectedChip == "Canvas" {
+                Section("Canvas (\(store.roamCanvasOps.count))") {
+                    ForEach(store.roamCanvasOps) { op in
+                        Text("\(op.authorId): \(op.payloadJson)").font(.caption)
+                    }
+                    if !store.client.tvKiosk {
+                        TextField("Canvas note", text: $canvasNote)
+                        HStack(spacing: 8) {
+                            Button("Add Note") {
+                                let note = canvasNote
+                                canvasNote = ""
+                                Task { await store.appendRoamCanvasNote(note) }
+                            }
+                            Button("Undo") {
+                                Task { await store.undoRoamCanvasOp() }
+                            }
+                        }
+                    }
+                }
+            }
+            if selectedChip == "Search" || !store.roamSearchHits.isEmpty {
+                Section("Message Search") {
+                    HStack {
+                        TextField("Query", text: $searchQuery)
+                        Button("Search") {
+                            Task { await store.searchRoamMessages(query: searchQuery) }
+                        }
+                    }
+                    ForEach(store.roamSearchHits) { hit in
+                        Text("[\(hit.senderLabel)] \(hit.snippet)").font(.caption)
+                    }
+                }
+            }
             Section("Places & Presence") {
                 if store.roamPlaces.isEmpty {
                     Text("Global Place (inherited defaults)")
@@ -3162,6 +3214,17 @@ public struct RoamSheetView: View {
                     .foregroundStyle(.secondary)
             }
             Section("Invites & Inbox (\(store.roamInbox.count))") {
+                ForEach(store.roamInvites) { inv in
+                    HStack {
+                        Text("/r/\(inv.slug) (\(inv.usedCount)/\(inv.maxUses))").font(.caption)
+                        Spacer()
+                        if !store.client.tvKiosk {
+                            Button("Revoke") {
+                                Task { await store.revokeRoamInvite(inviteId: inv.inviteId) }
+                            }
+                        }
+                    }
+                }
                 ForEach(store.roamInbox) { item in
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(item.title) · \(item.status)")
@@ -3190,6 +3253,11 @@ public struct RoamSheetView: View {
                 }
             }
             Section("Roam Plugins (\(store.roamPlugins.count))") {
+                if !store.client.tvKiosk {
+                    Button("Apply Plugins") {
+                        Task { await store.applyRoamPlugins() }
+                    }
+                }
                 ForEach(store.roamPlugins) { plugin in
                     HStack {
                         VStack(alignment: .leading) {
@@ -3208,8 +3276,20 @@ public struct RoamSheetView: View {
                 }
             }
             Section("Craft Your Sharbh (12 Steps)") {
-                Text("12-step interactive checklist synced with srxd")
+                let step = Int(store.roamOnboarding?.currentStep ?? 0) + 1
+                let mask = store.roamOnboarding?.completedMask ?? 0
+                Text("Step \(min(step, 12))/12 · mask=\(String(mask, radix: 16))")
                     .font(.caption)
+                if !store.client.tvKiosk {
+                    HStack(spacing: 8) {
+                        Button("Complete Step") {
+                            Task { await store.completeRoamOnboardingStep() }
+                        }
+                        Button("Reset") {
+                            Task { await store.resetRoamOnboarding() }
+                        }
+                    }
+                }
             }
         }
         .navigationTitle("Roam")

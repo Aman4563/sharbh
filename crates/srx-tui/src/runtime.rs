@@ -4229,17 +4229,43 @@ pub fn dispatch_submitted_line(
                         },
                         "/docs" => {
                             let doc = parts.next().map(str::to_owned);
+                            let second = parts.next();
+                            let outline = second == Some("outline");
+                            let section = match second {
+                                Some("outline") | None => None,
+                                Some(s) => Some(s.to_owned()),
+                            };
                             match b.roam_docs_read(&srx_proto::RoamDocsReq {
                                 doc,
-                                outline: false,
-                                section: None,
+                                outline,
+                                section,
                             }) {
-                                Ok(resp) => app.push_chat_line(&format!(
-                                    "[roam] docs={} headings={} body_bytes={}",
-                                    resp.docs.len(),
-                                    resp.headings.len(),
-                                    resp.body.len()
-                                )),
+                                Ok(resp) => {
+                                    app.push_chat_line(&format!(
+                                        "[roam] docs={} headings={} body_bytes={}",
+                                        resp.docs.len(),
+                                        resp.headings.len(),
+                                        resp.body.len()
+                                    ));
+                                    if outline {
+                                        for h in resp.headings.iter().take(12) {
+                                            app.push_chat_line(&format!("  {h}"));
+                                        }
+                                    } else if !resp.body.is_empty() {
+                                        let preview: String =
+                                            resp.body.chars().take(240).collect();
+                                        for ln in preview.lines().take(6) {
+                                            app.push_chat_line(&format!("  {ln}"));
+                                        }
+                                    } else {
+                                        for d in resp.docs.iter().take(12) {
+                                            app.push_chat_line(&format!(
+                                                "  {} — {} ({})",
+                                                d.id, d.title, d.state
+                                            ));
+                                        }
+                                    }
+                                }
                                 Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                             }
                         }
@@ -4255,6 +4281,40 @@ pub fn dispatch_submitted_line(
                             Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                         },
                         "/place" => match parts.next() {
+                            Some("create") => {
+                                if let Some(title) = parts.next() {
+                                    let parent = parts.next().unwrap_or("global");
+                                    let place_id = format!(
+                                        "place-{}",
+                                        title
+                                            .to_ascii_lowercase()
+                                            .chars()
+                                            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                                            .collect::<String>()
+                                    );
+                                    match b.roam_place_upsert(&srx_proto::RoamPlaceDto {
+                                        place_id,
+                                        parent_id: Some(parent.to_owned()),
+                                        kind: srx_proto::RoamPlaceKind::Project,
+                                        title: title.to_owned(),
+                                        private_flag: false,
+                                        inherit_things: true,
+                                        pinned: false,
+                                        archived: false,
+                                        updated_ns: 0,
+                                    }) {
+                                        Ok(p) => app.push_chat_line(&format!(
+                                            "[roam] created place {} ({})",
+                                            p.place_id, p.title
+                                        )),
+                                        Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                    }
+                                } else {
+                                    app.push_chat_line(
+                                        "[roam] usage: /place create <title> [parent]",
+                                    );
+                                }
+                            }
                             Some("move") => {
                                 if let (Some(pid), Some(target)) = (parts.next(), parts.next()) {
                                     match b.roam_place_move(&srx_proto::RoamPlaceMoveReq {
@@ -4293,14 +4353,72 @@ pub fn dispatch_submitted_line(
                                     app.push_chat_line("[roam] usage: /place archive|restore <id>");
                                 }
                             }
-                            _ => match b.roam_place_list(&srx_proto::RoamPlaceListReq::default()) {
-                                Ok(resp) => app.push_chat_line(&format!(
-                                    "[roam] places={} things={}",
-                                    resp.places.len(),
-                                    resp.things.len()
-                                )),
+                            _ => match b.roam_place_list(&srx_proto::RoamPlaceListReq {
+                                include_archived: true,
+                                include_config_things: true,
+                                limit: 100,
+                            }) {
+                                Ok(resp) => {
+                                    app.push_chat_line(&format!(
+                                        "[roam] places={} things={}",
+                                        resp.places.len(),
+                                        resp.things.len()
+                                    ));
+                                    for p in resp.places.iter().take(12) {
+                                        let mark = if p.archived { " [archived]" } else { "" };
+                                        app.push_chat_line(&format!(
+                                            "  {} — {}{mark}",
+                                            p.place_id, p.title
+                                        ));
+                                    }
+                                }
                                 Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                             },
+                        },
+                        "/roles" => match parts.next() {
+                            Some("set") => {
+                                if let (Some(pid), Some(principal), Some(role_str)) =
+                                    (parts.next(), parts.next(), parts.next())
+                                {
+                                    let role = match role_str.to_ascii_lowercase().as_str() {
+                                        "viewer" => Some(srx_proto::RoamRole::Viewer),
+                                        "participant" => Some(srx_proto::RoamRole::Participant),
+                                        "editor" => Some(srx_proto::RoamRole::Editor),
+                                        "admin" => Some(srx_proto::RoamRole::Admin),
+                                        _ => None,
+                                    };
+                                    let receipt = parts.next().map(str::to_owned);
+                                    if let Some(role) = role {
+                                        match b.roam_role_set(&srx_proto::RoamRoleSetReq {
+                                            place_id: pid.to_owned(),
+                                            principal_id: principal.to_owned(),
+                                            principal_kind: "User".to_owned(),
+                                            role,
+                                            approval_receipt_id: receipt,
+                                            is_tv_kiosk: false,
+                                        }) {
+                                            Ok(resp) => app.push_chat_line(&format!(
+                                                "[roam] role {} on {} = {:?}",
+                                                resp.principal_id, resp.place_id, resp.role
+                                            )),
+                                            Err(e) => {
+                                                app.push_chat_line(&format!("[roam] error: {e}"))
+                                            }
+                                        }
+                                    } else {
+                                        app.push_chat_line(
+                                            "[roam] invalid role (viewer|participant|editor|admin)",
+                                        );
+                                    }
+                                } else {
+                                    app.push_chat_line(
+                                        "[roam] usage: /roles set <place_id> <principal_id> <viewer|participant|editor|admin> [receipt_id]",
+                                    );
+                                }
+                            }
+                            _ => app.push_chat_line(
+                                "[roam] usage: /roles set <place_id> <principal_id> <viewer|participant|editor|admin> [receipt_id]",
+                            ),
                         },
                         "/inbox" => match parts.next() {
                             Some(act @ ("approve" | "decline")) => {
@@ -4326,11 +4444,19 @@ pub fn dispatch_submitted_line(
                             }
                             _ => match b.roam_inbox_list() {
                                 Ok(items) => {
-                                    let pending = items.iter().filter(|i| i.status == "pending").count();
+                                    let pending =
+                                        items.iter().filter(|i| i.status == "pending").count();
                                     app.push_chat_line(&format!(
                                         "[roam] inbox total={} pending={pending}",
                                         items.len()
                                     ));
+                                    for item in items.iter().filter(|i| i.status == "pending").take(8)
+                                    {
+                                        app.push_chat_line(&format!(
+                                            "  {} [{:?}] {}",
+                                            item.request_id, item.kind, item.title
+                                        ));
+                                    }
                                 }
                                 Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                             },
@@ -4340,37 +4466,234 @@ pub fn dispatch_submitted_line(
                             match b.roam_steps_info(&srx_proto::RoamStepsInfoReq {
                                 session_id: sid,
                             }) {
-                                Ok(resp) => app.push_chat_line(&format!(
-                                    "[roam] session={} steps={} overview={}",
-                                    resp.session_id,
-                                    resp.steps.len(),
-                                    resp.overview
-                                )),
+                                Ok(resp) => {
+                                    app.push_chat_line(&format!(
+                                        "[roam] session={} steps={}",
+                                        resp.session_id,
+                                        resp.steps.len()
+                                    ));
+                                    for s in resp.steps.iter().take(8) {
+                                        app.push_chat_line(&format!(
+                                            "  #{} {} ({})",
+                                            s.step_index, s.label, s.status
+                                        ));
+                                    }
+                                    app.push_chat_line(&format!("  overview: {}", resp.overview));
+                                    app.push_chat_line(&format!("  trace: {}", resp.trace_summary));
+                                    app.push_chat_line(&format!(
+                                        "  prompt: {}",
+                                        resp.prompt_summary
+                                    ));
+                                    app.push_chat_line(&format!(
+                                        "  context: {}",
+                                        resp.context_summary
+                                    ));
+                                    app.push_chat_line(&format!("  data: {}", resp.data_summary));
+                                    app.push_chat_line(&format!("  tasks: {}", resp.tasks_summary));
+                                }
                                 Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                             }
                         }
-                        "/onboard" => match b.roam_onboarding_sync(&srx_proto::RoamOnboardingDto {
-                            profile_id: "default".to_owned(),
-                            ..srx_proto::RoamOnboardingDto::default()
-                        }) {
-                            Ok(dto) => app.push_chat_line(&format!(
-                                "[roam] onboarding step={}/12 mask=0x{:03x}",
-                                dto.current_step.saturating_add(1).min(12),
-                                dto.completed_mask
-                            )),
-                            Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                        "/onboard" => match parts.next() {
+                            Some("reset") => match b.roam_onboarding_sync(
+                                &srx_proto::RoamOnboardingDto {
+                                    profile_id: "default".to_owned(),
+                                    reset: true,
+                                    ..srx_proto::RoamOnboardingDto::default()
+                                },
+                            ) {
+                                Ok(dto) => app.push_chat_line(&format!(
+                                    "[roam] onboarding reset step={}/12 mask=0x{:03x}",
+                                    dto.current_step.saturating_add(1).min(12),
+                                    dto.completed_mask
+                                )),
+                                Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                            },
+                            Some("step") => {
+                                if let Some(s) = parts.next().and_then(|v| v.parse::<u8>().ok()) {
+                                    let s = s.min(11);
+                                    match b.roam_onboarding_sync(&srx_proto::RoamOnboardingDto {
+                                        profile_id: "default".to_owned(),
+                                        ..srx_proto::RoamOnboardingDto::default()
+                                    }) {
+                                        Ok(cur) => {
+                                            let next = srx_proto::RoamOnboardingDto {
+                                                profile_id: cur.profile_id,
+                                                completed_mask: cur.completed_mask | (1u32 << s),
+                                                current_step: s.saturating_add(1).min(11),
+                                                dismissed: cur.dismissed,
+                                                reset: false,
+                                                updated_ns: 0,
+                                            };
+                                            match b.roam_onboarding_sync(&next) {
+                                                Ok(dto) => app.push_chat_line(&format!(
+                                                    "[roam] onboarding step={}/12 mask=0x{:03x}",
+                                                    dto.current_step.saturating_add(1).min(12),
+                                                    dto.completed_mask
+                                                )),
+                                                Err(e) => app
+                                                    .push_chat_line(&format!("[roam] error: {e}")),
+                                            }
+                                        }
+                                        Err(e) => {
+                                            app.push_chat_line(&format!("[roam] error: {e}"))
+                                        }
+                                    }
+                                } else {
+                                    app.push_chat_line("[roam] usage: /onboard step <0..11>");
+                                }
+                            }
+                            _ => match b.roam_onboarding_sync(&srx_proto::RoamOnboardingDto {
+                                profile_id: "default".to_owned(),
+                                ..srx_proto::RoamOnboardingDto::default()
+                            }) {
+                                Ok(dto) => app.push_chat_line(&format!(
+                                    "[roam] onboarding step={}/12 mask=0x{:03x}",
+                                    dto.current_step.saturating_add(1).min(12),
+                                    dto.completed_mask
+                                )),
+                                Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                            },
                         },
-                        "/chatmode" => {
-                            app.push_chat_line(
-                                "[roam] Chat Mode keeps messages human-first unless addressed. Configure via /settings.",
-                            );
-                        }
-                        "/invite" => match b.roam_invite_list() {
-                            Ok(resp) => app.push_chat_line(&format!(
-                                "[roam] invites={}",
-                                resp.invites.len()
+                        "/chatmode" => match parts.next() {
+                            Some(m @ ("normal" | "chat")) => {
+                                app.settings_model.roam_chat_mode_default = m.to_owned();
+                                app.push_chat_line(&format!(
+                                    "[roam] Chat Mode set to '{m}'."
+                                ));
+                            }
+                            _ => app.push_chat_line(&format!(
+                                "[roam] Chat Mode is '{}'. Usage: /chatmode normal|chat",
+                                app.settings_model.roam_chat_mode_default
                             )),
-                            Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                        },
+                        "/canvas" => match parts.next() {
+                            Some("add") => {
+                                let text = parts.collect::<Vec<_>>().join(" ");
+                                if text.is_empty() {
+                                    app.push_chat_line("[roam] usage: /canvas add <text>");
+                                } else {
+                                    let payload_json =
+                                        serde_json::json!({ "text": text }).to_string();
+                                    match b.roam_canvas_op(&srx_proto::RoamCanvasOpReq {
+                                        place_id: "global".to_owned(),
+                                        author_id: "tui-operator".to_owned(),
+                                        action: "append".to_owned(),
+                                        tool: srx_proto::RoamCanvasTool::Text,
+                                        payload_json,
+                                        is_tv_kiosk: false,
+                                    }) {
+                                        Ok(ops) => app.push_chat_line(&format!(
+                                            "[roam] canvas added (active ops={})",
+                                            ops.len()
+                                        )),
+                                        Err(e) => {
+                                            app.push_chat_line(&format!("[roam] error: {e}"))
+                                        }
+                                    }
+                                }
+                            }
+                            Some("undo") => match b.roam_canvas_op(&srx_proto::RoamCanvasOpReq {
+                                place_id: "global".to_owned(),
+                                author_id: "tui-operator".to_owned(),
+                                action: "undo".to_owned(),
+                                tool: srx_proto::RoamCanvasTool::Text,
+                                payload_json: String::new(),
+                                is_tv_kiosk: false,
+                            }) {
+                                Ok(ops) => app.push_chat_line(&format!(
+                                    "[roam] canvas undo (active ops={})",
+                                    ops.len()
+                                )),
+                                Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                            },
+                            _ => match b.roam_canvas_op(&srx_proto::RoamCanvasOpReq {
+                                place_id: "global".to_owned(),
+                                author_id: "tui-operator".to_owned(),
+                                action: "list".to_owned(),
+                                tool: srx_proto::RoamCanvasTool::Text,
+                                payload_json: String::new(),
+                                is_tv_kiosk: false,
+                            }) {
+                                Ok(ops) => {
+                                    app.push_chat_line(&format!(
+                                        "[roam] canvas ops={}",
+                                        ops.len()
+                                    ));
+                                    for op in ops.iter().take(8) {
+                                        app.push_chat_line(&format!(
+                                            "  {} ({:?}): {}",
+                                            op.op_id, op.tool, op.payload_json
+                                        ));
+                                    }
+                                }
+                                Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                            },
+                        },
+                        "/invite" => match parts.next() {
+                            Some("create") => {
+                                let role = match parts.next() {
+                                    Some("viewer") => srx_proto::RoamRole::Viewer,
+                                    Some("editor") => srx_proto::RoamRole::Editor,
+                                    _ => srx_proto::RoamRole::Participant,
+                                };
+                                let scope_place_id = parts.next().unwrap_or("global").to_owned();
+                                match b.roam_invite_create(&srx_proto::RoamInviteCreateReq {
+                                    scope_place_id,
+                                    scope_thing_id: None,
+                                    role,
+                                    max_uses: 5,
+                                    ttl_secs: 3600,
+                                    is_tv_kiosk: false,
+                                }) {
+                                    Ok(inv) => app.push_chat_line(&format!(
+                                        "[roam] invite created {} -> /r/{} ({:?})",
+                                        inv.invite_id, inv.slug, inv.role
+                                    )),
+                                    Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                }
+                            }
+                            Some("revoke") => {
+                                if let Some(inv_id) = parts.next() {
+                                    match b.roam_invite_revoke(&srx_proto::RoamInviteRevokeReq {
+                                        invite_id: inv_id.to_owned(),
+                                        is_tv_kiosk: false,
+                                    }) {
+                                        Ok(_) => app.push_chat_line(&format!(
+                                            "[roam] invite revoked {inv_id}"
+                                        )),
+                                        Err(e) => {
+                                            app.push_chat_line(&format!("[roam] error: {e}"))
+                                        }
+                                    }
+                                } else {
+                                    app.push_chat_line("[roam] usage: /invite revoke <invite_id>");
+                                }
+                            }
+                            _ => match b.roam_invite_list() {
+                                Ok(resp) => {
+                                    app.push_chat_line(&format!(
+                                        "[roam] invites={}",
+                                        resp.invites.len()
+                                    ));
+                                    for inv in resp
+                                        .invites
+                                        .iter()
+                                        .filter(|i| i.revoked_ns.is_none())
+                                        .take(8)
+                                    {
+                                        app.push_chat_line(&format!(
+                                            "  {} /r/{} {:?} ({}/{})",
+                                            inv.invite_id,
+                                            inv.slug,
+                                            inv.role,
+                                            inv.used_count,
+                                            inv.max_uses
+                                        ));
+                                    }
+                                }
+                                Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                            },
                         },
                         "/search-msg" => {
                             let query = parts.collect::<Vec<_>>().join(" ");

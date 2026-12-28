@@ -2288,7 +2288,7 @@ impl TuiApp {
             "/pr" => SlashCommandResult::PrDraftCmd(rest.to_owned()),
             "/connect" => SlashCommandResult::ConnectCmd(rest.to_owned()),
             "/place" | "/invite" | "/roles" | "/inbox" | "/steps" | "/info" | "/chatmode"
-            | "/search-msg" | "/onboard" | "/apply" | "/plugins" | "/docs" => {
+            | "/search-msg" | "/onboard" | "/apply" | "/plugins" | "/docs" | "/canvas" => {
                 SlashCommandResult::RoamCmd(format!("{cmd} {rest}").trim().to_owned())
             }
             "/zed" => {
@@ -2514,7 +2514,7 @@ impl TuiApp {
             }
             "/help" => {
                 self.push_chat_line(
-                    "Commands: /plan /fast /goal /compact /btw /diff /agents /tools /swarm /thread /model /handoff /checkpoint /checkpoints /queue /revert /commit /push /pr /connect /schedule /fork /learn /grill-me /add-dir /usage /quota /accounts /config /plugin /marketplace /browser /media /clear /exit",
+                    "Commands: /plan /fast /goal /compact /btw /diff /agents /tools /swarm /thread /model /handoff /checkpoint /checkpoints /queue /revert /commit /push /pr /connect /schedule /fork /learn /grill-me /add-dir /usage /quota /accounts /config /plugin /marketplace /browser /media /place /invite /roles /inbox /canvas /steps /info /chatmode /search-msg /onboard /apply /plugins /docs /clear /exit",
                 );
                 SlashCommandResult::ShowHelp
             }
@@ -3176,6 +3176,20 @@ foreground = "#f0f0f8"
         assert_eq!(
             app.pill_padding_metrics(140, 44),
             srx_kit::pill_padding_metrics(srx_kit::UiDensity::Comfortable)
+        );
+    }
+
+    #[test]
+    fn roam_canvas_and_roles_slash_commands_dispatch_to_roam_cmd() {
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+        assert_eq!(
+            app.handle_slash_command("/canvas add hello", ctx.clone()),
+            SlashCommandResult::RoamCmd("/canvas add hello".to_owned())
+        );
+        assert_eq!(
+            app.handle_slash_command("/roles set global u1 viewer", ctx),
+            SlashCommandResult::RoamCmd("/roles set global u1 viewer".to_owned())
         );
     }
 }

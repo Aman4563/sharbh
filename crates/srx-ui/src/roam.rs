@@ -42,6 +42,8 @@ pub struct RoamDesktopState {
     pub main_app: RoamMainApp,
     pub overlay: RoamOverlay,
     pub info_tab: RoamSessionInfoTab,
+    pub steps_info: Option<srx_proto::RoamStepsInfoResp>,
+    pub canvas_ops: Vec<srx_proto::RoamCanvasOpDto>,
     pub widgets: Vec<RoamWidgetSlot>,
     pub plugins: Vec<RoamPluginRowDto>,
     pub apps: Vec<RoamAppSpecDto>,
@@ -121,6 +123,8 @@ impl Default for RoamDesktopState {
             main_app: RoamMainApp::Home,
             overlay: RoamOverlay::None,
             info_tab: RoamSessionInfoTab::Overview,
+            steps_info: None,
+            canvas_ops: Vec::new(),
             widgets: Vec::new(),
             plugins,
             apps,
@@ -226,6 +230,25 @@ impl RoamDesktopState {
         let idx = usize::from(self.workspace.onboarding.current_step.min(11));
         ROAM_ONBOARDING_STEPS[idx]
     }
+
+    /// Returns the live summary text for `self.info_tab`, or an offline fallback when unhydrated.
+    #[must_use]
+    pub fn active_info_summary(&self) -> String {
+        let Some(info) = &self.steps_info else {
+            return format!(
+                "{}: daemon offline — connect srxd for live session telemetry.",
+                self.info_tab.label()
+            );
+        };
+        match self.info_tab {
+            RoamSessionInfoTab::Overview => info.overview.clone(),
+            RoamSessionInfoTab::Trace => info.trace_summary.clone(),
+            RoamSessionInfoTab::Prompt => info.prompt_summary.clone(),
+            RoamSessionInfoTab::Context => info.context_summary.clone(),
+            RoamSessionInfoTab::Data => info.data_summary.clone(),
+            RoamSessionInfoTab::Tasks => info.tasks_summary.clone(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -288,6 +311,26 @@ mod roam_ui_tests {
             .is_err()
         );
         assert!(st.resolve_inbox_item("req-1", "submitted").is_ok());
+
+        for tab in RoamSessionInfoTab::ALL {
+            st.info_tab = tab;
+            assert!(st.active_info_summary().contains("daemon offline"));
+        }
+        st.steps_info = Some(srx_proto::RoamStepsInfoResp {
+            session_id: "default".to_owned(),
+            steps: Vec::new(),
+            overview: "ov".to_owned(),
+            trace_summary: "tr".to_owned(),
+            prompt_summary: "pr".to_owned(),
+            context_summary: "cx".to_owned(),
+            data_summary: "da".to_owned(),
+            tasks_summary: "ta".to_owned(),
+        });
+        let expected = ["ov", "tr", "pr", "cx", "da", "ta"];
+        for (tab, exp) in RoamSessionInfoTab::ALL.iter().copied().zip(expected) {
+            st.info_tab = tab;
+            assert_eq!(st.active_info_summary(), exp);
+        }
         assert_eq!(st.pending_inbox_count(), 0);
         assert_eq!(st.plugins.len(), 44);
         assert_eq!(st.plugins.iter().filter(|p| p.required).count(), 6);
