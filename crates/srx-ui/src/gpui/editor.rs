@@ -1056,11 +1056,11 @@ impl SharbhDesktopView {
                 Ok(true)
             }
             "view.toggle_minimap" => {
-                let _ = self.execute_palette_action("view: toggle minimap")?;
+                self.execute_palette_action("view: toggle minimap")?;
                 Ok(true)
             }
             "view.toggle_sidebar" => {
-                let _ = self.execute_palette_action("view: toggle sidebar")?;
+                self.execute_palette_action("view: toggle sidebar")?;
                 Ok(true)
             }
             _ => Ok(false),

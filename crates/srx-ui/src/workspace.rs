@@ -3838,7 +3838,7 @@ mod tests {
         doc.trim_trailing_whitespace_on_save = true;
         doc.ensure_newline_at_eof_on_save = true;
         let _ = doc.save_confined(&dir, false)?;
-        let saved = std::fs::read(&dir.join("sample.rs"))?;
+        let saved = std::fs::read(dir.join("sample.rs"))?;
         assert_eq!(saved, b"    alpha\r\n        beta\r\n");
 
         let _ = std::fs::remove_dir_all(&dir);
