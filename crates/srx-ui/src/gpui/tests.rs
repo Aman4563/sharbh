@@ -9145,3 +9145,93 @@ fn zed_phase29_lsp_call_and_type_hierarchy_across_workspace() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase29_collab_peer_follow_jump_and_voice_deafen() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p29b-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("main.rs"), "fn main() {}\n");
+    let _ = std::fs::write(dir.join("lib.rs"), "pub fn a() {}\npub fn b() {}\n");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+
+    assert!(
+        view.zed_collab
+            .upsert_peer_presence(crate::zed_collab::UiPeerPresence {
+                peer_id: "peer-a".to_owned(),
+                display_name: "Alice".to_owned(),
+                doc_path: "main.rs".to_owned(),
+                line: 1,
+                col: 1,
+                muted: false,
+                deafened: false,
+            })
+            .is_ok()
+    );
+    assert!(
+        view.zed_collab
+            .upsert_peer_presence(crate::zed_collab::UiPeerPresence {
+                peer_id: "peer-b".to_owned(),
+                display_name: "Bob".to_owned(),
+                doc_path: "lib.rs".to_owned(),
+                line: 2,
+                col: 1,
+                muted: true,
+                deafened: false,
+            })
+            .is_ok()
+    );
+
+    assert!(view.follow_and_jump_to_peer("peer-b").is_ok());
+    assert_eq!(view.zed_collab.following_peer.as_deref(), Some("peer-b"));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
+        Some("lib.rs")
+    );
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(1)
+    );
+    assert!(view.follow_and_jump_to_peer("missing-peer").is_err());
+
+    assert!(!view.zed_collab.local_muted);
+    assert!(!view.zed_collab.local_deafened);
+    assert!(view.execute_palette_action("collab: toggle mute").is_ok());
+    assert!(view.zed_collab.local_muted);
+    assert!(view.execute_palette_action("collab: toggle deafen").is_ok());
+    assert!(view.zed_collab.local_deafened);
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(matches!(
+        kiosk.execute_palette_action("collab: toggle mute"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.execute_palette_action("collab: toggle deafen"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

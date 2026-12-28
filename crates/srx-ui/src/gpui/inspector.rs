@@ -2798,7 +2798,29 @@ fn render_agents_body(
                                     .child("Follow"),
                             )
                             .when(!kiosk, |el| {
+                                let in_room = view.zed_collab.active_room_id.is_some();
+                                let room_label = if in_room { "Leave" } else { "Join" };
+                                let room_action = if in_room {
+                                    "collab: leave room"
+                                } else {
+                                    "collab: join room"
+                                };
                                 el.child(
+                                    div()
+                                        .id("insp-zed-collab-room")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this.execute_palette_action(room_action);
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child(room_label),
+                                )
+                                .child(
                                     div()
                                         .id("insp-zed-collab-mute")
                                         .px_1()
@@ -2814,8 +2836,71 @@ fn render_agents_body(
                                         }))
                                         .child("Mute"),
                                 )
+                                .child(
+                                    div()
+                                        .id("insp-zed-collab-deafen")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this
+                                                .execute_palette_action("collab: toggle deafen");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Deafen"),
+                                )
                             }),
                     ),
+            )
+            .children(
+                view.zed_collab
+                    .peers()
+                    .values()
+                    .take(6)
+                    .enumerate()
+                    .map(|(idx, peer)| {
+                        let pid = peer.peer_id.clone();
+                        let is_following =
+                            view.zed_collab.following_peer.as_deref() == Some(pid.as_str());
+                        let voice = if peer.deafened {
+                            "deafened"
+                        } else if peer.muted {
+                            "muted"
+                        } else {
+                            "live"
+                        };
+                        let follow_tag = if is_following { " [following]" } else { "" };
+                        let row_text = format!(
+                            "  {} · {}:{} [{voice}]{follow_tag}",
+                            peer.display_name, peer.doc_path, peer.line
+                        );
+                        div()
+                            .id(SharedString::from(format!("insp-zed-collab-peer-{idx}")))
+                            .px_1()
+                            .rounded(px(chip_r))
+                            .text_color(rgba8(if is_following {
+                                chrome.accent_primary
+                            } else {
+                                chrome.fg_muted
+                            }))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let res = if is_following {
+                                    this.zed_collab.unfollow();
+                                    this.status_message = format!("Unfollowed peer {pid}.");
+                                    Ok(())
+                                } else {
+                                    this.follow_and_jump_to_peer(&pid)
+                                };
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child(row_text)
+                    }),
             )
             .child(
                 div()

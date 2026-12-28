@@ -2953,32 +2953,7 @@ impl SharbhDesktopView {
                     }
                     self.status_message = "Unfollowed P2P peer.".to_owned();
                 } else if let Some(peer_id) = self.zed_collab.peers().keys().next().cloned() {
-                    self.zed_collab.follow_peer(&peer_id)?;
-                    if let Some(dir) = self.shell.daemon_state_dir()
-                        && let Some(node_id) = crate::zed_collab::parse_peer_node_id(&peer_id)
-                    {
-                        let _ = self.dispatch_bg_ipc(move || {
-                            let _ = DesktopDaemonClient::new(dir).collab_follow(
-                                &srx_proto::CollabFollowReq {
-                                    target_node_id: Some(node_id),
-                                },
-                            );
-                            Box::new(|_| {})
-                        });
-                    }
-                    if let Some((doc, line, _col)) = self
-                        .zed_collab
-                        .synced_cursor()
-                        .map(|(d, l, c)| (d.to_owned(), l, c))
-                    {
-                        if !doc.is_empty() {
-                            self.jump_to_followed_peer(&doc, line);
-                        }
-                        self.status_message =
-                            format!("Following P2P peer {peer_id} ({doc}:{line}).");
-                    } else {
-                        self.status_message = format!("Following P2P peer {peer_id}.");
-                    }
+                    self.follow_and_jump_to_peer(&peer_id)?;
                 } else {
                     self.status_message = "No remote P2P peers available to follow.".to_owned();
                 }
@@ -6551,6 +6526,40 @@ impl SharbhDesktopView {
     }
 
     /// Forwards full `textDocument/didChange` over background IPC when a live LSP server is active.
+    /// Follows a specific peer, syncs `CMD_COLLAB_FOLLOW` when live, and jumps to its cursor.
+    pub(crate) fn follow_and_jump_to_peer(&mut self, peer_id: &str) -> Result<(), SurfaceError> {
+        if !self.zed_collab.peers().contains_key(peer_id) {
+            return Err(SurfaceError::Platform(format!(
+                "collab peer '{peer_id}' not found"
+            )));
+        }
+        self.zed_collab.follow_peer(peer_id)?;
+        let peer_id_owned = peer_id.to_owned();
+        if let Some(dir) = self.shell.daemon_state_dir()
+            && let Some(node_id) = crate::zed_collab::parse_peer_node_id(peer_id)
+        {
+            let _ = self.dispatch_bg_ipc(move || {
+                let _ = DesktopDaemonClient::new(dir).collab_follow(&srx_proto::CollabFollowReq {
+                    target_node_id: Some(node_id),
+                });
+                Box::new(|_| {})
+            });
+        }
+        if let Some((doc, line, _col)) = self
+            .zed_collab
+            .synced_cursor()
+            .map(|(d, l, c)| (d.to_owned(), l, c))
+        {
+            if !doc.is_empty() {
+                self.jump_to_followed_peer(&doc, line);
+            }
+            self.status_message = format!("Following P2P peer {peer_id_owned} ({doc}:{line}).");
+        } else {
+            self.status_message = format!("Following P2P peer {peer_id_owned}.");
+        }
+        Ok(())
+    }
+
     pub(crate) fn notify_lsp_did_change_if_active(&mut self) {
         if self.shell.is_kiosk_tv() {
             return;
