@@ -1917,6 +1917,19 @@ impl EgressProxy for ScopedProxySupervisor {
     }
 }
 
+/// Resolves an RFC 8707-bound OAuth 2.1 `"Bearer <token>"` header value inside `srx-proxy`.
+#[cfg(feature = "proxy")]
+pub fn resolve_proxy_oauth_bearer(
+    vault: &crate::oauth::OAuthTokenVault,
+    resource_origin: &str,
+    issuer: &str,
+    scope: &str,
+    now_secs: u64,
+) -> Result<Zeroizing<String>, SandboxError> {
+    let token = vault.resolve_for_request(resource_origin, issuer, scope, now_secs)?;
+    Ok(Zeroizing::new(format!("Bearer {}", token.as_str())))
+}
+
 #[cfg(test)]
 mod scrub_tests {
     use super::{ProxyRunConfig, run_proxy_with_options};
@@ -2311,5 +2324,39 @@ mod scrub_tests {
         assert!(is_blocked_upstream_set_cookie(&spoof_case));
         assert!(is_blocked_upstream_set_cookie(&non_ascii));
         assert!(!is_blocked_upstream_set_cookie(&benign));
+    }
+
+    #[test]
+    fn resolve_proxy_oauth_bearer_formats_bound_token() -> Result<(), Box<dyn std::error::Error>> {
+        use super::resolve_proxy_oauth_bearer;
+        use crate::oauth::{BoundAccessToken, OAuthTokenVault};
+
+        let mut vault = OAuthTokenVault::new();
+        vault.store_token(BoundAccessToken::new(
+            "tok-proxy-123",
+            "https://mcp.example.com",
+            "https://auth.example.com",
+            "mcp:tools",
+            500,
+        )?)?;
+        let hdr = resolve_proxy_oauth_bearer(
+            &vault,
+            "https://mcp.example.com",
+            "https://auth.example.com",
+            "mcp:tools",
+            499,
+        )?;
+        assert_eq!(hdr.as_str(), "Bearer tok-proxy-123");
+        assert!(
+            resolve_proxy_oauth_bearer(
+                &vault,
+                "https://wrong.example.com",
+                "https://auth.example.com",
+                "mcp:tools",
+                499,
+            )
+            .is_err()
+        );
+        Ok(())
     }
 }

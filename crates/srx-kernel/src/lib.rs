@@ -72,11 +72,12 @@ pub use dag::*;
 pub use jcs::{MAX_JCS_DEPTH, canonicalize_json_str, to_jcs};
 pub use lease::*;
 pub use mcp_wire::{
-    JsonRpcError, JsonRpcRequest, JsonRpcResponse, MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES,
-    MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_LATEST, McpControlMethod, McpMethod, McpServerSpec,
-    McpToolEntry, McpWorkerCallReq, McpWorkerCallResp, McpWorkerProbeReq, McpWorkerProbeResp,
-    REDACTED_ENCODED_SECRET, ToolStub, estimate_tokens, is_blocked_mcp_env_key,
-    negotiate_mcp_protocol_version,
+    JSONRPC_ERR_REVERSE_RPC_DENIED, JsonRpcError, JsonRpcRequest, JsonRpcResponse,
+    MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES, MCP_PROTOCOL_VERSION,
+    MCP_PROTOCOL_VERSION_LATEST, McpControlMethod, McpMethod, McpReverseRpcPolicy,
+    McpServerReverseMethod, McpServerSpec, McpToolEntry, McpWorkerCallReq, McpWorkerCallResp,
+    McpWorkerProbeReq, McpWorkerProbeResp, REDACTED_ENCODED_SECRET, ToolStub, estimate_tokens,
+    evaluate_server_reverse_rpc, is_blocked_mcp_env_key, negotiate_mcp_protocol_version,
 };
 pub use mdm::*;
 pub use plan::*;

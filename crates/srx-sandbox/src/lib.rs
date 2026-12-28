@@ -9,6 +9,7 @@ pub mod byok_guard;
 pub mod hub_download;
 #[cfg(feature = "proxy")]
 pub mod kdf;
+pub mod oauth;
 #[cfg(feature = "oci-fetch")]
 pub mod oci;
 #[cfg(feature = "pqc-tls")]
@@ -40,6 +41,11 @@ pub use hub_download::{
     download_hub_artifact, download_verified_webseed, download_verified_weight,
 };
 
+pub use oauth::{
+    BoundAccessToken, MAX_OAUTH_TOKENS, MAX_RFC9728_METADATA_BYTES, OAuthTokenVault,
+    PKCE_METHOD_S256, PkceChallenge, ProtectedResourceMetadata, build_oauth_authorize_url,
+    encode_base64url_no_pad, parse_and_validate_rfc9728_metadata, verify_pkce_s256,
+};
 #[cfg(feature = "oci-fetch")]
 pub use oci::{
     MAX_OCI_ARTIFACT_BYTES, MAX_OCI_MANIFEST_BYTES, MAX_OCI_REDIRECTS, MAX_OCI_REF_BYTES,

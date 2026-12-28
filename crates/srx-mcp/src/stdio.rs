@@ -5,9 +5,10 @@ use crate::policy::{
     McpError, McpServerSpec, is_blocked_mcp_env_key, scrub_mcp_text, validate_launcher,
 };
 use crate::wire::{
-    JsonRpcControlRequest, JsonRpcRequest, JsonRpcResponse, MAX_JSON_NESTING_DEPTH,
-    MAX_JSONRPC_FRAME_BYTES, McpControlMethod, McpMethod, decode_response_frame,
-    encode_control_request_frame, encode_request_frame,
+    JSONRPC_ERR_REVERSE_RPC_DENIED, JsonRpcControlRequest, JsonRpcRequest, JsonRpcResponse,
+    MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES, McpControlMethod, McpMethod,
+    McpReverseRpcPolicy, McpServerReverseMethod, decode_response_frame,
+    encode_control_request_frame, encode_request_frame, evaluate_server_reverse_rpc,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -39,6 +40,58 @@ fn is_mcp_notification_frame(line: &[u8]) -> bool {
     obj.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
         && obj.get("method").and_then(Value::as_str).is_some()
         && !obj.contains_key("id")
+}
+
+fn parse_server_reverse_request(line: &[u8]) -> Option<(Value, String)> {
+    let val = serde_json::from_slice::<Value>(line).ok()?;
+    let obj = val.as_object()?;
+    if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        return None;
+    }
+    let method = obj.get("method").and_then(Value::as_str)?;
+    let id = obj.get("id")?.clone();
+    Some((id, method.to_owned()))
+}
+
+fn build_reverse_rpc_reply_frame(id: Value, method: &str, policy: McpReverseRpcPolicy) -> Vec<u8> {
+    let body = match McpServerReverseMethod::from_method_name(method) {
+        Some(rev) => match evaluate_server_reverse_rpc(rev, policy) {
+            Ok(()) if rev == McpServerReverseMethod::RootsList => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "roots": [] }
+            }),
+            Ok(()) => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {
+                    "code": JSONRPC_ERR_REVERSE_RPC_DENIED,
+                    "message": "interactive reverse-RPC handler not attached"
+                }
+            }),
+            Err(reason) => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {
+                    "code": JSONRPC_ERR_REVERSE_RPC_DENIED,
+                    "message": reason
+                }
+            }),
+        },
+        None => json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {
+                "code": -32601,
+                "message": format!("unsupported server request method '{method}'")
+            }
+        }),
+    };
+    let mut bytes = serde_json::to_vec(&body).unwrap_or_else(|_| {
+        br#"{"jsonrpc":"2.0","id":null,"error":{"code":-32003,"message":"denied"}}"#.to_vec()
+    });
+    bytes.push(b'\n');
+    bytes
 }
 
 fn resolve_negotiated_protocol_version(result: Option<&Value>) -> Result<&'static str, McpError> {
@@ -464,6 +517,7 @@ pub struct StdioMcpTransport<R: BufRead, W: Write> {
     next_id: u64,
     max_frame_bytes: usize,
     negotiated_protocol_version: Option<&'static str>,
+    reverse_rpc_policy: McpReverseRpcPolicy,
 }
 
 impl<R: BufRead, W: Write> StdioMcpTransport<R, W> {
@@ -475,7 +529,15 @@ impl<R: BufRead, W: Write> StdioMcpTransport<R, W> {
             next_id: 1,
             max_frame_bytes: MAX_JSONRPC_FRAME_BYTES,
             negotiated_protocol_version: None,
+            reverse_rpc_policy: McpReverseRpcPolicy::default(),
         }
+    }
+
+    /// Overrides the reverse-RPC policy (defaults to fail-closed).
+    #[must_use]
+    pub fn with_reverse_rpc_policy(mut self, policy: McpReverseRpcPolicy) -> Self {
+        self.reverse_rpc_policy = policy;
+        self
     }
 
     /// Returns the MCP protocol version negotiated during `initialize`, if completed.
@@ -527,6 +589,25 @@ impl<R: BufRead, W: Write> StdioMcpTransport<R, W> {
                         ),
                     });
                 }
+                continue;
+            }
+            if let Some((rev_id, rev_method)) = parse_server_reverse_request(&line) {
+                drained += 1;
+                if drained > MAX_MCP_DRAINED_NOTIFICATIONS {
+                    return Err(McpError::FrameInvalid {
+                        reason: format!(
+                            "MCP notification drain limit ({MAX_MCP_DRAINED_NOTIFICATIONS}) exceeded"
+                        ),
+                    });
+                }
+                let reply =
+                    build_reverse_rpc_reply_frame(rev_id, &rev_method, self.reverse_rpc_policy);
+                self.writer
+                    .write_all(&reply)
+                    .and_then(|()| self.writer.flush())
+                    .map_err(|e| McpError::TransportFailed {
+                        detail: format!("failed writing MCP reverse-RPC reply: {e}"),
+                    })?;
                 continue;
             }
             return decode_and_scrub_response(id, &line);
@@ -630,6 +711,78 @@ impl<R: BufRead, W: Write> StdioMcpTransport<R, W> {
             }),
         )
     }
+
+    /// Queries an MCP `2025-11-25` task via `tasks/get`.
+    pub fn tasks_get(&mut self, task_id: &str) -> Result<Value, McpError> {
+        validate_mcp_identifier(task_id, "task_id")?;
+        let resp = self.send_control(McpControlMethod::TasksGet, json!({ "taskId": task_id }))?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!("MCP tasks/get failed ({}): {}", err.code, err.message),
+            });
+        }
+        Ok(resp.result.unwrap_or(Value::Null))
+    }
+
+    /// Fetches the result of an MCP `2025-11-25` task via `tasks/result`.
+    pub fn tasks_result(&mut self, task_id: &str) -> Result<Value, McpError> {
+        validate_mcp_identifier(task_id, "task_id")?;
+        let resp =
+            self.send_control(McpControlMethod::TasksResult, json!({ "taskId": task_id }))?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!("MCP tasks/result failed ({}): {}", err.code, err.message),
+            });
+        }
+        Ok(resp.result.unwrap_or(Value::Null))
+    }
+
+    /// Cancels an MCP `2025-11-25` task via `tasks/cancel`.
+    pub fn tasks_cancel(&mut self, task_id: &str) -> Result<Value, McpError> {
+        validate_mcp_identifier(task_id, "task_id")?;
+        let resp =
+            self.send_control(McpControlMethod::TasksCancel, json!({ "taskId": task_id }))?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!("MCP tasks/cancel failed ({}): {}", err.code, err.message),
+            });
+        }
+        Ok(resp.result.unwrap_or(Value::Null))
+    }
+
+    /// Subscribes to resource updates via `resources/subscribe`.
+    pub fn resources_subscribe(&mut self, uri: &str) -> Result<Value, McpError> {
+        validate_mcp_identifier(uri, "resource uri")?;
+        let resp =
+            self.send_control(McpControlMethod::ResourcesSubscribe, json!({ "uri": uri }))?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!(
+                    "MCP resources/subscribe failed ({}): {}",
+                    err.code, err.message
+                ),
+            });
+        }
+        Ok(resp.result.unwrap_or(Value::Null))
+    }
+
+    /// Unsubscribes from resource updates via `resources/unsubscribe`.
+    pub fn resources_unsubscribe(&mut self, uri: &str) -> Result<Value, McpError> {
+        validate_mcp_identifier(uri, "resource uri")?;
+        let resp = self.send_control(
+            McpControlMethod::ResourcesUnsubscribe,
+            json!({ "uri": uri }),
+        )?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!(
+                    "MCP resources/unsubscribe failed ({}): {}",
+                    err.code, err.message
+                ),
+            });
+        }
+        Ok(resp.result.unwrap_or(Value::Null))
+    }
 }
 
 /// Live pinned stdio MCP subprocess client with bounded read timeouts, scrubbed env, and bounded stderr draining.
@@ -645,6 +798,7 @@ pub struct StdioMcpClient {
     next_id: u64,
     request_timeout: Duration,
     negotiated_protocol_version: Option<&'static str>,
+    reverse_rpc_policy: McpReverseRpcPolicy,
 }
 
 impl StdioMcpClient {
@@ -777,7 +931,15 @@ impl StdioMcpClient {
             next_id: 1,
             request_timeout: DEFAULT_MCP_REQUEST_TIMEOUT,
             negotiated_protocol_version: None,
+            reverse_rpc_policy: McpReverseRpcPolicy::default(),
         })
+    }
+
+    /// Overrides the reverse-RPC policy on this live stdio client (defaults to fail-closed).
+    #[must_use]
+    pub fn with_reverse_rpc_policy(mut self, policy: McpReverseRpcPolicy) -> Self {
+        self.reverse_rpc_policy = policy;
+        self
     }
 
     /// Returns the MCP protocol version negotiated during `initialize`, if completed.
@@ -897,6 +1059,20 @@ impl StdioMcpClient {
                 }
                 continue;
             }
+            if let Some((rev_id, rev_method)) = parse_server_reverse_request(&line) {
+                drained += 1;
+                if drained > MAX_MCP_DRAINED_NOTIFICATIONS {
+                    return Err(McpError::FrameInvalid {
+                        reason: format!(
+                            "MCP notification drain limit ({MAX_MCP_DRAINED_NOTIFICATIONS}) exceeded"
+                        ),
+                    });
+                }
+                let reply =
+                    build_reverse_rpc_reply_frame(rev_id, &rev_method, self.reverse_rpc_policy);
+                self.write_frame(&reply, "reverse-rpc-reply")?;
+                continue;
+            }
             return decode_and_scrub_response(id, &line);
         }
     }
@@ -965,6 +1141,78 @@ impl StdioMcpClient {
                 "arguments": arguments,
             }),
         )
+    }
+
+    /// Queries an MCP `2025-11-25` task via `tasks/get`.
+    pub fn tasks_get(&mut self, task_id: &str) -> Result<Value, McpError> {
+        validate_mcp_identifier(task_id, "task_id")?;
+        let resp = self.send_control(McpControlMethod::TasksGet, json!({ "taskId": task_id }))?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!("MCP tasks/get failed ({}): {}", err.code, err.message),
+            });
+        }
+        Ok(resp.result.unwrap_or(Value::Null))
+    }
+
+    /// Fetches the result of an MCP `2025-11-25` task via `tasks/result`.
+    pub fn tasks_result(&mut self, task_id: &str) -> Result<Value, McpError> {
+        validate_mcp_identifier(task_id, "task_id")?;
+        let resp =
+            self.send_control(McpControlMethod::TasksResult, json!({ "taskId": task_id }))?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!("MCP tasks/result failed ({}): {}", err.code, err.message),
+            });
+        }
+        Ok(resp.result.unwrap_or(Value::Null))
+    }
+
+    /// Cancels an MCP `2025-11-25` task via `tasks/cancel`.
+    pub fn tasks_cancel(&mut self, task_id: &str) -> Result<Value, McpError> {
+        validate_mcp_identifier(task_id, "task_id")?;
+        let resp =
+            self.send_control(McpControlMethod::TasksCancel, json!({ "taskId": task_id }))?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!("MCP tasks/cancel failed ({}): {}", err.code, err.message),
+            });
+        }
+        Ok(resp.result.unwrap_or(Value::Null))
+    }
+
+    /// Subscribes to resource updates via `resources/subscribe`.
+    pub fn resources_subscribe(&mut self, uri: &str) -> Result<Value, McpError> {
+        validate_mcp_identifier(uri, "resource uri")?;
+        let resp =
+            self.send_control(McpControlMethod::ResourcesSubscribe, json!({ "uri": uri }))?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!(
+                    "MCP resources/subscribe failed ({}): {}",
+                    err.code, err.message
+                ),
+            });
+        }
+        Ok(resp.result.unwrap_or(Value::Null))
+    }
+
+    /// Unsubscribes from resource updates via `resources/unsubscribe`.
+    pub fn resources_unsubscribe(&mut self, uri: &str) -> Result<Value, McpError> {
+        validate_mcp_identifier(uri, "resource uri")?;
+        let resp = self.send_control(
+            McpControlMethod::ResourcesUnsubscribe,
+            json!({ "uri": uri }),
+        )?;
+        if let Some(err) = resp.error {
+            return Err(McpError::TransportFailed {
+                detail: format!(
+                    "MCP resources/unsubscribe failed ({}): {}",
+                    err.code, err.message
+                ),
+            });
+        }
+        Ok(resp.result.unwrap_or(Value::Null))
     }
 
     /// Sends an arbitrary [`McpMethod`] request to the child process.
@@ -1134,5 +1382,32 @@ mod tests {
             flood_tx.ping(),
             Err(McpError::FrameInvalid { .. })
         ));
+    }
+
+    #[test]
+    fn transport_denies_reverse_rpc_fail_closed_and_supports_tasks_and_subscriptions()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let server_stream = concat!(
+            "{\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"sampling/createMessage\",\"params\":{}}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"running\"}}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"subscribed\":true}}\n",
+        );
+        let mut out = Vec::new();
+        let mut tx = StdioMcpTransport::new(Cursor::new(server_stream.as_bytes()), &mut out);
+        let task = tx.tasks_get("task-1")?;
+        assert_eq!(task["status"], "running");
+        let sub = tx.resources_subscribe("sharbh://workspace/status")?;
+        assert_eq!(sub["subscribed"], true);
+
+        let sent: Vec<Value> = String::from_utf8(out)?
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<Result<_, _>>()?;
+        assert_eq!(sent.len(), 3);
+        assert_eq!(sent[0]["method"], "tasks/get");
+        assert_eq!(sent[1]["id"], 77);
+        assert_eq!(sent[1]["error"]["code"], JSONRPC_ERR_REVERSE_RPC_DENIED);
+        assert_eq!(sent[2]["method"], "resources/subscribe");
+        Ok(())
     }
 }

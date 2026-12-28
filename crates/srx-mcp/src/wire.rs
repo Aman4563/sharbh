@@ -8,8 +8,10 @@ use srx_sandbox::strip_anti_spoof_headers;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use srx_kernel::mcp_wire::{
-    JsonRpcError, JsonRpcRequest, JsonRpcResponse, MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES,
-    MCP_PROTOCOL_VERSION_LATEST, McpControlMethod, McpMethod, negotiate_mcp_protocol_version,
+    JSONRPC_ERR_REVERSE_RPC_DENIED, JsonRpcError, JsonRpcRequest, JsonRpcResponse,
+    MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES, MCP_PROTOCOL_VERSION_LATEST, McpControlMethod,
+    McpMethod, McpReverseRpcPolicy, McpServerReverseMethod, evaluate_server_reverse_rpc,
+    negotiate_mcp_protocol_version,
 };
 
 /// Returns `structuredContent` from a `tools/call` JSON-RPC response when present.

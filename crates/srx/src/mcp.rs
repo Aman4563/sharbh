@@ -143,6 +143,22 @@ pub enum McpAction {
         #[arg(long)]
         workspace: Option<PathBuf>,
     },
+    /// Serve Sharbh tools, resources, and prompts as an inbound MCP 2025-11-25 stdio server.
+    Serve {
+        /// Caller identifier logged for audit (1..=128 chars, no control/bidi chars).
+        #[arg(long, default_value = "external-mcp-client")]
+        caller_id: String,
+        /// Explicitly enable inbound MCP serving (fail-closed by default).
+        #[arg(long)]
+        enable: bool,
+        /// Permit mutating tools when paired with policy approval (default false).
+        #[arg(long)]
+        allow_mutations: bool,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        workspace: Option<PathBuf>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -892,12 +908,653 @@ pub fn cmd_mcp(action: McpAction) -> Result<ExitCode, String> {
             )?;
             Ok(ExitCode::SUCCESS)
         }
+        McpAction::Serve {
+            caller_id,
+            enable,
+            allow_mutations,
+            state_dir,
+            workspace,
+        } => {
+            if !is_valid_ptc_caller_id(&caller_id) {
+                return Err(format!(
+                    "invalid caller_id: must be 1..={MAX_PTC_CALLER_ID_BYTES} printable unpadded chars"
+                ));
+            }
+            let _dir = state_dir.unwrap_or_else(default_state_dir);
+            let ws = match workspace {
+                Some(p) => p,
+                None => std::env::current_dir().map_err(|e| e.to_string())?,
+            };
+            validate_ptc_dir_path(&ws, "workspace")?;
+            let canonical_ws = fs::canonicalize(&ws).unwrap_or_else(|_| ws.clone());
+            let cfg = McpStdioServerConfig {
+                enabled: enable,
+                allow_mutations,
+                caller_id,
+                workspace_root: canonical_ws.clone(),
+            };
+            let tools = vec![McpServedTool {
+                name: "workspace_info".to_owned(),
+                description: "Return bounded read-only metadata for the active Sharbh workspace."
+                    .to_owned(),
+                input_schema: serde_json::json!({
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": false
+                }),
+                read_only: true,
+            }];
+            let resources = vec![McpServedResource {
+                uri: "sharbh://workspace/status".to_owned(),
+                name: "workspace_status".to_owned(),
+                description: "Read-only Sharbh workspace root and version status.".to_owned(),
+                mime_type: "application/json".to_owned(),
+            }];
+            let templates = vec![McpServedResourceTemplate {
+                uri_template: "sharbh://workspace/file/{path}".to_owned(),
+                name: "workspace_file".to_owned(),
+                description: "Read a confined regular UTF-8 file relative to the workspace root."
+                    .to_owned(),
+                mime_type: "text/plain".to_owned(),
+            }];
+            let prompts = vec![McpServedPrompt {
+                name: "sharbh_review".to_owned(),
+                description: "Draft a concise code review prompt scoped to a workspace target."
+                    .to_owned(),
+                arguments: vec![serde_json::json!({
+                    "name": "target",
+                    "description": "Relative path or symbol to review",
+                    "required": true
+                })],
+            }];
+            let stdin = std::io::stdin();
+            let stdout = std::io::stdout();
+            let ws_for_tool = canonical_ws.clone();
+            let ws_for_read = canonical_ws;
+            serve_mcp_stdio_streams(
+                stdin.lock(),
+                stdout.lock(),
+                &cfg,
+                &tools,
+                &resources,
+                &templates,
+                &prompts,
+                move |name, _args| match name {
+                    "workspace_info" => Ok(serde_json::json!({
+                        "content": [{
+                            "type": "text",
+                            "text": format!("workspace={}", ws_for_tool.display())
+                        }],
+                        "structuredContent": {
+                            "workspace": ws_for_tool.to_string_lossy(),
+                            "version": env!("CARGO_PKG_VERSION"),
+                        },
+                        "isError": false
+                    })),
+                    other => Err(format!("unknown tool '{other}'")),
+                },
+                move |uri| {
+                    if uri == "sharbh://workspace/status" {
+                        return Ok(serde_json::json!({
+                            "contents": [{
+                                "uri": uri,
+                                "mimeType": "application/json",
+                                "text": serde_json::json!({
+                                    "workspace": ws_for_read.to_string_lossy(),
+                                    "version": env!("CARGO_PKG_VERSION"),
+                                }).to_string()
+                            }]
+                        }));
+                    }
+                    let Some(rel) = uri.strip_prefix("sharbh://workspace/file/") else {
+                        return Err(format!("unknown resource URI '{uri}'"));
+                    };
+                    let bytes = read_confined_workspace_file(&ws_for_read, rel)?;
+                    let text = String::from_utf8_lossy(&bytes).into_owned();
+                    Ok(serde_json::json!({
+                        "contents": [{
+                            "uri": uri,
+                            "mimeType": "text/plain",
+                            "text": text
+                        }]
+                    }))
+                },
+                |name, args| match name {
+                    "sharbh_review" => {
+                        let target = args
+                            .get("target")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or(".");
+                        if target.is_empty()
+                            || target.len() > 256
+                            || target.chars().any(srx_proto::is_invisible_or_control)
+                        {
+                            return Err("invalid sharbh_review target argument".to_owned());
+                        }
+                        Ok(serde_json::json!({
+                            "description": "Sharbh focused review prompt",
+                            "messages": [{
+                                "role": "user",
+                                "content": {
+                                    "type": "text",
+                                    "text": format!("Review `{target}` for correctness, security, and minimal diff.")
+                                }
+                            }]
+                        }))
+                    }
+                    other => Err(format!("unknown prompt '{other}'")),
+                },
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
     }
 }
 
 const MAX_PTC_CALLER_ID_BYTES: usize = 128;
 const MAX_PTC_CONFIG_TOML_BYTES: u64 = 64 * 1024;
 const JSONRPC_ERR_INBOUND_PTC_DISABLED: i32 = -32001;
+/// JSON-RPC error returned when inbound `srx mcp serve` is not explicitly enabled.
+pub const JSONRPC_ERR_INBOUND_MCP_DISABLED: i32 = -32001;
+/// JSON-RPC error returned when an inbound MCP operation is denied by policy.
+pub const JSONRPC_ERR_MCP_POLICY_DENIED: i32 = -32003;
+const MAX_MCP_RESOURCE_URI_BYTES: usize = 1024;
+const MAX_MCP_RESOURCE_FILE_BYTES: u64 = 256 * 1024;
+
+/// Configuration for [`serve_mcp_stdio_streams`].
+#[derive(Clone, Debug)]
+pub struct McpStdioServerConfig {
+    pub enabled: bool,
+    pub allow_mutations: bool,
+    pub caller_id: String,
+    pub workspace_root: PathBuf,
+}
+
+/// Tool definition exposed by [`serve_mcp_stdio_streams`].
+#[derive(Clone, Debug)]
+pub struct McpServedTool {
+    pub name: String,
+    pub description: String,
+    pub input_schema: serde_json::Value,
+    pub read_only: bool,
+}
+
+/// Static resource entry exposed by [`serve_mcp_stdio_streams`].
+#[derive(Clone, Debug)]
+pub struct McpServedResource {
+    pub uri: String,
+    pub name: String,
+    pub description: String,
+    pub mime_type: String,
+}
+
+/// Resource URI template entry exposed by [`serve_mcp_stdio_streams`].
+#[derive(Clone, Debug)]
+pub struct McpServedResourceTemplate {
+    pub uri_template: String,
+    pub name: String,
+    pub description: String,
+    pub mime_type: String,
+}
+
+/// Prompt entry exposed by [`serve_mcp_stdio_streams`].
+#[derive(Clone, Debug)]
+pub struct McpServedPrompt {
+    pub name: String,
+    pub description: String,
+    pub arguments: Vec<serde_json::Value>,
+}
+
+fn validate_mcp_resource_uri(uri: &str) -> Result<(), String> {
+    if uri.is_empty()
+        || uri.trim() != uri
+        || uri.len() > MAX_MCP_RESOURCE_URI_BYTES
+        || uri.contains('\\')
+        || uri.contains("..")
+        || uri.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err("invalid resource URI".to_owned());
+    }
+    Ok(())
+}
+
+fn read_confined_workspace_file(workspace_root: &Path, rel: &str) -> Result<Vec<u8>, String> {
+    if rel.is_empty()
+        || rel.starts_with('/')
+        || rel.contains('\\')
+        || rel.contains('\0')
+        || rel.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err("invalid workspace file path".to_owned());
+    }
+    let rel_path = Path::new(rel);
+    if rel_path.components().any(|c| {
+        matches!(
+            c,
+            std::path::Component::ParentDir
+                | std::path::Component::RootDir
+                | std::path::Component::Prefix(_)
+        )
+    }) {
+        return Err("workspace file path must remain relative without '..'".to_owned());
+    }
+    let joined = workspace_root.join(rel_path);
+    let meta = fs::symlink_metadata(&joined).map_err(|e| format!("cannot stat resource: {e}"))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err("resource must be a regular non-symlink file".to_owned());
+    }
+    let canonical_root =
+        fs::canonicalize(workspace_root).map_err(|e| format!("cannot resolve workspace: {e}"))?;
+    let canonical_file =
+        fs::canonicalize(&joined).map_err(|e| format!("cannot resolve resource: {e}"))?;
+    if !canonical_file.starts_with(&canonical_root) {
+        return Err("resource escapes workspace root".to_owned());
+    }
+    srx_sys::read_regular_file_capped(
+        &canonical_file,
+        MAX_MCP_RESOURCE_FILE_BYTES,
+        "mcp resource file",
+    )
+    .map_err(|e| format!("failed reading resource: {e}"))
+}
+
+fn scrub_mcp_server_json(value: &mut serde_json::Value) {
+    use srx_policy::SecretMatcher;
+    let matcher = srx_policy::LinearSecretMatcher::new();
+    let mut stack: Vec<(&mut serde_json::Value, usize)> = vec![(value, 0)];
+    while let Some((node, depth)) = stack.pop() {
+        if depth > srx_kernel::mcp_wire::MAX_JSON_NESTING_DEPTH {
+            *node = serde_json::Value::String("[REDACTED_SECRET]".to_owned());
+            continue;
+        }
+        match node {
+            serde_json::Value::String(s) => {
+                let (clean, hits) = matcher.redact(s);
+                if hits > 0 {
+                    *s = clean;
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    stack.push((item, depth + 1));
+                }
+            }
+            serde_json::Value::Object(map) => {
+                let needs_rebuild = map.keys().any(|k| matcher.redact(k).1 > 0);
+                if needs_rebuild {
+                    let old = std::mem::take(map);
+                    for (k, v) in old {
+                        let (clean_key, _) = matcher.redact(&k);
+                        map.insert(clean_key, v);
+                    }
+                }
+                for val in map.values_mut() {
+                    stack.push((val, depth + 1));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Serves full inbound MCP `2025-11-25` (`tools`, `resources`, `prompts`) over NDJSON streams.
+///
+/// Fails closed with JSON-RPC error `-32001` when `cfg.enabled` is false and blocks non-read-only
+/// tools with `-32003` when `cfg.allow_mutations` is false.
+#[allow(clippy::too_many_arguments)]
+pub fn serve_mcp_stdio_streams<R, W, FCall, FRead, FPrompt>(
+    mut reader: R,
+    mut writer: W,
+    cfg: &McpStdioServerConfig,
+    tools: &[McpServedTool],
+    resources: &[McpServedResource],
+    templates: &[McpServedResourceTemplate],
+    prompts: &[McpServedPrompt],
+    call_fn: FCall,
+    read_fn: FRead,
+    prompt_fn: FPrompt,
+) -> Result<(), String>
+where
+    R: BufRead,
+    W: Write,
+    FCall:
+        Fn(&str, &serde_json::Map<String, serde_json::Value>) -> Result<serde_json::Value, String>,
+    FRead: Fn(&str) -> Result<serde_json::Value, String>,
+    FPrompt:
+        Fn(&str, &serde_json::Map<String, serde_json::Value>) -> Result<serde_json::Value, String>,
+{
+    if !is_valid_ptc_caller_id(&cfg.caller_id) {
+        return Err("invalid serve caller_id".to_owned());
+    }
+    if cfg.workspace_root.as_os_str().is_empty() {
+        return Err("invalid serve workspace_root".to_owned());
+    }
+    while let Some(frame) =
+        read_bounded_line(&mut reader, srx_kernel::mcp_wire::MAX_JSONRPC_FRAME_BYTES)?
+    {
+        let raw = match frame {
+            BoundedLine::Oversized => {
+                let err = srx_kernel::mcp_wire::JsonRpcResponse::err(
+                    0,
+                    -32600,
+                    "JSON-RPC frame exceeds cap",
+                );
+                write_jsonrpc_line(&mut writer, &err)?;
+                continue;
+            }
+            BoundedLine::Ok(bytes) => bytes,
+        };
+        if raw.is_empty() {
+            continue;
+        }
+        if raw.contains(&0) {
+            let err =
+                srx_kernel::mcp_wire::JsonRpcResponse::err(0, -32600, "JSON-RPC frame has NUL");
+            write_jsonrpc_line(&mut writer, &err)?;
+            continue;
+        }
+        if srx_kernel::mcp_wire::precheck_json_depth(
+            &raw,
+            srx_kernel::mcp_wire::MAX_JSON_NESTING_DEPTH,
+        )
+        .is_err()
+        {
+            let err =
+                srx_kernel::mcp_wire::JsonRpcResponse::err(0, -32600, "JSON-RPC nesting too deep");
+            write_jsonrpc_line(&mut writer, &err)?;
+            continue;
+        }
+        let val: serde_json::Value = match serde_json::from_slice(&raw) {
+            Ok(v) => v,
+            Err(_) => {
+                let err = srx_kernel::mcp_wire::JsonRpcResponse::err(0, -32700, "invalid JSON");
+                write_jsonrpc_line(&mut writer, &err)?;
+                continue;
+            }
+        };
+        if srx_kernel::mcp_wire::check_json_depth(
+            &val,
+            srx_kernel::mcp_wire::MAX_JSON_NESTING_DEPTH,
+        )
+        .is_err()
+        {
+            let err =
+                srx_kernel::mcp_wire::JsonRpcResponse::err(0, -32600, "JSON-RPC nesting too deep");
+            write_jsonrpc_line(&mut writer, &err)?;
+            continue;
+        }
+        if !val.is_object() {
+            let err = srx_kernel::mcp_wire::JsonRpcResponse::err(
+                0,
+                -32600,
+                "JSON-RPC payload must be object",
+            );
+            write_jsonrpc_line(&mut writer, &err)?;
+            continue;
+        }
+        let id = val
+            .get("id")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        if val.get("jsonrpc").and_then(serde_json::Value::as_str) != Some("2.0") {
+            let err = srx_kernel::mcp_wire::JsonRpcResponse::err(id, -32600, "jsonrpc must be 2.0");
+            write_jsonrpc_line(&mut writer, &err)?;
+            continue;
+        }
+        let method = val
+            .get("method")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        let resp = match method {
+            "notifications/initialized" => continue,
+            "initialize" => {
+                let requested = val
+                    .get("params")
+                    .and_then(|p| p.get("protocolVersion"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(srx_kernel::mcp_wire::MCP_PROTOCOL_VERSION_LATEST);
+                let negotiated = srx_kernel::mcp_wire::negotiate_mcp_protocol_version(requested)
+                    .unwrap_or(srx_kernel::mcp_wire::MCP_PROTOCOL_VERSION_LATEST);
+                srx_kernel::mcp_wire::JsonRpcResponse::ok(
+                    id,
+                    serde_json::json!({
+                        "protocolVersion": negotiated,
+                        "capabilities": {
+                            "tools": { "listChanged": false },
+                            "resources": { "subscribe": false, "listChanged": false },
+                            "prompts": { "listChanged": false }
+                        },
+                        "serverInfo": {
+                            "name": "sharbh-mcp",
+                            "version": env!("CARGO_PKG_VERSION"),
+                            "callerId": cfg.caller_id.trim(),
+                            "trustRank": "UntrustedExternal"
+                        }
+                    }),
+                )
+            }
+            "ping" => srx_kernel::mcp_wire::JsonRpcResponse::ok(id, serde_json::json!({})),
+            "tools/list"
+            | "tools/call"
+            | "resources/list"
+            | "resources/templates/list"
+            | "resources/read"
+            | "prompts/list"
+            | "prompts/get"
+                if !cfg.enabled =>
+            {
+                srx_kernel::mcp_wire::JsonRpcResponse::err(
+                    id,
+                    JSONRPC_ERR_INBOUND_MCP_DISABLED,
+                    "inbound MCP server disabled; pass --enable",
+                )
+            }
+            "tools/list" => {
+                let list: Vec<serde_json::Value> = tools
+                    .iter()
+                    .map(|t| {
+                        serde_json::json!({
+                            "name": t.name,
+                            "description": t.description,
+                            "inputSchema": t.input_schema,
+                            "annotations": {
+                                "readOnlyHint": t.read_only,
+                                "destructiveHint": !t.read_only,
+                            }
+                        })
+                    })
+                    .collect();
+                srx_kernel::mcp_wire::JsonRpcResponse::ok(id, serde_json::json!({ "tools": list }))
+            }
+            "tools/call" => {
+                let Some(params) = val.get("params").and_then(serde_json::Value::as_object) else {
+                    write_jsonrpc_line(
+                        &mut writer,
+                        &srx_kernel::mcp_wire::JsonRpcResponse::err(
+                            id,
+                            -32602,
+                            "tools/call requires object params",
+                        ),
+                    )?;
+                    continue;
+                };
+                let tool_name = params
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                if !is_valid_tool_name(tool_name) {
+                    write_jsonrpc_line(
+                        &mut writer,
+                        &srx_kernel::mcp_wire::JsonRpcResponse::err(
+                            id,
+                            -32602,
+                            "invalid tool name",
+                        ),
+                    )?;
+                    continue;
+                }
+                let empty_args = serde_json::Map::new();
+                let args = match params.get("arguments") {
+                    None => &empty_args,
+                    Some(v) => match v.as_object() {
+                        Some(map) => map,
+                        None => {
+                            write_jsonrpc_line(
+                                &mut writer,
+                                &srx_kernel::mcp_wire::JsonRpcResponse::err(
+                                    id,
+                                    -32602,
+                                    "tools/call arguments must be an object",
+                                ),
+                            )?;
+                            continue;
+                        }
+                    },
+                };
+                let Some(spec) = tools.iter().find(|t| t.name == tool_name) else {
+                    write_jsonrpc_line(
+                        &mut writer,
+                        &srx_kernel::mcp_wire::JsonRpcResponse::err(
+                            id,
+                            -32601,
+                            format!("unknown tool '{tool_name}'"),
+                        ),
+                    )?;
+                    continue;
+                };
+                if !spec.read_only && !cfg.allow_mutations {
+                    srx_kernel::mcp_wire::JsonRpcResponse::err(
+                        id,
+                        JSONRPC_ERR_MCP_POLICY_DENIED,
+                        "mutating tool denied; pass --allow-mutations",
+                    )
+                } else {
+                    match call_fn(tool_name, args) {
+                        Ok(mut v) => {
+                            scrub_mcp_server_json(&mut v);
+                            srx_kernel::mcp_wire::JsonRpcResponse::ok(id, v)
+                        }
+                        Err(e) => srx_kernel::mcp_wire::JsonRpcResponse::err(id, -32002, e),
+                    }
+                }
+            }
+            "resources/list" => {
+                let list: Vec<serde_json::Value> = resources
+                    .iter()
+                    .map(|r| {
+                        serde_json::json!({
+                            "uri": r.uri,
+                            "name": r.name,
+                            "description": r.description,
+                            "mimeType": r.mime_type,
+                        })
+                    })
+                    .collect();
+                srx_kernel::mcp_wire::JsonRpcResponse::ok(
+                    id,
+                    serde_json::json!({ "resources": list }),
+                )
+            }
+            "resources/templates/list" => {
+                let list: Vec<serde_json::Value> = templates
+                    .iter()
+                    .map(|t| {
+                        serde_json::json!({
+                            "uriTemplate": t.uri_template,
+                            "name": t.name,
+                            "description": t.description,
+                            "mimeType": t.mime_type,
+                        })
+                    })
+                    .collect();
+                srx_kernel::mcp_wire::JsonRpcResponse::ok(
+                    id,
+                    serde_json::json!({ "resourceTemplates": list }),
+                )
+            }
+            "resources/read" => {
+                let uri = val
+                    .get("params")
+                    .and_then(|p| p.get("uri"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                if let Err(reason) = validate_mcp_resource_uri(uri) {
+                    srx_kernel::mcp_wire::JsonRpcResponse::err(id, -32602, reason)
+                } else {
+                    match read_fn(uri) {
+                        Ok(mut v) => {
+                            scrub_mcp_server_json(&mut v);
+                            srx_kernel::mcp_wire::JsonRpcResponse::ok(id, v)
+                        }
+                        Err(e) => srx_kernel::mcp_wire::JsonRpcResponse::err(id, -32002, e),
+                    }
+                }
+            }
+            "prompts/list" => {
+                let list: Vec<serde_json::Value> = prompts
+                    .iter()
+                    .map(|p| {
+                        serde_json::json!({
+                            "name": p.name,
+                            "description": p.description,
+                            "arguments": p.arguments,
+                        })
+                    })
+                    .collect();
+                srx_kernel::mcp_wire::JsonRpcResponse::ok(
+                    id,
+                    serde_json::json!({ "prompts": list }),
+                )
+            }
+            "prompts/get" => {
+                let Some(params) = val.get("params").and_then(serde_json::Value::as_object) else {
+                    write_jsonrpc_line(
+                        &mut writer,
+                        &srx_kernel::mcp_wire::JsonRpcResponse::err(
+                            id,
+                            -32602,
+                            "prompts/get requires object params",
+                        ),
+                    )?;
+                    continue;
+                };
+                let name = params
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                if !is_valid_tool_name(name) {
+                    write_jsonrpc_line(
+                        &mut writer,
+                        &srx_kernel::mcp_wire::JsonRpcResponse::err(
+                            id,
+                            -32602,
+                            "invalid prompt name",
+                        ),
+                    )?;
+                    continue;
+                }
+                let empty_args = serde_json::Map::new();
+                let args = params
+                    .get("arguments")
+                    .and_then(serde_json::Value::as_object)
+                    .unwrap_or(&empty_args);
+                match prompt_fn(name, args) {
+                    Ok(mut v) => {
+                        scrub_mcp_server_json(&mut v);
+                        srx_kernel::mcp_wire::JsonRpcResponse::ok(id, v)
+                    }
+                    Err(e) => srx_kernel::mcp_wire::JsonRpcResponse::err(id, -32002, e),
+                }
+            }
+            _ => srx_kernel::mcp_wire::JsonRpcResponse::err(
+                id,
+                -32601,
+                format!("method not found: {method}"),
+            ),
+        };
+        write_jsonrpc_line(&mut writer, &resp)?;
+    }
+    Ok(())
+}
 
 enum BoundedLine {
     Ok(Vec<u8>),
@@ -1698,5 +2355,167 @@ mod serve_ptc_tests {
         }
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn serve_mcp_stdio_streams_fail_closed_policy_and_scrubbing()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::Cursor;
+
+        let fake_secret = format!("{}{}", "sk-", "proj-1234567890abcdefghij1234567890");
+        let tools = vec![
+            McpServedTool {
+                name: "workspace_info".to_owned(),
+                description: "Read-only info".to_owned(),
+                input_schema: serde_json::json!({ "type": "object" }),
+                read_only: true,
+            },
+            McpServedTool {
+                name: "write_patch".to_owned(),
+                description: "Mutating patch".to_owned(),
+                input_schema: serde_json::json!({ "type": "object" }),
+                read_only: false,
+            },
+        ];
+        let resources = vec![McpServedResource {
+            uri: "sharbh://workspace/status".to_owned(),
+            name: "status".to_owned(),
+            description: "Status".to_owned(),
+            mime_type: "application/json".to_owned(),
+        }];
+        let templates = vec![McpServedResourceTemplate {
+            uri_template: "sharbh://workspace/file/{path}".to_owned(),
+            name: "file".to_owned(),
+            description: "File".to_owned(),
+            mime_type: "text/plain".to_owned(),
+        }];
+        let prompts = vec![McpServedPrompt {
+            name: "sharbh_review".to_owned(),
+            description: "Review prompt".to_owned(),
+            arguments: Vec::new(),
+        }];
+
+        // Disabled by default -> -32001 on discovery and tool calls.
+        let disabled_cfg = McpStdioServerConfig {
+            enabled: false,
+            allow_mutations: false,
+            caller_id: "test-client".to_owned(),
+            workspace_root: std::env::temp_dir(),
+        };
+        let disabled_in = concat!(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\"}}\n",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/list\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"prompts/list\"}\n",
+        );
+        let mut disabled_out = Vec::new();
+        serve_mcp_stdio_streams(
+            Cursor::new(disabled_in.as_bytes()),
+            &mut disabled_out,
+            &disabled_cfg,
+            &tools,
+            &resources,
+            &templates,
+            &prompts,
+            |_, _| Ok(serde_json::json!({})),
+            |_| Ok(serde_json::json!({})),
+            |_, _| Ok(serde_json::json!({})),
+        )?;
+        let d_lines: Vec<serde_json::Value> = String::from_utf8(disabled_out)?
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<Result<_, _>>()?;
+        assert_eq!(d_lines.len(), 4);
+        assert_eq!(d_lines[0]["result"]["protocolVersion"], "2025-11-25");
+        assert_eq!(
+            d_lines[1]["error"]["code"],
+            JSONRPC_ERR_INBOUND_MCP_DISABLED
+        );
+        assert_eq!(
+            d_lines[2]["error"]["code"],
+            JSONRPC_ERR_INBOUND_MCP_DISABLED
+        );
+        assert_eq!(
+            d_lines[3]["error"]["code"],
+            JSONRPC_ERR_INBOUND_MCP_DISABLED
+        );
+
+        // Enabled with mutations denied -> blocks write_patch (-32003), scrubs secrets, rejects traversal.
+        let enabled_cfg = McpStdioServerConfig {
+            enabled: true,
+            allow_mutations: false,
+            caller_id: "test-client".to_owned(),
+            workspace_root: std::env::temp_dir(),
+        };
+        let enabled_in = concat!(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"workspace_info\",\"arguments\":{}}}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"write_patch\",\"arguments\":{}}}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"resources/templates/list\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"resources/read\",\"params\":{\"uri\":\"sharbh://workspace/file/../secret\"}}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"prompts/get\",\"params\":{\"name\":\"sharbh_review\",\"arguments\":{\"target\":\"src/lib.rs\"}}}\n",
+        );
+        let secret_tool = fake_secret.clone();
+        let mut enabled_out = Vec::new();
+        serve_mcp_stdio_streams(
+            Cursor::new(enabled_in.as_bytes()),
+            &mut enabled_out,
+            &enabled_cfg,
+            &tools,
+            &resources,
+            &templates,
+            &prompts,
+            move |name, _| Ok(serde_json::json!({ "tool": name, "note": secret_tool })),
+            |uri| Ok(serde_json::json!({ "uri": uri })),
+            |name, args| Ok(serde_json::json!({ "name": name, "target": args.get("target") })),
+        )?;
+        let e_text = String::from_utf8(enabled_out)?;
+        assert!(!e_text.contains(&fake_secret));
+        let e_lines: Vec<serde_json::Value> = e_text
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<Result<_, _>>()?;
+        assert_eq!(e_lines.len(), 7);
+        assert_eq!(e_lines[0]["result"], serde_json::json!({}));
+        assert_eq!(
+            e_lines[1]["result"]["tools"].as_array().map(Vec::len),
+            Some(2)
+        );
+        assert_eq!(e_lines[2]["result"]["tool"], "workspace_info");
+        assert_eq!(e_lines[3]["error"]["code"], JSONRPC_ERR_MCP_POLICY_DENIED);
+        assert_eq!(
+            e_lines[4]["result"]["resourceTemplates"]
+                .as_array()
+                .map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(e_lines[5]["error"]["code"], -32602);
+        assert_eq!(e_lines[6]["result"]["name"], "sharbh_review");
+
+        // Mutations allowed when explicitly opted in.
+        let mut_cfg = McpStdioServerConfig {
+            allow_mutations: true,
+            ..enabled_cfg
+        };
+        let mut mut_out = Vec::new();
+        serve_mcp_stdio_streams(
+            Cursor::new(
+                b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"write_patch\",\"arguments\":{}}}\n",
+            ),
+            &mut mut_out,
+            &mut_cfg,
+            &tools,
+            &resources,
+            &templates,
+            &prompts,
+            |name, _| Ok(serde_json::json!({ "applied": name })),
+            |_| Ok(serde_json::json!({})),
+            |_, _| Ok(serde_json::json!({})),
+        )?;
+        let m_resp: serde_json::Value = serde_json::from_slice(&mut_out)?;
+        assert_eq!(m_resp["result"]["applied"], "write_patch");
+        Ok(())
     }
 }

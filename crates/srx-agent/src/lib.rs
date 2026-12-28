@@ -3,6 +3,7 @@
 
 //! Event-sourced pure-Rust agent loop, CAS checkpoints, hash-anchored edits, and taint lanes.
 
+pub mod acp_client;
 pub mod cas;
 pub mod codemode;
 pub mod contract;
@@ -20,6 +21,11 @@ pub mod trackers;
 pub mod types;
 pub mod usage;
 
+pub use acp_client::{
+    ACP_PROTOCOL_VERSION_V1, AcpClientConfig, AcpClientError, AcpInitializeResult,
+    AcpPromptOutcome, AcpPromptUpdate, AcpStreamClient, ExternalAcpExecutor,
+    MAX_ACP_DRAINED_UPDATES, MAX_ACP_FRAME_BYTES, SandboxedAcpSession,
+};
 pub use cas::{
     CheckpointLedger, DEFAULT_MAX_CAS_BLOBS, DEFAULT_MAX_CAS_BYTES, FileTurnCheckpoint,
     MAX_CHECKPOINT_ENTRIES, MemoryCasStore, sha256_blob,

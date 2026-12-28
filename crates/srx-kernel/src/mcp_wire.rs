@@ -88,6 +88,20 @@ pub enum McpControlMethod {
     ToolsSearch,
     #[serde(rename = "skills/search")]
     SkillsSearch,
+    #[serde(rename = "tasks/get")]
+    TasksGet,
+    #[serde(rename = "tasks/result")]
+    TasksResult,
+    #[serde(rename = "tasks/cancel")]
+    TasksCancel,
+    #[serde(rename = "resources/subscribe")]
+    ResourcesSubscribe,
+    #[serde(rename = "resources/unsubscribe")]
+    ResourcesUnsubscribe,
+    #[serde(rename = "elicitation/create")]
+    ElicitationCreate,
+    #[serde(rename = "sampling/createMessage")]
+    SamplingCreateMessage,
 }
 
 impl McpControlMethod {
@@ -103,6 +117,86 @@ impl McpControlMethod {
             Self::PromptsGet => "prompts/get",
             Self::ToolsSearch => "tools/search",
             Self::SkillsSearch => "skills/search",
+            Self::TasksGet => "tasks/get",
+            Self::TasksResult => "tasks/result",
+            Self::TasksCancel => "tasks/cancel",
+            Self::ResourcesSubscribe => "resources/subscribe",
+            Self::ResourcesUnsubscribe => "resources/unsubscribe",
+            Self::ElicitationCreate => "elicitation/create",
+            Self::SamplingCreateMessage => "sampling/createMessage",
+        }
+    }
+}
+
+/// JSON-RPC error code returned when a server-initiated MCP reverse-RPC is denied fail-closed.
+pub const JSONRPC_ERR_REVERSE_RPC_DENIED: i32 = -32003;
+
+/// Server-initiated MCP `2025-11-25` reverse-RPC methods subject to fail-closed policy gating.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum McpServerReverseMethod {
+    ElicitationCreate,
+    SamplingCreateMessage,
+    RootsList,
+}
+
+impl McpServerReverseMethod {
+    /// Classifies an incoming server-initiated JSON-RPC request method name.
+    #[must_use]
+    pub fn from_method_name(method: &str) -> Option<Self> {
+        match method {
+            "elicitation/create" => Some(Self::ElicitationCreate),
+            "sampling/createMessage" => Some(Self::SamplingCreateMessage),
+            "roots/list" => Some(Self::RootsList),
+            _ => None,
+        }
+    }
+
+    /// Returns the wire method name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ElicitationCreate => "elicitation/create",
+            Self::SamplingCreateMessage => "sampling/createMessage",
+            Self::RootsList => "roots/list",
+        }
+    }
+}
+
+/// Fail-closed policy controlling MCP `2025-11-25` server-initiated reverse-RPCs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpReverseRpcPolicy {
+    pub allow_roots_list: bool,
+    pub allow_elicitation: bool,
+    pub allow_sampling: bool,
+    pub human_approved: bool,
+}
+
+/// Evaluates whether a server-initiated MCP reverse-RPC is permitted under `policy`.
+pub fn evaluate_server_reverse_rpc(
+    method: McpServerReverseMethod,
+    policy: McpReverseRpcPolicy,
+) -> Result<(), &'static str> {
+    match method {
+        McpServerReverseMethod::RootsList => {
+            if policy.allow_roots_list {
+                Ok(())
+            } else {
+                Err("roots/list denied by default fail-closed policy")
+            }
+        }
+        McpServerReverseMethod::ElicitationCreate => {
+            if policy.allow_elicitation && policy.human_approved {
+                Ok(())
+            } else {
+                Err("elicitation/create denied: requires allow_elicitation and human_approved")
+            }
+        }
+        McpServerReverseMethod::SamplingCreateMessage => {
+            if policy.allow_sampling && policy.human_approved {
+                Ok(())
+            } else {
+                Err("sampling/createMessage denied: requires allow_sampling and human_approved")
+            }
         }
     }
 }
@@ -1176,5 +1270,80 @@ const fn hex_nibble(b: u8) -> Option<u8> {
         b'a'..=b'f' => Some(10 + b - b'a'),
         b'A'..=b'F' => Some(10 + b - b'A'),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod reverse_rpc_tests {
+    use super::*;
+
+    #[test]
+    fn reverse_rpc_methods_and_fail_closed_policy() {
+        assert_eq!(McpControlMethod::TasksGet.as_str(), "tasks/get");
+        assert_eq!(McpControlMethod::TasksResult.as_str(), "tasks/result");
+        assert_eq!(McpControlMethod::TasksCancel.as_str(), "tasks/cancel");
+        assert_eq!(
+            McpControlMethod::ResourcesSubscribe.as_str(),
+            "resources/subscribe"
+        );
+        assert_eq!(
+            McpControlMethod::ResourcesUnsubscribe.as_str(),
+            "resources/unsubscribe"
+        );
+        assert_eq!(
+            McpControlMethod::ElicitationCreate.as_str(),
+            "elicitation/create"
+        );
+        assert_eq!(
+            McpControlMethod::SamplingCreateMessage.as_str(),
+            "sampling/createMessage"
+        );
+
+        let default_pol = McpReverseRpcPolicy::default();
+        for raw in ["roots/list", "elicitation/create", "sampling/createMessage"] {
+            let m = McpServerReverseMethod::from_method_name(raw);
+            assert!(m.is_some());
+            if let Some(method) = m {
+                assert!(evaluate_server_reverse_rpc(method, default_pol).is_err());
+            }
+        }
+        assert!(McpServerReverseMethod::from_method_name("unknown/method").is_none());
+
+        let roots_ok = McpReverseRpcPolicy {
+            allow_roots_list: true,
+            ..default_pol
+        };
+        assert!(evaluate_server_reverse_rpc(McpServerReverseMethod::RootsList, roots_ok).is_ok());
+
+        let sampling_no_human = McpReverseRpcPolicy {
+            allow_sampling: true,
+            human_approved: false,
+            ..default_pol
+        };
+        assert!(
+            evaluate_server_reverse_rpc(
+                McpServerReverseMethod::SamplingCreateMessage,
+                sampling_no_human
+            )
+            .is_err()
+        );
+        let sampling_ok = McpReverseRpcPolicy {
+            allow_sampling: true,
+            human_approved: true,
+            ..default_pol
+        };
+        assert!(
+            evaluate_server_reverse_rpc(McpServerReverseMethod::SamplingCreateMessage, sampling_ok)
+                .is_ok()
+        );
+        let elicit_ok = McpReverseRpcPolicy {
+            allow_elicitation: true,
+            human_approved: true,
+            ..default_pol
+        };
+        assert!(
+            evaluate_server_reverse_rpc(McpServerReverseMethod::ElicitationCreate, elicit_ok)
+                .is_ok()
+        );
     }
 }

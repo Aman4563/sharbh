@@ -33,7 +33,8 @@ pub use manager::{
     ManagedServerConfig, ManagedServerRecord, McpManager, McpTransportKind, ProcessReapRecord,
     ReapReason, RemoteMcpEndpoint, ServerLifecycleState, ServerPoolKey, StderrRingBuffer,
     StreamableHttpMcpClient, ToolGrant, build_streamable_http_request,
-    build_streamable_http_request_with_headers, parse_streamable_http_response,
+    build_streamable_http_request_with_headers, build_streamable_http_sse_resume_request,
+    parse_streamable_http_response, parse_streamable_http_response_with_event_id,
     validate_remote_endpoint,
 };
 pub use plugin::{
@@ -80,10 +81,11 @@ pub use stdio::{
     verify_pinned_stdio_binary,
 };
 pub use wire::{
-    HEADER_POLICY_APPLIED, HEADER_TELEMETRY_ROLE, JsonRpcControlRequest, JsonRpcError,
-    JsonRpcRequest, JsonRpcResponse, MAX_JSON_NESTING_DEPTH, MAX_JSONRPC_FRAME_BYTES,
-    MAX_REMOTE_HEADER_LEN, MAX_REMOTE_MCP_HEADERS, McpControlMethod, McpMethod,
-    build_remote_mcp_headers, check_json_depth, decode_request_frame, decode_response_frame,
-    encode_control_request_frame, encode_request_frame, encode_response_frame,
+    HEADER_POLICY_APPLIED, HEADER_TELEMETRY_ROLE, JSONRPC_ERR_REVERSE_RPC_DENIED,
+    JsonRpcControlRequest, JsonRpcError, JsonRpcRequest, JsonRpcResponse, MAX_JSON_NESTING_DEPTH,
+    MAX_JSONRPC_FRAME_BYTES, MAX_REMOTE_HEADER_LEN, MAX_REMOTE_MCP_HEADERS, McpControlMethod,
+    McpMethod, McpReverseRpcPolicy, McpServerReverseMethod, build_remote_mcp_headers,
+    check_json_depth, decode_request_frame, decode_response_frame, encode_control_request_frame,
+    encode_request_frame, encode_response_frame, evaluate_server_reverse_rpc,
     extract_tool_call_structured_content, negotiate_mcp_protocol_version, tool_call_is_error,
 };
