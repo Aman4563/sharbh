@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1037 (7 manual source-level audits + 1030 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 577 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1045 (7 manual source-level audits + 1038 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 585 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 39 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1248,3 +1248,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | APIServer Network Proxy | [apiserver-network-proxy](./apiserver-network-proxy/README.md) | Open-source, **Apache-2.0** *(Kubernetes SIG Konnectivity egress proxy)* | **Interop** |
 | Istio CSR | [istio-csr](./istio-csr/README.md) | Open-source, **Apache-2.0** *(cert-manager agent for Istio workload identity)* | **Interop** |
 | Node Driver Registrar | [node-driver-registrar](./node-driver-registrar/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI node registration sidecar)* | **Interop** |
+| JMX Exporter | [jmx-exporter](./jmx-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus JMX MBean exporter for JVM)* | **Interop** |
+| Controller Runtime | [controller-runtime](./controller-runtime/README.md) | Open-source, **Apache-2.0** *(Kubernetes SIG Go controller SDK library)* | **Interop** |
+| Elasticsearch Exporter | [elasticsearch-exporter](./elasticsearch-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus exporter for Elasticsearch)* | **Interop** |
+| Argo CD Autopilot | [argocd-autopilot](./argocd-autopilot/README.md) | Open-source, **Apache-2.0** *(Argo CD GitOps repo bootstrapping CLI)* | **Interop** |
+| JSON Exporter | [json-exporter](./json-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus HTTP JSON multi-target exporter)* | **Interop** |
+| Kubernetes Image Builder | [image-builder](./image-builder/README.md) | Open-source, **Apache-2.0** *(Packer/Ansible Cluster API node image builder)* | **Interop** |
+| Prometheus NATS Exporter | [prometheus-nats-exporter](./prometheus-nats-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus exporter for NATS servers)* | **Interop** |
+| Graphite Exporter | [graphite-exporter](./graphite-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus Graphite telemetry bridge)* | **Interop** |

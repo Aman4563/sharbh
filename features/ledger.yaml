@@ -624,6 +624,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: argocd-autopilot
+    name: Argo CD Autopilot
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/argocd-autopilot/README.md
+    local_checkout: null
+    upstream_repo: argoproj-labs/argocd-autopilot
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: argocd-image-updater
     name: Argo CD Image Updater
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -2376,6 +2388,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v0.8.0.9335
     last_polled_at: 2026-12-20
+  - slug: controller-runtime
+    name: Controller Runtime
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/controller-runtime/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/controller-runtime
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: convex-backend
     name: Convex Backend
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -3345,6 +3369,18 @@ sources:
     local_checkout: null
     upstream_repo: elastic/elasticsearch
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: elasticsearch-exporter
+    name: Elasticsearch Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/elasticsearch-exporter/README.md
+    local_checkout: null
+    upstream_repo: prometheus-community/elasticsearch_exporter
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -4524,6 +4560,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: graphite-exporter
+    name: Graphite Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/graphite-exporter/README.md
+    local_checkout: null
+    upstream_repo: prometheus/graphite_exporter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: graphiti
     name: Graphiti (getzep/graphiti)
     track: "Section 8C. Memory, QA/Browser, SRE & Evaluation Harnesses"
@@ -5028,6 +5076,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: image-builder
+    name: Kubernetes Image Builder
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/image-builder/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/image-builder
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: imgpkg
     name: Carvel imgpkg
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -5256,6 +5316,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: jmx-exporter
+    name: JMX Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/jmx-exporter/README.md
+    local_checkout: null
+    upstream_repo: prometheus/jmx_exporter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: jobset
     name: JobSet
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -5289,6 +5361,18 @@ sources:
     local_checkout: null
     upstream_repo: jqlang/jq
     poll_tier: tier2-supersede
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: json-exporter
+    name: JSON Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/json-exporter/README.md
+    local_checkout: null
+    upstream_repo: prometheus-community/json_exporter
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -9308,6 +9392,18 @@ sources:
     dossier_path: dossiers/prometheus-adapter/README.md
     local_checkout: null
     upstream_repo: kubernetes-sigs/prometheus-adapter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: prometheus-nats-exporter
+    name: Prometheus NATS Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/prometheus-nats-exporter/README.md
+    local_checkout: null
+    upstream_repo: nats-io/prometheus-nats-exporter
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -28985,6 +29081,226 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3eebba71b447570a
+  - id: FEAT-ARGOCD-AUTOPILOT-001
+    kind: feature
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Repo-bootstrap CLI (cmd/, pkg/)"
+    summary: Installs Argo CD onto a cluster and initializes an opinionated Git repository structure for managing apps and clusters.
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9a58413887b0272f
+  - id: FEAT-ARGOCD-AUTOPILOT-002
+    kind: feature
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Opinionated GitOps layout (manifests/, examples/)"
+    summary: "Structures bootstrap/, projects/, and apps/ directories using ApplicationSet and Kustomize conventions."
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 44e56f8868971eec
+  - id: FEAT-ARGOCD-AUTOPILOT-003
+    kind: feature
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container & build targets (Dockerfile, build/, Makefile, hack/)"
+    summary: Packages cross-platform CLI binaries and containerized bootstrap runners.
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 13df345c110bc0f5
+  - id: FEAT-ARGOCD-AUTOPILOT-004
+    kind: feature
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Security scanning configs (SECURITY.md, .snyk)"
+    summary: Documents vulnerability reporting and Snyk static dependency checks.
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 82a03f289700aa1b
+  - id: FEAT-ARGOCD-AUTOPILOT-005
+    kind: feature
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Code quality automation (.golangci.yaml, .pre-commit-config.yaml)"
+    summary: Enforces Go linting and pre-commit hygiene.
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4774f7abecfde894
+  - id: FEAT-ARGOCD-AUTOPILOT-006
+    kind: feature
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Documentation site (docs/, mkdocs.yml)"
+    summary: Publishes guided walkthroughs via Read the Docs.
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 75c9f6f936ad9378
+  - id: FEAT-ARGOCD-AUTOPILOT-007
+    kind: feature
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Stalled pre-1.0 cadence (v0.4.20 on 2025-09-13, pushed 2025-12-16)"
+    summary: Roughly 15 months without a new tag and 12 months without pushes.
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 96195d8541dbda8e
+  - id: FEAT-ARGOCD-AUTOPILOT-008
+    kind: feature
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Notable backlog (83 open issues across 1,133 stars)"
+    summary: Unresolved issues accumulate while upstream activity slowed.
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b44410ae6152d400
+  - id: FEAT-ARGOCD-AUTOPILOT-009
+    kind: feature
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements argocd, argocd-image-updater, kargo, & flux"
+    summary: Sits strictly as an optional day-zero bootstrap helper for Argo CD.
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c8b73d9a657ef221
+  - id: FEAT-ARGOCD-AUTOPILOT-010
+    kind: feature
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and treats Apache-2.0 Argo CD Autopilot strictly as an optional legacy bootstrap Interop CLI with freshness warnings (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 80c0892b942ab859
+  - id: FEAT-ARGOCD-AUTOPILOT-011
+    kind: feature
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a straightforward Apache-2.0 Argo CD GitOps bootstrapper (v0.4.20, 1,133 stars, ..."
+    summary: "Offers a straightforward Apache-2.0 Argo CD GitOps bootstrapper (v0.4.20, 1,133 stars, 147 forks) with SECURITY.md, .snyk, and zero published advisories, though carrying 83 open..."
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 64aead6c528c2f1c
   - id: FEAT-ARGOCD-IMAGE-UPDATER-001
     kind: feature
     source_slug: argocd-image-updater
@@ -75365,6 +75681,266 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 30f4713f93fdaf30
+  - id: FEAT-CONTROLLER-RUNTIME-001
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Core controller abstractions (pkg/, alias.go, doc.go)"
+    summary: "Exposes Manager, Controller, Reconciler, Client, Cache, webhook servers, and leader election primitives for Go operators."
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4403e9c19cfaac60
+  - id: FEAT-CONTROLLER-RUNTIME-002
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Informer-backed caching (pkg/)
+    summary: Buffers Kubernetes API watches locally to minimize control-plane load during reconciliation loops.
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 54efd987801e4fe9
+  - id: FEAT-CONTROLLER-RUNTIME-003
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Design proposals (designs/)
+    summary: "Tracks architectural evolution across caching, multi-cluster, and controller lifecycle features."
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dec20ca2c8c27614
+  - id: FEAT-CONTROLLER-RUNTIME-004
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Executable examples (examples/, example_test.go)"
+    summary: "Demonstrates idiomatic webhook registration, custom reconcilers, and manager wiring."
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d27cdc3a5eda648
+  - id: FEAT-CONTROLLER-RUNTIME-005
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Developer tooling (tools/, hack/, Makefile)"
+    summary: "Automates envtest bootstrapping, verification scripts, and code checks."
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 776dcde6f1d01c2a
+  - id: FEAT-CONTROLLER-RUNTIME-006
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Module & lint checks (.golangci.yml, .gomodcheck.yaml)"
+    summary: Enforces Go lint hygiene and prevents accidental dependency drift.
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f97b6ed605bf40e9
+  - id: FEAT-CONTROLLER-RUNTIME-007
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Versioning contract (VERSIONING.md, RELEASE.md)"
+    summary: Documents pre-1.0 compatibility windows aligned with Kubernetes minor releases.
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 83f6c9b59bc25afd
+  - id: FEAT-CONTROLLER-RUNTIME-008
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "SIG governance (OWNERS, OWNERS_ALIASES, FAQ.md, SECURITY_CONTACTS)"
+    summary: Maintains official Kubernetes SIG API Machinery stewardship.
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e6abd33be0cb3b51
+  - id: FEAT-CONTROLLER-RUNTIME-009
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active minor & patch pace (v0.25.3, v0.25.2, v0.25.1, v0.25.0, v0.24.1)"
+    summary: "Five releases across six months through November 2026, with commits pushed 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11dc2451f2cca941
+  - id: FEAT-CONTROLLER-RUNTIME-010
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security contact surface
+    summary: "Publishes SECURITY_CONTACTS and GitHub securityPolicyUrl, without a root SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 48c3116810bf9f67
+  - id: FEAT-CONTROLLER-RUNTIME-011
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements kubebuilder, operator-sdk, kueue, & cluster-api"
+    summary: Forms the shared Go runtime layer beneath major Kubernetes operators.
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a7c7bbb3c4bdbdaa
+  - id: FEAT-CONTROLLER-RUNTIME-012
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Controller Runtime strictly as an external Go Kubernetes SDK Interop dependency (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L50
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 317626bcf4d99a54
+  - id: FEAT-CONTROLLER-RUNTIME-013
+    kind: feature
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Supplies the dominant Apache-2.0 Go Kubernetes controller SDK (v0.25.3, 3,013 stars, 1,..."
+    summary: "Supplies the dominant Apache-2.0 Go Kubernetes controller SDK (v0.25.3, 3,013 stars, 1,357 forks, 62 issues) with SECURITY_CONTACTS, VERSIONING.md, .gomodcheck.yaml, active Dece..."
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9bfa06058a47e649
   - id: FEAT-CONVEX-BACKEND-001
     kind: feature
     source_slug: convex-backend
@@ -100085,6 +100661,266 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f71e0c38e54a13a2
+  - id: FEAT-ELASTICSEARCH-EXPORTER-001
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Elasticsearch collectors (collector/, cluster/, pkg/)"
+    summary: "Queries cluster health, node stats, shards, indices, and snapshot status into Prometheus metrics documented in metrics.md."
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5622128c545c73a6
+  - id: FEAT-ELASTICSEARCH-EXPORTER-002
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-target probe handler (probe.go, probe_test.go)"
+    summary: Supports /probe scraping across multiple Elasticsearch clusters from one exporter deployment.
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d4ac633080438614
+  - id: FEAT-ELASTICSEARCH-EXPORTER-003
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "TLS configuration (tls.go, config/)"
+    summary: "Configures mutual TLS, CA bundles, and authenticated Elasticsearch HTTP connections."
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bf18267f2847f242
+  - id: FEAT-ELASTICSEARCH-EXPORTER-004
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Monitoring mixin (elasticsearch-mixin/)
+    summary: Ships reference dashboards and alerting rules for Prometheus and Grafana stacks.
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7aed30f597de6ee1
+  - id: FEAT-ELASTICSEARCH-EXPORTER-005
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Test fixtures & examples (fixtures/, examples/)"
+    summary: Captures sample Elasticsearch API responses for deterministic unit testing across versions.
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b6a0f77a1b1acbc0
+  - id: FEAT-ELASTICSEARCH-EXPORTER-006
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Release pipeline (.promu.yml, VERSION, Dockerfile, NOTICE)"
+    summary: Uses Prometheus community build tooling and container packaging.
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 43b63a30fb588dbc
+  - id: FEAT-ELASTICSEARCH-EXPORTER-007
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Lint & YAML hygiene (.golangci.yml, .yamllint)"
+    summary: Checks Go code and mixin/configuration YAML files in CI.
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 151129d21459f05d
+  - id: FEAT-ELASTICSEARCH-EXPORTER-008
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Renamed legacy alias (justwatchcom/elasticsearch_exporter)
+    summary: Redirects to prometheus-community/elasticsearch_exporter in GitHub metadata.
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 64c6d58040b7635b
+  - id: FEAT-ELASTICSEARCH-EXPORTER-009
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: High open issue backlog (176 open issues)
+    summary: Significant maintenance queue spanning Elasticsearch version compatibility and collector requests.
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2863bc0d0973220e
+  - id: FEAT-ELASTICSEARCH-EXPORTER-010
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Annual/semi-annual pace (v1.11.0, v1.10.0, v1.9.0, v1.8.0, v1.7.0)"
+    summary: Roughly seven months between recent minor releases through July 2026.
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9f379d4ca508abe7
+  - id: FEAT-ELASTICSEARCH-EXPORTER-011
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements elasticsearch, prometheus, postgres-exporter, & redis-exporter"
+    summary: Completes search-and-database exporter coverage in Prometheus platforms.
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ca72fdadaa7b7a6a
+  - id: FEAT-ELASTICSEARCH-EXPORTER-012
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Elasticsearch Exporter strictly as an optional external search telemetry Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L50
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 894fe4a96c10c6de
+  - id: FEAT-ELASTICSEARCH-EXPORTER-013
+    kind: feature
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the established Apache-2.0 Prometheus Elasticsearch exporter (v1.11.0, 2,094 sta..."
+    summary: "Offers the established Apache-2.0 Prometheus Elasticsearch exporter (v1.11.0, 2,094 stars, 843 forks) with SECURITY.md, tls.go, elasticsearch-mixin/, and zero published advisori..."
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 916ed8263ff7d7fa
   - id: FEAT-EMDASH-001
     kind: feature
     source_slug: emdash
@@ -129105,6 +129941,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 0c02be3201c2ce8c
+  - id: FEAT-GRAPHITE-EXPORTER-001
+    kind: feature
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Graphite line reader (reader/)
+    summary: Ingests plaintext Graphite metrics over TCP or UDP connections cleanly.
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 97339fa3aa679d5f
+  - id: FEAT-GRAPHITE-EXPORTER-002
+    kind: feature
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Mapping collector (collector/)
+    summary: Converts dot-delimited Graphite paths into labeled Prometheus series using YAML mapping rules.
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dd1fd8d238cb91e1
+  - id: FEAT-GRAPHITE-EXPORTER-003
+    kind: feature
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Command entrypoint (cmd/)
+    summary: "Parses listener addresses, mapping file paths, expiration windows, and HTTP flags."
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11e9ecdc78f5b0d4
+  - id: FEAT-GRAPHITE-EXPORTER-004
+    kind: feature
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: End-to-end verification (e2e/)
+    summary: Exercises live metric ingestion and Prometheus scrape output end to end.
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e836a809c4fcdbd7
+  - id: FEAT-GRAPHITE-EXPORTER-005
+    kind: feature
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Minimal distroless image (Dockerfile, Dockerfile.distroless)"
+    summary: Offers a reduced attack-surface container runtime alongside the standard image.
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 03189c26d47301ef
+  - id: FEAT-GRAPHITE-EXPORTER-006
+    kind: feature
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Standard Prometheus pipeline (.promu.yml, Makefile, Makefile.common, VERSION, NOTICE)"
+    summary: Matches upstream Prometheus build and attribution conventions.
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 232514c407421922
+  - id: FEAT-GRAPHITE-EXPORTER-007
+    kind: feature
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Quality gates (.golangci.yml, .yamllint)"
+    summary: Enforces Go linting and YAML syntax checks across CI runs.
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b1b5fd220237cb38
+  - id: FEAT-GRAPHITE-EXPORTER-008
+    kind: feature
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Governance & security (MAINTAINERS.md, SECURITY.md)"
+    summary: Documents ownership and vulnerability reporting under prometheus.
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cb35452da99e6378
+  - id: FEAT-GRAPHITE-EXPORTER-009
+    kind: feature
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Mature, slow-changing pace (v0.17.0 2026-07-10 after v0.16.0 2024-10-29)"
+    summary: Active commits landed on 2026-12-28 with only 13 open issues.
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c9b4ce7712455bf5
+  - id: FEAT-GRAPHITE-EXPORTER-010
+    kind: feature
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements graphite, prometheus, statsd-exporter, & pushgateway"
+    summary: Bridges legacy Graphite emitters cleanly into Prometheus stacks.
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1468088ff01e41e2
+  - id: FEAT-GRAPHITE-EXPORTER-011
+    kind: feature
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Graphite Exporter strictly as an optional legacy telemetry bridge Interop daemon (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1c4edf4816fcc97d
+  - id: FEAT-GRAPHITE-EXPORTER-012
+    kind: feature
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 Prometheus Graphite bridge (v0.17.0, 407 stars, 122 fork..."
+    summary: "Offers the official Apache-2.0 Prometheus Graphite bridge (v0.17.0, 407 stars, 122 forks, 13 issues) with SECURITY.md, Dockerfile.distroless, e2e/ tests, and zero published advi..."
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 40f66fbb76366cca
   - id: FEAT-GRAPHITI-001
     kind: feature
     source_slug: graphiti
@@ -140965,6 +142041,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ded176db705c97fa
+  - id: FEAT-IMAGE-BUILDER-001
+    kind: feature
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-cloud image templates (images/)
+    summary: "Encodes Packer definitions and Ansible roles producing Kubernetes-ready VM images for AWS, Azure, GCP, vSphere, and QEMU targets."
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5a937a8217294e8a
+  - id: FEAT-IMAGE-BUILDER-002
+    kind: feature
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Make-driven build interface (Makefile)
+    summary: "Standardizes provider variables, Kubernetes version pins, and container runtime inputs."
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 96185da1ad6a3503
+  - id: FEAT-IMAGE-BUILDER-003
+    kind: feature
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Upstream CI pipelines (cloudbuild.yaml)
+    summary: Executes automated image verification and build jobs on Google Cloud Build.
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 678e7006a4efbe08
+  - id: FEAT-IMAGE-BUILDER-004
+    kind: feature
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: High fork ratio (514 forks across 554 stars)
+    summary: "Platform teams routinely fork templates to inject enterprise hardening, CIS checks, and custom CA bundles."
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e7b30157b2eab92c
+  - id: FEAT-IMAGE-BUILDER-005
+    kind: feature
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Documentation publishing (docs/, netlify.toml)"
+    summary: Hosts provider guides and variable references at image-builder.sigs.k8s.io.
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 976368707da8d2fb
+  - id: FEAT-IMAGE-BUILDER-006
+    kind: feature
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes SIG governance (OWNERS, OWNERS_ALIASES, RELEASE.md, SECURITY_CONTACTS)"
+    summary: Operates under SIG Cluster Lifecycle alongside Cluster API.
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b5b57dd34a066326
+  - id: FEAT-IMAGE-BUILDER-007
+    kind: feature
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active pre-1.0 cadence (v0.1.55, v0.1.54, v0.1.53, v0.1.52, v0.1.50)"
+    summary: "Five releases shipped across four months through July 2026, with commits pushed 2026-12-25."
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a2cdd171146e8047
+  - id: FEAT-IMAGE-BUILDER-008
+    kind: feature
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Low open backlog (28 open issues)
+    summary: Focused provider template maintenance.
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 472488df971354ab
+  - id: FEAT-IMAGE-BUILDER-009
+    kind: feature
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security contact layout
+    summary: "Ships SECURITY_CONTACTS and GitHub securityPolicyUrl, without a root SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f1a004dbd321c99a
+  - id: FEAT-IMAGE-BUILDER-010
+    kind: feature
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements cluster-api, cluster-api-operator, packer, & kind"
+    summary: Builds immutable node OS images consumed directly by Cluster API machine deployments.
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4d04109453d926a1
+  - id: FEAT-IMAGE-BUILDER-011
+    kind: feature
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Kubernetes Image Builder strictly as an optional external infrastructure build Interop template set (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ae4b4d21ac40f2cc
+  - id: FEAT-IMAGE-BUILDER-012
+    kind: feature
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Provides the official Apache-2.0 Kubernetes SIG Cluster Lifecycle image template set (v...
+    summary: "Provides the official Apache-2.0 Kubernetes SIG Cluster Lifecycle image template set (v0.1.55, 554 stars, 514 forks, 28 issues) with SECURITY_CONTACTS, cloudbuild.yaml, and zero..."
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0ec86d196d4035e6
   - id: FEAT-IMGPKG-001
     kind: feature
     source_slug: imgpkg
@@ -146765,6 +148081,266 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d5c94dc504116cd1
+  - id: FEAT-JMX-EXPORTER-001
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-module Maven build (pom.xml, mvnw)"
+    summary: "Packages shared collector code, Java agents, isolated agent, standalone server, and benchmark suites cleanly."
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cb16cf2931ab4627
+  - id: FEAT-JMX-EXPORTER-002
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Core JMX scraper (collector/)
+    summary: Connects to local or remote JVM MBean servers and converts MBean attributes into Prometheus metric families.
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ec83ad7670353c49
+  - id: FEAT-JMX-EXPORTER-003
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shared configuration & HTTP runtime (jmx_prometheus_common/)
+    summary: "Handles YAML rule matching, HTTP server setup, and OpenMetrics/Prometheus formatting."
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ec68b457f1363b1b
+  - id: FEAT-JMX-EXPORTER-004
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: In-process Java agent (jmx_prometheus_javaagent/)
+    summary: Attaches directly via -javaagent to scrape MBeans without exposing remote RMI ports.
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cc15e3adda5ab8c1
+  - id: FEAT-JMX-EXPORTER-005
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Classloader-isolated agent (jmx_prometheus_isolator_javaagent/)
+    summary: Separates exporter dependencies from target JVM application classpaths to avoid version conflicts.
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 07c79d293ea5b77a
+  - id: FEAT-JMX-EXPORTER-006
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Standalone HTTP process (jmx_prometheus_standalone/)
+    summary: Runs out-of-process against remote JMX endpoints when modifying target JVM flags is impossible.
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1c76ec07d5851acc
+  - id: FEAT-JMX-EXPORTER-007
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dedicated benchmark modules (collector-benchmarks/, jmx_prometheus_common-benchmarks/, ..."
+    summary: Tracks scrape latency and allocation cost inside the repository.
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 88c627a41dce07d6
+  - id: FEAT-JMX-EXPORTER-008
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Comprehensive verification suites (integration_test_suite/, run-smoke-test.sh, run-stre..."
+    summary: "Exercises agent attachment, standalone scraping, and sustained load profiles."
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 590ecb910d4bbbd6
+  - id: FEAT-JMX-EXPORTER-009
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Supply-chain & governance files (SECURITY.md, SIGNING_KEY.txt, MAINTAINERS.md, NOTICE, ..."
+    summary: "Documents GPG verification keys, ownership, release rules, and contributor instructions."
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a1f82cbc7489ccd6
+  - id: FEAT-JMX-EXPORTER-010
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dependency automation (renovate.json, examples/)"
+    summary: Maintains updated Maven dependencies and sample rules for common JVM stacks.
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4100dbed02afa39d
+  - id: FEAT-JMX-EXPORTER-011
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements prometheus, prometheus-operator, statsd-exporter, & graphite-exporter"
+    summary: Brings JVM telemetry cleanly into Prometheus stacks.
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1a3d583c8f13d8f4
+  - id: FEAT-JMX-EXPORTER-012
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 JMX Exporter strictly as an optional external JVM telemetry Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L50
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 305881cd37e319f2
+  - id: FEAT-JMX-EXPORTER-013
+    kind: feature
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the official Apache-2.0 Prometheus JVM exporter (1.7.0, 3,331 stars, 1,223 for..."
+    summary: "Provides the official Apache-2.0 Prometheus JVM exporter (1.7.0, 3,331 stars, 1,223 forks, 10 issues) with SECURITY.md, SIGNING_KEY.txt, classloader isolation, benchmark modules..."
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L200
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7f349971c8204c98
   - id: FEAT-JOBSET-001
     kind: feature
     source_slug: jobset
@@ -147525,6 +149101,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 62589cbf12163f32
+  - id: FEAT-JSON-EXPORTER-001
+    kind: feature
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-target /probe engine (exporter/, cmd/, main.go)"
+    summary: Fetches remote HTTP JSON payloads on scrape and translates values into Prometheus metrics via JSONPath modules.
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 179fd53740ffbd25
+  - id: FEAT-JSON-EXPORTER-002
+    kind: feature
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Module configuration (config/, examples/)"
+    summary: "Defines named scraper modules specifying HTTP methods, headers, authentication, and metric extraction paths."
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bd94a71a03f916b8
+  - id: FEAT-JSON-EXPORTER-003
+    kind: feature
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: JSONPath extraction rules
+    summary: "Maps nested JSON objects and arrays into labeled counters, gauges, and string-value series."
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ecabd5ad5e2a1738
+  - id: FEAT-JSON-EXPORTER-004
+    kind: feature
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Integration test fixtures (test/)
+    summary: "Validates module parsing, JSONPath extraction, and scrape error handling."
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d3ccf618c066b33
+  - id: FEAT-JSON-EXPORTER-005
+    kind: feature
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Standard Prometheus release pipeline (.promu.yml, VERSION, Dockerfile)"
+    summary: Builds static Go binaries and container images under prometheus-community.
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f25dbff9427c422a
+  - id: FEAT-JSON-EXPORTER-006
+    kind: feature
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Static analysis & linting (.golangci.yml, .yamllint)"
+    summary: Checks Go code and YAML config fixtures.
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fbbc29cee0f7cca8
+  - id: FEAT-JSON-EXPORTER-007
+    kind: feature
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Governance & security docs (MAINTAINERS.md, SECURITY.md)"
+    summary: Publishes official Prometheus community ownership and vulnerability contacts.
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 017bfe2fedb157bd
+  - id: FEAT-JSON-EXPORTER-008
+    kind: feature
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Slow pre-1.0 release cadence (v0.8.0 2026-08-13, v0.7.0 2025-02-05, v0.6.0 2023-06-06)"
+    summary: "Roughly 18 months between recent minor tags, though commits landed 2026-12-24."
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 52637af984f4cef0
+  - id: FEAT-JSON-EXPORTER-009
+    kind: feature
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Elevated issue backlog (105 open issues across 747 stars)
+    summary: High ratio of open feature requests and JSONPath edge cases.
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d6448737edf2289f
+  - id: FEAT-JSON-EXPORTER-010
+    kind: feature
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements prometheus, blackbox-exporter, snmp-exporter, & statsd-exporter"
+    summary: Fits beside multi-target probers in Prometheus fleets.
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 824fca6c7460ee26
+  - id: FEAT-JSON-EXPORTER-011
+    kind: feature
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 JSON Exporter strictly as an optional external multi-target probe Interop daemon (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1eadf8dbb71aee53
+  - id: FEAT-JSON-EXPORTER-012
+    kind: feature
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a flexible Apache-2.0 multi-target JSON prober (v0.8.0, 747 stars, 224 forks) wi..."
+    summary: "Offers a flexible Apache-2.0 multi-target JSON prober (v0.8.0, 747 stars, 224 forks) with SECURITY.md, test/ fixtures, and zero published advisories, while carrying 105 open iss..."
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5f920988b9bf2f88
   - id: FEAT-JUICEFS-001
     kind: feature
     source_slug: juicefs
@@ -246145,6 +247961,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 6bb45c79d0a1e640
+  - id: FEAT-PROMETHEUS-NATS-EXPORTER-001
+    kind: feature
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "NATS monitoring collector (collector/, exporter/)"
+    summary: "Polls NATS HTTP monitoring endpoints (varz, connz, routez, subsz, jsz) and maps them to Prometheus metrics."
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cf36152ce26a05a7
+  - id: FEAT-PROMETHEUS-NATS-EXPORTER-002
+    kind: feature
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Daemon entrypoint (main.go)
+    summary: "Parses CLI flags covering endpoint selection, scrape paths, TLS, and HTTP timeouts."
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: db0aa3fe64a7f88f
+  - id: FEAT-PROMETHEUS-NATS-EXPORTER-003
+    kind: feature
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Guided dashboards & examples (walkthrough/, test/)"
+    summary: Provides sample Prometheus/Grafana configurations and exporter verification tests.
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 54d8b8da802233e2
+  - id: FEAT-PROMETHEUS-NATS-EXPORTER-004
+    kind: feature
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container & release automation (docker/, docker-bake.hcl, .goreleaser.yml, cicd/)"
+    summary: Produces multi-arch static Go binaries and container images.
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7a4403a0672c07e1
+  - id: FEAT-PROMETHEUS-NATS-EXPORTER-005
+    kind: feature
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Code quality & deps (.golangci.yaml, Makefile, dependencies.md, CLAUDE.md)"
+    summary: "Documents Go linting, build targets, client dependency notes, and contributor rules."
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ffef8bdd3e7e4640
+  - id: FEAT-PROMETHEUS-NATS-EXPORTER-006
+    kind: feature
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Project governance (GOVERNANCE.md, MAINTAINERS.md)"
+    summary: Mirrors nats-io CNCF maintainer structure.
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a8e4f2702b58a5de
+  - id: FEAT-PROMETHEUS-NATS-EXPORTER-007
+    kind: feature
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Steady pre-1.0 pace (v0.20.3, v0.20.2, v0.20.1, v0.20.0, v0.19.2)"
+    summary: "Five releases across seven months through October 2026, with pushes on 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a08c257543f54161
+  - id: FEAT-PROMETHEUS-NATS-EXPORTER-008
+    kind: feature
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Low open backlog (24 open issues across 510 stars)
+    summary: Focused scope around NATS and JetStream metrics parity.
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e9b0cb80a7f73115
+  - id: FEAT-PROMETHEUS-NATS-EXPORTER-009
+    kind: feature
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing repo-local security pointer
+    summary: "No root SECURITY.md observed and securityPolicyUrl: null."
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 116e69a4de6cc2d6
+  - id: FEAT-PROMETHEUS-NATS-EXPORTER-010
+    kind: feature
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements nack, prometheus, prometheus-operator, & statsd-exporter"
+    summary: Monitors NATS JetStream fleets managed via nack.
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: acd0fd988fdb027e
+  - id: FEAT-PROMETHEUS-NATS-EXPORTER-011
+    kind: feature
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Prometheus NATS Exporter strictly as an optional external messaging telemetry Interop daemon (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1db7bef41c95b7ca
+  - id: FEAT-PROMETHEUS-NATS-EXPORTER-012
+    kind: feature
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers the official Apache-2.0 CNCF NATS Prometheus exporter (v0.20.3, 510 stars, 179..."
+    summary: "Delivers the official Apache-2.0 CNCF NATS Prometheus exporter (v0.20.3, 510 stars, 179 forks, 24 issues) with GOVERNANCE.md, docker-bake.hcl, active December 2026 commits, and ..."
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e958f27c9db49332
   - id: FEAT-PROMETHEUS-OPERATOR-001
     kind: feature
     source_slug: prometheus-operator
@@ -333305,6 +335361,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: b4cda41adf2b6d9e
+  - id: PAIN-ARGOCD-AUTOPILOT-001
+    kind: pain-point
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Opinionated CLI vs. custom Argo CD manifests
+    summary: Accelerates initial setup at the cost of rigid folder conventions and aging upstream maintenance (v0.4.20).
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d18da4c7088ad686
+  - id: PAIN-ARGOCD-AUTOPILOT-002
+    kind: pain-point
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go CLI vs. pure Rust
+    summary: "External Argo ecosystem tool, kept outside Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4fe65441afe57605
+  - id: PAIN-ARGOCD-AUTOPILOT-003
+    kind: pain-point
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps GitOps bootstrap CLIs out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6a6e67b373e5a18f
+  - id: PAIN-ARGOCD-AUTOPILOT-004
+    kind: pain-point
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Treating unmaintained day-zero bootstrap binaries as permanent control-plane dependencies.
+    summary: Treating unmaintained day-zero bootstrap binaries as permanent control-plane dependencies.
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 39745736acff3808
+  - id: PAIN-ARGOCD-AUTOPILOT-005
+    kind: pain-point
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Retaining broad Git + cluster-admin bootstrap credentials after setup finishes.
+    summary: Retaining broad Git + cluster-admin bootstrap credentials after setup finishes.
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0e4022f750761b3e
+  - id: PAIN-ARGOCD-AUTOPILOT-006
+    kind: pain-point
+    source_slug: argocd-autopilot
+    source_name: Argo CD Autopilot
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go GitOps CLIs inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go GitOps CLIs inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/argocd-autopilot/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a0170011010776e6
   - id: PAIN-ARGOCD-IMAGE-UPDATER-001
     kind: pain-point
     source_slug: argocd-image-updater
@@ -359545,6 +361721,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 1d2713e33d1a2e42
+  - id: PAIN-CONTROLLER-RUNTIME-001
+    kind: pain-point
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shared SDK vs. raw client-go
+    summary: "Cuts boilerplate dramatically for reconcilers and webhooks, trading deeper abstraction and pre-1.0 upgrade coupling."
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 51c61aa04ccc647a
+  - id: PAIN-CONTROLLER-RUNTIME-002
+    kind: pain-point
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go SDK vs. pure Rust
+    summary: "De facto Kubernetes operator foundation in Go, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9b3cf8ac77fe408e
+  - id: PAIN-CONTROLLER-RUNTIME-003
+    kind: pain-point
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh does not link Go controller SDKs into srxd (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L108
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1011e99d158b7e94
+  - id: PAIN-CONTROLLER-RUNTIME-004
+    kind: pain-point
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Caching sensitive cluster-wide objects by default inside operator memory.
+    summary: Caching sensitive cluster-wide objects by default inside operator memory.
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bbaa110741472f70
+  - id: PAIN-CONTROLLER-RUNTIME-005
+    kind: pain-point
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping breaking minor changes indefinitely under v0.x tags without long-term stabilit...
+    summary: Shipping breaking minor changes indefinitely under v0.x tags without long-term stability tiers.
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 59ee3219c8dbb06b
+  - id: PAIN-CONTROLLER-RUNTIME-006
+    kind: pain-point
+    source_slug: controller-runtime
+    source_name: Controller Runtime
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go Kubernetes SDKs inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go Kubernetes SDKs inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/controller-runtime/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1797fef183c599dd
   - id: PAIN-CONVEX-BACKEND-001
     kind: pain-point
     source_slug: convex-backend
@@ -372205,6 +374501,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 8df20375360a0197
+  - id: PAIN-ELASTICSEARCH-EXPORTER-001
+    kind: pain-point
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External elasticsearch_exporter vs. Elastic native monitoring
+    summary: "Avoids Elastic Stack license/agent lock-in for Prometheus shops, trading compatibility lag (176 open issues) and scrape overhead."
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a0049a5e4715e023
+  - id: PAIN-ELASTICSEARCH-EXPORTER-002
+    kind: pain-point
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go binary vs. pure Rust
+    summary: "Established community tool, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5a7e1f066d519b45
+  - id: PAIN-ELASTICSEARCH-EXPORTER-003
+    kind: pain-point
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps search exporters out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 78b9428fd53bf78e
+  - id: PAIN-ELASTICSEARCH-EXPORTER-004
+    kind: pain-point
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing unauthenticated multi-target /probe endpoints inside reachable networks.
+    summary: Exposing unauthenticated multi-target /probe endpoints inside reachable networks.
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 24737971f596a46a
+  - id: PAIN-ELASTICSEARCH-EXPORTER-005
+    kind: pain-point
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing unbounded index-level scrapes to saturate master nodes.
+    summary: Allowing unbounded index-level scrapes to saturate master nodes.
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3a4ad0c247ba7314
+  - id: PAIN-ELASTICSEARCH-EXPORTER-006
+    kind: pain-point
+    source_slug: elasticsearch-exporter
+    source_name: Elasticsearch Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go telemetry daemons inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go telemetry daemons inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/elasticsearch-exporter/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7ef375ff49e7e1b6
   - id: PAIN-EMDASH-001
     kind: pain-point
     source_slug: emdash
@@ -388185,6 +390601,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: fd80dc2b15911562
+  - id: PAIN-GRAPHITE-EXPORTER-001
+    kind: pain-point
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Bridge graphite_exporter vs. native OpenTelemetry/Prometheus SDKs
+    summary: "Lets teams retire Carbon/Graphite backends gradually, adding a stateful mapping hop (v0.17.0)."
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fb3ea421709cd600
+  - id: PAIN-GRAPHITE-EXPORTER-002
+    kind: pain-point
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go daemon vs. pure Rust
+    summary: "Official Prometheus community bridge, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8303414b4302dfd1
+  - id: PAIN-GRAPHITE-EXPORTER-003
+    kind: pain-point
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps legacy telemetry bridges out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f6e1494379cfd125
+  - id: PAIN-GRAPHITE-EXPORTER-004
+    kind: pain-point
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Accepting unauthenticated plaintext TCP/UDP metrics over broad shared networks.
+    summary: Accepting unauthenticated plaintext TCP/UDP metrics over broad shared networks.
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 80e1997ca2fd4f16
+  - id: PAIN-GRAPHITE-EXPORTER-005
+    kind: pain-point
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Letting unbounded dynamic metric paths bypass cardinality limits.
+    summary: Letting unbounded dynamic metric paths bypass cardinality limits.
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 08b1cffa1a37a794
+  - id: PAIN-GRAPHITE-EXPORTER-006
+    kind: pain-point
+    source_slug: graphite-exporter
+    source_name: Graphite Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go telemetry bridges inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go telemetry bridges inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/graphite-exporter/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19f47548b3643cce
   - id: PAIN-GRAPHITI-001
     kind: pain-point
     source_slug: graphiti
@@ -394125,6 +396661,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ef6312f574ca81de
+  - id: PAIN-IMAGE-BUILDER-001
+    kind: pain-point
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Pre-baked image-builder images vs. cloud-init bootstrap
+    summary: "Cuts Cluster API node boot time and runtime internet dependency, adding image rebuild pipelines for every OS CVE."
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c26d1cce88a28cb7
+  - id: PAIN-IMAGE-BUILDER-002
+    kind: pain-point
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Packer/Ansible vs. pure Rust
+    summary: "Multi-cloud VM imaging ecosystem, kept strictly outside Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 02a5a265ef520f34
+  - id: PAIN-IMAGE-BUILDER-003
+    kind: pain-point
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh does not run VM image builders inside srxd (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L106
+    sharbh_owner: srxd
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1a662e15e4ec7466
+  - id: PAIN-IMAGE-BUILDER-004
+    kind: pain-point
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Baking static credentials or unverified upstream packages into immutable node images.
+    summary: Baking static credentials or unverified upstream packages into immutable node images.
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8ae0c2b9f76d6153
+  - id: PAIN-IMAGE-BUILDER-005
+    kind: pain-point
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing forked templates to drift silently behind unpatched OS CVEs.
+    summary: Allowing forked templates to drift silently behind unpatched OS CVEs.
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c69dcbda3d4187e7
+  - id: PAIN-IMAGE-BUILDER-006
+    kind: pain-point
+    source_slug: image-builder
+    source_name: Kubernetes Image Builder
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding external Packer/Ansible toolchains inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding external Packer/Ansible toolchains inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/image-builder/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 944e335080a8110d
   - id: PAIN-IMGPKG-001
     kind: pain-point
     source_slug: imgpkg
@@ -397345,6 +400001,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: b43a167e472ca90b
+  - id: PAIN-JMX-EXPORTER-001
+    kind: pain-point
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Java agent vs. standalone sidecar
+    summary: "In-process jmx_prometheus_javaagent avoids remote RMI exposure, while jmx_prometheus_standalone keeps third-party code outside application heaps."
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 01f31afedec778a7
+  - id: PAIN-JMX-EXPORTER-002
+    kind: pain-point
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: JVM dependency vs. pure Rust
+    summary: "Native JMX MBean access requires a JVM runtime, kept strictly outside Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eed7f148e09a8a82
+  - id: PAIN-JMX-EXPORTER-003
+    kind: pain-point
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps JVM telemetry exporters out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L109
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3e814c6f69953b76
+  - id: PAIN-JMX-EXPORTER-004
+    kind: pain-point
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Attaching unverified JAR artifacts without GPG signature checks.
+    summary: Attaching unverified JAR artifacts without GPG signature checks.
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e4c14d605c6a7eee
+  - id: PAIN-JMX-EXPORTER-005
+    kind: pain-point
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing remote JMX/RMI management ports over reachable networks.
+    summary: Exposing remote JMX/RMI management ports over reachable networks.
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: efb3ba3292d88f04
+  - id: PAIN-JMX-EXPORTER-006
+    kind: pain-point
+    source_slug: jmx-exporter
+    source_name: JMX Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding JVM runtime dependencies inside Sharbh's pure-Rust core."
+    summary: "Embedding JVM runtime dependencies inside Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/jmx-exporter/README.md#L212
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 76a1df606f1cffde
   - id: PAIN-JOBSET-001
     kind: pain-point
     source_slug: jobset
@@ -397645,6 +400421,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ba0bd95dc32949e0
+  - id: PAIN-JSON-EXPORTER-001
+    kind: pain-point
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Generic json_exporter vs. dedicated exporter
+    summary: "Avoids writing custom Go exporters for internal JSON APIs, trading complex JSONPath rules and SSRF surface (v0.8.0)."
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c1555072920aabb3
+  - id: PAIN-JSON-EXPORTER-002
+    kind: pain-point
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go daemon vs. pure Rust
+    summary: "Official Prometheus community prober, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b80a88f6073b062f
+  - id: PAIN-JSON-EXPORTER-003
+    kind: pain-point
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps HTTP probe daemons out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cb99138aaecd4667
+  - id: PAIN-JSON-EXPORTER-004
+    kind: pain-point
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing generic /probe targets to reach unrestricted internal or metadata networks.
+    summary: Allowing generic /probe targets to reach unrestricted internal or metadata networks.
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a79c3c299cc1c006
+  - id: PAIN-JSON-EXPORTER-005
+    kind: pain-point
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Leaving large JSON array extractions uncapped against TSDB cardinality limits.
+    summary: Leaving large JSON array extractions uncapped against TSDB cardinality limits.
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 885cb5f0d47dc0ea
+  - id: PAIN-JSON-EXPORTER-006
+    kind: pain-point
+    source_slug: json-exporter
+    source_name: JSON Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go probe daemons inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go probe daemons inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/json-exporter/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dea3d0cff5e87f46
   - id: PAIN-JUICEFS-001
     kind: pain-point
     source_slug: juicefs
@@ -450385,6 +453281,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 1411ae97526a89bc
+  - id: PAIN-PROMETHEUS-NATS-EXPORTER-001
+    kind: pain-point
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Sidecar prometheus-nats-exporter vs. native server metrics
+    summary: "Keeps Prometheus formatting decoupled from NATS core, adding a sidecar process and HTTP poll hop (v0.20.3)."
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a43f6717af5b9475
+  - id: PAIN-PROMETHEUS-NATS-EXPORTER-002
+    kind: pain-point
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go binary vs. pure Rust
+    summary: "Official CNCF nats-io exporter, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bb222f783c296fc1
+  - id: PAIN-PROMETHEUS-NATS-EXPORTER-003
+    kind: pain-point
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps messaging exporters out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7eb4efaad10dd49a
+  - id: PAIN-PROMETHEUS-NATS-EXPORTER-004
+    kind: pain-point
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing unauthenticated NATS monitoring endpoints across reachable networks.
+    summary: Exposing unauthenticated NATS monitoring endpoints across reachable networks.
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 62e632e4c90ea587
+  - id: PAIN-PROMETHEUS-NATS-EXPORTER-005
+    kind: pain-point
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Omitting a root SECURITY.md or securityPolicyUrl.
+    summary: Omitting a root SECURITY.md or securityPolicyUrl.
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3d663dcc10b41b84
+  - id: PAIN-PROMETHEUS-NATS-EXPORTER-006
+    kind: pain-point
+    source_slug: prometheus-nats-exporter
+    source_name: Prometheus NATS Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go messaging exporters inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go messaging exporters inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/prometheus-nats-exporter/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4c0953be613ede7a
   - id: PAIN-PROMETHEUS-OPERATOR-001
     kind: pain-point
     source_slug: prometheus-operator

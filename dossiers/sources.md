@@ -310,6 +310,7 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `k6io/operator` | [k6-operator](./k6-operator/README.md) | Transferred to `grafana/k6-operator` (verified 2026-12-28) |
 | `reactiveops/rbac-manager` | [rbac-manager](./rbac-manager/README.md) | Transferred to `FairwindsOps/rbac-manager` (verified 2026-12-28) |
 | `reactiveops/rbac-lookup` | [rbac-lookup](./rbac-lookup/README.md) | Transferred to `FairwindsOps/rbac-lookup` (verified 2026-12-28) |
+| `justwatchcom/elasticsearch_exporter` | [elasticsearch-exporter](./elasticsearch-exporter/README.md) | Transferred to `prometheus-community/elasticsearch_exporter` (verified 2026-12-28) |
 
 ---
 
