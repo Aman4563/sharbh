@@ -477,6 +477,7 @@ pub struct PendingApprovalEdit {
 #[derive(Debug, Default)]
 pub struct PendingEditStore {
     slots: BTreeMap<(String, String), PendingApprovalEdit>,
+    slot_spaces: BTreeMap<(String, String), String>,
     decided_requests: BTreeSet<String>,
     decided_order: VecDeque<String>,
 }
@@ -556,6 +557,7 @@ impl PendingEditStore {
             ));
         }
         self.slots.retain(|_, slot| slot.expires_ns > now_ns);
+        self.slot_spaces.retain(|k, _| self.slots.contains_key(k));
         let key = (session_id.to_owned(), request_id.to_owned());
         if !self.slots.contains_key(&key) && self.slots.len() >= MAX_PENDING_EDIT_SLOTS {
             return Err(WebError::TooManyRequests(
@@ -572,8 +574,68 @@ impl PendingEditStore {
             requires_step_up,
             expires_ns: now_ns.saturating_add(PENDING_EDIT_TTL_NS),
         };
+        self.slot_spaces.remove(&key);
         self.slots.insert(key, entry.clone());
         Ok(entry)
+    }
+
+    /// Stages a preview slot bound to a specific Team Space ID (`ADR-0036`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn stage_preview_in_space(
+        &mut self,
+        session_id: &str,
+        space_id: &str,
+        request_id: &str,
+        action_digest_hex: &str,
+        edited_patch: &str,
+        requires_step_up: bool,
+        now_ns: i64,
+    ) -> Result<PendingApprovalEdit, WebError> {
+        validate_pending_edit_token(space_id, "space_id", 64)?;
+        let entry = self.stage_preview(
+            session_id,
+            request_id,
+            action_digest_hex,
+            edited_patch,
+            requires_step_up,
+            now_ns,
+        )?;
+        self.slot_spaces.insert(
+            (session_id.to_owned(), request_id.to_owned()),
+            space_id.to_owned(),
+        );
+        Ok(entry)
+    }
+
+    /// Confirms a staged preview slot bound to `space_id`, rejecting cross-space replay without
+    /// consuming the staged slot.
+    pub fn confirm_edit_in_space(
+        &mut self,
+        session_id: &str,
+        space_id: &str,
+        request_id: &str,
+        expected_digest_hex: &str,
+        step_up_receipt_hex: Option<&str>,
+        now_ns: i64,
+    ) -> Result<PendingApprovalEdit, WebError> {
+        validate_pending_edit_token(space_id, "space_id", 64)?;
+        self.slots.retain(|_, slot| slot.expires_ns > now_ns);
+        self.slot_spaces.retain(|k, _| self.slots.contains_key(k));
+        let key = (session_id.to_owned(), request_id.to_owned());
+        if self.slots.contains_key(&key)
+            && self.slot_spaces.get(&key).map(String::as_str) != Some(space_id)
+        {
+            return Err(WebError::Forbidden(
+                "Approval edit space_id does not match staged preview.".to_owned(),
+            ));
+        }
+        self.confirm_edit(
+            session_id,
+            request_id,
+            expected_digest_hex,
+            step_up_receipt_hex,
+            now_ns,
+        )
     }
 
     /// Confirms a staged preview slot with constant-time digest check, step-up gate, and single-use CAS.
@@ -602,6 +664,7 @@ impl PendingEditStore {
             ));
         }
         self.slots.retain(|_, slot| slot.expires_ns > now_ns);
+        self.slot_spaces.retain(|k, _| self.slots.contains_key(k));
         if self.decided_requests.contains(request_id) {
             return Err(WebError::Conflict(
                 "Approval request was already decided.".to_owned(),
@@ -628,7 +691,9 @@ impl PendingEditStore {
             .slots
             .remove(&key)
             .ok_or_else(|| WebError::Conflict("Approval request already consumed.".to_owned()))?;
+        self.slot_spaces.remove(&key);
         self.slots.retain(|(_, req), _| req != request_id);
+        self.slot_spaces.retain(|(_, req), _| req != request_id);
         while self.decided_requests.len() >= MAX_DECIDED_APPROVAL_REQUESTS {
             if let Some(oldest) = self.decided_order.pop_front() {
                 self.decided_requests.remove(&oldest);
@@ -685,6 +750,49 @@ impl WebAuthState {
             action_digest_hex,
             edited_patch,
             requires_step_up,
+            now_ns,
+        )
+    }
+
+    /// Stages a two-step `0 B JS` `"Edit Before Approve"` preview slot bound to `space_id`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn stage_pending_edit_in_space(
+        &mut self,
+        session_id: &str,
+        space_id: &str,
+        request_id: &str,
+        action_digest_hex: &str,
+        edited_patch: &str,
+        requires_step_up: bool,
+        now_ns: i64,
+    ) -> Result<PendingApprovalEdit, WebError> {
+        self.pending_edits.stage_preview_in_space(
+            session_id,
+            space_id,
+            request_id,
+            action_digest_hex,
+            edited_patch,
+            requires_step_up,
+            now_ns,
+        )
+    }
+
+    /// Confirms a staged `"Edit Before Approve"` preview slot bound to `space_id`.
+    pub fn confirm_pending_edit_in_space(
+        &mut self,
+        session_id: &str,
+        space_id: &str,
+        request_id: &str,
+        expected_digest_hex: &str,
+        step_up_receipt_hex: Option<&str>,
+        now_ns: i64,
+    ) -> Result<PendingApprovalEdit, WebError> {
+        self.pending_edits.confirm_edit_in_space(
+            session_id,
+            space_id,
+            request_id,
+            expected_digest_hex,
+            step_up_receipt_hex,
             now_ns,
         )
     }
@@ -1373,5 +1481,57 @@ mod tests {
         }
         assert!(!fifo.decided_requests.contains("req-z"));
         assert!(fifo.decided_requests.contains("a-0001"));
+    }
+
+    #[test]
+    fn pending_edit_store_blocks_cross_space_confirm_without_consuming_slot() {
+        let mut store = PendingEditStore::default();
+        let now = 2_000_000_000i64;
+        let staged = store
+            .stage_preview_in_space("s1", "team-alpha", "req-sp", "aa", "ok\n", false, now)
+            .unwrap_or_else(|e| panic!("stage: {e}"));
+
+        let Some(wrong_space) = store
+            .confirm_edit_in_space(
+                "s1",
+                "team-beta",
+                "req-sp",
+                &staged.edited_patch_sha256_hex,
+                None,
+                now + 1,
+            )
+            .err()
+        else {
+            panic!("cross-space confirm must fail");
+        };
+        assert_eq!(wrong_space.http_status(), 403);
+
+        // Slot preserved and succeeds for original space, then rejects replay.
+        assert!(
+            store
+                .confirm_edit_in_space(
+                    "s1",
+                    "team-alpha",
+                    "req-sp",
+                    &staged.edited_patch_sha256_hex,
+                    None,
+                    now + 2,
+                )
+                .is_ok()
+        );
+        let Some(replay) = store
+            .confirm_edit_in_space(
+                "s1",
+                "team-alpha",
+                "req-sp",
+                &staged.edited_patch_sha256_hex,
+                None,
+                now + 3,
+            )
+            .err()
+        else {
+            panic!("replay must fail");
+        };
+        assert_eq!(replay.http_status(), 409);
     }
 }

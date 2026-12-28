@@ -440,12 +440,17 @@ impl HttpResponse {
     }
 
     fn see_other(location: impl Into<String>) -> Self {
+        let safe_location: String = location
+            .into()
+            .chars()
+            .filter(|c| !c.is_control() && !srx_proto::is_invisible_format(*c))
+            .collect();
         Self {
             status: 303,
             reason: status_reason(303),
             content_type: "text/plain; charset=utf-8",
             headers: vec![
-                ("Location", location.into()),
+                ("Location", safe_location),
                 ("X-Content-Type-Options", "nosniff".to_owned()),
                 ("Cache-Control", "no-store".to_owned()),
                 ("Cross-Origin-Resource-Policy", "same-origin".to_owned()),
@@ -453,6 +458,39 @@ impl HttpResponse {
             body: Vec::new(),
         }
     }
+}
+
+fn validate_space_json_payload(
+    raw: &str,
+    field: &str,
+    required: bool,
+) -> Result<Option<String>, WebError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        if required {
+            return Err(WebError::BadRequest(format!(
+                "{field} must be a non-empty JSON object."
+            )));
+        }
+        return Ok(None);
+    }
+    if trimmed.len() > 65_536
+        || trimmed.chars().any(|c| {
+            c == '\0' || srx_proto::is_invisible_format(c) || srx_proto::is_bidi_override(c)
+        })
+    {
+        return Err(WebError::BadRequest(format!(
+            "{field} exceeds 65536 bytes or contains forbidden control or invisible characters."
+        )));
+    }
+    let parsed: serde_json::Value = serde_json::from_str(trimmed)
+        .map_err(|_| WebError::BadRequest(format!("{field} must be valid JSON.")))?;
+    if !parsed.is_object() {
+        return Err(WebError::BadRequest(format!(
+            "{field} must be a JSON object."
+        )));
+    }
+    Ok(Some(trimmed.to_owned()))
 }
 
 fn status_reason(code: u16) -> &'static str {
@@ -4428,19 +4466,26 @@ fn dispatch(
             )
         }
         ("GET", "/spaces") => {
-            let selected = req
+            let mut err_live: Option<String> = None;
+            let selected = match req
                 .query
                 .get("space")
                 .map(|s| s.trim())
-                .filter(|s| !s.is_empty() && s.len() <= 64);
+                .filter(|s| !s.is_empty())
+            {
+                Some(raw) => match crate::spaces::validate_space_id(raw) {
+                    Ok(()) => Some(raw),
+                    Err(_) => {
+                        err_live = Some("Invalid space_id.".to_owned());
+                        None
+                    }
+                },
+                None => None,
+            };
             let msg = req
                 .query
                 .get("msg")
-                .map(|s| s.chars().take(128).collect::<String>());
-            let mut err_live = req
-                .query
-                .get("err")
-                .map(|s| s.chars().take(256).collect::<String>());
+                .and_then(|s| crate::spaces::map_spaces_status_code(s.trim()));
             let mut spaces = Vec::new();
             let mut sync_snapshot = None;
             if let Some(sd) = cfg.state_dir.as_deref() {
@@ -4477,7 +4522,7 @@ fn dispatch(
                     selected_space: selected,
                     sync_snapshot: sync_snapshot.as_ref(),
                     pending_edit: None,
-                    status_message: msg.as_deref(),
+                    status_message: msg,
                     error_message: err_live.as_deref(),
                     daemon_connected: cfg.state_dir.is_some(),
                 });
@@ -4523,12 +4568,10 @@ fn dispatch(
                 .map(|s| s.trim())
                 .unwrap_or("")
                 .to_owned();
-            if space_id.is_empty() || space_id.len() > 64 {
-                return HttpResponse::err_html(
-                    cfg.egress,
-                    &WebError::BadRequest("space_id must be 1..=64 bytes.".to_owned()),
-                );
+            if let Err(err) = crate::spaces::validate_space_id(&space_id) {
+                return HttpResponse::err_html(cfg.egress, &err);
             }
+            let encoded_space = crate::spaces::pct_encode_query(&space_id);
             if req.path == "/spaces/edit/preview" {
                 let request_id = form
                     .get("request_id_hex")
@@ -4554,8 +4597,9 @@ fn dispatch(
                         WebError::BadRequest("Authentication state unavailable.".to_owned())
                     })
                     .and_then(|mut a| {
-                        a.stage_pending_edit(
+                        a.stage_pending_edit_in_space(
                             &session.session_token,
+                            &space_id,
                             &request_id,
                             &action_digest,
                             &edited_patch,
@@ -4644,8 +4688,9 @@ fn dispatch(
                             WebError::BadRequest("Authentication state unavailable.".to_owned())
                         })
                         .and_then(|mut a| {
-                            a.confirm_pending_edit(
+                            a.confirm_pending_edit_in_space(
                                 &session.session_token,
+                                &space_id,
                                 &request_id,
                                 &expected_digest,
                                 step_up,
@@ -4668,7 +4713,7 @@ fn dispatch(
                         })
                         .and_then(|resp| {
                             if resp.accepted {
-                                Ok(format!("/spaces?space={space_id}&msg=edit_confirmed"))
+                                Ok(format!("/spaces?space={encoded_space}&msg=edit_confirmed"))
                             } else {
                                 Err(WebError::Conflict(
                                     "Approval edit request was already consumed by srxd."
@@ -4678,90 +4723,110 @@ fn dispatch(
                         })
                 }
                 "/spaces/create" => {
-                    let genesis_node_json = form
-                        .get("genesis_node_json")
-                        .map(String::as_str)
-                        .unwrap_or("")
-                        .to_owned();
-                    let epoch_header_json = form
-                        .get("epoch_header_json")
-                        .map(|s| s.trim())
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned);
-                    space_daemon_create(
-                        sd,
-                        &srx_proto::SpaceCreateReq {
-                            space_id: space_id.clone(),
-                            genesis_node_json,
-                            epoch_header_json,
-                            actor_role: Some("Operator".to_owned()),
-                            surface_kind: Some(SurfaceKind::Web),
-                        },
-                    )
-                    .map(|_| format!("/spaces?space={space_id}&msg=created"))
+                    let genesis_node_json = validate_space_json_payload(
+                        form.get("genesis_node_json")
+                            .map(String::as_str)
+                            .unwrap_or(""),
+                        "genesis_node_json",
+                        true,
+                    );
+                    let epoch_header_json = validate_space_json_payload(
+                        form.get("epoch_header_json")
+                            .map(String::as_str)
+                            .unwrap_or(""),
+                        "epoch_header_json",
+                        false,
+                    );
+                    genesis_node_json
+                        .and_then(|g| Ok((g.unwrap_or_default(), epoch_header_json?)))
+                        .and_then(|(genesis_node_json, epoch_header_json)| {
+                            space_daemon_create(
+                                sd,
+                                &srx_proto::SpaceCreateReq {
+                                    space_id: space_id.clone(),
+                                    genesis_node_json,
+                                    epoch_header_json,
+                                    actor_role: Some("Operator".to_owned()),
+                                    surface_kind: Some(SurfaceKind::Web),
+                                },
+                            )
+                        })
+                        .map(|_| format!("/spaces?space={encoded_space}&msg=created"))
                 }
-                "/spaces/role-grant" => {
-                    let node_json = form
-                        .get("node_json")
-                        .map(String::as_str)
-                        .unwrap_or("")
-                        .to_owned();
+                "/spaces/role-grant" => validate_space_json_payload(
+                    form.get("node_json").map(String::as_str).unwrap_or(""),
+                    "node_json",
+                    true,
+                )
+                .and_then(|node_json| {
                     space_daemon_role_grant(
                         sd,
                         &srx_proto::SpaceRoleGrantReq {
                             space_id: space_id.clone(),
-                            node_json,
+                            node_json: node_json.unwrap_or_default(),
                             actor_role: Some("Operator".to_owned()),
                             surface_kind: Some(SurfaceKind::Web),
                         },
                     )
-                    .map(|_| format!("/spaces?space={space_id}&msg=role_granted"))
-                }
+                })
+                .map(|_| format!("/spaces?space={encoded_space}&msg=role_granted")),
                 "/spaces/member-remove" => {
-                    let node_json = form
-                        .get("node_json")
-                        .map(String::as_str)
-                        .unwrap_or("")
-                        .to_owned();
-                    let epoch_header_json = form
-                        .get("epoch_header_json")
-                        .map(|s| s.trim())
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned);
-                    space_daemon_member_remove(
-                        sd,
-                        &srx_proto::SpaceMemberRemoveReq {
-                            space_id: space_id.clone(),
-                            node_json,
-                            epoch_header_json,
-                            actor_role: Some("Operator".to_owned()),
-                            surface_kind: Some(SurfaceKind::Web),
-                        },
-                    )
-                    .map(|_| format!("/spaces?space={space_id}&msg=member_removed"))
+                    let node_json = validate_space_json_payload(
+                        form.get("node_json").map(String::as_str).unwrap_or(""),
+                        "node_json",
+                        true,
+                    );
+                    let epoch_header_json = validate_space_json_payload(
+                        form.get("epoch_header_json")
+                            .map(String::as_str)
+                            .unwrap_or(""),
+                        "epoch_header_json",
+                        false,
+                    );
+                    node_json
+                        .and_then(|n| Ok((n.unwrap_or_default(), epoch_header_json?)))
+                        .and_then(|(node_json, epoch_header_json)| {
+                            space_daemon_member_remove(
+                                sd,
+                                &srx_proto::SpaceMemberRemoveReq {
+                                    space_id: space_id.clone(),
+                                    node_json,
+                                    epoch_header_json,
+                                    actor_role: Some("Operator".to_owned()),
+                                    surface_kind: Some(SurfaceKind::Web),
+                                },
+                            )
+                        })
+                        .map(|_| format!("/spaces?space={encoded_space}&msg=member_removed"))
                 }
                 "/spaces/rotate-epoch" => {
-                    let node_json = form
-                        .get("node_json")
-                        .map(String::as_str)
-                        .unwrap_or("")
-                        .to_owned();
-                    let epoch_header_json = form
-                        .get("epoch_header_json")
-                        .map(|s| s.trim())
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned);
-                    space_daemon_rotate_epoch(
-                        sd,
-                        &srx_proto::SpaceRotateEpochReq {
-                            space_id: space_id.clone(),
-                            node_json,
-                            epoch_header_json,
-                            actor_role: Some("Operator".to_owned()),
-                            surface_kind: Some(SurfaceKind::Web),
-                        },
-                    )
-                    .map(|_| format!("/spaces?space={space_id}&msg=epoch_rotated"))
+                    let node_json = validate_space_json_payload(
+                        form.get("node_json").map(String::as_str).unwrap_or(""),
+                        "node_json",
+                        true,
+                    );
+                    let epoch_header_json = validate_space_json_payload(
+                        form.get("epoch_header_json")
+                            .map(String::as_str)
+                            .unwrap_or(""),
+                        "epoch_header_json",
+                        false,
+                    );
+                    node_json
+                        .and_then(|n| Ok((n.unwrap_or_default(), epoch_header_json?)))
+                        .and_then(|(node_json, epoch_header_json)| {
+                            space_daemon_rotate_epoch(
+                                sd,
+                                &srx_proto::SpaceRotateEpochReq {
+                                    space_id: space_id.clone(),
+                                    node_json,
+                                    epoch_header_json,
+                                    actor_role: Some("Operator".to_owned()),
+                                    surface_kind: Some(SurfaceKind::Web),
+                                },
+                            )
+                        })
+                        .map(|_| format!("/spaces?space={encoded_space}&msg=epoch_rotated"))
                 }
                 _ => Err(WebError::BadRequest(
                     "Unknown Team Spaces mutation route.".to_owned(),
@@ -23527,5 +23592,25 @@ mod editor_web_tests {
             let _ = handle.join();
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    #[test]
+    fn see_other_strips_crlf_and_validate_space_json_rejects_bad_inputs() {
+        let resp = HttpResponse::see_other("/spaces?space=a\r\nSet-Cookie: evil=1\u{202E}");
+        let loc = resp
+            .headers
+            .iter()
+            .find(|(k, _)| *k == "Location")
+            .map(|(_, v)| v.as_str());
+        assert_eq!(loc, Some("/spaces?space=aSet-Cookie: evil=1"));
+
+        assert_eq!(
+            validate_space_json_payload("  ", "opt", false).ok(),
+            Some(None)
+        );
+        assert!(validate_space_json_payload("  ", "req", true).is_err());
+        assert!(validate_space_json_payload("[1,2]", "req", true).is_err());
+        assert!(validate_space_json_payload("{\"a\":\u{202E}1}", "req", true).is_err());
+        assert!(validate_space_json_payload("{\"a\":1}", "req", true).is_ok());
     }
 }

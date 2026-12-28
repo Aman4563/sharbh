@@ -5,21 +5,13 @@
 use crate::security::PendingApprovalEdit;
 use srx_proto::{SpaceDagSyncResp, SpaceSummaryDto};
 
-fn is_bidi_or_invisible(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
-}
-
 fn esc(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
-        if (ch.is_control() && ch != '\n') || is_bidi_or_invisible(ch) {
+        if (ch.is_control() && ch != '\n')
+            || srx_proto::is_invisible_format(ch)
+            || srx_proto::is_bidi_override(ch)
+        {
             continue;
         }
         match ch {
@@ -34,7 +26,7 @@ fn esc(raw: &str) -> String {
     out
 }
 
-fn pct_encode_query(raw: &str) -> String {
+pub(crate) fn pct_encode_query(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for b in raw.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
@@ -44,6 +36,41 @@ fn pct_encode_query(raw: &str) -> String {
         }
     }
     out
+}
+
+pub(crate) fn validate_space_id(space_id: &str) -> Result<(), crate::error::WebError> {
+    if space_id.is_empty()
+        || space_id.len() > 64
+        || space_id.chars().any(|c| {
+            c.is_control() || srx_proto::is_invisible_format(c) || srx_proto::is_bidi_override(c)
+        })
+    {
+        return Err(crate::error::WebError::BadRequest(
+            "space_id must be 1..=64 ASCII bytes matching [a-z0-9][a-z0-9_-]*.".to_owned(),
+        ));
+    }
+    let bytes = space_id.as_bytes();
+    if !(bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        || !bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
+    {
+        return Err(crate::error::WebError::BadRequest(
+            "space_id must be 1..=64 ASCII bytes matching [a-z0-9][a-z0-9_-]*.".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn map_spaces_status_code(code: &str) -> Option<&'static str> {
+    match code {
+        "created" => Some("Team Space created."),
+        "role_granted" => Some("Team Space role granted."),
+        "member_removed" => Some("Team Space member removed and epoch rotated."),
+        "epoch_rotated" => Some("Team Space encryption epoch rotated."),
+        "edit_confirmed" => Some("Edited approval confirmed."),
+        _ => None,
+    }
 }
 
 /// Read-only view model rendered by [`render_spaces_page`].
@@ -259,5 +286,33 @@ mod tests {
         ] {
             assert!(html.contains(action), "missing form action {action}");
         }
+    }
+
+    #[test]
+    fn strips_unicode_tags_validates_space_id_and_allowlists_status_codes() {
+        let escaped = esc("ok\u{E0041}\u{00AD}\u{3164}\u{202E}!");
+        assert_eq!(escaped, "ok!");
+
+        assert!(validate_space_id("team-web_1").is_ok());
+        for bad in [
+            "",
+            "Team-Web",
+            "team\r\nweb",
+            "team&x=1",
+            "../team",
+            "team\u{202E}1",
+            "-team",
+        ] {
+            assert!(
+                validate_space_id(bad).is_err(),
+                "expected rejection for space_id {bad:?}"
+            );
+        }
+
+        assert_eq!(
+            map_spaces_status_code("edit_confirmed"),
+            Some("Edited approval confirmed.")
+        );
+        assert_eq!(map_spaces_status_code("phished message"), None);
     }
 }
