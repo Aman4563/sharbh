@@ -69,6 +69,7 @@ pub struct VerifiedHubWasiBurstRequest<'a> {
     pub allow_wasi_plugins: bool,
     pub revocation: Option<&'a TufRevocationMetadata>,
     pub sigstore: Option<(&'a OfflineSigstoreBundle, &'a OfflineSigstoreTrustedRoot)>,
+    pub now_utc_secs: Option<i64>,
 }
 
 fn ct_eq_ascii_lower(a: &str, b: &str) -> bool {
@@ -669,6 +670,15 @@ impl K8sJobTarget {
             ));
         }
 
+        if let Some(now) = req.now_utc_secs
+            && now <= 0
+        {
+            return Err((
+                HOLD_EXIT_CODE,
+                HoldReason::InvalidJobSpec("now_utc_secs must be positive".to_owned()),
+            ));
+        }
+
         if let Some(crl) = req.revocation {
             if crl.expires_utc_secs <= 0 {
                 return Err((
@@ -676,6 +686,17 @@ impl K8sJobTarget {
                     HoldReason::InvalidJobSpec(
                         "TUF CRL expires_utc_secs must be positive".to_owned(),
                     ),
+                ));
+            }
+            if let Some(now) = req.now_utc_secs
+                && now >= crl.expires_utc_secs
+            {
+                return Err((
+                    HOLD_EXIT_CODE,
+                    HoldReason::InvalidJobSpec(format!(
+                        "TUF CRL epoch {} is expired at now_utc_secs={now}",
+                        crl.epoch
+                    )),
                 ));
             }
             let revoked = crl
@@ -728,6 +749,17 @@ impl K8sJobTarget {
                         )),
                     ));
                 }
+            }
+            if let Some(now) = req.now_utc_secs
+                && verified.rekor_integrated_ns / 1_000_000_000 > now
+            {
+                return Err((
+                    HOLD_EXIT_CODE,
+                    HoldReason::InvalidJobSpec(
+                        "Sigstore Rekor integrated time is in the future relative to now_utc_secs"
+                            .to_owned(),
+                    ),
+                ));
             }
             Some(verified)
         } else {

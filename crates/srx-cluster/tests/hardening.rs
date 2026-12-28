@@ -604,6 +604,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allow_wasi_plugins: false,
         revocation: None,
         sigstore: None,
+        now_utc_secs: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &disabled),
@@ -620,6 +621,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: None,
+        now_utc_secs: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &blind_req),
@@ -636,6 +638,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: None,
+        now_utc_secs: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &permit_req),
@@ -657,6 +660,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allow_wasi_plugins: true,
         revocation: Some(&crl),
         sigstore: None,
+        now_utc_secs: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &revoked_req),
@@ -674,6 +678,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: None,
+        now_utc_secs: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &mismatch_req),
@@ -691,6 +696,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: None,
+        now_utc_secs: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &unallowed_req),
@@ -707,6 +713,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: None,
+        now_utc_secs: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &bad_world_req),
@@ -722,6 +729,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: None,
+        now_utc_secs: None,
     };
     let manifest = target
         .prepare_verified_hub_wasi_burst(&mut fsm, true, true, &ok_req)
@@ -757,6 +765,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: None,
+        now_utc_secs: None,
     };
     assert!(
         target
@@ -776,6 +785,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: None,
+        now_utc_secs: None,
     };
     assert!(
         target
@@ -797,6 +807,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: None,
+        now_utc_secs: None,
     };
     assert!(
         target
@@ -818,6 +829,7 @@ fn cluster_verified_hub_wasi_burst_enforces_gate_crl_forbid_only_and_digest_pin(
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: None,
+        now_utc_secs: None,
     };
     assert!(
         target
@@ -926,6 +938,7 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: Some((&valid_bundle, &root)),
+        now_utc_secs: None,
     };
     let manifest = target
         .prepare_verified_hub_wasi_burst(&mut fsm, true, true, &ok_req)
@@ -949,6 +962,7 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: Some((&valid_bundle, &root)),
+        now_utc_secs: None,
     };
     assert!(
         target
@@ -967,6 +981,7 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: Some((&tampered_bundle, &root)),
+        now_utc_secs: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &tampered_req),
@@ -993,6 +1008,7 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: Some((&wrong_digest_bundle, &root)),
+        now_utc_secs: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &wrong_digest_req),
@@ -1010,6 +1026,7 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
         allow_wasi_plugins: true,
         revocation: None,
         sigstore: Some((&valid_bundle, &wrong_root)),
+        now_utc_secs: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &wrong_root_req),
@@ -1031,6 +1048,7 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
         allow_wasi_plugins: true,
         revocation: Some(&zero_exp_crl),
         sigstore: Some((&valid_bundle, &root)),
+        now_utc_secs: None,
     };
     assert!(matches!(
         target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &zero_exp_req),
@@ -1058,11 +1076,95 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
             allow_wasi_plugins: true,
             revocation: Some(&rev_crl),
             sigstore: Some((&valid_bundle, &root)),
+            now_utc_secs: None,
         };
         assert!(matches!(
             target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &rev_req),
             Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
         ));
     }
+
+    // 8. Non-positive now_utc_secs fails closed.
+    let bad_clock_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+        sigstore: Some((&valid_bundle, &root)),
+        now_utc_secs: Some(0),
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &bad_clock_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 9. Expired TUF CRL relative to now_utc_secs fails closed.
+    let expired_crl = srx_proto::TufRevocationMetadata {
+        epoch: 12,
+        expires_utc_secs: 1_760_000_000,
+        revoked_key_ids: Vec::new(),
+        revoked_manifest_sha256s: Vec::new(),
+    };
+    let expired_crl_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: Some(&expired_crl),
+        sigstore: Some((&valid_bundle, &root)),
+        now_utc_secs: Some(1_760_000_000),
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &expired_crl_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 10. Future-dated Sigstore Rekor integrated time relative to now_utc_secs fails closed.
+    let future_rekor_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: None,
+        sigstore: Some((&valid_bundle, &root)),
+        now_utc_secs: Some(integrated_secs - 1),
+    };
+    assert!(matches!(
+        target.prepare_verified_hub_wasi_burst(&mut fsm, true, true, &future_rekor_req),
+        Err((HOLD_EXIT_CODE, HoldReason::InvalidJobSpec(_)))
+    ));
+
+    // 11. Valid now_utc_secs with fresh CRL and non-future Rekor entry succeeds and emits annotations.
+    let fresh_crl = srx_proto::TufRevocationMetadata {
+        epoch: 13,
+        expires_utc_secs: 1_800_000_000,
+        revoked_key_ids: Vec::new(),
+        revoked_manifest_sha256s: Vec::new(),
+    };
+    let timed_ok_req = VerifiedHubWasiBurstRequest {
+        job: &job,
+        hub_manifest: &valid_manifest,
+        cedar_policy_src: forbid_cedar,
+        allowed_capabilities: &allowlist,
+        allow_wasi_plugins: true,
+        revocation: Some(&fresh_crl),
+        sigstore: Some((&valid_bundle, &root)),
+        now_utc_secs: Some(1_755_000_000),
+    };
+    let timed_manifest = target
+        .prepare_verified_hub_wasi_burst(&mut fsm, true, true, &timed_ok_req)
+        .map_err(|(_, reason)| reason)?;
+    let timed_ann = &timed_manifest.job_json["metadata"]["annotations"];
+    assert_eq!(timed_ann["sharbh.dev/sigstore-signer-id"], signer_id);
+    assert_eq!(timed_ann["sharbh.dev/sigstore-tlog-id"], tlog_id);
+    assert_eq!(
+        timed_ann["sharbh.dev/sigstore-rekor-integrated-ns"],
+        integrated_ns.to_string()
+    );
+    assert_eq!(timed_ann["sharbh.dev/sigstore-log-index"], "0");
     Ok(())
 }

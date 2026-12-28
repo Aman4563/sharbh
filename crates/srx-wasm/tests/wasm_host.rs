@@ -2814,3 +2814,366 @@ fn srx_wasm_cli_verify_and_invoke_hub_plugin_enforces_offline_sigstore_bundle()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+fn codemode_runner_probe_wasm() -> Vec<u8> {
+    let push_sec = |out: &mut Vec<u8>, id: u8, payload: &[u8]| {
+        out.push(id);
+        let mut len = payload.len();
+        loop {
+            let mut b = (len & 0x7f) as u8;
+            len >>= 7;
+            if len != 0 {
+                b |= 0x80;
+            }
+            out.push(b);
+            if len == 0 {
+                break;
+            }
+        }
+        out.extend_from_slice(payload);
+    };
+    let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+    // Type 0: (i32, i32) -> i32; Type 1: () -> i64
+    push_sec(
+        &mut out,
+        1,
+        &[2, 0x60, 2, 0x7f, 0x7f, 1, 0x7f, 0x60, 0, 1, 0x7e],
+    );
+    let mut imp = vec![2u8];
+    for (mod_name, fname, ty_idx) in [
+        (
+            &b"sharbh:core/policy-gate@2.0.0"[..],
+            &b"check-action"[..],
+            0u8,
+        ),
+        (&b"wasi:clocks/monotonic-clock@0.3.0"[..], &b"now"[..], 1u8),
+    ] {
+        imp.push(mod_name.len() as u8);
+        imp.extend_from_slice(mod_name);
+        imp.push(fname.len() as u8);
+        imp.extend_from_slice(fname);
+        imp.push(0x00);
+        imp.push(ty_idx);
+    }
+    push_sec(&mut out, 2, &imp);
+    push_sec(&mut out, 3, &[1, 0]);
+    push_sec(&mut out, 5, &[1, 0x01, 1, 1]);
+    let mut exp = vec![2u8];
+    exp.push(6);
+    exp.extend_from_slice(b"memory");
+    exp.extend_from_slice(&[0x02, 0x00]);
+    exp.push(5);
+    exp.extend_from_slice(b"probe");
+    exp.extend_from_slice(&[0x00, 0x02]);
+    push_sec(&mut out, 7, &exp);
+    // probe(action_code, resource_code): if now() < 0 { -1 } else { check-action(a, r) }
+    let body: &[u8] = &[
+        0x00, 0x10, 0x01, 0x42, 0x00, 0x53, 0x04, 0x7f, 0x41, 0x7f, 0x05, 0x20, 0x00, 0x20, 0x01,
+        0x10, 0x00, 0x0b, 0x0b,
+    ];
+    let mut code = vec![1u8, body.len() as u8];
+    code.extend_from_slice(body);
+    push_sec(&mut out, 10, &code);
+    out
+}
+
+#[test]
+fn srx_wasm_cli_invoke_hub_plugin_codemode_runner_enforces_policy_gate_clock_and_world_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-wasm");
+    let dir = std::env::temp_dir().join(format!("srx-wasm-hub-codemode-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+
+    let sk = SigningKey::from_bytes(&[0x9du8; 32]);
+    let pk_hex = srx_policy::ed25519_public_key_hex(&[0x9du8; 32])?;
+
+    let wasm = codemode_runner_probe_wasm();
+    let wasm_digest = sha256(&wasm);
+    let wasm_hex = srx_policy::sha256_hex_lower(&wasm);
+    let world = "sharbh:core/codemode-runner@2.0.0";
+    let cedar_src = r#"forbid (
+    principal is Srx::Plugin,
+    action == Srx::Action::"InvokeTool",
+    resource == Srx::Tool::"forbidden.tool"
+);"#;
+    let policy_iface = srx_wit::WitInterfaceId::parse("sharbh:core/policy-gate@2.0.0")?;
+    let proof_caps = vec![
+        "sharbh:core/policy-gate@2.0.0".to_owned(),
+        "wasi:clocks/monotonic-clock@0.3.0".to_owned(),
+    ];
+
+    let mut plugin_manifest = PluginManifest {
+        plugin_id: "cli-hub-codemode".to_owned(),
+        version: "2.0.0".to_owned(),
+        wit_world: world.to_owned(),
+        wasm_sha256: wasm_digest,
+        declared_capabilities: vec![
+            WitCapability::Custom(policy_iface.clone()),
+            WitCapability::ClockRead,
+        ],
+        limits: ExtensionLimits::default(),
+        sigstore_pin: SigstorePin {
+            oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+            subject: "repo:Tantrh/plugins".to_owned(),
+            repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
+            expected_sha256: wasm_digest,
+        },
+        signer_public_key: [0u8; 32],
+        signature: Vec::new(),
+    };
+    sign_plugin_manifest(&mut plugin_manifest, &sk)?;
+
+    let hub_manifest = srx_proto::HubManifest {
+        schema_version: 1,
+        id: "cli-hub-codemode".to_owned(),
+        class: srx_proto::HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: wasm_hex.clone(),
+        byte_size: wasm.len() as u64,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![wasm_hex],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
+            wit_world: world.to_owned(),
+            declared_capabilities: proof_caps.clone(),
+            cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
+            max_fuel_budget: ExtensionLimits::default().fuel_budget,
+            max_linear_memory_bytes: ExtensionLimits::default().max_linear_memory_bytes,
+            max_wall_timeout_ms: ExtensionLimits::default().wall_timeout_ms,
+            max_table_elements: ExtensionLimits::default().max_table_elements,
+        }),
+    };
+
+    let wasm_path = dir.join("codemode.wasm");
+    let hub_path = dir.join("hub.json");
+    let plugin_path = dir.join("plugin.json");
+    let cedar_path = dir.join("overlay.cedar");
+    let expired_crl_path = dir.join("expired-crl.json");
+    let spec_path = dir.join("spec.json");
+    std::fs::write(&wasm_path, &wasm)?;
+    std::fs::write(&hub_path, serde_json::to_vec(&hub_manifest)?)?;
+    std::fs::write(&plugin_path, serde_json::to_vec(&plugin_manifest)?)?;
+    std::fs::write(&cedar_path, cedar_src)?;
+    std::fs::write(
+        &expired_crl_path,
+        serde_json::to_vec(&srx_proto::TufRevocationMetadata {
+            epoch: 2,
+            expires_utc_secs: 1_700_000_000,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: Vec::new(),
+        })?,
+    )?;
+
+    let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
+    let base_spec = json!({
+        "hub_manifest_path": hub_path,
+        "plugin_manifest_path": plugin_path,
+        "wasm_path": wasm_path,
+        "cedar_policy_path": cedar_path,
+        "trusted_signers_hex": [pk_hex],
+        "allowed_capabilities": proof_caps,
+        "allow_wasi_plugins": true,
+        "repo_id": "Tantrh/plugins",
+    });
+
+    // 1. Fresh CRL: verify always passes; live invoke requires aot-wasmtime.
+    std::fs::write(&spec_path, serde_json::to_vec(&base_spec)?)?;
+    let verify_fresh = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(
+        verify_fresh.status.success(),
+        "codemode verify fresh failed: {}",
+        String::from_utf8_lossy(&verify_fresh.stderr)
+    );
+    let vf: Value = serde_json::from_slice(&verify_fresh.stdout)?;
+    assert_eq!(vf["verified"], true);
+    assert_eq!(vf["world"], world);
+    assert_eq!(vf["crl_state"], "fresh");
+
+    #[cfg(not(feature = "aot-wasmtime"))]
+    {
+        let non_aot = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "probe",
+                "--args-json",
+                "[0,0]",
+                "--json",
+            ])
+            .output()?;
+        assert!(!non_aot.status.success());
+        assert!(String::from_utf8_lossy(&non_aot.stderr).contains("aot-wasmtime"));
+    }
+
+    #[cfg(feature = "aot-wasmtime")]
+    for (args_json, check_fn) in [
+        ("[0,0]", 0i64), // read_cas -> Permit (0)
+        ("[1,1]", 1i64), // write_file -> non-Forbid under Fresh
+        ("[2,2]", 3i64), // egress_net -> Forbid (3) under AirgapLocal
+    ] {
+        let out = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "probe",
+                "--args-json",
+                args_json,
+                "--json",
+            ])
+            .output()?;
+        assert!(
+            out.status.success(),
+            "codemode fresh {args_json} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let v: Value = serde_json::from_slice(&out.stdout)?;
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["world"], world);
+        assert_eq!(v["crl_state"], "fresh");
+        let verdict = v["values"][0].as_i64().unwrap_or(-1);
+        if check_fn == 1 {
+            assert_ne!(verdict, 3, "Fresh write_file should not be Forbid: {v}");
+        } else {
+            assert_eq!(
+                verdict, check_fn,
+                "unexpected Fresh verdict for {args_json}: {v}"
+            );
+        }
+    }
+
+    // 2. Expired CRL -> automatic Stale downgrade: read_cas Permit (0), write_file Forbid (3).
+    let mut stale_spec = base_spec;
+    stale_spec["revocation_path"] = json!(expired_crl_path);
+    stale_spec["crl_state"] = json!("fresh");
+    stale_spec["now_utc_secs"] = json!(1_750_000_000);
+    std::fs::write(&spec_path, serde_json::to_vec(&stale_spec)?)?;
+    let verify_stale = Command::new(bin)
+        .args(["--verify-hub-plugin", spec_str, "--json"])
+        .output()?;
+    assert!(
+        verify_stale.status.success(),
+        "codemode verify stale failed: {}",
+        String::from_utf8_lossy(&verify_stale.stderr)
+    );
+    let vs: Value = serde_json::from_slice(&verify_stale.stdout)?;
+    assert_eq!(vs["verified"], true);
+    assert_eq!(vs["crl_state"], "stale");
+
+    #[cfg(feature = "aot-wasmtime")]
+    for (args_json, expected_verdict) in [("[0,0]", 0i64), ("[1,1]", 3i64)] {
+        let out = Command::new(bin)
+            .args([
+                "--invoke-hub-plugin",
+                spec_str,
+                "--export",
+                "probe",
+                "--args-json",
+                args_json,
+                "--json",
+            ])
+            .output()?;
+        assert!(
+            out.status.success(),
+            "codemode stale {args_json} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let v: Value = serde_json::from_slice(&out.stdout)?;
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["crl_state"], "stale");
+        assert_eq!(
+            v["values"][0].as_i64(),
+            Some(expected_verdict),
+            "unexpected Stale verdict for {args_json}: {v}"
+        );
+    }
+
+    // 3. Cross-world isolation: tool_host_probe_wasm (imports cas-store@2.0.0) rejected under codemode-runner@2.0.0.
+    let bad_wasm = tool_host_probe_wasm();
+    let bad_digest = sha256(&bad_wasm);
+    let bad_hex = srx_policy::sha256_hex_lower(&bad_wasm);
+    let bad_wasm_path = dir.join("bad-codemode.wasm");
+    let bad_hub_path = dir.join("bad-hub.json");
+    let bad_plugin_path = dir.join("bad-plugin.json");
+    let mut bad_pm = PluginManifest {
+        plugin_id: "cli-hub-bad-codemode".to_owned(),
+        version: "2.0.0".to_owned(),
+        wit_world: world.to_owned(),
+        wasm_sha256: bad_digest,
+        declared_capabilities: vec![
+            WitCapability::Custom(policy_iface),
+            WitCapability::ClockRead,
+        ],
+        limits: ExtensionLimits::default(),
+        sigstore_pin: SigstorePin {
+            oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+            subject: "repo:Tantrh/plugins".to_owned(),
+            repo_uri: "https://github.com/Tantrh/plugins".to_owned(),
+            expected_sha256: bad_digest,
+        },
+        signer_public_key: [0u8; 32],
+        signature: Vec::new(),
+    };
+    sign_plugin_manifest(&mut bad_pm, &sk)?;
+    let bad_hub = srx_proto::HubManifest {
+        schema_version: 1,
+        id: "cli-hub-bad-codemode".to_owned(),
+        class: srx_proto::HubArtifactClass::WasiPlugin,
+        version: "2.0.0".to_owned(),
+        license_spdx: "Apache-2.0".to_owned(),
+        sha256: bad_hex.clone(),
+        byte_size: bad_wasm.len() as u64,
+        chunk_size: 65_536,
+        chunk_sha256s: vec![bad_hex],
+        mirrors: Vec::new(),
+        canonical_chat_template: None,
+        is_blind_holdout: false,
+        wasi_capability_proof: Some(srx_proto::WasiCapabilityProof {
+            wit_world: world.to_owned(),
+            declared_capabilities: proof_caps.clone(),
+            cedar_policy_sha256: srx_policy::sha256_hex_lower(cedar_src.as_bytes()),
+            max_fuel_budget: ExtensionLimits::default().fuel_budget,
+            max_linear_memory_bytes: ExtensionLimits::default().max_linear_memory_bytes,
+            max_wall_timeout_ms: ExtensionLimits::default().wall_timeout_ms,
+            max_table_elements: ExtensionLimits::default().max_table_elements,
+        }),
+    };
+    std::fs::write(&bad_wasm_path, &bad_wasm)?;
+    std::fs::write(&bad_hub_path, serde_json::to_vec(&bad_hub)?)?;
+    std::fs::write(&bad_plugin_path, serde_json::to_vec(&bad_pm)?)?;
+    let bad_spec = json!({
+        "hub_manifest_path": bad_hub_path,
+        "plugin_manifest_path": bad_plugin_path,
+        "wasm_path": bad_wasm_path,
+        "cedar_policy_path": cedar_path,
+        "trusted_signers_hex": [pk_hex],
+        "allowed_capabilities": proof_caps,
+        "allow_wasi_plugins": true,
+        "repo_id": "Tantrh/plugins",
+    });
+    std::fs::write(&spec_path, serde_json::to_vec(&bad_spec)?)?;
+    let bad_out = Command::new(bin)
+        .args([
+            "--invoke-hub-plugin",
+            spec_str,
+            "--export",
+            "call_tool",
+            "--args-json",
+            "[1,1,1]",
+            "--json",
+        ])
+        .output()?;
+    assert!(!bad_out.status.success());
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

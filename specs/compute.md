@@ -712,7 +712,7 @@ All tests run automatically in CI with zero live cloud credentials required. Rem
 * **`srx-mcp` pure-Rust alignment (`ADR-0035`):** Retire `rmcp` and `reqwest-tls-no-provider`. Use clean-room pure-Rust `srx-mcp` (`default = []`, `MCP 2025-11-25` with `2025-03-26` fallback) and keep `DbIntrospect` read-only under `CMP-20`.
 
 > [!NOTE]
-> **Implementation note (`FF-172` verified Hub WASI cluster burst, 2026-12-28):** `K8sJobTarget::prepare_wasi_plugin_burst` enforces `wasmtime`, `wasmcloud`, or `spin` runtime classes, portable images without `.cwasm`, and bounded fuel and 64 KiB-aligned linear memory limits. `K8sJobTarget::prepare_verified_hub_wasi_burst` verifies `HubArtifactClass::WasiPlugin` manifests, `WasiCapabilityProof` ceilings, forbid-only `Cedar` overlays, `TufRevocationMetadata` CRL digests, `revoked_key_ids`, positive `expires_utc_secs`, optional offline Sigstore/Rekor `TrustedRoot` bundles, and constant-time `@sha256:` image digest pins before job emission.
+> **Implementation note (`FF-172` verified Hub WASI cluster burst, 2026-12-28):** `K8sJobTarget::prepare_wasi_plugin_burst` enforces `wasmtime`, `wasmcloud`, or `spin` runtime classes, portable images without `.cwasm`, and bounded fuel and 64 KiB-aligned linear memory limits. `K8sJobTarget::prepare_verified_hub_wasi_burst` verifies `HubArtifactClass::WasiPlugin` manifests, `WasiCapabilityProof` ceilings, forbid-only `Cedar` overlays, `TufRevocationMetadata` CRL digests, `revoked_key_ids`, positive `expires_utc_secs`, optional `now_utc_secs` CRL expiry and Rekor future-timestamp checks, optional offline Sigstore/Rekor `TrustedRoot` bundles, and constant-time `@sha256:` image digest pins before job emission.
 
 ### 5.2 Property-Based and Determinism Targets
 
