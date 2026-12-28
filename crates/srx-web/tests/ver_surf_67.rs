@@ -1565,6 +1565,7 @@ fn ver_surf_67_daemon_bridge_rbac_and_live_unix_ipc() {
                 action_digest: None,
                 action_risk: None,
                 payload_blake3: None,
+                assurance_ext: None,
             };
             let mut sessions: Vec<LiveSessionInfo> = Vec::new();
             let mut pty_buf = String::new();
@@ -2138,6 +2139,7 @@ fn ver_surf_67_hardening_daemon_ipc_symlinks_validation_and_diff_redaction() {
             action_digest: None,
             action_risk: None,
             payload_blake3: None,
+            assurance_ext: None,
         };
         if let Ok((mut stream, _)) = listener.accept() {
             let mut rx = StreamSeqTracker::new();

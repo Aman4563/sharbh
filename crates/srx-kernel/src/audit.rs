@@ -408,6 +408,149 @@ impl FinOpsExtV1 {
     }
 }
 
+/// JSON namespace key for versioned assurance metadata inside `ext_jcs` (`SRX-ASSURE-08`).
+pub const ASSURANCE_EXT_JCS_KEY: &str = "srx_assure_v1";
+/// Supported schema version for [`AssuranceExtV1`].
+pub const ASSURANCE_EXT_SCHEMA_VER: u32 = 1;
+/// Maximum serialized byte size of the `"srx_assure_v1"` entry (`8 KiB`).
+pub const MAX_ASSURANCE_EXT_JCS_BYTES: usize = 8 * 1024;
+
+const VALID_ASSURANCE_CONTROLS: &[&str] = &[
+    "SRX-ASSURE-01",
+    "SRX-ASSURE-02",
+    "SRX-ASSURE-03",
+    "SRX-ASSURE-05",
+    "SRX-ASSURE-06",
+    "SRX-ASSURE-07",
+    "SRX-ASSURE-08",
+];
+const VALID_ASSURANCE_OUTCOMES: &[&str] = &["pass", "hold", "deny", "exhausted", "inert"];
+
+/// Versioned assurance metadata stored under `"srx_assure_v1"` inside `ext_jcs` (`SRX-ASSURE-08`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssuranceExtV1 {
+    pub schema_ver: u32,
+    pub control_id: String,
+    pub outcome: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_oid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liveness_digest_hex: Option<String>,
+}
+
+fn validate_lower_hex_oid(field: &str, value: &str) -> Result<(), KernelError> {
+    if !matches!(value.len(), 40 | 64)
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(KernelError::Storage(format!(
+            "{field} must be 40 or 64 lowercase hexadecimal characters"
+        )));
+    }
+    Ok(())
+}
+
+impl AssuranceExtV1 {
+    /// Validates all field bounds, control IDs, outcomes, and hex encodings fail-closed.
+    pub fn validate(&self) -> Result<(), KernelError> {
+        if self.schema_ver != ASSURANCE_EXT_SCHEMA_VER {
+            return Err(KernelError::Storage(format!(
+                "srx_assure_v1 schema_ver must equal {ASSURANCE_EXT_SCHEMA_VER}"
+            )));
+        }
+        if !VALID_ASSURANCE_CONTROLS.contains(&self.control_id.as_str()) {
+            return Err(KernelError::Storage(format!(
+                "invalid srx_assure_v1 control_id '{}'",
+                self.control_id
+            )));
+        }
+        if !VALID_ASSURANCE_OUTCOMES.contains(&self.outcome.as_str()) {
+            return Err(KernelError::Storage(format!(
+                "invalid srx_assure_v1 outcome '{}'",
+                self.outcome
+            )));
+        }
+        if let Some(oid) = &self.tree_oid {
+            validate_lower_hex_oid("srx_assure_v1.tree_oid", oid)?;
+        }
+        if let Some(digest) = &self.liveness_digest_hex {
+            validate_sha256_lower_hex("srx_assure_v1.liveness_digest_hex", digest)?;
+        }
+        Ok(())
+    }
+
+    /// Merges validated `"srx_assure_v1"` into an existing `ext_jcs` JSON object.
+    pub fn merge_into_ext_jcs(&self, existing_ext_jcs: &str) -> Result<String, KernelError> {
+        self.validate()?;
+        let assure_val = serde_json::to_value(self)
+            .map_err(|e| KernelError::Storage(format!("serialize srx_assure_v1: {e}")))?;
+        let assure_jcs = crate::to_jcs(&assure_val)?;
+        if assure_jcs.len() > MAX_ASSURANCE_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "srx_assure_v1 exceeds {MAX_ASSURANCE_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        let trimmed = existing_ext_jcs.trim();
+        let mut obj = if trimmed.is_empty() {
+            serde_json::Map::new()
+        } else {
+            let parsed: serde_json::Value = serde_json::from_str(trimmed)
+                .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+            match parsed {
+                serde_json::Value::Object(map) => map,
+                _ => {
+                    return Err(KernelError::Storage(
+                        "ext_jcs must be a JSON object".to_owned(),
+                    ));
+                }
+            }
+        };
+        obj.insert(ASSURANCE_EXT_JCS_KEY.to_owned(), assure_val);
+        let canonical = crate::to_jcs(&serde_json::Value::Object(obj))?;
+        if canonical.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        Ok(canonical)
+    }
+
+    /// Extracts and validates `"srx_assure_v1"` if present in an `ext_jcs` JSON object.
+    pub fn extract_from_ext_jcs(ext_jcs: &str) -> Result<Option<Self>, KernelError> {
+        let trimmed = ext_jcs.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        if trimmed.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        let parsed: serde_json::Value = serde_json::from_str(trimmed)
+            .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+        let Some(map) = parsed.as_object() else {
+            return Err(KernelError::Storage(
+                "ext_jcs must be a JSON object".to_owned(),
+            ));
+        };
+        let Some(raw_assure) = map.get(ASSURANCE_EXT_JCS_KEY) else {
+            return Ok(None);
+        };
+        let raw_jcs = crate::to_jcs(raw_assure)?;
+        if raw_jcs.len() > MAX_ASSURANCE_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "srx_assure_v1 exceeds {MAX_ASSURANCE_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        let assure: Self = serde_json::from_value(raw_assure.clone())
+            .map_err(|e| KernelError::Storage(format!("invalid srx_assure_v1: {e}")))?;
+        assure.validate()?;
+        Ok(Some(assure))
+    }
+}
+
 #[cfg(test)]
 mod finops_tests {
     use super::*;
@@ -465,5 +608,40 @@ mod finops_tests {
 
         let huge_sibling = format!(r#"{{"pad":"{}"}}"#, "x".repeat(MAX_COMPUTE_EXT_JCS_BYTES));
         assert!(sample_finops().merge_into_ext_jcs(&huge_sibling).is_err());
+    }
+}
+
+#[cfg(test)]
+mod assurance_tests {
+    use super::*;
+
+    #[test]
+    fn assurance_ext_merge_extract_and_rejects_bad_values() -> Result<(), KernelError> {
+        let ext = AssuranceExtV1 {
+            schema_ver: ASSURANCE_EXT_SCHEMA_VER,
+            control_id: "SRX-ASSURE-01".to_owned(),
+            outcome: "deny".to_owned(),
+            tree_oid: Some("a".repeat(40)),
+            liveness_digest_hex: Some("b".repeat(64)),
+        };
+        let merged = ext.merge_into_ext_jcs(r#"{"other":{"k":1}}"#)?;
+        assert_eq!(AssuranceExtV1::extract_from_ext_jcs(&merged)?, Some(ext));
+
+        let bad_ctrl = AssuranceExtV1 {
+            schema_ver: ASSURANCE_EXT_SCHEMA_VER,
+            control_id: "SRX-ASSURE-04".to_owned(),
+            outcome: "pass".to_owned(),
+            tree_oid: None,
+            liveness_digest_hex: None,
+        };
+        assert!(bad_ctrl.validate().is_err());
+
+        let bad_outcome = AssuranceExtV1 {
+            outcome: "unknown".to_owned(),
+            control_id: "SRX-ASSURE-01".to_owned(),
+            ..bad_ctrl
+        };
+        assert!(bad_outcome.validate().is_err());
+        Ok(())
     }
 }

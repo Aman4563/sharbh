@@ -227,6 +227,7 @@ bitflags! {
         const TEAM_SPACES_V1        = 1 << 46;
         const BROWSER_VIEWPORT_V1   = 1 << 47;
         const CHAT_STREAM_V1        = 1 << 48;
+        const ASSURANCE_V1          = 1 << 49;
     }
 }
 
@@ -262,6 +263,9 @@ pub const EXT_TAG_IDENTITY_CTX: u16 = 0x0006;
 
 /// Non-critical extension TLV tag identifying a Mandrh host attestation quote (`ADR-0033`).
 pub const EXT_TAG_MANDRH_ATTEST: u16 = 0x0007;
+
+/// Extension TLV tag carrying per-approval taint provenance (`SRX-ASSURE-03`).
+pub const EXT_TAG_ASSURANCE_CARD: u16 = 0x0008;
 
 /// Typed exit code emitted when a job or turn ends in `AvailabilityHold` (`specs/compute.md`).
 pub const HOLD_EXIT_CODE: i32 = 75;
@@ -787,5 +791,35 @@ mod mandrh_reservation_tests {
                 assert_ne!(op, other);
             }
         }
+    }
+
+    #[test]
+    fn capflags_assurance_v1_bit_49() {
+        assert_eq!(CapFlags::ASSURANCE_V1.bits(), 1u64 << 49);
+        assert!(!CapFlags::ASSURANCE_V1.intersects(CapFlags::CHAT_STREAM_V1));
+        assert!(!CapFlags::ASSURANCE_V1.intersects(CapFlags::BROWSER_VIEWPORT_V1));
+        assert!(!CapFlags::ASSURANCE_V1.intersects(CapFlags::INLINE_EDIT_V1));
+        assert!(!CapFlags::ASSURANCE_V1.intersects(CapFlags::COLLAB_LIVE_V1));
+    }
+
+    #[test]
+    fn ext_tag_disjoint_across_version_and_codec() {
+        use std::collections::BTreeSet;
+        let tags = [
+            super::EXT_TAG_TRACE_CTX,
+            super::EXT_TAG_REQ_ID,
+            super::EXT_TAG_OFFLINE_DEPOT_ID,
+            super::EXT_TAG_PROXIMITY_SESSION,
+            super::EXT_TAG_MESH_JOB_CTX,
+            super::EXT_TAG_IDENTITY_CTX,
+            super::EXT_TAG_MANDRH_ATTEST,
+            super::EXT_TAG_ASSURANCE_CARD,
+            crate::codec::EXT_TAG_TRACE_ID,
+            crate::codec::EXT_TAG_PARENT_SPAN_ID,
+            crate::codec::EXT_TAG_CAMPAIGN_ID,
+            crate::codec::EXT_TAG_RUN_ID,
+        ];
+        let unique: BTreeSet<u16> = tags.into_iter().collect();
+        assert_eq!(unique.len(), 12);
     }
 }

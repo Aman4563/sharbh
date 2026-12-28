@@ -1422,6 +1422,159 @@ pub fn decode_plugin_push_payload(bytes: &[u8]) -> Result<PluginPushApprovalCard
     Ok(card)
 }
 
+/// Supported schema version for [`AssuranceCardExtV1`].
+pub const ASSURANCE_CARD_EXT_SCHEMA_VER: u8 = 1;
+/// Maximum postcard payload size for `EXT_TAG_ASSURANCE_CARD` (`0x0008`).
+pub const MAX_ASSURANCE_CARD_EXT_BYTES: usize = 256;
+/// Maximum ASCII byte length for `AssuranceCardExtV1.taint_origin_label`.
+pub const MAX_TAINT_ORIGIN_LABEL_BYTES: usize = 128;
+
+/// Per-approval taint provenance TLV payload (`EXT_TAG_ASSURANCE_CARD = 0x0008`, `SRX-ASSURE-03`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssuranceCardExtV1 {
+    pub schema_ver: u8,
+    pub source_trust_rank: TrustRank,
+    pub taint_origin_label: String,
+}
+
+impl AssuranceCardExtV1 {
+    /// Validates schema version, label length, and printable ASCII (`0x20..=0x7E`) rules.
+    pub fn validate(&self) -> Result<(), ProtoError> {
+        if self.schema_ver != ASSURANCE_CARD_EXT_SCHEMA_VER {
+            return Err(ProtoError::Codec(alloc::format!(
+                "assurance ext schema_ver must equal {ASSURANCE_CARD_EXT_SCHEMA_VER}"
+            )));
+        }
+        if self.taint_origin_label.is_empty()
+            || self.taint_origin_label.len() > MAX_TAINT_ORIGIN_LABEL_BYTES
+        {
+            return Err(ProtoError::Codec(alloc::format!(
+                "taint_origin_label length must be 1..={MAX_TAINT_ORIGIN_LABEL_BYTES} bytes"
+            )));
+        }
+        if !self
+            .taint_origin_label
+            .bytes()
+            .all(|b| (0x20..=0x7E).contains(&b))
+        {
+            return Err(ProtoError::Codec(
+                "taint_origin_label must contain printable ASCII (0x20..=0x7E) only".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Encodes this extension as a canonical `EXT_TAG_ASSURANCE_CARD` (`0x0008`) TLV buffer.
+    pub fn encode_tlv(&self) -> Result<Vec<u8>, ProtoError> {
+        self.validate()?;
+        let mut buf = [0u8; MAX_ASSURANCE_CARD_EXT_BYTES];
+        let encoded = postcard::to_slice(self, &mut buf)
+            .map_err(|e| ProtoError::Codec(alloc::format!("encode assurance ext: {e}")))?;
+        let entry = crate::codec::ExtTlvEntry {
+            tag: crate::version::EXT_TAG_ASSURANCE_CARD,
+            flags: crate::codec::EXT_TLV_MUST_UNDERSTAND,
+            value: encoded.to_vec(),
+        };
+        crate::codec::encode_ext_tlv(&[entry])
+    }
+
+    /// Decodes and validates an `EXT_TAG_ASSURANCE_CARD` (`0x0008`) TLV buffer.
+    pub fn decode_tlv(tlv_bytes: &[u8]) -> Result<Self, ProtoError> {
+        let entries =
+            crate::codec::decode_ext_tlv(tlv_bytes, &[crate::version::EXT_TAG_ASSURANCE_CARD])?;
+        let mut found: Option<&[u8]> = None;
+        for entry in &entries {
+            if entry.tag == crate::version::EXT_TAG_ASSURANCE_CARD {
+                if found.is_some() {
+                    return Err(ProtoError::Codec(
+                        "duplicate EXT_TAG_ASSURANCE_CARD entry".into(),
+                    ));
+                }
+                found = Some(&entry.value);
+            }
+        }
+        let raw = found
+            .ok_or_else(|| ProtoError::Codec("missing EXT_TAG_ASSURANCE_CARD entry".into()))?;
+        if raw.len() > MAX_ASSURANCE_CARD_EXT_BYTES {
+            return Err(ProtoError::FrameTooLarge {
+                len: raw.len(),
+                cap: MAX_ASSURANCE_CARD_EXT_BYTES,
+            });
+        }
+        let ext: Self = postcard::from_bytes(raw)
+            .map_err(|e| ProtoError::Codec(alloc::format!("decode assurance ext: {e}")))?;
+        ext.validate()?;
+        Ok(ext)
+    }
+}
+
+fn hash_len_bytes(hasher: &mut sha2::Sha256, bytes: &[u8]) {
+    use sha2::Digest as _;
+    hasher.update((bytes.len() as u32).to_le_bytes());
+    hasher.update(bytes);
+}
+
+fn hash_len_strings(hasher: &mut sha2::Sha256, items: &[String]) {
+    use sha2::Digest as _;
+    hasher.update((items.len() as u32).to_le_bytes());
+    for item in items {
+        hash_len_bytes(hasher, item.as_bytes());
+    }
+}
+
+impl ApprovalCard {
+    /// Computes canonical `card_display_digest`, binding `0x0008` when `ASSURANCE_V1` is negotiated.
+    pub fn card_display_digest_for_caps(
+        &self,
+        caps: crate::CapFlags,
+        assurance_ext: Option<&AssuranceCardExtV1>,
+    ) -> Result<Sha256Digest, ProtoError> {
+        use sha2::Digest as _;
+        let has_cap = caps.contains(crate::CapFlags::ASSURANCE_V1);
+        if !has_cap && assurance_ext.is_some() {
+            return Err(ProtoError::UnsupportedExtension(
+                crate::version::EXT_TAG_ASSURANCE_CARD,
+            ));
+        }
+        if has_cap && self.tainted && assurance_ext.is_none() {
+            return Err(ProtoError::Codec("missing 0x0008 on tainted card".into()));
+        }
+        let mut hasher = sha2::Sha256::new();
+        hasher.update(b"srx.card.v1\0");
+        hasher.update(self.request_id);
+        hasher.update(self.session_id.0);
+        hash_len_bytes(&mut hasher, self.worktree_label.as_bytes());
+        hash_len_bytes(&mut hasher, self.agent_label.as_bytes());
+        hasher.update(self.action_digest.0);
+        hasher.update(self.challenge_nonce);
+        hash_len_strings(&mut hasher, &self.determining_policy_ids);
+        hash_len_bytes(&mut hasher, self.scope_summary.as_bytes());
+        hash_len_bytes(&mut hasher, self.command_preview.as_bytes());
+        hash_len_strings(&mut hasher, &self.diff_hunks);
+        hasher.update(self.impacted_file_count.to_le_bytes());
+        hasher.update(self.impacted_symbol_count.to_le_bytes());
+        hash_len_strings(&mut hasher, &self.top_impacted_paths);
+        hasher.update([
+            self.action_risk,
+            u8::from(self.reversible),
+            u8::from(self.tainted),
+            u8::from(self.session_scope_eligible),
+        ]);
+        hash_len_strings(&mut hasher, &self.prompt_options);
+        hasher.update(self.arming_deadzone_ms.to_le_bytes());
+        hasher.update(self.expires_ns.to_le_bytes());
+        if has_cap && let Some(ext) = assurance_ext {
+            hasher.update(b"srx.card.assure.v1\0");
+            hasher.update(ext.encode_tlv()?);
+        }
+        let out = hasher.finalize();
+        let mut digest = [0u8; 32];
+        digest.copy_from_slice(&out);
+        Ok(Sha256Digest(digest))
+    }
+}
+
 #[cfg(test)]
 mod plugin_tests {
     use super::*;
@@ -1704,5 +1857,112 @@ mod plugin_tests {
         let decoded: UiPressurePush =
             serde_json::from_str(&encoded).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(decoded, full);
+    }
+}
+
+#[cfg(test)]
+mod assurance_card_tests {
+    use super::*;
+    use alloc::{string::ToString, vec};
+
+    fn sample_card(tainted: bool) -> ApprovalCard {
+        ApprovalCard {
+            request_id: [1u8; 16],
+            session_id: SessionId([7u8; 16]),
+            worktree_label: "main".to_string(),
+            agent_label: "coder".to_string(),
+            action_digest: ContentDigest([2u8; 32]),
+            challenge_nonce: [3u8; 32],
+            card_display_digest: Sha256Digest([0u8; 32]),
+            determining_policy_ids: vec!["pol-1".to_string()],
+            scope_summary: "edit file".to_string(),
+            command_preview: "write".to_string(),
+            diff_hunks: vec!["+ok".to_string()],
+            impacted_file_count: 1,
+            impacted_symbol_count: 1,
+            top_impacted_paths: vec!["src/lib.rs".to_string()],
+            action_risk: 1,
+            reversible: true,
+            tainted,
+            session_scope_eligible: false,
+            prompt_options: vec!["approve".to_string()],
+            arming_deadzone_ms: 250,
+            expires_ns: 999,
+        }
+    }
+
+    #[test]
+    fn card_digest_v1_compat_without_assurance_cap() {
+        let card = sample_card(true);
+        let d1 = card
+            .card_display_digest_for_caps(crate::CapFlags::empty(), None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let d2 = card
+            .card_display_digest_for_caps(crate::CapFlags::COLLAB_LIVE_V1, None)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(d1, d2);
+        let ext = AssuranceCardExtV1 {
+            schema_ver: ASSURANCE_CARD_EXT_SCHEMA_VER,
+            source_trust_rank: TrustRank::UntrustedExternal,
+            taint_origin_label: "pr-diff".to_string(),
+        };
+        assert!(
+            card.card_display_digest_for_caps(crate::CapFlags::empty(), Some(&ext))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn card_digest_binds_0x0008_with_assurance_cap() {
+        let card = sample_card(true);
+        let ext_a = AssuranceCardExtV1 {
+            schema_ver: ASSURANCE_CARD_EXT_SCHEMA_VER,
+            source_trust_rank: TrustRank::UntrustedExternal,
+            taint_origin_label: "origin-a".to_string(),
+        };
+        let ext_b = AssuranceCardExtV1 {
+            taint_origin_label: "origin-b".to_string(),
+            ..ext_a.clone()
+        };
+        let d_a = card
+            .card_display_digest_for_caps(crate::CapFlags::ASSURANCE_V1, Some(&ext_a))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let d_b = card
+            .card_display_digest_for_caps(crate::CapFlags::ASSURANCE_V1, Some(&ext_b))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_ne!(d_a, d_b);
+        assert!(
+            card.card_display_digest_for_caps(crate::CapFlags::ASSURANCE_V1, None)
+                .is_err()
+        );
+        let encoded = ext_a.encode_tlv().unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            AssuranceCardExtV1::decode_tlv(&encoded).unwrap_or_else(|e| panic!("{e}")),
+            ext_a
+        );
+    }
+
+    #[test]
+    fn assurance_card_ext_rejects_bad_label_or_ver() {
+        let bad_ver = AssuranceCardExtV1 {
+            schema_ver: 2,
+            source_trust_rank: TrustRank::ToolOutput,
+            taint_origin_label: "ok".to_string(),
+        };
+        assert!(bad_ver.validate().is_err());
+        let too_long = AssuranceCardExtV1 {
+            schema_ver: 1,
+            source_trust_rank: TrustRank::ToolOutput,
+            taint_origin_label: "a".repeat(MAX_TAINT_ORIGIN_LABEL_BYTES + 1),
+        };
+        assert!(too_long.validate().is_err());
+        for bad in ["", "a\nb", "a\x7fb", "a\u{202E}b"] {
+            let ext = AssuranceCardExtV1 {
+                schema_ver: 1,
+                source_trust_rank: TrustRank::ToolOutput,
+                taint_origin_label: bad.to_string(),
+            };
+            assert!(ext.validate().is_err(), "expected error for {bad:?}");
+        }
     }
 }

@@ -894,6 +894,95 @@ pub fn write_atomic_batch_under(
     Ok(())
 }
 
+/// Enforces non-symlink regular-file custody and Unix mode `0600` on a SQLite DB and its sidecars.
+pub fn enforce_sqlite_sidecar_custody_0600(db_path: &Path) -> Result<(), SysError> {
+    validate_clean_dir_path(db_path, "sqlite db")?;
+    let parent = check_parent_dir_not_symlink(db_path)?;
+    let name = db_path.file_name().ok_or_else(|| {
+        SysError::PathTraversal(format!("missing db file name: {}", db_path.display()))
+    })?;
+    let base = if parent.as_os_str().is_empty() {
+        PathBuf::from(name)
+    } else if let Ok(canon_parent) = std::fs::canonicalize(parent) {
+        canon_parent.join(name)
+    } else {
+        db_path.to_path_buf()
+    };
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let mut target_os = base.as_os_str().to_owned();
+        if !suffix.is_empty() {
+            target_os.push(suffix);
+        }
+        enforce_single_sqlite_file_0600(Path::new(&target_os))?;
+    }
+    Ok(())
+}
+
+fn enforce_single_sqlite_file_0600(target: &Path) -> Result<(), SysError> {
+    use std::io::ErrorKind;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let flags = (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32;
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(flags)
+            .open(target)
+        {
+            Ok(file) => {
+                let meta = file.metadata().map_err(|e| {
+                    SysError::Io(format!("stat sqlite file `{}`: {e}", target.display()))
+                })?;
+                if !meta.file_type().is_file() {
+                    return Err(SysError::PathTraversal(format!(
+                        "sqlite file is not a regular file: {}",
+                        target.display()
+                    )));
+                }
+                if (meta.permissions().mode() & 0o777) != 0o600 {
+                    file.set_permissions(std::fs::Permissions::from_mode(0o600))
+                        .map_err(|e| {
+                            SysError::Io(format!("chmod 0600 `{}`: {e}", target.display()))
+                        })?;
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) if e.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) => {
+                return Err(SysError::PathTraversal(format!(
+                    "sqlite file is a symlink: {}",
+                    target.display()
+                )));
+            }
+            Err(e) => {
+                return Err(SysError::Io(format!(
+                    "open sqlite file `{}` nofollow: {e}",
+                    target.display()
+                )));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        match std::fs::symlink_metadata(target) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+                return Err(SysError::PathTraversal(format!(
+                    "sqlite file must be regular non-symlink: {}",
+                    target.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(SysError::Io(format!(
+                    "stat sqlite file `{}`: {e}",
+                    target.display()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod fs_atomic_tests {
     use super::{ConfinedDir, NativeFs, OsFs};
@@ -1063,5 +1152,62 @@ mod fs_atomic_tests {
             "symlink target must be rejected"
         );
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sidecar_custody_rejects_symlink_and_fixes_0644() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("srx-sys-sidecar-{}-{nanos}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let confined = super::ensure_clean_dir(&dir, "sidecar test dir")
+            .unwrap_or_else(|e| panic!("ensure_clean_dir: {e}"));
+        let db = confined.as_path().join("test.db");
+        let wal = confined.as_path().join("test.db-wal");
+        let shm = confined.as_path().join("test.db-shm");
+        fs::write(&db, b"db").unwrap_or_else(|e| panic!("write db: {e}"));
+        fs::write(&wal, b"wal").unwrap_or_else(|e| panic!("write wal: {e}"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&db, fs::Permissions::from_mode(0o644))
+                .unwrap_or_else(|e| panic!("chmod db: {e}"));
+            fs::set_permissions(&wal, fs::Permissions::from_mode(0o644))
+                .unwrap_or_else(|e| panic!("chmod wal: {e}"));
+        }
+        assert!(super::enforce_sqlite_sidecar_custody_0600(&db).is_ok());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&db)
+                    .unwrap_or_else(|e| panic!("stat db: {e}"))
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+            assert_eq!(
+                fs::metadata(&wal)
+                    .unwrap_or_else(|e| panic!("stat wal: {e}"))
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+            let outside = confined.as_path().join("outside.bin");
+            fs::write(&outside, b"keep").unwrap_or_else(|e| panic!("write outside: {e}"));
+            std::os::unix::fs::symlink(&outside, &shm)
+                .unwrap_or_else(|e| panic!("symlink shm: {e}"));
+            assert!(super::enforce_sqlite_sidecar_custody_0600(&db).is_err());
+            assert!(outside.exists());
+        }
+        assert!(
+            super::enforce_sqlite_sidecar_custody_0600(std::path::Path::new("../bad.db")).is_err()
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -5565,6 +5565,7 @@ mod approval_binding_tests {
             action_digest: Some("0123456789abcdef".to_owned()),
             action_risk: Some("Non-Reversible".to_owned()),
             payload_blake3: None,
+            assurance_ext: None,
         };
         assert_eq!(
             format_pending_approval_summary(1, Some(&bound)),

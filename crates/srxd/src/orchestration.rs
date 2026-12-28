@@ -1569,6 +1569,7 @@ impl OrchestrationStore {
             action_digest: Some(digest),
             action_risk: Some(risk),
             payload_blake3: Some(payload_blake3),
+            assurance_ext: None,
         };
         let conn = self.conn.lock().map_err(|_| lock_err())?;
         conn.execute(
@@ -1613,6 +1614,7 @@ impl OrchestrationStore {
                     action_digest: r.get(8)?,
                     action_risk: r.get(9)?,
                     payload_blake3: decode_opt_digest32(blob),
+                    assurance_ext: None,
                 })
             })
             .map_err(store_err)?;
@@ -1748,6 +1750,7 @@ impl OrchestrationStore {
                     action_digest: r.get(8)?,
                     action_risk: r.get(9)?,
                     payload_blake3: decode_opt_digest32(blob),
+                    assurance_ext: None,
                 })
             },
         )

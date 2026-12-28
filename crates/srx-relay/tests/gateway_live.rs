@@ -2611,6 +2611,7 @@ mod unix_gateway_tests {
                 action_digest: None,
                 action_risk: None,
                 payload_blake3: None,
+                assurance_ext: None,
             },
             PendingApprovalRecord {
                 id: "appr-flaky".to_owned(),
@@ -2624,6 +2625,7 @@ mod unix_gateway_tests {
                 action_digest: None,
                 action_risk: None,
                 payload_blake3: None,
+                assurance_ext: None,
             },
         ];
         for i in 0..256 {
@@ -2639,6 +2641,7 @@ mod unix_gateway_tests {
                 action_digest: None,
                 action_risk: None,
                 payload_blake3: None,
+                assurance_ext: None,
             });
         }
         let approvals = Arc::new(Mutex::new(list));

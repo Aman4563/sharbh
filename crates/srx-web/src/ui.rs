@@ -7510,6 +7510,7 @@ mod wave2_ui_tests {
             action_digest: Some("0123456789abcdef".to_owned()),
             action_risk: Some("Non-Reversible".to_owned()),
             payload_blake3: None,
+            assurance_ext: None,
         });
         let pending_html = render_workspace_page(&WorkspaceView {
             egress: EgressTier::AirgapLocal,

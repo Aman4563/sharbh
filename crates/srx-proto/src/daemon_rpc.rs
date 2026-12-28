@@ -792,6 +792,8 @@ pub struct PendingApprovalRecord {
     pub action_risk: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payload_blake3: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assurance_ext: Option<crate::AssuranceCardExtV1>,
 }
 
 impl PendingApprovalRecord {
@@ -5049,6 +5051,7 @@ mod opencode_phase1_tests {
             action_digest: Some("0123456789abcdef".into()),
             action_risk: Some("Non-Reversible".into()),
             payload_blake3: None,
+            assurance_ext: None,
         };
         let bound_json = serde_json::to_string(&bound).unwrap_or_default();
         assert!(bound_json.contains("thread_id"));

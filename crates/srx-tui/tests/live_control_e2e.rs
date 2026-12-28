@@ -351,6 +351,7 @@ mod unix_tui_live_control_tests {
                                     action_digest: None,
                                     action_risk: None,
                                     payload_blake3: None,
+                                    assurance_ext: None,
                                 })
                                 .unwrap_or_default()
                             }

@@ -86,7 +86,7 @@ Seven gaps weaken preventive security in current Sharbh `Track A` (`v0.1.0`):
 
 * **G-1 (`SRX-ASSURE-01`):** Canonicalize tool arguments at `srx-agent` ingress. Scan them before `Cedar` policy evaluation and execution.
 * **G-2 (`SRX-ASSURE-02`):** Wrap untrusted diffs in data delimiters on `Bucket N` prompts. Keep `HEAD` pragmas intact.
-* **G-3 (`SRX-ASSURE-03`):** Negotiate `EXT_TAG_ASSURANCE_CARD` (`0x0008`) under `CapFlags::ASSURANCE_V1` (`1 << 34`). Keep `N-1`/`N-4` `v1` digests identical.
+* **G-3 (`SRX-ASSURE-03`):** Negotiate `EXT_TAG_ASSURANCE_CARD` (`0x0008`) under `CapFlags::ASSURANCE_V1` (`1 << 49`). Keep `N-1`/`N-4` `v1` digests identical.
 * **G-4 (`SRX-ASSURE-05`):** Scan commit blobs in `base..head` inside `srx-vcs`. Return `RangeScanOutcome::ResourceExhausted` (`HOLD`, exit `75`) on cap limits.
 * **G-5 (`SRX-ASSURE-06`):** Verify `SARIF 2.1.0` attestations against an external pinned `TrustRoot`. Reject replay nonces through `SqliteNonceReplayStore`.
 * **G-6 (`SRX-ASSURE-07`):** Enforce a fail-closed section allowlist in `ParsedWasmModule::parse` for the synthetic `i32` MVP subset.
@@ -185,17 +185,14 @@ This control adds zero `tree-sitter` grammars to `srx-index`, zero IPC opcodes, 
 
 #### `SRX-ASSURE-03` — Negotiated Approval Provenance
 
-Allocate `CapFlags::ASSURANCE_V1 = 1 << 34` and `EXT_TAG_ASSURANCE_CARD: u16 = 0x0008` in `crates/srx-proto/src/version.rs`.
-Add `CapFlags::ASSURANCE_V1` to `DaemonRuntime::DAEMON_SUPPORTED_CAPS` in `crates/srxd/src/lib.rs` so handshake negotiation retains bit `34`.
+Allocate `CapFlags::ASSURANCE_V1 = 1 << 49` and `EXT_TAG_ASSURANCE_CARD: u16 = 0x0008` in `crates/srx-proto/src/version.rs`.
+Add `CapFlags::ASSURANCE_V1` to `DaemonRuntime::DAEMON_SUPPORTED_CAPS` in `crates/srxd/src/lib.rs` so handshake negotiation retains bit `49`.
 
 | `CapFlags` Bit | Identifier | State |
 | :--- | :--- | :--- |
-| `0..=31` | Shipped flags through `COLLAB_LIVE_V1` (`1 << 31`) | Active in `crates/srx-proto/src/version.rs` |
-| `1 << 32` | `CapFlags::CHAT_STREAM_V1` | Prose-reserved (`design/workbench.md`) |
-| `1 << 33` | `CapFlags::PTY_CURSOR_V1` | Prose-reserved (`design/hardening.md`) |
-| `1 << 34` | `CapFlags::ASSURANCE_V1` | Allocated by this design |
-| `1 << 35..=36` | Unassigned | Free |
-| `1 << 37` | `CapFlags::MANDRH_HOST_V1` | Prose-reserved for `Mandrh` wing |
+| `0..=48` | Shipped flags through `CHAT_STREAM_V1` (`1 << 48`) | Active in `crates/srx-proto/src/version.rs` |
+| `1 << 49` | `CapFlags::ASSURANCE_V1` | Allocated by this design |
+| `1 << 50..=63` | Unassigned | Free |
 
 Encode `0x0008` with `flags = EXT_TLV_MUST_UNDERSTAND` (`0x01`), `postcard` payload, `MAX_ASSURANCE_CARD_EXT_BYTES = 256`, and `MAX_TAINT_ORIGIN_LABEL_BYTES = 128`.
 Single-card RPCs carry `0x0008` inside `RpcEnvelope::ext_bytes`.
@@ -217,7 +214,7 @@ Host and session status labels stay on `srx-kit` session state.
 * **Anti-strip check:** Use `ApprovalCard.tainted: bool` (`crates/srx-proto/src/surfaces.rs`) to detect absent `0x0008`.
   Reject `0x0008` without `ASSURANCE_V1` (`ProtoError::InvalidPayload("unexpected 0x0008 without ASSURANCE_V1")`).
   Reject `self.tainted == true` with `assurance_ext == None` when `ASSURANCE_V1` is active (`ProtoError::InvalidPayload("missing 0x0008 on tainted card")`).
-* **Disjoint tag test:** Assert unique `EXT_TAG_*` IDs across `version.rs` (`0x0001..=0x0006, 0x0008`) and `codec.rs` (`0x0010..=0x0013`).
+* **Disjoint tag test:** Assert unique `EXT_TAG_*` IDs across `version.rs` (`0x0001..=0x0008`) and `codec.rs` (`0x0010..=0x0013`).
 * **Surface ViewModel:** Create `crates/srx-kit/src/assurance.rs` outside `#[cfg(feature = "editor")]`-gated `overlay.rs`.
   Note: `--no-default-features` drops `editor` and `srx-proto/std` for `wasm32`, while `serde`, `serde_json`, `sha2`, and `thiserror` keep `std` enabled.
   Define `AssuranceBannerTone::{Passed, ReviewNeeded, Blocked}` and `AssuranceBannerViewModel { tone: AssuranceBannerTone, headline: String, detail: String, taint_label: Option<String> }` (`Debug, Clone, PartialEq, Eq, Serialize, Deserialize`).
@@ -436,10 +433,10 @@ Publish sample receipts from `srx audit verify-bundle` and `srx verify drill` (`
 
 ### Phase 1 — Wire, Custody, Audit, and UI Primitives
 
-* **Modify `crates/srx-proto/src/version.rs`:** Add `CapFlags::ASSURANCE_V1 = 1 << 34`.
+* **Modify `crates/srx-proto/src/version.rs`:** Add `CapFlags::ASSURANCE_V1 = 1 << 49`.
 * **Modify `crates/srxd/src/lib.rs`:** Add `CapFlags::ASSURANCE_V1` to `DaemonRuntime::DAEMON_SUPPORTED_CAPS`.
 * **Modify `crates/srx-proto/src/version.rs`:** Add `EXT_TAG_ASSURANCE_CARD: u16 = 0x0008` with `EXT_TLV_MUST_UNDERSTAND` (`0x01`).
-* **Modify `crates/srx-proto/src/version.rs` (tests):** Assert disjoint `EXT_TAG_*` IDs across `version.rs` (`0x0001..=0x0006, 0x0008`) and `codec.rs` (`0x0010..=0x0013`).
+* **Modify `crates/srx-proto/src/version.rs` (tests):** Assert disjoint `EXT_TAG_*` IDs across `version.rs` (`0x0001..=0x0008`) and `codec.rs` (`0x0010..=0x0013`).
 * **Modify `crates/srx-proto/src/surfaces.rs`:** Add `AssuranceCardExtV1`, `MAX_ASSURANCE_CARD_EXT_BYTES = 256`, `MAX_TAINT_ORIGIN_LABEL_BYTES = 128`, `validate`, `encode_tlv`, and `decode_tlv`.
 * **Modify `crates/srx-proto/src/surfaces.rs`:** Add `ApprovalCard::card_display_digest_for_caps(&self, caps, assurance_ext) -> Result<Sha256Digest, ProtoError>`. Enforce anti-strip with `self.tainted`.
 * **Modify `crates/srx-proto/src/daemon_rpc.rs`:** Add optional `assurance_exts: BTreeMap<[u8; 16], AssuranceCardExtV1>` to `CMD_APPROVAL_LIST` response.
@@ -488,8 +485,8 @@ Publish sample receipts from `srx audit verify-bundle` and `srx verify drill` (`
 
 | Phase | Crate / File | Test Name | Assertion |
 | :--- | :--- | :--- | :--- |
-| 1 | `srxd/src/lib.rs` | `capflags_assurance_v1_in_daemon_caps` | `ASSURANCE_V1 == 1 << 34`; present in `DaemonRuntime::DAEMON_SUPPORTED_CAPS`. |
-| 1 | `srx-proto/src/version.rs` | `ext_tag_disjoint_across_version_and_codec` | Unique IDs across `0x0001..=0x0006, 0x0008` and `0x0010..=0x0013`. |
+| 1 | `srxd/src/lib.rs` | `capflags_assurance_v1_in_daemon_caps` | `ASSURANCE_V1 == 1 << 49`; present in `DaemonRuntime::DAEMON_SUPPORTED_CAPS`. |
+| 1 | `srx-proto/src/version.rs` | `ext_tag_disjoint_across_version_and_codec` | Unique IDs across `0x0001..=0x0008` and `0x0010..=0x0013`. |
 | 1 | `srx-proto/src/surfaces.rs` | `card_digest_v1_compat_without_assurance_cap` | Omits `0x0008`; digest matches legacy `v1`. |
 | 1 | `srx-proto/src/surfaces.rs` | `card_digest_binds_0x0008_with_assurance_cap` | Label change alters digest; rejects unexpected or missing `0x0008`. |
 | 1 | `srx-proto/src/surfaces.rs` | `assurance_card_ext_rejects_bad_label_or_ver` | Rejects `schema_ver != 1`, `> 128 B`, `0x7F`, `\n`, and BiDi. |

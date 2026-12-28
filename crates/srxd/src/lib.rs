@@ -2249,7 +2249,8 @@ impl DaemonRuntime {
             | CapFlags::SHADOW_OUTBOX_V1.bits()
             | CapFlags::CONTEXT_IR_V1.bits()
             | CapFlags::LOCAL_RULES_V1.bits()
-            | CapFlags::CHAT_STREAM_V1.bits(),
+            | CapFlags::CHAT_STREAM_V1.bits()
+            | CapFlags::ASSURANCE_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -12785,5 +12786,11 @@ mod inline_edit_tests {
             let _ = std::fs::remove_dir_all(&root);
         }
         Ok(())
+    }
+
+    #[test]
+    fn capflags_assurance_v1_in_daemon_caps() {
+        assert!(DaemonRuntime::DAEMON_SUPPORTED_CAPS.contains(CapFlags::ASSURANCE_V1));
+        assert_eq!(CapFlags::ASSURANCE_V1.bits(), 1u64 << 49);
     }
 }

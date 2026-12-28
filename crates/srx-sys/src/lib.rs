@@ -68,9 +68,10 @@ pub use depot::{
     parse_manifest_capped, parse_revoked_key_fingerprints, stream_digest_pair,
 };
 pub use fs::{
-    ConfinedDir, NativeFs, ensure_clean_dir, ensure_private_dir, harden_regular_file_mode_0600,
-    open_new_private_file, open_regular_read_nofollow, read_regular_file_capped,
-    remove_regular_file_nofollow, validate_clean_dir_path, write_atomic_batch_under,
+    ConfinedDir, NativeFs, enforce_sqlite_sidecar_custody_0600, ensure_clean_dir,
+    ensure_private_dir, harden_regular_file_mode_0600, open_new_private_file,
+    open_regular_read_nofollow, read_regular_file_capped, remove_regular_file_nofollow,
+    validate_clean_dir_path, write_atomic_batch_under,
 };
 #[cfg(unix)]
 pub use fs::{UNIX_O_NOFOLLOW, UNIX_O_NONBLOCK};

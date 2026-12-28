@@ -737,6 +737,7 @@ mod unix_desktop_tests {
                                     action_digest: None,
                                     action_risk: None,
                                     payload_blake3: None,
+                                    assurance_ext: None,
                                 };
                                 serde_json::to_vec(&vec![ap]).unwrap_or_default()
                             }
@@ -763,6 +764,7 @@ mod unix_desktop_tests {
                                     action_digest: None,
                                     action_risk: None,
                                     payload_blake3: req.payload_blake3,
+                                    assurance_ext: None,
                                 };
                                 serde_json::to_vec(&ap).unwrap_or_default()
                             }

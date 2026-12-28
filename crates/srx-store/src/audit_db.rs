@@ -2670,6 +2670,9 @@ fn normalize_ext_jcs(raw: &str) -> Result<String, KernelError> {
     if canonical.contains(srx_kernel::FINOPS_EXT_JCS_KEY) {
         srx_kernel::FinOpsExtV1::extract_from_ext_jcs(&canonical)?;
     }
+    if canonical.contains(srx_kernel::ASSURANCE_EXT_JCS_KEY) {
+        srx_kernel::AssuranceExtV1::extract_from_ext_jcs(&canonical)?;
+    }
     Ok(canonical)
 }
 
@@ -3312,5 +3315,17 @@ mod finops_ext_tests {
 
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn audit_rejects_oversized_assurance_ext() {
+        let oversized = format!(
+            r#"{{"srx_assure_v1":{{"schema_ver":1,"control_id":"SRX-ASSURE-01","outcome":"deny","pad":"{}"}}}}"#,
+            "x".repeat(srx_kernel::MAX_ASSURANCE_EXT_JCS_BYTES)
+        );
+        assert!(normalize_ext_jcs(&oversized).is_err());
+        let valid =
+            r#"{"srx_assure_v1":{"schema_ver":1,"control_id":"SRX-ASSURE-01","outcome":"deny"}}"#;
+        assert!(normalize_ext_jcs(valid).is_ok());
     }
 }

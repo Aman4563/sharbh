@@ -2729,6 +2729,7 @@ fn safety_capsule_keyboard_navigation_and_morph_popover_home_end() {
             action_digest: None,
             action_risk: None,
             payload_blake3: None,
+            assurance_ext: None,
         },
         srx_proto::PendingApprovalRecord {
             id: "ap-2".to_owned(),
@@ -2742,6 +2743,7 @@ fn safety_capsule_keyboard_navigation_and_morph_popover_home_end() {
             action_digest: None,
             action_risk: None,
             payload_blake3: None,
+            assurance_ext: None,
         },
     ];
     view.shell.set_live_state_for_test(live);
@@ -3689,6 +3691,7 @@ fn non_reversible_approval_enforces_500ms_dwell_and_allows_immediate_deny() {
         action_digest: Some("0123456789abcdef".to_owned()),
         action_risk: Some("Non-Reversible".to_owned()),
         payload_blake3: None,
+        assurance_ext: None,
     };
     let mut live = view.shell.live_state().clone();
     live.approvals = vec![rec.clone()];
