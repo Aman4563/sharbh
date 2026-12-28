@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Records:** 37 (35 Accepted, 2 Proposed) | **Version:** `0.0.1`
+* **Records:** 38 (35 Accepted, 3 Proposed) | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -50,6 +50,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0035](./0035-protocols.md) | Live Multi-Protocol Runtime, Crate Walls, and Wave Staging | **Accepted** | `CapFlags::PROTOCOL_WAVE1_V1` (`1 << 39`), `CapFlags::PROTOCOL_WAVE2_V1` (`1 << 40`), disjoint `rpc_kind` protocol ranges, `SandboxProvider::spawn_piped`, clean-room `srx-mcp` (retiring `rmcp`), `srx-proxy` sole TLS/OAuth/OTLP egress wall, unified `srx-llm` `WireProtocol`, pure-Rust OTLP/HTTP JSON, `agent-client-protocol-schema` and `lsp-types` gated on `cargo deny check`, and Wave 0/1A/1B/2A/2B staging under `ADR-0034`. |
 | [ADR-0036](./0036-spaces.md) | Multi-Principal Team Spaces, Cross-Device Supervision, and Zero-SQLite BlindMailbox | **Accepted** | Separate multi-principal `SpaceMembershipDag` (`srx-kernel` `L0` re-exported by `srx-collab` `L2`), per-Space `0600` `srx-spaces.db` with `DbCustodyLock`, atomic `RemoveMemberAndRotate` with fresh DEK, two-level `O(N)` `X-Wing` wrap (`identity-pqc`), `PeerRole` mapping with `Cedar` `inv-18a`/`inv-18b`, frozen `SRX_MOBILE_ABI_VERSION = 1` via `ApprovalReceipt` digest folding and `ExtTlvEntry`, `0 B JS` `srx-web` risk-split edit-confirm with `form-action 'self'`, zero-SQLite time-rotated `0600` `srx-relay` `14 d` segments with `peek`/`ack`, `CapFlags::TEAM_SPACES_V1` (`1 << 46`), and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`). |
 | [ADR-0037](./0037-browser.md) | Split-Tier Browser Takeover and Mandrh Viewport Protocol | **Accepted** | Split-tier browser execution (`Static` default, opt-in `Tier A` out-of-process Chromium `Interop` with strict per-method CDP allowlist, hostile-default `Tier B` `Mandrh` `Tier1MicroVm` dirty-rect viewport stream), `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`), disjoint `VIEWPORT_RANGE` (`0x0DA0..=0x0DAF`), `Cedar` invariants `inv-19a`/`inv-19b`, `webview_action_digest_v2` payload/file binding, and persistent `0600` consumed-nonce custody in `srx-webview`. |
+| [ADR-0038](./0038-frontier.md) | Verified Execution, Hybrid Context Engine, and Local Zero-Gradient Rules | **Proposed** | `v0.2.0` Track A RFC for `B1 + B4 + Lean B2`, `CapFlags` `1 << 41..=44`, `FRONTIER_RANGE` (`0x0DB0..=0x0DBF`), `KERNEL_V14_DDL` (`replay_turns_v2`, `shadow_outbox`), `srx-proto` DTOs, `srxd/src/rpc_lanes.rs` lanes, `PtcVmCheckpoint` v2, and `Tier 1` `tests/*.rs` contracts. |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -101,6 +102,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0035](./0035-protocols.md) | Live Multi-Protocol Runtime, Crate Walls, and Wave Staging | **Accepted** | Clean-room `srx-mcp`, `srx-proxy` egress wall, unified `srx-llm` `WireProtocol`, pure-Rust OTLP/HTTP JSON, `ACP`/`LSP` wave staging | `Apache-2.0` | [design/protocols.md](../design/protocols.md) |
 | [ADR-0036](./0036-spaces.md) | Multi-Principal Team Spaces, Cross-Device Supervision, and Zero-SQLite BlindMailbox | **Accepted** | `SpaceMembershipDag` (`L0` re-exported in `L2`), `srx-spaces.db`, `RemoveMemberAndRotate`, `Cedar` `inv-18a`/`inv-18b`, `CapFlags::TEAM_SPACES_V1` (`1 << 46`), `0x0DC0..=0x0DCF` | `Apache-2.0` | [design/spaces.md](../design/spaces.md) |
 | [ADR-0037](./0037-browser.md) | Split-Tier Browser Takeover and Mandrh Viewport Protocol | **Accepted** | `Static`/`TierA`/`TierB` routing, `L4` `--remote-debugging-pipe` CDP allowlist, `Cedar` `inv-19a`/`inv-19b`, `v2` receipt + persistent nonce custody, `CapFlags::BROWSER_VIEWPORT_V1` (`1 << 47`), `0x0DA0..=0x0DAF` | `Apache-2.0` | [design/browser.md](../design/browser.md) |
+| [ADR-0038](./0038-frontier.md) | Verified Execution, Hybrid Context Engine, and Local Zero-Gradient Rules | **Proposed** | `B1+B4+Lean B2`, `CapFlags 1 << 41..=44`, `FRONTIER_RANGE` (`0x0DB0..=0x0DBF`), `KERNEL_V14_DDL`, `PtcVmCheckpoint` v2, `kv_prefix_leases`, `ContextIR` | `Apache-2.0` | [design/frontier.md](../design/frontier.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 
@@ -142,6 +144,8 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0034](./0034-rings.md) | `--strict` waits on Phase 1/Track H; `L2`–`L4` deferred past `CUJ 1` | `srx-proto::unicode`, `srx-sys` Unix flags, ratcheted `arch check` (`21` legacy edges) | `srx-proto`, `srx-sys`, `srx-xtask::arch`, `deny.toml` | Phase 1 `--strict` green and signed `CUJ 1` receipts |
 | [ADR-0035](./0035-protocols.md) | Retiring `rmcp` and gating `ACP`/`LSP` adds Wave 0-2B sequencing | `SandboxProvider::spawn_piped`, `srx-proxy` sole TLS/OAuth/OTLP wall, `cargo deny` gate | Clean-room `srx-mcp`, `srx-llm`, `srx-telemetry` | Wave 1A-2B live MCP, ACP, LSP, and OTLP/HTTP parity |
 | [ADR-0036](./0036-spaces.md) | `ExternalMutation` web step-up; `64`-seat cap pre-MLS; opt-in `identity-pqc` | `RemoveMemberAndRotate` fresh DEK, `peek`/`ack` `0600` segments, `DbCustodyLock`, `inv-18a`/`inv-18b` | `srx-kernel::collab::spaces`, `srx-collab` re-export, zero-SQLite `srx-relay` | Ordered Delivery Service for `RFC 9420` MLS above `64` seats |
+| [ADR-0037](./0037-browser.md) | Non-Linux hosts refuse `Tier B` without attested `Mandrh` endpoint | `--remote-debugging-pipe` CDP allowlist, persistent `0600` nonce custody, zero cookie copy | `srx-webview` static default, opt-in Chromium `Interop`, `Mandrh` `Tier1MicroVm` | macOS `bhyve` and Windows WHP `Tier1MicroVm` parity |
+| [ADR-0038](./0038-frontier.md) | `PtcVmCheckpoint` v2 rejects v1 checkpoints; marginal cache writes denied | `KERNEL_V14_DDL` `.pre-v14.bak`, `SpendReservationGuard` cap, `Degraded` LIFO gate | `srx-store`, `srx-kernel`, `srx-oracle`, `srx-verify`, `srx-wasm`, `srx-llm`, `srx-agent`, `srx-policy` | `v0.3.0` `B3` coordination and live apps RFC |
 
 ## Dependency Map to Normative Specs
 
@@ -183,6 +187,8 @@ flowchart LR
     ADR34["ADR-0034: Five-Layer ADE & Lean v0.1.0"] --> S34["L0-L4 + srx-proto::unicode + arch check"]
     ADR35["ADR-0035: Live Multi-Protocol Runtime"] --> S35["MCP + ACP + LSP + OTLP/HTTP + Wave 0-2B"]
     ADR36["ADR-0036: Team Spaces & BlindMailbox (Proposed)"] --> S36["SpaceMembershipDag + 14 d Segments + ABI v1"]
+    ADR37["ADR-0037: Split-Tier Browser Takeover"] --> S37["Tier A CDP + Tier B Mandrh + 0x0DA0..0x0DAF"]
+    ADR38["ADR-0038: Verified Exec & Context (Proposed)"] --> S38["KERNEL_V14 + Outbox + ContextIR + 0x0DB0..0x0DBF"]
 ```
 
 ## Cross-References

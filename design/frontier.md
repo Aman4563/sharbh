@@ -5,7 +5,7 @@
 * **Status:** Draft
 * **Date:** `2026-12-28`
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
-* **References:** [Design Index](./README.md) | [Five-Layer Architecture](./rings.md) | [Master Architecture](./architecture.md) | [Team Spaces](./spaces.md) | [Benchmarks](./benchmarks.md) | [Testing](./testing.md) | [Protocols](./protocols.md) | [Quota](./quota.md) | [Proof](./proof.md) | [Swarm](./swarm.md) | [ADR-0023](../adr/0023-benchmarks.md) | [ADR-0028](../adr/0028-testing.md) | [ADR-0032](../adr/0032-codemode.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0035](../adr/0035-protocols.md) | [ADR Index](../adr/README.md) | [Core Principles](../principles/README.md) | [Workspace Rules](../AGENTS.md)
+* **References:** [Design Index](./README.md) | [Five-Layer Architecture](./rings.md) | [Master Architecture](./architecture.md) | [Team Spaces](./spaces.md) | [Benchmarks](./benchmarks.md) | [Testing](./testing.md) | [Protocols](./protocols.md) | [Quota](./quota.md) | [Proof](./proof.md) | [Swarm](./swarm.md) | [ADR-0023](../adr/0023-benchmarks.md) | [ADR-0028](../adr/0028-testing.md) | [ADR-0032](../adr/0032-codemode.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0035](../adr/0035-protocols.md) | [ADR-0038](../adr/0038-frontier.md) | [ADR Index](../adr/README.md) | [Core Principles](../principles/README.md) | [Workspace Rules](../AGENTS.md)
 
 ---
 
@@ -271,7 +271,7 @@ flowchart LR
 
 ## Next Steps
 
-1. Finish Phase 0 (`v0.1.0` `L0+L1` fixes and `CUJ 1` `ADEMark` + `cagebench` Track B receipts) per `ADR-0034`.
-2. Draft the **`B1 + B4 + Lean B2`** RFC (**`ADR-0038`**, `CapFlags 1 << 41..=44`). Specify exact `KERNEL_V14_DDL`, `srx-proto` DTOs, `srxd/src/rpc_lanes.rs` lanes, and `Tier 1` `tests/*.rs` paths.
-   Include these four invariants in the `ADR-0038` checklist: `shadow_outbox` ignores untrusted MCP `readOnlyHint` and enforces `IdempotencyKey`; `srx-oracle` probe counts bind to `(campaign_id, task_id, suite_id)` with `Unverified::MutationTimeout`; `kv_prefix_leases` defines 5-min TTL breakeven math and `ShadowEval` caps spend under `SpendReservationGuard`; `PtcVmCheckpoint` v2 specifies LIFO unwind-failure `Degraded` transitions.
+1. Complete `CUJ 1` `ADEMark` and `cagebench` Track B receipts per `ADR-0034`. Phase 0 `L0+L1` hardening landed in commits `b8fc81d77` and `445bde463`.
+2. Promote the drafted **`B1 + B4 + Lean B2`** RFC ([ADR-0038](../adr/0038-frontier.md), `Status: Proposed`, `CapFlags 1 << 41..=44`, `0x0DB0..=0x0DBF`) to `Accepted` after `CUJ 1` receipts publish.
+   `ADR-0038` specifies `KERNEL_V14_DDL`, `srx-proto` DTOs, `srxd/src/rpc_lanes.rs` lanes, `Tier 1` `tests/*.rs` paths, and all four checklist invariants (`shadow_outbox`, `srx-oracle` probe caps + `Unverified::MutationTimeout`, `kv_prefix_leases` breakeven + `ShadowEval` spend cap, and `PtcVmCheckpoint` v2 LIFO unwind `Degraded` transitions).
 3. Draft the `B3` RFC after `v0.2.0` ships and `Tier1MicroVm` (or Linux `Tier2OsSandbox` netns) exists.
