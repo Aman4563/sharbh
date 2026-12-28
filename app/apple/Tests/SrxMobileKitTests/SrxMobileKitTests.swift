@@ -784,7 +784,7 @@ final class SrxMobileKitTests: XCTestCase {
             do {
                 _ = try await writable.shareDeltaThread(threadId: "thread-main", relayUrl: forbidden)
                 XCTFail("Expected proprietary cloud or SSRF refusal for \(forbidden)")
-            } catch let GatewayError.invalidUrl(_) {
+            } catch GatewayError.invalidUrl(_) {
                 // expected
             }
         }
@@ -1282,7 +1282,8 @@ final class SrxMobileKitTests: XCTestCase {
     }
 
     func testQuickCommandPaletteFilterAndApplyPatchKioskGuard() async throws {
-        XCTAssertEqual(QuickCommandPalette.filter("").count, 6)
+        XCTAssertEqual(QuickCommandPalette.filter("").count, 7)
+        XCTAssertEqual(QuickCommandPalette.filter("roam").map(\.id), ["roam"])
         XCTAssertEqual(QuickCommandPalette.filter("quota").map(\.id), ["quota"])
         XCTAssertEqual(QuickCommandPalette.filter("diff").map(\.id), ["diff"])
 
