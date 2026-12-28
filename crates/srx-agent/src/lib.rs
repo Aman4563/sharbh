@@ -77,6 +77,7 @@ pub use goal::{
 };
 pub use ingress::{
     CONTENT_VALUE_KEYS, MAX_TOOL_ARGS_BYTES, build_ingress_denial_ext_jcs, canonicalize_tool_args,
+    validate_tool_call_identity,
 };
 pub use ipc::{AgentIpcClient, default_worker_sock};
 pub use loop_exec::{

@@ -67,6 +67,26 @@ fn scan_value(value: &Value, parent_key: Option<&str>) -> Result<(), AgentError>
     }
 }
 
+fn validate_identity_field(field: &str, raw: &str) -> Result<(), AgentError> {
+    if raw.is_empty()
+        || raw.len() > 128
+        || raw.trim() != raw
+        || has_forbidden_unicode(raw, UnicodeScanMode::StrictIdentifier)
+    {
+        return Err(AgentError::PolicyDenied {
+            reason: format!("SRX-ASSURE-01: invalid tool call {field}"),
+        });
+    }
+    Ok(())
+}
+
+/// Validates tool-call `id` and `name` against length, trim, and strict control/Unicode rules.
+pub fn validate_tool_call_identity(id: &str, name: &str) -> Result<(), AgentError> {
+    validate_identity_field("id", id)?;
+    validate_identity_field("name", name)?;
+    Ok(())
+}
+
 /// Validates and canonicalizes a tool-call JSON object before `Cedar` policy evaluation and execution.
 pub fn canonicalize_tool_args(raw_json: &str) -> Result<String, AgentError> {
     if raw_json.len() > MAX_TOOL_ARGS_BYTES {
@@ -119,6 +139,17 @@ mod tests {
         assert!(canonicalize_tool_args("{\"cmd\":\"a\u{E0001}b\"}").is_err());
         assert!(canonicalize_tool_args("{\"a\u{200D}b\":\"ok\"}").is_err());
         assert!(canonicalize_tool_args("{\"path\":\"/tmp/a\u{200D}b\"}").is_err());
+        assert!(canonicalize_tool_args(r#"{"cmd":"ls\u0000"}"#).is_err());
+        assert!(canonicalize_tool_args(r#"{"cmd":"\u001b[31mls"}"#).is_err());
+        assert!(canonicalize_tool_args(r#"{"content":"ok\u0000"}"#).is_err());
+        assert!(canonicalize_tool_args(r#"{"content":"ok\u001b[31m"}"#).is_err());
+
+        assert!(validate_tool_call_identity("call-1", "read_file").is_ok());
+        assert!(validate_tool_call_identity("", "read_file").is_err());
+        assert!(validate_tool_call_identity("call-1", "").is_err());
+        assert!(validate_tool_call_identity(&"x".repeat(129), "read_file").is_err());
+        assert!(validate_tool_call_identity("call-1", "read\u{202E}file").is_err());
+        assert!(validate_tool_call_identity("call\n1", "read_file").is_err());
     }
 
     #[test]

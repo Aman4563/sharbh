@@ -3509,12 +3509,25 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
                 });
             }
 
-            let raw_args = serde_json::to_string(&call.arguments).unwrap_or_default();
-            match crate::ingress::canonicalize_tool_args(&raw_args) {
-                Ok(canon) => {
-                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&canon) {
-                        call.arguments = val;
-                    }
+            let ingress_res = crate::ingress::validate_tool_call_identity(&call.id, &call.name)
+                .and_then(|()| {
+                    let raw_args = serde_json::to_string(&call.arguments).map_err(|e| {
+                        AgentError::PolicyDenied {
+                            reason: format!("SRX-ASSURE-01: serialize tool args failed: {e}"),
+                        }
+                    })?;
+                    let canon = crate::ingress::canonicalize_tool_args(&raw_args)?;
+                    serde_json::from_str::<serde_json::Value>(&canon).map_err(|e| {
+                        AgentError::PolicyDenied {
+                            reason: format!(
+                                "SRX-ASSURE-01: canonical tool args re-parse failed: {e}"
+                            ),
+                        }
+                    })
+                });
+            match ingress_res {
+                Ok(val) => {
+                    call.arguments = val;
                 }
                 Err(err) => {
                     let ext_jcs =
