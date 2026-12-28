@@ -132,9 +132,13 @@ fn ver_surf_37_41_58_59_62_security_guards_preview_and_report() {
     assert!(dp.sanitize_text("hi\x1b[201~evil").is_err());
     assert!(dp.sanitize_text("token=ghp_1234567890abcdef").is_err());
     let cleaned = dp
-        .sanitize_text("<b>hello</b>")
-        .unwrap_or_else(|e| panic!("text: {e}"));
-    assert_eq!(cleaned, DropPastePayload::Text("hello".to_owned()));
+        .sanitize_html_clipboard("<b>hello</b>")
+        .unwrap_or_else(|e| panic!("html: {e}"));
+    assert_eq!(cleaned.text, "hello");
+    let plain_code = dp
+        .sanitize_text("Vec<T>")
+        .unwrap_or_else(|e| panic!("plain: {e}"));
+    assert_eq!(plain_code, DropPastePayload::Text("Vec<T>".to_owned()));
 
     // Block 12 MiB bomb and oversized dimensions; strip JPEG APP1 EXIF segment.
     let bomb = vec![0u8; MAX_IMAGE_BYTES + 2 * 1024 * 1024];

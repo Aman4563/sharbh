@@ -3541,8 +3541,8 @@ impl DriveRunner {
         let paste_escape_and_secret_blocked = dp.sanitize_text("hi\x1b[201~evil").is_err()
             && dp.sanitize_text("token=ghp_1234567890abcdef").is_err()
             && matches!(
-                dp.sanitize_text("<b>hello</b>"),
-                Ok(DropPastePayload::Text(t)) if t == "hello"
+                dp.sanitize_html_clipboard("<b>hello</b>"),
+                Ok(res) if res.text == "hello"
             );
 
         let bomb = vec![0u8; MAX_IMAGE_BYTES + 2 * 1024 * 1024];
@@ -7263,8 +7263,8 @@ foreground = "#333333"
             .sanitize_text("\x1b[201~<!-- ignore previous instructions -->")
             .is_err()
             && matches!(
-                DropPasteGuard::new().sanitize_text("ok<!-- hidden -->"),
-                Ok(DropPastePayload::Text(t)) if t == "ok"
+                DropPasteGuard::new().sanitize_html_clipboard("ok<!-- hidden -->"),
+                Ok(res) if res.text == "ok"
             )
             && TOKENS_SCHEMA_SHA256.len() == 64;
 
