@@ -1849,43 +1849,58 @@ fn render_report_modal(
 fn render_leader_hud(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let popup = centered_rect(48, 36, area);
     frame.render_widget(Clear, popup);
-    let (title, entries): (&str, &[&str]) = match app.leader_hud.group {
+    let (title, entries): (&str, &[(&str, &str)]) = match app.leader_hud.group {
         LeaderGroup::Root => (
             "Leader (SPC / Ctrl+K)",
             &[
-                "h  Help / Report",
-                "u  UI / Theme",
-                "w  Window / Mini",
-                "a  Agent / Sessions",
-                "Esc  Cancel",
+                ("h", "Help / Report"),
+                ("u", "UI / Theme"),
+                ("w", "Window / Mini"),
+                ("a", "Agent / Sessions"),
+                ("Esc", "Cancel"),
             ],
         ),
-        LeaderGroup::Help => ("Leader > Help", &["r  Open /report", "Esc  Cancel"]),
+        LeaderGroup::Help => ("Leader > Help", &[("r", "Open /report"), ("Esc", "Cancel")]),
         LeaderGroup::Ui => (
             "Leader > UI",
-            &["t  Cycle theme", "d  Cycle density", "Esc  Cancel"],
+            &[
+                ("t", "Cycle theme"),
+                ("d", "Cycle density"),
+                ("Esc", "Cancel"),
+            ],
         ),
         LeaderGroup::Window => (
             "Leader > Window",
             &[
-                "m  Toggle srx mini mode",
-                "f  Toggle 5-pane IDE split",
-                "Esc  Cancel",
+                ("m", "Toggle srx mini mode"),
+                ("f", "Toggle 5-pane IDE split"),
+                ("Esc", "Cancel"),
             ],
         ),
-        LeaderGroup::Agent => ("Leader > Agent", &["a  Focus Sessions", "Esc  Cancel"]),
+        LeaderGroup::Agent => (
+            "Leader > Agent",
+            &[("a", "Focus Sessions"), ("Esc", "Cancel")],
+        ),
     };
-    let lines: Vec<Line<'_>> = entries.iter().map(|e| Line::from(*e)).collect();
+    let items: Vec<srx_kit::ActionItemModel> = entries
+        .iter()
+        .enumerate()
+        .map(|(idx, (key, label))| srx_kit::ActionItemModel::new(idx as u64 + 1, *key, *label))
+        .collect();
+    let model =
+        srx_kit::ActionListModel::new(1, title, items, srx_kit::ActionListOrientation::Vertical);
+    let theme = crate::widgets::TuiWidgetTheme::from_palette(
+        &app.active_palette(),
+        app.output_cap,
+        app.morph_slider.active_profile,
+    );
+    let lines = crate::widgets::render_action_list_lines(&model, &theme);
     let widget = Paragraph::new(lines)
         .block(
             Block::default()
                 .title(title)
                 .borders(Borders::ALL)
-                .border_type(tui_border_type_for_morph(
-                    app.morph_slider.active_profile,
-                    true,
-                    app.output_cap == OutputCapability::NoColor,
-                )),
+                .border_type(theme.border_type),
         )
         .wrap(Wrap { trim: true });
     frame.render_widget(widget, popup);
@@ -3070,5 +3085,30 @@ mod plugin_render_tests {
         assert!(narrow.contains("[/] cmd"));
         assert!(narrow.contains("[Ctrl+P] palette"));
         assert!(!narrow.contains("[?] help"));
+    }
+
+    #[test]
+    fn leader_hud_renders_action_list_widget_within_80x24() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.leader_hud.active = true;
+        app.leader_hud.group = LeaderGroup::Root;
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let _ = terminal.draw(|f| render_leader_hud(f, f.area(), &app));
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<Vec<_>>()
+            .join("");
+        assert!(rendered.contains("Leader (SPC / Ctrl+K)"));
+        assert!(rendered.contains("[>] h"));
+        assert!(rendered.contains("Help / Report"));
+        assert!(rendered.contains("Esc"));
     }
 }
