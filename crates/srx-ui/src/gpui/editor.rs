@@ -2741,6 +2741,40 @@ impl SharbhDesktopView {
         Ok(count)
     }
 
+    /// Replaces all project search matches across workspace files via [`srx_editor::MultiBuffer`].
+    pub fn replace_all_in_project_workspace(
+        &mut self,
+    ) -> Result<srx_editor::ReplaceReport, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if self.workspace.workspace_search_query.is_empty() {
+            return Err(SurfaceError::Platform(
+                "project search query is empty".to_owned(),
+            ));
+        }
+        if self.workspace.workspace_search_matches.is_empty() {
+            let _ = self.workspace.search_workspace()?;
+        }
+        self.workspace.project_replace_case_sensitive =
+            self.workspace.workspace_search_case_sensitive;
+        self.workspace.multibuffer = None;
+        let repl = self.editor_replace_buf.clone();
+        let report = self.workspace.replace_all_in_project(&repl, kiosk)?;
+        if report.replacements > 0 {
+            let _ = self.zed_collab.on_local_edit();
+            self.refresh_active_code_lenses();
+            self.notify_lsp_did_change_if_active();
+            self.mark_region_dirty(PartRegion::MainStage);
+        }
+        self.status_message = format!(
+            "Replaced {} match(es) across {} file(s) in project.",
+            report.replacements, report.buffers_modified
+        );
+        Ok(report)
+    }
+
     /// Opens Goto Anything pre-seeded with `@` for Goto Symbol (`Primary+R`).
     pub fn open_goto_symbol(&mut self) {
         self.active_stage_overlay = None;

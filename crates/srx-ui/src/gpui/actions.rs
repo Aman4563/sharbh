@@ -140,6 +140,8 @@ impl SharbhDesktopView {
             ("LSP: Apply Code Action", "Apply", "check"),
             ("LSP: Document Symbols", "Cmd+Shift+O", "list"),
             ("LSP: Workspace Symbols", "Cmd+Alt+O", "list"),
+            ("Search: Project Search", "Cmd+Shift+F", "search"),
+            ("Search: Replace All in Project", "Replace", "search"),
             ("LSP: Format Document", "Shift+Alt+F", "code"),
             ("LSP: Dismiss Popups", "LSP", "x"),
             ("Preview: PDF Next Page", "Preview", "chevron-right"),
@@ -680,6 +682,14 @@ impl SharbhDesktopView {
             }
             "LSP: Workspace Symbols" => {
                 let res = self.execute_palette_action("lsp: workspace symbols");
+                self.apply_action_status(res);
+            }
+            "Search: Project Search" => {
+                let res = self.execute_palette_action("search: project");
+                self.apply_action_status(res);
+            }
+            "Search: Replace All in Project" => {
+                let res = self.execute_palette_action("search: replace all in project");
                 self.apply_action_status(res);
             }
             "LSP: Format Document" => {
@@ -1848,6 +1858,19 @@ impl SharbhDesktopView {
             }
             "editor: replace all" => {
                 let _ = self.replace_all_in_active_doc()?;
+            }
+            "search: project" => {
+                self.sidebar_collapsed = false;
+                self.active_input = crate::gpui_app::InputTarget::WorkspaceSearch;
+                if !self.workspace.workspace_search_query.is_empty() {
+                    let _ = self.run_workspace_search()?;
+                } else {
+                    self.status_message =
+                        "Project search focused (type query and press Enter).".to_owned();
+                }
+            }
+            "search: replace all in project" => {
+                let _ = self.replace_all_in_project_workspace()?;
             }
             "editor: convert indentation to spaces" => {
                 let _ = self.convert_active_indentation(true)?;

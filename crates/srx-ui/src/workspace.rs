@@ -3134,7 +3134,22 @@ impl WorkspaceWorkbenchState {
         };
         let mut files = BTreeMap::new();
         for hit in &self.workspace_search_matches {
-            if files.contains_key(&hit.rel_path) || is_sensitive_search_path(&hit.rel_path) {
+            if files.contains_key(&hit.rel_path)
+                || is_sensitive_search_path(&hit.rel_path)
+                || is_protected_write_path_for_human(&hit.rel_path)
+            {
+                continue;
+            }
+            if let Some(doc) = self
+                .active_doc
+                .as_ref()
+                .filter(|d| d.rel_path == hit.rel_path)
+                .or_else(|| self.open_docs.get(&hit.rel_path))
+                && let Ok(text) = doc
+                    .buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
+            {
+                files.insert(hit.rel_path.clone(), text);
                 continue;
             }
             if let Ok(target) = resolve_confined_path(root, &hit.rel_path)
@@ -3167,20 +3182,56 @@ impl WorkspaceWorkbenchState {
         if self.multibuffer.is_none() {
             self.build_multibuffer_from_search();
         }
-        let Some(ref mut mb) = self.multibuffer else {
-            return Ok(ReplaceReport::default());
+        let (report, updated_buffers) = {
+            let Some(ref mut mb) = self.multibuffer else {
+                return Ok(ReplaceReport::default());
+            };
+            let report = mb
+                .replace_all_in_multibuffer(
+                    &self.workspace_search_query,
+                    replacement,
+                    ReplaceOptions {
+                        case_sensitive: self.project_replace_case_sensitive,
+                        whole_word: self.project_replace_whole_word,
+                        preserve_case: self.project_replace_preserve_case,
+                    },
+                )
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            let mut updated = Vec::new();
+            for (buf_id, rel_path) in mb.dirty_buffers() {
+                if let Some(buf) = mb.buffer(buf_id).cloned() {
+                    updated.push((rel_path, buf));
+                }
+                mb.clear_dirty(buf_id);
+            }
+            (report, updated)
         };
-        let report = mb
-            .replace_all_in_multibuffer(
-                &self.workspace_search_query,
-                replacement,
-                ReplaceOptions {
-                    case_sensitive: self.project_replace_case_sensitive,
-                    whole_word: self.project_replace_whole_word,
-                    preserve_case: self.project_replace_preserve_case,
-                },
-            )
-            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        for (rel_path, updated_buf) in updated_buffers {
+            if is_protected_write_path_for_human(&rel_path) {
+                continue;
+            }
+            if let Some(doc) = self
+                .active_doc
+                .as_mut()
+                .filter(|d| d.rel_path == rel_path)
+            {
+                doc.buffer = updated_buf;
+                doc.dirty = true;
+                doc.refresh_derived();
+                self.sync_active_doc_into_map();
+            } else if let Some(doc) = self.open_docs.get_mut(&rel_path) {
+                doc.buffer = updated_buf;
+                doc.dirty = true;
+                doc.refresh_derived();
+            } else if let Some(ref root) = self.root {
+                let mut doc = EditorDocument::open_confined(root, &rel_path)?;
+                doc.buffer = updated_buf;
+                doc.dirty = true;
+                doc.refresh_derived();
+                self.open_docs.insert(rel_path.clone(), doc);
+            }
+            self.splits.root.set_dirty_all(&rel_path, true);
+        }
         Ok(report)
     }
 
@@ -3225,6 +3276,7 @@ impl WorkspaceWorkbenchState {
 
     /// Runs bounded two-pass workspace search via `srx-editor` and skips sensitive paths.
     pub fn search_workspace(&mut self) -> Result<usize, SurfaceError> {
+        self.multibuffer = None;
         if self.workspace_search_query.is_empty() {
             self.workspace_search_matches.clear();
             self.workspace_search_stats = WorkspaceSearchStats::default();
@@ -3294,6 +3346,7 @@ impl WorkspaceWorkbenchState {
         self.workspace_search_matches.clear();
         self.workspace_search_stats = WorkspaceSearchStats::default();
         self.workspace_search_truncated = false;
+        self.multibuffer = None;
     }
 
     /// Advances to the next match in the active document, selects it, and centers the viewport.

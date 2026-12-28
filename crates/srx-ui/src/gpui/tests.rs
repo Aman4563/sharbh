@@ -7927,3 +7927,90 @@ fn workbench_live_timeline_toggle_palette_shortcuts_and_backend_state() {
     view.selected_backend_id = Some("local".to_owned());
     assert_eq!(view.selected_backend_id.as_deref(), Some("local"));
 }
+
+#[test]
+fn zed_phase27_project_search_multibuffer_replace_and_kiosk_guard() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p27a-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(dir.join(".githooks"));
+    let _ = std::fs::write(dir.join("main.rs"), "fn needle_one() { needle_one(); }\n");
+    let _ = std::fs::write(dir.join("util.rs"), "pub fn call() { needle_one(); }\n");
+    let _ = std::fs::write(dir.join(".githooks/pre-commit"), "echo needle_one\n");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.sidebar_collapsed = true;
+    assert!(view.open_workspace_file("main.rs").is_ok());
+    assert!(view.execute_palette_action("search: project").is_ok());
+    assert!(!view.sidebar_collapsed);
+    assert_eq!(view.active_input, InputTarget::WorkspaceSearch);
+
+    view.workspace.workspace_search_query = "needle_one".to_owned();
+    assert_eq!(view.run_workspace_search(), Ok(3));
+    assert!(
+        view.workspace
+            .workspace_search_matches
+            .iter()
+            .all(|m| m.rel_path != ".githooks/pre-commit")
+    );
+
+    view.editor_replace_buf = "target_two".to_owned();
+    assert!(
+        view.execute_palette_action("search: replace all in project")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("fn target_two() { target_two(); }\n")
+    );
+    assert!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| d.dirty)
+    );
+    let util_doc = view
+        .workspace
+        .open_docs
+        .get("util.rs")
+        .unwrap_or_else(|| panic!("expected util.rs loaded into open_docs"));
+    assert!(util_doc.dirty);
+    assert_eq!(
+        util_doc.buffer.line_utf8(0).as_deref(),
+        Some("pub fn call() { target_two(); }\n")
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".githooks/pre-commit")).unwrap_or_default(),
+        "echo needle_one\n"
+    );
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.workspace.workspace_search_query = "needle_one".to_owned();
+    kiosk.editor_replace_buf = "target_two".to_owned();
+    assert!(matches!(
+        kiosk.execute_palette_action("search: replace all in project"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

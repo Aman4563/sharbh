@@ -1129,6 +1129,163 @@ pub fn render_rail(
                 )
                 .child(filters)
                 .child(file_list),
+        )
+        .when(
+            view.active_input == InputTarget::WorkspaceSearch
+                || !view.workspace.workspace_search_query.is_empty()
+                || !view.workspace.workspace_search_matches.is_empty(),
+            |el| {
+                let match_count = view.workspace.workspace_search_matches.len();
+                let cs = view.workspace.workspace_search_case_sensitive;
+                let query_summary = if view.editor_replace_buf.is_empty() {
+                    format!("Query: {}", view.workspace.workspace_search_query)
+                } else {
+                    format!(
+                        "Query: {} -> {}",
+                        view.workspace.workspace_search_query, view.editor_replace_buf
+                    )
+                };
+                let mut hits = div().flex().flex_col().gap_0p5();
+                for (idx, hit) in view
+                    .workspace
+                    .workspace_search_matches
+                    .iter()
+                    .take(16)
+                    .enumerate()
+                {
+                    let label = format!("{}:{} {}", hit.rel_path, hit.line, hit.preview.trim());
+                    hits = hits.child(
+                        div()
+                            .id(SharedString::from(format!("rail-search-hit-{idx}")))
+                            .debug_selector(move || format!("rail-search-hit-{idx}"))
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(row_r))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_secondary))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let res = this.open_workspace_search_hit(idx);
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child(label),
+                    );
+                }
+                el.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .pt_2()
+                        .border_t_1()
+                        .border_color(rgba8(border))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .px_2()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgba8(chrome.fg_muted))
+                                        .child(format!("PROJECT SEARCH ({match_count})")),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .id("rail-search-case")
+                                                .debug_selector(|| "rail-search-case".to_owned())
+                                                .px_1()
+                                                .py_0p5()
+                                                .rounded(px(chip_r))
+                                                .bg(rgba8(chrome.bg_recessed))
+                                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                .text_xs()
+                                                .text_color(rgba8(if cs {
+                                                    chrome.accent_primary
+                                                } else {
+                                                    chrome.fg_muted
+                                                }))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let _ = this.toggle_workspace_search_case();
+                                                    cx.notify();
+                                                }))
+                                                .child("Aa"),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("rail-search-run")
+                                                .debug_selector(|| "rail-search-run".to_owned())
+                                                .px_1()
+                                                .py_0p5()
+                                                .rounded(px(chip_r))
+                                                .bg(rgba8(chrome.bg_recessed))
+                                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                .text_xs()
+                                                .text_color(rgba8(chrome.accent_primary))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let res =
+                                                        this.run_workspace_search().map(|_| ());
+                                                    this.apply_action_status(res);
+                                                    cx.notify();
+                                                }))
+                                                .child("Run"),
+                                        )
+                                        .when(!kiosk && match_count > 0, |actions| {
+                                            actions.child(
+                                                div()
+                                                    .id("rail-search-replace-all")
+                                                    .debug_selector(|| {
+                                                        "rail-search-replace-all".to_owned()
+                                                    })
+                                                    .px_1()
+                                                    .py_0p5()
+                                                    .rounded(px(chip_r))
+                                                    .bg(rgba8(chrome.bg_recessed))
+                                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                    .text_xs()
+                                                    .text_color(rgba8(chrome.accent_primary))
+                                                    .cursor_pointer()
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        let res = this
+                                                            .replace_all_in_project_workspace()
+                                                            .map(|_| ());
+                                                        this.apply_action_status(res);
+                                                        cx.notify();
+                                                    }))
+                                                    .child("Replace All"),
+                                            )
+                                        }),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .px_2()
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_muted))
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(query_summary),
+                        )
+                        .child(hits),
+                )
+            },
         );
 
     let health_col = if live.connected {
