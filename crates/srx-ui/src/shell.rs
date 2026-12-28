@@ -603,16 +603,27 @@ impl DesktopShell {
     /// Returns active semantic posture badges (`AIRGAP:LOCAL`, `BLE:ACTIVE`, `MESH:*`).
     pub fn posture_badges(&self) -> Vec<String> {
         let mut badges = Vec::new();
-        if self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal {
+        let airgap_local = self.airgap_view.egress_tier == srx_proto::EgressTier::AirgapLocal;
+        if airgap_local {
             badges.push(srx_kit::AIRGAP_BADGE_LOCAL.to_owned());
         }
-        if self.proximity_view.radio_active && !self.proximity_view.badge_label.is_empty() {
+        if !airgap_local
+            && self.proximity_view.radio_active
+            && !self.proximity_view.badge_label.is_empty()
+        {
             badges.push(self.proximity_view.badge_label.clone());
+            if self.proximity_view.transport_mode.is_some()
+                && let Some(spool) = self.dtn_spool_summary()
+            {
+                badges.push(spool);
+            }
         }
-        if let Some(ref frontier) = self.optical_frontier {
+        if let Some(ref frontier) = self.optical_frontier
+            && frontier.validate().is_ok()
+        {
             badges.push(frontier.summary_line());
         }
-        if let Some(label) = self.mesh_banner.badge_label() {
+        if !airgap_local && let Some(label) = self.mesh_banner.badge_label() {
             badges.push(label);
         }
         if let Some(label) = self.identity_view.badge_label() {

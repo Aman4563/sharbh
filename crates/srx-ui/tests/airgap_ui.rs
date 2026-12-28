@@ -87,6 +87,16 @@ fn desktop_shell_enforces_posture_badges_and_airgap_override() {
         Some("[BLE:L2CAP] q=5 ctrl=2 bulk=3 tomb=1")
     );
     assert_eq!(shell.dtn_telemetry_wire(), Ok(wire));
+    assert!(
+        shell
+            .posture_badges()
+            .contains(&PROXIMITY_BADGE_ACTIVE.to_owned())
+    );
+    assert!(
+        shell
+            .posture_badges()
+            .contains(&"[BLE:L2CAP] q=5 ctrl=2 bulk=3 tomb=1".to_owned())
+    );
     assert!(shell.apply_dtn_telemetry_wire(&wire[..16]).is_err());
     let mut bad_mode = wire;
     bad_mode[0] = 9;
@@ -216,7 +226,10 @@ fn ui_daemon_bridge_polls_egress_and_proximity_status_live()
     shell.set_proximity_view(snap.proximity_view);
     assert_eq!(
         shell.posture_badges(),
-        vec![PROXIMITY_BADGE_ACTIVE.to_owned()]
+        vec![
+            PROXIMITY_BADGE_ACTIVE.to_owned(),
+            "[BLE:GATT] q=0 ctrl=0 bulk=0 tomb=0".to_owned(),
+        ]
     );
     Ok(())
 }
@@ -486,5 +499,33 @@ fn desktop_shell_preserves_zero_rf_optical_frontier_across_airgap_and_rejects_in
     shell.clear_optical_frontier();
     assert!(shell.optical_frontier_summary().is_none());
     assert!(!shell.posture_badges().iter().any(|b| b.contains("[QR:")));
+
+    // Direct pub-field mutation under AirgapLocal fails closed in posture_badges().
+    shell.proximity_view = ProximitySurfaceView::active(1_800, None).with_dtn_telemetry(
+        Some("l2cap_coc".to_owned()),
+        5,
+        2,
+        3,
+        1,
+    );
+    shell.optical_frontier = Some(srx_kit::OpticalFrontierSurfaceView {
+        workspace_id: "ws<script>".to_owned(),
+        repo_head_short: "deadbeef".to_owned(),
+        frame_count: 1,
+        signature_verified: true,
+        airgap_enforced: true,
+    });
+    shell.mesh_banner = srx_kit::MeshBannerState {
+        enabled: true,
+        paused_until_ns: None,
+        hold_reason: None,
+        peers: vec![srx_kit::MeshPeerBadge {
+            peer_short_id: "peer-1".to_owned(),
+            trust_tier: srx_proto::MeshTrustTier::PersonalFleet,
+            online: true,
+            active_device: Some("gpu".to_owned()),
+        }],
+    };
+    assert_eq!(shell.posture_badges(), vec![AIRGAP_BADGE_LOCAL.to_owned()]);
     Ok(())
 }
