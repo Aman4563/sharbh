@@ -1455,7 +1455,7 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let popup = if app.overlay == crate::app::TuiOverlay::Identity {
         centered_rect(72, 72, area)
     } else if app.overlay == crate::app::TuiOverlay::Settings {
-        modal_rect_for_lines(area, 76, 16)
+        modal_rect_for_lines(area, 76, 17)
     } else {
         centered_rect(64, 52, area)
     };
@@ -1527,6 +1527,11 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     "BYO Quota Telemetry: {}",
                     app.settings_model.show_byo_quota_telemetry
                 )),
+                Line::from(format!(
+                    "Work Mode: {} | Browser Tab Muted: {}",
+                    app.scrub_text(&app.settings_model.work_mode),
+                    app.settings_model.browser_tab_muted
+                )),
                 Line::from("--- Pi Roam Parity (12 Settings) ---"),
                 Line::from(format!(
                     "Start App: {} | Chat Mode: {} | Detail: {} | Zoom: {}%",
@@ -1550,7 +1555,7 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     app.settings_model.roam_onboarding_completed
                 )),
                 Line::from(
-                    "Edit: /settings set <thread_provider|thread_env|prompt_delivery|auto_checkpoint|pr_base|port|port_offset|hooks_blocked|device_approval|byo_quota|roam_*> <val>",
+                    "Edit: /settings set <thread_provider|thread_env|prompt_delivery|auto_checkpoint|pr_base|port|port_offset|hooks_blocked|device_approval|byo_quota|work_mode|browser_tab_muted|roam_*> <val>",
                 ),
             ],
         ),
@@ -3055,6 +3060,30 @@ mod plugin_render_tests {
         assert!(rendered.contains("Total tokens: 32000"));
         assert!(rendered.contains("Context Budget"));
         assert!(rendered.contains("["));
+    }
+
+    #[test]
+    fn settings_overlay_displays_work_mode_and_browser_tab_muted() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.overlay = crate::app::TuiOverlay::Settings;
+        app.settings_model.work_mode = "knowledge_work".to_owned();
+        app.settings_model.browser_tab_muted = true;
+        let backend = TestBackend::new(100, 30);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<Vec<_>>()
+            .join("");
+        assert!(rendered.contains("Work Mode: knowledge_work"));
+        assert!(rendered.contains("Browser Tab Muted: true"));
     }
 
     #[test]

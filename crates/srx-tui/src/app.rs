@@ -2560,7 +2560,7 @@ impl TuiApp {
             }
             "/help" => {
                 self.push_chat_line(
-                    "Commands: /plan /fast /goal /compact /btw /diff /agents /tools /swarm /thread /model /handoff /checkpoint /checkpoints /queue /revert /commit /push /pr /connect /schedule /fork /learn /grill-me /add-dir /usage /quota /accounts /config /plugin /marketplace /browser /media /place /thing /invite /roles /inbox /canvas /steps /info /chatmode /presence /roam-handoff /search-msg /onboard /apply /plugins /docs /clear /exit",
+                    "Commands: /plan /fast /goal /compact /btw /diff /agents /tools /swarm /thread /model /handoff /checkpoint /checkpoints /queue /revert /commit /push /pr /connect /schedule /fork /learn /grill-me /add-dir /usage /quota /accounts /config /plugin /marketplace /browser /media /design /place /thing /invite /roles /inbox /canvas /steps /info /chatmode /presence /roam-handoff /search-msg /onboard /apply /plugins /docs /clear /exit",
                 );
                 SlashCommandResult::ShowHelp
             }

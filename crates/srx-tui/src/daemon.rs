@@ -1497,6 +1497,8 @@ impl DaemonBridge {
             app.settings_model.roam_widgets_sandbox_only = s.roam_widgets_sandbox_only;
             app.settings_model.roam_backup_target = s.roam_backup_target;
             app.settings_model.roam_onboarding_completed = s.roam_onboarding_completed;
+            app.settings_model.work_mode = s.work_mode;
+            app.settings_model.browser_tab_muted = s.browser_tab_muted;
         }
         if let Ok(bytes) = client.call_raw(srx_proto::rpc_kind::CMD_QUOTA_SUMMARY, Vec::new())
             && let Ok(q) = serde_json::from_slice::<srx_proto::QuotaSummaryResp>(&bytes)

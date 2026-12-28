@@ -4060,7 +4060,7 @@ pub fn dispatch_submitted_line(
                 let mut parts = arg.splitn(2, ' ');
                 let (Some(key), Some(val)) = (parts.next(), parts.next().map(str::trim)) else {
                     app.push_chat_line(
-                        "[settings] usage: /settings set <preset|sandbox|files|internet|model|thinking|thread_provider|thread_env|prompt_delivery|auto_checkpoint|pr_base|port|port_offset|hooks_blocked|device_approval|byo_quota> <value>",
+                        "[settings] usage: /settings set <preset|sandbox|files|internet|model|thinking|thread_provider|thread_env|prompt_delivery|auto_checkpoint|pr_base|port|port_offset|hooks_blocked|device_approval|byo_quota|work_mode|browser_tab_muted> <value>",
                     );
                     return TuiLoopAction::Continue;
                 };
@@ -4269,6 +4269,30 @@ pub fn dispatch_submitted_line(
                             }
                         }
                     }
+                    "work_mode" => {
+                        let norm = match val.trim().to_ascii_lowercase().as_str() {
+                            "software_engineering" | "software-engineering" => {
+                                Some("software_engineering")
+                            }
+                            "knowledge_work" | "knowledge-work" => Some("knowledge_work"),
+                            _ => None,
+                        };
+                        if let Some(mode) = norm {
+                            req.work_mode = Some(mode.to_owned());
+                        } else {
+                            app.push_chat_line(
+                                "[settings] work_mode must be software_engineering or knowledge_work.",
+                            );
+                            return TuiLoopAction::Continue;
+                        }
+                    }
+                    "browser_tab_muted" => match parse_bool("browser_tab_muted", val) {
+                        Ok(b) => req.browser_tab_muted = Some(b),
+                        Err(msg) => {
+                            app.push_chat_line(&msg);
+                            return TuiLoopAction::Continue;
+                        }
+                    },
                     other => {
                         app.push_chat_line(&format!("[settings] unknown key '{other}'."));
                         return TuiLoopAction::Continue;
@@ -4315,15 +4339,19 @@ pub fn dispatch_submitted_line(
                             app.settings_model.roam_backup_target = s.roam_backup_target.clone();
                             app.settings_model.roam_onboarding_completed =
                                 s.roam_onboarding_completed;
+                            app.settings_model.work_mode = s.work_mode.clone();
+                            app.settings_model.browser_tab_muted = s.browser_tab_muted;
                             app.push_chat_line(&format!(
-                                "[settings] saved model={} thinking={} preset={} sandbox={} provider={} env={} delivery={}",
+                                "[settings] saved model={} thinking={} preset={} sandbox={} provider={} env={} delivery={} work_mode={} muted={}",
                                 s.active_model,
                                 s.thinking_level,
                                 s.preset,
                                 s.sandbox_enabled,
                                 s.default_thread_provider,
                                 s.default_thread_env_mode,
-                                s.default_prompt_delivery
+                                s.default_prompt_delivery,
+                                s.work_mode,
+                                s.browser_tab_muted
                             ));
                         }
                         Err(e) => app.push_chat_line(&format!("[settings] {e}")),
@@ -8584,6 +8612,53 @@ mod sublime_runtime_tests {
             None,
         );
         assert_eq!(app.editor.text(), "fn hi() {}");
+    }
+
+    #[test]
+    fn tui_runtime_settings_set_validates_work_mode_and_browser_tab_muted() {
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+
+        let _ = dispatch_submitted_line(&mut app, "/settings set work_mode invalid", &ctx, None, None);
+        assert!(
+            app.chat_lines.iter().any(|l| l.contains(
+                "[settings] work_mode must be software_engineering or knowledge_work."
+            ))
+        );
+
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/settings set browser_tab_muted maybe",
+            &ctx,
+            None,
+            None,
+        );
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("[settings] browser_tab_muted must be true or false."))
+        );
+
+        app.chat_lines.clear();
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/settings set work_mode knowledge-work",
+            &ctx,
+            None,
+            None,
+        );
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/settings set browser_tab_muted true",
+            &ctx,
+            None,
+            None,
+        );
+        assert!(
+            !app.chat_lines
+                .iter()
+                .any(|l| l.contains("unknown key") || l.contains("must be"))
+        );
     }
 
     #[test]

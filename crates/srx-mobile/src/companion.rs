@@ -3407,6 +3407,33 @@ impl MobileBrowserGuard {
             page_index,
         })
     }
+
+    /// Builds a validated `BrowserInputReq`, rejecting TV kiosk mutations, unknown kinds, or invalid payloads.
+    pub fn build_input_req(
+        profile: &str,
+        frame_epoch: u64,
+        kind: &str,
+        payload_json: &str,
+        kiosk_tv: bool,
+    ) -> Result<srx_proto::BrowserInputReq, &'static str> {
+        if kiosk_tv {
+            return Err("tv kiosk mode is read-only");
+        }
+        let profile = Self::validate_profile(profile)?;
+        let kind = kind.trim().to_ascii_lowercase();
+        if !matches!(kind.as_str(), "click" | "type" | "key" | "scroll" | "pinch") {
+            return Err("unsupported browser input kind");
+        }
+        if payload_json.len() > 4096 || payload_json.chars().any(char::is_control) {
+            return Err("invalid browser input payload");
+        }
+        Ok(srx_proto::BrowserInputReq {
+            profile,
+            frame_epoch,
+            kind,
+            payload_json: payload_json.to_owned(),
+        })
+    }
 }
 
 /// Companion Design Mode overlay state (`A`/`G`/`D`) and fail-closed RPC builders.
@@ -5823,6 +5850,23 @@ mod sse_and_escape_tests {
 
         assert!(MobileBrowserGuard::build_close_req("default", true).is_err());
         assert!(MobileBrowserGuard::build_close_req("work-1", false).is_ok());
+
+        let input = MobileBrowserGuard::build_input_req(
+            "main",
+            3,
+            "Pinch",
+            r#"{"scale":1.5}"#,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(input.profile, "main");
+        assert_eq!(input.frame_epoch, 3);
+        assert_eq!(input.kind, "pinch");
+        assert!(MobileBrowserGuard::build_input_req("main", 3, "pinch", "{}", true).is_err());
+        assert!(MobileBrowserGuard::build_input_req("main", 3, "teleport", "{}", false).is_err());
+        assert!(MobileBrowserGuard::build_input_req("main", 3, "key", "a\nb", false).is_err());
+        let oversized = "x".repeat(4097);
+        assert!(MobileBrowserGuard::build_input_req("main", 3, "type", &oversized, false).is_err());
 
         assert!(MobileBrowserGuard::build_media_preview_req("../secret.pdf", 512, 512, 0).is_err());
         assert!(MobileBrowserGuard::build_media_preview_req("docs/spec.pdf", 0, 512, 0).is_err());
