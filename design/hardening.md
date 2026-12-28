@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra
 * **Version:** `0.0.1`
-* **Status:** Approved
+* **Status:** Implemented
 * **Date:** 2026-12-27
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [kernel.md](../specs/kernel.md) | [collab.md](../specs/collab.md) | [pty.md](../specs/pty.md) | [proto.md](../specs/proto.md) | [sandbox.md](../specs/sandbox.md) | [surfaces.md](../specs/surfaces.md) | [freeze.md](../features/freeze.md) | [roadmap.md](./roadmap.md)
@@ -522,10 +522,10 @@ All counters use crate-local `AtomicU64` values with `pub fn <name>() -> u64` re
 
 ## Future Improvements
 
-* **Custody pass for `srx-oracle` and `srx-index`:** Apply `DbCustodyLock` and pre-open `fchmod` to `srx-oracle.db` and `srx-index.db` after `v0.1.0`.
-* **Remote wildcard HTTPS port forward (`v0.4.0` `FF-003`):** Build the fail-closed wildcard HTTPS rule inside `srx-remote` and `srx-relay`.
-* **Poracode dossier:** Upgrade the row in [dossiers/worktree-ades/README.md](../dossiers/worktree-ades/README.md) to `dossiers/poracode/README.md`.
-* **Deferred UX features (`v0.2.0` to `v0.4.0`):** Evaluate parallel agent experiments, app-control MCP parity, SSH environments, and `srx-computer` overlays.
+* **Completed follow-ups:** `srx-oracle` and `srx-index` use `DbCustodyLock` and pre-open mode `0600`. The dossier [dossiers/poracode/README.md](../dossiers/poracode/README.md) exists on `main`.
+* **Completed `FF-003` policy:** `srx-remote::forward` and `srx-relay::sni` enforce fail-closed wildcard HTTPS port forwarding with opaque DNS labels.
+* **Completed experiments:** `srx-kernel::experiment` and `srx-oracle::experiment` support bounded parallel agent experiments with deterministic blind-oracle ranking.
+* **Deferred UX features (`v0.2.0` to `v0.4.0`):** Evaluate app-control MCP parity, full SSH environment sync, and `srx-computer` overlays.
 
 ---
 
