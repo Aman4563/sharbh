@@ -1983,6 +1983,7 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "browser" => Some("Guide &middot; Browser Takeover"),
         "hardening" => Some("Guide &middot; Security Hardening"),
         "spaces" => Some("Guide &middot; Team Spaces"),
+        "labs" => Some("Guide &middot; SharbhLabs Boundary"),
         "linkedin" => Some("Guide &middot; LinkedIn Presence"),
         "gtm" => Some("Guide &middot; GTM Strategy"),
         "business" => Some("Guide &middot; Business Model"),

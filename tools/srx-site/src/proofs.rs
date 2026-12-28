@@ -629,6 +629,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Wires sandboxed srx-debug-worker and srxd Lane::Debug DAP RPCs (174b58fb8), and connects live DAP worker actions and collab P2P invite RPCs in srx-ui (9f9bdbfb5).",
         local_cmd: "cargo test -p srx-ui --lib",
     },
+    Act1ProofAnchor {
+        title: "Native Pure-Rust starcoder2/exaone4 GGUF, M3B Batch 2 & --require-sigstore",
+        commit_ref: "e152e071a",
+        anchor_rel: "crates/srx-llm/tests/gqa_parity.rs",
+        boundary: "Adds native pure-Rust starcoder2 and exaone4 GGUF inference with Exaone chat template (e152e071a), adopts Prangri M3B Batch 2 controls (28/28 catalog) with ThemePicker polarity (5258dddaf), and enforces --require-sigstore in Hub WASI CLI verification and invocation (663250e8c).",
+        local_cmd: "cargo test -p srx-llm --test gqa_parity",
+    },
+    Act1ProofAnchor {
+        title: "Sandboxed LSP Lifecycle in srx-index, Lane::Lsp & Live Code-Intelligence Overlays",
+        commit_ref: "e5bd364f6",
+        anchor_rel: "crates/srx-index/src/lib.rs",
+        boundary: "Wires sandboxed LSP server lifecycle in srx-index and srxd Lane::Lsp (e5bd364f6) and connects live LSP client actions and code intelligence overlays in srx-ui (969d492bc).",
+        local_cmd: "cargo test -p srx-index --lib",
+    },
+    Act1ProofAnchor {
+        title: "Roam Plugin Dependency Graph, Unified DbCustodyLock & Offline X-Wing v2 Seal",
+        commit_ref: "b8fc81d77",
+        anchor_rel: "crates/srx-store/src/lib.rs",
+        boundary: "Enforces Roam plugin dependency graph across desktop, web, TUI, and mobile (c31ac03d4), unifies DbCustodyLock and srx-sys open flags (b8fc81d77), gates stub GGUF fallback and srxd dep bans (445bde463), and drops IdentityStore custody lock before offline X-Wing v2 seal (5c1550fd7).",
+        local_cmd: "cargo test -p srx-store --lib",
+    },
+    Act1ProofAnchor {
+        title: "17-Byte DTN Wire Codec, Proximity RPC Handshakes & 1,012 Audited Dossiers",
+        commit_ref: "bd6ec0077",
+        anchor_rel: "crates/srx-mobile/src/lib.rs",
+        boundary: "Adds 17-byte DTN telemetry binary wire codec in srx-mobile matching shulni and prangri (bd6ec0077), wires proximity pair and enqueue RPCs in srx-tui/srx-ui (de9e4cd10), unifies full-bleed light/dark backdrop (4893991a0), and reaches 1,012 audited clean-room dossiers.",
+        local_cmd: "cargo test -p srx-mobile --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -675,7 +703,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 88);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 92);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -770,6 +798,10 @@ mod tests {
             "DtnSpoolTelemetry",
             "SpaceMembershipDag",
             "Lane::Debug",
+            "starcoder2 and exaone4",
+            "Lane::Lsp",
+            "DbCustodyLock",
+            "1,012 audited",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
