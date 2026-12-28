@@ -440,3 +440,37 @@ fn gate_requires_approval_for_destructive_or_privilege_risk() {
         assert_eq!(dec.verdict, PolicyVerdict::Permit, "{risk:?} with approval");
     }
 }
+
+#[test]
+fn protected_write_paths_fail_closed_on_padded_transient_git_names() {
+    let exact = ".git/COMMIT_EDITMSG";
+    assert!(!is_protected_write_path(
+        exact,
+        ActorPrincipal::HumanExplicitCli
+    ));
+    assert!(!is_protected_write_path(
+        exact,
+        ActorPrincipal::HumanInteractiveUi
+    ));
+    assert!(is_protected_write_path(exact, ActorPrincipal::AgentOrScan));
+    let padded = [
+        ".git/COMMIT_EDITMSG\n",
+        " .git/COMMIT_EDITMSG",
+        ".git/COMMIT_EDITMSG\t",
+        ".git/COMMIT_EDITMSG\u{85}",
+        ".git/COMMIT_EDITMSG ",
+    ];
+    for p in padded {
+        assert!(is_protected_path(p), "expected protected path: {p:?}");
+        for actor in [
+            ActorPrincipal::HumanExplicitCli,
+            ActorPrincipal::HumanInteractiveUi,
+            ActorPrincipal::AgentOrScan,
+        ] {
+            assert!(
+                is_protected_write_path(p, actor),
+                "expected protected write path for {actor:?}: {p:?}"
+            );
+        }
+    }
+}
