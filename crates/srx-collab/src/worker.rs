@@ -38,30 +38,14 @@ pub const COLLAB_LIVE_ALPN: &[u8] = b"sharbh/collab-live/1";
 /// Maximum serialized length of one peer frame on `sharbh/collab-live/1` (`256 KiB`).
 pub const MAX_COLLAB_P2P_FRAME_BYTES: usize = 256 * 1024;
 const MAX_COLLAB_P2P_STREAMS_PER_CONN: usize = 32;
+const MAX_COLLAB_WIRE_JSON_DEPTH: usize = 32;
 const COLLAB_P2P_IO_TIMEOUT: Duration = Duration::from_secs(5);
 const COLLAB_P2P_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Domain separator for signed collaboration delta envelopes.
 const COLLAB_DELTA_DOMAIN: &[u8] = b"SRX-COLLAB-DELTA-V1\0";
 
 fn is_unsafe_collab_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF9}'..='\u{FFFB}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    c.is_control() || srx_proto::is_invisible_format(c) || matches!(c, '\u{FFF9}'..='\u{FFFB}')
 }
 
 fn validate_doc_id(doc_id: &str) -> Result<(), CollabError> {
@@ -72,6 +56,49 @@ fn validate_doc_id(doc_id: &str) -> Result<(), CollabError> {
         return Err(CollabError::Transport(
             "invalid collaboration doc_id".to_owned(),
         ));
+    }
+    Ok(())
+}
+
+fn validate_device_label(label: &str) -> Result<(), CollabError> {
+    if label.is_empty() || label.len() > 128 || label.chars().any(is_unsafe_collab_char) {
+        return Err(CollabError::Transport(
+            "invalid collaboration device_label".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn precheck_collab_json_depth(bytes: &[u8], max_depth: usize) -> Result<(), CollabError> {
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &b in bytes {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'{' | b'[' => {
+                depth = depth.saturating_add(1);
+                if depth > max_depth {
+                    return Err(CollabError::Transport(format!(
+                        "collab wire JSON nesting exceeds depth {max_depth}"
+                    )));
+                }
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
     }
     Ok(())
 }
@@ -156,7 +183,46 @@ pub fn filter_ice_candidates(egress: EgressTier, candidates: &[String]) -> Vec<S
         .collect()
 }
 
+fn strip_ipv6_zone(token: &str) -> &str {
+    token.split('%').next().unwrap_or(token)
+}
+
+fn is_non_canonical_numeric_ipv4(token: &str) -> bool {
+    let host = token.trim_end_matches('.');
+    if host.is_empty() {
+        return false;
+    }
+    if host.starts_with("0x") || host.starts_with("0X") {
+        return host[2..].bytes().all(|b| b.is_ascii_hexdigit()) && host.len() > 2;
+    }
+    if host.bytes().all(|b| b.is_ascii_digit()) {
+        return true;
+    }
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.len() > 4 || parts.is_empty() {
+        return false;
+    }
+    let all_numeric = parts.iter().all(|p| {
+        !p.is_empty()
+            && if let Some(hex) = p.strip_prefix("0x").or_else(|| p.strip_prefix("0X")) {
+                !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+            } else {
+                p.bytes().all(|b| b.is_ascii_digit())
+            }
+    });
+    if !all_numeric {
+        return false;
+    }
+    parts.len() < 4
+        || parts.iter().any(|p| {
+            p.starts_with("0x") || p.starts_with("0X") || (p.len() > 1 && p.starts_with('0'))
+        })
+}
+
 fn is_local_ice_candidate(candidate: &str) -> bool {
+    if candidate.chars().any(is_unsafe_collab_char) {
+        return true;
+    }
     let lower = candidate.to_ascii_lowercase();
     if lower.contains(" typ host")
         || lower.contains(".local")
@@ -166,9 +232,25 @@ fn is_local_ice_candidate(candidate: &str) -> bool {
     {
         return true;
     }
-    for token in lower.split_whitespace() {
-        let stripped = token.trim_matches(|c| matches!(c, '[' | ']' | ','));
-        if let Ok(ip) = stripped.parse::<IpAddr>()
+    let tokens: Vec<&str> = lower.split_whitespace().collect();
+    for (idx, token) in tokens.iter().enumerate() {
+        let stripped = token
+            .trim_matches(|c| matches!(c, '[' | ']' | ','))
+            .trim_end_matches('.');
+        let unzoned = strip_ipv6_zone(stripped);
+        if unzoned == "localhost"
+            || unzoned.ends_with(".localhost")
+            || unzoned.ends_with(".local")
+            || unzoned.ends_with(".internal")
+            || unzoned.ends_with(".home.arpa")
+        {
+            return true;
+        }
+        let is_addr_field = idx == 4 || (idx > 0 && tokens[idx - 1] == "raddr");
+        if is_addr_field && is_non_canonical_numeric_ipv4(unzoned) {
+            return true;
+        }
+        if let Ok(ip) = unzoned.parse::<IpAddr>()
             && is_local_or_private_ip(ip)
         {
             return true;
@@ -356,6 +438,17 @@ impl CollabLiveEngine {
                 "zero remote_peer_id rejected".to_owned(),
             ));
         }
+        let peer =
+            self.peers
+                .get(&remote_peer_id)
+                .ok_or_else(|| CollabError::SignatureInvalid {
+                    op_id_hex: hex_encode(&remote_peer_id[..8]),
+                })?;
+        if peer.revoked {
+            return Err(CollabError::PeerRevoked {
+                node_id_hex: hex_encode(&peer.node_id),
+            });
+        }
         match frame {
             CollabWireFrame::Cursor(cursor) => {
                 if cursor.node_id != remote_peer_id {
@@ -363,6 +456,8 @@ impl CollabLiveEngine {
                         "spoofed cursor node_id does not match remote peer".to_owned(),
                     ));
                 }
+                validate_doc_id(&cursor.doc_id)?;
+                validate_device_label(&cursor.device_label)?;
                 let _ = self.follow.update_cursor(cursor)?;
                 Ok(())
             }
@@ -373,6 +468,11 @@ impl CollabLiveEngine {
                 if follower_node_id != remote_peer_id {
                     return Err(CollabError::Transport(
                         "spoofed follower_node_id does not match remote peer".to_owned(),
+                    ));
+                }
+                if target_node_id == Some([0u8; 32]) || target_node_id == Some(remote_peer_id) {
+                    return Err(CollabError::Transport(
+                        "invalid follow target_node_id".to_owned(),
                     ));
                 }
                 self.follow
@@ -464,6 +564,7 @@ async fn read_collab_wire_frame(recv: &mut RecvStream) -> Result<CollabWireFrame
         .await
         .map_err(|_| CollabError::Transport("collab wire payload read timed out".to_owned()))?
         .map_err(|e| CollabError::Transport(format!("read collab wire payload: {e}")))?;
+    precheck_collab_json_depth(&buf, MAX_COLLAB_WIRE_JSON_DEPTH)?;
     serde_json::from_slice(&buf)
         .map_err(|e| CollabError::Transport(format!("decode collab wire frame: {e}")))
 }
@@ -585,6 +686,11 @@ impl CollabIrohNode {
         frame: &CollabWireFrame,
     ) -> Result<bool, CollabError> {
         let remote_id = peer_addr.id;
+        if *remote_id.as_bytes() == [0u8; 32] {
+            return Err(CollabError::Transport(
+                "zero remote_peer_id rejected".to_owned(),
+            ));
+        }
         self.mem_lookup.add_endpoint_info(peer_addr);
         let conn = tokio::time::timeout(
             COLLAB_P2P_CONNECT_TIMEOUT,
@@ -675,5 +781,154 @@ mod tests {
         ];
         let kept = filter_ice_candidates(EgressTier::InternetRelay, &cands);
         assert_eq!(kept, vec![cands[0].clone()]);
+    }
+
+    #[test]
+    fn worker_hardening_enforces_peer_registration_revocation_depth_and_ice_normalization() {
+        let peer_id = [0x21u8; 32];
+        let mut engine = CollabLiveEngine::new([0x11u8; 32], EgressTier::LanVpnMesh);
+        engine
+            .join_room("room-1", None, EgressTier::LanVpnMesh)
+            .unwrap_or_else(|e| panic!("join_room: {e}"));
+
+        let cursor = CollabWireFrame::Cursor(PeerCursorState {
+            node_id: peer_id,
+            device_label: "alice".to_owned(),
+            doc_id: "src/lib.rs".to_owned(),
+            line: 1,
+            col: 1,
+            selection_end: None,
+            updated_lamport: 1,
+        });
+        let follow = CollabWireFrame::Follow {
+            follower_node_id: peer_id,
+            target_node_id: Some([0x33u8; 32]),
+        };
+        let voice = CollabWireFrame::Voice {
+            node_id: peer_id,
+            muted: true,
+            deafened: false,
+        };
+
+        // Unregistered peer rejected across Cursor, Follow, and Voice.
+        assert!(
+            engine
+                .apply_authenticated_wire_frame(peer_id, cursor.clone())
+                .is_err()
+        );
+        assert!(
+            engine
+                .apply_authenticated_wire_frame(peer_id, follow.clone())
+                .is_err()
+        );
+        assert!(
+            engine
+                .apply_authenticated_wire_frame(peer_id, voice.clone())
+                .is_err()
+        );
+
+        // Registered peer accepted; invalid doc_id/device_label, self-follow, and zero target rejected.
+        engine.register_peer(PeerIdentity {
+            node_id: peer_id,
+            device_label: "alice".to_owned(),
+            surface: crate::CollabSurfaceKind::DesktopGui,
+            revoked: false,
+        });
+        assert!(
+            engine
+                .apply_authenticated_wire_frame(peer_id, cursor.clone())
+                .is_ok()
+        );
+        assert!(
+            engine
+                .apply_authenticated_wire_frame(
+                    peer_id,
+                    CollabWireFrame::Cursor(PeerCursorState {
+                        node_id: peer_id,
+                        device_label: "alice\u{202E}".to_owned(),
+                        doc_id: "src/lib.rs".to_owned(),
+                        line: 1,
+                        col: 1,
+                        selection_end: None,
+                        updated_lamport: 2,
+                    }),
+                )
+                .is_err()
+        );
+        assert!(
+            engine
+                .apply_authenticated_wire_frame(
+                    peer_id,
+                    CollabWireFrame::Follow {
+                        follower_node_id: peer_id,
+                        target_node_id: Some(peer_id),
+                    },
+                )
+                .is_err()
+        );
+        assert!(
+            engine
+                .apply_authenticated_wire_frame(
+                    peer_id,
+                    CollabWireFrame::Follow {
+                        follower_node_id: peer_id,
+                        target_node_id: Some([0u8; 32]),
+                    },
+                )
+                .is_err()
+        );
+
+        // Revoked peer rejected across Cursor, Follow, and Voice.
+        engine.register_peer(PeerIdentity {
+            node_id: peer_id,
+            device_label: "alice".to_owned(),
+            surface: crate::CollabSurfaceKind::DesktopGui,
+            revoked: true,
+        });
+        assert!(matches!(
+            engine.apply_authenticated_wire_frame(peer_id, cursor),
+            Err(CollabError::PeerRevoked { .. })
+        ));
+        assert!(matches!(
+            engine.apply_authenticated_wire_frame(peer_id, follow),
+            Err(CollabError::PeerRevoked { .. })
+        ));
+        assert!(matches!(
+            engine.apply_authenticated_wire_frame(peer_id, voice),
+            Err(CollabError::PeerRevoked { .. })
+        ));
+
+        // JSON depth precheck rejects deep nesting and ignores brackets inside strings.
+        let deep = format!(
+            "{}1{}",
+            "[".repeat(MAX_COLLAB_WIRE_JSON_DEPTH + 1),
+            "]".repeat(MAX_COLLAB_WIRE_JSON_DEPTH + 1)
+        );
+        assert!(precheck_collab_json_depth(deep.as_bytes(), MAX_COLLAB_WIRE_JSON_DEPTH).is_err());
+        let quoted = format!(
+            "{{\"s\":\"{}\"}}",
+            "[".repeat(MAX_COLLAB_WIRE_JSON_DEPTH + 10)
+        );
+        assert!(precheck_collab_json_depth(quoted.as_bytes(), MAX_COLLAB_WIRE_JSON_DEPTH).is_ok());
+
+        // ICE candidate filtering catches IPv6 zone IDs, trailing dots, non-canonical IPv4, and BiDi/control chars,
+        // while keeping a valid public srflx candidate whose priority is a 32-bit decimal integer.
+        let public = "candidate:1 1 udp 2130706431 203.0.113.10 5000 typ srflx".to_owned();
+        let cands = vec![
+            public.clone(),
+            "candidate:2 1 udp 2130706431 fe80::1%en0 5000 typ srflx".to_owned(),
+            "candidate:3 1 udp 2130706431 [fe80::1%25eth0] 5000 typ srflx".to_owned(),
+            "candidate:4 1 udp 2130706431 localhost. 5000 typ srflx".to_owned(),
+            "candidate:5 1 udp 2130706431 box.local. 5000 typ srflx".to_owned(),
+            "candidate:6 1 udp 2130706431 127.1 5000 typ srflx".to_owned(),
+            "candidate:7 1 udp 2130706431 0x7f000001 5000 typ srflx".to_owned(),
+            "candidate:8 1 udp 2130706431 203.0.113.10 5000 typ srflx raddr 0177.0.0.1 rport 5000"
+                .to_owned(),
+            "candidate:9 1 udp 2130706431 203.0.113.10\u{202E} 5000 typ srflx".to_owned(),
+        ];
+        assert_eq!(
+            filter_ice_candidates(EgressTier::InternetRelay, &cands),
+            vec![public]
+        );
     }
 }
