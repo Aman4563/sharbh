@@ -5,7 +5,7 @@ id = "01a2982b-4b8d-7761-9571-c795ed691271"
 key = "t-def-004-cvc5-proofs"
 kind = "task"
 title = "Close DEF-004 with optional cvc5 Cedar formal policy proofs"
-status = "backlog"
+status = "done"
 priority = "p1"
 epic = "e-def-gates"
 depends_on = ["t-crate-srx-verify-index"]
@@ -39,8 +39,8 @@ Close `DEF-004` in `DEFERRED.md`. Add optional `cvc5` `Interop` formal proofs fo
 
 ## Verification
 
-* Pending `cargo test -p srx-policy -p srx-verify` (including `cedar_smt` 6/6 tests).
-* Pending `cargo clippy -p srx-policy -p srx-verify --all-targets -- -D warnings`.
-* Pending `cargo run -p srx-verify -- --self-test` (`formal=pass cedar_smt=pass`).
+* Passed `cargo test -p srx-policy -p srx-verify` (including `cedar_smt` 8/8 tests).
+* Passed `cargo clippy -p srx-policy -p srx-verify --all-targets -- -D warnings`.
+* Passed `cargo run -p srx-verify -- --self-test` (`formal=pass cedar_smt=pass`).
 * Verified zero new external crates and zero `srx-oracle` edge via `cargo tree --no-default-features --depth 1`.
-* Pending `cargo xtask docs deferred-check` with `open=1 closed=5 total=6`.
+* Passed `cargo xtask docs deferred-check` with `open=0 closed=6 total=6`.
