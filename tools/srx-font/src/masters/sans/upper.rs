@@ -269,7 +269,7 @@ fn upper_b(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
         PI * 0.5,
         -PI * 0.5,
         2,
-        Some(0.58),
+        Some(SANS_BOWL_K),
     );
     cmds.push(PathCmd::Line(waist_x.max(top_cx), mid_y));
     cmds.push(PathCmd::Line(waist_x.max(top_cx), bot_top));
@@ -283,7 +283,7 @@ fn upper_b(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
         PI * 0.5,
         -PI * 0.5,
         2,
-        Some(0.58),
+        Some(SANS_BOWL_K),
     );
     cmds.push(PathCmd::Close);
 
@@ -307,7 +307,7 @@ fn upper_b(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
         -PI * 0.5,
         PI * 0.5,
         2,
-        Some(0.55),
+        Some(0.558),
     );
     ic1.push(PathCmd::Line(x0 + v, iy_top_top));
     ic1.push(PathCmd::Close);
@@ -330,7 +330,7 @@ fn upper_b(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
         -PI * 0.5,
         PI * 0.5,
         2,
-        Some(0.55),
+        Some(0.558),
     );
     ic2.push(PathCmd::Line(x0 + v, iy_bot_top));
     ic2.push(PathCmd::Close);
@@ -424,7 +424,17 @@ fn upper_g(x0: f64, x1: f64, cap: f64, v: f64, h: f64, ov: f64) -> Vec<MasterCon
         cx + rx_o * crate::math::cos(a_top),
         cy + ry_o * crate::math::sin(a_top),
     ));
-    push_ellipse_arc(&mut cmds, cx, cy, rx_o, ry_o, a_top, PI, 2, Some(0.58));
+    push_ellipse_arc(
+        &mut cmds,
+        cx,
+        cy,
+        rx_o,
+        ry_o,
+        a_top,
+        PI,
+        2,
+        Some(SANS_BOWL_K),
+    );
     push_ellipse_arc(
         &mut cmds,
         cx,
@@ -434,7 +444,7 @@ fn upper_g(x0: f64, x1: f64, cap: f64, v: f64, h: f64, ov: f64) -> Vec<MasterCon
         PI,
         2.0 * PI + outer_end_a,
         3,
-        Some(0.58),
+        Some(SANS_BOWL_K),
     );
     cmds.push(PathCmd::Line(
         cx + rx_o * crate::math::cos(outer_end_a),
@@ -455,9 +465,9 @@ fn upper_g(x0: f64, x1: f64, cap: f64, v: f64, h: f64, ov: f64) -> Vec<MasterCon
         2.0 * PI + inner_start_a,
         PI,
         3,
-        Some(0.55),
+        Some(0.558),
     );
-    push_ellipse_arc(&mut cmds, cx, cy, rx_i, ry_i, PI, a_top, 2, Some(0.55));
+    push_ellipse_arc(&mut cmds, cx, cy, rx_i, ry_i, PI, a_top, 2, Some(0.558));
     cmds.push(PathCmd::Close);
 
     vec![MasterContour {
@@ -480,9 +490,19 @@ fn upper_j(w: f64, cap: f64, v: f64, h: f64, ov: f64) -> Vec<MasterContour> {
     cmds.push(PathCmd::Move(stem_l, cap));
     cmds.push(PathCmd::Line(right_x, cap));
     cmds.push(PathCmd::Line(right_x, cy));
-    push_ellipse_arc(&mut cmds, cx, cy, rx_o, ry_o, 0.0, -PI, 2, Some(0.58));
+    push_ellipse_arc(
+        &mut cmds,
+        cx,
+        cy,
+        rx_o,
+        ry_o,
+        0.0,
+        -PI,
+        2,
+        Some(SANS_BOWL_K),
+    );
     cmds.push(PathCmd::Line(cx - rx_i, cy));
-    push_ellipse_arc(&mut cmds, cx, cy, rx_i, ry_i, -PI, 0.0, 2, Some(0.55));
+    push_ellipse_arc(&mut cmds, cx, cy, rx_i, ry_i, -PI, 0.0, 2, Some(0.558));
     cmds.push(PathCmd::Close);
     vec![MasterContour {
         cmds,
@@ -619,7 +639,7 @@ fn upper_p(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
         PI * 0.5,
         -PI * 0.5,
         2,
-        Some(0.58),
+        Some(SANS_BOWL_K),
     );
     outer.push(PathCmd::Line(x0 + v, mid_y));
     outer.push(PathCmd::Line(x0 + v, 0.0));
@@ -641,7 +661,7 @@ fn upper_p(x0: f64, x1: f64, cap: f64, v: f64, h: f64) -> Vec<MasterContour> {
         -PI * 0.5,
         PI * 0.5,
         2,
-        Some(0.55),
+        Some(0.558),
     );
     inner.push(PathCmd::Line(ix0, cap - h * 0.94));
     inner.push(PathCmd::Close);
@@ -774,7 +794,7 @@ fn upper_r(x0: f64, x1: f64, cap: f64, v: f64, h: f64, d: f64) -> Vec<MasterCont
         -PI * 0.5,
         PI * 0.5,
         2,
-        Some(0.55),
+        Some(0.558),
     );
     inner.push(PathCmd::Line(ix0, cap - h * 0.94));
     inner.push(PathCmd::Close);

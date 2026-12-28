@@ -312,7 +312,7 @@ fn lower_a_cursive(x0: f64, x1: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<Ma
         cy,
         ((ix_r - ix_l) * 0.5).max(36.0),
         (ry_o - h * 0.96).max(60.0),
-        0.56,
+        0.558,
         false,
     );
     vec![outer, inner]
@@ -361,7 +361,7 @@ fn lower_b(x0: f64, x1: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<
         cy,
         ((ix_r - ix_l) * 0.5).max(36.0),
         (ry_o - h * 0.96).max(60.0),
-        0.56,
+        0.558,
         false,
     );
     vec![outer, inner]
@@ -418,7 +418,7 @@ fn lower_d(x0: f64, x1: f64, cap: f64, xh: f64, v: f64, h: f64, ov: f64) -> Vec<
         cy,
         ((ix_r - ix_l) * 0.5).max(36.0),
         (ry_o - h * 0.96).max(60.0),
-        0.56,
+        0.558,
         false,
     );
     vec![outer, inner]
@@ -687,7 +687,7 @@ fn lower_g_single(
         cy,
         ((ix_r - ix_l) * 0.5).max(36.0),
         (ry_o - h * 0.96).max(60.0),
-        0.56,
+        0.558,
         false,
     );
     vec![outer, inner]
@@ -904,7 +904,7 @@ fn lower_p(x0: f64, x1: f64, xh: f64, desc: f64, v: f64, h: f64, ov: f64) -> Vec
     let ry_o = xh * 0.5 + ov;
     let bow_cx = (sx1 + x1) * 0.5 - 30.0;
     let rx_o = (x1 - bow_cx).max(160.0);
-    let k = 0.58;
+    let k = 0.565;
     let outer = MasterContour {
         cmds: vec![
             PathCmd::Move(x0, desc),
@@ -941,7 +941,7 @@ fn lower_p(x0: f64, x1: f64, xh: f64, desc: f64, v: f64, h: f64, ov: f64) -> Vec
         cy,
         ((ix_r - ix_l) * 0.5).max(36.0),
         (ry_o - h * 0.96).max(60.0),
-        0.56,
+        0.558,
         false,
     );
     vec![outer, inner]
@@ -998,7 +998,7 @@ fn lower_q(x0: f64, x1: f64, xh: f64, desc: f64, v: f64, h: f64, ov: f64) -> Vec
         cy,
         ((ix_r - ix_l) * 0.5).max(36.0),
         (ry_o - h * 0.96).max(60.0),
-        0.56,
+        0.558,
         false,
     );
     vec![outer, inner]
