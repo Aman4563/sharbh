@@ -9,6 +9,8 @@ use std::fmt;
 
 /// Maximum JSON nesting depth accepted by [`parse_json_no_duplicate_keys`].
 pub const MAX_JSON_DEPTH: usize = 64;
+/// Maximum total JSON values (nodes) accepted by [`parse_json_no_duplicate_keys`].
+pub const MAX_JSON_TOTAL_NODES: usize = 65_536;
 
 /// Controls whether ZWNJ (`U+200C`), ZWJ (`U+200D`), and VS-16 (`U+FE0F`) are allowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,31 +22,42 @@ pub enum UnicodeScanMode {
 }
 
 const fn is_variation_selector(c: char) -> bool {
-    matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
+    matches!(
+        c,
+        '\u{180B}'..='\u{180D}' | '\u{180F}' | '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}'
+    )
 }
 
 /// Returns `true` if `s` contains any Unicode code point disallowed under `mode`.
 pub fn has_forbidden_unicode(s: &str, mode: UnicodeScanMode) -> bool {
     s.chars().any(|c| match mode {
         UnicodeScanMode::StrictIdentifier => {
-            crate::is_invisible_format(c) || is_variation_selector(c)
+            c.is_control() || crate::is_invisible_format(c) || is_variation_selector(c)
         }
         UnicodeScanMode::ContentText => {
-            if matches!(c, '\u{200C}' | '\u{200D}' | '\u{FE0F}') {
+            if matches!(c, '\n' | '\r' | '\t' | '\u{200C}' | '\u{200D}' | '\u{FE0F}') {
                 false
             } else {
-                crate::is_invisible_format(c) || is_variation_selector(c)
+                c.is_control() || crate::is_invisible_format(c) || is_variation_selector(c)
             }
         }
     })
 }
 
-struct StrictValueSeed {
-    depth: usize,
-    max_depth: usize,
+fn sanitize_key_for_error(key: &str) -> String {
+    key.chars()
+        .filter(|&c| !c.is_control() && !crate::is_invisible_format(c) && !is_variation_selector(c))
+        .take(64)
+        .collect()
 }
 
-impl<'de> DeserializeSeed<'de> for StrictValueSeed {
+struct StrictValueSeed<'a> {
+    depth: usize,
+    max_depth: usize,
+    nodes: &'a mut usize,
+}
+
+impl<'de> DeserializeSeed<'de> for StrictValueSeed<'_> {
     type Value = Value;
 
     fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
@@ -57,19 +70,27 @@ impl<'de> DeserializeSeed<'de> for StrictValueSeed {
                 self.max_depth
             )));
         }
+        *self.nodes = self.nodes.saturating_add(1);
+        if *self.nodes > MAX_JSON_TOTAL_NODES {
+            return Err(de::Error::custom(format!(
+                "json node count exceeds limit {MAX_JSON_TOTAL_NODES}"
+            )));
+        }
         deserializer.deserialize_any(StrictValueVisitor {
             depth: self.depth,
             max_depth: self.max_depth,
+            nodes: self.nodes,
         })
     }
 }
 
-struct StrictValueVisitor {
+struct StrictValueVisitor<'a> {
     depth: usize,
     max_depth: usize,
+    nodes: &'a mut usize,
 }
 
-impl<'de> Visitor<'de> for StrictValueVisitor {
+impl<'de> Visitor<'de> for StrictValueVisitor<'_> {
     type Value = Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -128,6 +149,7 @@ impl<'de> Visitor<'de> for StrictValueVisitor {
         while let Some(elem) = seq.next_element_seed(StrictValueSeed {
             depth: next_depth,
             max_depth: self.max_depth,
+            nodes: self.nodes,
         })? {
             out.push(elem);
         }
@@ -148,11 +170,15 @@ impl<'de> Visitor<'de> for StrictValueVisitor {
         let mut out = Map::new();
         while let Some(key) = map.next_key::<String>()? {
             if out.contains_key(&key) {
-                return Err(de::Error::custom(format!("duplicate JSON key '{key}'")));
+                return Err(de::Error::custom(format!(
+                    "duplicate JSON key '{}'",
+                    sanitize_key_for_error(&key)
+                )));
             }
             let val = map.next_value_seed(StrictValueSeed {
                 depth: next_depth,
                 max_depth: self.max_depth,
+                nodes: self.nodes,
             })?;
             out.insert(key, val);
         }
@@ -165,10 +191,13 @@ pub fn parse_json_no_duplicate_keys(raw: &[u8], max_depth: usize) -> Result<Valu
     if raw.is_empty() {
         return Err("empty JSON payload".to_owned());
     }
+    let effective_depth = max_depth.min(MAX_JSON_DEPTH);
+    let mut nodes = 0usize;
     let mut de = serde_json::Deserializer::from_slice(raw);
     let value = StrictValueSeed {
         depth: 0,
-        max_depth,
+        max_depth: effective_depth,
+        nodes: &mut nodes,
     }
     .deserialize(&mut de)
     .map_err(|e| e.to_string())?;
@@ -209,5 +238,52 @@ mod tests {
             "a\u{FE0F}b",
             UnicodeScanMode::StrictIdentifier
         ));
+    }
+
+    #[test]
+    fn json_guard_enforces_control_chars_node_budget_depth_cap_and_error_sanitization() {
+        for bad in ["\0", "\x1b", "\u{009B}", "\u{180B}"] {
+            assert!(has_forbidden_unicode(
+                bad,
+                UnicodeScanMode::StrictIdentifier
+            ));
+            assert!(has_forbidden_unicode(bad, UnicodeScanMode::ContentText));
+        }
+        for ws_ctrl in ["\n", "\r", "\t"] {
+            assert!(has_forbidden_unicode(
+                ws_ctrl,
+                UnicodeScanMode::StrictIdentifier
+            ));
+            assert!(!has_forbidden_unicode(
+                ws_ctrl,
+                UnicodeScanMode::ContentText
+            ));
+        }
+
+        // Caller-supplied max_depth > MAX_JSON_DEPTH is clamped.
+        let deep_65 = format!("{}{}", "[".repeat(65), "]".repeat(65));
+        assert!(parse_json_no_duplicate_keys(deep_65.as_bytes(), 10_000).is_err());
+
+        // Node count budget enforced.
+        let mut too_many = String::from("[");
+        for i in 0..=MAX_JSON_TOTAL_NODES {
+            if i > 0 {
+                too_many.push(',');
+            }
+            too_many.push('0');
+        }
+        too_many.push(']');
+        assert!(parse_json_no_duplicate_keys(too_many.as_bytes(), MAX_JSON_DEPTH).is_err());
+
+        // Duplicate-key errors strip ANSI/BiDi sequences.
+        let dup_err = parse_json_no_duplicate_keys(
+            br#"{"a\u001b\u202Eb":1,"a\u001b\u202Eb":2}"#,
+            MAX_JSON_DEPTH,
+        )
+        .err()
+        .unwrap_or_default();
+        assert!(dup_err.contains("duplicate JSON key 'ab'"));
+        assert!(!dup_err.contains('\x1b'));
+        assert!(!dup_err.contains('\u{202E}'));
     }
 }
