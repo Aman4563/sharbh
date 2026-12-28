@@ -32,7 +32,7 @@
 
 ## Sharbh Vyuha Summary (`90/10` Act 1 and Act 2)
 
-Tantrh builds Sharbh as its main local-first Rust runtime for isolated code agents in five monotonic layers (Act 1, 90 percent focus). Three optional Act-2 Labs repositories use Apache-2.0 behind public stop-loss gates per `ADR-0009` and `ADR-0033`. Shulni is an explicit-effect systems language with strict ISO C11 and WASI 0.3 output. Prangri is a security-hardened UI toolkit for Shulni (`.sn`) with `F0`–`F5` adaptive fidelity across desktop, web, TV, and ARM. Mandrh is a capability-isolated Agentic OS substrate with a 12-op ABI, sealed `fork_world()`, zero-SSH hardened Linux UKI, and channel-bound attestation.
+Tantrh builds Sharbh as its main local-first Rust runtime for isolated code agents in five monotonic layers (Act 1, 90 percent focus). Three optional Act-2 Labs repositories use Apache-2.0 behind public stop-loss gates per `ADR-0009` and `ADR-0033`. Shulni is an explicit-effect systems language with strict ISO C11 and WASI 0.3 output. Prangri is a security-hardened UI toolkit for Shulni (`.sn`) with `F0`–`F5` adaptive fidelity across desktop, web, mobile, tablet, TV, and SBC. Mandrh is a capability-isolated Agentic OS substrate with a 12-op ABI, sealed `fork_world()`, zero-SSH hardened Linux UKI, and channel-bound attestation.
 
 * **Shulni Voice Kit:** [https://github.com/Tantrh/shulni/blob/main/brand/VOICE.md](https://github.com/Tantrh/shulni/blob/main/brand/VOICE.md)
 * **Prangri Voice Kit:** [https://github.com/Tantrh/prangri/blob/main/brand/VOICE.md](https://github.com/Tantrh/prangri/blob/main/brand/VOICE.md)

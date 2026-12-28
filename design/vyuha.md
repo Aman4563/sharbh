@@ -343,7 +343,7 @@ All edits run in dedicated worktrees under `~/Knowledge/worktrees/<repo>-vyuha` 
 21. **GitHub descriptions (`gh repo edit`):**
     * `gh repo edit Tantrh/hub --description "Pure-Rust signed release and plugin hub for the Sharbh ecosystem (Apache-2.0)"`
     * `gh repo edit Tantrh/gateway --description "Pure-Rust hosted API gateway for the Sharbh ecosystem (Apache-2.0)"`
-    * `gh repo edit Tantrh/prangri --description "Security-hardened Apache-2.0 UI toolkit for Shulni (.sn) with adaptive fidelity across desktop, web, TV, and ARM"`
+    * `gh repo edit Tantrh/prangri --description "Security-hardened Apache-2.0 UI toolkit for Shulni (.sn) with adaptive fidelity across desktop, web, mobile, tablet, TV, and SBC"`
 22. **`.github/profile/README.md` (`Modify`):** Present the four-pillar `Sharbh Vyuha` plus platform repositories. Remove `Dakshinacara`/`Vamacara`, note Prangri uses Shulni (`.sn`), and link `mandrh.dev`.
 23. **`.github/.github/workflows/org-parity-audit.yml` (`Modify`):** Run one read-only batched GraphQL query (`bash`, `gh api graphql`, `jq`, `GITHUB_TOKEN` only) checking license, banned description terms, 10 sovereignty files, and theme Git blob OIDs. Emit `PASS | DRIFT | INFRA_ERR`, `parity-report.json`, and `$GITHUB_STEP_SUMMARY`.
 

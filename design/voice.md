@@ -80,7 +80,7 @@ Only primary taglines and HTTPS pointers appear here. Full bios and boilerplates
 | :--- | :--- | :--- | :--- | :--- |
 | **Sharbh** | `SHAHRB` (`/ʃɑːrb/`) | `Run agents locally. Keep secrets contained.` (`43`) | `51` | `brand/VOICE.md` |
 | **Shulni** | `SHOOL-nee` (`/ˈʃuːlniː/`) | `Explicit systems code with zero hidden state.` (`45`) | `47` | `https://github.com/Tantrh/shulni/blob/main/brand/VOICE.md` |
-| **Prangri** | `PRAHN-gree` (`/ˈprɑːŋɡriː/`) | `Render .sn UI on desktop, web, TV, and ARM.` (`43`) | `52` | `https://github.com/Tantrh/prangri/blob/main/brand/VOICE.md` |
+| **Prangri** | `PRAHN-gree` (`/ˈprɑːŋɡriː/`) | `Render .sn UI on desktop, web, mobile, tablet, TV, and SBC.` (`59`) | `68` | `https://github.com/Tantrh/prangri/blob/main/brand/VOICE.md` |
 
 * `Prangri` keeps `.sn` in its headline to match `prangri/adr/0003-shulni-exclusive.md`. State inside `prangri/brand/VOICE.md` that `v0.0.1` runs on bootstrap test crates in Rust before native `.sn` ports.
 * Frame Cross-Trinity organization text in `sharbh/brand/VOICE.md` around `90/10` Act-1 core (`Sharbh`) and optional, stop-loss-gated Act-2 Labs (`Shulni`, `Prangri`). Keep every descriptive sentence at `<= 25` words.
@@ -184,7 +184,7 @@ Each `brand/VOICE.md` uses one flat table for active surfaces: `Surface | Max Ch
 
 * **Pros:** Broadens initial appeal to UI developers unfamiliar with `Shulni`.
 * **Cons:** Conflicts with `prangri/adr/0003-shulni-exclusive.md` and misleads Rust, C, and web readers.
-* **Decision:** Keep `.sn` directly in `Prangri`'s primary headline (`Render .sn UI on desktop, web, TV, and ARM.`).
+* **Decision:** Keep `.sn` directly in `Prangri`'s primary headline (`Render .sn UI on desktop, web, mobile, tablet, TV, and SBC.`).
 
 ---
 
