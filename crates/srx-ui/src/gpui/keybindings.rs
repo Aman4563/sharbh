@@ -692,6 +692,11 @@ impl SharbhDesktopView {
                 self.apply_action_status(res);
                 return true;
             }
+            if mod_primary && !shift && alt && lower_key == "o" {
+                let res = self.execute_palette_action("lsp: workspace symbols");
+                self.apply_action_status(res);
+                return true;
+            }
             if !mod_primary && !shift && !alt && lower_key == "f4" {
                 let res = self.execute_palette_action("debugger: start");
                 self.apply_action_status(res);

@@ -2412,6 +2412,9 @@ impl SharbhDesktopView {
         self.mark_region_dirty(PartRegion::MainStage);
         self.mark_region_dirty(PartRegion::TopBar);
         self.refresh_active_code_lenses();
+        if matches!(kind, FilePreviewKind::Code | FilePreviewKind::Markdown) {
+            self.notify_lsp_did_open_if_active(rel_path);
+        }
         Ok(())
     }
 

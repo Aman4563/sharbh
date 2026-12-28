@@ -133,6 +133,7 @@ impl SharbhDesktopView {
             ("LSP: Code Actions", "Cmd+.", "check"),
             ("LSP: Apply Code Action", "Apply", "check"),
             ("LSP: Document Symbols", "Cmd+Shift+O", "list"),
+            ("LSP: Workspace Symbols", "Cmd+Alt+O", "list"),
             ("LSP: Format Document", "Shift+Alt+F", "code"),
             ("LSP: Dismiss Popups", "LSP", "x"),
             ("Preview: PDF Next Page", "Preview", "chevron-right"),
@@ -644,6 +645,10 @@ impl SharbhDesktopView {
             }
             "LSP: Document Symbols" => {
                 let res = self.execute_palette_action("lsp: document symbols");
+                self.apply_action_status(res);
+            }
+            "LSP: Workspace Symbols" => {
+                let res = self.execute_palette_action("lsp: workspace symbols");
                 self.apply_action_status(res);
             }
             "LSP: Format Document" => {
@@ -3742,6 +3747,66 @@ impl SharbhDesktopView {
                     self.status_message = format!("Loaded {count} local document symbol(s).");
                 }
             }
+            "lsp: workspace symbols" => {
+                let query = self.editor_line_buf.trim().to_owned();
+                if let Some(dir) = self.shell.daemon_state_dir()
+                    && let Some(root) = self.workspace.root.as_ref()
+                {
+                    let lang_id = self
+                        .workspace
+                        .active_doc
+                        .as_ref()
+                        .map(|d| lsp_lang_and_command(&d.rel_path).0.to_owned())
+                        .unwrap_or_else(|| "rust".to_owned());
+                    let req = srx_proto::LspWorkspaceSymbolsReq {
+                        language_id: lang_id,
+                        query: query.clone(),
+                    };
+                    let ws_root_cb = root.clone();
+                    self.status_message = "Querying LSP workspace symbols...".to_owned();
+                    let _ = self.dispatch_bg_ipc(move || {
+                        let res = DesktopDaemonClient::new(dir).lsp_workspace_symbols(&req);
+                        Box::new(move |view| match res {
+                            Ok(resp) => {
+                                let syms: Vec<crate::ide::LspOverlaySymbol> = resp
+                                    .symbols
+                                    .into_iter()
+                                    .filter_map(|s| {
+                                        let rel =
+                                            rel_path_from_workspace_file_uri(&ws_root_cb, &s.uri)?;
+                                        Some(crate::ide::LspOverlaySymbol {
+                                            name: s.name,
+                                            kind: s.kind,
+                                            path: rel,
+                                            line: s.line,
+                                        })
+                                    })
+                                    .take(crate::ide::MAX_LSP_OVERLAY_ITEMS)
+                                    .collect();
+                                let count = syms.len();
+                                let overlay = &mut view.shell.ide_mut().lsp_overlay;
+                                overlay.workspace_symbols = syms.clone();
+                                overlay.doc_symbols = syms;
+                                view.outline_visible = true;
+                                view.status_message =
+                                    format!("Loaded {count} workspace symbol(s).");
+                            }
+                            Err(err) => {
+                                view.status_message =
+                                    format!("LSP workspace symbols failed: {err}");
+                            }
+                        })
+                    });
+                } else {
+                    let syms = collect_offline_workspace_symbols(&self.workspace, &query);
+                    let count = syms.len();
+                    let overlay = &mut self.shell.ide_mut().lsp_overlay;
+                    overlay.workspace_symbols = syms.clone();
+                    overlay.doc_symbols = syms;
+                    self.outline_visible = true;
+                    self.status_message = format!("Loaded {count} local workspace symbol(s).");
+                }
+            }
             "lsp: format document" => {
                 if kiosk {
                     return Err(SurfaceError::TvKioskReadOnly);
@@ -3934,7 +3999,6 @@ impl SharbhDesktopView {
                         new_name: new_name.clone(),
                     };
                     let ws_root_cb = root.clone();
-                    let active_rel = rel_path;
                     let old_ident = ident;
                     self.status_message = format!("Renaming '{old_ident}' -> '{new_name}'...");
                     let _ = self.dispatch_bg_ipc(move || {
@@ -3942,8 +4006,7 @@ impl SharbhDesktopView {
                         Box::new(move |view| match res {
                             Ok(resp) => {
                                 let mut preview = Vec::new();
-                                let mut active_edits = Vec::new();
-                                for file in resp.files {
+                                for file in &resp.files {
                                     let Some(rel) =
                                         rel_path_from_workspace_file_uri(&ws_root_cb, &file.uri)
                                     else {
@@ -3959,27 +4022,20 @@ impl SharbhDesktopView {
                                             });
                                         }
                                     }
-                                    if rel == active_rel {
-                                        active_edits.extend(file.edits);
-                                    }
                                 }
                                 let count = preview.len();
                                 view.shell.ide_mut().lsp_overlay.rename_preview = preview;
-                                let applied = if !active_edits.is_empty() {
-                                    view.workspace
-                                        .active_doc
-                                        .as_mut()
-                                        .map_or(0, |doc| apply_lsp_text_edits(doc, &active_edits))
-                                } else {
-                                    0
-                                };
-                                if applied > 0 {
-                                    view.workspace.sync_active_doc_into_map();
-                                    view.notify_lsp_did_change_if_active();
+                                match view.apply_lsp_workspace_edits(resp.files) {
+                                    Ok((applied, files_touched)) => {
+                                        view.status_message = format!(
+                                            "Prepared {count} rename edit(s) (applied {applied} across {files_touched} file(s))."
+                                        );
+                                    }
+                                    Err(err) => {
+                                        view.status_message =
+                                            format!("LSP rename blocked: {err}");
+                                    }
                                 }
-                                view.status_message = format!(
-                                    "Prepared {count} rename edit(s) (applied {applied} in active file)."
-                                );
                             }
                             Err(err) => {
                                 view.status_message = format!("LSP rename failed: {err}");
@@ -4737,6 +4793,113 @@ fn find_local_definition_line(text: &str, ident: &str) -> Option<usize> {
     None
 }
 
+fn collect_offline_workspace_symbols(
+    workspace: &crate::workspace::WorkspaceWorkbenchState,
+    query: &str,
+) -> Vec<crate::ide::LspOverlaySymbol> {
+    const MAX_SCANNED_FILES: usize = 64;
+    const MAX_FILE_BYTES: u64 = 256 * 1024;
+    let needle = query.to_ascii_lowercase();
+    let mut seen_paths = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    let push_filtered = |out: &mut Vec<crate::ide::LspOverlaySymbol>, rel: &str, text: &str| {
+        for sym in collect_local_symbols(rel, text) {
+            if !needle.is_empty() && !sym.name.to_ascii_lowercase().contains(&needle) {
+                continue;
+            }
+            if out.len() >= crate::ide::MAX_LSP_OVERLAY_ITEMS {
+                break;
+            }
+            out.push(sym);
+        }
+    };
+
+    if let Some(doc) = workspace.active_doc.as_ref() {
+        let text = doc
+            .buffer
+            .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
+            .unwrap_or_default();
+        seen_paths.insert(doc.rel_path.clone());
+        push_filtered(&mut out, &doc.rel_path, &text);
+    }
+    for (rel, doc) in &workspace.open_docs {
+        if out.len() >= crate::ide::MAX_LSP_OVERLAY_ITEMS {
+            break;
+        }
+        if !seen_paths.insert(rel.clone()) {
+            continue;
+        }
+        let text = doc
+            .buffer
+            .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
+            .unwrap_or_default();
+        push_filtered(&mut out, rel, &text);
+    }
+    if let Some(root) = workspace.root.as_ref()
+        && out.len() < crate::ide::MAX_LSP_OVERLAY_ITEMS
+    {
+        let mut stack = vec![root.clone()];
+        let mut scanned = 0usize;
+        while let Some(dir) = stack.pop() {
+            if scanned >= MAX_SCANNED_FILES || out.len() >= crate::ide::MAX_LSP_OVERLAY_ITEMS {
+                break;
+            }
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                if scanned >= MAX_SCANNED_FILES || out.len() >= crate::ide::MAX_LSP_OVERLAY_ITEMS {
+                    break;
+                }
+                let path = entry.path();
+                let Ok(ft) = entry.file_type() else {
+                    continue;
+                };
+                if ft.is_symlink() {
+                    continue;
+                }
+                let name = entry.file_name();
+                let name_str = name.to_string_lossy();
+                if ft.is_dir() {
+                    if matches!(name_str.as_ref(), ".git" | "target" | "node_modules") {
+                        continue;
+                    }
+                    stack.push(path);
+                    continue;
+                }
+                if !ft.is_file() {
+                    continue;
+                }
+                let Ok(rel_buf) = path.strip_prefix(root) else {
+                    continue;
+                };
+                let rel = rel_buf.to_string_lossy().replace('\\', "/");
+                if crate::workspace::is_protected_write_path_for_human(&rel)
+                    || seen_paths.contains(&rel)
+                {
+                    continue;
+                }
+                let Ok(meta) = entry.metadata() else {
+                    continue;
+                };
+                if meta.len() > MAX_FILE_BYTES {
+                    continue;
+                }
+                let Ok(bytes) = std::fs::read(&path) else {
+                    continue;
+                };
+                let Ok(text) = std::str::from_utf8(&bytes) else {
+                    continue;
+                };
+                scanned = scanned.saturating_add(1);
+                seen_paths.insert(rel.clone());
+                push_filtered(&mut out, &rel, text);
+            }
+        }
+    }
+    out
+}
+
 fn collect_local_symbols(rel_path: &str, text: &str) -> Vec<crate::ide::LspOverlaySymbol> {
     let mut out = Vec::new();
     for (idx, line) in text.lines().enumerate() {
@@ -4827,6 +4990,89 @@ fn trim_trailing_whitespace(text: &str) -> String {
 }
 
 impl SharbhDesktopView {
+    /// Validates all target URIs fail-closed and applies multi-file LSP workspace edits.
+    ///
+    /// Returns `(total_edits_applied, files_touched)`.
+    pub(crate) fn apply_lsp_workspace_edits(
+        &mut self,
+        files: Vec<srx_proto::LspFileEditsDto>,
+    ) -> Result<(usize, usize), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let active_rel = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone());
+        let ws_root = self.workspace.root.clone();
+
+        // Phase 1: Validate every file URI and protected path before mutating any buffer.
+        let mut validated = Vec::with_capacity(files.len());
+        for file in files {
+            let target_rel = if let Some(root) = ws_root.as_ref()
+                && let Some(rel) = rel_path_from_workspace_file_uri(root, &file.uri)
+            {
+                rel
+            } else if let Some(rel) = active_rel.as_deref()
+                && file.uri == format!("file://{rel}")
+            {
+                rel.to_owned()
+            } else {
+                return Err(SurfaceError::Platform(
+                    "blocked workspace edit outside workspace root".to_owned(),
+                ));
+            };
+            if crate::workspace::is_protected_write_path_for_human(&target_rel) {
+                return Err(SurfaceError::Platform(format!(
+                    "blocked workspace edit to protected path '{target_rel}'"
+                )));
+            }
+            validated.push((target_rel, file.edits));
+        }
+
+        // Phase 2: Apply edits across active, open, or newly opened workspace documents.
+        let mut total_edits = 0usize;
+        let mut touched_files = std::collections::BTreeSet::new();
+        let mut active_touched = false;
+        for (target_rel, edits) in validated {
+            if edits.is_empty() {
+                continue;
+            }
+            let applied = if active_rel.as_deref() == Some(target_rel.as_str()) {
+                let n = self
+                    .workspace
+                    .active_doc
+                    .as_mut()
+                    .map_or(0, |doc| apply_lsp_text_edits(doc, &edits));
+                if n > 0 {
+                    active_touched = true;
+                }
+                n
+            } else if let Some(doc) = self.workspace.open_docs.get_mut(&target_rel) {
+                apply_lsp_text_edits(doc, &edits)
+            } else if let Some(root) = ws_root.as_ref() {
+                let mut doc = crate::workspace::EditorDocument::open_confined(root, &target_rel)?;
+                let n = apply_lsp_text_edits(&mut doc, &edits);
+                if n > 0 {
+                    self.workspace.open_docs.insert(target_rel.clone(), doc);
+                }
+                n
+            } else {
+                0
+            };
+            if applied > 0 {
+                total_edits = total_edits.saturating_add(applied);
+                touched_files.insert(target_rel);
+            }
+        }
+        if active_touched {
+            self.workspace.sync_active_doc_into_map();
+            self.notify_lsp_did_change_if_active();
+        }
+        Ok((total_edits, touched_files.len()))
+    }
+
     /// Applies an LSP code action's workspace edits confined to the workspace root.
     pub(crate) fn apply_lsp_code_action(&mut self, index: usize) -> Result<usize, SurfaceError> {
         if self.shell.is_kiosk_tv() {
@@ -4842,42 +5088,58 @@ impl SharbhDesktopView {
         else {
             return Err(SurfaceError::Platform("code action not found".to_owned()));
         };
-        let active_rel = self
+        let (applied, file_count) = self.apply_lsp_workspace_edits(files)?;
+        self.shell.ide_mut().lsp_overlay.code_actions.clear();
+        if applied > 0 {
+            self.status_message = format!(
+                "Applied code action '{title}' ({applied} edit(s) across {file_count} file(s))."
+            );
+        } else {
+            self.status_message = format!("Code action '{title}' had no applicable edits.");
+        }
+        Ok(applied)
+    }
+
+    /// Forwards `textDocument/didOpen` over background IPC when a live LSP server is active.
+    pub(crate) fn notify_lsp_did_open_if_active(&mut self, rel_path: &str) {
+        if self.shell.is_kiosk_tv() || self.lsp_doc_versions.contains_key(rel_path) {
+            return;
+        }
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            return;
+        };
+        let Some(root) = self.workspace.root.as_ref() else {
+            return;
+        };
+        let (lang_id, _, _) = lsp_lang_and_command(rel_path);
+        if !self.active_lsp_languages.contains(lang_id) {
+            return;
+        }
+        let Some(text) = self
             .workspace
             .active_doc
             .as_ref()
-            .map(|d| d.rel_path.clone());
-        let ws_root = self.workspace.root.clone();
-        let mut applied = 0usize;
-        for file in files {
-            let target_rel = if let Some(root) = ws_root.as_ref()
-                && let Some(rel) = rel_path_from_workspace_file_uri(root, &file.uri)
-            {
-                rel
-            } else if let Some(rel) = active_rel.as_deref()
-                && file.uri == format!("file://{rel}")
-            {
-                rel.to_owned()
-            } else {
-                return Err(SurfaceError::Platform(
-                    "blocked code action edit outside workspace root".to_owned(),
-                ));
-            };
-            if active_rel.as_deref() == Some(target_rel.as_str())
-                && let Some(doc) = self.workspace.active_doc.as_mut()
-            {
-                applied = applied.saturating_add(apply_lsp_text_edits(doc, &file.edits));
-            }
-        }
-        self.shell.ide_mut().lsp_overlay.code_actions.clear();
-        if applied > 0 {
-            self.workspace.sync_active_doc_into_map();
-            self.notify_lsp_did_change_if_active();
-            self.status_message = format!("Applied code action '{title}' ({applied} edit(s)).");
-        } else {
-            self.status_message = format!("Code action '{title}' had no active-file edits.");
-        }
-        Ok(applied)
+            .filter(|d| d.rel_path == rel_path)
+            .or_else(|| self.workspace.open_docs.get(rel_path))
+            .map(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .unwrap_or_default()
+            })
+        else {
+            return;
+        };
+        self.lsp_doc_versions.insert(rel_path.to_owned(), 1);
+        let req = srx_proto::LspDidOpenReq {
+            language_id: lang_id.to_owned(),
+            uri: format!("file://{}/{rel_path}", root.display()),
+            version: 1,
+            text,
+        };
+        let _ = self.dispatch_bg_ipc(move || {
+            let _ = DesktopDaemonClient::new(dir).lsp_did_open(&req);
+            Box::new(|_| {})
+        });
     }
 
     /// Forwards full `textDocument/didChange` over background IPC when a live LSP server is active.

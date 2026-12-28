@@ -7436,3 +7436,180 @@ fn workbench_tab_strip_gestures_hot_zone_and_dormant_chat_stream_pipeline() {
     assert_eq!(scaled.top_bar_height_px, 80.0);
     assert!(!scaled.top_hot_zone_enabled);
 }
+
+#[test]
+fn zed_phase26_multifile_workspace_edits_and_workspace_symbols() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p26-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(dir.join(".githooks"));
+    let _ = std::fs::write(dir.join("main.rs"), "fn alpha_entry() {}\n");
+    let _ = std::fs::write(dir.join("lib.rs"), "pub fn beta_helper() {}\n");
+    let _ = std::fs::write(dir.join(".githooks/pre-commit"), "#!/bin/sh\n");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+
+    // 1. Multi-file workspace edit modifies active file and loads unopened file into open_docs.
+    let main_uri = format!("file://{}/main.rs", dir.display());
+    let lib_uri = format!("file://{}/lib.rs", dir.display());
+    let (edits, files_touched) = view
+        .apply_lsp_workspace_edits(vec![
+            srx_proto::LspFileEditsDto {
+                uri: main_uri.clone(),
+                edits: vec![srx_proto::LspTextEditDto {
+                    range: srx_proto::LspRangeDto {
+                        start: srx_proto::LspPosDto {
+                            line: 0,
+                            character: 3,
+                        },
+                        end: srx_proto::LspPosDto {
+                            line: 0,
+                            character: 14,
+                        },
+                    },
+                    new_text: "alpha_renamed".to_owned(),
+                }],
+            },
+            srx_proto::LspFileEditsDto {
+                uri: lib_uri.clone(),
+                edits: vec![srx_proto::LspTextEditDto {
+                    range: srx_proto::LspRangeDto {
+                        start: srx_proto::LspPosDto {
+                            line: 0,
+                            character: 7,
+                        },
+                        end: srx_proto::LspPosDto {
+                            line: 0,
+                            character: 18,
+                        },
+                    },
+                    new_text: "beta_renamed".to_owned(),
+                }],
+            },
+        ])
+        .unwrap_or_else(|e| panic!("multi-file edit failed: {e}"));
+    assert_eq!(edits, 2);
+    assert_eq!(files_touched, 2);
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("fn alpha_renamed() {}\n")
+    );
+    let lib_doc = view
+        .workspace
+        .open_docs
+        .get("lib.rs")
+        .unwrap_or_else(|| panic!("expected lib.rs to be loaded into open_docs"));
+    assert!(lib_doc.dirty);
+    assert_eq!(
+        lib_doc.buffer.line_utf8(0).as_deref(),
+        Some("pub fn beta_renamed() {}\n")
+    );
+
+    // 2. Fail-closed validation rejects protected path and outside-root URI with zero mutations.
+    let hook_uri = format!("file://{}/.githooks/pre-commit", dir.display());
+    for bad_uri in [hook_uri, "file:///etc/passwd".to_owned()] {
+        let res = view.apply_lsp_workspace_edits(vec![
+            srx_proto::LspFileEditsDto {
+                uri: main_uri.clone(),
+                edits: vec![srx_proto::LspTextEditDto {
+                    range: srx_proto::LspRangeDto {
+                        start: srx_proto::LspPosDto {
+                            line: 0,
+                            character: 0,
+                        },
+                        end: srx_proto::LspPosDto {
+                            line: 0,
+                            character: 2,
+                        },
+                    },
+                    new_text: "XX".to_owned(),
+                }],
+            },
+            srx_proto::LspFileEditsDto {
+                uri: bad_uri,
+                edits: vec![],
+            },
+        ]);
+        assert!(res.is_err());
+        assert_eq!(
+            view.workspace
+                .active_doc
+                .as_ref()
+                .and_then(|d| d.buffer.line_utf8(0))
+                .as_deref(),
+            Some("fn alpha_renamed() {}\n")
+        );
+    }
+
+    // 3. TV kiosk mode blocks workspace edits.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(matches!(
+        kiosk.apply_lsp_workspace_edits(vec![]),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    // 4. Workspace symbols scans active + unopened workspace files and honors Cmd+Alt+O filter query.
+    let _ = std::fs::write(dir.join("extra.rs"), "pub struct GammaWidget;\n");
+    assert!(!view.outline_visible);
+    view.editor_line_buf.clear();
+    assert!(view.execute_palette_action("lsp: workspace symbols").is_ok());
+    assert!(view.outline_visible);
+    let all_names: Vec<&str> = view
+        .shell
+        .ide()
+        .lsp_overlay
+        .workspace_symbols
+        .iter()
+        .map(|s| s.name.as_str())
+        .collect();
+    assert!(all_names.contains(&"alpha_renamed"));
+    assert!(all_names.contains(&"beta_renamed"));
+    assert!(all_names.contains(&"GammaWidget"));
+
+    view.outline_visible = false;
+    view.editor_line_buf = "gamma".to_owned();
+    assert!(view.handle_key_input_full("o", Some("o"), false, true, false, true));
+    assert!(view.outline_visible);
+    let filtered: Vec<&str> = view
+        .shell
+        .ide()
+        .lsp_overlay
+        .workspace_symbols
+        .iter()
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(filtered, vec!["GammaWidget"]);
+    assert_eq!(
+        view.shell
+            .ide()
+            .lsp_overlay
+            .doc_symbols
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["GammaWidget"]
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -4248,6 +4248,26 @@ impl DesktopDaemonClient {
         ))
     }
 
+    /// Queries `workspace/symbol` (`CMD_LSP_WORKSPACE_SYMBOLS`, `0x083F`).
+    #[cfg(unix)]
+    pub fn lsp_workspace_symbols(
+        &self,
+        req: &srx_proto::LspWorkspaceSymbolsReq,
+    ) -> Result<srx_proto::LspWorkspaceSymbolsResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_LSP_WORKSPACE_SYMBOLS, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn lsp_workspace_symbols(
+        &self,
+        _req: &srx_proto::LspWorkspaceSymbolsReq,
+    ) -> Result<srx_proto::LspWorkspaceSymbolsResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     #[cfg(not(unix))]
     pub fn auth_provider(
         &self,
