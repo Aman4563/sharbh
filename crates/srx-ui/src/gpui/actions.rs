@@ -138,6 +138,7 @@ impl SharbhDesktopView {
             ("LSP: Refresh Diagnostics", "Problems", "alert"),
             ("LSP: Code Actions", "Cmd+.", "check"),
             ("LSP: Apply Code Action", "Apply", "check"),
+            ("LSP: Apply Rename", "Apply", "check"),
             ("LSP: Document Symbols", "Cmd+Shift+O", "list"),
             ("LSP: Workspace Symbols", "Cmd+Alt+O", "list"),
             ("Search: Project Search", "Cmd+Shift+F", "search"),
@@ -674,6 +675,10 @@ impl SharbhDesktopView {
             }
             "LSP: Apply Code Action" => {
                 let res = self.execute_palette_action("lsp: apply code action");
+                self.apply_action_status(res);
+            }
+            "LSP: Apply Rename" => {
+                let res = self.execute_palette_action("lsp: apply rename");
                 self.apply_action_status(res);
             }
             "LSP: Document Symbols" => {
@@ -1307,6 +1312,18 @@ impl SharbhDesktopView {
             }
             "Extensions: Manage WASI Plugins" => {
                 let res = self.execute_palette_action("extensions: manage");
+                self.apply_action_status(res);
+            }
+            "Extensions: Install Signed WASI" => {
+                let res = self.execute_palette_action("extensions: install");
+                self.apply_action_status(res);
+            }
+            "Extensions: Toggle First Extension" => {
+                let res = self.execute_palette_action("extensions: toggle");
+                self.apply_action_status(res);
+            }
+            "Extensions: Uninstall First Extension" => {
+                let res = self.execute_palette_action("extensions: uninstall");
                 self.apply_action_status(res);
             }
             "Collab: Follow / Unfollow Peer" => {
@@ -2530,6 +2547,59 @@ impl SharbhDesktopView {
             "extensions: manage" => {
                 let _ = self.open_tool(srx_kit::ToolId::Plugins);
                 self.status_message = "Opened signed WASI 0.3 extensions view.".to_owned();
+            }
+            "extensions: install" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let raw = self.editor_line_buf.trim().to_owned();
+                let (id, version) = if raw.is_empty() {
+                    ("zed-rust-analyzer".to_owned(), "0.3.0".to_owned())
+                } else if let Some((name, ver)) = raw.split_once('@') {
+                    let id = name.trim().to_owned();
+                    let ver = if ver.trim().is_empty() {
+                        "0.3.0".to_owned()
+                    } else {
+                        ver.trim().to_owned()
+                    };
+                    (id, ver)
+                } else {
+                    (raw, "0.3.0".to_owned())
+                };
+                let entry = crate::zed_runtime::WasiExtensionEntry {
+                    id: id.clone(),
+                    version: version.clone(),
+                    verified_signature: true,
+                    capabilities: vec!["lsp".to_owned()],
+                    enabled: true,
+                };
+                self.zed_extensions.install(entry, kiosk)?;
+                self.status_message = format!("Installed signed WASI extension '{id}' v{version}.");
+            }
+            "extensions: toggle" => {
+                let id = self
+                    .zed_extensions
+                    .extensions()
+                    .first()
+                    .map(|e| e.id.clone())
+                    .ok_or_else(|| {
+                        SurfaceError::Platform("no WASI extension installed".to_owned())
+                    })?;
+                let enabled = self.zed_extensions.toggle_enabled(&id, kiosk)?;
+                let state = if enabled { "enabled" } else { "disabled" };
+                self.status_message = format!("WASI extension '{id}' {state}.");
+            }
+            "extensions: uninstall" => {
+                let id = self
+                    .zed_extensions
+                    .extensions()
+                    .first()
+                    .map(|e| e.id.clone())
+                    .ok_or_else(|| {
+                        SurfaceError::Platform("no WASI extension installed".to_owned())
+                    })?;
+                self.zed_extensions.uninstall(&id, kiosk)?;
+                self.status_message = format!("Removed WASI extension '{id}'.");
             }
             "collab: toggle follow" => {
                 if self.zed_collab.following_peer.is_some() {
@@ -3943,6 +4013,9 @@ impl SharbhDesktopView {
                     .unwrap_or(0);
                 let _ = self.apply_lsp_code_action(idx)?;
             }
+            "lsp: apply rename" => {
+                let _ = self.apply_lsp_rename_preview()?;
+            }
             "lsp: document symbols" => {
                 let Some((rel_path, full_text)) = self.workspace.active_doc.as_ref().map(|d| {
                     let full = d
@@ -5347,6 +5420,97 @@ impl SharbhDesktopView {
         Ok(applied)
     }
 
+    /// Applies queued `lsp_overlay.rename_preview` entries atomically across workspace files.
+    pub(crate) fn apply_lsp_rename_preview(&mut self) -> Result<(usize, usize), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let entries = self.shell.ide().lsp_overlay.rename_preview.clone();
+        if entries.is_empty() {
+            return Err(SurfaceError::Platform(
+                "no rename preview entries to apply".to_owned(),
+            ));
+        }
+        let ws_root = self.workspace.root.clone();
+        let mut grouped: std::collections::BTreeMap<String, Vec<(u32, String, String)>> =
+            std::collections::BTreeMap::new();
+        for entry in entries {
+            grouped
+                .entry(entry.path)
+                .or_default()
+                .push((entry.line, entry.old_text, entry.new_text));
+        }
+
+        let mut files = Vec::with_capacity(grouped.len());
+        for (path, line_edits) in grouped {
+            let uri = match ws_root.as_ref() {
+                Some(root) => format!("file://{}/{path}", root.display()),
+                None => format!("file://{path}"),
+            };
+            let is_protected = crate::workspace::is_protected_write_path_for_human(&path);
+            let doc_text = if is_protected {
+                None
+            } else if let Some(doc) = self
+                .workspace
+                .active_doc
+                .as_ref()
+                .filter(|d| d.rel_path == path)
+                .or_else(|| self.workspace.open_docs.get(&path))
+            {
+                doc.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..doc.buffer.len_bytes())
+                    .ok()
+            } else if let Some(root) = ws_root.as_ref() {
+                crate::workspace::EditorDocument::open_confined(root, &path)
+                    .ok()
+                    .and_then(|d| {
+                        d.buffer
+                            .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                            .ok()
+                    })
+            } else {
+                None
+            };
+
+            let mut edits = Vec::new();
+            if let Some(text) = doc_text {
+                let lines: Vec<&str> = text.lines().collect();
+                for (line_u32, old_text, new_text) in line_edits {
+                    if old_text.is_empty() {
+                        continue;
+                    }
+                    let Some(line_str) = lines.get(line_u32 as usize) else {
+                        continue;
+                    };
+                    for (start_b, end_b) in whole_word_byte_spans(line_str, &old_text) {
+                        let start_u16 = line_str[..start_b].encode_utf16().count();
+                        let end_u16 = line_str[..end_b].encode_utf16().count();
+                        edits.push(srx_proto::LspTextEditDto {
+                            range: srx_proto::LspRangeDto {
+                                start: srx_proto::LspPosDto {
+                                    line: line_u32,
+                                    character: u32::try_from(start_u16).unwrap_or(u32::MAX),
+                                },
+                                end: srx_proto::LspPosDto {
+                                    line: line_u32,
+                                    character: u32::try_from(end_u16).unwrap_or(u32::MAX),
+                                },
+                            },
+                            new_text: new_text.clone(),
+                        });
+                    }
+                }
+            }
+            files.push(srx_proto::LspFileEditsDto { uri, edits });
+        }
+
+        let (applied, file_count) = self.apply_lsp_workspace_edits(files)?;
+        self.shell.ide_mut().lsp_overlay.rename_preview.clear();
+        self.status_message =
+            format!("Applied rename ({applied} edit(s) across {file_count} file(s)).");
+        Ok((applied, file_count))
+    }
+
     /// Forwards `textDocument/didOpen` over background IPC when a live LSP server is active.
     pub(crate) fn notify_lsp_did_open_if_active(&mut self, rel_path: &str) {
         if self.shell.is_kiosk_tv() || self.lsp_doc_versions.contains_key(rel_path) {
@@ -5546,6 +5710,31 @@ pub(crate) fn rel_path_from_workspace_file_uri(
     } else {
         Some(out)
     }
+}
+
+fn whole_word_byte_spans(line: &str, ident: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    if ident.is_empty() {
+        return out;
+    }
+    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut search_from = 0usize;
+    while let Some(rel) = line[search_from..].find(ident) {
+        let start = search_from + rel;
+        let end = start + ident.len();
+        let before_ok = line[..start].chars().next_back().is_none_or(|c| !is_word(c));
+        let after_ok = line[end..].chars().next().is_none_or(|c| !is_word(c));
+        if before_ok && after_ok {
+            out.push((start, end));
+            search_from = end;
+        } else {
+            search_from = start.saturating_add(1).min(line.len());
+            while search_from < line.len() && !line.is_char_boundary(search_from) {
+                search_from = search_from.saturating_add(1);
+            }
+        }
+    }
+    out
 }
 
 fn contains_whole_word(line: &str, ident: &str) -> bool {

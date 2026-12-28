@@ -1936,14 +1936,56 @@ pub fn render_code_pane(
                                 .child(format!("{prefix}{title}")),
                         );
                     }
-                    for (path, line, old_text, new_text) in lsp_rename_preview.clone() {
-                        popup =
-                            popup.child(div().px_2().text_color(rgba8(chrome.fg_secondary)).child(
-                                format!(
+                    for (idx, (path, line, old_text, new_text)) in
+                        lsp_rename_preview.clone().into_iter().enumerate()
+                    {
+                        let row_path = path.clone();
+                        let target_line = line as usize;
+                        popup = popup.child(
+                            div()
+                                .id(SharedString::from(format!("code-lsp-rename-{idx}")))
+                                .px_2()
+                                .rounded(px(chip_r))
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let same = this
+                                        .workspace
+                                        .active_doc
+                                        .as_ref()
+                                        .is_some_and(|d| d.rel_path == row_path);
+                                    if !same && !row_path.is_empty() {
+                                        let _ = this.open_workspace_file(&row_path);
+                                    }
+                                    let _ = this.select_editor_line(target_line);
+                                    this.workspace.editor_scroll_line =
+                                        target_line.saturating_sub(4);
+                                    cx.notify();
+                                }))
+                                .child(format!(
                                     "{path}:{} {old_text} -> {new_text}",
                                     line.saturating_add(1)
-                                ),
-                            ));
+                                )),
+                        );
+                    }
+                    if !kiosk && !lsp_rename_preview.is_empty() {
+                        popup = popup.child(
+                            div()
+                                .id("code-lsp-rename-apply")
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(chip_r))
+                                .text_color(rgba8(chrome.accent_primary))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this.apply_lsp_rename_preview().map(|_| ());
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Apply Rename"),
+                        );
                     }
                     el.child(popup)
                 })

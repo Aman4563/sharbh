@@ -2386,6 +2386,118 @@ pub fn render_live_daemon_plugins_section(
     }
     col = col.child(ws_card);
 
+    let wasi_exts = view.zed_extensions.extensions();
+    let mut wasi_card = div()
+        .p_2()
+        .rounded(px(card_r))
+        .bg(rgba8(chrome.bg_recessed))
+        .border_1()
+        .border_color(rgba8(border))
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.fg_primary))
+                        .child(format!("WASI 0.3 Extensions ({})", wasi_exts.len())),
+                )
+                .when(!kiosk, |el| {
+                    el.child(
+                        div()
+                            .id("plugins-wasi-install")
+                            .px_1()
+                            .rounded(px(chip_r))
+                            .text_xs()
+                            .text_color(rgba8(chrome.accent_primary))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let res = this.execute_palette_action("extensions: install");
+                                this.apply_action_status(res);
+                                cx.notify();
+                            }))
+                            .child("Install"),
+                    )
+                }),
+        );
+    for (idx, ext) in wasi_exts.iter().take(8).enumerate() {
+        let toggle_id = ext.id.clone();
+        let remove_id = ext.id.clone();
+        let state_label = if ext.enabled { "enabled" } else { "disabled" };
+        let toggle_label = if ext.enabled { "Disable" } else { "Enable" };
+        wasi_card = wasi_card.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_secondary))
+                        .child(format!("{} v{} ({state_label})", ext.id, ext.version)),
+                )
+                .when(!kiosk, |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("plugins-wasi-toggle-{idx}")))
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let k = this.shell.is_kiosk_tv();
+                                        let res = this
+                                            .zed_extensions
+                                            .toggle_enabled(&toggle_id, k)
+                                            .map(|_| ());
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child(toggle_label),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("plugins-wasi-remove-{idx}")))
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.status_fail))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let k = this.shell.is_kiosk_tv();
+                                        let res =
+                                            this.zed_extensions.uninstall(&remove_id, k);
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Remove"),
+                            ),
+                    )
+                }),
+        );
+    }
+    col = col.child(wasi_card);
+
     col
 }
 

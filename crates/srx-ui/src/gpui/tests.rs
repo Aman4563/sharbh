@@ -8014,3 +8014,147 @@ fn zed_phase27_project_search_multibuffer_replace_and_kiosk_guard() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase27_lsp_rename_preview_apply_and_wasi_extensions() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p27b-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(dir.join(".githooks"));
+    let _ = std::fs::write(dir.join("main.rs"), "fn old_sym() { old_sym(); }\n");
+    let _ = std::fs::write(dir.join("other.rs"), "pub fn call() { old_sym(); }\n");
+    let _ = std::fs::write(dir.join(".githooks/pre-commit"), "echo old_sym\n");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+
+    // 1. Offline lsp: rename populates preview; lsp: apply rename applies whole-word edits and clears.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 0;
+        doc.cursor_col = 4;
+    }
+    view.editor_line_buf = "new_sym".to_owned();
+    assert!(view.execute_palette_action("lsp: rename").is_ok());
+    assert!(!view.shell.ide().lsp_overlay.rename_preview.is_empty());
+    assert!(view.execute_palette_action("lsp: apply rename").is_ok());
+    assert!(view.shell.ide().lsp_overlay.rename_preview.is_empty());
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("fn new_sym() { new_sym(); }\n")
+    );
+    assert!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| d.dirty)
+    );
+
+    // 2. Multi-file rename preview applies across active + unopened file into open_docs.
+    view.shell.ide_mut().lsp_overlay.rename_preview = vec![
+        crate::ide::LspRenamePreviewEntry {
+            path: "main.rs".to_owned(),
+            line: 0,
+            old_text: "new_sym".to_owned(),
+            new_text: "final_sym".to_owned(),
+        },
+        crate::ide::LspRenamePreviewEntry {
+            path: "other.rs".to_owned(),
+            line: 0,
+            old_text: "old_sym".to_owned(),
+            new_text: "final_sym".to_owned(),
+        },
+    ];
+    assert!(view.apply_lsp_rename_preview().is_ok());
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("fn final_sym() { final_sym(); }\n")
+    );
+    let other_doc = view
+        .workspace
+        .open_docs
+        .get("other.rs")
+        .unwrap_or_else(|| panic!("expected other.rs loaded into open_docs"));
+    assert!(other_doc.dirty);
+    assert_eq!(
+        other_doc.buffer.line_utf8(0).as_deref(),
+        Some("pub fn call() { final_sym(); }\n")
+    );
+
+    // 3. Protected path in rename preview fails closed with zero mutations.
+    view.shell.ide_mut().lsp_overlay.rename_preview = vec![
+        crate::ide::LspRenamePreviewEntry {
+            path: "main.rs".to_owned(),
+            line: 0,
+            old_text: "final_sym".to_owned(),
+            new_text: "bad_sym".to_owned(),
+        },
+        crate::ide::LspRenamePreviewEntry {
+            path: ".githooks/pre-commit".to_owned(),
+            line: 0,
+            old_text: "old_sym".to_owned(),
+            new_text: "bad_sym".to_owned(),
+        },
+    ];
+    assert!(view.apply_lsp_rename_preview().is_err());
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("fn final_sym() { final_sym(); }\n")
+    );
+
+    // 4. WASI 0.3 extension actions work end-to-end and reject invisible chars + TV kiosk mode.
+    view.editor_line_buf = "rust-analyzer@0.3.1".to_owned();
+    assert!(view.execute_palette_action("extensions: install").is_ok());
+    assert_eq!(view.zed_extensions.extensions().len(), 1);
+    assert_eq!(view.zed_extensions.extensions()[0].id, "rust-analyzer");
+    assert_eq!(view.zed_extensions.extensions()[0].version, "0.3.1");
+    assert!(view.zed_extensions.extensions()[0].enabled);
+
+    assert!(view.execute_palette_action("extensions: toggle").is_ok());
+    assert!(!view.zed_extensions.extensions()[0].enabled);
+
+    view.editor_line_buf = "bad\u{202E}ext@0.3.0".to_owned();
+    assert!(view.execute_palette_action("extensions: install").is_err());
+
+    assert!(view.execute_palette_action("extensions: uninstall").is_ok());
+    assert!(view.zed_extensions.extensions().is_empty());
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(matches!(
+        kiosk.execute_palette_action("extensions: install"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.execute_palette_action("lsp: apply rename"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
