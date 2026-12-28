@@ -1425,7 +1425,7 @@ impl DaemonRuntime {
     }
 
     #[cfg(unix)]
-    fn forward_webview_json(
+    pub(crate) fn forward_webview_json(
         &self,
         payload: &serde_json::Value,
     ) -> Result<Option<serde_json::Value>, DaemonError> {
@@ -1476,7 +1476,7 @@ impl DaemonRuntime {
     }
 
     #[cfg(not(unix))]
-    fn forward_webview_json(
+    pub(crate) fn forward_webview_json(
         &self,
         _payload: &serde_json::Value,
     ) -> Result<Option<serde_json::Value>, DaemonError> {

@@ -351,6 +351,7 @@ pub struct IsolatedWebviewEngine {
     webview_instance_id: [u8; 16],
     consumed_approval_nonces: Mutex<BTreeMap<[u8; 16], i64>>,
     nonce_store_path: Option<PathBuf>,
+    tier_a_pool: Mutex<crate::cdp::TierACdpSessionPool>,
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
@@ -382,6 +383,7 @@ impl IsolatedWebviewEngine {
             webview_instance_id: next_webview_instance_id(),
             consumed_approval_nonces: Mutex::new(BTreeMap::new()),
             nonce_store_path: None,
+            tier_a_pool: Mutex::new(crate::cdp::TierACdpSessionPool::default()),
             clock: Arc::new(current_unix_ns),
         }
     }
@@ -1192,6 +1194,56 @@ impl IsolatedWebviewEngine {
                 Ok(format!("navigate requested via {}", target.handle))
             }
         }
+    }
+
+    /// Opens a Tier A CDP pipe session inside the confined session pool (`ADR-0037`).
+    pub fn tier_a_viewport_open(
+        &self,
+        session_id: &str,
+        url: &str,
+        width: u32,
+        height: u32,
+    ) -> Result<crate::cdp::TierAOpenOutcome, WebviewError> {
+        let mut pool = self
+            .tier_a_pool
+            .lock()
+            .map_err(|_| WebviewError::Storage("tier_a_pool lock poisoned".to_owned()))?;
+        pool.open_session(session_id, url, width, height, (self.clock)())
+    }
+
+    /// Captures a frame from an active Tier A CDP pipe session.
+    pub fn tier_a_viewport_frame_pull(
+        &self,
+        session_id: &str,
+    ) -> Result<crate::cdp::TierAFrameOutcome, WebviewError> {
+        let mut pool = self
+            .tier_a_pool
+            .lock()
+            .map_err(|_| WebviewError::Storage("tier_a_pool lock poisoned".to_owned()))?;
+        pool.pull_frame(session_id, (self.clock)())
+    }
+
+    /// Validates and forwards an input event to an active Tier A CDP pipe session.
+    pub fn tier_a_viewport_input(
+        &self,
+        session_id: &str,
+        kind: &str,
+        payload_json: &str,
+    ) -> Result<(), WebviewError> {
+        let mut pool = self
+            .tier_a_pool
+            .lock()
+            .map_err(|_| WebviewError::Storage("tier_a_pool lock poisoned".to_owned()))?;
+        pool.dispatch_input(session_id, kind, payload_json, (self.clock)())
+    }
+
+    /// Closes an active Tier A CDP pipe session and removes its ephemeral `0700` directory.
+    pub fn tier_a_viewport_close(&self, session_id: &str) -> Result<bool, WebviewError> {
+        let mut pool = self
+            .tier_a_pool
+            .lock()
+            .map_err(|_| WebviewError::Storage("tier_a_pool lock poisoned".to_owned()))?;
+        Ok(pool.close_session(session_id))
     }
 }
 

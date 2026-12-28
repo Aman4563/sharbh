@@ -125,7 +125,19 @@ pub struct ViewportSessionRegistry {
 
 impl ViewportSessionRegistry {
     pub fn new() -> Self {
-        Self::default()
+        let mut reg = Self::default();
+        if let Ok(raw) = std::env::var("SRX_TIER_A_ALLOWLIST") {
+            for token in raw.split(',') {
+                let trimmed = token.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if let Ok(norm) = normalize_origin_and_check_vault(trimmed) {
+                    reg.tier_a_allowlist.insert(norm);
+                }
+            }
+        }
+        reg
     }
 
     pub fn set_tier_a_allowlist(&mut self, origins: &[&str]) -> Result<(), DaemonError> {
@@ -337,7 +349,7 @@ impl DaemonRuntime {
             frame_seq: 0,
             state: ViewportTakeoverStateDto::AgentActive,
         };
-        {
+        let prev_entry = {
             let mut reg = self
                 .viewport_sessions
                 .lock()
@@ -359,7 +371,26 @@ impl DaemonRuntime {
                     dto: dto.clone(),
                     last_activity_ns: ts,
                 },
-            );
+            )
+        };
+        if tier == ViewportTierDto::TierA {
+            let ipc = serde_json::json!({
+                "op": "TierAViewportOpen",
+                "session_id": sid,
+                "url": req.url,
+                "width": width,
+                "height": height,
+            });
+            if let Err(err) = self.forward_webview_json(&ipc) {
+                if let Ok(mut reg) = self.viewport_sessions.lock() {
+                    if let Some(prev) = prev_entry {
+                        reg.sessions.insert(sid, prev);
+                    } else {
+                        reg.sessions.remove(&sid);
+                    }
+                }
+                return Err(err);
+            }
         }
         self.append_browser_audit("viewport_open", &sid, tier);
         Ok(dto)
@@ -393,6 +424,25 @@ impl DaemonRuntime {
             req.surface_kind,
             false,
         )?;
+        let (dirty_rect_count, byte_len) = if tier == ViewportTierDto::TierA {
+            let ipc = serde_json::json!({
+                "op": "TierAViewportFramePull",
+                "session_id": sid,
+            });
+            match self.forward_webview_json(&ipc)? {
+                Some(val) => (
+                    val.get("dirty_rect_count")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(0) as usize,
+                    val.get("byte_len")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(0),
+                ),
+                None => (0, 0),
+            }
+        } else {
+            (0, 0)
+        };
         let mut reg = self
             .viewport_sessions
             .lock()
@@ -404,8 +454,8 @@ impl DaemonRuntime {
         entry.last_activity_ns = ts;
         Ok(ViewportFramePullResp {
             session: entry.dto.clone(),
-            dirty_rect_count: 0,
-            byte_len: 0,
+            dirty_rect_count,
+            byte_len,
         })
     }
 
@@ -457,6 +507,15 @@ impl DaemonRuntime {
             req.surface_kind,
             true,
         )?;
+        if tier == ViewportTierDto::TierA {
+            let ipc = serde_json::json!({
+                "op": "TierAViewportInput",
+                "session_id": sid,
+                "kind": kind_norm,
+                "payload_json": req.payload_json,
+            });
+            let _ = self.forward_webview_json(&ipc)?;
+        }
         let mut reg = self
             .viewport_sessions
             .lock()
@@ -617,6 +676,13 @@ impl DaemonRuntime {
             reg.sessions.remove(&sid)
         };
         if let Some(entry) = &removed {
+            if entry.dto.tier == ViewportTierDto::TierA {
+                let ipc = serde_json::json!({
+                    "op": "TierAViewportClose",
+                    "session_id": sid,
+                });
+                let _ = self.forward_webview_json(&ipc);
+            }
             self.append_browser_audit("viewport_close", &sid, entry.dto.tier);
         }
         Ok(ViewportSessionCloseResp {

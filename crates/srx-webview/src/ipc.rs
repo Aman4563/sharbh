@@ -250,6 +250,23 @@ pub enum WebviewIpcRequest {
     ValidatePluginUiFrame {
         spec: PluginUiFrameSpec,
     },
+    TierAViewportOpen {
+        session_id: String,
+        url: String,
+        width: u32,
+        height: u32,
+    },
+    TierAViewportFramePull {
+        session_id: String,
+    },
+    TierAViewportInput {
+        session_id: String,
+        kind: String,
+        payload_json: String,
+    },
+    TierAViewportClose {
+        session_id: String,
+    },
 }
 
 /// Seeded DOM element transmitted over IPC for headless tests and preview mounts.
@@ -316,6 +333,10 @@ impl WebviewIpcRequest {
             Self::CloseProfile { .. } => "close_profile",
             Self::InspectLogs { .. } => "inspect_logs",
             Self::ValidatePluginUiFrame { .. } => "validate_plugin_ui_frame",
+            Self::TierAViewportOpen { .. } => "tier_a_viewport_open",
+            Self::TierAViewportFramePull { .. } => "tier_a_viewport_frame_pull",
+            Self::TierAViewportInput { .. } => "tier_a_viewport_input",
+            Self::TierAViewportClose { .. } => "tier_a_viewport_close",
         }
     }
 }
@@ -606,6 +627,47 @@ pub fn dispatch_ipc_request_for_role(
                     Ok(val) => WebviewIpcResponse::success(val),
                     Err(e) => WebviewIpcResponse::failure(WebviewError::Ipc(e.to_string())),
                 },
+                Err(e) => WebviewIpcResponse::failure(e),
+            }
+        }
+        WebviewIpcRequest::TierAViewportOpen {
+            session_id,
+            url,
+            width,
+            height,
+        } => match engine.tier_a_viewport_open(&session_id, &url, width, height) {
+            Ok(out) => match serde_json::to_value(out) {
+                Ok(val) => WebviewIpcResponse::success(val),
+                Err(e) => WebviewIpcResponse::failure(WebviewError::Ipc(e.to_string())),
+            },
+            Err(e) => WebviewIpcResponse::failure(e),
+        },
+        WebviewIpcRequest::TierAViewportFramePull { session_id } => {
+            match engine.tier_a_viewport_frame_pull(&session_id) {
+                Ok(out) => match serde_json::to_value(out) {
+                    Ok(val) => WebviewIpcResponse::success(val),
+                    Err(e) => WebviewIpcResponse::failure(WebviewError::Ipc(e.to_string())),
+                },
+                Err(e) => WebviewIpcResponse::failure(e),
+            }
+        }
+        WebviewIpcRequest::TierAViewportInput {
+            session_id,
+            kind,
+            payload_json,
+        } => match engine.tier_a_viewport_input(&session_id, &kind, &payload_json) {
+            Ok(()) => WebviewIpcResponse::success(serde_json::json!({
+                "session_id": session_id,
+                "accepted": true,
+            })),
+            Err(e) => WebviewIpcResponse::failure(e),
+        },
+        WebviewIpcRequest::TierAViewportClose { session_id } => {
+            match engine.tier_a_viewport_close(&session_id) {
+                Ok(closed) => WebviewIpcResponse::success(serde_json::json!({
+                    "session_id": session_id,
+                    "closed": closed,
+                })),
                 Err(e) => WebviewIpcResponse::failure(e),
             }
         }

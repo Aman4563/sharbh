@@ -279,4 +279,138 @@ mod unix_tests {
         let _ = std::fs::remove_dir_all(&state_dir);
         let _ = std::fs::remove_dir_all(&work_dir);
     }
+
+    struct ChildGuard(std::process::Child);
+
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn find_sibling_bin(name: &str) -> std::path::PathBuf {
+        let exe = std::env::current_exe().unwrap_or_else(|e| panic!("current_exe: {e}"));
+        for ancestor in exe.ancestors() {
+            let cand = ancestor.join(name);
+            if cand.is_file() {
+                return cand;
+            }
+        }
+        panic!("missing {name} binary near test exe (build it first)");
+    }
+
+    #[test]
+    fn live_srxd_delegates_tier_a_to_srx_webview_and_cdp_mock() {
+        let state_dir = temp_dir("deleg-st");
+        let work_dir = temp_dir("deleg-wk");
+        let srxd_bin = find_sibling_bin("srxd");
+        let webview_bin = find_sibling_bin("srx-webview");
+
+        let child = std::process::Command::new(&srxd_bin)
+            .args([
+                "--state-dir",
+                &state_dir.to_string_lossy(),
+                "--workspace",
+                &work_dir.to_string_lossy(),
+            ])
+            .env("SRX_TIER_A_ALLOWLIST", "https://portal.example.com")
+            .env("SRX_TIER_A_CDP_BIN", &webview_bin)
+            .env("SRX_TIER_A_CDP_USE_MOCK", "1")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap_or_else(|e| panic!("spawn srxd: {e}"));
+        let _guard = ChildGuard(child);
+
+        let client_sock = state_dir.join("client.sock");
+        for _ in 0..120 {
+            if client_sock.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(client_sock.exists(), "srxd client.sock did not appear");
+
+        let mut client = LocalRpcClient::connect_with_caps(
+            &client_sock,
+            SocketPlane::Client,
+            CapFlags::BROWSER_VIEWPORT_V1.bits(),
+        )
+        .unwrap_or_else(|e| panic!("connect srxd: {e}"));
+
+        let opened: ViewportSessionDto = call_json(
+            &mut client,
+            CMD_VIEWPORT_SESSION_OPEN,
+            &ViewportSessionOpenReq {
+                session_id: "cdp-vp-1".to_owned(),
+                url: "https://portal.example.com/dashboard".to_owned(),
+                width: Some(1024),
+                height: Some(768),
+                actor_role: Some("Operator".to_owned()),
+                surface_kind: Some(SurfaceKind::DesktopGui),
+            },
+        )
+        .unwrap_or_else(|e| panic!("open cdp-vp-1: {e}"));
+        assert_eq!(opened.tier, ViewportTierDto::TierA);
+
+        let pulled: ViewportFramePullResp = call_json(
+            &mut client,
+            CMD_VIEWPORT_FRAME_PULL,
+            &ViewportFramePullReq {
+                session_id: "cdp-vp-1".to_owned(),
+                actor_role: Some("Operator".to_owned()),
+                surface_kind: Some(SurfaceKind::DesktopGui),
+            },
+        )
+        .unwrap_or_else(|e| panic!("pull cdp-vp-1: {e}"));
+        assert_eq!(pulled.dirty_rect_count, 1);
+        assert_eq!(pulled.byte_len, 68);
+        assert_eq!(pulled.session.frame_seq, 1);
+
+        // Forbidden shortcut propagates fail-closed from srx-webview back through srxd.
+        let bad_input = call_json::<_, ViewportInputSendResp>(
+            &mut client,
+            CMD_VIEWPORT_INPUT_SEND,
+            &ViewportInputSendReq {
+                session_id: "cdp-vp-1".to_owned(),
+                kind: "key".to_owned(),
+                payload_json: r#"{"key":"c","modifiers":["Control"]}"#.to_owned(),
+                actor_role: Some("Operator".to_owned()),
+                surface_kind: Some(SurfaceKind::DesktopGui),
+            },
+        );
+        assert!(bad_input.is_err(), "Ctrl+C must fail closed through srxd");
+
+        // Benign click succeeds end-to-end.
+        let ok_input: ViewportInputSendResp = call_json(
+            &mut client,
+            CMD_VIEWPORT_INPUT_SEND,
+            &ViewportInputSendReq {
+                session_id: "cdp-vp-1".to_owned(),
+                kind: "click".to_owned(),
+                payload_json: r#"{"x":20,"y":40}"#.to_owned(),
+                actor_role: Some("Operator".to_owned()),
+                surface_kind: Some(SurfaceKind::DesktopGui),
+            },
+        )
+        .unwrap_or_else(|e| panic!("click input: {e}"));
+        assert_eq!(ok_input.accepted_kind, "click");
+
+        let closed: ViewportSessionCloseResp = call_json(
+            &mut client,
+            CMD_VIEWPORT_SESSION_CLOSE,
+            &ViewportSessionCloseReq {
+                session_id: "cdp-vp-1".to_owned(),
+                actor_role: Some("Operator".to_owned()),
+                surface_kind: Some(SurfaceKind::DesktopGui),
+            },
+        )
+        .unwrap_or_else(|e| panic!("close cdp-vp-1: {e}"));
+        assert!(closed.closed);
+
+        drop(_guard);
+        let _ = std::fs::remove_dir_all(&state_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
+    }
 }

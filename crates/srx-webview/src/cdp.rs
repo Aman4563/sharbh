@@ -7,9 +7,12 @@ use crate::types::WebviewError;
 use crate::vault::is_vault_domain_blocked;
 use serde::{Deserialize, Serialize};
 use srx_proto::{CapFlags, EXT_TAG_MANDRH_ATTEST};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 /// TTL for an unanswered `HumanTakeoverRequested` transition (`300 s`).
 pub const TAKEOVER_REQUEST_TTL_NS: i64 = 300 * 1_000_000_000;
@@ -29,6 +32,12 @@ pub const MAX_DIRTY_RECTS_PER_FRAME: usize = 64;
 pub const MAX_VIEWPORT_FPS: u32 = 30;
 /// Maximum Tier B `virtio-vsock` throughput (`32 MiB/s`).
 pub const MAX_VSOCK_BPS: u64 = 32 * 1024 * 1024;
+/// Maximum byte length of a single NUL-delimited CDP pipe JSON-RPC frame (`2 MiB`).
+pub const MAX_CDP_FRAME_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum consecutive CDP frames read while waiting for a matching command `"id"`.
+pub const MAX_CDP_READ_FRAMES: usize = 64;
+/// Default root directory under `temp_dir` for ephemeral `0700` Tier A profile directories.
+const DEFAULT_TIER_A_PROFILE_SUBDIR: &str = "srx-tier-a-profiles";
 
 /// Strictly allowlisted CDP methods permitted over `--remote-debugging-pipe` (`ADR-0037`).
 pub const ALLOWED_CDP_METHODS: &[&str] = &[
@@ -518,6 +527,871 @@ impl DirtyRectFrame {
     }
 }
 
+/// Pure-Rust bounded RFC 4648 base64 decoder (rejects whitespace-free malformed input and overflow).
+fn decode_base64_bounded(input: &str, max_bytes: usize) -> Result<Vec<u8>, WebviewError> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+
+    let bytes = input.as_bytes();
+    if bytes.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !bytes.len().is_multiple_of(4) {
+        return Err(WebviewError::Ipc(
+            "invalid base64 length in CDP screenshot payload".to_owned(),
+        ));
+    }
+    let estimated = (bytes.len() / 4) * 3;
+    if estimated > max_bytes.saturating_add(2) {
+        return Err(WebviewError::Ipc(format!(
+            "base64 CDP payload exceeds {max_bytes} bytes"
+        )));
+    }
+    let mut out = Vec::with_capacity(estimated.min(max_bytes));
+    let mut idx = 0usize;
+    while idx < bytes.len() {
+        let c0 = bytes[idx];
+        let c1 = bytes[idx + 1];
+        let c2 = bytes[idx + 2];
+        let c3 = bytes[idx + 3];
+        let v0 = val(c0).ok_or_else(|| WebviewError::Ipc("invalid base64 char".to_owned()))?;
+        let v1 = val(c1).ok_or_else(|| WebviewError::Ipc("invalid base64 char".to_owned()))?;
+        let b0 = (v0 << 2) | (v1 >> 4);
+        out.push(b0);
+        if c2 == b'=' {
+            if c3 != b'=' || idx + 4 != bytes.len() {
+                return Err(WebviewError::Ipc("invalid base64 padding".to_owned()));
+            }
+            break;
+        }
+        let v2 = val(c2).ok_or_else(|| WebviewError::Ipc("invalid base64 char".to_owned()))?;
+        let b1 = (v1 << 4) | (v2 >> 2);
+        out.push(b1);
+        if c3 == b'=' {
+            if idx + 4 != bytes.len() {
+                return Err(WebviewError::Ipc("invalid base64 padding".to_owned()));
+            }
+            break;
+        }
+        let v3 = val(c3).ok_or_else(|| WebviewError::Ipc("invalid base64 char".to_owned()))?;
+        let b2 = (v2 << 6) | v3;
+        out.push(b2);
+        if out.len() > max_bytes {
+            return Err(WebviewError::Ipc(format!(
+                "decoded CDP payload exceeds {max_bytes} bytes"
+            )));
+        }
+        idx += 4;
+    }
+    if out.len() > max_bytes {
+        return Err(WebviewError::Ipc(format!(
+            "decoded CDP payload exceeds {max_bytes} bytes"
+        )));
+    }
+    Ok(out)
+}
+
+fn validate_tier_a_navigation_url(url: &str) -> Result<String, WebviewError> {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > crate::preview::MAX_URL_BYTES
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || crate::is_invisible_format(c))
+    {
+        return Err(WebviewError::Ipc(
+            "CDP navigate URL is empty, oversized, or contains control/BiDi chars".to_owned(),
+        ));
+    }
+    let rest = if let Some(r) = trimmed.strip_prefix("https://") {
+        r
+    } else if let Some(r) = trimmed.strip_prefix("http://") {
+        r
+    } else {
+        return Err(WebviewError::PluginFrameDenied(
+            "CDP navigate URL must use http:// or https://".to_owned(),
+        ));
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err(WebviewError::PluginFrameDenied(
+            "CDP navigate URL authority is empty or contains userinfo".to_owned(),
+        ));
+    }
+    if is_vault_domain_blocked(trimmed, &[])? {
+        return Err(WebviewError::VaultDomainBlocked(trimmed.to_owned()));
+    }
+    extract_url_origin(trimmed)
+}
+
+fn read_nul_frame_bounded<R: BufRead>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<Vec<u8>, WebviewError> {
+    let mut buf = Vec::new();
+    let read = reader
+        .take((max_bytes + 1) as u64)
+        .read_until(b'\0', &mut buf)
+        .map_err(|e| WebviewError::Ipc(format!("CDP pipe read failed: {e}")))?;
+    if read == 0 {
+        return Err(WebviewError::Ipc("CDP pipe closed (EOF)".to_owned()));
+    }
+    if buf.last() != Some(&b'\0') {
+        return Err(WebviewError::Ipc(format!(
+            "CDP pipe frame exceeded {max_bytes} bytes or lacked NUL terminator"
+        )));
+    }
+    buf.pop();
+    if buf.len() > max_bytes {
+        return Err(WebviewError::Ipc(format!(
+            "CDP pipe frame exceeded {max_bytes} bytes"
+        )));
+    }
+    Ok(buf)
+}
+
+fn check_forbidden_key_input(payload: &serde_json::Value) -> Result<(), WebviewError> {
+    let key_raw = payload
+        .get("key")
+        .or_else(|| payload.get("code"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if key_raw
+        .chars()
+        .any(|c| c.is_control() || crate::is_invisible_format(c))
+    {
+        return Err(WebviewError::Ipc(
+            "CDP key input contains control or invisible chars".to_owned(),
+        ));
+    }
+    let key_lower = key_raw.to_ascii_lowercase();
+    if key_lower == "f12" {
+        return Err(WebviewError::PluginFrameDenied(
+            "CDP input blocked: F12 devtools shortcut forbidden".to_owned(),
+        ));
+    }
+
+    let mut has_ctrl_or_meta = payload
+        .get("ctrl")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+        || payload
+            .get("ctrlKey")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        || payload
+            .get("meta")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        || payload
+            .get("metaKey")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+    let mut has_alt = payload
+        .get("alt")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+        || payload
+            .get("altKey")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+
+    if let Some(mods_num) = payload.get("modifiers").and_then(serde_json::Value::as_u64) {
+        if mods_num & 1 != 0 {
+            has_alt = true;
+        }
+        if mods_num & (2 | 4) != 0 {
+            has_ctrl_or_meta = true;
+        }
+    }
+    if let Some(mods_arr) = payload
+        .get("modifiers")
+        .and_then(serde_json::Value::as_array)
+    {
+        for item in mods_arr {
+            if let Some(m) = item.as_str() {
+                let ml = m.trim().to_ascii_lowercase();
+                if matches!(ml.as_str(), "control" | "ctrl" | "meta" | "command" | "cmd") {
+                    has_ctrl_or_meta = true;
+                } else if ml == "alt" {
+                    has_alt = true;
+                }
+            }
+        }
+    }
+
+    if has_alt && key_lower == "f4" {
+        return Err(WebviewError::PluginFrameDenied(
+            "CDP input blocked: Alt+F4 shortcut forbidden".to_owned(),
+        ));
+    }
+    if has_ctrl_or_meta && matches!(key_lower.as_str(), "c" | "v" | "x" | "l" | "t" | "n" | "w") {
+        return Err(WebviewError::PluginFrameDenied(format!(
+            "CDP input blocked: clipboard/omnibox/window shortcut '{key_raw}' forbidden"
+        )));
+    }
+    // Also reject compact chord strings like "Ctrl+C", "Meta+L", "Command+V".
+    if key_lower.contains('+') {
+        let mut parts = key_lower.split('+').map(str::trim);
+        let mut chord_ctrl_meta = false;
+        let mut chord_alt = false;
+        let mut final_key = "";
+        for part in parts.by_ref() {
+            if matches!(part, "control" | "ctrl" | "meta" | "command" | "cmd") {
+                chord_ctrl_meta = true;
+            } else if part == "alt" {
+                chord_alt = true;
+            } else {
+                final_key = part;
+            }
+        }
+        if chord_alt && final_key == "f4" {
+            return Err(WebviewError::PluginFrameDenied(
+                "CDP input blocked: Alt+F4 shortcut forbidden".to_owned(),
+            ));
+        }
+        if chord_ctrl_meta && matches!(final_key, "c" | "v" | "x" | "l" | "t" | "n" | "w" | "f12") {
+            return Err(WebviewError::PluginFrameDenied(format!(
+                "CDP input blocked: forbidden shortcut chord '{key_raw}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Pure-Rust NUL-delimited `--remote-debugging-pipe` CDP JSON-RPC transport (`ADR-0037`).
+pub struct CdpPipeTransport<R: Read, W: Write> {
+    reader: BufReader<R>,
+    writer: W,
+    next_id: u64,
+}
+
+impl<R: Read, W: Write> CdpPipeTransport<R, W> {
+    /// Creates a new CDP pipe transport with command IDs starting at `1`.
+    pub fn new(reader: R, writer: W) -> Self {
+        Self {
+            reader: BufReader::new(reader),
+            writer,
+            next_id: 1,
+        }
+    }
+
+    /// Validates `method` against the default-deny allowlist and exchanges one NUL-delimited frame.
+    pub fn send_command(
+        &mut self,
+        method: &str,
+        params: serde_json::Value,
+    ) -> Result<serde_json::Value, WebviewError> {
+        CdpAllowlistMediator::validate_method(method)?;
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        let req = serde_json::json!({
+            "id": id,
+            "method": method,
+            "params": params,
+        });
+        let mut encoded = serde_json::to_vec(&req)
+            .map_err(|e| WebviewError::Ipc(format!("encode CDP request failed: {e}")))?;
+        crate::precheck_json_depth(&encoded, crate::MAX_JSON_NESTING_DEPTH)?;
+        if encoded.len() > MAX_CDP_FRAME_BYTES {
+            return Err(WebviewError::Ipc(format!(
+                "CDP request exceeds {MAX_CDP_FRAME_BYTES} bytes"
+            )));
+        }
+        encoded.push(b'\0');
+        self.writer
+            .write_all(&encoded)
+            .map_err(|e| WebviewError::Ipc(format!("CDP pipe write failed: {e}")))?;
+        self.writer
+            .flush()
+            .map_err(|e| WebviewError::Ipc(format!("CDP pipe flush failed: {e}")))?;
+
+        for _ in 0..MAX_CDP_READ_FRAMES {
+            let raw = read_nul_frame_bounded(&mut self.reader, MAX_CDP_FRAME_BYTES)?;
+            crate::precheck_json_depth(&raw, crate::MAX_JSON_NESTING_DEPTH)?;
+            let val: serde_json::Value = serde_json::from_slice(&raw)
+                .map_err(|e| WebviewError::Ipc(format!("invalid CDP JSON response: {e}")))?;
+            if val.get("id").and_then(serde_json::Value::as_u64) != Some(id) {
+                // Skip unsolicited async CDP events without matching command id.
+                continue;
+            }
+            if let Some(err_obj) = val.get("error") {
+                return Err(WebviewError::Ipc(format!("CDP command error: {err_obj}")));
+            }
+            return Ok(val
+                .get("result")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null));
+        }
+        Err(WebviewError::Ipc(format!(
+            "CDP response id {id} not received within {MAX_CDP_READ_FRAMES} frames"
+        )))
+    }
+
+    /// Validates origin and vault policy, then sends allowlisted `Page.navigate`.
+    pub fn navigate(&mut self, url: &str) -> Result<serde_json::Value, WebviewError> {
+        let _ = validate_tier_a_navigation_url(url)?;
+        self.send_command("Page.navigate", serde_json::json!({ "url": url.trim() }))
+    }
+
+    /// Sends allowlisted `Emulation.setDeviceMetricsOverride` after dimension validation.
+    pub fn set_viewport(&mut self, width: u32, height: u32) -> Result<(), WebviewError> {
+        if width == 0 || height == 0 || width > MAX_VIEWPORT_DIM || height > MAX_VIEWPORT_DIM {
+            return Err(WebviewError::ImageRejected(format!(
+                "viewport {width}x{height} outside 1..={MAX_VIEWPORT_DIM}"
+            )));
+        }
+        let _ = self.send_command(
+            "Emulation.setDeviceMetricsOverride",
+            serde_json::json!({
+                "width": width,
+                "height": height,
+                "deviceScaleFactor": 1,
+                "mobile": false,
+            }),
+        )?;
+        Ok(())
+    }
+
+    /// Captures one PNG screenshot via `Page.captureScreenshot` and base64-decodes it.
+    pub fn capture_screenshot(&mut self) -> Result<Vec<u8>, WebviewError> {
+        let res = self.send_command(
+            "Page.captureScreenshot",
+            serde_json::json!({ "format": "png" }),
+        )?;
+        let data = res
+            .get("data")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| {
+                WebviewError::Ipc("CDP captureScreenshot missing string 'data'".to_owned())
+            })?;
+        decode_base64_bounded(data, MAX_CDP_FRAME_BYTES)
+    }
+
+    /// Fetches the accessibility tree via allowlisted `Accessibility.getFullAXTree`.
+    pub fn get_ax_tree(&mut self) -> Result<serde_json::Value, WebviewError> {
+        self.send_command("Accessibility.getFullAXTree", serde_json::json!({}))
+    }
+
+    /// Maps validated input actions onto allowlisted `Input.*` CDP commands with shortcut lockdown.
+    pub fn dispatch_input(
+        &mut self,
+        kind: &str,
+        payload: &serde_json::Value,
+    ) -> Result<(), WebviewError> {
+        match kind.trim().to_ascii_lowercase().as_str() {
+            "click" => {
+                let x = payload
+                    .get("x")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
+                let y = payload
+                    .get("y")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
+                let button = payload
+                    .get("button")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("left");
+                let _ = self.send_command(
+                    "Input.dispatchMouseEvent",
+                    serde_json::json!({
+                        "type": "mousePressed",
+                        "x": x,
+                        "y": y,
+                        "button": button,
+                        "clickCount": 1,
+                    }),
+                )?;
+                let _ = self.send_command(
+                    "Input.dispatchMouseEvent",
+                    serde_json::json!({
+                        "type": "mouseReleased",
+                        "x": x,
+                        "y": y,
+                        "button": button,
+                        "clickCount": 1,
+                    }),
+                )?;
+                Ok(())
+            }
+            "scroll" => {
+                let x = payload
+                    .get("x")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
+                let y = payload
+                    .get("y")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
+                let dx = payload
+                    .get("deltaX")
+                    .or_else(|| payload.get("dx"))
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
+                let dy = payload
+                    .get("deltaY")
+                    .or_else(|| payload.get("dy"))
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
+                let _ = self.send_command(
+                    "Input.dispatchMouseEvent",
+                    serde_json::json!({
+                        "type": "mouseWheel",
+                        "x": x,
+                        "y": y,
+                        "deltaX": dx,
+                        "deltaY": dy,
+                    }),
+                )?;
+                Ok(())
+            }
+            "key" | "type" => {
+                check_forbidden_key_input(payload)?;
+                let key = payload
+                    .get("key")
+                    .or_else(|| payload.get("text"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
+                if key
+                    .chars()
+                    .any(|c| c.is_control() || crate::is_invisible_format(c))
+                {
+                    return Err(WebviewError::Ipc(
+                        "CDP key/type input contains control or invisible chars".to_owned(),
+                    ));
+                }
+                let _ = self.send_command(
+                    "Input.dispatchKeyEvent",
+                    serde_json::json!({
+                        "type": if kind.eq_ignore_ascii_case("type") { "char" } else { "keyDown" },
+                        "key": key,
+                        "text": key,
+                    }),
+                )?;
+                Ok(())
+            }
+            "pinch" => Ok(()),
+            other => Err(WebviewError::PluginFrameDenied(format!(
+                "unsupported CDP input kind '{other}'"
+            ))),
+        }
+    }
+}
+
+/// Builder for hardened Tier A Chromium `--remote-debugging-pipe` launch arguments (`ADR-0037`).
+#[derive(Clone, Debug)]
+pub struct TierACdpLaunchSpec;
+
+impl TierACdpLaunchSpec {
+    /// Builds and self-validates Chromium launch arguments confined to `profile_dir`.
+    pub fn build_args(
+        profile_dir: &EphemeralTierAProfileDir,
+        width: u32,
+        height: u32,
+        proxy_addr: Option<&str>,
+    ) -> Result<Vec<String>, WebviewError> {
+        if width == 0 || height == 0 || width > MAX_VIEWPORT_DIM || height > MAX_VIEWPORT_DIM {
+            return Err(WebviewError::ImageRejected(format!(
+                "viewport {width}x{height} outside 1..={MAX_VIEWPORT_DIM}"
+            )));
+        }
+        let mut args = vec![
+            "--headless=new".to_owned(),
+            "--remote-debugging-pipe".to_owned(),
+            format!("--user-data-dir={}", profile_dir.path().display()),
+            "--no-first-run".to_owned(),
+            "--no-default-browser-check".to_owned(),
+            "--disable-quic".to_owned(),
+            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp".to_owned(),
+            format!("--window-size={width},{height}"),
+        ];
+        if let Some(proxy) = proxy_addr {
+            let trimmed = proxy.trim();
+            if trimmed.is_empty()
+                || trimmed
+                    .chars()
+                    .any(|c| c.is_control() || crate::is_invisible_format(c))
+            {
+                return Err(WebviewError::Ipc(
+                    "Tier A proxy address is empty or contains control/BiDi chars".to_owned(),
+                ));
+            }
+            args.push(format!("--proxy-server={trimmed}"));
+        }
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        validate_tier_a_launch_args(&refs, profile_dir.path())?;
+        Ok(args)
+    }
+}
+
+/// Live out-of-process Tier A Chromium (or `srx-webview cdp-mock`) session owned over stdin/stdout pipe.
+pub struct TierACdpChildSession {
+    child: Child,
+    transport: CdpPipeTransport<ChildStdout, ChildStdin>,
+    profile_dir: EphemeralTierAProfileDir,
+    pub width: u32,
+    pub height: u32,
+    pub origin: String,
+    pub last_activity_ns: i64,
+}
+
+impl TierACdpChildSession {
+    /// Spawns a confined helper binary over `--remote-debugging-pipe` with scrubbed environment.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn(
+        bin_path: &Path,
+        use_cdp_mock: bool,
+        profile_root: &Path,
+        session_id: &str,
+        width: u32,
+        height: u32,
+        proxy_addr: Option<&str>,
+        now_ns: i64,
+    ) -> Result<Self, WebviewError> {
+        if !srx_sys::is_safe_helper_file(bin_path) {
+            return Err(WebviewError::PluginFrameDenied(format!(
+                "refusing unsafe Tier A CDP helper binary: {}",
+                bin_path.display()
+            )));
+        }
+        let profile_dir = EphemeralTierAProfileDir::create(profile_root, session_id)?;
+        let launch_args = TierACdpLaunchSpec::build_args(&profile_dir, width, height, proxy_addr)?;
+
+        let mut cmd = Command::new(bin_path);
+        cmd.env_clear();
+        for key in ["PATH", "HOME", "TMPDIR"] {
+            if let Some(val) = std::env::var_os(key) {
+                cmd.env(key, val);
+            }
+        }
+        if use_cdp_mock && bin_path.file_name() == Some(OsStr::new("srx-webview")) {
+            cmd.arg("cdp-mock");
+        }
+        cmd.args(&launch_args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| WebviewError::Ipc(format!("spawn Tier A CDP child failed: {e}")))?;
+        let Some(stdin) = child.stdin.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(WebviewError::Ipc(
+                "Tier A CDP child missing piped stdin".to_owned(),
+            ));
+        };
+        let Some(stdout) = child.stdout.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(WebviewError::Ipc(
+                "Tier A CDP child missing piped stdout".to_owned(),
+            ));
+        };
+
+        let mut transport = CdpPipeTransport::new(stdout, stdin);
+        if let Err(err) = transport.set_viewport(width, height) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(err);
+        }
+
+        Ok(Self {
+            child,
+            transport,
+            profile_dir,
+            width,
+            height,
+            origin: String::new(),
+            last_activity_ns: now_ns,
+        })
+    }
+
+    /// Navigates the live child session after origin and vault validation.
+    pub fn navigate(&mut self, url: &str, now_ns: i64) -> Result<serde_json::Value, WebviewError> {
+        let origin = validate_tier_a_navigation_url(url)?;
+        let res = self.transport.navigate(url)?;
+        self.origin = origin;
+        self.last_activity_ns = now_ns;
+        Ok(res)
+    }
+
+    /// Captures a PNG screenshot over the live CDP pipe.
+    pub fn capture_screenshot(&mut self, now_ns: i64) -> Result<Vec<u8>, WebviewError> {
+        let bytes = self.transport.capture_screenshot()?;
+        self.last_activity_ns = now_ns;
+        Ok(bytes)
+    }
+
+    /// Fetches the accessibility tree over the live CDP pipe.
+    pub fn get_ax_tree(&mut self, now_ns: i64) -> Result<serde_json::Value, WebviewError> {
+        let tree = self.transport.get_ax_tree()?;
+        self.last_activity_ns = now_ns;
+        Ok(tree)
+    }
+
+    /// Dispatches validated input over the live CDP pipe with shortcut lockdown.
+    pub fn dispatch_input(
+        &mut self,
+        kind: &str,
+        payload: &serde_json::Value,
+        now_ns: i64,
+    ) -> Result<(), WebviewError> {
+        self.transport.dispatch_input(kind, payload)?;
+        self.last_activity_ns = now_ns;
+        Ok(())
+    }
+
+    /// Returns the confined `0700` ephemeral profile path.
+    pub fn profile_path(&self) -> &Path {
+        self.profile_dir.path()
+    }
+}
+
+impl Drop for TierACdpChildSession {
+    fn drop(&mut self) {
+        // Kill and reap child BEFORE `profile_dir` drops and removes the 0700 directory.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Outcome returned when opening a Tier A session in [`TierACdpSessionPool`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TierAOpenOutcome {
+    pub session_id: String,
+    pub origin: String,
+    pub width: u32,
+    pub height: u32,
+    pub transport: String,
+}
+
+/// Outcome returned when pulling a frame from [`TierACdpSessionPool`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TierAFrameOutcome {
+    pub session_id: String,
+    pub dirty_rect_count: usize,
+    pub byte_len: u64,
+    pub transport: String,
+}
+
+enum TierASessionSlot {
+    Live(Box<TierACdpChildSession>),
+    Staged {
+        _profile_dir: EphemeralTierAProfileDir,
+        last_activity_ns: i64,
+    },
+}
+
+impl TierASessionSlot {
+    fn last_activity_ns(&self) -> i64 {
+        match self {
+            Self::Live(s) => s.last_activity_ns,
+            Self::Staged {
+                last_activity_ns, ..
+            } => *last_activity_ns,
+        }
+    }
+
+    fn touch(&mut self, now_ns: i64) {
+        match self {
+            Self::Live(s) => s.last_activity_ns = now_ns,
+            Self::Staged {
+                last_activity_ns, ..
+            } => *last_activity_ns = now_ns,
+        }
+    }
+}
+
+/// Pool managing up to [`MAX_TIER_A_SESSIONS`] concurrent Tier A CDP sessions with idle reap.
+pub struct TierACdpSessionPool {
+    sessions: BTreeMap<String, TierASessionSlot>,
+    profile_root: PathBuf,
+}
+
+impl Default for TierACdpSessionPool {
+    fn default() -> Self {
+        Self::new(std::env::temp_dir().join(DEFAULT_TIER_A_PROFILE_SUBDIR))
+    }
+}
+
+impl TierACdpSessionPool {
+    /// Creates a new pool storing ephemeral `0700` profiles beneath `profile_root`.
+    pub fn new(profile_root: PathBuf) -> Self {
+        Self {
+            sessions: BTreeMap::new(),
+            profile_root,
+        }
+    }
+
+    /// Reaps any session idle for at least [`TIER_A_IDLE_REAP_NS`].
+    pub fn reap_idle(&mut self, now_ns: i64) {
+        self.sessions
+            .retain(|_, slot| now_ns.saturating_sub(slot.last_activity_ns()) < TIER_A_IDLE_REAP_NS);
+    }
+
+    /// Opens a Tier A session (live CDP pipe when `SRX_TIER_A_CDP_BIN` is set, else confined staged mode).
+    pub fn open_session(
+        &mut self,
+        session_id: &str,
+        url: &str,
+        width: u32,
+        height: u32,
+        now_ns: i64,
+    ) -> Result<TierAOpenOutcome, WebviewError> {
+        self.reap_idle(now_ns);
+        let origin = validate_tier_a_navigation_url(url)?;
+        if width == 0 || height == 0 || width > MAX_VIEWPORT_DIM || height > MAX_VIEWPORT_DIM {
+            return Err(WebviewError::ImageRejected(format!(
+                "viewport {width}x{height} outside 1..={MAX_VIEWPORT_DIM}"
+            )));
+        }
+        if !self.sessions.contains_key(session_id) && self.sessions.len() >= MAX_TIER_A_SESSIONS {
+            return Err(WebviewError::PluginFrameDenied(format!(
+                "Tier A session cap ({MAX_TIER_A_SESSIONS}) reached"
+            )));
+        }
+        // Drop any prior slot with the same id before recreating its ephemeral profile dir.
+        let _ = self.sessions.remove(session_id);
+
+        let cdp_bin = std::env::var_os("SRX_TIER_A_CDP_BIN")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        let use_mock = std::env::var("SRX_TIER_A_CDP_USE_MOCK")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+
+        if let Some(bin) = cdp_bin {
+            let mut live = TierACdpChildSession::spawn(
+                &bin,
+                use_mock,
+                &self.profile_root,
+                session_id,
+                width,
+                height,
+                None,
+                now_ns,
+            )?;
+            let _ = live.navigate(url, now_ns)?;
+            self.sessions.insert(
+                session_id.to_owned(),
+                TierASessionSlot::Live(Box::new(live)),
+            );
+            return Ok(TierAOpenOutcome {
+                session_id: session_id.to_owned(),
+                origin,
+                width,
+                height,
+                transport: "cdp-pipe".to_owned(),
+            });
+        }
+
+        let profile_dir = EphemeralTierAProfileDir::create(&self.profile_root, session_id)?;
+        let _ = profile_dir.path();
+        self.sessions.insert(
+            session_id.to_owned(),
+            TierASessionSlot::Staged {
+                _profile_dir: profile_dir,
+                last_activity_ns: now_ns,
+            },
+        );
+        Ok(TierAOpenOutcome {
+            session_id: session_id.to_owned(),
+            origin,
+            width,
+            height,
+            transport: "cdp-staged".to_owned(),
+        })
+    }
+
+    /// Captures a live PNG frame over CDP pipe, or returns zero-byte metadata in staged mode.
+    pub fn pull_frame(
+        &mut self,
+        session_id: &str,
+        now_ns: i64,
+    ) -> Result<TierAFrameOutcome, WebviewError> {
+        self.reap_idle(now_ns);
+        let slot = self
+            .sessions
+            .get_mut(session_id)
+            .ok_or_else(|| WebviewError::Ipc(format!("Tier A session '{session_id}' not found")))?;
+        match slot {
+            TierASessionSlot::Live(child) => {
+                let png = child.capture_screenshot(now_ns)?;
+                Ok(TierAFrameOutcome {
+                    session_id: session_id.to_owned(),
+                    dirty_rect_count: 1,
+                    byte_len: png.len() as u64,
+                    transport: "cdp-pipe".to_owned(),
+                })
+            }
+            TierASessionSlot::Staged {
+                last_activity_ns, ..
+            } => {
+                *last_activity_ns = now_ns;
+                Ok(TierAFrameOutcome {
+                    session_id: session_id.to_owned(),
+                    dirty_rect_count: 0,
+                    byte_len: 0,
+                    transport: "cdp-staged".to_owned(),
+                })
+            }
+        }
+    }
+
+    /// Validates input against shortcut lockdown and forwards to the live CDP child if present.
+    pub fn dispatch_input(
+        &mut self,
+        session_id: &str,
+        kind: &str,
+        payload_json: &str,
+        now_ns: i64,
+    ) -> Result<(), WebviewError> {
+        self.reap_idle(now_ns);
+        if payload_json.len() > srx_proto::MAX_VIEWPORT_INPUT_PAYLOAD_BYTES
+            || payload_json
+                .chars()
+                .any(|c| c.is_control() || crate::is_invisible_format(c))
+        {
+            return Err(WebviewError::Ipc(
+                "Tier A input payload exceeds cap or contains control/invisible chars".to_owned(),
+            ));
+        }
+        let payload: serde_json::Value = serde_json::from_str(payload_json)
+            .map_err(|e| WebviewError::Ipc(format!("invalid Tier A input payload JSON: {e}")))?;
+        if matches!(kind.trim().to_ascii_lowercase().as_str(), "key" | "type") {
+            check_forbidden_key_input(&payload)?;
+        }
+        let slot = self
+            .sessions
+            .get_mut(session_id)
+            .ok_or_else(|| WebviewError::Ipc(format!("Tier A session '{session_id}' not found")))?;
+        match slot {
+            TierASessionSlot::Live(child) => child.dispatch_input(kind, &payload, now_ns),
+            TierASessionSlot::Staged { .. } => {
+                slot.touch(now_ns);
+                Ok(())
+            }
+        }
+    }
+
+    /// Closes a Tier A session, killing any child process and deleting its ephemeral `0700` dir.
+    pub fn close_session(&mut self, session_id: &str) -> bool {
+        self.sessions.remove(session_id).is_some()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -706,5 +1580,94 @@ mod tests {
             .validate()
             .is_err()
         );
+    }
+
+    #[test]
+    fn cdp_pipe_transport_roundtrips_skips_events_and_enforces_lockdown() {
+        // Unsolicited async event followed by matching id=1 response.
+        let mut rx = Vec::new();
+        rx.extend_from_slice(br#"{"method":"Page.loadEventFired","params":{}}"#);
+        rx.push(b'\0');
+        rx.extend_from_slice(br#"{"id":1,"result":{"frameId":"f-1"}}"#);
+        rx.push(b'\0');
+        let mut tx = Vec::new();
+        let mut tr = CdpPipeTransport::new(std::io::Cursor::new(rx), &mut tx);
+        let nav = tr
+            .navigate("https://portal.example.com/app")
+            .unwrap_or_else(|e| panic!("navigate: {e}"));
+        assert_eq!(nav.get("frameId").and_then(|v| v.as_str()), Some("f-1"));
+        assert!(tx.ends_with(b"\0"));
+
+        // Rejects vault domains and non-allowlisted CDP methods without writing.
+        let tx_len_before = tx.len();
+        let mut tr2 = CdpPipeTransport::new(std::io::Cursor::new(Vec::<u8>::new()), &mut tx);
+        assert!(tr2.navigate("https://vault.1password.com/").is_err());
+        assert!(
+            tr2.send_command("Runtime.evaluate", serde_json::json!({}))
+                .is_err()
+        );
+        assert!(
+            tr2.send_command(
+                "Page.addScriptToEvaluateOnNewDocument",
+                serde_json::json!({})
+            )
+            .is_err()
+        );
+        // Rejects forbidden shortcuts (Ctrl+C, Meta+L, F12, Alt+F4).
+        for bad in [
+            serde_json::json!({"key": "c", "modifiers": ["Control"]}),
+            serde_json::json!({"key": "l", "metaKey": true}),
+            serde_json::json!({"key": "F12"}),
+            serde_json::json!({"key": "F4", "altKey": true}),
+            serde_json::json!({"key": "Ctrl+V"}),
+        ] {
+            assert!(
+                tr2.dispatch_input("key", &bad).is_err(),
+                "expected shortcut rejection for {bad}"
+            );
+        }
+        assert_eq!(tx.len(), tx_len_before);
+
+        // Rejects oversized frame (> MAX_CDP_FRAME_BYTES) lacking NUL terminator.
+        let oversized = vec![b'x'; MAX_CDP_FRAME_BYTES + 16];
+        let mut dummy_tx = Vec::new();
+        let mut tr_big = CdpPipeTransport::new(std::io::Cursor::new(oversized), &mut dummy_tx);
+        assert!(
+            tr_big
+                .send_command("Page.reload", serde_json::json!({}))
+                .is_err()
+        );
+
+        // TierACdpLaunchSpec self-validates generated args.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("srx-spec-{}-{nanos}", std::process::id()));
+        let prof = EphemeralTierAProfileDir::create(&root, "spec-1")
+            .unwrap_or_else(|e| panic!("prof: {e}"));
+        let built = TierACdpLaunchSpec::build_args(&prof, 1280, 720, Some("http://127.0.0.1:8080"))
+            .unwrap_or_else(|e| panic!("build_args: {e}"));
+        assert!(built.iter().any(|a| a == "--remote-debugging-pipe"));
+        assert!(built.iter().any(|a| a == "--disable-quic"));
+        assert!(
+            built
+                .iter()
+                .any(|a| a == "--proxy-server=http://127.0.0.1:8080")
+        );
+        drop(prof);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn base64_decoder_roundtrips_1x1_png_and_rejects_bad_input() {
+        let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        let decoded =
+            decode_base64_bounded(png_b64, 1024).unwrap_or_else(|e| panic!("decode png: {e}"));
+        assert_eq!(decoded.len(), 68);
+        assert_eq!(&decoded[..8], b"\x89PNG\r\n\x1a\n");
+        assert!(decode_base64_bounded(png_b64, 16).is_err());
+        assert!(decode_base64_bounded("abc", 16).is_err());
+        assert!(decode_base64_bounded("ab!=", 16).is_err());
     }
 }

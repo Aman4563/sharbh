@@ -181,6 +181,7 @@ enum WebviewCommand {
     Help,
     SelfTest,
     Serve(ServeOptions),
+    CdpMock(Vec<String>),
 }
 
 fn parse_serve_args(args: &[String]) -> Result<ServeOptions, String> {
@@ -310,6 +311,7 @@ fn parse_cli_args(args: &[String]) -> Result<WebviewCommand, String> {
             Ok(WebviewCommand::SelfTest)
         }
         Some("serve") => Ok(WebviewCommand::Serve(parse_serve_args(&args[1..])?)),
+        Some("cdp-mock") => Ok(WebviewCommand::CdpMock(args[1..].to_vec())),
         Some("--help") | Some("-h") => {
             if args.len() != 1 {
                 return Err("unexpected trailing arguments after --help".to_owned());
@@ -357,6 +359,81 @@ fn run_serve(_opts: ServeOptions) -> Result<(), String> {
     Err("srx-webview serve over UDS requires Unix".to_owned())
 }
 
+fn run_cdp_mock(raw_args: &[String]) -> Result<(), String> {
+    use srx_webview::{MAX_CDP_FRAME_BYTES, validate_tier_a_launch_args};
+    use std::io::{self, BufRead, BufReader, Read, Write};
+    use std::path::Path;
+
+    let profile_dir = raw_args
+        .iter()
+        .find_map(|a| a.strip_prefix("--user-data-dir="))
+        .ok_or_else(|| "cdp-mock requires --user-data-dir=<path>".to_owned())?;
+    let refs: Vec<&str> = raw_args.iter().map(String::as_str).collect();
+    validate_tier_a_launch_args(&refs, Path::new(profile_dir)).map_err(|e| e.to_string())?;
+
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let mut reader = BufReader::new(stdin.lock());
+    let mut writer = stdout.lock();
+    let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+    loop {
+        let mut buf = Vec::new();
+        let read = reader
+            .by_ref()
+            .take((MAX_CDP_FRAME_BYTES + 1) as u64)
+            .read_until(b'\0', &mut buf)
+            .map_err(|e| format!("cdp-mock stdin read failed: {e}"))?;
+        if read == 0 {
+            break;
+        }
+        if buf.last() != Some(&b'\0') || buf.len() > MAX_CDP_FRAME_BYTES + 1 {
+            return Err("cdp-mock frame exceeded bound or lacked NUL terminator".to_owned());
+        }
+        buf.pop();
+        let req: serde_json::Value = match serde_json::from_slice(&buf) {
+            Ok(v) => v,
+            Err(e) => return Err(format!("cdp-mock invalid JSON: {e}")),
+        };
+        let id = req.get("id").cloned().unwrap_or(serde_json::Value::Null);
+        let method = req
+            .get("method")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        let resp = match method {
+            "Emulation.setDeviceMetricsOverride"
+            | "Page.reload"
+            | "Input.dispatchMouseEvent"
+            | "Input.dispatchKeyEvent" => serde_json::json!({ "id": id, "result": {} }),
+            "Page.navigate" => {
+                serde_json::json!({ "id": id, "result": { "frameId": "mock-frame-1" } })
+            }
+            "Page.captureScreenshot" => {
+                serde_json::json!({ "id": id, "result": { "data": png_b64 } })
+            }
+            "Accessibility.getFullAXTree" => serde_json::json!({
+                "id": id,
+                "result": {
+                    "nodes": [{ "nodeId": "1", "role": { "value": "RootWebArea" } }]
+                }
+            }),
+            _ => serde_json::json!({
+                "id": id,
+                "error": { "code": -32601, "message": "method denied" }
+            }),
+        };
+        let mut out = serde_json::to_vec(&resp).map_err(|e| e.to_string())?;
+        out.push(b'\0');
+        writer
+            .write_all(&out)
+            .map_err(|e| format!("cdp-mock stdout write failed: {e}"))?;
+        writer
+            .flush()
+            .map_err(|e| format!("cdp-mock stdout flush failed: {e}"))?;
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
     match parse_cli_args(&args)? {
@@ -366,9 +443,10 @@ fn run() -> Result<(), String> {
         }
         WebviewCommand::SelfTest => run_self_test(),
         WebviewCommand::Serve(opts) => run_serve(opts),
+        WebviewCommand::CdpMock(raw) => run_cdp_mock(&raw),
         WebviewCommand::Help => {
             println!(
-                "Usage: srx-webview [--version | --self-test | serve --sock <path> [--mode <browser|media>] [--requests <N>] [--egress <airgap|relay>]]"
+                "Usage: srx-webview [--version | --self-test | serve --sock <path> [--mode <browser|media>] [--requests <N>] [--egress <airgap|relay>] | cdp-mock --remote-debugging-pipe --user-data-dir=<dir>]"
             );
             Ok(())
         }
