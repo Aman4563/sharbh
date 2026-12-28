@@ -9514,3 +9514,99 @@ fn zed_phase30_lsp_diagnostics_navigation_f8_and_prediction_next_line() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase30_delta_worktree_comment_resolve_and_collab_channels() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p30b-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("lib.rs"), "pub fn run() {}\n");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("lib.rs").is_ok());
+
+    // 1. Custom comment body stored & cleared; resolve removes from open comments; second resolve fails.
+    view.editor_line_buf = "Check edge case".to_owned();
+    assert!(view.execute_palette_action("delta: add comment").is_ok());
+    assert!(view.editor_line_buf.is_empty());
+    let open = view.zed_delta.open_comments_for_active_thread();
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].body, "Check edge case");
+    let cid = open[0].id;
+
+    assert!(view.execute_palette_action("delta: resolve comment").is_ok());
+    assert!(view.zed_delta.open_comments_for_active_thread().is_empty());
+    assert!(view.execute_palette_action("delta: resolve comment").is_err());
+    assert!(view.resolve_delta_comment_by_id(cid + 999).is_err());
+
+    // 2. Direct Delta worktree switch & unknown ID rejection.
+    let wt_id = view
+        .zed_delta
+        .fork_virtual_worktree("alt-wt", false)
+        .unwrap_or_else(|e| panic!("fork failed: {e}"));
+    assert!(view.switch_delta_worktree_by_id(&wt_id).is_ok());
+    assert_eq!(view.zed_delta.active_worktree_id, wt_id);
+    assert!(view.switch_delta_worktree_by_id("missing-wt").is_err());
+
+    // 3. Collab channel create, BiDi rejection, and switch cycling.
+    view.editor_line_buf = "Design Review".to_owned();
+    assert!(view.execute_palette_action("collab: create channel").is_ok());
+    assert!(view.editor_line_buf.is_empty());
+    assert_eq!(
+        view.zed_collab.active_channel_id.as_deref(),
+        Some("designreview")
+    );
+    view.editor_line_buf = "Release Notes".to_owned();
+    assert!(view.execute_palette_action("collab: create channel").is_ok());
+    assert_eq!(
+        view.zed_collab.active_channel_id.as_deref(),
+        Some("releasenotes")
+    );
+    assert!(view.execute_palette_action("collab: switch channel").is_ok());
+    assert_eq!(
+        view.zed_collab.active_channel_id.as_deref(),
+        Some("designreview")
+    );
+
+    // BiDi invisible character rejected by create_channel.
+    view.editor_line_buf = "bad\u{202E}name".to_owned();
+    assert!(view.execute_palette_action("collab: create channel").is_err());
+
+    // 4. TV kiosk blocks all mutating Delta and Collab channel actions.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(matches!(
+        kiosk.execute_palette_action("delta: add comment"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.execute_palette_action("delta: resolve comment"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.switch_delta_worktree_by_id(&wt_id),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.execute_palette_action("collab: create channel"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

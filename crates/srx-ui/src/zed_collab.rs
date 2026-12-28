@@ -95,6 +95,7 @@ pub struct UiCollabChannel {
 pub struct CollabWorkbenchModel {
     pub local_peer_id: String,
     pub active_room_id: Option<String>,
+    pub active_channel_id: Option<String>,
     pub relay_url: Option<String>,
     pub following_peer: Option<String>,
     peer_follows: BTreeMap<String, String>,
@@ -289,12 +290,21 @@ impl CollabWorkbenchModel {
         self.channels.insert(
             id.clone(),
             UiCollabChannel {
-                id,
+                id: id.clone(),
                 name,
                 notes_doc_id,
                 members,
             },
         );
+        self.active_channel_id = Some(id);
+        Ok(())
+    }
+
+    pub fn select_channel(&mut self, id: &str) -> Result<(), SurfaceError> {
+        if !self.channels.contains_key(id) {
+            return Err(SurfaceError::Platform(format!("channel '{id}' not found")));
+        }
+        self.active_channel_id = Some(id.to_owned());
         Ok(())
     }
 

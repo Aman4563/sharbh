@@ -396,6 +396,8 @@ impl SharbhDesktopView {
             ("Collab: Sync Peer Cursors", "P2P", "refresh"),
             ("Collab: Copy P2P Invite", "P2P", "users"),
             ("Collab: Add P2P Peer", "P2P", "users"),
+            ("Collab: Create Channel", "Collab", "chat"),
+            ("Collab: Switch Channel", "Collab", "chat"),
             ("Replay: Inspect Tape", "ADR-0038", "refresh"),
             ("Outbox: List Entries", "ADR-0038", "shield"),
             ("Outbox: Discard Siblings", "ADR-0038", "trash"),
@@ -473,6 +475,7 @@ impl SharbhDesktopView {
             ("Delta: Rewind Virtual Worktree", "Delta", "history"),
             ("Delta: Inspect Agent Blame", "Delta", "git-branch"),
             ("Delta: Add Review Comment", "Delta", "chat"),
+            ("Delta: Resolve Review Comment", "Delta", "check"),
             ("Delta: Share Self-Hosted Thread Link", "Delta", "globe"),
             ("Delta: Toggle Embedded Preview", "Delta", "globe"),
             ("Orca: Create CoW Worktree", "Orca", "layers"),
@@ -1545,6 +1548,14 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("collab: add p2p peer");
                 self.apply_action_status(res);
             }
+            "Collab: Create Channel" => {
+                let res = self.execute_palette_action("collab: create channel");
+                self.apply_action_status(res);
+            }
+            "Collab: Switch Channel" => {
+                let res = self.execute_palette_action("collab: switch channel");
+                self.apply_action_status(res);
+            }
             "Replay: Inspect Tape" => {
                 let res = self.execute_palette_action("replay: inspect");
                 self.apply_action_status(res);
@@ -1838,6 +1849,10 @@ impl SharbhDesktopView {
             }
             "Delta: Add Review Comment" => {
                 let res = self.execute_palette_action("delta: add comment");
+                self.apply_action_status(res);
+            }
+            "Delta: Resolve Review Comment" => {
+                let res = self.execute_palette_action("delta: resolve comment");
                 self.apply_action_status(res);
             }
             "Delta: Share Self-Hosted Thread Link" => {
@@ -2997,6 +3012,50 @@ impl SharbhDesktopView {
                     "P2P call unmuted.".to_owned()
                 };
             }
+            "collab: create channel" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let raw = self.editor_line_buf.trim().to_owned();
+                let name = if raw.is_empty() {
+                    "general".to_owned()
+                } else {
+                    raw.clone()
+                };
+                let slug: String = name
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                    .map(|c| c.to_ascii_lowercase())
+                    .collect();
+                let id = if slug.is_empty() {
+                    "general".to_owned()
+                } else {
+                    slug
+                };
+                self.zed_collab
+                    .create_channel(id.clone(), name.clone(), kiosk)?;
+                if !raw.is_empty() {
+                    self.editor_line_buf.clear();
+                }
+                self.status_message = format!("Created collab channel '{name}' ({id}).");
+            }
+            "collab: switch channel" => {
+                let ids: Vec<String> = self.zed_collab.channels().keys().cloned().collect();
+                if ids.is_empty() {
+                    return Err(SurfaceError::Platform(
+                        "no collab channels available".to_owned(),
+                    ));
+                }
+                let next_idx = self
+                    .zed_collab
+                    .active_channel_id
+                    .as_deref()
+                    .and_then(|cur| ids.iter().position(|id| id == cur))
+                    .map_or(0, |i| (i + 1) % ids.len());
+                let next_id = ids[next_idx].clone();
+                self.zed_collab.select_channel(&next_id)?;
+                self.status_message = format!("Switched collab channel to '{next_id}'.");
+            }
             "replay: inspect" => {
                 if kiosk {
                     return Err(SurfaceError::TvKioskReadOnly);
@@ -3927,17 +3986,7 @@ impl SharbhDesktopView {
                     .position(|id| id == &self.zed_delta.active_worktree_id)
                     .unwrap_or(0);
                 let next_id = ids[(cur_idx + 1) % ids.len()].clone();
-                self.zed_delta.switch_virtual_worktree(&next_id, kiosk)?;
-                #[cfg(unix)]
-                if let Some(sd) = self.shell.daemon_state_dir() {
-                    let worktree_id = next_id.clone();
-                    let _ = self.dispatch_bg_ipc(move || {
-                        let _ = crate::daemon::DesktopDaemonClient::new(sd)
-                            .delta_switch_worktree(&srx_proto::DeltaSwitchReq { worktree_id });
-                        Box::new(|_| {})
-                    });
-                }
-                self.status_message = format!("Switched virtual worktree to {next_id}.");
+                self.switch_delta_worktree_by_id(&next_id)?;
             }
             "delta: rewind worktree" => {
                 if kiosk {
@@ -4042,13 +4091,18 @@ impl SharbhDesktopView {
                         "no active editor document".to_owned(),
                     ));
                 };
-                let cid = self.zed_delta.add_comment(
-                    &rel,
-                    ln,
-                    "local-peer",
-                    "Review note anchored to active line",
-                    kiosk,
-                )?;
+                let custom = self.editor_line_buf.trim().to_owned();
+                let body = if custom.is_empty() {
+                    "Review note anchored to active line".to_owned()
+                } else {
+                    custom.clone()
+                };
+                let cid = self
+                    .zed_delta
+                    .add_comment(&rel, ln, "local-peer", &body, kiosk)?;
+                if !custom.is_empty() {
+                    self.editor_line_buf.clear();
+                }
                 #[cfg(unix)]
                 if let Some(sd) = self.shell.daemon_state_dir() {
                     let op_id = self
@@ -4057,6 +4111,7 @@ impl SharbhDesktopView {
                         .map_or(0, |op| op.op_id);
                     let thread_id = self.zed_delta.active_thread_id.clone();
                     let file_path = rel.clone();
+                    let body_req = body.clone();
                     let _ = self.dispatch_bg_ipc(move || {
                         let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_comment(
                             &srx_proto::DeltaCommentReq {
@@ -4067,7 +4122,7 @@ impl SharbhDesktopView {
                                 line_1based: ln,
                                 op_id,
                                 author: "local-peer".to_owned(),
-                                body: "Review note anchored to active line".to_owned(),
+                                body: body_req,
                                 resolved: false,
                             },
                         );
@@ -4075,6 +4130,28 @@ impl SharbhDesktopView {
                     });
                 }
                 self.status_message = format!("Added review comment #{cid} at {rel}:{ln}.");
+            }
+            "delta: resolve comment" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let active_pos = self
+                    .workspace
+                    .active_doc
+                    .as_ref()
+                    .map(|d| (d.rel_path.as_str(), d.cursor_line + 1));
+                let open = self.zed_delta.open_comments_for_active_thread();
+                let target_id = active_pos
+                    .and_then(|(rel, ln)| {
+                        open.iter()
+                            .find(|c| c.file_path == rel && c.line_1based == ln)
+                            .map(|c| c.id)
+                    })
+                    .or_else(|| open.first().map(|c| c.id))
+                    .ok_or_else(|| {
+                        SurfaceError::Platform("no open review comment to resolve".to_owned())
+                    })?;
+                self.resolve_delta_comment_by_id(target_id)?;
             }
             "delta: share thread link" => {
                 let link = self
@@ -6432,6 +6509,70 @@ impl SharbhDesktopView {
             self.notify_lsp_did_change_if_active();
         }
         Ok((total_edits, touched_files.len()))
+    }
+
+    /// Switches the active Delta virtual worktree by ID and syncs with `srxd`.
+    pub fn switch_delta_worktree_by_id(&mut self, worktree_id: &str) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.zed_delta.switch_virtual_worktree(worktree_id, false)?;
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let wt_id = worktree_id.to_owned();
+            let _ = self.dispatch_bg_ipc(move || {
+                let _ = crate::daemon::DesktopDaemonClient::new(sd)
+                    .delta_switch_worktree(&srx_proto::DeltaSwitchReq { worktree_id: wt_id });
+                Box::new(|_| {})
+            });
+        }
+        self.status_message = format!("Switched virtual worktree to {worktree_id}.");
+        Ok(())
+    }
+
+    /// Resolves a Delta review comment by ID and syncs with `srxd`.
+    pub fn resolve_delta_comment_by_id(&mut self, comment_id: u64) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let meta = self
+            .zed_delta
+            .comments()
+            .iter()
+            .find(|c| c.id == comment_id)
+            .map(|c| {
+                (
+                    c.thread_id.clone(),
+                    c.file_path.clone(),
+                    c.line_1based,
+                    c.author.clone(),
+                    c.body.clone(),
+                )
+            });
+        self.zed_delta.resolve_comment(comment_id, true, false)?;
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir()
+            && let Some((thread_id, file_path, line_1based, author, body)) = meta
+        {
+            let _ = self.dispatch_bg_ipc(move || {
+                let _ = crate::daemon::DesktopDaemonClient::new(sd).delta_comment(
+                    &srx_proto::DeltaCommentReq {
+                        action: "resolve".to_owned(),
+                        comment_id: Some(comment_id),
+                        thread_id,
+                        file_path,
+                        line_1based,
+                        op_id: 0,
+                        author,
+                        body,
+                        resolved: true,
+                    },
+                );
+                Box::new(|_| {})
+            });
+        }
+        self.status_message = format!("Resolved review comment #{comment_id}.");
+        Ok(())
     }
 
     /// Jumps to the next or previous LSP diagnostic across workspace files (read-only).
