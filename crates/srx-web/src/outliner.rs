@@ -691,10 +691,22 @@ pub fn render_outliner_blocks_html(
     is_operator: bool,
 ) -> String {
     let tree = srx_editor::outliner::parse_outliner(rel_path, true, markdown);
-    if tree.blocks.is_empty() {
-        return String::new();
+    let mut out = String::new();
+    if !tree.page_properties.is_empty() {
+        out.push_str("<dl class=\"page-props\">");
+        for prop in tree.page_properties.iter().take(16) {
+            out.push_str(&format!(
+                "<dt>{}</dt><dd>{}</dd>",
+                html_escape(&prop.key),
+                html_escape(&prop.value)
+            ));
+        }
+        out.push_str("</dl>");
     }
-    let mut out = String::from("<ul class=\"outliner-blocks\">");
+    if tree.blocks.is_empty() {
+        return out;
+    }
+    out.push_str("<ul class=\"outliner-blocks\">");
     for (idx, block) in tree.blocks.iter().enumerate() {
         out.push_str(&format!("<li data-depth=\"{}\">", block.depth));
         if let Some(tok) = session_token
@@ -715,9 +727,32 @@ pub fn render_outliner_blocks_html(
             ));
         }
         out.push_str(&render_inline_spans_html(&block.spans));
+        if let Some(due_ns) = block.due_ns() {
+            let (y, m, d) = civil_ymd_from_unix_secs(due_ns / 1_000_000_000);
+            out.push_str(&format!(
+                " <span class=\"due-badge\">due {y:04}-{m:02}-{d:02}</span>"
+            ));
+        }
         if let Some(tok) = session_token
             && is_operator
         {
+            let prio_label = match block.priority {
+                Some(1) => "[#A]",
+                Some(2) => "[#B]",
+                Some(3) => "[#C]",
+                _ => "#",
+            };
+            out.push_str(&format!(
+                " <form method=\"post\" action=\"/outliner/priority/cycle\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
+<button type=\"submit\">{prio_label}</button></form>",
+                html_escape(tok),
+                html_escape(rel_path),
+                html_escape(blake3_hex)
+            ));
             out.push_str(&format!(
                 " <form method=\"post\" action=\"/outliner/block/delete\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{}\">\
@@ -1813,8 +1848,7 @@ mod tests {
 
     #[test]
     fn rich_blocks_render_wikilinks_tags_safe_urls_and_operator_task_toggles() {
-        let md =
-            "- TODO Review [[Arch]] #core javascript:alert(1) https://sharbh.dev\n  - Child note\n";
+        let md = "alias:: mvp\n- TODO Review [[Arch]] #core SCHEDULED: <2026-12-28 Mon> javascript:alert(1) https://sharbh.dev\n  - Child note\n";
         let op_html = render_journal_page_interactive(
             "journals/2026_12_28.md",
             md,
@@ -1824,11 +1858,15 @@ mod tests {
             true,
         );
         assert_zero_js_zero_storage(&op_html);
+        assert!(op_html.contains("<dl class=\"page-props\">"));
+        assert!(op_html.contains("<dt>alias</dt><dd>mvp</dd>"));
+        assert!(op_html.contains("due 2026-12-28"));
         assert!(op_html.contains("href=\"/notes/arch\""));
         assert!(op_html.contains("href=\"/agenda?q=%28tag%20core%29\""));
         assert!(op_html.contains("href=\"https://sharbh.dev\""));
         assert!(!op_html.contains("href=\"javascript:"));
         assert!(op_html.contains("action=\"/outliner/task/toggle\""));
+        assert!(op_html.contains("action=\"/outliner/priority/cycle\""));
         assert!(op_html.contains("action=\"/outliner/block/delete\""));
         assert!(op_html.contains("Raw Markdown"));
 
@@ -1841,7 +1879,10 @@ mod tests {
             false,
         );
         assert_zero_js_zero_storage(&obs_html);
+        assert!(obs_html.contains("<dl class=\"page-props\">"));
+        assert!(obs_html.contains("due 2026-12-28"));
         assert!(!obs_html.contains("action=\"/outliner/task/toggle\""));
+        assert!(!obs_html.contains("action=\"/outliner/priority/cycle\""));
         assert!(!obs_html.contains("action=\"/outliner/block/delete\""));
     }
 

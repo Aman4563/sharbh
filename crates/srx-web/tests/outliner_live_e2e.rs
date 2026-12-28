@@ -1402,6 +1402,47 @@ mod unix_web_outliner_live_e2e {
             !disk_after_del.contains("Blockers"),
             "disk_after_del={disk_after_del:?}"
         );
+
+        // Wave 23: Operator-only 0 B JS POST /outliner/priority/cycle adds [#A] to block 0.
+        let prio_hash =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(&disk_after_del));
+        let mut prio_hex = String::with_capacity(64);
+        for b in prio_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut prio_hex, "{b:02x}");
+        }
+        let obs_prio = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/priority/cycle",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=journals/2026_12_27.md&expected_blake3={prio_hex}&block_idx=0",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_prio.status, 403);
+
+        let op_prio = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/priority/cycle",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=journals/2026_12_27.md&expected_blake3={prio_hex}&block_idx=0",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_prio, "POST /outliner/priority/cycle");
+        assert!(op_prio.body.contains("Cycled priority"));
+        let disk_after_prio = fs::read_to_string(vault.0.join("journals/2026_12_27.md"))
+            .unwrap_or_else(|e| panic!("read after priority cycle: {e}"));
+        assert!(
+            disk_after_prio.contains("[#A]"),
+            "disk_after_prio={disk_after_prio:?}"
+        );
     }
 
     #[test]

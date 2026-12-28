@@ -84,6 +84,7 @@ impl TaskMarker {
     pub fn parse_leading(text: &str) -> Option<(Self, usize)> {
         let candidates = [
             ("CANCELLED", Self::Cancelled),
+            ("CANCELED", Self::Cancelled),
             ("WAITING", Self::Waiting),
             ("DOING", Self::Doing),
             ("LATER", Self::Later),
@@ -2343,5 +2344,21 @@ mod tests {
         );
         assert!(out_org.contains("* Full\n** Child\n"));
         Ok(())
+    }
+
+    #[test]
+    fn canceled_us_spelling_parses_and_cycles() {
+        let src = "- CANCELED Old task\n";
+        let tree = parse_outliner("journals/2026_12_28.md", true, src);
+        assert_eq!(tree.blocks.len(), 1);
+        assert_eq!(tree.blocks[0].task_state, Some(TaskMarker::Cancelled));
+        let edit = toggle_task_edit(src, &tree, 0)
+            .unwrap_or_else(|| panic!("expected toggle edit for CANCELED"));
+        let mut out = src.to_owned();
+        out.replace_range(
+            edit.range.start.0 as usize..edit.range.end.0 as usize,
+            &edit.replacement,
+        );
+        assert_eq!(out, "- TODO Old task\n");
     }
 }

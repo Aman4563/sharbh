@@ -1527,8 +1527,8 @@ fn spans_to_plain(spans: &[InlineSpan]) -> String {
             | InlineSpan::Code(s)
             | InlineSpan::Highlight(s)
             | InlineSpan::Strike(s)
-            | InlineSpan::Cloze(s)
             | InlineSpan::Url(s) => out.push_str(s),
+            InlineSpan::Cloze(_) => out.push_str("[...]"),
             InlineSpan::Query(s) => out.push_str(&format!("{{{{query {s}}}}}")),
             InlineSpan::EmbedPage(s) => out.push_str(&format!("[embed-page: {s}]")),
             InlineSpan::EmbedBlock(s) => out.push_str(&format!("[embed-block: {s}]")),
@@ -2404,5 +2404,17 @@ favorites = ["Arch", "Roadmap"]
         assert!(!removed);
         assert!(st.favorites.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unfocused_cloze_block_is_masked_in_tui_render() {
+        let mut app = TuiApp::new();
+        app.outliner.active = true;
+        app.outliner
+            .load_document_from_disk("pages/Cloze.md", "- Focus\n- Capital is {{cloze Paris}}\n");
+        app.outliner.focused_block = 0;
+        let rendered = render_text(&app, 120, 30);
+        assert!(rendered.contains("[...]"), "rendered={rendered}");
+        assert!(!rendered.contains("Paris"), "cloze leaked: {rendered}");
     }
 }

@@ -637,7 +637,13 @@ fn parse_where_groups(
                 match attr {
                     ":block/marker" => {
                         check_clause_budget(clause_count)?;
-                        clauses.push(DatalogClause::Marker(val.to_ascii_uppercase()));
+                        let upper = val.to_ascii_uppercase();
+                        let norm = if upper == "CANCELED" {
+                            "CANCELLED".to_owned()
+                        } else {
+                            upper
+                        };
+                        clauses.push(DatalogClause::Marker(norm));
                     }
                     ":block/priority" => {
                         let p = parse_priority_val(&val).ok_or_else(|| {
@@ -1291,6 +1297,34 @@ mod tests {
             r_bad.diagnostic.as_ref().map(|d| d.code.as_str()),
             Some("DATALOG_INVALID_DATE")
         );
+
+        let canceled_doc = "- CANCELED Dropped item\n";
+        index_vault_text(
+            &idx,
+            &vault_id,
+            "pages/canceled.md",
+            true,
+            canceled_doc,
+            2,
+            *blake3::hash(canceled_doc.as_bytes()).as_bytes(),
+            TrustRank::RepoUnverified,
+        )
+        .unwrap_or_else(|e| panic!("index canceled: {e}"));
+        let r_can = execute_datalog_query(
+            &idx,
+            &vault_id,
+            &GraphDatalogQueryReq {
+                vault_root: "/v".to_owned(),
+                query_expr: "#+BEGIN_QUERY {:query [:find ?b :where [?b :block/marker \"CANCELED\"]]} #+END_QUERY".to_owned(),
+                preset: None,
+                limit: 20,
+                cursor: None,
+            },
+        )
+        .unwrap_or_else(|e| panic!("canceled datalog: {e}"));
+        assert!(r_can.diagnostic.is_none());
+        assert_eq!(r_can.rows.len(), 1);
+        assert!(r_can.rows[0].body_redacted.contains("Dropped item"));
     }
 
     #[test]

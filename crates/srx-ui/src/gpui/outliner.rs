@@ -2396,6 +2396,24 @@ pub fn render_outliner_stage(
     }
 
     let mut blocks_col = div().flex().flex_col().gap_1().flex_1().min_h_0();
+    if !state.block_tree.page_properties.is_empty() {
+        let mut props_bar = div().flex().flex_row().flex_wrap().items_center().gap_1();
+        for prop in state.block_tree.page_properties.iter().take(12) {
+            props_bar = props_bar.child(
+                div()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .child(format!("{}:: {}", prop.key, prop.value)),
+            );
+        }
+        body = body.child(props_bar);
+    }
     if state.raw_source_mode {
         blocks_col = blocks_col.child(
             div()
@@ -2484,6 +2502,39 @@ pub fn render_outliner_stage(
                     .child(if collapsed { "▸" } else { "▾" }),
             );
 
+            if let Some(marker) = block.task_state {
+                let badge = match marker {
+                    srx_editor::outliner::TaskMarker::Todo
+                    | srx_editor::outliner::TaskMarker::Later => "[ ]",
+                    srx_editor::outliner::TaskMarker::Doing
+                    | srx_editor::outliner::TaskMarker::Now => "[~]",
+                    srx_editor::outliner::TaskMarker::Done => "[x]",
+                    srx_editor::outliner::TaskMarker::Waiting => "[!]",
+                    srx_editor::outliner::TaskMarker::Cancelled => "[-]",
+                };
+                line = line.child(
+                    div()
+                        .id(SharedString::from(format!("outliner-chk-{idx}")))
+                        .px_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !this.shell.is_kiosk_tv() {
+                                this.outliner.focus_block(idx);
+                                let _ = this.outliner.toggle_focused_task();
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                        }))
+                        .child(badge),
+                );
+            }
+
             if focused && editing_block {
                 let mut cur = state.cursor_byte_in_block.min(raw_body.len());
                 while cur > 0 && !raw_body.is_char_boundary(cur) {
@@ -2514,6 +2565,22 @@ pub fn render_outliner_stage(
                         ));
                     }
                 }
+            }
+
+            if let Some(due_ns) = block.due_ns() {
+                let (y, m, d) = civil_ymd_from_unix_secs(due_ns / 1_000_000_000);
+                line = line.child(
+                    div()
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child(format!("due {y:04}-{m:02}-{d:02}")),
+                );
             }
 
             if focused && !kiosk {
@@ -3564,5 +3631,28 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         assert!(st.source_text.contains("Plan [["));
         assert!(st.source_text.contains("Blockers"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn page_properties_and_due_date_badge_data_populate_on_load() {
+        let mut st = DesktopOutlinerState::default();
+        st.load_document_from_disk(
+            "pages/plan.md",
+            "alias:: roadmap\n- TODO Ship release SCHEDULED: <2026-12-28 Mon>\n",
+            true,
+        );
+        assert!(
+            st.block_tree
+                .page_properties
+                .iter()
+                .any(|p| p.key == "alias" && p.value == "roadmap")
+        );
+        let due_ns = st.block_tree.blocks[0]
+            .due_ns()
+            .unwrap_or_else(|| panic!("expected due_ns"));
+        assert_eq!(
+            civil_ymd_from_unix_secs(due_ns / 1_000_000_000),
+            (2026, 12, 28)
+        );
     }
 }

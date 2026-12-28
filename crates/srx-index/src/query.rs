@@ -241,6 +241,15 @@ fn tokenize_clause_args(raw: &str) -> Vec<String> {
     out
 }
 
+fn normalize_task_marker(raw: &str) -> String {
+    let upper = raw.to_ascii_uppercase();
+    if upper == "CANCELED" {
+        "CANCELLED".to_owned()
+    } else {
+        upper
+    }
+}
+
 fn parse_single_clause(raw: &str) -> Result<QueryClause, GraphQueryDiagnostic> {
     let parts = tokenize_clause_args(raw);
     let Some((head, args)) = parts.split_first() else {
@@ -249,9 +258,11 @@ fn parse_single_clause(raw: &str) -> Result<QueryClause, GraphQueryDiagnostic> {
     match head.as_str() {
         "page" if args.len() == 1 => Ok(QueryClause::Page(args[0].to_ascii_lowercase())),
         "tag" if args.len() == 1 => Ok(QueryClause::Tag(args[0].to_ascii_lowercase())),
-        "task" | "todo" if args.len() == 1 => Ok(QueryClause::Task(args[0].to_ascii_uppercase())),
+        "task" | "todo" if args.len() == 1 => {
+            Ok(QueryClause::Task(normalize_task_marker(&args[0])))
+        }
         "task" | "todo" if (2..=8).contains(&args.len()) => Ok(QueryClause::TaskAny(
-            args.iter().map(|a| a.to_ascii_uppercase()).collect(),
+            args.iter().map(|a| normalize_task_marker(a)).collect(),
         )),
         "namespace" if args.len() == 1 => Ok(QueryClause::Namespace(
             args[0].trim_matches('/').to_ascii_lowercase(),
@@ -816,11 +827,17 @@ mod tests {
             &vault,
             "pages/ops___runbook.md",
             true,
-            "- TODO Rotate key\n",
+            "- TODO Rotate key\n- CANCELED Dropped item\n",
             10,
             [4u8; 32],
             TrustRank::OperatorSigned,
         );
+
+        let canceled = execute_flat_query(&idx, &vault, "{{query (task CANCELED)}}", 50)
+            .unwrap_or_else(|e| panic!("canceled query: {e}"));
+        assert!(canceled.diagnostic.is_none());
+        assert_eq!(canceled.rows.len(), 1);
+        assert!(canceled.rows[0].body_redacted.contains("Dropped item"));
 
         let multi = execute_flat_query(&idx, &vault, "{{query (task TODO DOING)}}", 50)
             .unwrap_or_else(|e| panic!("multi task: {e}"));
