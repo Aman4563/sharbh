@@ -295,6 +295,16 @@ pub fn render_code_pane(
             let wrap_enabled = view.word_wrap;
             let pane_count = view.workspace.splits.root.pane_count();
             let lsp_diag_count = view.shell.ide().lsp_overlay.diagnostics.len();
+            let mut lsp_diag_rows: Vec<(u8, String, u32, String)> = view
+                .shell
+                .ide()
+                .lsp_overlay
+                .diagnostics
+                .iter()
+                .map(|d| (d.severity, d.path.clone(), d.line, d.message.clone()))
+                .collect();
+            lsp_diag_rows.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)));
+            lsp_diag_rows.truncate(4);
             let ide_tab_pinned = view.shell.ide().grid.active_tab().is_some_and(|t| t.pinned);
             let zen_active = view.shell.ide().zen_mode.active;
             let (quick_diff_count, conflict_count) = view
@@ -345,7 +355,18 @@ pub fn render_code_pane(
                         .when(lsp_diag_count > 0, |el| {
                             el.child(
                                 div()
+                                    .id("code-btn-lsp-diag")
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_color(rgba8(chrome.status_warn))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let res =
+                                            this.execute_palette_action("lsp: next diagnostic");
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
                                     .child(format!("LSP: {lsp_diag_count}")),
                             )
                         })
@@ -1826,6 +1847,116 @@ pub fn render_code_pane(
                 .flex_1()
                 .min_h_0()
                 .child(toolbar)
+                .when(lsp_diag_count > 0, |el| {
+                    let mut bar = div()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .px_3()
+                        .py_1()
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_b_1()
+                        .border_color(rgba8(border))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .text_xs()
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgba8(chrome.status_warn))
+                                        .child(format!("Diagnostics ({lsp_diag_count})")),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .id("code-diag-prev")
+                                                .px_1()
+                                                .rounded(px(chip_r))
+                                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                .text_color(rgba8(chrome.accent_primary))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let res = this.execute_palette_action(
+                                                        "lsp: prev diagnostic",
+                                                    );
+                                                    this.apply_action_status(res);
+                                                    cx.notify();
+                                                }))
+                                                .child("Prev"),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("code-diag-next")
+                                                .px_1()
+                                                .rounded(px(chip_r))
+                                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                                .text_color(rgba8(chrome.accent_primary))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let res = this.execute_palette_action(
+                                                        "lsp: next diagnostic",
+                                                    );
+                                                    this.apply_action_status(res);
+                                                    cx.notify();
+                                                }))
+                                                .child("Next"),
+                                        ),
+                                ),
+                        );
+                    for (idx, (sev, path, line, message)) in
+                        lsp_diag_rows.clone().into_iter().enumerate()
+                    {
+                        let tag = match sev {
+                            1 => "E",
+                            2 => "W",
+                            _ => "I",
+                        };
+                        let row_color = if sev == 1 {
+                            chrome.status_fail
+                        } else if sev == 2 {
+                            chrome.status_warn
+                        } else {
+                            chrome.fg_muted
+                        };
+                        let row_path = path.clone();
+                        let row_line = line as usize;
+                        bar = bar.child(
+                            div()
+                                .id(SharedString::from(format!("code-diag-row-{idx}")))
+                                .text_xs()
+                                .text_color(rgba8(row_color))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let same = this
+                                        .workspace
+                                        .active_doc
+                                        .as_ref()
+                                        .is_some_and(|d| d.rel_path == row_path);
+                                    let res = if !same && !row_path.is_empty() {
+                                        this.open_workspace_file(&row_path)
+                                            .and_then(|_| this.select_editor_line(row_line))
+                                    } else {
+                                        this.select_editor_line(row_line)
+                                    };
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child(format!("[{tag}] {path}:{} {message}", line + 1)),
+                        );
+                    }
+                    el.child(bar)
+                })
                 .when(view.breadcrumbs_visible, |el| {
                     el.child(
                         crate::gpui::widgets::render_crumb_trail_div(

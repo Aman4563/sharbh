@@ -774,6 +774,16 @@ impl SharbhDesktopView {
                 self.apply_action_status(res);
                 return true;
             }
+            if !mod_primary && !shift && !alt && lower_key == "f8" {
+                let res = self.execute_palette_action("lsp: next diagnostic");
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && shift && !alt && lower_key == "f8" {
+                let res = self.execute_palette_action("lsp: prev diagnostic");
+                self.apply_action_status(res);
+                return true;
+            }
             if !mod_primary && shift && !alt && lower_key == "f5" {
                 let res = self.execute_palette_action("debug: stop");
                 self.apply_action_status(res);
@@ -1211,6 +1221,15 @@ impl SharbhDesktopView {
                     && self.zed_prediction.active().is_some()
                 {
                     let res = self.execute_palette_action("prediction: accept next word");
+                    self.apply_action_status(res);
+                    return true;
+                }
+                if lower_key == "down"
+                    && alt
+                    && !mod_primary
+                    && self.zed_prediction.active().is_some()
+                {
+                    let res = self.execute_palette_action("prediction: accept next line");
                     self.apply_action_status(res);
                     return true;
                 }

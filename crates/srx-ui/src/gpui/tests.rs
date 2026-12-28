@@ -9366,3 +9366,151 @@ fn workbench_wave5_onboarding_error_recovery_secret_gate_and_trust_tiers() {
     assert_eq!(cloud_err.code, srx_proto::ChatErrorCode::PolicyBlocked);
     assert!(!cloud_err.allow_local_secret_override);
 }
+
+#[test]
+fn zed_phase30_lsp_diagnostics_navigation_f8_and_prediction_next_line() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p30a-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("a.rs"), "fn alpha() {\n    let x = 1;\n}\n");
+    let _ = std::fs::write(dir.join("b.rs"), "fn beta() {\n    let y = 2;\n}\n");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("a.rs").is_ok());
+
+    // 1. Multi-file diagnostics navigation via F8 / Shift+F8 wraps deterministically.
+    view.shell.ide_mut().lsp_overlay.set_diagnostics(vec![
+        crate::ide::LspOverlayDiagnostic {
+            path: "b.rs".to_owned(),
+            line: 1,
+            character: 4,
+            severity: 2,
+            code: None,
+            message: "unused y".to_owned(),
+        },
+        crate::ide::LspOverlayDiagnostic {
+            path: "a.rs".to_owned(),
+            line: 1,
+            character: 4,
+            severity: 1,
+            code: Some("E0001".to_owned()),
+            message: "bad x".to_owned(),
+        },
+    ]);
+    assert!(view.handle_key_input_full("f8", None, false, false, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| (d.rel_path.as_str(), d.cursor_line, d.cursor_col)),
+        Some(("a.rs", 1, 4))
+    );
+    assert!(view.status_message.contains("[error] a.rs:2 bad x"));
+
+    assert!(view.handle_key_input_full("f8", None, false, false, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| (d.rel_path.as_str(), d.cursor_line, d.cursor_col)),
+        Some(("b.rs", 1, 4))
+    );
+    assert!(view.status_message.contains("[warn] b.rs:2 unused y"));
+
+    // Forward wrap back to a.rs:2.
+    assert!(view.handle_key_input_full("f8", None, false, false, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| (d.rel_path.as_str(), d.cursor_line)),
+        Some(("a.rs", 1))
+    );
+
+    // Shift+F8 wraps backward to b.rs:2.
+    assert!(view.handle_key_input_full("f8", None, false, false, true, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| (d.rel_path.as_str(), d.cursor_line)),
+        Some(("b.rs", 1))
+    );
+
+    // Read-only navigation works in TV kiosk mode.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.shell.ide_mut().lsp_overlay.set_diagnostics(vec![
+        crate::ide::LspOverlayDiagnostic {
+            path: "a.rs".to_owned(),
+            line: 1,
+            character: 4,
+            severity: 1,
+            code: None,
+            message: "kiosk diag".to_owned(),
+        },
+    ]);
+    assert!(kiosk.jump_to_lsp_diagnostic(true).is_ok());
+    assert_eq!(
+        kiosk
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| (d.rel_path.as_str(), d.cursor_line)),
+        Some(("a.rs", 1))
+    );
+
+    // 2. Edit Prediction Alt+Down accepts only the first line, marks dirty,
+    //    records a Delta op, and disengages Collab follow mode.
+    assert!(view.open_workspace_file("a.rs").is_ok());
+    let rev = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .map(|d| d.buffer.rev())
+        .unwrap_or_default();
+    let _prop_id = view.zed_prediction.propose(
+        rev,
+        "a.rs",
+        0,
+        "let first = 1;\nlet second = 2;\n",
+        "test-multiline",
+    );
+    assert!(view.zed_prediction.active().is_some());
+    view.zed_collab.following_peer = Some("peer-a".to_owned());
+    let ops_before = view.zed_delta.ops().len();
+    view.active_input = InputTarget::EditorCanvas;
+
+    assert!(view.handle_key_input_full("down", None, false, false, false, true));
+    assert!(view.workspace.active_doc.as_ref().is_some_and(|d| d.dirty));
+    assert!(view.zed_collab.following_peer.is_none());
+    assert!(view.zed_delta.ops().len() > ops_before);
+    let remaining = view
+        .zed_prediction
+        .active()
+        .map(|p| p.replacement.as_str());
+    assert_eq!(remaining, Some("let second = 2;\n"));
+
+    assert!(matches!(
+        kiosk.execute_palette_action("prediction: accept next line"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -178,6 +178,8 @@ impl SharbhDesktopView {
             ("LSP: Trigger Completion", "Ctrl+Space", "code"),
             ("LSP: Accept Completion", "Enter", "check"),
             ("LSP: Refresh Diagnostics", "Problems", "alert"),
+            ("LSP: Next Diagnostic", "F8", "alert"),
+            ("LSP: Previous Diagnostic", "Shift+F8", "alert"),
             ("LSP: Code Actions", "Cmd+.", "check"),
             ("LSP: Apply Code Action", "Apply", "check"),
             ("LSP: Apply Rename", "Apply", "check"),
@@ -465,6 +467,7 @@ impl SharbhDesktopView {
             ("Editor: Inline Assistant Accept", "AI", "check"),
             ("Editor: Inline Assistant Reject", "AI", "x"),
             ("Edit Prediction: Accept Next Word", "Tab", "check"),
+            ("Edit Prediction: Accept Next Line", "Alt+Down", "check"),
             ("Delta: Fork Virtual Worktree", "Delta", "fork"),
             ("Delta: Switch Virtual Worktree", "Delta", "git-branch"),
             ("Delta: Rewind Virtual Worktree", "Delta", "history"),
@@ -747,6 +750,14 @@ impl SharbhDesktopView {
             }
             "LSP: Refresh Diagnostics" => {
                 let res = self.execute_palette_action("lsp: diagnostics");
+                self.apply_action_status(res);
+            }
+            "LSP: Next Diagnostic" => {
+                let res = self.execute_palette_action("lsp: next diagnostic");
+                self.apply_action_status(res);
+            }
+            "LSP: Previous Diagnostic" => {
+                let res = self.execute_palette_action("lsp: prev diagnostic");
                 self.apply_action_status(res);
             }
             "LSP: Code Actions" => {
@@ -1803,6 +1814,10 @@ impl SharbhDesktopView {
             }
             "Edit Prediction: Accept Next Word" => {
                 let res = self.execute_palette_action("prediction: accept next word");
+                self.apply_action_status(res);
+            }
+            "Edit Prediction: Accept Next Line" => {
+                let res = self.execute_palette_action("prediction: accept next line");
                 self.apply_action_status(res);
             }
             "Delta: Fork Virtual Worktree" => {
@@ -3825,6 +3840,55 @@ impl SharbhDesktopView {
                     self.status_message = "No active edit prediction word.".to_owned();
                 }
             }
+            "prediction: accept next line" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let Some(doc) = self.workspace.active_doc.as_mut() else {
+                    return Err(SurfaceError::Platform(
+                        "no active editor document".to_owned(),
+                    ));
+                };
+                if let Some(chunk) = self
+                    .zed_prediction
+                    .accept_next_line(&mut doc.buffer, kiosk)?
+                {
+                    let line_delta = isize::try_from(chunk.matches('\n').count()).unwrap_or(0);
+                    doc.dirty = true;
+                    doc.refresh_derived();
+                    let rel = doc.rel_path.clone();
+                    let ln = doc.cursor_line + 1;
+                    let _ = self.zed_collab.on_local_edit();
+                    let author = UiDeltaAuthor::Agent {
+                        model: "edit-prediction".to_owned(),
+                        profile: self.oc.agent_profile.label().to_ascii_lowercase(),
+                        acp_source: None,
+                    };
+                    let _ = self.zed_delta.record_edit_op(
+                        author.clone(),
+                        &rel,
+                        ln,
+                        ln,
+                        line_delta,
+                        "Accepted Edit Prediction line",
+                        kiosk,
+                    );
+                    self.sync_delta_record_op(
+                        &author,
+                        &rel,
+                        ln,
+                        ln,
+                        line_delta,
+                        "Accepted Edit Prediction line",
+                    );
+                    self.workspace.sync_active_doc_into_map();
+                    self.refresh_active_code_lenses();
+                    self.status_message =
+                        format!("Accepted prediction line ({} B).", chunk.len());
+                } else {
+                    self.status_message = "No active edit prediction line.".to_owned();
+                }
+            }
             "delta: fork worktree" => {
                 let id = self.zed_delta.fork_virtual_worktree("branch-alt", kiosk)?;
                 #[cfg(unix)]
@@ -4415,6 +4479,12 @@ impl SharbhDesktopView {
                     let count = self.shell.ide().lsp_overlay.diagnostics.len();
                     self.status_message = format!("{count} diagnostic(s) cached (daemon offline).");
                 }
+            }
+            "lsp: next diagnostic" => {
+                self.jump_to_lsp_diagnostic(true)?;
+            }
+            "lsp: prev diagnostic" => {
+                self.jump_to_lsp_diagnostic(false)?;
             }
             "lsp: code actions" => {
                 if kiosk {
@@ -6362,6 +6432,73 @@ impl SharbhDesktopView {
             self.notify_lsp_did_change_if_active();
         }
         Ok((total_edits, touched_files.len()))
+    }
+
+    /// Jumps to the next or previous LSP diagnostic across workspace files (read-only).
+    pub fn jump_to_lsp_diagnostic(&mut self, forward: bool) -> Result<(), SurfaceError> {
+        let mut sorted = self.shell.ide().lsp_overlay.diagnostics.clone();
+        if sorted.is_empty() {
+            self.status_message = "No LSP diagnostics available.".to_owned();
+            return Ok(());
+        }
+        sorted.sort_by(|a, b| {
+            a.path
+                .cmp(&b.path)
+                .then(a.line.cmp(&b.line))
+                .then(a.character.cmp(&b.character))
+        });
+        let (cur_path, cur_line, cur_col) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| (d.rel_path.clone(), d.cursor_line as u32, d.cursor_col as u32))
+            .unwrap_or_default();
+        let target = if forward {
+            sorted
+                .iter()
+                .find(|d| {
+                    (d.path.as_str(), d.line, d.character)
+                        > (cur_path.as_str(), cur_line, cur_col)
+                })
+                .unwrap_or(&sorted[0])
+        } else {
+            sorted
+                .iter()
+                .rev()
+                .find(|d| {
+                    (d.path.as_str(), d.line, d.character)
+                        < (cur_path.as_str(), cur_line, cur_col)
+                })
+                .unwrap_or(&sorted[sorted.len() - 1])
+        };
+        let target_path = target.path.clone();
+        let target_line = target.line;
+        let target_col = target.character;
+        let target_sev = match target.severity {
+            1 => "error",
+            2 => "warn",
+            3 => "info",
+            _ => "hint",
+        };
+        let target_msg = target.message.clone();
+        if !target_path.is_empty()
+            && self
+                .workspace
+                .active_doc
+                .as_ref()
+                .is_none_or(|d| d.rel_path != target_path)
+        {
+            self.open_workspace_file(&target_path)?;
+        }
+        self.select_editor_line(target_line as usize)?;
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.cursor_col = target_col as usize;
+        }
+        self.status_message = format!(
+            "[{target_sev}] {target_path}:{} {target_msg}",
+            target_line + 1
+        );
+        Ok(())
     }
 
     /// Applies an LSP code action's workspace edits confined to the workspace root.
