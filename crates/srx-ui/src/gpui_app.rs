@@ -41,8 +41,10 @@ use gpui::{WindowBackgroundAppearance, point};
 use srx_editor::TextBuffer;
 use srx_icons::theme::ThemeId;
 #[cfg(test)]
-use srx_kit::{DiffScopeMode, PacingTier, ReviewHunkEntry, SurfaceError};
-use srx_kit::{OverlayKind, PartFlushReport, PartRegion, PlanDagLayout, WorkspaceMode};
+use srx_kit::{DiffScopeMode, PacingTier, ReviewHunkEntry};
+use srx_kit::{
+    OverlayKind, PartFlushReport, PartRegion, PlanDagLayout, SurfaceError, WorkspaceMode,
+};
 #[cfg(test)]
 use srx_proto::ChangeId;
 use srx_proto::{
