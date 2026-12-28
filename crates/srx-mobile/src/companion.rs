@@ -1897,6 +1897,25 @@ impl MobilePostureState {
         badges
     }
 
+    /// Returns ordered display badge lines, preserving zero-RF optical QR across `AirgapLocal`.
+    pub fn posture_badge_lines(&self) -> Vec<String> {
+        let mut lines: Vec<String> = self
+            .posture_badges()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        if let Some(mesh) = self.mesh_badge_label() {
+            lines.push(mesh);
+        }
+        if let Some(spool) = self.dtn_spool_summary() {
+            lines.push(spool);
+        }
+        if let Some(optical) = self.optical_frontier_summary() {
+            lines.push(optical);
+        }
+        lines
+    }
+
     /// Strips ANSI CSI/OSC escapes, controls, and BiDi/invisible chars from Lane B previews.
     pub fn sanitize_lane_b_preview(raw: &str) -> String {
         sanitize_lane_b_display(raw)
@@ -4939,8 +4958,39 @@ mod posture_tests {
             posture.optical_frontier_summary().as_deref(),
             Some("[QR:3/3 SIG:VERIFIED] ws-airgap-22 @ aaaaaaaaaaaa")
         );
+        // Active proximity, DTN telemetry, and compute mesh appear outside AirgapLocal.
+        let active_ble = ProximitySurfaceView::active(1800, None).with_dtn_telemetry(
+            Some("l2cap_coc".to_owned()),
+            4,
+            1,
+            2,
+            1,
+        );
+        posture.apply_proximity(active_ble);
+        let mesh_banner = MeshBannerState {
+            enabled: true,
+            paused_until_ns: None,
+            hold_reason: None,
+            peers: vec![srx_kit::MeshPeerBadge {
+                peer_short_id: "peer-1".to_owned(),
+                trust_tier: srx_proto::MeshTrustTier::PersonalFleet,
+                online: true,
+                active_device: Some("gpu".to_owned()),
+            }],
+        };
+        posture.apply_mesh(mesh_banner);
+        let lan_lines = posture.posture_badge_lines();
+        assert!(lan_lines.iter().any(|l| l == "LAN:MESH"));
+        assert!(lan_lines.iter().any(|l| l == "BLE:ACTIVE"));
+        assert!(lan_lines.iter().any(|l| l.contains("[BLE:L2CAP]")));
+        assert!(
+            lan_lines
+                .iter()
+                .any(|l| l == "[QR:3/3 SIG:VERIFIED] ws-airgap-22 @ aaaaaaaaaaaa")
+        );
 
-        // Switching to AirgapLocal preserves zero-RF optical QR sheet and enforces AIRGAP flag.
+        // Switching to AirgapLocal preserves zero-RF optical QR sheet and enforces AIRGAP flag,
+        // while suppressing BLE, mesh, and DTN spool badges.
         posture.apply_airgap(AirgapSurfaceView::from_posture(
             EgressTier::AirgapLocal,
             srx_proto::HostRadioAdvisory::Partial,
@@ -4948,6 +4998,14 @@ mod posture_tests {
         assert_eq!(
             posture.optical_frontier_summary().as_deref(),
             Some("[QR:3/3 SIG:VERIFIED AIRGAP] ws-airgap-22 @ aaaaaaaaaaaa")
+        );
+        let airgap_lines = posture.posture_badge_lines();
+        assert_eq!(
+            airgap_lines,
+            vec![
+                "AIRGAP:LOCAL".to_owned(),
+                "[QR:3/3 SIG:VERIFIED AIRGAP] ws-airgap-22 @ aaaaaaaaaaaa".to_owned(),
+            ]
         );
 
         // Round-trip JSON preserves valid sheet with synced airgap flag.
