@@ -2101,6 +2101,27 @@ fn cmd_frontier(cmd: FrontierCommand) -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
+            let frame_count_u8 = match u8::try_from(frames.len()) {
+                Ok(n) => n,
+                Err(_) => {
+                    eprintln!("error: optical frontier frame count exceeds u8 range");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let repo_head_short: String = waterline.repo_head_oid_hex.chars().take(12).collect();
+            let surface_view = match srx_kit::OpticalFrontierSurfaceView::try_new(
+                &waterline.workspace_id,
+                &repo_head_short,
+                frame_count_u8,
+                false,
+                false,
+            ) {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("error: invalid optical frontier surface view: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
             if let Some(out_path) = out {
                 let joined = format!("{}\n", frames.join("\n"));
                 if let Err(e) = fs::write(&out_path, joined) {
@@ -2114,6 +2135,7 @@ fn cmd_frontier(cmd: FrontierCommand) -> ExitCode {
                     "workspace_id": waterline.workspace_id,
                     "signed": waterline.signature_hex.is_some(),
                     "frame_count": frames.len(),
+                    "summary_line": surface_view.summary_line(),
                     "frames": frames,
                 }),
                 json,

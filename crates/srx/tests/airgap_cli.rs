@@ -1022,6 +1022,12 @@ fn bundle_frontier_optical_qr_unsigned_and_live_g17_5_signed() -> Result<(), Str
         serde_json::from_slice(&exp_u.stdout).map_err(|e| e.to_string())?;
     assert_eq!(exp_u_json["frame_count"], 1);
     assert_eq!(exp_u_json["signed"], false);
+    let exp_u_summary = exp_u_json["summary_line"].as_str().unwrap_or_default();
+    assert!(
+        exp_u_summary.starts_with("[QR:1/1 SIG:UNVERIFIED] ")
+            && exp_u_summary.contains("sharbh-w4"),
+        "unexpected unsigned export summary: {exp_u_summary}"
+    );
 
     let imp_u = Command::new(SRX_BIN)
         .args(["bundle", "frontier", "import", "--in"])
@@ -1095,6 +1101,12 @@ fn bundle_frontier_optical_qr_unsigned_and_live_g17_5_signed() -> Result<(), Str
             serde_json::from_slice(&exp_s.stdout).map_err(|e| e.to_string())?;
         assert_eq!(exp_s_json["signed"], true);
         assert_eq!(exp_s_json["frame_count"], 3);
+        let exp_s_summary = exp_s_json["summary_line"].as_str().unwrap_or_default();
+        assert!(
+            exp_s_summary.starts_with("[QR:3/3 SIG:UNVERIFIED] ")
+                && exp_s_summary.contains("sharbh-w4-signed"),
+            "unexpected signed export summary: {exp_s_summary}"
+        );
 
         // Signed frame without --verifying-key fails closed.
         let no_vk = Command::new(SRX_BIN)
