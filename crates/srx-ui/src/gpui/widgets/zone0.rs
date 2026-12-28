@@ -17,6 +17,7 @@ pub struct Zone0SlotMetrics {
 }
 
 /// Renders the opaque, unblurred, non-dismissible Zone 0 SafetyCapsule overlay slot.
+#[allow(clippy::too_many_arguments)]
 pub fn render_zone0_overlay_slot(
     cap: &SafetyCapsuleStyle,
     high_contrast: bool,
