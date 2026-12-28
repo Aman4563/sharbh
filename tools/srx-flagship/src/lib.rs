@@ -939,4 +939,53 @@ mod tests {
         assert!(!frame.refractive.is_empty());
         assert!(emit_boot_js().contains("gid===13"));
     }
+
+    #[test]
+    fn cycle_steer_boost_mutator_and_render() {
+        use crate::core::cycle::CycleGame;
+        use crate::core::protocol::{GAME_ID_CYCLE, IN_BOARD, IN_JUMP, IN_RIGHT};
+        let mut eng = match FlagshipEngine::new(SharbhWorld, GAME_ID_CYCLE, 20_812, 960, 540, 0) {
+            Ok(x) => x,
+            Err(_) => panic!("cycle init failed"),
+        };
+        assert_eq!(eng.tick(16_667), RC_OK);
+        assert!(eng.render().is_ok());
+
+        let mut g = CycleGame::new(SharbhWorld, 20_812, 0, 0);
+        let mut aud = Vec::new();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_RIGHT | IN_JUMP,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        for _ in 0..10 {
+            g.tick(
+                1.0 / 60.0,
+                InputState {
+                    actions: IN_JUMP,
+                    ..InputState::default()
+                },
+                &mut aud,
+            );
+        }
+        assert_eq!(g.player_dir(), 1);
+        assert!(g.score() > 0);
+        let s0 = g.score();
+        g.tick(
+            1.0 / 60.0,
+            InputState {
+                actions: IN_BOARD,
+                ..InputState::default()
+            },
+            &mut aud,
+        );
+        assert!(g.score() >= s0 + 35);
+        let mut frame = SceneFrame::default();
+        g.build_scene(&mut frame);
+        assert!(!frame.instances.is_empty());
+        assert!(emit_boot_js().contains("gid===14"));
+    }
 }

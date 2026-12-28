@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub const FLAGSHIP_MAX_SLOC: usize = 15_000;
+pub const FLAGSHIP_MAX_SLOC: usize = 18_000;
 pub const FLAGSHIP_SYS_MAX_SLOC: usize = 200;
 pub const FLAGSHIP_GLSL_MAX_BYTES: usize = 24_576;
 pub const FLAGSHIP_WASM_GZIP_HARD_CAP: usize = 512_000;
@@ -302,9 +302,8 @@ fn cmd_build(repo_root: &Path, out_dir: PathBuf) -> Result<(), String> {
         "srx-flagship-sys WASM build",
     )?;
     fs::create_dir_all(&out_dir).map_err(|e| format!("Cannot create out dir: {e}"))?;
-    let src_wasm = repo_root.join(
-        "tools/srx-flagship-sys/target/wasm32-unknown-unknown/release/srx_flagship_sys.wasm",
-    );
+    let src_wasm = repo_root
+        .join("tools/srx-flagship-sys/target/wasm32-unknown-unknown/release/srx_flagship_sys.wasm");
     let dst_wasm = out_dir.join("srx_flagship.wasm");
     copy_regular_atomic_nofollow(&src_wasm, &dst_wasm, MAX_FLAGSHIP_WASM_BYTES)?;
     let dst_boot = out_dir.join("boot.js");

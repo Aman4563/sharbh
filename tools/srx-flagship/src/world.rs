@@ -1,9 +1,9 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
 use crate::core::sim::{
-    BowlMutator, BreakerMutator, DriftMutator, GolfMutator, HockeyMutator, Match3Mutator,
-    MazeMutator, PinballMutator, PoolMutator, RunnerMutator, StackMutator, StarMutator,
-    TowerMutator, WorldPack,
+    BowlMutator, BreakerMutator, CycleMutator, DriftMutator, GolfMutator, HockeyMutator,
+    Match3Mutator, MazeMutator, PinballMutator, PoolMutator, RunnerMutator, StackMutator,
+    StarMutator, TowerMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -63,6 +63,10 @@ impl WorldPack for SharbhWorld {
         "CYBER MAZE"
     }
 
+    fn cycle_title(self) -> &'static str {
+        "CYBER CYCLE"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -113,6 +117,10 @@ impl WorldPack for SharbhWorld {
 
     fn maze_mutator(self) -> MazeMutator {
         MazeMutator::CedarPulse
+    }
+
+    fn cycle_mutator(self) -> CycleMutator {
+        CycleMutator::CedarJump
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -236,6 +244,10 @@ impl WorldPack for SharbhWorld {
 
     fn maze_caption_start(self) -> &'static str {
         "WASD/Arrows move, collect Power Cores to stun Sentinels, B Cedar Pulse. Clear the maze."
+    }
+
+    fn cycle_caption_start(self) -> &'static str {
+        "A/D or Left/Right steer 90 deg, W/Up turbo, Space/B Cedar Jump over light-ribbons."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {

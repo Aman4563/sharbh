@@ -15,7 +15,7 @@ The Tier-2 Flagship Arcade adds forty-eight clean-room 3D browser games beside t
 
 Each Vyuha repository ships thirteen genres with distinct mechanical rules:
 
-* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, `green`, `billiards`, `bowling`, `hockey`, `stack`, and `maze` (Cyber Maze with Cedar Pulse).
+* **`sharbh` (`sharbh.dev/learn/play/`):** `metro`, `vault`, `breaker`, `bastion`, `pinball`, `drift`, `vanguard`, `green`, `billiards`, `bowling`, `hockey`, `stack`, `maze` (Cyber Maze with Cedar Pulse), and `cycle` (Cyber Cycle with Cedar Jump).
 * **Active Pointer — Shulni ([Tantrh/shulni](https://github.com/Tantrh/shulni), `shulni.dev/learn/`):** `forge`, `crucible`, `anvil`, `citadel`, `piston`, `turbo`, `starforge`, `slagputt`, `slagcue`, `slagbowl`, `slaghockey`, `slagstack`, and `slagmaze` (Forge Maze with Molten Trail).
 * **Active Pointer — Prangri ([Tantrh/prangri](https://github.com/Tantrh/prangri), `prangri.dev/play/`):** `skyrail`, `prism`, `shatter`, `beacon`, `ricochet`, `apex`, `pulsar`, `prismputt`, `prismcue`, `prismbowl`, `prismrink`, `prismstack`, and `prismmaze` (Prism Maze with Prism Warp).
 * **Active Pointer — Mandrh ([Tantrh/mandrh](https://github.com/Tantrh/mandrh), `mandrh.dev/play/`):** `ridge`, `vault`, `breaker`, `summit`, `latch`, `vector`, `sentinel`, `green`, `cue`, `bowl`, `rink`, `stack`, and `maze` (Summit Maze with Capability Dash, EMP Freeze, and Fork-Undo).
@@ -27,7 +27,7 @@ The simulation core runs browser-first at 60 FPS on desktop and mid-tier mobile.
 | Term | Definition |
 | :--- | :--- |
 | **Stage-8 Arcade** | Existing 24 corridor triage games across `crates/{srx,sn,pn,mn}-arcade` (`<= 2,500` SLOC, `<= 4,096 B` gz `boot.js`). |
-| **Tier-2 Flagship** | Excluded multi-genre WebGL2 PBR engine (`*-flagship` and `*-flagship-sys`) that runs 52 titles across 13 genres and 4 Vyuha repos. |
+| **Tier-2 Flagship** | Excluded multi-genre WebGL2 PBR engine (`*-flagship` and `*-flagship-sys`) that runs 56 titles across 14 genres and 4 Vyuha repos. |
 | **Stylized Hyper-Tactile PBR** | Physically based lighting over beveled industrial geometry, armored courier rigs, and optical polyhedra (no bare-human faces). |
 | **`WorldPack`** | Repo-owned `src/world.rs` trait supplying biome materials, mechanical mutators, captions, and subtle easter eggs. |
 | **`src/core/`** | Byte-identical shared engine source synced across all three standalone repos via SHA-256 verification. |
@@ -60,7 +60,7 @@ The Tier-2 Flagship Arcade solves all four gaps with isolated excluded crates, G
 | Core workspace partition | `0` crates added | `0` crates added | Crates stay in root `[workspace].exclude` |
 | External Cargo crates | `0` | `0` | `0` (`cargo deny` clean, `Apache-2.0`) |
 | Tracked `.js` and binary media | `0` files | `0` files | `git ls-files '*.js'` and media checks stay empty |
-| Non-test Rust SLOC | `<= 2,500` (`sys <= 200`) | `~13,000` (`core` + `world`) | `<= 15,000` (`sys <= 200`) |
+| Non-test Rust SLOC | `<= 2,500` (`sys <= 200`) | `~15,200` (`core` + `world`, PBR v3) | `<= 18,000` (`sys <= 200`) |
 | WASM bundle (gzip) | `~33.7 KiB` (`<= 160 KiB`) | `140–260 KiB` | `<= 512,000 B` (`500 KiB`) |
 | `boot.js` emitter (gzip) | `~4.02 KiB` (`<= 4 KiB`) | `7–9 KiB` | `<= 12,288 B` (`12 KiB`) |
 | GLSL ES 3.00 source (raw) | `~4.75 KiB` (`<= 5 KiB`) | `14–18 KiB` | `<= 24,576 B` (`24 KiB`) |
