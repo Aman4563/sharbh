@@ -137,6 +137,21 @@ impl LspOverlayState {
         self.diagnostics = items;
     }
 
+    /// Projects a canonical [`srx_proto::LspDiagSummary`] into this overlay within [`MAX_LSP_OVERLAY_ITEMS`].
+    pub fn ingest_protocol_lsp_diag(&mut self, diag: &srx_proto::LspDiagSummary) {
+        if self.diagnostics.len() >= MAX_LSP_OVERLAY_ITEMS {
+            self.diagnostics.remove(0);
+        }
+        self.diagnostics.push(LspOverlayDiagnostic {
+            path: diag.uri.clone(),
+            line: diag.line,
+            character: diag.character,
+            severity: diag.severity,
+            code: diag.code.clone(),
+            message: diag.message.clone(),
+        });
+    }
+
     /// Replaces completions capped at [`MAX_LSP_OVERLAY_ITEMS`] and resets cursor.
     pub fn set_completions(&mut self, mut items: Vec<LspOverlayCompletion>) {
         items.truncate(MAX_LSP_OVERLAY_ITEMS);
@@ -1314,4 +1329,59 @@ mod sublime_ide_tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn protocol_panel_and_lsp_diag_projection() {
+        let mut state = srx_proto::ProtocolSurfaceState::default();
+        state.apply_a2a_task(srx_proto::A2aTaskSummary {
+            id: "t1".to_owned(),
+            context_id: "c1".to_owned(),
+            status: srx_proto::A2aTaskStatus::Submitted,
+            trust_rank: srx_proto::TrustRank::UntrustedExternal,
+            summary: "delegated".to_owned(),
+        });
+        state.apply_lsp_diag(srx_proto::LspDiagSummary {
+            uri: "file:///main.rs".to_owned(),
+            line: 3,
+            character: 1,
+            severity: 1,
+            code: Some("E01".to_owned()),
+            message: "bidi override".to_owned(),
+        });
+
+        let mut overlay = LspOverlayState::default();
+        overlay.ingest_protocol_lsp_diag(&state.lsp_diags[0]);
+        assert_eq!(overlay.diagnostics.len(), 1);
+        assert_eq!(overlay.diagnostics[0].path, "file:///main.rs");
+
+        let lines = format_protocol_panel_lines(&state);
+        assert!(lines.iter().any(|l| l.contains("a2a=1 ag_ui=0 lsp=1")));
+        assert!(lines.iter().any(|l| l.contains("UntrustedExternal")));
+    }
+}
+
+/// Formats desktop IDE panel lines for projected A2A, AG-UI, and LSP protocol state.
+#[must_use]
+pub fn format_protocol_panel_lines(state: &srx_proto::ProtocolSurfaceState) -> Vec<String> {
+    let mut lines = vec![format!(
+        "Protocols: a2a={} ag_ui={} lsp={}",
+        state.a2a_tasks.len(),
+        state.ag_ui_events.len(),
+        state.lsp_diags.len()
+    )];
+    for task in &state.a2a_tasks {
+        lines.push(format!(
+            "A2A {} [{} | UntrustedExternal] {}",
+            task.id,
+            task.status.as_label(),
+            task.summary
+        ));
+    }
+    for diag in &state.lsp_diags {
+        lines.push(format!(
+            "LSP sev={} {}:{}:{} {}",
+            diag.severity, diag.uri, diag.line, diag.character, diag.message
+        ));
+    }
+    lines
 }

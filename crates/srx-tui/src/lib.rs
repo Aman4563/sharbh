@@ -42,7 +42,8 @@ pub use editor::{
 };
 pub use render::{
     density_padding, render_app, render_plugin_approval_lines, render_plugin_slot_lines,
-    render_ptc_trace_lines, smoke_render_mini_summary, smoke_render_summary,
+    render_protocol_summary_lines, render_ptc_trace_lines, smoke_render_mini_summary,
+    smoke_render_summary,
 };
 pub use report::{ReportComposerModal, ReportField};
 pub use runtime::{

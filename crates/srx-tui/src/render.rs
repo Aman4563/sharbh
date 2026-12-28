@@ -1947,6 +1947,36 @@ fn render_context_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     frame.render_widget(widget, popup);
 }
 
+/// Formats compact, terminal-safe summary lines for A2A tasks, AG-UI events, and LSP diagnostics.
+#[must_use]
+pub fn render_protocol_summary_lines(state: &srx_proto::ProtocolSurfaceState) -> Vec<String> {
+    let mut lines = vec![format!(
+        "Protocols: a2a={} ag_ui={} lsp_diags={}",
+        state.a2a_tasks.len(),
+        state.ag_ui_events.len(),
+        state.lsp_diags.len()
+    )];
+    for task in state.a2a_tasks.iter().rev().take(3) {
+        lines.push(format!(
+            "  A2A [{} | UntrustedExternal] {}: {}",
+            task.status.as_label(),
+            crate::app::sanitize_terminal_text(&task.id),
+            crate::app::sanitize_terminal_text(&task.summary)
+        ));
+    }
+    for diag in state.lsp_diags.iter().rev().take(5) {
+        lines.push(format!(
+            "  LSP sev={} {}:{}:{} {}",
+            diag.severity,
+            crate::app::sanitize_terminal_text(&diag.uri),
+            diag.line,
+            diag.character,
+            crate::app::sanitize_terminal_text(&diag.message)
+        ));
+    }
+    lines
+}
+
 fn modal_rect_for_lines(area: Rect, min_w_pct: u16, needed_lines: usize) -> Rect {
     let max_h = area.height.saturating_sub(2).max(1);
     let max_w = area.width.saturating_sub(2).max(1);
@@ -3139,5 +3169,36 @@ mod plugin_render_tests {
         assert!(rendered.contains("[>] h"));
         assert!(rendered.contains("Help / Report"));
         assert!(rendered.contains("Esc"));
+    }
+
+    #[test]
+    fn render_protocol_summary_sanitizes_and_counts() {
+        let mut app = TuiApp::new();
+        app.protocols.apply_a2a_task(srx_proto::A2aTaskSummary {
+            id: "a2a-1".to_owned(),
+            context_id: "ctx".to_owned(),
+            status: srx_proto::A2aTaskStatus::Working,
+            trust_rank: srx_proto::TrustRank::UntrustedExternal,
+            summary: "running\u{202e}task".to_owned(),
+        });
+        app.protocols
+            .apply_ag_ui_event(srx_proto::AgUiSurfaceEvent::RunStarted {
+                thread_id: "t".to_owned(),
+                run_id: "r".to_owned(),
+            });
+        app.protocols.apply_lsp_diag(srx_proto::LspDiagSummary {
+            uri: "file:///lib.rs".to_owned(),
+            line: 1,
+            character: 0,
+            severity: 2,
+            code: Some("W01".to_owned()),
+            message: "check\x1b[31m".to_owned(),
+        });
+        let lines = render_protocol_summary_lines(&app.protocols);
+        let joined = lines.join("\n");
+        assert!(joined.contains("Protocols: a2a=1 ag_ui=1 lsp_diags=1"));
+        assert!(joined.contains("UntrustedExternal"));
+        assert!(!joined.contains('\u{202e}'));
+        assert!(!joined.contains('\x1b'));
     }
 }

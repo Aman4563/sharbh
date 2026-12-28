@@ -25,6 +25,7 @@ pub mod offsets;
 pub mod osc;
 pub mod plan;
 pub mod policy;
+pub mod protocols;
 pub mod ptc;
 #[cfg(feature = "ed25519")]
 pub mod quorum_crypto;
@@ -72,6 +73,7 @@ pub use offsets::*;
 pub use osc::{MAX_OSC_BYTES, Osc133Marker, Osc7501State, OscEvent, parse_osc_sequence};
 pub use plan::*;
 pub use policy::*;
+pub use protocols::*;
 pub use ptc::*;
 #[cfg(feature = "ed25519")]
 pub use quorum_crypto::*;

@@ -1841,6 +1841,50 @@ fn format_hex_lower(bytes: &[u8]) -> String {
     out
 }
 
+/// Renders a zero-JS, XSS-escaped HTML card for projected A2A tasks, AG-UI events, and LSP diagnostics.
+#[must_use]
+pub fn render_protocol_events_card_html(state: &srx_proto::ProtocolSurfaceState) -> String {
+    let mut out = String::from("<section class=\"card\" id=\"protocol-events\">\n");
+    out.push_str(&format!(
+        "<h3>Protocols (A2A: {}, AG-UI: {}, LSP: {})</h3>\n",
+        state.a2a_tasks.len(),
+        state.ag_ui_events.len(),
+        state.lsp_diags.len()
+    ));
+    if state.a2a_tasks.is_empty() && state.ag_ui_events.is_empty() && state.lsp_diags.is_empty() {
+        out.push_str("<p>No live protocol events.</p>\n</section>\n");
+        return out;
+    }
+    if !state.a2a_tasks.is_empty() {
+        out.push_str("<ul>\n");
+        for task in &state.a2a_tasks {
+            out.push_str(&format!(
+                "<li><span class=\"badge\">UntrustedExternal</span> <strong>{}</strong> [{}] {}</li>\n",
+                html_escape(&task.id),
+                html_escape(task.status.as_label()),
+                html_escape(&task.summary),
+            ));
+        }
+        out.push_str("</ul>\n");
+    }
+    if !state.lsp_diags.is_empty() {
+        out.push_str("<ul>\n");
+        for diag in &state.lsp_diags {
+            out.push_str(&format!(
+                "<li><code>{}:{}:{}</code> (sev {}) {}</li>\n",
+                html_escape(&diag.uri),
+                diag.line,
+                diag.character,
+                diag.severity,
+                html_escape(&diag.message),
+            ));
+        }
+        out.push_str("</ul>\n");
+    }
+    out.push_str("</section>\n");
+    out
+}
+
 /// Renders a zero-JS HTML card for [`srx_kit::PtcTraceViewModel`] (`v0.2.0`) with read-only posture.
 ///
 /// Enforces `INV-SURF-10` pill-only output on TV kiosks and zero `<button>`/`<form>` controls
@@ -9482,5 +9526,30 @@ mod issue_1291_ui_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn protocol_events_card_escapes_html_and_marks_untrusted() {
+        let mut state = srx_proto::ProtocolSurfaceState::default();
+        state.apply_a2a_task(srx_proto::A2aTaskSummary {
+            id: "a2a-<x>".to_owned(),
+            context_id: "ctx".to_owned(),
+            status: srx_proto::A2aTaskStatus::Submitted,
+            trust_rank: srx_proto::TrustRank::UntrustedExternal,
+            summary: "<script>alert(1)</script>".to_owned(),
+        });
+        state.apply_lsp_diag(srx_proto::LspDiagSummary {
+            uri: "file:///a.rs".to_owned(),
+            line: 10,
+            character: 2,
+            severity: 1,
+            code: None,
+            message: "bad <b>tag</b>".to_owned(),
+        });
+        let html = render_protocol_events_card_html(&state);
+        assert!(html.contains("UntrustedExternal"));
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(html.contains("&lt;b&gt;tag&lt;/b&gt;"));
     }
 }

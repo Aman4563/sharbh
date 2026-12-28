@@ -60,6 +60,7 @@ pub use ide::{
     LspOverlayInlayHint, LspOverlayState, LspOverlaySymbol, LspRenamePreviewEntry, LspSemanticSpan,
     MAX_LSP_OVERLAY_ITEMS, MAX_SCM_GRAPH_COMMITS, MAX_TIMELINE_ENTRIES, MultiDiffToggle,
     QuickDiffGutter, QuickDiffMark, ScmGraphCommit, ScmGraphModel, TimelineEntry, TimelineSource,
+    format_protocol_panel_lines,
 };
 pub use media::{
     DecodedRasterImage, MAX_MEDIA_CHUNK_BYTES, MAX_MEDIA_FILE_BYTES, MAX_RASTER_CACHE_BYTES,

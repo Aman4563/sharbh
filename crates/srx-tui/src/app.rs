@@ -1034,6 +1034,7 @@ pub struct TuiApp {
     pub live_chat: Option<LiveChatWait>,
     pub dag_lines: Vec<String>,
     pub swarm_events: Vec<srx_proto::SwarmPushEvent>,
+    pub protocols: srx_proto::ProtocolSurfaceState,
     pub worker_diag: WorkerDiagState,
     pub last_swarm_event_seq: u64,
     pub diff_review: TuiDiffReview,
@@ -1304,6 +1305,7 @@ impl TuiApp {
             live_chat: None,
             dag_lines: vec!["[done] 0A  [done] 0B  [active] 0C".to_owned()],
             swarm_events: Vec::new(),
+            protocols: srx_proto::ProtocolSurfaceState::default(),
             worker_diag: WorkerDiagState::default(),
             last_swarm_event_seq: 0,
             diff_review: TuiDiffReview::default(),
@@ -3351,10 +3353,7 @@ foreground = "#f0f0f8"
             )
         );
         assert_eq!(
-            app.handle_slash_command(
-                "/outbox list aabbccddeeff00112233445566778899",
-                ctx.clone()
-            ),
+            app.handle_slash_command("/outbox list aabbccddeeff00112233445566778899", ctx.clone()),
             SlashCommandResult::FrontierCmd(
                 "/outbox list aabbccddeeff00112233445566778899".to_owned()
             )
