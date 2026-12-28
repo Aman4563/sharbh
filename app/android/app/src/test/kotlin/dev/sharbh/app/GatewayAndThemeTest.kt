@@ -1121,6 +1121,30 @@ class GatewayAndThemeTest {
         assertTrue(exhausted?.contains("All 1 accounts unavailable") == true)
         assertTrue(exhausted?.contains("1 cooldown") == true)
 
+        val healthyPool = dev.sharbh.app.net.PoolStatusDto.fromJson(
+            JSONObject(
+                """{"quota_revision":5,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"healthy","draining":false,"reason_code":null,"consecutive_faults":0,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000}]}""",
+            ),
+        )
+        assertEquals(null, dev.sharbh.app.net.QuotaFormatting.poolExhaustionSummary(healthyPool, q, nowNs))
+
+        val mixedSummary = dev.sharbh.app.net.QuotaSummaryDto.fromJson(
+            JSONObject(
+                """{"quota_revision":6,"active_provider":"openai","active_account_fp":"a1b2c3d4e5f6","quarantined_accounts":0,"draining_accounts":0,"windows":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","window_kind":"rolling_5h","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":false,"limit_requests":100,"remaining_requests":0,"limit_tokens":1000,"remaining_tokens":0,"reset_at_ns":3601000000000,"staleness_ms":10,"updated_ns":1000000000},{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","window_kind":"rolling_7d","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":false,"limit_requests":100,"remaining_requests":50,"limit_tokens":1000,"remaining_tokens":500,"reset_at_ns":null,"staleness_ms":10,"updated_ns":1000000000}]}""",
+            ),
+        )
+        val mixedExhausted = dev.sharbh.app.net.QuotaFormatting.poolExhaustionSummary(healthyPool, mixedSummary, nowNs)
+        assertTrue(mixedExhausted?.contains("All 1 accounts unavailable") == true)
+        assertTrue(mixedExhausted?.contains("earliest reset in") == true)
+
+        val reauthPool = dev.sharbh.app.net.PoolStatusDto.fromJson(
+            JSONObject(
+                """{"quota_revision":7,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"auth_expired","draining":false,"reason_code":"401_expired","consecutive_faults":1,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000}]}""",
+            ),
+        )
+        val reauthExhausted = dev.sharbh.app.net.QuotaFormatting.poolExhaustionSummary(reauthPool, null, nowNs)
+        assertTrue(reauthExhausted?.contains("1 re-auth") == true)
+
         val kiosk = GatewayClient(baseUrl = "http://127.0.0.1:7840", token = "tok", tvKiosk = true)
         assertThrows(IllegalStateException::class.java) {
             kiosk.runPoolAction("drain", "openai", "a1b2c3d4e5f6")

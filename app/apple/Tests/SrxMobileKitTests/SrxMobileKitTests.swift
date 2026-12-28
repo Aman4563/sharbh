@@ -1343,6 +1343,27 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertTrue(exhausted?.contains("All 1 accounts unavailable") == true)
         XCTAssertTrue(exhausted?.contains("1 cooldown") == true)
 
+        let healthyPoolJson = """
+        {"quota_revision":5,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"healthy","draining":false,"reason_code":null,"consecutive_faults":0,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000}]}
+        """.data(using: .utf8)!
+        let healthyPool = try JSONDecoder().decode(PoolStatusDto.self, from: healthyPoolJson)
+        XCTAssertNil(QuotaFormatting.poolExhaustionSummary(pool: healthyPool, summary: q, nowNs: nowNs))
+
+        let mixedSummaryJson = """
+        {"quota_revision":6,"active_provider":"openai","active_account_fp":"a1b2c3d4e5f6","quarantined_accounts":0,"draining_accounts":0,"windows":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","window_kind":"rolling_5h","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":false,"limit_requests":100,"remaining_requests":0,"limit_tokens":1000,"remaining_tokens":0,"reset_at_ns":3601000000000,"staleness_ms":10,"updated_ns":1000000000},{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","window_kind":"rolling_7d","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":false,"limit_requests":100,"remaining_requests":50,"limit_tokens":1000,"remaining_tokens":500,"reset_at_ns":null,"staleness_ms":10,"updated_ns":1000000000}]}
+        """.data(using: .utf8)!
+        let mixedSummary = try JSONDecoder().decode(QuotaSummaryDto.self, from: mixedSummaryJson)
+        let mixedExhausted = QuotaFormatting.poolExhaustionSummary(pool: healthyPool, summary: mixedSummary, nowNs: nowNs)
+        XCTAssertTrue(mixedExhausted?.contains("All 1 accounts unavailable") == true)
+        XCTAssertTrue(mixedExhausted?.contains("earliest reset in") == true)
+
+        let reauthPoolJson = """
+        {"quota_revision":7,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"auth_expired","draining":false,"reason_code":"401_expired","consecutive_faults":1,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000}]}
+        """.data(using: .utf8)!
+        let reauthPool = try JSONDecoder().decode(PoolStatusDto.self, from: reauthPoolJson)
+        let reauthExhausted = QuotaFormatting.poolExhaustionSummary(pool: reauthPool, summary: nil, nowNs: nowNs)
+        XCTAssertTrue(reauthExhausted?.contains("1 re-auth") == true)
+
         let kiosk = GatewayClient(baseUrl: "http://127.0.0.1:7840", token: "tok", tvKiosk: true)
         do {
             _ = try await kiosk.runPoolAction(action: "drain", provider: "openai", accountFp: "a1b2c3d4e5f6")
