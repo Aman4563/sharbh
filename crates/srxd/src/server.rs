@@ -39,7 +39,7 @@ use std::collections::HashMap;
 #[cfg(unix)]
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 #[cfg(unix)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -259,6 +259,8 @@ pub async fn serve_daemon(
     let worker_listener = bind_private_socket(&runtime.worker_sock)?;
     let admin_listener = bind_private_socket(&runtime.admin_sock)?;
     let active_conns = Arc::new(AtomicUsize::new(0));
+    let shutting_down = Arc::new(AtomicBool::new(false));
+    let mut conn_tasks = tokio::task::JoinSet::new();
     let relay = Arc::new(RelayState::new());
 
     let tick_runtime = Arc::clone(&runtime);
@@ -291,50 +293,67 @@ pub async fn serve_daemon(
             _ = shutdown_notify.notified() => break,
             res = client_listener.accept() => {
                 if let Ok((stream, _)) = res {
+                    while conn_tasks.try_join_next().is_some() {}
                     spawn_conn(
                         stream,
                         SocketPlane::Client,
                         Arc::clone(&runtime),
                         Arc::clone(&relay),
                         Arc::clone(&shutdown_notify),
+                        Arc::clone(&shutting_down),
                         Arc::clone(&active_conns),
+                        &mut conn_tasks,
                     );
                 }
             }
             res = worker_listener.accept() => {
                 if let Ok((stream, _)) = res {
+                    while conn_tasks.try_join_next().is_some() {}
                     spawn_conn(
                         stream,
                         SocketPlane::Worker,
                         Arc::clone(&runtime),
                         Arc::clone(&relay),
                         Arc::clone(&shutdown_notify),
+                        Arc::clone(&shutting_down),
                         Arc::clone(&active_conns),
+                        &mut conn_tasks,
                     );
                 }
             }
             res = admin_listener.accept() => {
                 if let Ok((stream, _)) = res {
+                    while conn_tasks.try_join_next().is_some() {}
                     spawn_conn(
                         stream,
                         SocketPlane::Admin,
                         Arc::clone(&runtime),
                         Arc::clone(&relay),
                         Arc::clone(&shutdown_notify),
+                        Arc::clone(&shutting_down),
                         Arc::clone(&active_conns),
+                        &mut conn_tasks,
                     );
                 }
             }
         }
     }
 
+    shutting_down.store(true, Ordering::Release);
+    shutdown_notify.notify_waiters();
     let _ = runtime.sup_handle().tx.send(SupCmd::Shutdown).await;
     schedule_ticker.abort();
+    let _ = schedule_ticker.await;
     // Wait up to the budget for running handlers; kill_all then runs even if one still runs.
     runtime
         .rpc_lanes
         .drain_then_close(SHUTDOWN_DRAIN_BUDGET)
         .await;
+    let _ = tokio::time::timeout(Duration::from_millis(250), async {
+        while conn_tasks.join_next().await.is_some() {}
+    })
+    .await;
+    conn_tasks.shutdown().await;
     runtime.pty_mgr.kill_all();
     if let Ok(mut st) = runtime.collab_state.lock() {
         st.stop_worker();
@@ -346,6 +365,8 @@ pub async fn serve_daemon(
         rw.stop_all();
     }
     let _ = runtime.drain_outbox();
+    let sup = runtime.sup_handle();
+    let _ = tokio::task::spawn_blocking(move || sup.shutdown_and_join()).await;
     remove_socket_if_socket(&runtime.client_sock);
     remove_socket_if_socket(&runtime.worker_sock);
     remove_socket_if_socket(&runtime.admin_sock);
@@ -396,13 +417,16 @@ fn bind_private_socket(path: &Path) -> Result<UnixListener, DaemonError> {
 }
 
 #[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
 fn spawn_conn(
     stream: UnixStream,
     plane: SocketPlane,
     runtime: Arc<DaemonRuntime>,
     relay: Arc<RelayState>,
     shutdown_notify: Arc<Notify>,
+    shutting_down: Arc<AtomicBool>,
     active_conns: Arc<AtomicUsize>,
+    conn_tasks: &mut tokio::task::JoinSet<()>,
 ) {
     let Some(slot) = try_acquire_conn_slot(&active_conns) else {
         return;
@@ -411,11 +435,19 @@ fn spawn_conn(
         .uds_connects_total
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let conn_id = relay.alloc_conn_id();
-    tokio::spawn(async move {
+    conn_tasks.spawn(async move {
         let _slot = slot;
         let res = match plane {
             SocketPlane::Worker => {
-                handle_worker_connection(stream, conn_id, runtime, relay, shutdown_notify).await
+                handle_worker_connection(
+                    stream,
+                    conn_id,
+                    runtime,
+                    relay,
+                    shutdown_notify,
+                    shutting_down,
+                )
+                .await
             }
             SocketPlane::Client | SocketPlane::Admin => {
                 handle_client_admin_connection(
@@ -425,6 +457,7 @@ fn spawn_conn(
                     runtime,
                     relay,
                     shutdown_notify,
+                    shutting_down,
                 )
                 .await
             }
@@ -535,6 +568,7 @@ async fn write_handshake_msg_async<T: Serialize>(
 }
 
 #[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
 async fn handle_client_admin_connection(
     stream: UnixStream,
     plane: SocketPlane,
@@ -542,6 +576,7 @@ async fn handle_client_admin_connection(
     runtime: Arc<DaemonRuntime>,
     relay: Arc<RelayState>,
     shutdown_notify: Arc<Notify>,
+    shutting_down: Arc<AtomicBool>,
 ) -> Result<(), DaemonError> {
     verify_stream_peer_uid(&stream).await?;
     let (mut reader, mut writer) = stream.into_split();
@@ -610,7 +645,24 @@ async fn handle_client_admin_connection(
     let inflight = Arc::new(Semaphore::new(MAX_INFLIGHT_PER_CONN));
     let conn_closed = Arc::new(Notify::new());
     let swarm_subs = Arc::new(Semaphore::new(MAX_SWARM_SUBS_PER_CONN));
-    while let Ok(raw) = read_len_prefixed_frame(&mut reader, MAX_FRAME_BYTES).await {
+    loop {
+        if shutting_down.load(Ordering::Acquire) {
+            break;
+        }
+        let notified = shutdown_notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if shutting_down.load(Ordering::Acquire) {
+            break;
+        }
+        let raw = tokio::select! {
+            biased;
+            _ = &mut notified => break,
+            res = read_len_prefixed_frame(&mut reader, MAX_FRAME_BYTES) => match res {
+                Ok(raw) => raw,
+                Err(_) => break,
+            },
+        };
         let Ok((hdr, env)) = decode_frame(&raw, false, &mut recv_seq) else {
             break;
         };
@@ -636,18 +688,25 @@ async fn handle_client_admin_connection(
 
     on_peer_disconnect(conn_id, &runtime, &relay).await;
     conn_closed.notify_waiters();
+    let _ = tokio::time::timeout(
+        Duration::from_millis(250),
+        inflight.acquire_many(MAX_INFLIGHT_PER_CONN as u32),
+    )
+    .await;
     drop(out_tx);
     let _ = writer_task.await;
     Ok(())
 }
 
 #[cfg(unix)]
+#[allow(clippy::too_many_arguments)]
 async fn handle_worker_connection(
     stream: UnixStream,
     conn_id: u64,
     runtime: Arc<DaemonRuntime>,
     relay: Arc<RelayState>,
     shutdown_notify: Arc<Notify>,
+    shutting_down: Arc<AtomicBool>,
 ) -> Result<(), DaemonError> {
     let peer_pid = verify_stream_peer_uid(&stream).await?;
     let (mut reader, mut writer) = stream.into_split();
@@ -712,7 +771,21 @@ async fn handle_worker_connection(
     let mut recv_seq = StreamSeqTracker::new();
     let mut hdr_buf = [0u8; FRAME_HEADER_LEN];
     loop {
-        if reader.read_exact(&mut hdr_buf).await.is_err() {
+        if shutting_down.load(Ordering::Acquire) {
+            break;
+        }
+        let notified = shutdown_notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if shutting_down.load(Ordering::Acquire) {
+            break;
+        }
+        let read_res = tokio::select! {
+            biased;
+            _ = &mut notified => break,
+            res = reader.read_exact(&mut hdr_buf) => res,
+        };
+        if read_res.is_err() {
             break;
         }
         let Ok(hdr) = decode_worker_frame_header(&hdr_buf) else {
@@ -755,6 +828,11 @@ async fn handle_worker_connection(
 
     on_peer_disconnect(conn_id, &runtime, &relay).await;
     conn_closed.notify_waiters();
+    let _ = tokio::time::timeout(
+        Duration::from_millis(250),
+        inflight.acquire_many(MAX_INFLIGHT_PER_CONN as u32),
+    )
+    .await;
     drop(out_tx);
     let _ = writer_task.await;
     Ok(())

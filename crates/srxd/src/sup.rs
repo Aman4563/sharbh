@@ -342,13 +342,45 @@ pub struct SupInit {
 #[derive(Clone)]
 pub struct SupHandle {
     pub tx: mpsc::Sender<SupCmd>,
+    inner: Arc<SupInner>,
+}
+
+struct SupInner {
+    tx: mpsc::Sender<SupCmd>,
+    shutdown: Arc<tokio::sync::Notify>,
+    shutdown_flag: Arc<AtomicBool>,
+    join: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl SupInner {
+    fn shutdown_and_join(&self) {
+        self.shutdown_flag.store(true, Ordering::Release);
+        self.shutdown.notify_waiters();
+        let _ = self.tx.try_send(SupCmd::Shutdown);
+        let handle = self.join.lock().ok().and_then(|mut g| g.take());
+        if let Some(handle) = handle
+            && std::thread::current().id() != handle.thread().id()
+        {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for SupInner {
+    fn drop(&mut self) {
+        self.shutdown_and_join();
+    }
 }
 
 impl SupHandle {
     /// Starts the dedicated supervisor OS thread without eagerly spawning `srx-llm serve`.
     pub fn spawn(init: SupInit) -> Result<Self, String> {
         let (tx, rx) = mpsc::channel::<SupCmd>(64);
-        std::thread::Builder::new()
+        let shutdown = Arc::new(tokio::sync::Notify::new());
+        let shutdown_flag = Arc::new(AtomicBool::new(false));
+        let shutdown_t = Arc::clone(&shutdown);
+        let shutdown_flag_t = Arc::clone(&shutdown_flag);
+        let handle = std::thread::Builder::new()
             .name("srxd-sup".to_owned())
             .spawn(move || {
                 let rt = match tokio::runtime::Builder::new_current_thread()
@@ -361,10 +393,21 @@ impl SupHandle {
                         return;
                     }
                 };
-                rt.block_on(run_supervisor(init, rx));
+                rt.block_on(run_supervisor(init, rx, shutdown_flag_t, shutdown_t));
             })
             .map_err(|e| format!("spawn supervisor thread: {e}"))?;
-        Ok(Self { tx })
+        let inner = Arc::new(SupInner {
+            tx: tx.clone(),
+            shutdown,
+            shutdown_flag,
+            join: Mutex::new(Some(handle)),
+        });
+        Ok(Self { tx, inner })
+    }
+
+    /// Signals the supervisor thread to exit and joins it so shared DB locks drop cleanly.
+    pub fn shutdown_and_join(&self) {
+        self.inner.shutdown_and_join();
     }
 }
 
@@ -447,7 +490,12 @@ pub fn compute_host_budget_bytes(total_bytes: u64, build_active: bool) -> u64 {
     }
 }
 
-async fn run_supervisor(init: SupInit, mut rx: mpsc::Receiver<SupCmd>) {
+async fn run_supervisor(
+    init: SupInit,
+    mut rx: mpsc::Receiver<SupCmd>,
+    shutdown_flag: Arc<AtomicBool>,
+    shutdown: Arc<tokio::sync::Notify>,
+) {
     let run_dirs = RunDirs::from_state_dir(&init.state_dir);
     let mut sup = Supervisor {
         kernel_db: init.kernel_db,
@@ -480,9 +528,17 @@ async fn run_supervisor(init: SupInit, mut rx: mpsc::Receiver<SupCmd>) {
 
     let mut next_tick = Instant::now() + Duration::from_millis(sup.poll_interval_ms);
     loop {
+        if shutdown_flag.load(Ordering::Acquire) {
+            sup.shutdown_all().await;
+            break;
+        }
         let now = Instant::now();
         let sleep_dur = next_tick.saturating_duration_since(now);
         tokio::select! {
+            _ = shutdown.notified() => {
+                sup.shutdown_all().await;
+                break;
+            }
             maybe_cmd = rx.recv() => {
                 let Some(cmd) = maybe_cmd else {
                     sup.shutdown_all().await;

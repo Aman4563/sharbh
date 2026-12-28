@@ -1314,7 +1314,7 @@ impl Drop for DaemonRuntime {
         let _ = self
             .blob
             .soft_unload_all_seeders(Some(500), &[], SystemClock.now_ns());
-        let _ = self.sup.tx.try_send(sup::SupCmd::Shutdown);
+        self.sup.shutdown_and_join();
     }
 }
 
