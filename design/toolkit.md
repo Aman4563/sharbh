@@ -339,6 +339,10 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `f5fc96826` | Wired `ActionListModel` presenter into the leader HUD in `srx-tui`. |
 | `Tantrh/sharbh` | `fa7aea6c3` | Wired `DataTableModel` presenter into the plugin catalog in `srx-web`. |
 | `Tantrh/sharbh` | `702ddb67d` | Projected live companion states through `srx-kit` widget snapshots in `srx-mobile`. |
+| `Tantrh/sharbh` | `8ec1ade83` | Restored rail and inspector debug selectors on the integrated top bar in `srx-ui`. |
+| `Tantrh/sharbh` | `eaa186b5c` | Wired `ThemePickerModel` and `StatusToastBarModel` presenters into `srx-tui` views. |
+| `Tantrh/sharbh` | `144f7bd45` | Wired `StatusToastBarModel` into proximity and optical frontier cards in `srx-web`. |
+| `Tantrh/sharbh` | `0c8eb31d9` | Projected marketplace, thread hub, diff triage, and settings to `srx-kit` widgets in `srx-mobile`. |
 
 ---
 
