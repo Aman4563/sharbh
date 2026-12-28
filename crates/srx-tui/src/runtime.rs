@@ -3586,8 +3586,8 @@ pub fn dispatch_submitted_line(
         }
         "/wt-create" | "/wt-card" | "/wt-remove" | "/pty-spawn" | "/pty-write" | "/pty-read"
         | "/pty-kill" | "/approve" | "/deny" | "/gates" | "/gate-create" | "/gate-resolve"
-        | "/orca" | "/task-create" | "/tasks" | "/inbox" | "/inbox-send" | "/worker-start"
-        | "/worker-done" => {
+        | "/orca" | "/task-create" | "/task-update" | "/tasks" | "/inbox" | "/inbox-send"
+        | "/worker-start" | "/worker-done" => {
             if let Some(b) = bridge {
                 if let Err(e) = b.dispatch_control_slash(app, trimmed) {
                     app.push_chat_line(&format!("[srxd] {e}"));

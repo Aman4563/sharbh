@@ -1620,6 +1620,68 @@ fn render_agents_body(
                             cx.notify();
                         }))
                         .child("Send Mailbox"),
+                )
+                .child(
+                    div()
+                        .id("insp-orca-task-toggle")
+                        .debug_selector(|| "insp-orca-task-toggle".to_owned())
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(if view.orca_task_composer_open {
+                            chrome.bg_selection
+                        } else {
+                            chrome.bg_elevated
+                        }))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(if view.orca_task_composer_open {
+                            chrome.accent_primary
+                        } else {
+                            chrome.fg_secondary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.orca_task_composer_open {
+                                this.orca_close_task_composer();
+                            } else {
+                                let res = this.orca_open_task_composer();
+                                this.apply_action_status(res);
+                            }
+                            cx.notify();
+                        }))
+                        .child("Add Task"),
+                )
+                .child(
+                    div()
+                        .id("insp-orca-gate-toggle")
+                        .debug_selector(|| "insp-orca-gate-toggle".to_owned())
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(if view.orca_gate_composer_open {
+                            chrome.bg_selection
+                        } else {
+                            chrome.bg_elevated
+                        }))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(if view.orca_gate_composer_open {
+                            chrome.accent_primary
+                        } else {
+                            chrome.fg_secondary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.orca_gate_composer_open {
+                                this.orca_close_gate_composer();
+                            } else {
+                                let res = this.orca_open_gate_composer();
+                                this.apply_action_status(res);
+                            }
+                            cx.notify();
+                        }))
+                        .child("Add Gate"),
                 ),
         );
     }
@@ -1723,6 +1785,185 @@ fn render_agents_body(
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.orca_close_mailbox_composer();
+                                    cx.notify();
+                                }))
+                                .child("Cancel"),
+                        ),
+                ),
+        );
+    }
+    if view.orca_task_composer_open && !kiosk {
+        let draft_empty = view.orca_task_draft.is_empty();
+        let draft_text = if draft_empty {
+            "Type Orca task title...".to_owned()
+        } else {
+            view.orca_task_draft.clone()
+        };
+        let input_focused = view.active_input == crate::gpui_app::InputTarget::OrcaTaskTitle;
+        col = col.child(
+            div()
+                .id("insp-orca-task-composer")
+                .debug_selector(|| "insp-orca-task-composer".to_owned())
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_2()
+                .py_1()
+                .rounded(px(card_r))
+                .bg(rgba8(chrome.bg_elevated))
+                .text_xs()
+                .child(
+                    div()
+                        .id("insp-orca-task-input")
+                        .debug_selector(|| "insp-orca-task-input".to_owned())
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(if input_focused {
+                            chrome.accent_primary
+                        } else {
+                            chrome.border_subtle
+                        }))
+                        .text_color(rgba8(if draft_empty {
+                            chrome.fg_muted
+                        } else {
+                            chrome.fg_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.focus_input(crate::gpui_app::InputTarget::OrcaTaskTitle);
+                            cx.notify();
+                        }))
+                        .child(draft_text),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("insp-orca-task-submit")
+                                .debug_selector(|| "insp-orca-task-submit".to_owned())
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.accent_primary))
+                                .text_color(rgba8(chrome.accent_on_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this.orca_submit_task_composer().map(|_| ());
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Create Task"),
+                        )
+                        .child(
+                            div()
+                                .id("insp-orca-task-cancel")
+                                .debug_selector(|| "insp-orca-task-cancel".to_owned())
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.orca_close_task_composer();
+                                    cx.notify();
+                                }))
+                                .child("Cancel"),
+                        ),
+                ),
+        );
+    }
+    if view.orca_gate_composer_open && !kiosk {
+        let draft_empty = view.orca_gate_draft.is_empty();
+        let draft_text = if draft_empty {
+            "Type Orca decision gate question...".to_owned()
+        } else {
+            view.orca_gate_draft.clone()
+        };
+        let input_focused = view.active_input == crate::gpui_app::InputTarget::OrcaGateQuestion;
+        col = col.child(
+            div()
+                .id("insp-orca-gate-composer")
+                .debug_selector(|| "insp-orca-gate-composer".to_owned())
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_2()
+                .py_1()
+                .rounded(px(card_r))
+                .bg(rgba8(chrome.bg_elevated))
+                .text_xs()
+                .child(
+                    div()
+                        .id("insp-orca-gate-input")
+                        .debug_selector(|| "insp-orca-gate-input".to_owned())
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(if input_focused {
+                            chrome.accent_primary
+                        } else {
+                            chrome.border_subtle
+                        }))
+                        .text_color(rgba8(if draft_empty {
+                            chrome.fg_muted
+                        } else {
+                            chrome.fg_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ =
+                                this.focus_input(crate::gpui_app::InputTarget::OrcaGateQuestion);
+                            cx.notify();
+                        }))
+                        .child(draft_text),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("insp-orca-gate-submit")
+                                .debug_selector(|| "insp-orca-gate-submit".to_owned())
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.accent_primary))
+                                .text_color(rgba8(chrome.accent_on_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let res = this.orca_submit_gate_composer().map(|_| ());
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                                .child("Create Gate"),
+                        )
+                        .child(
+                            div()
+                                .id("insp-orca-gate-cancel")
+                                .debug_selector(|| "insp-orca-gate-cancel".to_owned())
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_color(rgba8(chrome.fg_secondary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.orca_close_gate_composer();
                                     cx.notify();
                                 }))
                                 .child("Cancel"),

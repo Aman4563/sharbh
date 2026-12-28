@@ -344,6 +344,8 @@ impl SharbhDesktopView {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
         }
+        self.orca_close_task_composer();
+        self.orca_close_gate_composer();
         self.orca_mailbox_composer_open = true;
         self.focus_input(crate::gpui_app::InputTarget::OrcaMailboxBody)
     }
@@ -355,6 +357,97 @@ impl SharbhDesktopView {
         if self.active_input == crate::gpui_app::InputTarget::OrcaMailboxBody {
             self.active_input = crate::gpui_app::InputTarget::None;
         }
+    }
+
+    /// Opens the inline Orca task composer (blocked in TV kiosk mode).
+    pub fn orca_open_task_composer(&mut self) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.orca_close_mailbox_composer();
+        self.orca_close_gate_composer();
+        self.orca_task_composer_open = true;
+        self.focus_input(crate::gpui_app::InputTarget::OrcaTaskTitle)
+    }
+
+    /// Closes the inline Orca task composer and clears its draft buffer.
+    pub fn orca_close_task_composer(&mut self) {
+        self.orca_task_composer_open = false;
+        self.orca_task_draft.clear();
+        if self.active_input == crate::gpui_app::InputTarget::OrcaTaskTitle {
+            self.active_input = crate::gpui_app::InputTarget::None;
+        }
+    }
+
+    /// Submits the inline Orca task composer draft via `srxd` (blocked in TV kiosk mode).
+    pub fn orca_submit_task_composer(&mut self) -> Result<TaskRecord, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let title = self.orca_task_draft.trim().to_owned();
+        if title.is_empty() {
+            return Err(SurfaceError::Platform(
+                "Enter a task title first.".to_owned(),
+            ));
+        }
+        let run_id = self
+            .selected_run
+            .clone()
+            .or_else(|| self.shell.live_state().runs.first().map(|r| r.id.clone()))
+            .ok_or_else(|| {
+                SurfaceError::Platform("Select or start a run before creating a task.".to_owned())
+            })?;
+        let rec = self.create_orca_task(run_id, title, String::new(), Vec::new())?;
+        self.orca_close_task_composer();
+        Ok(rec)
+    }
+
+    /// Opens the inline Orca decision gate composer (blocked in TV kiosk mode).
+    pub fn orca_open_gate_composer(&mut self) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.orca_close_mailbox_composer();
+        self.orca_close_task_composer();
+        self.orca_gate_composer_open = true;
+        self.focus_input(crate::gpui_app::InputTarget::OrcaGateQuestion)
+    }
+
+    /// Closes the inline Orca decision gate composer and clears its draft buffer.
+    pub fn orca_close_gate_composer(&mut self) {
+        self.orca_gate_composer_open = false;
+        self.orca_gate_draft.clear();
+        if self.active_input == crate::gpui_app::InputTarget::OrcaGateQuestion {
+            self.active_input = crate::gpui_app::InputTarget::None;
+        }
+    }
+
+    /// Submits the inline Orca gate composer draft via `srxd` (blocked in TV kiosk mode).
+    pub fn orca_submit_gate_composer(&mut self) -> Result<GateRecord, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let question = self.orca_gate_draft.trim().to_owned();
+        if question.is_empty() {
+            return Err(SurfaceError::Platform(
+                "Enter a gate question first.".to_owned(),
+            ));
+        }
+        let run_id = self
+            .selected_run
+            .clone()
+            .or_else(|| self.shell.live_state().runs.first().map(|r| r.id.clone()))
+            .ok_or_else(|| {
+                SurfaceError::Platform("Select or start a run before creating a gate.".to_owned())
+            })?;
+        let rec = self.create_orca_gate(
+            run_id,
+            None,
+            question,
+            vec!["approve".to_owned(), "reject".to_owned()],
+        )?;
+        self.orca_close_gate_composer();
+        Ok(rec)
     }
 
     /// Cycles the Orca mailbox target selector (`@all` -> `@idle` -> `@worktree:<id>` -> `@all`).

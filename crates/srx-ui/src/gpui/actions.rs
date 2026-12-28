@@ -398,6 +398,9 @@ impl SharbhDesktopView {
             ("Orca: Create CoW Worktree", "Orca", "layers"),
             ("Orca: Check Selected Run Inbox", "Orca", "chat"),
             ("Orca: Preview Passive orca.yaml Import", "Orca", "refresh"),
+            ("Orca: Send Mailbox Message", "Orca", "chat"),
+            ("Orca: Create Task", "Orca", "play"),
+            ("Orca: Create Decision Gate", "Orca", "shield"),
         ];
         let mut out = Vec::new();
         for &(label, hint, glyph) in commands {
@@ -1639,6 +1642,18 @@ impl SharbhDesktopView {
             }
             "Orca: Preview Passive orca.yaml Import" => {
                 let res = self.execute_palette_action("orca: preview orca.yaml");
+                self.apply_action_status(res);
+            }
+            "Orca: Send Mailbox Message" => {
+                let res = self.execute_palette_action("orca: send mailbox");
+                self.apply_action_status(res);
+            }
+            "Orca: Create Task" => {
+                let res = self.execute_palette_action("orca: create task");
+                self.apply_action_status(res);
+            }
+            "Orca: Create Decision Gate" => {
+                let res = self.execute_palette_action("orca: create gate");
                 self.apply_action_status(res);
             }
             _ => {}
@@ -4654,6 +4669,27 @@ impl SharbhDesktopView {
                 } else {
                     self.status_message = "Open a workspace to preview orca.yaml.".to_owned();
                 }
+            }
+            "orca: send mailbox" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                self.open_tool(srx_kit::ToolId::BackgroundTasks)?;
+                self.orca_open_mailbox_composer()?;
+            }
+            "orca: create task" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                self.open_tool(srx_kit::ToolId::BackgroundTasks)?;
+                self.orca_open_task_composer()?;
+            }
+            "orca: create gate" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                self.open_tool(srx_kit::ToolId::BackgroundTasks)?;
+                self.orca_open_gate_composer()?;
             }
             _ => {
                 return Err(SurfaceError::Platform(format!(

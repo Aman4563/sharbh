@@ -5533,6 +5533,101 @@ fn orca_gpui_preview_reads_workspace_file_and_rejects_symlinks() {
 }
 
 #[test]
+fn orca_gpui_wave17_palette_and_task_gate_composers_enforce_kiosk_guard() {
+    let mut desk = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+
+    desk.palette_query = "orca:".to_owned();
+    let entries = desk.filtered_palette_entries();
+    for expected in [
+        "Orca: Create CoW Worktree",
+        "Orca: Check Selected Run Inbox",
+        "Orca: Preview Passive orca.yaml Import",
+        "Orca: Send Mailbox Message",
+        "Orca: Create Task",
+        "Orca: Create Decision Gate",
+    ] {
+        assert!(
+            entries.iter().any(|(label, _, _)| label == expected),
+            "missing palette entry: {expected}"
+        );
+    }
+
+    // Opening each composer via Cmd+K opens BackgroundTasks and enforces mutual exclusion.
+    assert_eq!(desk.execute_palette_action("orca: send mailbox"), Ok(()));
+    assert_eq!(desk.active_drawer_tool, srx_kit::ToolId::BackgroundTasks);
+    assert!(desk.orca_mailbox_composer_open);
+    assert!(!desk.orca_task_composer_open);
+    assert!(!desk.orca_gate_composer_open);
+    assert_eq!(desk.active_input, InputTarget::OrcaMailboxBody);
+
+    assert_eq!(desk.execute_palette_action("orca: create task"), Ok(()));
+    assert!(!desk.orca_mailbox_composer_open);
+    assert!(desk.orca_task_composer_open);
+    assert!(!desk.orca_gate_composer_open);
+    assert_eq!(desk.active_input, InputTarget::OrcaTaskTitle);
+
+    // Empty draft and missing run fail closed cleanly.
+    assert!(matches!(
+        desk.orca_submit_task_composer(),
+        Err(SurfaceError::Platform(_))
+    ));
+    desk.orca_task_draft = "Wire tests".to_owned();
+    assert!(matches!(
+        desk.orca_submit_task_composer(),
+        Err(SurfaceError::Platform(_))
+    ));
+
+    // Gate composer closes task composer and clears its draft.
+    assert_eq!(desk.execute_palette_action("orca: create gate"), Ok(()));
+    assert!(!desk.orca_task_composer_open);
+    assert!(desk.orca_task_draft.is_empty());
+    assert!(desk.orca_gate_composer_open);
+    assert_eq!(desk.active_input, InputTarget::OrcaGateQuestion);
+
+    assert!(matches!(
+        desk.orca_submit_gate_composer(),
+        Err(SurfaceError::Platform(_))
+    ));
+    desk.orca_gate_draft = "Approve rollout?".to_owned();
+    assert!(matches!(
+        desk.orca_submit_gate_composer(),
+        Err(SurfaceError::Platform(_))
+    ));
+
+    // Escape closes active gate composer and clears draft.
+    assert!(desk.handle_key_input("escape", None, false, false));
+    assert!(!desk.orca_gate_composer_open);
+    assert!(desk.orca_gate_draft.is_empty());
+    assert_eq!(desk.active_input, InputTarget::None);
+
+    // TV kiosk rejects all new palette actions and composer mutators.
+    for action in ["orca: send mailbox", "orca: create task", "orca: create gate"] {
+        assert_eq!(
+            kiosk.execute_palette_action(action),
+            Err(SurfaceError::TvKioskReadOnly),
+            "kiosk should reject {action}"
+        );
+    }
+    assert_eq!(
+        kiosk.orca_open_task_composer(),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.orca_submit_task_composer(),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.orca_open_gate_composer(),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.orca_submit_gate_composer(),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+}
+
+#[test]
 fn gpui_sublime_wave5g_live_imported_keymap_dispatch_and_primary_i_incremental_find() {
     let dir = std::env::temp_dir().join(format!("srx-ui-sublime-w5g-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

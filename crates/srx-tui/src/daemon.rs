@@ -19,11 +19,11 @@ use srx_proto::{
     RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq,
     SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SrsDueListReq,
     SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp, SwarmEventSubscribeRequest,
-    SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord, VerifySelfTestResp, VerifyStatusResp,
-    WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq, WhiteboardPatchResp,
-    WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerStartReq, WorktreeCardState,
-    WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord,
-    WorktreeRemoveReq,
+    SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord, TaskUpdateReq, VerifySelfTestResp,
+    VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq,
+    WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerStartReq,
+    WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp,
+    WorktreeRecord, WorktreeRemoveReq,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -38,10 +38,10 @@ use srx_proto::{
     CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
     CMD_RUN_UPDATE, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN,
     CMD_SESSION_WRITE, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_TASK_CREATE, CMD_TASK_LIST,
-    CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH,
-    CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
-    CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, GateListReq, LocalRpcClient, McpProbeReq,
-    SocketPlane, rpc_kind,
+    CMD_TASK_UPDATE, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD,
+    CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKTREE_CREATE,
+    CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST, CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD,
+    GateListReq, LocalRpcClient, McpProbeReq, SocketPlane, rpc_kind,
 };
 use std::path::{Path, PathBuf};
 
@@ -1855,6 +1855,17 @@ impl DaemonBridge {
 
     #[cfg(not(unix))]
     pub fn create_task(&self, _req: &TaskCreateReq) -> Result<TaskRecord, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Sends `CMD_TASK_UPDATE` to `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn update_task(&self, req: &TaskUpdateReq) -> Result<TaskRecord, String> {
+        self.call_json(CMD_TASK_UPDATE, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn update_task(&self, _req: &TaskUpdateReq) -> Result<TaskRecord, String> {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 
@@ -4226,6 +4237,23 @@ impl DaemonBridge {
                 app.push_chat_line(&summary);
                 Ok(summary)
             }
+            "/task-update" => {
+                let req = parse_task_update_slash_args(rest)?;
+                let rec = self.update_task(&req)?;
+                let note_suffix = rec
+                    .note
+                    .as_deref()
+                    .map(|n| format!(" note={n}"))
+                    .unwrap_or_default();
+                let summary = app.scrub_text(&format!(
+                    "[srxd] task updated id={} run={} status={}{note_suffix}",
+                    rec.id,
+                    rec.run_id,
+                    rec.status.as_str()
+                ));
+                app.push_chat_line(&summary);
+                Ok(summary)
+            }
             "/tasks" => {
                 let run_id = if let Some(explicit) = rest.split_whitespace().next() {
                     explicit.to_owned()
@@ -5061,6 +5089,39 @@ pub fn parse_worker_done_slash_args(rest: &str) -> Result<WorkerDoneReq, String>
     })
 }
 
+/// Parses `/task-update <task_id> <pending|ready|dispatched|completed|failed|blocked> [note...]`.
+pub fn parse_task_update_slash_args(rest: &str) -> Result<TaskUpdateReq, String> {
+    let usage = "usage: /task-update <task_id> <pending|ready|dispatched|completed|failed|blocked> [note...]";
+    let mut it = rest.trim().splitn(3, char::is_whitespace);
+    let task_id = it
+        .next()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| usage.to_owned())?;
+    let status_raw = it
+        .next()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| usage.to_owned())?;
+    let status = match status_raw.to_ascii_lowercase().as_str() {
+        "pending" => OrchTaskStatus::Pending,
+        "ready" => OrchTaskStatus::Ready,
+        "dispatched" => OrchTaskStatus::Dispatched,
+        "completed" => OrchTaskStatus::Completed,
+        "failed" => OrchTaskStatus::Failed,
+        "blocked" => OrchTaskStatus::Blocked,
+        _ => return Err(format!("unknown status '{status_raw}' — {usage}")),
+    };
+    let note = it
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    Ok(TaskUpdateReq {
+        task_id: task_id.to_owned(),
+        status,
+        note,
+    })
+}
+
 /// Parses `/inbox <run_id> <recipient> [--mark-read]`.
 pub fn parse_inbox_check_slash_args(rest: &str) -> Result<MailboxCheckReq, String> {
     let usage = "usage: /inbox <run_id> <recipient> [--mark-read]";
@@ -5374,6 +5435,39 @@ mod approval_binding_tests {
         assert!(parse_inbox_check_slash_args("run-1").is_err());
         assert!(parse_inbox_check_slash_args("run-1 @all extra").is_err());
         assert!(parse_inbox_check_slash_args("run-1 @all --bogus").is_err());
+    }
+
+    #[test]
+    fn parse_task_update_handles_all_statuses_and_rejects_invalid() {
+        for (raw, expected) in [
+            ("pending", OrchTaskStatus::Pending),
+            ("ready", OrchTaskStatus::Ready),
+            ("dispatched", OrchTaskStatus::Dispatched),
+            ("completed", OrchTaskStatus::Completed),
+            ("failed", OrchTaskStatus::Failed),
+            ("blocked", OrchTaskStatus::Blocked),
+            ("COMPLETED", OrchTaskStatus::Completed),
+        ] {
+            let req = parse_task_update_slash_args(&format!("t-1 {raw}"))
+                .unwrap_or_else(|e| panic!("status {raw}: {e}"));
+            assert_eq!(req.task_id, "t-1");
+            assert_eq!(req.status, expected);
+            assert!(req.note.is_none());
+        }
+
+        let with_note = parse_task_update_slash_args("t-42 blocked waiting on gate review")
+            .unwrap_or_else(|e| panic!("with note: {e}"));
+        assert_eq!(with_note.task_id, "t-42");
+        assert_eq!(with_note.status, OrchTaskStatus::Blocked);
+        assert_eq!(with_note.note.as_deref(), Some("waiting on gate review"));
+
+        let blank_note = parse_task_update_slash_args("t-42 ready   ")
+            .unwrap_or_else(|e| panic!("blank note: {e}"));
+        assert_eq!(blank_note.note, None);
+
+        assert!(parse_task_update_slash_args("").is_err());
+        assert!(parse_task_update_slash_args("t-1").is_err());
+        assert!(parse_task_update_slash_args("t-1 bogus").is_err());
     }
 
     #[test]

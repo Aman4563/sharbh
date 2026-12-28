@@ -1089,12 +1089,15 @@ impl OrchestrationStore {
         } else {
             OrchTaskStatus::Pending
         };
+        let matcher = LinearSecretMatcher::new();
+        let (clean_title, _) = matcher.redact(&req.title);
+        let (clean_spec, _) = matcher.redact(&req.spec);
         let now_ns = SystemClock.now_ns();
         let rec = TaskRecord {
             id: uuid::Uuid::now_v7().to_string(),
             run_id: req.run_id.clone(),
-            title: req.title.clone(),
-            spec: req.spec.clone(),
+            title: clean_title,
+            spec: clean_spec,
             depends_on: req.depends_on.clone(),
             status: initial_status,
             note: None,
@@ -1137,9 +1140,13 @@ impl OrchestrationStore {
             .optional()
             .map_err(store_err)?
             .ok_or_else(|| DaemonError::BadRequest(format!("task not found: {}", req.task_id)))?;
+        let clean_note = req
+            .note
+            .as_deref()
+            .map(|n| LinearSecretMatcher::new().redact(n).0);
         tx.execute(
             "UPDATE tasks SET status = ?1, note = ?2, updated_ns = ?3 WHERE id = ?4",
-            params![req.status.as_str(), req.note, now_ns, req.task_id],
+            params![req.status.as_str(), clean_note, now_ns, req.task_id],
         )
         .map_err(store_err)?;
         if req.status == OrchTaskStatus::Completed {
@@ -1314,14 +1321,15 @@ impl OrchestrationStore {
                 req.dispatch_id
             )));
         }
+        let (clean_summary, _) = LinearSecretMatcher::new().redact(&req.summary);
         tx.execute(
             "UPDATE dispatches SET status = 'settled', summary = ?1, settled_ns = ?2 WHERE dispatch_id = ?3 AND status = 'dispatched'",
-            params![req.summary, now_ns, req.dispatch_id],
+            params![clean_summary, now_ns, req.dispatch_id],
         )
         .map_err(store_err)?;
         tx.execute(
             "UPDATE tasks SET status = ?1, note = ?2, updated_ns = ?3 WHERE id = ?4",
-            params![req.outcome.as_str(), req.summary, now_ns, req.task_id],
+            params![req.outcome.as_str(), clean_summary, now_ns, req.task_id],
         )
         .map_err(store_err)?;
         if req.outcome == OrchTaskStatus::Completed {
@@ -1439,12 +1447,19 @@ impl OrchestrationStore {
                 "gate question cannot be empty".to_owned(),
             ));
         }
+        let matcher = LinearSecretMatcher::new();
+        let (clean_question, _) = matcher.redact(&req.question);
+        let clean_options: Vec<String> = req
+            .options
+            .iter()
+            .map(|opt| matcher.redact(opt).0)
+            .collect();
         let rec = GateRecord {
             id: uuid::Uuid::now_v7().to_string(),
             run_id: req.run_id.clone(),
             task_id: req.task_id.clone(),
-            question: req.question.clone(),
-            options: req.options.clone(),
+            question: clean_question,
+            options: clean_options,
             status: GateStatus::Open,
             decision: None,
             resolved_by: None,
@@ -1482,10 +1497,13 @@ impl OrchestrationStore {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(store_err)?;
+        let matcher = LinearSecretMatcher::new();
+        let (clean_decision, _) = matcher.redact(&req.decision);
+        let clean_note = req.note.as_deref().map(|n| matcher.redact(n).0);
         let existing = get_gate(&tx, &req.gate_id)?;
         // First-wins semantics: return conflict=true if a second decision disagrees.
         if existing.status == GateStatus::Resolved {
-            let conflict = existing.decision.as_deref() != Some(req.decision.as_str());
+            let conflict = existing.decision.as_deref() != Some(clean_decision.as_str());
             return Ok(GateResolveResp {
                 gate: existing,
                 conflict,
@@ -1494,7 +1512,7 @@ impl OrchestrationStore {
         tx.execute(
             "UPDATE gates SET status = 'resolved', decision = ?1, resolved_by = ?2, note = ?3, resolved_ns = ?4
              WHERE id = ?5 AND status = 'open'",
-            params![req.decision, req.actor, req.note, now_ns, req.gate_id],
+            params![clean_decision, req.actor, clean_note, now_ns, req.gate_id],
         )
         .map_err(store_err)?;
         let gate = get_gate(&tx, &req.gate_id)?;
@@ -4482,6 +4500,208 @@ mod tests {
             .unwrap_or_else(|e| panic!("mailbox_check: {e}"));
         assert_eq!(msgs.len(), 1);
         assert!(!msgs[0].body.contains(secret), "stored body leaked secret");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn orchestration_writes_redact_secrets_before_sqlite_persistence() {
+        let dir = std::env::temp_dir().join(format!("srxd-orch-all-redact-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let db = dir.join("orch.sqlite");
+        let repo = dir.join("repo");
+        std::fs::create_dir_all(&repo).unwrap_or_else(|e| panic!("mkdir repo: {e}"));
+        let store = OrchestrationStore::open(&db, repo)
+            .unwrap_or_else(|e| panic!("OrchestrationStore::open: {e}"));
+        let run = store
+            .run_create(&RunCreateReq {
+                name: "redact-all-run".to_owned(),
+                worktree_id: None,
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("run_create: {e}"));
+        let secret = concat!("ghp_", "0123456789abcdefghijklmnopqrstuvwxyz");
+
+        let created_task = store
+            .task_create(&TaskCreateReq {
+                run_id: run.id.clone(),
+                title: format!("title {secret}"),
+                spec: format!("spec {secret}"),
+                depends_on: Vec::new(),
+            })
+            .unwrap_or_else(|e| panic!("task_create: {e}"));
+        assert!(
+            !created_task.title.contains(secret),
+            "task title leaked secret"
+        );
+        assert!(
+            !created_task.spec.contains(secret),
+            "task spec leaked secret"
+        );
+        assert!(
+            created_task.title.contains("[REDACTED"),
+            "expected redaction marker in task title: {}",
+            created_task.title
+        );
+        assert!(
+            created_task.spec.contains("[REDACTED"),
+            "expected redaction marker in task spec: {}",
+            created_task.spec
+        );
+
+        let updated_task = store
+            .task_update(&TaskUpdateReq {
+                task_id: created_task.id.clone(),
+                status: OrchTaskStatus::Ready,
+                note: Some(format!("note {secret}")),
+            })
+            .unwrap_or_else(|e| panic!("task_update: {e}"));
+        let upd_note = updated_task
+            .note
+            .as_deref()
+            .unwrap_or_else(|| panic!("expected updated note"));
+        assert!(!upd_note.contains(secret), "task note leaked secret");
+        assert!(
+            upd_note.contains("[REDACTED"),
+            "expected redaction marker in task note: {upd_note}"
+        );
+
+        let disp = store
+            .worker_start(
+                &WorkerStartReq {
+                    run_id: run.id.clone(),
+                    task_id: created_task.id.clone(),
+                    worktree_id: None,
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            )
+            .unwrap_or_else(|e| panic!("worker_start: {e}"));
+        let settled = store
+            .worker_done(&WorkerDoneReq {
+                dispatch_id: disp.dispatch_id,
+                task_id: created_task.id.clone(),
+                outcome: OrchTaskStatus::Completed,
+                summary: format!("summary {secret}"),
+            })
+            .unwrap_or_else(|e| panic!("worker_done: {e}"));
+        let settled_summary = settled
+            .summary
+            .as_deref()
+            .unwrap_or_else(|| panic!("expected settled summary"));
+        assert!(
+            !settled_summary.contains(secret),
+            "worker_done summary leaked secret"
+        );
+        assert!(
+            settled_summary.contains("[REDACTED"),
+            "expected redaction marker in summary: {settled_summary}"
+        );
+
+        let tasks = store
+            .task_list(&TaskListReq {
+                run_id: run.id.clone(),
+            })
+            .unwrap_or_else(|e| panic!("task_list: {e}"));
+        assert_eq!(tasks.len(), 1);
+        assert!(!tasks[0].title.contains(secret));
+        assert!(!tasks[0].spec.contains(secret));
+        assert!(
+            !tasks[0]
+                .note
+                .as_deref()
+                .unwrap_or_default()
+                .contains(secret)
+        );
+
+        let gate = store
+            .gate_create(&GateCreateReq {
+                run_id: run.id.clone(),
+                task_id: Some(created_task.id),
+                question: format!("approve {secret}?"),
+                options: vec![format!("yes {secret}"), "no".to_owned()],
+            })
+            .unwrap_or_else(|e| panic!("gate_create: {e}"));
+        assert!(
+            !gate.question.contains(secret),
+            "gate question leaked secret"
+        );
+        assert!(
+            gate.options.iter().all(|o| !o.contains(secret)),
+            "gate options leaked secret"
+        );
+        assert!(
+            gate.question.contains("[REDACTED"),
+            "expected redaction marker in gate question: {}",
+            gate.question
+        );
+        assert!(
+            gate.options[0].contains("[REDACTED"),
+            "expected redaction marker in gate option: {}",
+            gate.options[0]
+        );
+
+        let resolved = store
+            .gate_resolve(&GateResolveReq {
+                gate_id: gate.id.clone(),
+                decision: format!("yes {secret}"),
+                actor: "operator".to_owned(),
+                note: Some(format!("resolve note {secret}")),
+            })
+            .unwrap_or_else(|e| panic!("gate_resolve: {e}"));
+        assert!(
+            !resolved
+                .gate
+                .decision
+                .as_deref()
+                .unwrap_or_default()
+                .contains(secret),
+            "gate decision leaked secret"
+        );
+        assert!(
+            !resolved
+                .gate
+                .note
+                .as_deref()
+                .unwrap_or_default()
+                .contains(secret),
+            "gate note leaked secret"
+        );
+        assert!(
+            resolved
+                .gate
+                .note
+                .as_deref()
+                .unwrap_or_default()
+                .contains("[REDACTED"),
+            "expected redaction marker in gate note"
+        );
+
+        let gates = store
+            .gate_list(&GateListReq { run_id: run.id })
+            .unwrap_or_else(|e| panic!("gate_list: {e}"));
+        assert_eq!(gates.len(), 1);
+        assert!(!gates[0].question.contains(secret));
+        assert!(gates[0].options.iter().all(|o| !o.contains(secret)));
+        assert!(
+            !gates[0]
+                .decision
+                .as_deref()
+                .unwrap_or_default()
+                .contains(secret)
+        );
+        assert!(
+            !gates[0]
+                .note
+                .as_deref()
+                .unwrap_or_default()
+                .contains(secret)
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

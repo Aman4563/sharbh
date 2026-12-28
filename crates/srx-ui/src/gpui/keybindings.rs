@@ -1603,7 +1603,12 @@ impl SharbhDesktopView {
 
         match lower_key.as_str() {
             "escape" => {
-                self.active_input = InputTarget::None;
+                match self.active_input {
+                    InputTarget::OrcaTaskTitle => self.orca_close_task_composer(),
+                    InputTarget::OrcaGateQuestion => self.orca_close_gate_composer(),
+                    InputTarget::OrcaMailboxBody => self.orca_close_mailbox_composer(),
+                    _ => self.active_input = InputTarget::None,
+                }
                 if self.active_stage_overlay.is_some() {
                     self.close_stage_overlay();
                 }
@@ -1696,6 +1701,16 @@ impl SharbhDesktopView {
                     }
                     InputTarget::OrcaMailboxBody => {
                         let res = self.orca_submit_mailbox_message().map(|_| ());
+                        self.apply_action_status(res);
+                        return true;
+                    }
+                    InputTarget::OrcaTaskTitle => {
+                        let res = self.orca_submit_task_composer().map(|_| ());
+                        self.apply_action_status(res);
+                        return true;
+                    }
+                    InputTarget::OrcaGateQuestion => {
+                        let res = self.orca_submit_gate_composer().map(|_| ());
                         self.apply_action_status(res);
                         return true;
                     }

@@ -51,6 +51,8 @@ pub enum InputTarget {
     OcTimelineFind,
     OcDiffComment,
     OrcaMailboxBody,
+    OrcaTaskTitle,
+    OrcaGateQuestion,
     OutlinerBlock,
     OutlinerDatalog,
 }

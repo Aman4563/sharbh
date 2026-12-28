@@ -2256,6 +2256,163 @@ fn orca_wave16_mailbox_composer_click_cycle_cancel_and_kiosk_guard_headless_e2e(
 }
 
 #[test]
+fn orca_wave17_task_and_gate_composer_click_and_mutual_exclusion_headless_e2e() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    view.update(vcx, |v, cx| {
+        v.inspector_open = true;
+        v.active_drawer_tool = srx_kit::ToolId::BackgroundTasks;
+        let _ = v
+            .shell
+            .apply_live_state_snapshot(srx_ui::daemon::DesktopLiveState {
+                runs: vec![srx_proto::RunRecord {
+                    id: "run-1".to_owned(),
+                    name: "orca-w17".to_owned(),
+                    worktree_id: None,
+                    max_depth: 1,
+                    status: "active".to_owned(),
+                    created_ns: 1,
+                }],
+                ..srx_ui::daemon::DesktopLiveState::default()
+            });
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+
+    let task_toggle = must_some(
+        vcx.debug_bounds("insp-orca-task-toggle"),
+        "insp-orca-task-toggle",
+    );
+    let gate_toggle = must_some(
+        vcx.debug_bounds("insp-orca-gate-toggle"),
+        "insp-orca-gate-toggle",
+    );
+    assert_non_zero_bounds(task_toggle, "insp-orca-task-toggle");
+    assert_non_zero_bounds(gate_toggle, "insp-orca-gate-toggle");
+    assert!(vcx.debug_bounds("insp-orca-task-composer").is_none());
+    assert!(vcx.debug_bounds("insp-orca-gate-composer").is_none());
+
+    // Click Add Task -> mounts task composer and focuses OrcaTaskTitle.
+    vcx.simulate_click(bounds_center(task_toggle), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert_non_zero_bounds(
+        must_some(
+            vcx.debug_bounds("insp-orca-task-composer"),
+            "insp-orca-task-composer",
+        ),
+        "insp-orca-task-composer",
+    );
+    assert_non_zero_bounds(
+        must_some(
+            vcx.debug_bounds("insp-orca-task-input"),
+            "insp-orca-task-input",
+        ),
+        "insp-orca-task-input",
+    );
+    assert_non_zero_bounds(
+        must_some(
+            vcx.debug_bounds("insp-orca-task-submit"),
+            "insp-orca-task-submit",
+        ),
+        "insp-orca-task-submit",
+    );
+    assert_non_zero_bounds(
+        must_some(
+            vcx.debug_bounds("insp-orca-task-cancel"),
+            "insp-orca-task-cancel",
+        ),
+        "insp-orca-task-cancel",
+    );
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.active_input, InputTarget::OrcaTaskTitle);
+    });
+
+    // Click Add Gate -> closes task composer and mounts gate composer (mutual exclusion).
+    let gate_toggle = must_some(
+        vcx.debug_bounds("insp-orca-gate-toggle"),
+        "insp-orca-gate-toggle",
+    );
+    vcx.simulate_click(bounds_center(gate_toggle), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert!(vcx.debug_bounds("insp-orca-task-composer").is_none());
+    assert_non_zero_bounds(
+        must_some(
+            vcx.debug_bounds("insp-orca-gate-composer"),
+            "insp-orca-gate-composer",
+        ),
+        "insp-orca-gate-composer",
+    );
+    assert_non_zero_bounds(
+        must_some(
+            vcx.debug_bounds("insp-orca-gate-input"),
+            "insp-orca-gate-input",
+        ),
+        "insp-orca-gate-input",
+    );
+    assert_non_zero_bounds(
+        must_some(
+            vcx.debug_bounds("insp-orca-gate-submit"),
+            "insp-orca-gate-submit",
+        ),
+        "insp-orca-gate-submit",
+    );
+    let _ = must_some(
+        vcx.debug_bounds("insp-orca-gate-cancel"),
+        "insp-orca-gate-cancel",
+    );
+    view.update(vcx, |v, cx| {
+        assert_eq!(v.active_input, InputTarget::OrcaGateQuestion);
+        v.orca_gate_draft = "discard gate".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let gate_cancel = must_some(
+        vcx.debug_bounds("insp-orca-gate-cancel"),
+        "insp-orca-gate-cancel",
+    );
+    vcx.simulate_click(bounds_center(gate_cancel), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert!(vcx.debug_bounds("insp-orca-gate-composer").is_none());
+    view.read_with(vcx, |v, _| {
+        assert!(v.orca_gate_draft.is_empty());
+        assert_eq!(v.active_input, InputTarget::None);
+    });
+
+    // TV kiosk renders wallboard root, hides composer toggles, and blocks palette actions.
+    let mut kcx = TestAppContext::single();
+    let (kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
+        v.set_focus_handle(handle.clone());
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    let _ = kvcx.refresh();
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    assert!(kvcx.debug_bounds("insp-orca-task-toggle").is_none());
+    assert!(kvcx.debug_bounds("insp-orca-gate-toggle").is_none());
+    kview.update(kvcx, |v, _| {
+        for action in [
+            "orca: send mailbox",
+            "orca: create task",
+            "orca: create gate",
+        ] {
+            assert_eq!(
+                v.execute_palette_action(action),
+                Err(srx_kit::SurfaceError::TvKioskReadOnly)
+            );
+        }
+    });
+}
+
+#[test]
 fn kiosk_tv_hides_mutating_code_tab_and_proposal_controls() {
     let mut kcx = TestAppContext::single();
     let (_kview, kvcx) = kcx.add_window_view(|window, cx| {
