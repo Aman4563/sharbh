@@ -21,6 +21,12 @@ use std::path::{Component, Path};
 
 /// Maximum warm session snapshots retained in the desktop LRU cache (`design/opencode.md`).
 pub const SESSION_DETAIL_LRU_CAPACITY: usize = 4;
+/// Maximum pinned sessions retained in [`OpenCodeDeskState::pinned_ids`].
+pub const MAX_PINNED_SESSIONS: usize = 64;
+/// Maximum `@mention` tokens extracted by [`OpenCodeDeskState::parse_at_mentions`].
+pub const MAX_AT_MENTIONS: usize = 32;
+const MAX_PIN_ID_BYTES: usize = 128;
+const MAX_MENTION_BYTES: usize = 256;
 const MAX_CHAT_HISTORY: usize = 128;
 const MAX_BTW_HISTORY: usize = 64;
 const MAX_PROVENANCE_ENTRIES: usize = 512;
@@ -515,10 +521,22 @@ impl OpenCodeDeskState {
 
     /// Toggles `session_id` in the local pinned list and returns the new ordered IDs.
     pub fn toggle_pin_local(&mut self, session_id: &str) -> Vec<String> {
-        if let Some(pos) = self.pinned_ids.iter().position(|id| id == session_id) {
+        let clean = session_id.trim();
+        if let Some(pos) = self
+            .pinned_ids
+            .iter()
+            .position(|id| id == session_id || id == clean)
+        {
             self.pinned_ids.remove(pos);
-        } else {
-            self.pinned_ids.push(session_id.to_owned());
+        } else if !clean.is_empty()
+            && clean.len() <= MAX_PIN_ID_BYTES
+            && !clean
+                .chars()
+                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+            && self.pinned_ids.len() < MAX_PINNED_SESSIONS
+            && !self.pinned_ids.iter().any(|id| id == clean)
+        {
+            self.pinned_ids.push(clean.to_owned());
         }
         self.pinned_ids.clone()
     }
@@ -598,7 +616,14 @@ impl OpenCodeDeskState {
         while let Some(rest) = trimmed.strip_prefix("./") {
             trimmed = rest;
         }
-        if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.contains('\0') {
+        if trimmed.is_empty()
+            || trimmed.starts_with('/')
+            || trimmed.contains('\0')
+            || trimmed.contains('\\')
+            || trimmed
+                .chars()
+                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+        {
             return None;
         }
         let path = Path::new(trimmed);
@@ -646,9 +671,18 @@ impl OpenCodeDeskState {
     pub fn parse_at_mentions(text: &str) -> Vec<String> {
         let mut out = Vec::new();
         for token in text.split_whitespace() {
+            if out.len() >= MAX_AT_MENTIONS {
+                break;
+            }
             if let Some(rest) = token.strip_prefix('@') {
                 let cleaned = rest.trim_end_matches([',', '.', ';', ':', ')', ']']);
-                if !cleaned.is_empty() && !out.iter().any(|existing| existing == cleaned) {
+                if !cleaned.is_empty()
+                    && cleaned.len() <= MAX_MENTION_BYTES
+                    && !cleaned
+                        .chars()
+                        .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                    && !out.iter().any(|existing| existing == cleaned)
+                {
                     out.push(cleaned.to_owned());
                 }
             }
@@ -1523,8 +1557,12 @@ impl OpenCodeDeskState {
             let raw_q = input[at_pos + 1..].to_ascii_lowercase();
             let mut out = Vec::new();
             let push_capped = |dst: &mut Vec<String>, val: String| {
-                if dst.len() < 12 && !dst.contains(&val) {
-                    dst.push(val);
+                let clean: String = val
+                    .chars()
+                    .filter(|&c| !c.is_control() && !srx_policy::is_invisible_format(c))
+                    .collect();
+                if !clean.is_empty() && dst.len() < 12 && !dst.contains(&clean) {
+                    dst.push(clean);
                 }
             };
             if let Some(q) = raw_q.strip_prefix("conv:") {
@@ -1691,6 +1729,46 @@ mod tests {
             OpenCodeDeskState::sanitize_diff_comment_path("/etc/passwd"),
             None
         );
+        assert_eq!(
+            OpenCodeDeskState::sanitize_diff_comment_path("src/a\u{202E}b.rs"),
+            None
+        );
+        assert_eq!(
+            OpenCodeDeskState::sanitize_diff_comment_path("src/a\u{E0041}b.rs"),
+            None
+        );
+        assert_eq!(
+            OpenCodeDeskState::sanitize_diff_comment_path("src\\lib.rs"),
+            None
+        );
+
+        let mut pin_desk = OpenCodeDeskState::default();
+        let oversized_pin = "p".repeat(MAX_PIN_ID_BYTES + 1);
+        for bad in [
+            "",
+            "   ",
+            oversized_pin.as_str(),
+            "s\u{202E}1",
+            "s\u{200B}1",
+            "s\u{E0041}1",
+        ] {
+            assert!(pin_desk.toggle_pin_local(bad).is_empty());
+        }
+        for i in 0..(MAX_PINNED_SESSIONS + 10) {
+            pin_desk.toggle_pin_local(&format!("pin-{i}"));
+        }
+        assert_eq!(pin_desk.pinned_ids.len(), MAX_PINNED_SESSIONS);
+
+        let oversized_mention = format!("@{}", "m".repeat(MAX_MENTION_BYTES + 1));
+        let many_mentions: String = (0..(MAX_AT_MENTIONS + 10))
+            .map(|i| format!("@f{i}.rs"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let parsed = OpenCodeDeskState::parse_at_mentions(&format!(
+            "@bad\u{202E}.rs @zw\u{200B}.rs @tag\u{E0041}.rs {oversized_mention} {many_mentions}"
+        ));
+        assert_eq!(parsed.len(), MAX_AT_MENTIONS);
+        assert_eq!(parsed[0], "f0.rs");
 
         let first_tip = desk.current_dx_tip();
         let next_tip = desk.next_dx_tip();
