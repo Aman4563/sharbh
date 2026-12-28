@@ -429,7 +429,7 @@ fn handle_key_event_routes_modals_chat_steer_diff_and_standalone() {
     assert!(
         app.chat_lines
             .iter()
-            .any(|l| l == "[turn] Cancel requested.")
+            .any(|l| l == "[turn] Cancel requested. Quick Check skipped.")
     );
     assert_eq!(
         handle_key_event(
