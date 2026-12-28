@@ -238,3 +238,40 @@ fn overlay_eviction_preserves_persistent_masks_and_sanitizes_labels() {
     assert!(!cleaned.contains('\u{0007}'));
     assert!(cleaned.len() <= MAX_OVERLAY_LABEL_BYTES);
 }
+
+#[test]
+fn cli_self_test_and_overlay_demo_json_verify_overlays() {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-computer");
+    let st = Command::new(bin)
+        .arg("--self-test")
+        .output()
+        .unwrap_or_else(|e| panic!("spawn self-test: {e}"));
+    assert!(
+        st.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&st.stderr)
+    );
+    let st_out = String::from_utf8_lossy(&st.stdout);
+    assert!(st_out.contains("overlay=pass"), "stdout: {st_out}");
+
+    let demo = Command::new(bin)
+        .args(["overlay-demo", "--json"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn overlay-demo: {e}"));
+    assert!(
+        demo.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&demo.stderr)
+    );
+    let out = String::from_utf8_lossy(&demo.stdout);
+    assert!(out.contains("\"active\":true"), "stdout: {out}");
+    assert!(out.contains("\"kind\":\"RedactedRegion\""), "stdout: {out}");
+    assert!(
+        out.contains("\"label\":\"redacted:inv-gui-10\""),
+        "stdout: {out}"
+    );
+    assert!(out.contains("\"kind\":\"KeypressBadge\""), "stdout: {out}");
+    assert!(out.contains("\"label\":\"key:0x0041\""), "stdout: {out}");
+}

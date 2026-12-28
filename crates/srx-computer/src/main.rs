@@ -7,7 +7,8 @@ use ed25519_dalek::SigningKey;
 use srx_computer::{
     ComputerControl, DryRunAccessibilityBackend, DryRunEmulatorRunner, EmulatorKind,
     GuardedComputerController, InputEvent, KEY_A, KEY_ESC, KEY_Q, MOD_ALT, MOD_CTRL, MOD_META,
-    MOD_SHIFT, OsPlatform, WindowInfo, sign_helper_manifest,
+    MOD_SHIFT, OsPlatform, OverlayAnnotationKind, OverlayRect, OverlayScene, WindowInfo,
+    sign_helper_manifest,
 };
 use srx_policy::{CedarPolicyEngine, PolicyContext};
 use srx_proto::{
@@ -36,7 +37,8 @@ fn print_help() {
          USAGE:\n\
          \x20 srx-computer --help        Show this help message\n\
          \x20 srx-computer --version     Show crate version\n\
-         \x20 srx-computer --self-test   Verify default-off, INV-GUI-10, chords, Cedar, and helper signing",
+         \x20 srx-computer --self-test          Verify default-off, INV-GUI-10, chords, Cedar, helper signing, and overlays\n\
+         \x20 srx-computer overlay-demo [--json] Emit a sample overlay scene with INV-GUI-10 redaction",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -134,6 +136,16 @@ fn run_self_test() -> Result<String, String> {
     {
         return Err("default-off gate allowed input".to_owned());
     }
+    ctrl.register_redacted_window(
+        &sharbh,
+        OverlayRect {
+            x: 0,
+            y: 0,
+            width: 640,
+            height: 480,
+        },
+    )
+    .map_err(|e| e.to_string())?;
     ctrl.enable_with_operator_opt_in("grant-self-test".to_owned())
         .map_err(|e| e.to_string())?;
     if ctrl.allow_window(&sharbh).is_ok() || ctrl.allow_window(&tcc).is_ok() {
@@ -165,6 +177,19 @@ fn run_self_test() -> Result<String, String> {
         },
     ))?
     .map_err(|e| format!("expected safe input pass: {e}"))?;
+
+    let scene_active = ctrl.overlay_scene(1_000).map_err(|e| e.to_string())?;
+    if !scene_active.active
+        || !scene_active.annotations.iter().any(|a| {
+            a.kind == OverlayAnnotationKind::RedactedRegion && a.label == "redacted:inv-gui-10"
+        })
+        || !scene_active
+            .annotations
+            .iter()
+            .any(|a| a.kind == OverlayAnnotationKind::KeypressBadge && a.label == "key:0x0041")
+    {
+        return Err("overlay scene missing active/redacted/keypress annotations".to_owned());
+    }
 
     let frame = poll_ready(ctrl.capture_frame(64))?.map_err(|e| format!("capture_frame: {e}"))?;
     if frame.is_empty() {
@@ -198,10 +223,150 @@ fn run_self_test() -> Result<String, String> {
         return Err("hardware emergency stop chord did not trigger".to_owned());
     }
 
+    let scene_estop = ctrl.overlay_scene(1_000).map_err(|e| e.to_string())?;
+    if !scene_estop.emergency_stop_active
+        || !scene_estop
+            .annotations
+            .iter()
+            .any(|a| a.kind == OverlayAnnotationKind::EmergencyStopBanner)
+    {
+        return Err("overlay scene missing emergency stop banner".to_owned());
+    }
+
     Ok(
-        "srx-computer self-test OK: default_off=pass allowlist=pass chords=pass modal=pass cedar=pass emulator=pass estop=pass"
+        "srx-computer self-test OK: default_off=pass allowlist=pass chords=pass modal=pass cedar=pass emulator=pass estop=pass overlay=pass"
             .to_owned(),
     )
+}
+
+fn json_escape(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 2);
+    out.push('"');
+    for ch in raw.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn overlay_scene_to_json(scene: &OverlayScene) -> String {
+    let badge = match &scene.grant_badge {
+        Some(b) => json_escape(b),
+        None => "null".to_owned(),
+    };
+    let pointer = match scene.pointer_pos {
+        Some((x, y)) => format!("[{x},{y}]"),
+        None => "null".to_owned(),
+    };
+    let anns: Vec<String> = scene
+        .annotations
+        .iter()
+        .map(|a| {
+            let win = match a.window_id {
+                Some(id) => id.to_string(),
+                None => "null".to_owned(),
+            };
+            let rect = match a.rect {
+                Some(r) => format!(
+                    "{{\"x\":{},\"y\":{},\"width\":{},\"height\":{}}}",
+                    r.x, r.y, r.width, r.height
+                ),
+                None => "null".to_owned(),
+            };
+            let exp = match a.expires_ns {
+                Some(e) => e.to_string(),
+                None => "null".to_owned(),
+            };
+            format!(
+                "{{\"id\":{},\"kind\":\"{:?}\",\"window_id\":{win},\"rect\":{rect},\"label\":{},\"created_ns\":{},\"expires_ns\":{exp}}}",
+                a.id,
+                a.kind,
+                json_escape(&a.label),
+                a.created_ns
+            )
+        })
+        .collect();
+    format!(
+        "{{\"revision\":{},\"active\":{},\"emergency_stop_active\":{},\"cedar_modal_paused\":{},\"grant_badge\":{badge},\"pointer_pos\":{pointer},\"annotations\":[{}]}}",
+        scene.revision,
+        scene.active,
+        scene.emergency_stop_active,
+        scene.cedar_modal_paused,
+        anns.join(",")
+    )
+}
+
+fn run_overlay_demo() -> Result<OverlayScene, String> {
+    let signing_key = SigningKey::from_bytes(&[0x42u8; 32]);
+    let verifying_key = signing_key.verifying_key().to_bytes();
+    let backend = DryRunAccessibilityBackend::new(OsPlatform::current());
+    let target = WindowInfo {
+        window_id: 201,
+        owner_app: "Notes".to_owned(),
+        bundle_or_class_id: "com.apple.Notes".to_owned(),
+        title: "Demo".to_owned(),
+        is_sharbh_window: false,
+        is_os_security_or_tcc_dialog: false,
+        is_cedar_approval_modal: false,
+    };
+    let sharbh = WindowInfo {
+        window_id: 202,
+        owner_app: "Sharbh".to_owned(),
+        bundle_or_class_id: "dev.sharbh.srx-ui".to_owned(),
+        title: "Workbench".to_owned(),
+        is_sharbh_window: true,
+        is_os_security_or_tcc_dialog: false,
+        is_cedar_approval_modal: false,
+    };
+    backend
+        .register_window(target.clone())
+        .map_err(|e| e.to_string())?;
+    backend
+        .register_window(sharbh.clone())
+        .map_err(|e| e.to_string())?;
+    let engine = CedarPolicyEngine::new(verifying_key).map_err(|e| e.to_string())?;
+    let ctrl = GuardedComputerController::new(
+        backend,
+        DryRunEmulatorRunner::new(),
+        engine,
+        sample_policy_ctx(false),
+        1_000,
+        verifying_key,
+    );
+    ctrl.register_redacted_window(
+        &sharbh,
+        OverlayRect {
+            x: 0,
+            y: 0,
+            width: 800,
+            height: 600,
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    ctrl.enable_with_operator_opt_in("grant-overlay-demo".to_owned())
+        .map_err(|e| e.to_string())?;
+    ctrl.allow_window(&target).map_err(|e| e.to_string())?;
+    ctrl.send_input_sync(201, InputEvent::PointerMove { x: 120, y: 240 })
+        .map_err(|e| e.to_string())?;
+    ctrl.send_input_sync(
+        201,
+        InputEvent::KeyPress {
+            key_code: KEY_A,
+            mods: 0,
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    ctrl.overlay_scene(1_000).map_err(|e| e.to_string())
 }
 
 const MAX_CLI_ERR_DISPLAY_CHARS: usize = 128;
@@ -279,6 +444,31 @@ fn main() -> ExitCode {
             }
             Err(err) => {
                 eprintln!("srx-computer self-test FAILED: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        ["overlay-demo"] => match run_overlay_demo() {
+            Ok(scene) => {
+                println!(
+                    "srx-computer overlay-demo: rev={} active={} annotations={}",
+                    scene.revision,
+                    scene.active,
+                    scene.annotations.len()
+                );
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("srx-computer overlay-demo FAILED: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        ["overlay-demo", "--json"] => match run_overlay_demo() {
+            Ok(scene) => {
+                println!("{}", overlay_scene_to_json(&scene));
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("srx-computer overlay-demo FAILED: {err}");
                 ExitCode::FAILURE
             }
         },
