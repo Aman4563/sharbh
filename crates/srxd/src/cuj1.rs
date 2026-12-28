@@ -8,7 +8,7 @@ use srx_proto::{EgressTier, SessionId, WorktreeCreateReq};
 use srx_sandbox::{PinnedAllowRule, ProxyConfig, ProxyMode};
 use srx_sys::{OsClock, SystemClock};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -18,6 +18,8 @@ use std::time::Duration;
 const AGENT_TIMEOUT: Duration = Duration::from_secs(120);
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_STEER_BYTES: usize = 4_096;
+const MAX_CUJ1_SMALL_FILE_BYTES: u64 = 64 * 1024;
+const MAX_CUJ1_ARTIFACT_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
 struct AgentRunJson {
@@ -43,23 +45,29 @@ fn cuj1_dir(state_dir: &Path, session_id: &str) -> PathBuf {
     state_dir.join("cuj1").join(session_id)
 }
 
+fn write_regular_atomic(path: &Path, bytes: &[u8], label: &str) -> Result<(), DaemonError> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let parent_dir =
+        srx_sys::ensure_clean_dir(parent, label).map_err(|e| DaemonError::Io(e.to_string()))?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| DaemonError::Io(format!("invalid {label} filename")))?;
+    srx_sys::OsFs::write_atomic_under(&srx_sys::NativeFs, &parent_dir, name, bytes)
+        .map_err(|e| DaemonError::Io(e.to_string()))
+}
+
+fn read_utf8_capped(path: &Path, max_bytes: u64, label: &str) -> Result<String, DaemonError> {
+    let raw = srx_sys::read_regular_file_capped(path, max_bytes, label)
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
+    String::from_utf8(raw).map_err(|e| DaemonError::Io(e.to_string()))
+}
+
 fn write_flag(path: &Path, body: &str) -> Result<(), DaemonError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| DaemonError::Io(e.to_string()))?;
-    }
-    let mut opts = OpenOptions::new();
-    opts.create(true).write(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.mode(0o600);
-    }
-    let mut file = opts
-        .open(path)
-        .map_err(|e| DaemonError::Io(e.to_string()))?;
-    file.write_all(body.as_bytes())
-        .map_err(|e| DaemonError::Io(e.to_string()))?;
-    Ok(())
+    write_regular_atomic(path, body.as_bytes(), "cuj1 flag")
 }
 
 fn parse_endpoint_port(raw: &str) -> Option<u16> {
@@ -84,7 +92,7 @@ fn llm_endpoint_from_state(state_dir: &Path) -> Option<(String, u16, String)> {
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
         return None;
     }
-    let body = fs::read_to_string(path).ok()?;
+    let body = read_utf8_capped(&path, MAX_CUJ1_SMALL_FILE_BYTES, "llm endpoint").ok()?;
     let mut host = "127.0.0.1".to_owned();
     let mut port = None;
     let mut protocol = "openai".to_owned();
@@ -149,7 +157,7 @@ fn env_flag_truthy(key: &str) -> bool {
 
 fn saved_mode_is_offline(state_dir: &Path) -> bool {
     let path = state_dir.join("onboarding-mode.toml");
-    let Ok(body) = fs::read_to_string(path) else {
+    let Ok(body) = read_utf8_capped(&path, MAX_CUJ1_SMALL_FILE_BYTES, "onboarding mode") else {
         return false;
     };
     body.lines().any(|line| {
@@ -218,7 +226,8 @@ fn read_vault_credential(state_dir: &Path) -> Option<VaultCredential> {
         if meta.file_type().is_symlink() || !meta.file_type().is_file() {
             continue;
         }
-        let Ok(secret) = fs::read_to_string(&path) else {
+        let Ok(secret) = read_utf8_capped(&path, MAX_CUJ1_SMALL_FILE_BYTES, "vault credential")
+        else {
             continue;
         };
         let secret = secret.trim().to_owned();
@@ -303,7 +312,8 @@ fn spawn_cloud_proxy(
         ));
     };
     let dir = state_dir.join("cuj1");
-    fs::create_dir_all(&dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+    srx_sys::ensure_clean_dir(&dir, "cuj1 state dir")
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
     let mut seed = [0u8; 32];
     getrandom::fill(&mut seed).map_err(|e| DaemonError::Io(format!("CSPRNG failed: {e}")))?;
     if seed == [0u8; 32] {
@@ -554,11 +564,13 @@ impl DaemonRuntime {
         model_id: &str,
     ) -> Result<String, DaemonError> {
         let dir = cuj1_dir(&self.config.state_dir, session_id);
-        fs::create_dir_all(&dir).map_err(|e| DaemonError::Io(e.to_string()))?;
-        let _ = fs::remove_file(dir.join("steer.txt"));
-        let _ = fs::remove_file(dir.join("cancel"));
-        let _ = fs::remove_file(dir.join("skip-verify"));
-        let _ = fs::remove_file(dir.join("stream.txt"));
+        srx_sys::ensure_clean_dir(&dir, "cuj1 session dir")
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        let _ = srx_sys::remove_regular_file_nofollow(&dir.join("steer.txt"), "cuj1 control flag");
+        let _ = srx_sys::remove_regular_file_nofollow(&dir.join("cancel"), "cuj1 control flag");
+        let _ =
+            srx_sys::remove_regular_file_nofollow(&dir.join("skip-verify"), "cuj1 control flag");
+        let _ = srx_sys::remove_regular_file_nofollow(&dir.join("stream.txt"), "cuj1 control flag");
         write_flag(&dir.join("bucket"), "active")?;
         if let Err(reason) = self.cuj1_check_budget(session_id) {
             write_flag(&dir.join("bucket"), "blocked")?;
@@ -762,7 +774,8 @@ impl DaemonRuntime {
         dir: &Path,
     ) -> Result<String, String> {
         let diff_path = dir.join("patch.diff");
-        fs::write(&diff_path, diff).map_err(|e| e.to_string())?;
+        write_regular_atomic(&diff_path, diff.as_bytes(), "cuj1 patch diff")
+            .map_err(|e| e.to_string())?;
         let Some(verify_bin) = locate_helper("srx-verify") else {
             return Err("srx-verify helper is missing".to_owned());
         };
@@ -817,31 +830,34 @@ impl DaemonRuntime {
         diff: &str,
     ) -> Result<(), DaemonError> {
         let dir = self.config.state_dir.join("restore-points");
-        fs::create_dir_all(&dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        srx_sys::ensure_clean_dir(&dir, "restore points dir")
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
         let head = git_output(&self.config.workspace_root, &["rev-parse", "HEAD"])
             .unwrap_or_else(|| "unknown".to_owned());
         let now_ns = SystemClock.now_ns();
         let stem = format!("{session_id}-{now_ns}");
         let pre_dir = dir.join(format!("{stem}.pre"));
-        fs::create_dir_all(&pre_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        srx_sys::ensure_clean_dir(&pre_dir, "restore pre dir")
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
         let cas_dir = self.config.state_dir.join("restore-cas");
-        fs::create_dir_all(&cas_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        srx_sys::ensure_clean_dir(&cas_dir, "restore cas dir")
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
         let mut pre_cas = BTreeMap::new();
         for rel in diff_paths(diff) {
             let src = workspace.join(&rel);
             if let Ok(meta) = fs::symlink_metadata(&src)
                 && meta.file_type().is_file()
                 && !meta.file_type().is_symlink()
-                && let Ok(bytes) = fs::read(&src)
+                && let Ok(bytes) = srx_sys::read_regular_file_capped(
+                    &src,
+                    MAX_CUJ1_ARTIFACT_BYTES,
+                    "restore pre-image",
+                )
             {
                 let dest = pre_dir.join(&rel);
-                if let Some(parent) = dest.parent() {
-                    fs::create_dir_all(parent).map_err(|e| DaemonError::Io(e.to_string()))?;
-                }
-                fs::write(&dest, &bytes).map_err(|e| DaemonError::Io(e.to_string()))?;
+                write_regular_atomic(&dest, &bytes, "restore pre-image")?;
                 let hex = blake3::hash(&bytes).to_hex().to_string();
-                fs::write(cas_dir.join(&hex), &bytes)
-                    .map_err(|e| DaemonError::Io(e.to_string()))?;
+                write_regular_atomic(&cas_dir.join(&hex), &bytes, "restore cas blob")?;
                 pre_cas.insert(rel, hex);
             }
         }
@@ -946,13 +962,13 @@ fn apply_restore_point(
             return Ok(true);
         }
         let diff_path = dir.join(format!("{stem}.diff"));
-        if let Ok(diff) = fs::read_to_string(&diff_path) {
+        if let Ok(diff) = read_utf8_capped(&diff_path, MAX_CUJ1_ARTIFACT_BYTES, "restore diff") {
             apply_diff_reverse(workspace, &diff).map_err(DaemonError::Io)?;
         }
         return Ok(true);
     }
     let diff_path = dir.join(format!("{stem}.diff"));
-    let diff = fs::read_to_string(&diff_path).map_err(|e| DaemonError::Io(e.to_string()))?;
+    let diff = read_utf8_capped(&diff_path, MAX_CUJ1_ARTIFACT_BYTES, "restore diff")?;
     apply_diff(workspace, &diff).map_err(DaemonError::Io)?;
     Ok(true)
 }
@@ -977,10 +993,13 @@ fn restore_pre_images(workspace: &Path, pre_dir: &Path) -> Result<(), DaemonErro
                 continue;
             }
             let dest = workspace.join(&child_rel);
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent).map_err(|e| DaemonError::Io(e.to_string()))?;
-            }
-            fs::copy(entry.path(), dest).map_err(|e| DaemonError::Io(e.to_string()))?;
+            let bytes = srx_sys::read_regular_file_capped(
+                &entry.path(),
+                MAX_CUJ1_ARTIFACT_BYTES,
+                "restore pre-image",
+            )
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+            write_regular_atomic(&dest, &bytes, "restore workspace file")?;
         }
         Ok(())
     }
@@ -1209,11 +1228,14 @@ fn write_verify_receipt(
     exit_code: i32,
 ) -> Result<(), DaemonError> {
     let dir = state_dir.join("verify-receipts");
-    fs::create_dir_all(&dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+    srx_sys::ensure_clean_dir(&dir, "verify receipts dir")
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
     let mut file_digests = BTreeMap::new();
     for rel in diff_paths(diff) {
         let path = worktree.join(&rel);
-        if let Ok(bytes) = fs::read(&path) {
+        if let Ok(bytes) =
+            srx_sys::read_regular_file_capped(&path, MAX_CUJ1_ARTIFACT_BYTES, "verify target")
+        {
             file_digests.insert(rel, blake3::hash(&bytes).to_hex().to_string());
         }
     }
@@ -1244,7 +1266,9 @@ fn write_verify_receipt(
 
 fn latest_receipt_digest(dir: &Path) -> Option<String> {
     let path = dir.join("latest");
-    fs::read_to_string(path).ok().map(|s| s.trim().to_owned())
+    read_utf8_capped(&path, MAX_CUJ1_SMALL_FILE_BYTES, "verify receipt digest")
+        .ok()
+        .map(|s| s.trim().to_owned())
 }
 
 fn restore_cas_pre_images(
@@ -1252,7 +1276,7 @@ fn restore_cas_pre_images(
     workspace: &Path,
     json_path: &Path,
 ) -> Result<bool, DaemonError> {
-    let Ok(raw) = fs::read_to_string(json_path) else {
+    let Ok(raw) = read_utf8_capped(json_path, MAX_CUJ1_ARTIFACT_BYTES, "restore metadata") else {
         return Ok(false);
     };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
@@ -1279,12 +1303,14 @@ fn restore_cas_pre_images(
                 "restore CAS path is invalid".to_owned(),
             ));
         }
-        let bytes = fs::read(cas_dir.join(hex)).map_err(|e| DaemonError::Io(e.to_string()))?;
+        let bytes = srx_sys::read_regular_file_capped(
+            &cas_dir.join(hex),
+            MAX_CUJ1_ARTIFACT_BYTES,
+            "restore cas blob",
+        )
+        .map_err(|e| DaemonError::Io(e.to_string()))?;
         let dest = workspace.join(rel);
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(|e| DaemonError::Io(e.to_string()))?;
-        }
-        fs::write(dest, bytes).map_err(|e| DaemonError::Io(e.to_string()))?;
+        write_regular_atomic(&dest, &bytes, "restore workspace file")?;
     }
     Ok(true)
 }
@@ -1295,7 +1321,11 @@ pub fn session_action_bucket(state_dir: &Path, session_id: &str, tainted: bool) 
         return "blocked";
     }
     let path = cuj1_dir(state_dir, session_id).join("bucket");
-    match fs::read_to_string(path).ok().as_deref().map(str::trim) {
+    match read_utf8_capped(&path, MAX_CUJ1_SMALL_FILE_BYTES, "session bucket")
+        .ok()
+        .as_deref()
+        .map(str::trim)
+    {
         Some("active") => "active",
         Some("failed") => "failed",
         Some("blocked") => "blocked",
@@ -1360,6 +1390,26 @@ mod tests {
         assert_eq!(
             super::session_action_bucket(&dir, "sess-a", true),
             "blocked"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mode_and_bucket_helpers_reject_symlinks() {
+        let dir = std::env::temp_dir().join(format!("srxd-cuj1-sym-{}", uuid::Uuid::now_v7()));
+        let sess = dir.join("cuj1").join("sess-sym");
+        fs::create_dir_all(&sess).ok();
+        let target_mode = dir.join("real-mode.toml");
+        let target_bucket = dir.join("real-bucket");
+        fs::write(&target_mode, "mode = \"offline\"\n").ok();
+        fs::write(&target_bucket, "failed\n").ok();
+        std::os::unix::fs::symlink(&target_mode, dir.join("onboarding-mode.toml")).ok();
+        std::os::unix::fs::symlink(&target_bucket, sess.join("bucket")).ok();
+        assert!(!saved_mode_is_offline(&dir));
+        assert_eq!(
+            super::session_action_bucket(&dir, "sess-sym", false),
+            "ready"
         );
         let _ = fs::remove_dir_all(&dir);
     }

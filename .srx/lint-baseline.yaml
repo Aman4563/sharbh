@@ -156,11 +156,10 @@ crates:
   srxd:
     std::fs::File::open: 1
     std::fs::OpenOptions::open: 27
-    std::fs::copy: 1
     std::fs::create_dir_all: 18
     std::fs::hard_link: 1
-    std::fs::read: 3
-    std::fs::read_to_string: 4
+    std::fs::read: 1
+    std::fs::read_to_string: 1
     std::fs::remove_dir_all: 23
     std::fs::remove_file: 80
     std::fs::rename: 16
