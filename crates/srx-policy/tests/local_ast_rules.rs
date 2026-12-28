@@ -1,8 +1,9 @@
 //! Tier 1 tests for `L0` `scrub_text_value` and Lean `B2` local AST rules (`ADR-0038` §5, §7).
 
 use srx_policy::{
-    LocalRuleError, REDACTED_MARKER, is_local_rule_storage_isolated, promote_local_rule_two_halves,
-    quarantine_local_rule, scrub_text_value, validate_local_rule_draft,
+    LocalRuleError, REDACTED_MARKER, TwoHalvesLivenessReceipt, is_local_rule_storage_isolated,
+    promote_local_rule_two_halves, promote_local_rule_with_receipt, quarantine_local_rule,
+    scrub_text_value, validate_local_rule_draft, validate_two_halves_receipt,
 };
 use srx_proto::{LocalAstRuleRecord, LocalRuleState, TrustRank};
 use std::path::Path;
@@ -133,4 +134,105 @@ fn local_rule_storage_must_stay_outside_repo_root() {
         Path::new("/tmp/xdg-state/srx/rules"),
         repo
     ));
+}
+
+fn valid_receipt() -> TwoHalvesLivenessReceipt {
+    TwoHalvesLivenessReceipt {
+        detector_id: String::from("srx-verify/ast:no-raw-unwrap"),
+        clean_control_digest: [0x11u8; 32],
+        planted_positive_digest: [0x22u8; 32],
+        clean_control_ok: true,
+        planted_positive_ok: true,
+        bucket_deterministic: true,
+    }
+}
+
+#[test]
+fn promote_with_receipt_rejects_spoofed_or_incomplete_liveness_receipts() {
+    let draft = sample_draft(TrustRank::VerifiedArtifact);
+    let base = valid_receipt();
+    assert!(validate_two_halves_receipt(&base).is_ok());
+
+    // Spoofed clean_control_ok=true with zero clean digest.
+    let zero_clean = TwoHalvesLivenessReceipt {
+        clean_control_digest: [0u8; 32],
+        ..base.clone()
+    };
+    assert!(matches!(
+        promote_local_rule_with_receipt(&draft, &zero_clean, 400),
+        Err(LocalRuleError::InvalidLivenessReceipt(_))
+    ));
+
+    // Spoofed planted_positive_ok=true with zero planted digest.
+    let zero_planted = TwoHalvesLivenessReceipt {
+        planted_positive_digest: [0u8; 32],
+        ..base.clone()
+    };
+    assert!(matches!(
+        promote_local_rule_with_receipt(&draft, &zero_planted, 400),
+        Err(LocalRuleError::InvalidLivenessReceipt(_))
+    ));
+
+    // Identical non-zero digests (same fixture reused for both halves).
+    let duplicate_digest = TwoHalvesLivenessReceipt {
+        planted_positive_digest: base.clean_control_digest,
+        ..base.clone()
+    };
+    assert!(matches!(
+        promote_local_rule_with_receipt(&draft, &duplicate_digest, 400),
+        Err(LocalRuleError::InvalidLivenessReceipt(_))
+    ));
+
+    // Non-deterministic bucket rejected even with distinct digests and both booleans true.
+    let nondet = TwoHalvesLivenessReceipt {
+        bucket_deterministic: false,
+        ..base.clone()
+    };
+    assert!(matches!(
+        promote_local_rule_with_receipt(&draft, &nondet, 400),
+        Err(LocalRuleError::InvalidLivenessReceipt(_))
+    ));
+
+    // Unsafe or empty detector identifiers rejected.
+    for bad_id in ["", "  ", "../escape", "bad detector", "det\u{202E}id"] {
+        let bad = TwoHalvesLivenessReceipt {
+            detector_id: String::from(bad_id),
+            ..base.clone()
+        };
+        assert!(
+            matches!(
+                promote_local_rule_with_receipt(&draft, &bad, 400),
+                Err(LocalRuleError::InvalidField(_) | LocalRuleError::InvalidLivenessReceipt(_))
+            ),
+            "expected invalid detector_id {bad_id:?} to fail"
+        );
+    }
+
+    // Valid distinct digests but failing positive half rejected with LivenessCheckFailed.
+    let failed_positive = TwoHalvesLivenessReceipt {
+        planted_positive_ok: false,
+        ..base.clone()
+    };
+    assert_eq!(
+        promote_local_rule_with_receipt(&draft, &failed_positive, 400),
+        Err(LocalRuleError::LivenessCheckFailed {
+            clean_control_ok: true,
+            planted_positive_ok: false,
+        })
+    );
+
+    // Valid distinct deterministic receipt promotes Draft -> Active.
+    let active = promote_local_rule_with_receipt(&draft, &base, 450)
+        .unwrap_or_else(|e| panic!("promote with valid receipt: {e}"));
+    assert_eq!(active.state, LocalRuleState::Active);
+    assert_eq!(active.updated_ns, 450);
+
+    // Re-promoting Active rule fails InvalidStateTransition.
+    assert_eq!(
+        promote_local_rule_with_receipt(&active, &base, 500),
+        Err(LocalRuleError::InvalidStateTransition {
+            from: LocalRuleState::Active,
+            to: LocalRuleState::Active,
+        })
+    );
 }

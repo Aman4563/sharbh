@@ -73,9 +73,10 @@ pub use json_guard::{
     MAX_JSON_DEPTH, UnicodeScanMode, has_forbidden_unicode, parse_json_no_duplicate_keys,
 };
 pub use local_rules::{
-    LocalRuleError, MAX_LOCAL_RULE_ID_BYTES, MAX_LOCAL_RULE_PATTERN_BYTES,
-    is_local_rule_storage_isolated, promote_local_rule_two_halves, quarantine_local_rule,
-    validate_local_rule_draft,
+    LocalRuleError, MAX_DETECTOR_ID_BYTES, MAX_LOCAL_RULE_ID_BYTES, MAX_LOCAL_RULE_PATTERN_BYTES,
+    TwoHalvesLivenessReceipt, is_local_rule_storage_isolated, promote_local_rule_two_halves,
+    promote_local_rule_with_receipt, quarantine_local_rule, validate_local_rule_draft,
+    validate_two_halves_receipt,
 };
 pub use paths::{
     ActorPrincipal, FileMeta, PathCheckFs, PathPolicyError, TRANSIENT_GIT_RELPATH_ALLOWLIST,

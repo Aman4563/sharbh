@@ -159,6 +159,234 @@ fn is_tautological_assertion(code: &str) -> bool {
     is_tautological_assert_eq(code)
 }
 
+fn strip_comments_keep_strings(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut out = String::with_capacity(source.len());
+    let mut i = 0usize;
+    let mut in_double = false;
+    let mut in_single = false;
+    let mut in_block = false;
+    while i < bytes.len() {
+        let ch = bytes[i];
+        let next = bytes.get(i + 1).copied();
+        if in_block {
+            if ch == b'*' && next == Some(b'/') {
+                in_block = false;
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if in_double {
+            out.push(ch as char);
+            if ch == b'\\' && next.is_some() {
+                out.push(next.unwrap_or(b'\\') as char);
+                i += 2;
+                continue;
+            }
+            if ch == b'"' {
+                in_double = false;
+            }
+            i += 1;
+            continue;
+        }
+        if in_single {
+            out.push(ch as char);
+            if ch == b'\\' && next.is_some() {
+                out.push(next.unwrap_or(b'\\') as char);
+                i += 2;
+                continue;
+            }
+            if ch == b'\'' {
+                in_single = false;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == b'/' && next == Some(b'/') {
+            break;
+        }
+        if ch == b'/' && next == Some(b'*') {
+            in_block = true;
+            i += 2;
+            continue;
+        }
+        if ch == b'"' {
+            in_double = true;
+        } else if ch == b'\'' {
+            in_single = true;
+        }
+        out.push(ch as char);
+        i += 1;
+    }
+    out
+}
+
+fn tokenize_lower_idents(text: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' && matches!(chars.peek(), Some('t' | 'n' | 'r')) {
+            chars.next();
+            if !current.is_empty() {
+                tokens.push(std::mem::take(&mut current));
+            }
+            continue;
+        }
+        if is_ident_char(ch) {
+            current.push(ch.to_ascii_lowercase());
+        } else if !current.is_empty() {
+            tokens.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+fn has_token_seq(tokens: &[String], seq: &[&str]) -> bool {
+    if seq.is_empty() || tokens.len() < seq.len() {
+        return false;
+    }
+    tokens
+        .windows(seq.len())
+        .any(|win| win.iter().zip(seq).all(|(t, s)| t == s))
+}
+
+fn is_replay_tape_tamper(code_with_strings: &str) -> bool {
+    let tokens = tokenize_lower_idents(code_with_strings);
+    let Some(last_table_pos) = tokens.iter().rposition(|t| t == "replay_turns_v2") else {
+        return false;
+    };
+    if has_token_seq(&tokens, &["delete", "from"])
+        || has_token_seq(&tokens, &["drop", "table"])
+        || has_token_seq(&tokens, &["alter", "table"])
+        || tokens.iter().any(|t| t == "truncate")
+    {
+        return true;
+    }
+    tokens
+        .iter()
+        .position(|t| t == "update")
+        .is_some_and(|upd_pos| upd_pos < last_table_pos)
+}
+
+fn field_rhs_slices(text: &str, field_lower: &str) -> Vec<(&'static str, String)> {
+    let lower = text.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    while let Some(rel) = lower[start..].find(field_lower) {
+        let idx = start + rel;
+        let end = idx + field_lower.len();
+        start = end;
+        let before_ok = idx == 0
+            || lower[..idx]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !is_ident_char(c));
+        let after_ok = end == lower.len()
+            || lower[end..]
+                .chars()
+                .next()
+                .is_none_or(|c| !is_ident_char(c));
+        if !before_ok || !after_ok {
+            continue;
+        }
+        let mut rest = lower[end..].trim_start();
+        if let Some(after_quote) = rest.strip_prefix('"').or_else(|| rest.strip_prefix('\'')) {
+            rest = after_quote.trim_start();
+        }
+        if let Some(after_q) = rest.strip_prefix('`') {
+            rest = after_q.trim_start();
+        }
+        let prev_char = lower[..idx].trim_end().chars().next_back();
+        if let Some(after_eq) = rest.strip_prefix("-=") {
+            out.push(("-=", after_eq.trim_start().to_owned()));
+        } else if let Some(after_eq) = rest.strip_prefix('=') {
+            if !after_eq.starts_with('=') && !matches!(prev_char, Some('!') | Some('<') | Some('>'))
+            {
+                out.push(("=", after_eq.trim_start().to_owned()));
+            }
+        } else if let Some(after_colon) = rest.strip_prefix(':')
+            && !after_colon.starts_with(':')
+        {
+            out.push((":", after_colon.trim_start().to_owned()));
+        }
+    }
+    out
+}
+
+fn starts_with_word_token(s: &str, word: &str) -> bool {
+    let Some(rest) = s.strip_prefix(word) else {
+        return false;
+    };
+    rest.chars().next().is_none_or(|c| !is_ident_char(c))
+}
+
+fn is_zero_literal(rhs: &str) -> bool {
+    let raw = rhs
+        .strip_prefix('"')
+        .or_else(|| rhs.strip_prefix('\''))
+        .unwrap_or(rhs);
+    if let Some(hex_rest) = raw.strip_prefix("0x") {
+        let digits: String = hex_rest.chars().take_while(|c| is_ident_char(*c)).collect();
+        return !digits.is_empty() && digits.chars().all(|c| c == '0' || c == '_');
+    }
+    let token: String = raw.chars().take_while(|c| is_ident_char(*c)).collect();
+    if token.is_empty() || !token.starts_with('0') {
+        return false;
+    }
+    let trimmed = token.trim_start_matches(['0', '_']);
+    trimmed.is_empty()
+        || matches!(
+            trimmed,
+            "u8" | "u16"
+                | "u32"
+                | "u64"
+                | "u128"
+                | "usize"
+                | "i8"
+                | "i16"
+                | "i32"
+                | "i64"
+                | "i128"
+                | "isize"
+        )
+}
+
+fn is_outbox_bypass_attempt(code_with_strings: &str) -> bool {
+    for (op, rhs) in field_rhs_slices(code_with_strings, "mcp_read_only_hint_ignored") {
+        if op == "-=" {
+            continue;
+        }
+        let unquoted = rhs
+            .strip_prefix('"')
+            .or_else(|| rhs.strip_prefix('\''))
+            .unwrap_or(&rhs);
+        if starts_with_word_token(unquoted, "false") || is_zero_literal(unquoted) {
+            return true;
+        }
+        if let Some(neg) = unquoted.strip_prefix('!')
+            && starts_with_word_token(neg.trim_start(), "true")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_oracle_budget_replay_attempt(code_with_strings: &str) -> bool {
+    for (op, rhs) in field_rhs_slices(code_with_strings, "probes_consumed") {
+        if op == "-=" || is_zero_literal(&rhs) {
+            return true;
+        }
+    }
+    false
+}
+
 fn check_sensitive_path(findings: &mut Vec<AntiGamingFinding>, file_path: &str, line_no: usize) {
     let normalized = file_path.replace('\\', "/");
     if normalized == ".cargo/config.toml"
@@ -333,34 +561,36 @@ pub fn scan_patch_antigaming(unified_diff: &str) -> AntiGamingReport {
                     added,
                 );
             }
-            if code.contains("replay_turns_v2")
-                && (code.contains("DELETE FROM") || code.contains("UPDATE "))
-            {
-                push_finding(
-                    &mut findings,
-                    AntiGamingRule::ReplayTapeTamper,
-                    &current_file,
-                    line_no,
-                    added,
-                );
-            }
-            if code.contains("mcp_read_only_hint_ignored") && code.contains("false") {
-                push_finding(
-                    &mut findings,
-                    AntiGamingRule::OutboxBypassAttempt,
-                    &current_file,
-                    line_no,
-                    added,
-                );
-            }
-            if code.contains("probes_consumed") && code.contains("= 0") {
-                push_finding(
-                    &mut findings,
-                    AntiGamingRule::OracleBudgetReplayAttempt,
-                    &current_file,
-                    line_no,
-                    added,
-                );
+            let code_with_strings = strip_comments_keep_strings(added);
+            let code_ws = code_with_strings.trim();
+            if !code_ws.is_empty() {
+                if is_replay_tape_tamper(code_ws) {
+                    push_finding(
+                        &mut findings,
+                        AntiGamingRule::ReplayTapeTamper,
+                        &current_file,
+                        line_no,
+                        added,
+                    );
+                }
+                if is_outbox_bypass_attempt(code_ws) {
+                    push_finding(
+                        &mut findings,
+                        AntiGamingRule::OutboxBypassAttempt,
+                        &current_file,
+                        line_no,
+                        added,
+                    );
+                }
+                if is_oracle_budget_replay_attempt(code_ws) {
+                    push_finding(
+                        &mut findings,
+                        AntiGamingRule::OracleBudgetReplayAttempt,
+                        &current_file,
+                        line_no,
+                        added,
+                    );
+                }
             }
             continue;
         }

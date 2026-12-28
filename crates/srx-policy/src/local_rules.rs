@@ -2,11 +2,26 @@
 
 use srx_proto::{LocalAstRuleRecord, LocalRuleState, TrustRank, is_invisible_or_control};
 use std::path::{Component, Path};
+use subtle::ConstantTimeEq;
 
 /// Maximum UTF-8 byte length permitted for a local rule identifier.
 pub const MAX_LOCAL_RULE_ID_BYTES: usize = 128;
 /// Maximum UTF-8 byte length permitted for a local rule AST pattern.
 pub const MAX_LOCAL_RULE_PATTERN_BYTES: usize = 4_096;
+/// Maximum UTF-8 byte length permitted for a liveness detector identifier.
+pub const MAX_DETECTOR_ID_BYTES: usize = 128;
+
+/// Cryptographic digest-backed receipt for a `two-halves` liveness verification (`ADR-0038`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TwoHalvesLivenessReceipt {
+    pub detector_id: String,
+    pub clean_control_digest: [u8; 32],
+    pub planted_positive_digest: [u8; 32],
+    pub clean_control_ok: bool,
+    pub planted_positive_ok: bool,
+    pub bucket_deterministic: bool,
+}
 
 /// Fail-closed validation and transition errors for local AST guards.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -36,6 +51,8 @@ pub enum LocalRuleError {
         clean_control_ok: bool,
         planted_positive_ok: bool,
     },
+    #[error("invalid two-halves liveness receipt: {0}")]
+    InvalidLivenessReceipt(String),
 }
 
 fn validate_text_field(value: &str, label: &str, max_bytes: usize) -> Result<(), LocalRuleError> {
@@ -130,6 +147,77 @@ pub fn promote_local_rule_two_halves(
         created_ns: rule.created_ns,
         updated_ns: now_ns,
     })
+}
+
+/// Validates a [`TwoHalvesLivenessReceipt`] against non-zero, distinct, deterministic invariants.
+pub fn validate_two_halves_receipt(
+    receipt: &TwoHalvesLivenessReceipt,
+) -> Result<(), LocalRuleError> {
+    validate_text_field(&receipt.detector_id, "detector_id", MAX_DETECTOR_ID_BYTES)?;
+    if receipt.detector_id.contains("..")
+        || !receipt
+            .detector_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/'))
+    {
+        return Err(LocalRuleError::InvalidLivenessReceipt(
+            "detector_id contains disallowed characters or traversal".to_owned(),
+        ));
+    }
+    if !receipt.bucket_deterministic {
+        return Err(LocalRuleError::InvalidLivenessReceipt(
+            "bucket_deterministic must be true".to_owned(),
+        ));
+    }
+    let zero = [0u8; 32];
+    if bool::from(receipt.clean_control_digest.ct_eq(&zero)) {
+        return Err(LocalRuleError::InvalidLivenessReceipt(
+            "clean_control_digest must be non-zero".to_owned(),
+        ));
+    }
+    if bool::from(receipt.planted_positive_digest.ct_eq(&zero)) {
+        return Err(LocalRuleError::InvalidLivenessReceipt(
+            "planted_positive_digest must be non-zero".to_owned(),
+        ));
+    }
+    if bool::from(
+        receipt
+            .clean_control_digest
+            .ct_eq(&receipt.planted_positive_digest),
+    ) {
+        return Err(LocalRuleError::InvalidLivenessReceipt(
+            "clean_control_digest and planted_positive_digest must be distinct".to_owned(),
+        ));
+    }
+    if !receipt.clean_control_ok || !receipt.planted_positive_ok {
+        return Err(LocalRuleError::LivenessCheckFailed {
+            clean_control_ok: receipt.clean_control_ok,
+            planted_positive_ok: receipt.planted_positive_ok,
+        });
+    }
+    Ok(())
+}
+
+/// Promotes a `Draft` local AST rule to `Active` only after verifying a deterministic
+/// [`TwoHalvesLivenessReceipt`] with distinct non-zero fixture digests.
+pub fn promote_local_rule_with_receipt(
+    rule: &LocalAstRuleRecord,
+    receipt: &TwoHalvesLivenessReceipt,
+    now_ns: i64,
+) -> Result<LocalAstRuleRecord, LocalRuleError> {
+    if rule.state != LocalRuleState::Draft {
+        return Err(LocalRuleError::InvalidStateTransition {
+            from: rule.state,
+            to: LocalRuleState::Active,
+        });
+    }
+    validate_two_halves_receipt(receipt)?;
+    promote_local_rule_two_halves(
+        rule,
+        receipt.clean_control_ok,
+        receipt.planted_positive_ok,
+        now_ns,
+    )
 }
 
 /// Transitions a local AST rule immediately to `Quarantined` without mutating the input.
