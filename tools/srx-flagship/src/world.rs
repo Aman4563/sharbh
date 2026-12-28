@@ -2,8 +2,9 @@
 
 use crate::core::sim::{
     BowlMutator, BreakerMutator, CrossMutator, CycleMutator, DriftMutator, GolfMutator,
-    HockeyMutator, HopMutator, Match3Mutator, MazeMutator, PinballMutator, PoolMutator,
-    RollMutator, RunnerMutator, StackMutator, StarMutator, TankMutator, TowerMutator, WorldPack,
+    HockeyMutator, HopMutator, InvadeMutator, Match3Mutator, MazeMutator, PinballMutator,
+    PoolMutator, RollMutator, RunnerMutator, StackMutator, StarMutator, TankMutator, TowerMutator,
+    WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -83,6 +84,10 @@ impl WorldPack for SharbhWorld {
         "CYBER HOP"
     }
 
+    fn invade_title(self) -> &'static str {
+        "CYBER INVADE"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -153,6 +158,10 @@ impl WorldPack for SharbhWorld {
 
     fn hop_mutator(self) -> HopMutator {
         HopMutator::CedarFreeze
+    }
+
+    fn invade_mutator(self) -> InvadeMutator {
+        InvadeMutator::CedarAegis
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -296,6 +305,10 @@ impl WorldPack for SharbhWorld {
 
     fn hop_caption_start(self) -> &'static str {
         "WASD/Arrows hop diagonals across the pyramid, Space/B triggers Cedar Freeze."
+    }
+
+    fn invade_caption_start(self) -> &'static str {
+        "Arrows/AD strafe, Space/click fires plasma, B activates Cedar Aegis."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {
