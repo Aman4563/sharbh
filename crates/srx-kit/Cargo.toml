@@ -27,6 +27,7 @@ thiserror = { workspace = true, features = ["std"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 srx-policy.workspace = true
+srx-sys.workspace = true
 blake3.workspace = true
 postcard.workspace = true
 toml_edit.workspace = true

@@ -966,15 +966,7 @@ pub fn load_sublime_bundle_file(
         )));
     }
 
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(crate::hotexit::unix_o_nofollow() | crate::hotexit::unix_o_nonblock());
-    }
-    let file = opts
-        .open(path)
+    let file = srx_sys::open_regular_read_nofollow(path)
         .map_err(|e| SublimeImportError::Io(e.to_string()))?;
     let opened_meta = file
         .metadata()
@@ -984,16 +976,6 @@ pub fn load_sublime_bundle_file(
             "opened sublime bundle is not a regular file: {}",
             path.display()
         )));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (opened_meta.dev(), opened_meta.ino()) != (pre_meta.dev(), pre_meta.ino()) {
-            return Err(SublimeImportError::Io(format!(
-                "sublime bundle changed between stat and open: {}",
-                path.display()
-            )));
-        }
     }
     if opened_meta.len() > MAX_SUBLIME_IMPORT_BYTES as u64 {
         return Err(SublimeImportError::TooLarge {

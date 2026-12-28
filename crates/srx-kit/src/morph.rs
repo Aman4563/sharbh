@@ -2046,8 +2046,6 @@ pub fn write_user_surface_config(
     cfg: UserSurfaceConfig,
 ) -> Result<(), String> {
     use std::path::Component;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
     if path.as_os_str().is_empty()
         || path.components().any(|c| matches!(c, Component::ParentDir))
@@ -2084,7 +2082,7 @@ pub fn write_user_surface_config(
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::create_dir_all(parent)
+                srx_sys::ensure_clean_dir(parent, "surface config directory")
                     .map_err(|e| format!("create config dir failed: {e}"))?;
                 let meta = std::fs::symlink_metadata(parent)
                     .map_err(|e| format!("stat config dir failed: {e}"))?;
@@ -2098,56 +2096,28 @@ pub fn write_user_surface_config(
             Err(e) => return Err(format!("stat config dir failed: {e}")),
         }
     }
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_name = format!(
-        ".{}.srx-tmp-{}-{seq}",
-        path.file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("config.toml"),
-        std::process::id()
-    );
-    let tmp_path = path.with_file_name(tmp_name);
-    let write_res = (|| -> Result<(), String> {
-        use std::io::Write;
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.custom_flags(crate::fonts::unix_o_nofollow() | crate::fonts::unix_o_nonblock())
-                .mode(0o600);
-        }
-        let mut f = opts
-            .open(&tmp_path)
-            .map_err(|e| format!("open temp config failed: {e}"))?;
-        let fmeta = f
-            .metadata()
-            .map_err(|e| format!("stat temp config failed: {e}"))?;
-        if !fmeta.file_type().is_file() {
-            return Err("temp config is not a regular file".to_owned());
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            f.set_permissions(std::fs::Permissions::from_mode(0o600))
-                .map_err(|e| format!("chmod temp config failed: {e}"))?;
-        }
-        f.write_all(rendered.as_bytes())
-            .map_err(|e| format!("write temp config failed: {e}"))?;
-        f.sync_all()
-            .map_err(|e| format!("sync temp config failed: {e}"))?;
-        drop(f);
-        if let Ok(meta) = std::fs::symlink_metadata(path)
-            && (meta.file_type().is_symlink() || !meta.file_type().is_file())
-        {
-            return Err("config target changed to symlink or non-file before rename".to_owned());
-        }
-        std::fs::rename(&tmp_path, path).map_err(|e| format!("rename config failed: {e}"))
-    })();
-    if write_res.is_err() {
-        let _ = std::fs::remove_file(&tmp_path);
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let parent_dir = srx_sys::ensure_clean_dir(parent, "surface config directory")
+        .map_err(|e| format!("create config dir failed: {e}"))?;
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "refusing unsafe config path".to_owned())?;
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err("refusing to write symlink or non-regular config path".to_owned());
     }
-    write_res
+    srx_sys::OsFs::write_atomic_under(
+        &srx_sys::NativeFs,
+        &parent_dir,
+        file_name,
+        rendered.as_bytes(),
+    )
+    .map_err(|e| format!("write config failed: {e}"))
 }
 
 /// Writes `[surface]` preferences atomically to the user-global `config.toml` path.

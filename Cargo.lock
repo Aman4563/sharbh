@@ -10274,6 +10274,7 @@ dependencies = [
  "srx-icons",
  "srx-policy",
  "srx-proto",
+ "srx-sys",
  "thiserror 2.0.21",
  "toml_edit",
 ]

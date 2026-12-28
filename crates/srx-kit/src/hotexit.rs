@@ -8,10 +8,9 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher};
-use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
 
 /// On-disk hot-exit schema version.
@@ -31,84 +30,6 @@ pub const HOT_EXIT_MAX_QUARANTINE_FILES: usize = 16;
 
 const MANIFEST_FILENAME: &str = "manifest.bin";
 const HOT_EXIT_MAX_MANIFEST_FILE_BYTES: u64 = (HOT_EXIT_MAX_TOTAL_BYTES as u64) + 1024 * 1024;
-static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-pub(crate) const fn unix_o_nofollow() -> i32 {
-    0x0100
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )),
-    any(target_arch = "aarch64", target_arch = "arm")
-))]
-pub(crate) const fn unix_o_nofollow() -> i32 {
-    0o100000
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )),
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-pub(crate) const fn unix_o_nofollow() -> i32 {
-    0o400000
-}
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-pub(crate) const fn unix_o_nonblock() -> i32 {
-    0x0004
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) const fn unix_o_nonblock() -> i32 {
-    0o4000
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-pub(crate) const fn unix_o_nonblock() -> i32 {
-    0
-}
 
 fn reject_symlink_dir(path: &Path) -> Result<(), HotExitError> {
     match fs::symlink_metadata(path) {
@@ -136,16 +57,8 @@ fn read_regular_file_capped(path: &Path, max_bytes: u64) -> Result<Option<Vec<u8
             path.display()
         )));
     }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
-    }
-    let file = opts
-        .open(path)
-        .map_err(|e| HotExitError::Io(e.to_string()))?;
+    let file =
+        srx_sys::open_regular_read_nofollow(path).map_err(|e| HotExitError::Io(e.to_string()))?;
     let opened_meta = file
         .metadata()
         .map_err(|e| HotExitError::Io(e.to_string()))?;
@@ -154,16 +67,6 @@ fn read_regular_file_capped(path: &Path, max_bytes: u64) -> Result<Option<Vec<u8
             "opened hot-exit path is not a regular file: {}",
             path.display()
         )));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (opened_meta.dev(), opened_meta.ino()) != (pre_meta.dev(), pre_meta.ino()) {
-            return Err(HotExitError::Io(format!(
-                "hot-exit file changed between stat and open: {}",
-                path.display()
-            )));
-        }
     }
     if opened_meta.len() > max_bytes {
         let bytes = usize::try_from(opened_meta.len()).unwrap_or(usize::MAX);
@@ -296,13 +199,8 @@ pub fn write_manifest_atomic(
 ) -> Result<PathBuf, HotExitError> {
     let encoded = encode_manifest_checked(manifest, max_buf_bytes)?;
     reject_symlink_dir(dir)?;
-    fs::create_dir_all(dir).map_err(|e| HotExitError::Io(e.to_string()))?;
-    reject_symlink_dir(dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
-    }
+    let confined = srx_sys::ensure_private_dir(dir, "hot-exit directory")
+        .map_err(|e| HotExitError::Io(e.to_string()))?;
 
     let final_path = dir.join(MANIFEST_FILENAME);
     if let Ok(meta) = fs::symlink_metadata(&final_path)
@@ -313,31 +211,8 @@ pub fn write_manifest_atomic(
             final_path.display()
         )));
     }
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_path = dir.join(format!(
-        ".{MANIFEST_FILENAME}.tmp.{}.{seq}",
-        std::process::id()
-    ));
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600).custom_flags(unix_o_nofollow());
-    }
-    let mut file = opts
-        .open(&tmp_path)
+    srx_sys::OsFs::write_atomic_under(&srx_sys::NativeFs, &confined, MANIFEST_FILENAME, &encoded)
         .map_err(|e| HotExitError::Io(e.to_string()))?;
-    if let Err(e) = file.write_all(&encoded).and_then(|()| file.sync_all()) {
-        drop(file);
-        let _ = fs::remove_file(&tmp_path);
-        return Err(HotExitError::Io(e.to_string()));
-    }
-    drop(file);
-    if let Err(e) = fs::rename(&tmp_path, &final_path) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(HotExitError::Io(e.to_string()));
-    }
     Ok(final_path)
 }
 
@@ -365,7 +240,8 @@ fn quarantine_file(dir: &Path, bad_file: &Path, now_unix_secs: u64) -> Result<()
     reject_symlink_dir(&quarantine_root)?;
     let bucket = quarantine_root.join(now_unix_secs.to_string());
     reject_symlink_dir(&bucket)?;
-    fs::create_dir_all(&bucket).map_err(|e| HotExitError::Io(e.to_string()))?;
+    srx_sys::ensure_clean_dir(&bucket, "hot-exit quarantine bucket")
+        .map_err(|e| HotExitError::Io(e.to_string()))?;
     reject_symlink_dir(&quarantine_root)?;
     reject_symlink_dir(&bucket)?;
     let dest = bucket.join(MANIFEST_FILENAME);

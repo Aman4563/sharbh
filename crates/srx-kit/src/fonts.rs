@@ -6,7 +6,7 @@
 
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -15,89 +15,6 @@ pub const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 /// Maximum size accepted for user-global `config.toml` (`64 KiB`).
 pub const MAX_USER_CONFIG_BYTES: u64 = 64 * 1024;
 
-#[cfg(all(
-    unix,
-    any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )
-))]
-pub(crate) const fn unix_o_nofollow() -> i32 {
-    0x0100
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )),
-    any(target_arch = "aarch64", target_arch = "arm")
-))]
-pub(crate) const fn unix_o_nofollow() -> i32 {
-    0o100000
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )),
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-pub(crate) const fn unix_o_nofollow() -> i32 {
-    0o400000
-}
-
-#[cfg(all(
-    unix,
-    any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    )
-))]
-pub(crate) const fn unix_o_nonblock() -> i32 {
-    0x0004
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) const fn unix_o_nonblock() -> i32 {
-    0o4000
-}
-
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-pub(crate) const fn unix_o_nonblock() -> i32 {
-    0
-}
-
 use srx_proto::is_invisible_format as is_invisible_or_bidi;
 
 fn is_safe_font_profile_slug(s: &str) -> bool {
@@ -105,17 +22,13 @@ fn is_safe_font_profile_slug(s: &str) -> bool {
 }
 
 pub(crate) fn read_regular_nofollow_capped(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
-    #[cfg(unix)]
-    let file = {
-        use std::os::unix::fs::OpenOptionsExt;
-        OpenOptions::new()
-            .read(true)
-            .custom_flags(unix_o_nofollow() | unix_o_nonblock())
-            .open(path)
-            .map_err(|e| format!("Cannot open {}: {e}", path.display()))?
-    };
-    #[cfg(not(unix))]
-    let file = {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (path, max_bytes);
+        Err("local filesystem access unavailable on wasm32".to_owned())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
         let pre = fs::symlink_metadata(path)
             .map_err(|e| format!("Cannot stat {}: {e}", path.display()))?;
         if pre.file_type().is_symlink() || !pre.file_type().is_file() {
@@ -130,35 +43,33 @@ pub(crate) fn read_regular_nofollow_capped(path: &Path, max_bytes: u64) -> Resul
                 path.display()
             ));
         }
-        OpenOptions::new()
-            .read(true)
-            .open(path)
-            .map_err(|e| format!("Cannot open {}: {e}", path.display()))?
-    };
-    let meta = file
-        .metadata()
-        .map_err(|e| format!("Cannot stat {}: {e}", path.display()))?;
-    if !meta.file_type().is_file() {
-        return Err(format!("Refusing non-regular file {}", path.display()));
+        let file = srx_sys::open_regular_read_nofollow(path)
+            .map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
+        let meta = file
+            .metadata()
+            .map_err(|e| format!("Cannot stat {}: {e}", path.display()))?;
+        if !meta.file_type().is_file() {
+            return Err(format!("Refusing non-regular file {}", path.display()));
+        }
+        if meta.len() > max_bytes {
+            return Err(format!(
+                "File {} exceeds {max_bytes} byte limit.",
+                path.display()
+            ));
+        }
+        let cap = max_bytes.saturating_add(1);
+        let mut buf = Vec::new();
+        file.take(cap)
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+        if buf.len() as u64 > max_bytes {
+            return Err(format!(
+                "File {} exceeds {max_bytes} byte limit.",
+                path.display()
+            ));
+        }
+        Ok(buf)
     }
-    if meta.len() > max_bytes {
-        return Err(format!(
-            "File {} exceeds {max_bytes} byte limit.",
-            path.display()
-        ));
-    }
-    let cap = max_bytes.saturating_add(1);
-    let mut buf = Vec::new();
-    file.take(cap)
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-    if buf.len() as u64 > max_bytes {
-        return Err(format!(
-            "File {} exceeds {max_bytes} byte limit.",
-            path.display()
-        ));
-    }
-    Ok(buf)
 }
 
 /// All 14 canonical Sharbh Apache-2.0 Nerd Font sidecar filenames.

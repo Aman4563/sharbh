@@ -19,57 +19,6 @@ pub const MAX_LOGSEQ_EDN_DEPTH: usize = 16;
 /// Maximum total AST entries accepted during one EDN parse.
 pub const MAX_LOGSEQ_ENTRIES: usize = 2_048;
 
-#[cfg(any(
-    target_os = "macos",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const UNIX_O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0o400000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0;
-
-#[cfg(any(
-    target_os = "macos",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NONBLOCK: i32 = 0x0004;
-#[cfg(target_os = "linux")]
-const UNIX_O_NONBLOCK: i32 = 0o4000;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NONBLOCK: i32 = 0;
-
 /// Errors emitted by the passive Logseq EDN importer.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum LogseqImportError {
@@ -715,22 +664,8 @@ pub fn import_logseq_vault_dir(dir: &Path) -> Result<LogseqImportOutcome, Logseq
             limit: MAX_LOGSEQ_IMPORT_BYTES,
         });
     }
-    let file = {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK)
-                .open(&cfg_path)
-                .map_err(|e| LogseqImportError::Io(format!("open {}: {e}", cfg_path.display())))?
-        }
-        #[cfg(not(unix))]
-        {
-            std::fs::File::open(&cfg_path)
-                .map_err(|e| LogseqImportError::Io(format!("open {}: {e}", cfg_path.display())))?
-        }
-    };
+    let file = srx_sys::open_regular_read_nofollow(&cfg_path)
+        .map_err(|e| LogseqImportError::Io(format!("open {}: {e}", cfg_path.display())))?;
     let open_meta = file
         .metadata()
         .map_err(|e| LogseqImportError::Io(format!("fstat {}: {e}", cfg_path.display())))?;
