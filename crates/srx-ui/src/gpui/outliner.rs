@@ -934,6 +934,68 @@ impl DesktopOutlinerState {
         }
     }
 
+    /// Builds a CAS `OutlinerPatchFileReq` wrapping an unlinked mention inside `src_rel_path`.
+    pub fn build_link_mention_patch(
+        &self,
+        src_rel_path: &str,
+        block_idx: usize,
+        target: &str,
+    ) -> Result<srx_proto::OutlinerPatchFileReq, String> {
+        let vault_root = self
+            .vault_root
+            .as_deref()
+            .ok_or_else(|| "no active vault root".to_owned())?;
+        let src_text = Self::safe_read_vault_file(vault_root, src_rel_path)?
+            .ok_or_else(|| format!("source note not found: {src_rel_path}"))?;
+        let digest =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(&src_text));
+        if matches!(
+            srx_policy::SecretMatcher::scan(
+                &srx_policy::LinearSecretMatcher::default(),
+                src_text.as_bytes(),
+            ),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) {
+            return Err("secret detected in source note; mention link blocked".to_owned());
+        }
+        let tree = srx_editor::outliner::parse_outliner(src_rel_path, true, &src_text);
+        let edit = srx_editor::outliner::link_unlinked_mention_in_block_edit(
+            &src_text, &tree, block_idx, target,
+        )
+        .or_else(|| srx_editor::outliner::link_unlinked_mention_edit(&src_text, &tree, target))
+        .ok_or_else(|| "no unlinked mention found to link".to_owned())?;
+        let start = edit.range.start.0 as usize;
+        let end = edit.range.end.0 as usize;
+        if start > end
+            || end > src_text.len()
+            || !src_text.is_char_boundary(start)
+            || !src_text.is_char_boundary(end)
+        {
+            return Err("mention edit range invalid".to_owned());
+        }
+        let mut next = src_text.clone();
+        next.replace_range(start..end, &edit.replacement);
+        if matches!(
+            srx_policy::SecretMatcher::scan(
+                &srx_policy::LinearSecretMatcher::default(),
+                next.as_bytes(),
+            ),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) {
+            return Err("secret detected after edit; mention link blocked".to_owned());
+        }
+        Ok(srx_proto::OutlinerPatchFileReq {
+            vault_root: vault_root.display().to_string(),
+            rel_path: src_rel_path.to_owned(),
+            expected_blake3: digest,
+            edits: vec![srx_proto::OutlinerPatchOp {
+                start_byte: edit.range.start.0,
+                end_byte: edit.range.end.0,
+                replacement: edit.replacement,
+            }],
+        })
+    }
+
     /// Zooms the view into block `idx`'s subtree.
     pub fn zoom_to_block(&mut self, idx: usize) {
         if idx < self.block_tree.blocks.len() {
@@ -2838,21 +2900,63 @@ pub fn render_outliner_stage(
     for (idx, hit) in state.backlinks.iter().take(16).enumerate() {
         let slug = hit.src_slug.clone();
         let kind = if hit.linked { "linked" } else { "unlinked" };
-        bl = bl.child(
-            div()
-                .id(SharedString::from(format!("outliner-backlink-{idx}")))
-                .text_xs()
-                .text_color(rgba8(chrome.fg_muted))
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.open_outliner_slug(&slug, None);
-                    cx.notify();
-                }))
-                .child(format!(
-                    "[{kind}] {} — {}",
-                    hit.src_slug, hit.snippet_redacted
-                )),
-        );
+        let mut row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .id(SharedString::from(format!("outliner-backlink-{idx}")))
+                    .flex_1()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_outliner_slug(&slug, None);
+                        cx.notify();
+                    }))
+                    .child(format!(
+                        "[{kind}] {} — {}",
+                        hit.src_slug, hit.snippet_redacted
+                    )),
+            );
+        if !hit.linked && !view.shell.is_kiosk_tv() {
+            let src_rel = hit.src_rel_path.clone();
+            let ord = hit.ord as usize;
+            let target = if state.active_slug.is_empty() {
+                state
+                    .active_rel_path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&state.active_rel_path)
+                    .trim_end_matches(".md")
+                    .trim_end_matches(".org")
+                    .to_owned()
+            } else {
+                state.active_slug.clone()
+            };
+            row = row.child(
+                div()
+                    .id(SharedString::from(format!("outliner-link-mention-{idx}")))
+                    .px_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_canvas))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .text_xs()
+                    .text_color(rgba8(chrome.accent_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.link_unlinked_outliner_mention(&src_rel, ord, &target);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
+                    .child("Link"),
+            );
+        }
+        bl = bl.child(row);
     }
     body = body.child(bl);
 
@@ -3715,5 +3819,34 @@ favorites = ["Architecture", "../escape", "Roadmap"]
 
         assert!(st.undo_outliner_edit());
         assert!(st.source_text.contains("collapsed:: true"));
+    }
+
+    #[test]
+    fn build_link_mention_patch_creates_safe_cas_edit_and_blocks_secrets() {
+        let dir = std::env::temp_dir().join(format!("srx-ui-link-mention-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(dir.join(".srx"));
+        let _ = std::fs::create_dir_all(dir.join("pages"));
+        let _ = std::fs::write(dir.join(".srx/vault.toml"), "version = 1\n");
+        let _ = std::fs::write(dir.join("pages/src.md"), "- Discuss arch roadmap\n");
+
+        let mut st = DesktopOutlinerState::default();
+        st.vault_root = Some(dir.clone());
+        let req = st
+            .build_link_mention_patch("pages/src.md", 0, "arch")
+            .unwrap_or_else(|e| panic!("expected patch req: {e}"));
+        assert_eq!(req.rel_path, "pages/src.md");
+        assert_eq!(req.edits.len(), 1);
+        assert_eq!(req.edits[0].replacement, "[[arch]]");
+
+        let _ = std::fs::write(
+            dir.join("pages/secret.md"),
+            "- arch sk-ant-api03-1234567890abcdef1234567890abcdef\n",
+        );
+        assert!(
+            st.build_link_mention_patch("pages/secret.md", 0, "arch")
+                .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

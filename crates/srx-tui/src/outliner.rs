@@ -705,6 +705,78 @@ impl TuiOutlinerState {
         }
     }
 
+    /// Builds a CAS `OutlinerPatchFileReq` wrapping an unlinked mention inside `src_rel_path`.
+    pub fn build_link_mention_patch(
+        vault_root: &Path,
+        src_rel_path: &str,
+        block_idx: usize,
+        target: &str,
+    ) -> Result<OutlinerPatchFileReq, String> {
+        let src_text = Self::safe_read_vault_file(vault_root, src_rel_path)?
+            .ok_or_else(|| format!("source note not found: {src_rel_path}"))?;
+        let digest =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(&src_text));
+        if matches!(
+            srx_policy::SecretMatcher::scan(
+                &srx_policy::LinearSecretMatcher::default(),
+                src_text.as_bytes(),
+            ),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) {
+            return Err("secret detected in source note; mention link blocked".to_owned());
+        }
+        let tree = srx_editor::outliner::parse_outliner(src_rel_path, true, &src_text);
+        let edit = srx_editor::outliner::link_unlinked_mention_in_block_edit(
+            &src_text, &tree, block_idx, target,
+        )
+        .or_else(|| srx_editor::outliner::link_unlinked_mention_edit(&src_text, &tree, target))
+        .ok_or_else(|| "no unlinked mention found to link".to_owned())?;
+        let start = edit.range.start.0 as usize;
+        let end = edit.range.end.0 as usize;
+        if start > end
+            || end > src_text.len()
+            || !src_text.is_char_boundary(start)
+            || !src_text.is_char_boundary(end)
+        {
+            return Err("mention edit range invalid".to_owned());
+        }
+        let mut next = src_text.clone();
+        next.replace_range(start..end, &edit.replacement);
+        if matches!(
+            srx_policy::SecretMatcher::scan(
+                &srx_policy::LinearSecretMatcher::default(),
+                next.as_bytes(),
+            ),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) {
+            return Err("secret detected after edit; mention link blocked".to_owned());
+        }
+        Ok(OutlinerPatchFileReq {
+            vault_root: vault_root.display().to_string(),
+            rel_path: src_rel_path.to_owned(),
+            expected_blake3: digest,
+            edits: vec![OutlinerPatchOp {
+                start_byte: edit.range.start.0,
+                end_byte: edit.range.end.0,
+                replacement: edit.replacement,
+            }],
+        })
+    }
+
+    /// Validates a new page title and returns its vault-relative path (`pages/<slug>.md|.org`).
+    pub fn create_page_rel_path(&self, raw_title: &str) -> Result<String, String> {
+        let slug = srx_editor::outliner::normalize_page_slug(raw_title)
+            .map_err(|e| format!("invalid page title: {e:?}"))?;
+        let settings = read_configured_vault_settings(self.vault_root.as_deref());
+        let dir = settings.pages_dir.trim_end_matches('/');
+        let ext = if settings.preferred_format.eq_ignore_ascii_case("org") {
+            "org"
+        } else {
+            "md"
+        };
+        Ok(format!("{dir}/{}.{ext}", slug.replace('/', "___")))
+    }
+
     /// Toggles the `BlockStack` + neighbors modal overlay (used below `100` cols).
     pub fn toggle_block_stack_modal(&mut self) {
         self.block_stack_modal_open = !self.block_stack_modal_open;
@@ -2456,5 +2528,44 @@ favorites = ["Arch", "Roadmap"]
 
         assert!(st.undo());
         assert!(st.source_text.contains("collapsed:: true"));
+    }
+
+    #[test]
+    fn build_link_mention_patch_and_create_page_rel_path_enforce_safety() {
+        let dir = std::env::temp_dir().join(format!("srx-tui-wave28-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(dir.join(".srx"));
+        let _ = std::fs::create_dir_all(dir.join("pages"));
+        let _ = std::fs::write(dir.join(".srx/vault.toml"), "version = 1\n");
+        let _ = std::fs::write(dir.join("pages/src.md"), "- Discuss arch plan\n");
+
+        let req = TuiOutlinerState::build_link_mention_patch(&dir, "pages/src.md", 0, "arch")
+            .unwrap_or_else(|e| panic!("link patch: {e}"));
+        assert_eq!(req.edits[0].replacement, "[[arch]]");
+
+        let _ = std::fs::write(
+            dir.join("pages/sec.md"),
+            "- arch sk-ant-api03-1234567890abcdef1234567890abcdef\n",
+        );
+        assert!(
+            TuiOutlinerState::build_link_mention_patch(&dir, "pages/sec.md", 0, "arch").is_err()
+        );
+
+        let mut st = TuiOutlinerState::default();
+        assert_eq!(
+            st.create_page_rel_path("Project/Spec").ok().as_deref(),
+            Some("pages/project___spec.md")
+        );
+        let _ = std::fs::write(
+            dir.join(".srx/logseq.toml"),
+            "[outliner]\npages_directory = \"notes\"\npreferred_format = \"org\"\n",
+        );
+        st.vault_root = Some(dir.clone());
+        assert_eq!(
+            st.create_page_rel_path("Project/Spec").ok().as_deref(),
+            Some("notes/project___spec.org")
+        );
+        assert!(st.create_page_rel_path("../bad").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

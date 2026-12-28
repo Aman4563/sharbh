@@ -1803,7 +1803,7 @@ fn dispatch(
                 .map(|s| s.trim().chars().take(256).collect::<String>())
                 .unwrap_or_default();
             let ns_opt = (!ns_q.is_empty()).then(|| ns_q.clone());
-            if let Some((state_dir, workspace_dir, vault_root, _, _)) =
+            if let Some((state_dir, workspace_dir, vault_root, role, token)) =
                 authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
                 && let Ok(pages) = crate::daemon::list_daemon_graph_pages(
                     state_dir,
@@ -1823,13 +1823,15 @@ fn dispatch(
                 let settings = crate::outliner::read_web_vault_settings(workspace_dir);
                 HttpResponse::html(
                     200,
-                    crate::outliner::render_notes_page_with_home(
+                    crate::outliner::render_notes_page_full(
                         &pages,
                         status.as_ref(),
                         &filter_q,
                         &ns_q,
                         &settings.favorites,
                         settings.default_home.as_deref(),
+                        Some(&token),
+                        role == "Operator",
                     ),
                 )
             } else {
@@ -4778,6 +4780,178 @@ fn dispatch(
                 crate::outliner::render_journal_page_full(
                     safe_return,
                     &ret_md,
+                    backlinks.as_ref(),
+                    Some(token),
+                    Some(&notice),
+                    true,
+                    &templates,
+                    is_fav,
+                ),
+            )
+        }
+        ("POST", "/outliner/page/create") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can create outliner pages."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let raw_title = form.get("title").map(String::as_str).unwrap_or("").trim();
+            if raw_title.is_empty()
+                || raw_title.len() > 128
+                || raw_title.contains('\n')
+                || raw_title.contains('\r')
+            {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Page title must be 1..=128 bytes.".to_owned()),
+                );
+            }
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    raw_title.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Secret detected in page title; blocked.".to_owned()),
+                );
+            }
+            let norm_slug = match srx_editor::outliner::normalize_page_slug(raw_title) {
+                Ok(s) => s,
+                Err(_) => {
+                    return HttpResponse::err_html(
+                        cfg.egress,
+                        &WebError::BadRequest("Invalid page title or path segment.".to_owned()),
+                    );
+                }
+            };
+            let settings = crate::outliner::read_web_vault_settings(workspace_dir);
+            let is_org = settings.preferred_format.eq_ignore_ascii_case("org");
+            let ext = if is_org { "org" } else { "md" };
+            let candidate_rel = format!(
+                "{}/{}.{ext}",
+                settings.pages_dir.trim_end_matches('/'),
+                norm_slug.replace('/', "___")
+            );
+            let safe_path = match validate_outliner_ssr_path(&candidate_rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let (content, notice) =
+                match crate::outliner::safe_read_vault_note(workspace_dir, safe_path) {
+                    Ok(Some((existing, _))) => {
+                        (existing, format!("Opened existing page {safe_path}."))
+                    }
+                    Ok(None) => {
+                        let initial = if is_org {
+                            format!("#+TITLE: {raw_title}\n* \n")
+                        } else {
+                            format!("title:: {raw_title}\n- \n")
+                        };
+                        let empty_hash = srx_editor::compute_streamed_blake3(
+                            &srx_editor::RopeBuffer::from_str(""),
+                        );
+                        match crate::daemon::patch_daemon_outliner_file(
+                            state_dir,
+                            &srx_proto::OutlinerPatchFileReq {
+                                vault_root: vault_root.clone(),
+                                rel_path: safe_path.to_owned(),
+                                expected_blake3: empty_hash,
+                                edits: vec![srx_proto::OutlinerPatchOp {
+                                    start_byte: 0,
+                                    end_byte: 0,
+                                    replacement: initial.clone(),
+                                }],
+                            },
+                        ) {
+                            Ok(r) if !r.conflict && r.diagnostic.is_none() => {
+                                record_audit(
+                                    auth,
+                                    now_ns,
+                                    "outliner_patch",
+                                    &session.role,
+                                    safe_path,
+                                    "ALLOW",
+                                );
+                                (initial, format!("Created {safe_path}."))
+                            }
+                            Ok(r) => {
+                                let msg = r
+                                    .diagnostic
+                                    .unwrap_or_else(|| "CAS conflict creating page.".to_owned());
+                                return HttpResponse::err_html(
+                                    cfg.egress,
+                                    &WebError::Forbidden(msg),
+                                );
+                            }
+                            Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                        }
+                    }
+                    Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                };
+            let backlinks = crate::daemon::query_daemon_graph_backlinks(
+                state_dir,
+                &srx_proto::GraphBacklinksReq {
+                    vault_root,
+                    target_slug: norm_slug.clone(),
+                    include_unlinked: true,
+                    cursor: None,
+                    limit: 64,
+                },
+            )
+            .ok();
+            let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+            let is_fav = settings
+                .favorites
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(&norm_slug));
+            HttpResponse::html(
+                200,
+                crate::outliner::render_journal_page_full(
+                    safe_path,
+                    &content,
                     backlinks.as_ref(),
                     Some(token),
                     Some(&notice),
@@ -9376,10 +9550,7 @@ fn dispatch(
                         "form",
                         "DENY",
                     );
-                    (
-                        "alert-bad",
-                        format!("Invalid task status '{status_raw}'."),
-                    )
+                    ("alert-bad", format!("Invalid task status '{status_raw}'."))
                 }
                 (Some(status), Some(sd)) => match update_daemon_task(
                     sd,

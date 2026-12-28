@@ -1894,6 +1894,106 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/link-mention" => {
+            let parts: Vec<&str> = rest.split_whitespace().collect();
+            let resolved = if parts.is_empty() {
+                app.outliner.backlinks.iter().find(|h| !h.linked).map(|h| {
+                    (
+                        h.src_rel_path.clone(),
+                        h.ord as usize,
+                        app.outliner.active_slug.clone(),
+                    )
+                })
+            } else {
+                let src = parts[0].to_owned();
+                let target = parts
+                    .get(1)
+                    .map(|s| (*s).to_owned())
+                    .unwrap_or_else(|| app.outliner.active_slug.clone());
+                Some((src, 0usize, target))
+            };
+            let Some((src_rel, block_idx, target)) = resolved else {
+                app.push_chat_line(
+                    "[link-mention] no unlinked hit (usage: /link-mention [src_rel_path] [target])",
+                );
+                return TuiLoopAction::Continue;
+            };
+            if target.trim().is_empty() {
+                app.push_chat_line("[link-mention] usage: /link-mention <src_rel_path> <target>");
+            } else if let (Some(b), Some(root)) = (bridge, workspace_root) {
+                match crate::outliner::TuiOutlinerState::build_link_mention_patch(
+                    root, &src_rel, block_idx, &target,
+                ) {
+                    Ok(req) => match b.outliner_patch_file(&req) {
+                        Ok(r) if !r.conflict && r.diagnostic.is_none() => {
+                            app.push_chat_line(&format!(
+                                "[link-mention] linked {target} in {}",
+                                crate::outliner::scrub_tui_text(&src_rel)
+                            ));
+                        }
+                        Ok(r) => {
+                            let msg = r.diagnostic.unwrap_or_else(|| "CAS conflict".to_owned());
+                            app.push_chat_line(&format!(
+                                "[link-mention] {}",
+                                crate::outliner::scrub_tui_text(&msg)
+                            ));
+                        }
+                        Err(err) => app.push_chat_line(&format!(
+                            "[link-mention] {}",
+                            crate::outliner::scrub_tui_text(&err)
+                        )),
+                    },
+                    Err(err) => app.push_chat_line(&format!(
+                        "[link-mention] {}",
+                        crate::outliner::scrub_tui_text(&err)
+                    )),
+                }
+            } else {
+                app.push_chat_line("[link-mention] daemon offline");
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/new-page" => {
+            let raw_title = rest.trim();
+            if raw_title.is_empty() {
+                app.push_chat_line("[new-page] usage: /new-page <page-title>");
+                return TuiLoopAction::Continue;
+            }
+            match app.outliner.create_page_rel_path(raw_title) {
+                Ok(rel_path) => {
+                    let exists = workspace_root.is_some_and(|root| root.join(&rel_path).is_file());
+                    if exists {
+                        if let Some(root) = workspace_root {
+                            let _ = app.outliner.open_page_by_rel_path(root, &rel_path);
+                            app.outliner.active = true;
+                        }
+                        app.push_chat_line(&format!(
+                            "[new-page] opened {}",
+                            crate::outliner::scrub_tui_text(&rel_path)
+                        ));
+                    } else {
+                        let initial = if rel_path.ends_with(".org") {
+                            format!("#+TITLE: {raw_title}\n* \n")
+                        } else {
+                            format!("title:: {raw_title}\n- \n")
+                        };
+                        app.outliner.load_document(&rel_path, initial);
+                        app.outliner.dirty = true;
+                        app.outliner.active = true;
+                        app.outliner.enter_edit_mode();
+                        app.push_chat_line(&format!(
+                            "[new-page] drafted {}",
+                            crate::outliner::scrub_tui_text(&rel_path)
+                        ));
+                    }
+                }
+                Err(err) => app.push_chat_line(&format!(
+                    "[new-page] {}",
+                    crate::outliner::scrub_tui_text(&err)
+                )),
+            }
+            return TuiLoopAction::Continue;
+        }
         "/template" => {
             if rest.trim().is_empty() {
                 if let Some(root) = workspace_root {
@@ -7345,7 +7445,10 @@ fn format_pool_exhaustion_line(
             .any(|w| is_window_actively_exhausted(w, now_ns));
         let in_future_cooldown = acct.cooldown_until_ns.is_some_and(|cd| cd > now_ns);
 
-        if matches!(acct.status.as_str(), "active" | "healthy") && !acct.draining && !any_window_exhausted && !in_future_cooldown
+        if matches!(acct.status.as_str(), "active" | "healthy")
+            && !acct.draining
+            && !any_window_exhausted
+            && !in_future_cooldown
         {
             return None;
         }
@@ -8748,12 +8851,16 @@ mod sublime_runtime_tests {
         let mut app = TuiApp::new();
         let ctx = PathRedactionContext::default();
 
-        let _ = dispatch_submitted_line(&mut app, "/settings set work_mode invalid", &ctx, None, None);
-        assert!(
-            app.chat_lines.iter().any(|l| l.contains(
-                "[settings] work_mode must be software_engineering or knowledge_work."
-            ))
+        let _ = dispatch_submitted_line(
+            &mut app,
+            "/settings set work_mode invalid",
+            &ctx,
+            None,
+            None,
         );
+        assert!(app.chat_lines.iter().any(|l| {
+            l.contains("[settings] work_mode must be software_engineering or knowledge_work.")
+        }));
 
         let _ = dispatch_submitted_line(
             &mut app,

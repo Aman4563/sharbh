@@ -1653,6 +1653,33 @@ impl SharbhDesktopView {
         }
     }
 
+    /// Dispatches a CAS `CMD_OUTLINER_PATCH_FILE` converting an unlinked mention into `[[target]]`.
+    pub fn link_unlinked_outliner_mention(
+        &mut self,
+        src_rel_path: &str,
+        block_idx: usize,
+        target: &str,
+    ) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        match self
+            .outliner
+            .build_link_mention_patch(src_rel_path, block_idx, target)
+        {
+            Ok(req) => {
+                let action = DesktopLiveAction::OutlinerPatchFile(req);
+                if self.submit_daemon_action(action, None, false).is_ok() {
+                    self.status_message = format!("Linked mention in {src_rel_path}");
+                    self.request_outliner_backlinks();
+                }
+            }
+            Err(err) => {
+                self.outliner.last_error = Some(err);
+            }
+        }
+    }
+
     /// Flushes a dirty outliner document after 500ms of idle time.
     pub fn maybe_flush_outliner_autosave(&mut self) -> bool {
         if !self.outliner.active

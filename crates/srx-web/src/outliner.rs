@@ -483,6 +483,30 @@ pub fn render_notes_page_with_home(
     favorites: &[String],
     default_home: Option<&str>,
 ) -> String {
+    render_notes_page_full(
+        pages,
+        status,
+        query,
+        namespace,
+        favorites,
+        default_home,
+        None,
+        false,
+    )
+}
+
+/// Renders the `0 B JS` SSR `/notes` page catalog with Operator-only `POST /outliner/page/create`.
+#[allow(clippy::too_many_arguments)]
+pub fn render_notes_page_full(
+    pages: &GraphPageListResp,
+    status: Option<&GraphStatusResp>,
+    query: &str,
+    namespace: &str,
+    favorites: &[String],
+    default_home: Option<&str>,
+    session_token: Option<&str>,
+    is_operator: bool,
+) -> String {
     let mut body = String::from("<h1>Notes</h1>");
     if let Some(st) = status {
         body.push_str(&format!(
@@ -519,6 +543,17 @@ pub fn render_notes_page_with_home(
         html_escape(query),
         html_escape(namespace)
     ));
+    if let Some(tok) = session_token
+        && is_operator
+    {
+        body.push_str(&format!(
+            "<form method=\"post\" action=\"/outliner/page/create\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"text\" name=\"title\" placeholder=\"New page title (e.g. Project/Spec)\">\
+<button type=\"submit\">Create Page</button></form>",
+            html_escape(tok)
+        ));
+    }
     if !favorites.is_empty() {
         body.push_str("<section><h2>Favorites</h2><ul>");
         for fav in favorites.iter().take(24) {
@@ -1966,6 +2001,22 @@ mod tests {
         assert_zero_js_zero_storage(&j);
         assert!(j.contains("journals/2026_12_27.md"));
         assert!(j.contains("journals/2026_12_29.md"));
+
+        let empty_list = GraphPageListResp {
+            graph_rev: 1,
+            pages: Vec::new(),
+            next_cursor: None,
+            has_more: false,
+            cas_overflow_digest: None,
+        };
+        let notes_op =
+            render_notes_page_full(&empty_list, None, "", "", &[], None, Some("op-tok"), true);
+        assert_zero_js_zero_storage(&notes_op);
+        assert!(notes_op.contains("action=\"/outliner/page/create\""));
+        let notes_obs =
+            render_notes_page_full(&empty_list, None, "", "", &[], None, Some("obs-tok"), false);
+        assert_zero_js_zero_storage(&notes_obs);
+        assert!(!notes_obs.contains("action=\"/outliner/page/create\""));
         assert!(j.contains("/outliner?path=journals/2026_12_28.md"));
         assert!(j.contains("href=\"/notes/arch\""));
 

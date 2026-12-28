@@ -1793,6 +1793,78 @@ mod unix_web_outliner_live_e2e {
         let disk_linked = fs::read_to_string(vault.0.join("pages/mention_src.md"))
             .unwrap_or_else(|e| panic!("read after mention link: {e}"));
         assert_eq!(disk_linked, "- Discuss [[arch]] roadmap\n");
+
+        // Wave 28: Operator-only 0 B JS POST /outliner/page/create creates namespaced page safely.
+        let obs_create = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/create",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&title=Project/Spec",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_create.status, 403);
+
+        let bad_trav = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/create",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!("session_token={}&title=../escape", percent_encode(&op_tok)),
+        );
+        assert_eq!(bad_trav.status, 400);
+
+        let bad_sec_title = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/create",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&title=sk-ant-api03-1234567890abcdef1234567890abcdef",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_eq!(bad_sec_title.status, 403);
+
+        let op_create = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/create",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&title=Project/Spec",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_create, "POST /outliner/page/create");
+        assert!(op_create.body.contains("Created pages/project___spec.md."));
+        let disk_created = fs::read_to_string(vault.0.join("pages/project___spec.md"))
+            .unwrap_or_else(|e| panic!("read created page: {e}"));
+        assert_eq!(disk_created, "title:: Project/Spec\n- \n");
+
+        let op_reopen = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/create",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&title=Project/Spec",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_reopen, "POST /outliner/page/create reopen");
+        assert!(
+            op_reopen
+                .body
+                .contains("Opened existing page pages/project___spec.md.")
+        );
     }
 
     #[test]
