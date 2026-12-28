@@ -797,6 +797,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Reaches Wave 100 milestone 1,045 clean-room dossiers (cd8395c80), adds PBR v5 hero rigs, grounded decks/shadows, and refractive FX for Tank/Hop/Invade (71e563a37), hardens Team Spaces space_id and cross-space edit binding (8c7518002), and enforces case-insensitive SRX-RK1- redaction and fd-safe srx-sys I/O (ede3d7472, 02fdcab78).",
         local_cmd: "cargo test -p srx-web --lib",
     },
+    Act1ProofAnchor {
+        title: "LiveDaemonBackendDriver, Project MultiBuffer Replace & Interactive LSP/WASI 0.3",
+        commit_ref: "04fb39af1",
+        anchor_rel: "crates/srx-ui/src/lib.rs",
+        boundary: "Wires LiveDaemonBackendDriver, live Markdown timeline, edge hot-zone, and UDS chat E2E (04fb39af1), adds Assurance Phase 2 shared JSON guard and agent ingress controls (0981e437d), wires project search panel and MultiBuffer replace (c0be1c054), and wires interactive LSP rename apply and WASI 0.3 extension controls (cc2ca3816).",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
+    Act1ProofAnchor {
+        title: "Prangri M3B Batch 5 (43 Widgets), Mobile/TV View-Models & Cross-Surface Themes",
+        commit_ref: "e2456bf4d",
+        anchor_rel: "crates/srx-mobile/src/lib.rs",
+        boundary: "Adopts Prangri M3B Batch 5 widgets at 43-widget parity in live Settings (e2456bf4d), adds srx-mobile Prangri srx-kit widget view-model snapshots for phone, tablet, and TV (5cebcbda8), wires priority overflow bar into srx-tui (d69290da7), and preserves community themes across polarity and CVD switches (987ec23dc).",
+        local_cmd: "cargo test -p srx-mobile --lib",
+    },
+    Act1ProofAnchor {
+        title: "0 B JS ADR-0038 Frontier View, Live /browser /media /design RPCs & WebTransport",
+        commit_ref: "4e3591f4e",
+        anchor_rel: "crates/srx-relay/src/lib.rs",
+        boundary: "Adds 0 B JS ADR-0038 Frontier supervision view and daemon bridge (4e3591f4e), adds WebTransport session table and loopback UDP binding (aef7c57f4), wires live GPUI /browser /media /design composer RPCs and zero-JS Web media preview (3d8829316), and dry-runs IdLog DAG merge before append (2bc49d01b).",
+        local_cmd: "cargo test -p srx-relay --lib",
+    },
+    Act1ProofAnchor {
+        title: "Cyber Bomber Kata 20, PBR v6 FX, Wave 101 1,053 Dossiers & Antigravity Parity",
+        commit_ref: "e2aadcdfc",
+        anchor_rel: "crates/srx-web/src/lib.rs",
+        boundary: "Ships Cyber Bomber 3D grid arena with Kata 20 in the 80-game suite (011e42e00), upgrades flagship core to PBR v6 rain ripples, micro-normals, and Fresnel plasma (ba6129d03), reaches Wave 101 1,053 clean-room dossiers (e2aadcdfc), and updates 35 ACP methods and Antigravity parity matrix (7d6f2c439).",
+        local_cmd: "cargo test -p srx-web --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -843,7 +871,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 112);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 116);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -962,6 +990,10 @@ mod tests {
             "SRXMBX2",
             "srx-kit widget presenters",
             "1,045 clean-room dossiers",
+            "LiveDaemonBackendDriver",
+            "43-widget parity",
+            "ADR-0038 Frontier",
+            "1,053 clean-room dossiers",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

@@ -2001,7 +2001,6 @@ pub(crate) fn guide_eyebrow(slug: &str) -> Option<&'static str> {
         "spaces" => Some("Guide &middot; Team Spaces"),
         "labs" => Some("Guide &middot; SharbhLabs Boundary"),
         "assurance" => Some("Guide &middot; Preventive Assurance"),
-        "convergence" => Some("Guide &middot; Vyuha Convergence"),
         "linkedin" => Some("Guide &middot; LinkedIn Presence"),
         "gtm" => Some("Guide &middot; GTM Strategy"),
         "business" => Some("Guide &middot; Business Model"),
