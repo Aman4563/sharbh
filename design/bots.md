@@ -2,7 +2,7 @@
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Version:** `0.0.1`
-* **Status:** Draft
+* **Status:** Implemented (Phase 0 and Phase 1)
 * **Date:** `2026-12-28`
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **References:** [Design Index](./README.md) | [Identity Core](./identity.md) | [Code Mode](./codemode.md) | [Five-Layer Rings](./rings.md) | [Protocols](./protocols.md) | [Cloud Sandboxes Dossier](../dossiers/cloud-sandboxes/README.md) | [ADR-0031](../adr/0031-federation.md) | [ADR-0032](../adr/0032-codemode.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0035](../adr/0035-protocols.md)
@@ -179,7 +179,7 @@ flowchart LR
 * **Dependency-scoped preconditions:** Record `bot_gate_preconditions` in `srx-bots.db`. External-only steps bind to `(step_input_digest, route_digest, profile_policy_epoch)` with `<= 24 h` TTL so unrelated Git commits do not invalidate approvals. Repository steps bind to declared blob digests, with fail-closed fallback to full `head_oid`.
 * **Bounded `Lane::Routine`:** Add `Lane::Routine` (`ROUTINE_LANE_PERMITS = 2`) in `crates/srxd/src/rpc_lanes.rs` so resume work does not stall `Lane::Serial` or starve interactive turns. Exit paused workers to `0 B` RSS on `RequireApproval`. Apply `MissedSchedulePolicy::CoalesceToOne` after host sleep.
 * **Lazy per-profile `srx-proxy`:** Spawn one idle-reaped `srx-proxy` process per active profile with current `--broker-stdin-json` (`0 B` RSS when idle). Rely on [ADR-0035](../adr/0035-protocols.md) Wave 1B for OAuth 2.1 custody and refresh.
-* **Frozen `srx-audit.db` (`v1`) path:** Call `AuditStore::append_event_with_ext` (not `AuditOutboxEntry`, which lacks `ext_jcs`) with current `v0.1` `AuditCategory` variants: `PolicyDecision` (`srx_profile_v1`), `ToolExecution` (`srx_routine_v1`), and `SessionLifecycle` (`srx_trigger_v1`).
+* **Frozen `srx-audit.db` (`v1`) path:** Call `AuditStore::append_event_with_ext` (not `AuditOutboxEntry`, which lacks `ext_jcs`) with current `v0.1` `AuditCategory` variants: `PolicyDecision` (`srx_profile_v1`), `TaskLifecycle` (`srx_routine_v1`), and `InboxEvent` (`srx_trigger_v1`).
 
 ### 4. Normative CLI Contract (`srx bots`)
 

@@ -278,6 +278,9 @@ pub async fn serve_daemon(
                     if let Ok(mut st) = tick_runtime.collab_state.lock() {
                         let _ = st.reap_if_idle(std::time::Instant::now());
                     }
+                    if let Ok(mut bp) = tick_runtime.bot_proxies.lock() {
+                        let _ = bp.reap_idle(now_ns, crate::bots::BOT_PROXY_IDLE_TTL_NS);
+                    }
                 }
             }
         }
@@ -335,6 +338,12 @@ pub async fn serve_daemon(
     runtime.pty_mgr.kill_all();
     if let Ok(mut st) = runtime.collab_state.lock() {
         st.stop_worker();
+    }
+    if let Ok(mut bp) = runtime.bot_proxies.lock() {
+        bp.stop_all();
+    }
+    if let Ok(mut rw) = runtime.routine_workers.lock() {
+        rw.stop_all();
     }
     let _ = runtime.drain_outbox();
     remove_socket_if_socket(&runtime.client_sock);

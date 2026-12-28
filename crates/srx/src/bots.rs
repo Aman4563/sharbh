@@ -76,6 +76,155 @@ pub enum BotsAction {
         #[arg(long)]
         json: bool,
     },
+    /// Manage isolated ADR-0031 bot profile spaces.
+    Profile {
+        #[command(subcommand)]
+        action: ProfileCliAction,
+    },
+    /// Inspect or promote profile-scoped three-lane memory entries.
+    Memory {
+        #[command(subcommand)]
+        action: MemoryCliAction,
+    },
+    /// Inspect, resume, or reconcile durable approval-gated routines.
+    Routine {
+        #[command(subcommand)]
+        action: RoutineCliAction,
+    },
+    /// Inspect configured webhook profiles and dead-letter queue entries.
+    Webhook {
+        #[command(subcommand)]
+        action: WebhookCliAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ProfileCliAction {
+    /// List valid ADR-0031 profile slugs and active quotas.
+    List {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create a 0700 profile directory and srx-bots.db.
+    Create {
+        slug: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Copy one file between profiles after secret scan and receipt check.
+    Transfer {
+        from: String,
+        to: String,
+        path: String,
+        #[arg(long)]
+        receipt_file: PathBuf,
+        #[arg(long)]
+        verify_key_hex: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MemoryCliAction {
+    /// Show memory entries by trust lane and excluded unverified count.
+    List {
+        profile: String,
+        #[arg(long)]
+        min_rank: Option<u8>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Promote one entry to Verified with a signed receipt.
+    Promote {
+        profile: String,
+        entry_id: String,
+        #[arg(long)]
+        receipt_file: PathBuf,
+        #[arg(long)]
+        verify_key_hex: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum ReconcileOutcomeArg {
+    Committed,
+    Aborted,
+}
+
+impl ReconcileOutcomeArg {
+    fn as_cli_str(self) -> &'static str {
+        match self {
+            Self::Committed => "committed",
+            Self::Aborted => "aborted",
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub enum RoutineCliAction {
+    /// Show routine intent counts and AmbiguousInFlight status.
+    Status {
+        profile: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Recover crashed intents and check whether a routine run can resume.
+    Resume {
+        profile: String,
+        run_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Mark an AmbiguousInFlight intent Committed or Aborted.
+    Reconcile {
+        profile: String,
+        intent_id: String,
+        #[arg(long, value_enum)]
+        outcome: ReconcileOutcomeArg,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum WebhookCliAction {
+    /// Show configured webhook provider profiles.
+    List {
+        profile: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect failed webhook deliveries stored in srx-bots.db.
+    Dlq {
+        profile: String,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn build_argv(action: BotsAction) -> Vec<OsString> {
@@ -156,11 +305,159 @@ fn build_argv(action: BotsAction) -> Vec<OsString> {
                 args.push(OsString::from("--json"));
             }
         }
+        BotsAction::Profile { action } => {
+            args.push(OsString::from("profile"));
+            match action {
+                ProfileCliAction::List { state_dir, json } => {
+                    args.push(OsString::from("list"));
+                    push_state_dir_and_json(&mut args, state_dir, json);
+                }
+                ProfileCliAction::Create {
+                    slug,
+                    state_dir,
+                    json,
+                } => {
+                    args.push(OsString::from("create"));
+                    args.push(OsString::from(slug));
+                    push_state_dir_and_json(&mut args, state_dir, json);
+                }
+                ProfileCliAction::Transfer {
+                    from,
+                    to,
+                    path,
+                    receipt_file,
+                    verify_key_hex,
+                    state_dir,
+                    json,
+                } => {
+                    args.push(OsString::from("transfer"));
+                    args.push(OsString::from(from));
+                    args.push(OsString::from(to));
+                    args.push(OsString::from(path));
+                    args.push(OsString::from("--receipt-file"));
+                    args.push(receipt_file.into_os_string());
+                    args.push(OsString::from("--verify-key-hex"));
+                    args.push(OsString::from(verify_key_hex));
+                    push_state_dir_and_json(&mut args, state_dir, json);
+                }
+            }
+        }
+        BotsAction::Memory { action } => {
+            args.push(OsString::from("memory"));
+            match action {
+                MemoryCliAction::List {
+                    profile,
+                    min_rank,
+                    state_dir,
+                    json,
+                } => {
+                    args.push(OsString::from("list"));
+                    args.push(OsString::from(profile));
+                    if let Some(rank) = min_rank {
+                        args.push(OsString::from("--min-rank"));
+                        args.push(OsString::from(rank.to_string()));
+                    }
+                    push_state_dir_and_json(&mut args, state_dir, json);
+                }
+                MemoryCliAction::Promote {
+                    profile,
+                    entry_id,
+                    receipt_file,
+                    verify_key_hex,
+                    state_dir,
+                    json,
+                } => {
+                    args.push(OsString::from("promote"));
+                    args.push(OsString::from(profile));
+                    args.push(OsString::from(entry_id));
+                    args.push(OsString::from("--receipt-file"));
+                    args.push(receipt_file.into_os_string());
+                    args.push(OsString::from("--verify-key-hex"));
+                    args.push(OsString::from(verify_key_hex));
+                    push_state_dir_and_json(&mut args, state_dir, json);
+                }
+            }
+        }
+        BotsAction::Routine { action } => {
+            args.push(OsString::from("routine"));
+            match action {
+                RoutineCliAction::Status {
+                    profile,
+                    state_dir,
+                    json,
+                } => {
+                    args.push(OsString::from("status"));
+                    args.push(OsString::from(profile));
+                    push_state_dir_and_json(&mut args, state_dir, json);
+                }
+                RoutineCliAction::Resume {
+                    profile,
+                    run_id,
+                    state_dir,
+                    json,
+                } => {
+                    args.push(OsString::from("resume"));
+                    args.push(OsString::from(profile));
+                    args.push(OsString::from(run_id));
+                    push_state_dir_and_json(&mut args, state_dir, json);
+                }
+                RoutineCliAction::Reconcile {
+                    profile,
+                    intent_id,
+                    outcome,
+                    state_dir,
+                    json,
+                } => {
+                    args.push(OsString::from("reconcile"));
+                    args.push(OsString::from(profile));
+                    args.push(OsString::from(intent_id));
+                    args.push(OsString::from("--outcome"));
+                    args.push(OsString::from(outcome.as_cli_str()));
+                    push_state_dir_and_json(&mut args, state_dir, json);
+                }
+            }
+        }
+        BotsAction::Webhook { action } => {
+            args.push(OsString::from("webhook"));
+            match action {
+                WebhookCliAction::List {
+                    profile,
+                    state_dir,
+                    json,
+                } => {
+                    args.push(OsString::from("list"));
+                    args.push(OsString::from(profile));
+                    push_state_dir_and_json(&mut args, state_dir, json);
+                }
+                WebhookCliAction::Dlq {
+                    profile,
+                    limit,
+                    state_dir,
+                    json,
+                } => {
+                    args.push(OsString::from("dlq"));
+                    args.push(OsString::from(profile));
+                    args.push(OsString::from("--limit"));
+                    args.push(OsString::from(limit.to_string()));
+                    push_state_dir_and_json(&mut args, state_dir, json);
+                }
+            }
+        }
     }
     args
 }
 
-pub fn handle_bots_command(action: BotsAction) -> ExitCode {
+fn push_state_dir_and_json(args: &mut Vec<OsString>, state_dir: Option<PathBuf>, json: bool) {
+    if let Some(dir) = state_dir {
+        args.push(OsString::from("--state-dir"));
+        args.push(dir.into_os_string());
+    }
+    if json {
+        args.push(OsString::from("--json"));
+    }
+}
+
+pub(crate) fn run_srx_bots_argv(argv: &[OsString]) -> ExitCode {
     let bin = match crate::drill::resolve_sibling_bin("srx-bots", None) {
         Ok(Some(path)) => path,
         Ok(None) => {
@@ -174,10 +471,9 @@ pub fn handle_bots_command(action: BotsAction) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let argv = build_argv(action);
     match Command::new(&bin)
         .env_clear()
-        .args(&argv)
+        .args(argv)
         .stdin(Stdio::null())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
@@ -198,4 +494,15 @@ pub fn handle_bots_command(action: BotsAction) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+pub fn handle_bots_subcommand(sub: &str, state_dir: Option<PathBuf>, json: bool) -> ExitCode {
+    let mut argv = vec![OsString::from(sub)];
+    push_state_dir_and_json(&mut argv, state_dir, json);
+    run_srx_bots_argv(&argv)
+}
+
+pub fn handle_bots_command(action: BotsAction) -> ExitCode {
+    let argv = build_argv(action);
+    run_srx_bots_argv(&argv)
 }

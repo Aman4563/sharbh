@@ -5,9 +5,9 @@
 use srx_proto::rpc_kind::{
     ACP_RANGE_END, ACP_RANGE_START, CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST,
     CMD_LLM_POOL_HYDRATE, CMD_LLM_POOL_SYNC, CMD_POOL_ACTION, CMD_POOL_STATUS, CMD_PRESSURE_UPDATE,
-    CMD_QUOTA_SUMMARY, DAP_RANGE_END, DAP_RANGE_START, LSP_RANGE_END, LSP_RANGE_START,
-    MCP_EXT_RANGE_END, MCP_EXT_RANGE_START, SCIP_RANGE_END, SCIP_RANGE_START, SWARM_LOOP_START,
-    SWARM_WORK_DISPATCH,
+    CMD_PTC_RESUME, CMD_QUOTA_SUMMARY, DAP_RANGE_END, DAP_RANGE_START, LSP_RANGE_END,
+    LSP_RANGE_START, MCP_EXT_RANGE_END, MCP_EXT_RANGE_START, SCIP_RANGE_END, SCIP_RANGE_START,
+    SWARM_LOOP_START, SWARM_WORK_DISPATCH,
 };
 use srx_proto::{
     CMD_COLLAB_FOLLOW, CMD_COLLAB_JOIN, CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS,
@@ -41,6 +41,8 @@ const DEBUG_LANE_PERMITS: u16 = 2;
 const AGENT_LANE_PERMITS: u16 = 4;
 /// Concurrent lazy `srx-index serve` graph RPCs isolated from `Serial`.
 const INDEX_LANE_PERMITS: u16 = 2;
+/// Concurrent durable bot/routine resume RPCs isolated from `Serial` (`design/bots.md`).
+const ROUTINE_LANE_PERMITS: u16 = 2;
 
 /// The lane that admits one RPC kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +77,8 @@ pub(crate) enum Lane {
     Debug,
     /// Concurrent ACP agent turn operations isolated from `Serial` (`ADR-0035`).
     Agent,
+    /// Concurrent durable routine resume operations isolated from `Serial` (`design/bots.md`).
+    Routine,
 }
 
 impl Lane {
@@ -98,6 +102,7 @@ impl Lane {
             | CMD_WORKTREE_DIFF_SUMMARY
             | CMD_WORKTREE_DIFF_FILE => Self::Git,
             SWARM_WORK_DISPATCH | SWARM_LOOP_START => Self::Swarm,
+            CMD_PTC_RESUME => Self::Routine,
             CMD_SESSION_LIST | CMD_SESSION_READ | CMD_SESSION_WRITE | CMD_SESSION_RESIZE => {
                 Self::Pty
             }
@@ -134,6 +139,7 @@ pub(crate) struct RpcLanes {
     lsp: Arc<Semaphore>,
     debug: Arc<Semaphore>,
     agent: Arc<Semaphore>,
+    routine: Arc<Semaphore>,
 }
 
 impl RpcLanes {
@@ -151,6 +157,7 @@ impl RpcLanes {
             lsp: Arc::new(Semaphore::new(usize::from(LSP_LANE_PERMITS))),
             debug: Arc::new(Semaphore::new(usize::from(DEBUG_LANE_PERMITS))),
             agent: Arc::new(Semaphore::new(usize::from(AGENT_LANE_PERMITS))),
+            routine: Arc::new(Semaphore::new(usize::from(ROUTINE_LANE_PERMITS))),
         }
     }
 
@@ -168,6 +175,7 @@ impl RpcLanes {
             Lane::Lsp => &self.lsp,
             Lane::Debug => &self.debug,
             Lane::Agent => &self.agent,
+            Lane::Routine => &self.routine,
         }
     }
 
@@ -188,6 +196,7 @@ impl RpcLanes {
             (&self.lsp, LSP_LANE_PERMITS),
             (&self.debug, DEBUG_LANE_PERMITS),
             (&self.agent, AGENT_LANE_PERMITS),
+            (&self.routine, ROUTINE_LANE_PERMITS),
         ];
         let mut held = Vec::with_capacity(lanes.len());
         let _ = tokio::time::timeout(budget, async {
@@ -259,6 +268,7 @@ mod tests {
             (DAP_RANGE_END, Lane::Debug),
             (ACP_RANGE_START, Lane::Agent),
             (ACP_RANGE_END, Lane::Agent),
+            (CMD_PTC_RESUME, Lane::Routine),
             (srx_proto::CMD_OUTLINER_PATCH_FILE, Lane::Serial),
             (srx_proto::CMD_WHITEBOARD_LOAD, Lane::Serial),
             (srx_proto::CMD_WHITEBOARD_PATCH, Lane::Serial),
@@ -333,5 +343,31 @@ mod tests {
         );
         assert!(lanes.semaphore(Lane::Mcp).is_closed());
         assert!(lanes.semaphore(Lane::Control).is_closed());
+        assert!(lanes.semaphore(Lane::Routine).is_closed());
+    }
+
+    #[test]
+    fn routine_lane_does_not_block_serial_lane() {
+        let lanes = RpcLanes::new();
+        let serial_permit = lanes
+            .semaphore(Lane::Serial)
+            .try_acquire()
+            .unwrap_or_else(|e| panic!("serial permit: {e}"));
+        let r1 = lanes
+            .semaphore(Lane::Routine)
+            .try_acquire()
+            .unwrap_or_else(|e| panic!("routine permit 1: {e}"));
+        let r2 = lanes
+            .semaphore(Lane::Routine)
+            .try_acquire()
+            .unwrap_or_else(|e| panic!("routine permit 2: {e}"));
+        assert!(lanes.semaphore(Lane::Routine).try_acquire().is_err());
+        drop(serial_permit);
+        // Holding both Routine permits must not block Serial.
+        let _serial_again = lanes
+            .semaphore(Lane::Serial)
+            .try_acquire()
+            .unwrap_or_else(|e| panic!("serial while routine full: {e}"));
+        drop((r1, r2));
     }
 }

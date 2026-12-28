@@ -112,3 +112,81 @@ fn cli_bots_import_and_verify_webhook_json() -> Result<(), Box<dyn std::error::E
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn cli_bots_phase1_profile_routine_webhook_diag_and_doctor()
+-> Result<(), Box<dyn std::error::Error>> {
+    let bin = env!("CARGO_BIN_EXE_srx");
+    let dir = temp_dir("phase1")?;
+
+    let create_out = Command::new(bin)
+        .args(["bots", "profile", "create", "client-a", "--state-dir"])
+        .arg(&dir)
+        .arg("--json")
+        .output()?;
+    assert!(
+        create_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&create_out.stderr)
+    );
+    let created: Value = serde_json::from_slice(&create_out.stdout)?;
+    assert_eq!(created["slug"].as_str(), Some("client-a"));
+
+    let list_out = Command::new(bin)
+        .args(["bots", "profile", "list", "--state-dir"])
+        .arg(&dir)
+        .arg("--json")
+        .output()?;
+    assert!(list_out.status.success());
+    let listed: Value = serde_json::from_slice(&list_out.stdout)?;
+    assert_eq!(listed.as_array().map(Vec::len), Some(1));
+
+    let routine_out = Command::new(bin)
+        .args(["bots", "routine", "status", "client-a", "--state-dir"])
+        .arg(&dir)
+        .arg("--json")
+        .output()?;
+    assert!(routine_out.status.success());
+    let routine_val: Value = serde_json::from_slice(&routine_out.stdout)?;
+    assert_eq!(routine_val["total_intents"].as_u64(), Some(0));
+
+    let dlq_out = Command::new(bin)
+        .args(["bots", "webhook", "dlq", "client-a", "--state-dir"])
+        .arg(&dir)
+        .arg("--json")
+        .output()?;
+    assert!(dlq_out.status.success());
+    let dlq_val: Value = serde_json::from_slice(&dlq_out.stdout)?;
+    assert_eq!(dlq_val["dlq"].as_array().map(Vec::len), Some(0));
+
+    let diag_out = Command::new(bin)
+        .args(["diag", "bots", "--state-dir"])
+        .arg(&dir)
+        .arg("--json")
+        .output()?;
+    assert!(
+        diag_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&diag_out.stderr)
+    );
+    let diag_val: Value = serde_json::from_slice(&diag_out.stdout)?;
+    assert_eq!(diag_val["profile_count"].as_u64(), Some(1));
+    assert_eq!(diag_val["dlq_total"].as_u64(), Some(0));
+
+    let doctor_out = Command::new(bin)
+        .args(["doctor", "--bots", "--state-dir"])
+        .arg(&dir)
+        .arg("--json")
+        .output()?;
+    assert!(
+        doctor_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&doctor_out.stderr)
+    );
+    let doctor_val: Value = serde_json::from_slice(&doctor_out.stdout)?;
+    assert_eq!(doctor_val["ok"].as_bool(), Some(true));
+    assert_eq!(doctor_val["profile_count"].as_u64(), Some(1));
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

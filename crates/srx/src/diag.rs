@@ -34,6 +34,13 @@ pub enum DiagAction {
         #[arg(long)]
         via_daemon: bool,
     },
+    /// Print bot profile count, DLQ depth, and ambiguous-intent counters.
+    Bots {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Strict-allowlist diagnostic payload safe for operator review before air-gap transfer.
@@ -439,6 +446,14 @@ pub fn cmd_diag(action: DiagAction) -> Result<(), String> {
                 println!("{serialized}");
             }
             Ok(())
+        }
+        DiagAction::Bots { state_dir, json } => {
+            let code = crate::bots::handle_bots_subcommand("diag", state_dir, json);
+            if code == std::process::ExitCode::SUCCESS {
+                Ok(())
+            } else {
+                Err("srx-bots diag failed".to_owned())
+            }
         }
     }
 }

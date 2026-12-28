@@ -33,6 +33,8 @@ pub struct DoctorArgs {
     #[arg(long)]
     pub identity: bool,
     #[arg(long)]
+    pub bots: bool,
+    #[arg(long)]
     pub state_dir: Option<PathBuf>,
     /// Emit a `< 4 MiB` metadata-only diagnostic bundle (requires `--redact`).
     #[arg(long)]

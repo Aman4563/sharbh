@@ -2022,6 +2022,12 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                         );
                     }
                     Ok(ExitCode::SUCCESS)
+                } else if args.bots {
+                    Ok(bots::handle_bots_subcommand(
+                        "doctor",
+                        args.state_dir,
+                        args.json,
+                    ))
                 } else if args.airgap {
                     Ok(airgap::cmd_doctor_airgap(
                         args.json,

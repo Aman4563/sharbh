@@ -5,6 +5,7 @@
 
 pub mod antigravity;
 pub mod blob;
+pub mod bots;
 pub mod collab;
 pub mod delta;
 pub mod identity;
@@ -1123,6 +1124,8 @@ pub struct DaemonRuntime {
     pub(crate) ag_settings: Mutex<srx_proto::AntigravitySettingsDto>,
     pub(crate) delta_state: Mutex<delta::DeltaDaemonState>,
     pub(crate) collab_state: Mutex<collab::CollabDaemonState>,
+    pub(crate) bot_proxies: Mutex<bots::LazyProfileProxyPool>,
+    pub(crate) routine_workers: Mutex<bots::RoutineWorkerPool>,
     wait_broker: Mutex<WaitHandleBroker>,
     org_quorum_roots: Mutex<BTreeMap<String, OrgQuorumTrustRoot>>,
     org_quorum_pending: Mutex<BTreeMap<String, PendingOrgRotation>>,
@@ -1281,6 +1284,12 @@ impl Drop for DaemonRuntime {
         }
         if let Ok(mut csup) = self.collab_state.lock() {
             csup.stop_worker();
+        }
+        if let Ok(mut bp) = self.bot_proxies.lock() {
+            bp.stop_all();
+        }
+        if let Ok(mut rw) = self.routine_workers.lock() {
+            rw.stop_all();
         }
         let _ = self
             .blob
@@ -1485,6 +1494,8 @@ impl DaemonRuntime {
             config,
             delta_state: Mutex::new(delta_state),
             collab_state: Mutex::new(collab::CollabDaemonState::default()),
+            bot_proxies: Mutex::new(bots::LazyProfileProxyPool::new()),
+            routine_workers: Mutex::new(bots::RoutineWorkerPool::new()),
             axes,
             client_sock,
             worker_sock,
