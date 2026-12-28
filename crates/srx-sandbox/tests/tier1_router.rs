@@ -150,6 +150,69 @@ fn apple_container_pin_and_cow_writeback_reject_tamper_and_escapes() -> TestResu
     Ok(())
 }
 
+#[test]
+fn tier1_rejects_empty_zero_digest_world_writable_and_protected_writeback() -> TestResult {
+    let dir = std::env::temp_dir().join(format!("srx-t1-hard-{}", unique_tag()));
+    fs::create_dir_all(&dir)?;
+
+    let empty_bin = dir.join("empty-container");
+    fs::write(&empty_bin, b"")?;
+    let empty_hex = sha256_hex_lower(b"");
+    assert!(
+        AppleContainerSandboxConfig {
+            binary_path: empty_bin,
+            expected_sha256_hex: empty_hex,
+        }
+        .verify_pinned_binary()
+        .is_err()
+    );
+
+    let bin = dir.join("container");
+    let body = b"mock-container-cli-v2";
+    fs::write(&bin, body)?;
+    assert!(
+        AppleContainerSandboxConfig {
+            binary_path: bin.clone(),
+            expected_sha256_hex: "00".repeat(32),
+        }
+        .verify_pinned_binary()
+        .is_err()
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o666))?;
+        assert!(
+            AppleContainerSandboxConfig {
+                binary_path: bin,
+                expected_sha256_hex: sha256_hex_lower(body),
+            }
+            .verify_pinned_binary()
+            .is_err()
+        );
+    }
+
+    for bad in [
+        ".",
+        ".git/config",
+        ".git/hooks/pre-commit",
+        ".githooks/pre-commit",
+        ".srx/config.toml",
+        "src\\lib.rs",
+        " src/lib.rs",
+    ] {
+        assert!(
+            validate_cow_writeback_paths(&dir, &[bad]).is_err(),
+            "expected writeback rejection for {bad:?}"
+        );
+    }
+    assert!(validate_cow_writeback_paths(&dir, &["src/a.rs", "src/a.rs"]).is_err());
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn mandrh_rpc_router_checks_0600_socket_and_memory_fork_flag() -> TestResult {

@@ -6,6 +6,7 @@ use crate::{
 };
 use sha2::{Digest, Sha256};
 use srx_proto::{EgressTier, SandboxTier, is_invisible_or_control};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -13,6 +14,10 @@ use subtle::ConstantTimeEq;
 
 /// Maximum pinned external container CLI binary size read for SHA-256 verification (`256 MiB`).
 pub const MAX_PINNED_TIER1_BINARY_BYTES: u64 = 256 * 1024 * 1024;
+/// Maximum number of relative paths accepted in one CoW writeback validation batch.
+pub const MAX_COW_WRITEBACK_PATHS: usize = 4_096;
+/// Maximum UTF-8 byte length permitted for one CoW writeback relative path.
+pub const MAX_COW_WRITEBACK_PATH_BYTES: usize = 1_024;
 
 /// Configuration for optional Linux `Mandrh` Firecracker host RPC backend (`0x0D90..=0x0D98`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,10 +33,12 @@ impl MandrhRpcSandboxConfig {
         #[cfg(unix)]
         {
             use srx_proto::{LocalIpcTransport, PeerEvidence, UnixUdsTransport};
-            use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+            use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
             use std::os::unix::net::UnixStream;
 
             validate_abs_clean_path(&self.socket_path, "Mandrh socket path")?;
+            let expected_uid = crate::current_euid()
+                .map_err(|e| SandboxError::PolicyDenied(format!("current_euid failed: {e}")))?;
             let meta = fs::symlink_metadata(&self.socket_path).map_err(|e| {
                 SandboxError::HelperSpawnFailed(format!("stat Mandrh socket failed: {e}"))
             })?;
@@ -40,17 +47,21 @@ impl MandrhRpcSandboxConfig {
                     "Mandrh RPC endpoint must be a non-symlink Unix socket".to_owned(),
                 ));
             }
-            let mode = meta.permissions().mode() & 0o777;
+            let mode = meta.permissions().mode() & 0o7777;
             if mode != 0o600 {
                 return Err(SandboxError::PolicyDenied(format!(
                     "Mandrh RPC socket must have mode 0600, found {mode:#o}"
                 )));
             }
+            if meta.uid() != expected_uid {
+                return Err(SandboxError::PolicyDenied(format!(
+                    "Mandrh socket owner uid {} mismatches euid {expected_uid}",
+                    meta.uid()
+                )));
+            }
             let stream = UnixStream::connect(&self.socket_path).map_err(|e| {
                 SandboxError::HelperSpawnFailed(format!("connect Mandrh socket failed: {e}"))
             })?;
-            let expected_uid = crate::current_euid()
-                .map_err(|e| SandboxError::PolicyDenied(format!("current_euid failed: {e}")))?;
             let peer_uid = match UnixUdsTransport.query_peer_evidence(&stream) {
                 Ok(PeerEvidence::Linux { uid, .. } | PeerEvidence::MacOs { uid, .. }) => uid,
                 Ok(other) => {
@@ -94,12 +105,25 @@ impl AppleContainerSandboxConfig {
     pub fn verify_pinned_binary(&self) -> Result<(), SandboxError> {
         validate_abs_clean_path(&self.binary_path, "apple/containerization binary path")?;
         let expected_bytes = decode_hex_32_lower(&self.expected_sha256_hex)?;
-        let meta = fs::symlink_metadata(&self.binary_path).map_err(|e| {
-            SandboxError::HelperSpawnFailed(format!("stat container binary failed: {e}"))
+        if expected_bytes == [0u8; 32] {
+            return Err(SandboxError::PolicyDenied(
+                "apple/containerization expected SHA-256 must be non-zero".to_owned(),
+            ));
+        }
+        let mut file = srx_sys::open_regular_read_nofollow(&self.binary_path).map_err(|e| {
+            SandboxError::PolicyDenied(format!("open container binary failed: {e}"))
         })?;
-        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        let meta = file.metadata().map_err(|e| {
+            SandboxError::HelperSpawnFailed(format!("fstat container binary failed: {e}"))
+        })?;
+        if !meta.file_type().is_file() {
             return Err(SandboxError::PolicyDenied(
                 "apple/containerization binary must be a non-symlink regular file".to_owned(),
+            ));
+        }
+        if meta.len() == 0 {
+            return Err(SandboxError::PolicyDenied(
+                "apple/containerization binary must not be empty".to_owned(),
             ));
         }
         if meta.len() > MAX_PINNED_TIER1_BINARY_BYTES {
@@ -108,17 +132,31 @@ impl AppleContainerSandboxConfig {
                 limit: MAX_PINNED_TIER1_BINARY_BYTES,
             });
         }
-        let mut file = fs::File::open(&self.binary_path).map_err(|e| {
-            SandboxError::HelperSpawnFailed(format!("open container binary failed: {e}"))
-        })?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if (meta.permissions().mode() & 0o002) != 0 {
+                return Err(SandboxError::PolicyDenied(
+                    "apple/containerization binary must not be world-writable".to_owned(),
+                ));
+            }
+        }
         let mut hasher = Sha256::new();
         let mut buf = [0u8; 8 * 1024];
+        let mut total_read = 0u64;
         loop {
             let n = file.read(&mut buf).map_err(|e| {
                 SandboxError::HelperSpawnFailed(format!("read container binary failed: {e}"))
             })?;
             if n == 0 {
                 break;
+            }
+            total_read = total_read.saturating_add(n as u64);
+            if total_read > MAX_PINNED_TIER1_BINARY_BYTES {
+                return Err(SandboxError::BodyTooLarge {
+                    actual: total_read,
+                    limit: MAX_PINNED_TIER1_BINARY_BYTES,
+                });
             }
             hasher.update(&buf[..n]);
         }
@@ -138,15 +176,23 @@ pub fn validate_cow_writeback_paths(
     worktree_root: &Path,
     rel_paths: &[&str],
 ) -> Result<Vec<PathBuf>, SandboxError> {
+    if rel_paths.len() > MAX_COW_WRITEBACK_PATHS {
+        return Err(SandboxError::PolicyDenied(format!(
+            "CoW writeback path count exceeds {MAX_COW_WRITEBACK_PATHS}"
+        )));
+    }
     let canon_root = fs::canonicalize(worktree_root).map_err(|e| {
         SandboxError::PolicyDenied(format!("canonicalize worktree_root failed: {e}"))
     })?;
     let mut resolved = Vec::with_capacity(rel_paths.len());
+    let mut seen = BTreeSet::new();
     for raw in rel_paths {
-        if raw.trim().is_empty()
+        if raw.is_empty()
+            || raw.len() > MAX_COW_WRITEBACK_PATH_BYTES
+            || raw.trim() != *raw
             || raw.chars().any(is_invisible_or_control)
             || raw.starts_with('/')
-            || raw.starts_with('\\')
+            || raw.contains('\\')
         {
             return Err(SandboxError::PolicyDenied(format!(
                 "invalid CoW writeback path: {raw}"
@@ -154,12 +200,29 @@ pub fn validate_cow_writeback_paths(
         }
         let rel = Path::new(raw);
         if rel.is_absolute()
-            || rel
-                .components()
-                .any(|c| matches!(c, Component::ParentDir | Component::Prefix(_)))
+            || rel.components().any(|c| {
+                matches!(
+                    c,
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                )
+            })
         {
             return Err(SandboxError::PolicyDenied(format!(
                 "CoW writeback path escapes worktree root: {raw}"
+            )));
+        }
+        let Some(first_normal) = rel.components().find_map(|c| match c {
+            Component::Normal(s) => Some(s),
+            _ => None,
+        }) else {
+            return Err(SandboxError::PolicyDenied(format!(
+                "CoW writeback path must contain a normal component: {raw}"
+            )));
+        };
+        let first_lower = first_normal.to_string_lossy().to_ascii_lowercase();
+        if matches!(first_lower.as_str(), ".git" | ".githooks" | ".srx") {
+            return Err(SandboxError::PolicyDenied(format!(
+                "CoW writeback path targets protected directory: {raw}"
             )));
         }
         let candidate = canon_root.join(rel);
@@ -175,7 +238,14 @@ pub fn validate_cow_writeback_paths(
                 )));
             }
         }
-        if candidate.exists() {
+        let final_path = if let Ok(meta) = fs::symlink_metadata(&candidate) {
+            if meta.file_type().is_symlink()
+                || !(meta.file_type().is_file() || meta.file_type().is_dir())
+            {
+                return Err(SandboxError::PolicyDenied(format!(
+                    "CoW writeback target must be a regular file or directory: {raw}"
+                )));
+            }
             let canon_dst = fs::canonicalize(&candidate).map_err(|e| {
                 SandboxError::PolicyDenied(format!("canonicalize writeback target failed: {e}"))
             })?;
@@ -184,10 +254,16 @@ pub fn validate_cow_writeback_paths(
                     "CoW writeback target escapes worktree root: {raw}"
                 )));
             }
-            resolved.push(canon_dst);
+            canon_dst
         } else {
-            resolved.push(candidate);
+            candidate
+        };
+        if !seen.insert(final_path.clone()) {
+            return Err(SandboxError::PolicyDenied(format!(
+                "duplicate CoW writeback path: {raw}"
+            )));
         }
+        resolved.push(final_path);
     }
     Ok(resolved)
 }
