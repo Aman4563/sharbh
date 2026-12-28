@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1021 (7 manual source-level audits + 1014 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 561 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1029 (7 manual source-level audits + 1022 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 569 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 39 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1232,3 +1232,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Argo CD Image Updater | [argocd-image-updater](./argocd-image-updater/README.md) | Open-source, **Apache-2.0** *(automated Argo CD image updater)* | **Interop** |
 | chart-testing (ct) | [chart-testing](./chart-testing/README.md) | Open-source, **Apache-2.0** *(Helm chart CI lint & test CLI)* | **Interop** |
 | Gateway API Inference Extension | [gateway-api-inference-extension](./gateway-api-inference-extension/README.md) | Open-source, **Apache-2.0** *(Gateway API LLM routing extension)* | **Interop** |
+| postgres_exporter | [postgres-exporter](./postgres-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus PostgreSQL exporter)* | **Interop** |
+| mysqld_exporter | [mysqld-exporter](./mysqld-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus MySQL/MariaDB exporter)* | **Interop** |
+| snmp_exporter | [snmp-exporter](./snmp-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus SNMP exporter & MIB generator)* | **Interop** |
+| helm-secrets | [helm-secrets](./helm-secrets/README.md) | Open-source, **Apache-2.0** *(Helm sops/backend secret plugin)* | **Interop** |
+| k6-operator | [k6-operator](./k6-operator/README.md) | Open-source, **Apache-2.0** *(distributed k6 load-testing operator)* | **Interop** |
+| Whereabouts | [whereabouts](./whereabouts/README.md) | Open-source, **Apache-2.0** *(cluster-wide CNI IPAM plugin)* | **Interop** |
+| idpbuilder | [idpbuilder](./idpbuilder/README.md) | Open-source, **Apache-2.0** *(local kind-based IDP bootstrapper CLI)* | **Interop** |
+| NATS NACK Controller | [nack](./nack/README.md) | Open-source, **Apache-2.0** *(NATS JetStream Kubernetes controller)* | **Interop** |
