@@ -117,6 +117,8 @@ impl TerminalCursorTracker {
 mod tests {
     use super::*;
 
+    static COUNTER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn resp(
         generation: u64,
         oldest_available_seq: u64,
@@ -140,6 +142,7 @@ mod tests {
 
     #[test]
     fn first_read_adopts_generation_without_reset() {
+        let _guard = COUNTER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let before = pty_cursor_resync_total();
         let mut t = TerminalCursorTracker::new();
         let u = t.apply(&resp(42, 10, 12, true, "hello", true, None));
@@ -181,6 +184,7 @@ mod tests {
 
     #[test]
     fn reset_precedence_and_counter_delta() {
+        let _guard = COUNTER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let before = pty_cursor_resync_total();
         let mut t = TerminalCursorTracker::new();
         assert_eq!(
