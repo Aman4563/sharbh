@@ -447,3 +447,255 @@ fn plugin_rpc_ui_slot_patch_list_and_five_fault_quarantine_eviction()
     let _ = std::fs::remove_dir_all(&workspace);
     Ok(())
 }
+
+#[test]
+fn plugin_crl_gossip_ingest_enforces_tofu_pin_preserves_tuf_root_and_rejects_bad_clock()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ed25519_dalek::SigningKey;
+    use srx_kernel::collab::{PluginCrlGossipEnvelope, sign_plugin_crl_gossip};
+    use srx_proto::{
+        PluginCrlGossipIngestReq, PluginCrlGossipIngestResp, PluginUiSlotListResp,
+        PluginUiSlotPatchReq, UiSlotNode, UiSlotTree,
+    };
+    use srx_store::{KernelStore, PluginTapRecord};
+
+    let state_dir = temp_dir("crl-gossip-pin-state");
+    let workspace = temp_dir("crl-gossip-pin-ws");
+    let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+
+    let install_req = PluginInstallReq {
+        plugin_id: "acme/gossip-demo".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "ab".repeat(32)),
+        manifest_jcs_sha256: format!("sha256:{}", "cd".repeat(32)),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::VerifiedArtifact,
+        license_spdx: "MIT".to_owned(),
+        source_uri: "file:///tmp/acme-gossip-demo".to_owned(),
+        tap_id: None,
+        activate: true,
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_INSTALL, &install_req)?,
+    )?;
+    let slot = UiSlotTree {
+        schema_version: 1,
+        plugin_id: "acme/gossip-demo".to_owned(),
+        slot_id: "status".to_owned(),
+        title: "Gossip Demo".to_owned(),
+        nodes: vec![UiSlotNode::Text("Active".to_owned())],
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(
+            rpc_kind::PLUGIN_UI_SLOT_PATCH,
+            &PluginUiSlotPatchReq {
+                plugin_id: "acme/gossip-demo".to_owned(),
+                slot,
+            },
+        )?,
+    )?;
+
+    let hex_key = |k: &SigningKey| -> String {
+        k.verifying_key()
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let key_a = SigningKey::from_bytes(&[0x11; 32]);
+    let key_b = SigningKey::from_bytes(&[0x22; 32]);
+    let pub_a_hex = hex_key(&key_a);
+    let pub_b_hex = hex_key(&key_b);
+    let now_ns = 1_800_000_000_000_000_000i64;
+
+    let make_signed_env = |tap_id: &str,
+                           epoch: u64,
+                           revoked: Vec<String>,
+                           key: &SigningKey|
+     -> Result<String, Box<dyn std::error::Error>> {
+        let mut env = PluginCrlGossipEnvelope {
+            tap_id: tap_id.to_owned(),
+            epoch,
+            issued_ns: now_ns,
+            expires_ns: now_ns + 3_600 * 1_000_000_000,
+            revoked_plugin_ids: revoked,
+            revoked_bundle_digests: Vec::new(),
+            revoked_signer_pins: Vec::new(),
+            signer_pubkey: [0u8; 32],
+            sshsig_armor: String::new(),
+        };
+        sign_plugin_crl_gossip(&mut env, key)?;
+        Ok(serde_json::to_string(&env)?)
+    };
+
+    let env_e1_a = make_signed_env("hub-pin", 1, Vec::new(), &key_a)?;
+
+    // Scope 1: reject bad clocks and Worker plane, pin epoch 1 (key A), reject spoofed key B.
+    for bad_now in [0i64, -1i64] {
+        let bad_req = PluginCrlGossipIngestReq {
+            tap_id: "hub-pin".to_owned(),
+            trusted_pubkey_hex: pub_a_hex.clone(),
+            envelope_json: env_e1_a.clone(),
+            now_ns: Some(bad_now),
+        };
+        assert!(
+            rt.handle_rpc(
+                SocketPlane::Client,
+                &make_env(rpc_kind::PLUGIN_CRL_GOSSIP_INGEST, &bad_req)?
+            )
+            .is_err(),
+            "expected non-positive now_ns={bad_now} to fail"
+        );
+    }
+
+    let e1_req = PluginCrlGossipIngestReq {
+        tap_id: "hub-pin".to_owned(),
+        trusted_pubkey_hex: pub_a_hex.clone(),
+        envelope_json: env_e1_a,
+        now_ns: Some(now_ns + 10),
+    };
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Worker,
+            &make_env(rpc_kind::PLUGIN_CRL_GOSSIP_INGEST, &e1_req)?
+        )
+        .is_err()
+    );
+
+    let (e1_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_CRL_GOSSIP_INGEST, &e1_req)?,
+    )?;
+    let e1_resp: PluginCrlGossipIngestResp = serde_json::from_slice(&e1_bytes)?;
+    assert_eq!(e1_resp.epoch, 1);
+
+    let env_e2_b = make_signed_env("hub-pin", 2, vec!["acme/gossip-demo".to_owned()], &key_b)?;
+    let e2_b_req = PluginCrlGossipIngestReq {
+        tap_id: "hub-pin".to_owned(),
+        trusted_pubkey_hex: pub_b_hex,
+        envelope_json: env_e2_b,
+        now_ns: Some(now_ns + 20),
+    };
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &make_env(rpc_kind::PLUGIN_CRL_GOSSIP_INGEST, &e2_b_req)?
+        )
+        .is_err()
+    );
+    assert!(!rt.is_plugin_cancelled("acme/gossip-demo"));
+    drop(rt);
+
+    // Scope 2: verify TOFU pin & unchanged epoch, then seed a sha256: TUF tap root.
+    let tuf_root = format!("sha256:{}", "ef".repeat(32));
+    {
+        let kernel = KernelStore::open(&state_dir.join("srx-kernel.db"))?;
+        let pinned_tap = kernel
+            .get_plugin_tap("hub-pin")?
+            .ok_or("expected hub-pin tap to exist")?;
+        assert_eq!(pinned_tap.trust_root_sha256, pub_a_hex);
+        assert_eq!(pinned_tap.crl_epoch, 1);
+
+        kernel.upsert_plugin_tap(&PluginTapRecord {
+            tap_id: "hub-tuf".to_owned(),
+            root_version: 3,
+            snapshot_version: 4,
+            timestamp_version: 5,
+            crl_epoch: 1,
+            last_verified_ns: now_ns,
+            crl_expires_ns: now_ns + 1_000,
+            trust_root_sha256: tuf_root.clone(),
+        })?;
+    }
+
+    // Scope 3: reopen daemon, attach slot, revoke via key A (uppercase), and update hub-tuf.
+    let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+    let slot = UiSlotTree {
+        schema_version: 1,
+        plugin_id: "acme/gossip-demo".to_owned(),
+        slot_id: "status".to_owned(),
+        title: "Gossip Demo".to_owned(),
+        nodes: vec![UiSlotNode::Text("Active".to_owned())],
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(
+            rpc_kind::PLUGIN_UI_SLOT_PATCH,
+            &PluginUiSlotPatchReq {
+                plugin_id: "acme/gossip-demo".to_owned(),
+                slot,
+            },
+        )?,
+    )?;
+
+    let env_e2_a = make_signed_env("hub-pin", 2, vec!["acme/gossip-demo".to_owned()], &key_a)?;
+    let e2_a_req = PluginCrlGossipIngestReq {
+        tap_id: "hub-pin".to_owned(),
+        trusted_pubkey_hex: pub_a_hex.to_ascii_uppercase(),
+        envelope_json: env_e2_a,
+        now_ns: Some(now_ns + 30),
+    };
+    let (e2_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_CRL_GOSSIP_INGEST, &e2_a_req)?,
+    )?;
+    let e2_resp: PluginCrlGossipIngestResp = serde_json::from_slice(&e2_bytes)?;
+    assert_eq!(e2_resp.epoch, 2);
+    assert_eq!(e2_resp.revocations_recorded, 1);
+    assert_eq!(e2_resp.plugins_revoked, 1);
+    assert!(rt.is_plugin_cancelled("acme/gossip-demo"));
+
+    let (after_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &RpcEnvelope {
+            proto_version: ProtoVersion { major: 1, minor: 0 },
+            kind: rpc_kind::PLUGIN_UI_SLOT_LIST,
+            ext_bytes: Vec::new(),
+            body_bytes: Vec::new(),
+        },
+    )?;
+    let after: PluginUiSlotListResp = serde_json::from_slice(&after_bytes)?;
+    assert!(after.slots.is_empty());
+
+    let env_tuf_e2 = make_signed_env("hub-tuf", 2, Vec::new(), &key_a)?;
+    let tuf_req = PluginCrlGossipIngestReq {
+        tap_id: "hub-tuf".to_owned(),
+        trusted_pubkey_hex: pub_a_hex.clone(),
+        envelope_json: env_tuf_e2,
+        now_ns: Some(now_ns + 40),
+    };
+    let (tuf_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_CRL_GOSSIP_INGEST, &tuf_req)?,
+    )?;
+    let tuf_resp: PluginCrlGossipIngestResp = serde_json::from_slice(&tuf_bytes)?;
+    assert_eq!(tuf_resp.epoch, 2);
+    drop(rt);
+
+    // Scope 4: verify hub-pin epoch/pin and hub-tuf sha256: preservation persisted on disk.
+    {
+        let kernel = KernelStore::open(&state_dir.join("srx-kernel.db"))?;
+        let final_pin = kernel
+            .get_plugin_tap("hub-pin")?
+            .ok_or("expected hub-pin tap to exist")?;
+        assert_eq!(final_pin.trust_root_sha256, pub_a_hex);
+        assert_eq!(final_pin.crl_epoch, 2);
+
+        let updated_tuf = kernel
+            .get_plugin_tap("hub-tuf")?
+            .ok_or("expected hub-tuf tap to exist")?;
+        assert_eq!(updated_tuf.crl_epoch, 2);
+        assert_eq!(updated_tuf.trust_root_sha256, tuf_root);
+    }
+
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&workspace);
+    Ok(())
+}

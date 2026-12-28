@@ -10508,6 +10508,40 @@ impl DaemonRuntime {
         Ok(out)
     }
 
+    fn ct_eq_ascii_lower(a: &str, b: &str) -> bool {
+        let ab = a.as_bytes();
+        let bb = b.as_bytes();
+        if ab.len() != bb.len() {
+            return false;
+        }
+        let mut diff = 0u8;
+        for (&x, &y) in ab.iter().zip(bb.iter()) {
+            diff |= core::hint::black_box(x.to_ascii_lowercase() ^ y.to_ascii_lowercase());
+        }
+        core::hint::black_box(diff) == 0
+    }
+
+    fn resolve_crl_tap_trust_root(
+        existing_trust_root: Option<&str>,
+        pubkey_hex: &str,
+    ) -> Result<String, DaemonError> {
+        let pk = pubkey_hex.to_ascii_lowercase();
+        if let Some(existing) = existing_trust_root
+            && !existing.is_empty()
+        {
+            if existing.starts_with("sha256:") {
+                return Ok(existing.to_owned());
+            }
+            if !Self::ct_eq_ascii_lower(existing, &pk) {
+                return Err(DaemonError::Policy(
+                    "crl gossip pubkey does not match pinned tap trust_root_sha256".to_owned(),
+                ));
+            }
+            return Ok(existing.to_owned());
+        }
+        Ok(pk)
+    }
+
     fn handle_plugin_crl_gossip_ingest(
         &self,
         req: &srx_proto::PluginCrlGossipIngestReq,
@@ -10528,6 +10562,9 @@ impl DaemonRuntime {
                 "CRL gossip envelope tap_id does not match request tap_id".to_owned(),
             ));
         }
+        if req.now_ns.is_some_and(|ts| ts <= 0) {
+            return Err(DaemonError::BadRequest("now_ns must be positive".to_owned()));
+        }
         let now_ns = req.now_ns.unwrap_or_else(|| SystemClock.now_ns());
         srx_kernel::collab::verify_plugin_crl_gossip(&env, &trusted_pubkey, now_ns)
             .map_err(|e| DaemonError::Policy(e.to_string()))?;
@@ -10543,6 +10580,10 @@ impl DaemonRuntime {
             let existing_tap = kernel
                 .get_plugin_tap(&env.tap_id)
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
+            let trust_root_sha256 = Self::resolve_crl_tap_trust_root(
+                existing_tap.as_ref().map(|t| t.trust_root_sha256.as_str()),
+                &req.trusted_pubkey_hex,
+            )?;
             if let Some(ref tap) = existing_tap
                 && env.epoch <= tap.crl_epoch
             {
@@ -10563,7 +10604,7 @@ impl DaemonRuntime {
                     crl_epoch: env.epoch,
                     last_verified_ns: now_ns,
                     crl_expires_ns: env.expires_ns,
-                    trust_root_sha256: req.trusted_pubkey_hex.to_ascii_lowercase(),
+                    trust_root_sha256,
                 })
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
 
