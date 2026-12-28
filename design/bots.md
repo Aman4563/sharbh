@@ -208,9 +208,9 @@ These items stay outside Phase 0 and Lean `v0.2`. Each requires its own follow-o
 
 | Target | Capability | Why Deferred |
 | :--- | :--- | :--- |
-| `v0.3` | Cross-device supervision (`srx-web` and `srx-mobile`) | `MobileApprovalCard` is frozen under `SRX_MOBILE_ABI_VERSION = 1`; `0 B JS` `srx-web` cannot run client-side crypto. Future RFC will append tail variants and specify server-verified `"Edit Before Approve"`. |
-| `v0.3` | `srx-relay` `14 d` `BlindMailbox` webhook buffers | Requires an ingress-sealed arrival receipt design, `> 64 KiB` chunks, and flood-DoS bounds with zero SQLite in `srx-relay`. |
-| `v0.3` | Multi-principal team Spaces and org vaults | `IdLog` tracks one user's devices only. Shared team keys need a dedicated multi-principal membership DAG ADR. |
+| `v0.3` | Cross-device supervision (`srx-web` and `srx-mobile`) | `MobileApprovalCard` is frozen under `SRX_MOBILE_ABI_VERSION = 1`; `0 B JS` `srx-web` cannot run client-side crypto. Specified in [spaces.md](./spaces.md). |
+| `v0.3` | `srx-relay` `14 d` `BlindMailbox` webhook buffers | Requires an ingress-sealed arrival receipt design, `> 64 KiB` chunks, and flood-DoS bounds with zero SQLite in `srx-relay`. Specified in [spaces.md](./spaces.md). |
+| `v0.3` | Multi-principal team Spaces and org vaults | `IdLog` tracks one user's devices only. Shared team keys need a dedicated multi-principal membership DAG ADR. Specified in [spaces.md](./spaces.md). |
 | `v0.4` | Split-tier browser takeover, `Mandrh` viewport, and OpenAPI AOT | Needs a separate HTML/JS engine decision, CDP lockdown, and disjoint opcodes outside `ADR-0033` `MANDRH_RANGE`. OpenAPI AOT and JMAP wait for MCP/webhook demand. |
 
 ---
