@@ -2380,4 +2380,20 @@ public final class GatewayClient: @unchecked Sendable {
             "member": ["principal_id": principalId, "display_name": "", "is_agent": false, "role": 2, "last_seen_ns": -1],
         ])
     }
+
+    /// Moves a Roam place to a new parent (`POST /api/v1/roam/places/move`, blocked in TV kiosk mode).
+    public func moveRoamPlace(placeId: String, targetParentId: String = "global", dryRun: Bool = false) async throws -> Data {
+        try ensureWritable()
+        return try await postData("/api/v1/roam/places/move", body: [
+            "place_id": placeId, "target_parent_id": targetParentId, "dry_run": dryRun, "is_tv_kiosk": false,
+        ])
+    }
+
+    /// Sets a principal's role inside a Roam place (`POST /api/v1/roam/roles`, blocked in TV kiosk mode).
+    public func setRoamRole(placeId: String, principalId: String, role: Int = 2) async throws -> Data {
+        try ensureWritable()
+        return try await postData("/api/v1/roam/roles", body: [
+            "place_id": placeId, "principal_id": principalId, "principal_kind": "User", "role": role, "is_tv_kiosk": false,
+        ])
+    }
 }

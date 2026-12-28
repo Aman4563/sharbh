@@ -1592,6 +1592,56 @@ pub fn render_live_daemon_plugins_section(
             )
             .child(
                 div()
+                    .id("roam-widget-add-btn")
+                    .px_2()
+                    .py(gpui::px(1.0))
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener({
+                        let pid = active_place.clone();
+                        let next_thing_num = view.roam.workspace.things.len().saturating_add(1);
+                        move |this, _, _, cx| {
+                            if let Some(dir) = this.shell.daemon_state_dir() {
+                                let dto = srx_proto::RoamThingDto {
+                                    thing_id: format!("widget-desk-{next_thing_num}"),
+                                    place_id: pid.clone(),
+                                    kind: srx_proto::RoamThingKind::Widget,
+                                    inherit_mode: srx_proto::RoamInheritMode::OverrideHere,
+                                    title: format!("Widget {next_thing_num}"),
+                                    payload_json: "{}".to_owned(),
+                                    updated_ns: 0,
+                                };
+                                spawn_plugin_rpc(
+                                    cx,
+                                    move || {
+                                        crate::daemon::DesktopDaemonClient::new(dir)
+                                            .roam_thing_upsert(&dto)
+                                    },
+                                    |this, res| {
+                                        this.status_message = match res {
+                                            Ok(t) => {
+                                                this.refresh_roam_from_daemon();
+                                                format!(
+                                                    "Created widget {} ({})",
+                                                    t.thing_id, t.title
+                                                )
+                                            }
+                                            Err(e) => format!("Create widget failed: {e}"),
+                                        };
+                                    },
+                                );
+                            }
+                        }
+                    }))
+                    .child("+ Widget"),
+            )
+            .child(
+                div()
                     .id("roam-invite-create-btn")
                     .px_2()
                     .py(gpui::px(1.0))
@@ -1797,6 +1847,7 @@ pub fn render_live_daemon_plugins_section(
         ws_card = ws_card.child(things_col);
     }
     let canvas_place_add = view.roam.workspace.active_place_id.clone();
+    let canvas_place_box = view.roam.workspace.active_place_id.clone();
     let canvas_place_undo = view.roam.workspace.active_place_id.clone();
     ws_card = ws_card.child(
         div()
@@ -1856,6 +1907,46 @@ pub fn render_live_daemon_plugins_section(
                                     }
                                 }))
                                 .child("+ Note"),
+                        )
+                        .child(
+                            div()
+                                .id("roam-canvas-box-btn")
+                                .px_2()
+                                .py(gpui::px(1.0))
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(dir) = this.shell.daemon_state_dir() {
+                                        let req = srx_proto::RoamCanvasOpReq {
+                                            place_id: canvas_place_box.clone(),
+                                            author_id: "desktop".to_owned(),
+                                            action: "append".to_owned(),
+                                            tool: srx_proto::RoamCanvasTool::Box,
+                                            payload_json: "{\"text\":\"Desktop box\"}".to_owned(),
+                                            is_tv_kiosk: false,
+                                        };
+                                        spawn_plugin_rpc(
+                                            cx,
+                                            move || {
+                                                crate::daemon::DesktopDaemonClient::new(dir)
+                                                    .roam_canvas_op(&req)
+                                            },
+                                            |this, res| match res {
+                                                Ok(ops) => this.roam.canvas_ops = ops,
+                                                Err(e) => {
+                                                    this.status_message =
+                                                        format!("Canvas box failed: {e}");
+                                                }
+                                            },
+                                        );
+                                    }
+                                }))
+                                .child("+ Box"),
                         )
                         .child(
                             div()

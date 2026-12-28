@@ -158,6 +158,8 @@ pub enum RoamAction {
         op: String,
         #[arg(long, default_value = "global")]
         place: String,
+        #[arg(long, default_value = "text")]
+        tool: String,
         #[arg(long)]
         text: Option<String>,
         #[arg(long)]
@@ -1076,11 +1078,21 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
         RoamAction::Canvas {
             op,
             place,
+            tool,
             text,
             state_dir,
             json,
         } => {
             let sd = state_dir.unwrap_or_else(default_state_dir);
+            let parsed_tool = match tool.trim().to_ascii_lowercase().as_str() {
+                "pen" => RoamCanvasTool::Pen,
+                "box" => RoamCanvasTool::Box,
+                "ellipse" => RoamCanvasTool::Ellipse,
+                "line" => RoamCanvasTool::Line,
+                "arrow" => RoamCanvasTool::Arrow,
+                "eraser" => RoamCanvasTool::Eraser,
+                _ => RoamCanvasTool::Text,
+            };
             let payload_json = match text {
                 Some(t) if !t.trim().is_empty() => {
                     serde_json::json!({ "text": t.trim() }).to_string()
@@ -1095,7 +1107,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     place_id: place,
                     author_id: "cli".to_owned(),
                     action: op,
-                    tool: RoamCanvasTool::Text,
+                    tool: parsed_tool,
                     payload_json,
                     is_tv_kiosk: false,
                 },
@@ -1584,6 +1596,15 @@ mod roam_cli_tests {
                 assert_eq!(session, "s1");
                 assert_eq!(principal, "u1");
                 assert_eq!(ts, Some(99));
+            }
+            other => panic!("unexpected action: {other:?}"),
+        }
+        let cv = Wrap::try_parse_from(["roam", "canvas", "add", "--tool", "box", "--text", "Arch"])
+            .unwrap_or_else(|e| panic!("canvas --tool parse failed: {e}"));
+        match cv.action {
+            RoamAction::Canvas { tool, text, .. } => {
+                assert_eq!(tool, "box");
+                assert_eq!(text.as_deref(), Some("Arch"));
             }
             other => panic!("unexpected action: {other:?}"),
         }

@@ -5050,9 +5050,9 @@ fn render_thread_hub_html(
 <select name=\"require_approval_for_new_devices\"><option value=\"true\"{}>device approval: req</option><option value=\"false\"{}>device approval: opt</option></select>\
 <select name=\"show_byo_quota_telemetry\"><option value=\"true\"{}>quota: on</option><option value=\"false\"{}>quota: off</option></select>\
 <select name=\"roam_start_app\"><option value=\"home\"{}>roam start: home</option><option value=\"coding\"{}>roam start: coding</option></select>\
-<select name=\"roam_chat_mode_default\"><option value=\"normal\"{}>chat: normal</option><option value=\"chat_mode\"{}>chat: chat_mode</option></select>\
-<input type=\"number\" name=\"roam_transcript_detail_level\" min=\"0\" max=\"2\" value=\"{}\" placeholder=\"detail\">\
-<input type=\"number\" name=\"roam_text_zoom_pct\" min=\"75\" max=\"200\" value=\"{}\" placeholder=\"zoom%\">\
+<select name=\"roam_chat_mode_default\"><option value=\"auto\"{}>chat: auto</option><option value=\"people\"{}>chat: people</option><option value=\"agent\"{}>chat: agent</option></select>\
+<input type=\"number\" name=\"roam_transcript_detail_level\" min=\"1\" max=\"4\" value=\"{}\" placeholder=\"detail\">\
+<input type=\"number\" name=\"roam_text_zoom_pct\" min=\"75\" max=\"175\" value=\"{}\" placeholder=\"zoom%\">\
 <select name=\"roam_show_all_things\"><option value=\"true\"{}>all things: on</option><option value=\"false\"{}>all things: off</option></select>\
 <select name=\"roam_place_inherit_default\"><option value=\"true\"{}>inherit: on</option><option value=\"false\"{}>inherit: off</option></select>\
 <input type=\"text\" name=\"roam_public_hosts\" value=\"{}\" placeholder=\"public hosts\">\
@@ -5079,8 +5079,9 @@ fn render_thread_hub_html(
             sel_bool(live_settings.show_byo_quota_telemetry, false),
             sel(&live_settings.roam_start_app, "home"),
             sel(&live_settings.roam_start_app, "coding"),
-            sel(&live_settings.roam_chat_mode_default, "normal"),
-            sel(&live_settings.roam_chat_mode_default, "chat_mode"),
+            sel(&live_settings.roam_chat_mode_default, "auto"),
+            sel(&live_settings.roam_chat_mode_default, "people"),
+            sel(&live_settings.roam_chat_mode_default, "agent"),
             live_settings.roam_transcript_detail_level,
             live_settings.roam_text_zoom_pct,
             sel_bool(live_settings.roam_show_all_things, true),
@@ -7638,6 +7639,12 @@ diff --git a/policies/auth.cedar b/policies/auth.cedar
         assert!(html.contains("127.0.0.1:3773"));
         assert!(html.contains("Untrusted t3.json Hooks: Blocked"));
         assert!(html.contains("Save T3 Settings"));
+        assert!(html.contains("value=\"auto\""));
+        assert!(html.contains("value=\"people\""));
+        assert!(html.contains("value=\"agent\""));
+        assert!(!html.contains("value=\"chat_mode\""));
+        assert!(html.contains("min=\"1\" max=\"4\""));
+        assert!(html.contains("min=\"75\" max=\"175\""));
         assert!(html.contains("/workspace/daemon/settings"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("style=\""));

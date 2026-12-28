@@ -5025,6 +5025,7 @@ fun RoamParitySheetScreen(client: GatewayClient) {
     var selectedChip by remember { mutableStateOf("Chat") }
     var notice by remember { mutableStateOf<String?>(null) }
     var places by remember { mutableStateOf<List<RoamPlaceDto>>(emptyList()) }
+    var things by remember { mutableStateOf<List<RoamThingDto>>(emptyList()) }
     var inbox by remember { mutableStateOf<List<RoamInboxItemDto>>(emptyList()) }
     var invites by remember { mutableStateOf<List<RoamInviteDto>>(emptyList()) }
     var plugins by remember { mutableStateOf<List<RoamPluginRowDto>>(emptyList()) }
@@ -5049,6 +5050,8 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 val pObj = JSONObject(client.fetchRoamPlaces())
                 val pArr = pObj.optJSONArray("places") ?: JSONArray()
                 places = (0 until pArr.length()).mapNotNull { pArr.optJSONObject(it)?.let(RoamPlaceDto::fromJson) }
+                val tArr = pObj.optJSONArray("things") ?: JSONArray()
+                things = (0 until tArr.length()).mapNotNull { tArr.optJSONObject(it)?.let(RoamThingDto::fromJson) }
             }
             runCatching {
                 val iArr = JSONArray(client.fetchRoamInbox())
@@ -5254,8 +5257,28 @@ fun RoamParitySheetScreen(client: GatewayClient) {
         } else {
             Text("TV kiosk mode is read-only", style = MaterialTheme.typography.bodySmall)
         }
+        if (selectedChip == "Widgets") {
+            val widgets = things.filter { it.kind == 2 }
+            Text("Widgets (${widgets.size})", style = MaterialTheme.typography.titleMedium)
+            widgets.forEach { w ->
+                Text("${w.title} (${w.placeId})", style = MaterialTheme.typography.bodySmall)
+            }
+            if (!client.tvKiosk) {
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        val wid = "widget-and-${System.currentTimeMillis()}"
+                        runCatching { client.upsertRoamThing(wid, "global", "Mobile widget", "widget") }
+                            .onSuccess {
+                                notice = "Created widget"
+                                refreshTick++
+                            }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("+ Widget") }
+            }
+        }
         if (places.isNotEmpty()) {
-            Text("Places (${places.size})", style = MaterialTheme.typography.titleMedium)
+            Text("Places (${places.size}) · Things: ${things.size}", style = MaterialTheme.typography.titleMedium)
             places.forEach { p ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -5263,19 +5286,43 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 ) {
                     Text("${p.title} (${p.placeId})", style = MaterialTheme.typography.bodySmall)
                     if (!client.tvKiosk && p.placeId != "global") {
-                        OutlinedButton(onClick = {
-                            scope.launch(Dispatchers.IO) {
-                                runCatching { client.archiveRoamPlace(p.placeId) }
-                                    .onSuccess {
-                                        notice = "Archived ${p.placeId}"
-                                        refreshTick++
-                                    }
-                                    .onFailure { notice = it.message }
-                            }
-                        }) { Text("Archive") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    runCatching { client.moveRoamPlace(p.placeId, "global", false) }
+                                        .onSuccess {
+                                            notice = "Moved ${p.placeId}"
+                                            refreshTick++
+                                        }
+                                        .onFailure { notice = it.message }
+                                }
+                            }) { Text("Move") }
+                            OutlinedButton(onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    runCatching { client.archiveRoamPlace(p.placeId) }
+                                        .onSuccess {
+                                            notice = "Archived ${p.placeId}"
+                                            refreshTick++
+                                        }
+                                        .onFailure { notice = it.message }
+                                }
+                            }) { Text("Archive") }
+                        }
                     }
                 }
             }
+        }
+        if (!client.tvKiosk) {
+            OutlinedButton(onClick = {
+                scope.launch(Dispatchers.IO) {
+                    runCatching { client.setRoamRole("global", "mobile-user", 3) }
+                        .onSuccess {
+                            notice = "Set editor role"
+                            refreshTick++
+                        }
+                        .onFailure { notice = it.message }
+                }
+            }) { Text("Set Editor") }
         }
         if (invites.isNotEmpty()) {
             Text("Invites (${invites.size})", style = MaterialTheme.typography.titleMedium)

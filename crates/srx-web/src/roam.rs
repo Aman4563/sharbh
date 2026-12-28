@@ -400,7 +400,9 @@ pub fn render_roam_places_live(
 
 /// Renders `GET /canvas` with live canvas operation history (`0 B JS`).
 pub fn render_roam_canvas_live(ops: &[srx_proto::RoamCanvasOpDto]) -> String {
+    let mut svg_items = String::new();
     let mut history = String::new();
+    let mut draw_idx: usize = 0;
     for op in ops {
         let state = if op.undone { " [undone]" } else { "" };
         history.push_str(&format!(
@@ -410,6 +412,47 @@ pub fn render_roam_canvas_live(ops: &[srx_proto::RoamCanvasOpDto]) -> String {
             op.tool,
             esc(&op.payload_json)
         ));
+        if !op.undone && draw_idx < 8 {
+            let col = (draw_idx % 2) as u32;
+            let row = (draw_idx / 2) as u32;
+            let x = 12 + col * 192;
+            let y = 14 + row * 40;
+            let tx = x + 8;
+            let ty = y + 20;
+            let raw_lbl = serde_json::from_str::<serde_json::Value>(&op.payload_json)
+                .ok()
+                .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(str::to_owned))
+                .unwrap_or_else(|| op.payload_json.clone());
+            let trunc: String = raw_lbl.chars().take(28).collect();
+            let lbl = esc(&trunc);
+            match op.tool {
+                srx_proto::RoamCanvasTool::Box => svg_items.push_str(&format!(
+                    "<rect x=\"{x}\" y=\"{y}\" width=\"176\" height=\"30\" fill=\"none\" stroke=\"currentColor\"/><text x=\"{tx}\" y=\"{ty}\">{lbl}</text>"
+                )),
+                srx_proto::RoamCanvasTool::Ellipse => {
+                    let cx = x + 88;
+                    let cy = y + 15;
+                    svg_items.push_str(&format!(
+                        "<ellipse cx=\"{cx}\" cy=\"{cy}\" rx=\"86\" ry=\"15\" fill=\"none\" stroke=\"currentColor\"/><text x=\"{tx}\" y=\"{ty}\">{lbl}</text>"
+                    ));
+                }
+                srx_proto::RoamCanvasTool::Line
+                | srx_proto::RoamCanvasTool::Arrow
+                | srx_proto::RoamCanvasTool::Pen => {
+                    let ly = y + 26;
+                    let x2 = x + 176;
+                    svg_items.push_str(&format!(
+                        "<line x1=\"{x}\" y1=\"{ly}\" x2=\"{x2}\" y2=\"{ly}\" stroke=\"currentColor\"/><text x=\"{tx}\" y=\"{ty}\">{lbl}</text>"
+                    ));
+                }
+                srx_proto::RoamCanvasTool::Text | srx_proto::RoamCanvasTool::Eraser => {
+                    svg_items.push_str(&format!(
+                        "<text x=\"{tx}\" y=\"{ty}\">{lbl}</text>"
+                    ));
+                }
+            }
+            draw_idx += 1;
+        }
     }
     if history.is_empty() {
         history.push_str("<li>No canvas ops yet.</li>");
@@ -419,9 +462,10 @@ pub fn render_roam_canvas_live(ops: &[srx_proto::RoamCanvasOpDto]) -> String {
         &format!(
             "<h1>Collaborative Canvas</h1>\
 <svg viewBox=\"0 0 400 180\" role=\"img\" aria-label=\"Shared Canvas\">\
-<rect x=\"1\" y=\"1\" width=\"398\" height=\"178\" fill=\"none\" stroke=\"currentColor\"/></svg>\
+<rect x=\"1\" y=\"1\" width=\"398\" height=\"178\" fill=\"none\" stroke=\"currentColor\"/>{svg_items}</svg>\
 <form method=\"post\" action=\"/canvas/op\">\
 <input type=\"hidden\" name=\"action\" value=\"append\">\
+<label>Tool <select name=\"tool\"><option value=\"text\" selected>Text</option><option value=\"box\">Box</option><option value=\"ellipse\">Ellipse</option><option value=\"line\">Line</option><option value=\"arrow\">Arrow</option><option value=\"pen\">Pen</option><option value=\"eraser\">Eraser</option></select></label>\
 <label>Note to Agent <input name=\"text\" required></label>\
 <button type=\"submit\">Add Canvas Op</button></form>\
 <form method=\"post\" action=\"/canvas/op\">\
@@ -795,7 +839,7 @@ mod roam_web_tests {
                 op_id: "op-1".to_owned(),
                 place_id: "global".to_owned(),
                 author_id: "web-operator".to_owned(),
-                tool: srx_proto::RoamCanvasTool::Text,
+                tool: srx_proto::RoamCanvasTool::Box,
                 payload_json: "{\"text\":\"hi\"}".to_owned(),
                 undone: false,
                 created_ns: 1,

@@ -4041,18 +4041,30 @@ pub fn dispatch_submitted_line(
                         }
                     },
                     "roam_start_app" => req.roam_start_app = Some(val.to_owned()),
-                    "roam_chat_mode_default" => req.roam_chat_mode_default = Some(val.to_owned()),
+                    "roam_chat_mode_default" => {
+                        let norm = val.trim().to_ascii_lowercase();
+                        if matches!(norm.as_str(), "auto" | "people" | "agent") {
+                            req.roam_chat_mode_default = Some(norm);
+                        } else {
+                            app.push_chat_line(
+                                "[settings] roam_chat_mode_default must be auto, people, or agent.",
+                            );
+                            return TuiLoopAction::Continue;
+                        }
+                    }
                     "roam_transcript_detail_level" => match val.parse::<u8>() {
-                        Ok(v) if v <= 2 => req.roam_transcript_detail_level = Some(v),
+                        Ok(v) if (1..=4).contains(&v) => {
+                            req.roam_transcript_detail_level = Some(v);
+                        }
                         _ => {
                             app.push_chat_line(
-                                "[settings] roam_transcript_detail_level must be 0..=2.",
+                                "[settings] roam_transcript_detail_level must be 1..=4.",
                             );
                             return TuiLoopAction::Continue;
                         }
                     },
                     "roam_text_zoom_pct" => match parse_u16("roam_text_zoom_pct", val) {
-                        Ok(v) => req.roam_text_zoom_pct = Some(v.clamp(75, 200)),
+                        Ok(v) => req.roam_text_zoom_pct = Some(v.clamp(75, 175)),
                         Err(msg) => {
                             app.push_chat_line(&msg);
                             return TuiLoopAction::Continue;
@@ -5041,22 +5053,52 @@ pub fn dispatch_submitted_line(
                             },
                         },
                         "/chatmode" => match parts.next() {
-                            Some(m @ ("normal" | "chat")) => {
-                                app.settings_model.roam_chat_mode_default = m.to_owned();
-                                app.push_chat_line(&format!(
-                                    "[roam] Chat Mode set to '{m}'."
-                                ));
+                            Some(m @ ("auto" | "people" | "agent")) => {
+                                match b.settings_update(&srx_proto::AntigravitySettingsUpdateReq {
+                                    roam_chat_mode_default: Some(m.to_owned()),
+                                    ..srx_proto::AntigravitySettingsUpdateReq::default()
+                                }) {
+                                    Ok(s) => {
+                                        app.settings_model.roam_chat_mode_default =
+                                            s.roam_chat_mode_default;
+                                        app.push_chat_line(&format!(
+                                            "[roam] Chat Mode set to '{m}'."
+                                        ));
+                                    }
+                                    Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                }
                             }
                             _ => app.push_chat_line(&format!(
-                                "[roam] Chat Mode is '{}'. Usage: /chatmode normal|chat",
+                                "[roam] Chat Mode is '{}'. Usage: /chatmode auto|people|agent",
                                 app.settings_model.roam_chat_mode_default
                             )),
                         },
                         "/canvas" => match parts.next() {
                             Some("add") => {
-                                let text = parts.collect::<Vec<_>>().join(" ");
+                                let rest: Vec<&str> = parts.collect();
+                                let (tool, text) = if rest.len() >= 2 {
+                                    let maybe_tool = match rest[0].to_ascii_lowercase().as_str() {
+                                        "pen" => Some(srx_proto::RoamCanvasTool::Pen),
+                                        "box" => Some(srx_proto::RoamCanvasTool::Box),
+                                        "ellipse" => Some(srx_proto::RoamCanvasTool::Ellipse),
+                                        "line" => Some(srx_proto::RoamCanvasTool::Line),
+                                        "arrow" => Some(srx_proto::RoamCanvasTool::Arrow),
+                                        "text" => Some(srx_proto::RoamCanvasTool::Text),
+                                        "eraser" => Some(srx_proto::RoamCanvasTool::Eraser),
+                                        _ => None,
+                                    };
+                                    if let Some(t) = maybe_tool {
+                                        (t, rest[1..].join(" "))
+                                    } else {
+                                        (srx_proto::RoamCanvasTool::Text, rest.join(" "))
+                                    }
+                                } else {
+                                    (srx_proto::RoamCanvasTool::Text, rest.join(" "))
+                                };
                                 if text.is_empty() {
-                                    app.push_chat_line("[roam] usage: /canvas add <text>");
+                                    app.push_chat_line(
+                                        "[roam] usage: /canvas add [pen|box|ellipse|line|arrow|text|eraser] <text>",
+                                    );
                                 } else {
                                     let payload_json =
                                         serde_json::json!({ "text": text }).to_string();
@@ -5064,12 +5106,12 @@ pub fn dispatch_submitted_line(
                                         place_id: "global".to_owned(),
                                         author_id: "tui-operator".to_owned(),
                                         action: "append".to_owned(),
-                                        tool: srx_proto::RoamCanvasTool::Text,
+                                        tool,
                                         payload_json,
                                         is_tv_kiosk: false,
                                     }) {
                                         Ok(ops) => app.push_chat_line(&format!(
-                                            "[roam] canvas added (active ops={})",
+                                            "[roam] canvas added (tool={tool:?}, active ops={})",
                                             ops.len()
                                         )),
                                         Err(e) => {

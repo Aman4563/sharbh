@@ -409,20 +409,26 @@ mod unix_roam_web_e2e {
         assert_zero_js(&mv_prev, "/places/move dry_run=1");
         assert!(mv_prev.body.contains("Confirm Move"));
 
-        // 4. Canvas append -> visible, undo -> gone.
+        // 4. Canvas append (tool=box) -> SVG rect visible, undo -> gone.
         let c_add = call(
             &server,
             addr,
             "POST",
             "/canvas/op",
             &form_hdr,
-            "action=append&text=hello-web",
+            "action=append&tool=box&text=hello-web",
         );
         assert_eq!(c_add.status, 303);
         assert_eq!(location_header(&c_add.head), Some("/canvas"));
         let c_page = call(&server, addr, "GET", "/canvas", &auth_hdr, "");
         assert_zero_js(&c_page, "/canvas after append");
-        assert!(c_page.body.contains("hello-web"));
+        assert!(
+            c_page.body.contains("hello-web")
+                && c_page.body.contains("width=\"176\"")
+                && c_page.body.contains("<text "),
+            "expected SVG box shape for hello-web: {}",
+            c_page.body
+        );
 
         let c_undo = call(
             &server,

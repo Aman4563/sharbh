@@ -5682,6 +5682,19 @@ fn dispatch(
                             )),
                         }
                     };
+                    let tool = match form
+                        .get("tool")
+                        .map(|s| s.trim().to_ascii_lowercase())
+                        .as_deref()
+                    {
+                        Some("pen") => srx_proto::RoamCanvasTool::Pen,
+                        Some("box") => srx_proto::RoamCanvasTool::Box,
+                        Some("ellipse") => srx_proto::RoamCanvasTool::Ellipse,
+                        Some("line") => srx_proto::RoamCanvasTool::Line,
+                        Some("arrow") => srx_proto::RoamCanvasTool::Arrow,
+                        Some("eraser") => srx_proto::RoamCanvasTool::Eraser,
+                        _ => srx_proto::RoamCanvasTool::Text,
+                    };
                     match payload_res {
                         Ok(payload_json) => crate::daemon::call_daemon_roam_json::<
                             _,
@@ -5693,7 +5706,7 @@ fn dispatch(
                                 place_id: "global".to_owned(),
                                 author_id: "web-operator".to_owned(),
                                 action: action.to_owned(),
-                                tool: srx_proto::RoamCanvasTool::Text,
+                                tool,
                                 payload_json,
                                 is_tv_kiosk: false,
                             }),

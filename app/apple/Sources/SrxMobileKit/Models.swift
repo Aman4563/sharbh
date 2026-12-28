@@ -3076,6 +3076,26 @@ public struct RoamPlaceDto: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+/// Pi Roam Thing summary synced via `/api/v1/roam/places`.
+public struct RoamThingDto: Identifiable, Codable, Equatable, Sendable {
+    public let thingId: String
+    public let placeId: String
+    public let kind: Int
+    public let inheritMode: Int
+    public let title: String
+    public let payloadJson: String
+    public var id: String { thingId }
+
+    enum CodingKeys: String, CodingKey {
+        case thingId = "thing_id"
+        case placeId = "place_id"
+        case kind
+        case inheritMode = "inherit_mode"
+        case title
+        case payloadJson = "payload_json"
+    }
+}
+
 /// Pi Roam Invite summary synced via `/api/v1/roam/invites`.
 public struct RoamInviteDto: Identifiable, Codable, Equatable, Sendable {
     public let inviteId: String

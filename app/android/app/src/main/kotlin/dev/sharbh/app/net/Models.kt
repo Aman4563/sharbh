@@ -2821,6 +2821,26 @@ data class RoamPlaceDto(
     }
 }
 
+data class RoamThingDto(
+    val thingId: String,
+    val placeId: String,
+    val kind: Int,
+    val inheritMode: Int,
+    val title: String,
+    val payloadJson: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = RoamThingDto(
+            thingId = json.optString("thing_id"),
+            placeId = json.optString("place_id"),
+            kind = json.optInt("kind", 0),
+            inheritMode = json.optInt("inherit_mode", 0),
+            title = json.optString("title"),
+            payloadJson = json.optString("payload_json", "{}"),
+        )
+    }
+}
+
 data class RoamInviteDto(
     val inviteId: String,
     val slug: String,

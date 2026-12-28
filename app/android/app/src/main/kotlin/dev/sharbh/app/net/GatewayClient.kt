@@ -1937,6 +1937,20 @@ class GatewayClient(
         return postRaw("/api/v1/roam/presence", JSONObject().put("session_id", sessionId).put("member", member))
     }
 
+    fun moveRoamPlace(placeId: String, targetParentId: String = "global", dryRun: Boolean = false): String {
+        ensureWritable()
+        val body = JSONObject().put("place_id", placeId).put("target_parent_id", targetParentId)
+            .put("dry_run", dryRun).put("is_tv_kiosk", false)
+        return postRaw("/api/v1/roam/places/move", body)
+    }
+
+    fun setRoamRole(placeId: String, principalId: String, role: Int = 2): String {
+        ensureWritable()
+        val body = JSONObject().put("place_id", placeId).put("principal_id", principalId)
+            .put("principal_kind", "User").put("role", role).put("is_tv_kiosk", false)
+        return postRaw("/api/v1/roam/roles", body)
+    }
+
     companion object {
         const val MAX_MEDIA_BLOB_BYTES: Int = 10 * 1024 * 1024
         private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")

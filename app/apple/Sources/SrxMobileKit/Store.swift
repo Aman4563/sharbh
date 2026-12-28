@@ -89,6 +89,7 @@ public final class SharbhStore: ObservableObject {
     @Published public var workerHealth: WorkerHealthDto?
     @Published public var lastMediaMeta: MediaOpenRespDto?
     @Published public var roamPlaces: [RoamPlaceDto] = []
+    @Published public var roamThings: [RoamThingDto] = []
     @Published public var roamInbox: [RoamInboxItemDto] = []
     @Published public var roamPlugins: [RoamPluginRowDto] = []
     @Published public var roamInvites: [RoamInviteDto] = []
@@ -1589,10 +1590,15 @@ public final class SharbhStore: ObservableObject {
     public func refreshRoam() async {
         do {
             let placesData = try await client.fetchRoamPlaces()
-            if let obj = try? JSONSerialization.jsonObject(with: placesData) as? [String: Any],
-               let arr = obj["places"],
-               let raw = try? JSONSerialization.data(withJSONObject: arr) {
-                roamPlaces = (try? JSONDecoder().decode([RoamPlaceDto].self, from: raw)) ?? []
+            if let obj = try? JSONSerialization.jsonObject(with: placesData) as? [String: Any] {
+                if let arr = obj["places"],
+                   let raw = try? JSONSerialization.data(withJSONObject: arr) {
+                    roamPlaces = (try? JSONDecoder().decode([RoamPlaceDto].self, from: raw)) ?? []
+                }
+                if let tArr = obj["things"],
+                   let tRaw = try? JSONSerialization.data(withJSONObject: tArr) {
+                    roamThings = (try? JSONDecoder().decode([RoamThingDto].self, from: tRaw)) ?? []
+                }
             }
             roamInbox = try await client.fetchRoamInbox()
             roamInvites = try await client.fetchRoamInvites()
@@ -1814,6 +1820,28 @@ public final class SharbhStore: ObservableObject {
         do {
             let _ = try await client.leaveRoamPresence(sessionId: sessionId, principalId: principalId)
             orcaNotice = "Checked out."
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func moveRoamPlace(placeId: String, targetParentId: String = "global", dryRun: Bool = false) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let _ = try await client.moveRoamPlace(placeId: placeId, targetParentId: targetParentId, dryRun: dryRun)
+            orcaNotice = "Moved \(placeId) to \(targetParentId)."
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func setRoamRole(placeId: String, principalId: String, role: Int = 2) async {
+        guard !client.tvKiosk else { return }
+        do {
+            let _ = try await client.setRoamRole(placeId: placeId, principalId: principalId, role: role)
+            orcaNotice = "Updated role for \(principalId)."
             await refreshRoam()
         } catch {
             lastErrorMessage = error.localizedDescription

@@ -3191,6 +3191,20 @@ public struct RoamSheetView: View {
                     }
                 }
             }
+            if selectedChip == "Widgets" {
+                let widgets = store.roamThings.filter { $0.kind == 2 }
+                Section("Widgets (\(widgets.count))") {
+                    ForEach(widgets) { w in
+                        Text("\(w.title) (\(w.placeId))").font(.caption)
+                    }
+                    if !store.client.tvKiosk {
+                        Button("+ Widget") {
+                            let wid = "widget-ios-\(Int(Date().timeIntervalSince1970))"
+                            Task { await store.upsertRoamThing(thingId: wid, placeId: "global", title: "Mobile widget", kind: "widget") }
+                        }
+                    }
+                }
+            }
             if selectedChip == "Search" || !store.roamSearchHits.isEmpty {
                 Section("Message Search") {
                     HStack {
@@ -3214,6 +3228,9 @@ public struct RoamSheetView: View {
                                 .font(.subheadline)
                             Spacer()
                             if !store.client.tvKiosk && place.placeId != "global" {
+                                Button("Move") {
+                                    Task { await store.moveRoamPlace(placeId: place.placeId, targetParentId: "global", dryRun: false) }
+                                }
                                 Button("Archive") {
                                     Task { await store.archiveRoamPlace(placeId: place.placeId) }
                                 }
@@ -3245,7 +3262,7 @@ public struct RoamSheetView: View {
                         }
                     }
                 }
-                Text("Active view: \(selectedChip) · Presence: \(store.roamPresence.count)")
+                Text("Active view: \(selectedChip) · Things: \(store.roamThings.count) · Presence: \(store.roamPresence.count)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -3295,6 +3312,9 @@ public struct RoamSheetView: View {
                     }
                     Button("Create Participant Invite") {
                         Task { await store.createRoamInvite() }
+                    }
+                    Button("Set Editor") {
+                        Task { await store.setRoamRole(placeId: "global", principalId: redeemPrincipal, role: 3) }
                     }
                     Button("Check In") {
                         Task { await store.joinRoamPresence() }
