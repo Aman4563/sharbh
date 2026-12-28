@@ -19,10 +19,9 @@ use crate::daemon::{
     export_daemon_chat, fetch_daemon_collab_cursors, fetch_daemon_delta_snapshot,
     fetch_daemon_pool_status, fetch_daemon_quota_summary, fetch_daemon_usage,
     fetch_daemon_worktree_diff, finish_daemon_worker, fork_daemon_delta_worktree,
-    fork_daemon_session, frontier_daemon_call_json, get_daemon_chat_session,
-    get_daemon_plan_item, get_daemon_settings,
-    get_daemon_tasks_summary, get_daemon_webview_health, grant_daemon_mcp_tool,
-    handoff_daemon_thread, import_daemon_chat, interrupt_daemon_chat,
+    fork_daemon_session, frontier_daemon_call_json, get_daemon_chat_session, get_daemon_plan_item,
+    get_daemon_settings, get_daemon_tasks_summary, get_daemon_webview_health,
+    grant_daemon_mcp_tool, handoff_daemon_thread, import_daemon_chat, interrupt_daemon_chat,
     invoke_daemon_plugin_slot_action, invoke_daemon_ptc_read_span, invoke_daemon_ptc_resume,
     invoke_daemon_ptc_rollback, invoke_daemon_ptc_status, kill_daemon_session,
     kill_daemon_subagent, link_daemon_identity_tv, list_daemon_chat_sessions_with_archived,
@@ -33,29 +32,29 @@ use crate::daemon::{
     list_daemon_subagents, list_daemon_tasks, list_daemon_thread_checkpoints,
     list_daemon_thread_queue, list_daemon_threads, manage_daemon_machine, message_daemon_subagent,
     move_daemon_chat, mutate_daemon_plan, pair_daemon_proximity, parse_frontier_hex_16,
-    parse_identity_surface_kind,
-    push_daemon_thread_queue, push_daemon_worktree, query_daemon_blob_surface,
-    query_daemon_identity_status, query_daemon_mcp_grants, query_daemon_mcp_status,
-    query_daemon_mesh_banner, query_daemon_proximity_view, query_daemon_snapshot,
-    query_daemon_swarm_events, read_daemon_session, read_daemon_session_v2, record_daemon_delta_op,
-    remove_daemon_plugin, remove_daemon_worktree, render_daemon_media_preview,
-    resolve_daemon_diff_comment, resolve_daemon_gate, restart_daemon_webview, revert_daemon_chat,
-    revert_daemon_thread_checkpoint, revoke_daemon_identity_device,
-    revoke_daemon_identity_federation, revoke_daemon_mcp_tool, revoke_daemon_pair,
-    revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe, run_daemon_pool_action,
-    run_daemon_relay_probe, run_daemon_schedule_now, run_daemon_verify_self_test,
-    sanitize_terminal_output, search_daemon_marketplace, send_daemon_chat_prompt,
-    send_daemon_mailbox, share_daemon_delta, space_daemon_approval_edit_confirm,
-    space_daemon_create, space_daemon_dag_sync, space_daemon_list, space_daemon_member_remove,
-    space_daemon_role_grant, space_daemon_rotate_epoch, spawn_daemon_session,
-    spawn_daemon_subagent, start_daemon_loop, start_daemon_worker, stat_daemon_media_range,
-    stop_daemon_blob_transfer, stream_daemon_swarm_events, switch_daemon_delta_worktree,
-    switch_daemon_thread_model, sync_daemon_pins, toggle_daemon_schedule,
-    update_daemon_chat_session, update_daemon_run, update_daemon_settings, update_daemon_task,
-    update_daemon_worktree_card, validate_blob_filter_name, validate_identity_hex_64,
-    validate_identity_label, validate_mesh_intent, viewport_daemon_close,
-    viewport_daemon_frame_pull, viewport_daemon_input_send, viewport_daemon_open,
-    viewport_daemon_resume, viewport_daemon_takeover, voice_daemon_session, write_daemon_session,
+    parse_identity_surface_kind, push_daemon_thread_queue, push_daemon_worktree,
+    query_daemon_blob_surface, query_daemon_identity_status, query_daemon_mcp_grants,
+    query_daemon_mcp_status, query_daemon_mesh_banner, query_daemon_proximity_view,
+    query_daemon_snapshot, query_daemon_swarm_events, read_daemon_session, read_daemon_session_v2,
+    record_daemon_delta_op, remove_daemon_plugin, remove_daemon_worktree,
+    render_daemon_media_preview, resolve_daemon_diff_comment, resolve_daemon_gate,
+    restart_daemon_webview, revert_daemon_chat, revert_daemon_thread_checkpoint,
+    revoke_daemon_identity_device, revoke_daemon_identity_federation, revoke_daemon_mcp_tool,
+    revoke_daemon_pair, revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe,
+    run_daemon_pool_action, run_daemon_relay_probe, run_daemon_schedule_now,
+    run_daemon_verify_self_test, sanitize_terminal_output, search_daemon_marketplace,
+    send_daemon_chat_prompt, send_daemon_mailbox, share_daemon_delta,
+    space_daemon_approval_edit_confirm, space_daemon_create, space_daemon_dag_sync,
+    space_daemon_list, space_daemon_member_remove, space_daemon_role_grant,
+    space_daemon_rotate_epoch, spawn_daemon_session, spawn_daemon_subagent, start_daemon_loop,
+    start_daemon_worker, stat_daemon_media_range, stop_daemon_blob_transfer,
+    stream_daemon_swarm_events, switch_daemon_delta_worktree, switch_daemon_thread_model,
+    sync_daemon_pins, toggle_daemon_schedule, update_daemon_chat_session, update_daemon_run,
+    update_daemon_settings, update_daemon_task, update_daemon_worktree_card,
+    validate_blob_filter_name, validate_identity_hex_64, validate_identity_label,
+    validate_mesh_intent, viewport_daemon_close, viewport_daemon_frame_pull,
+    viewport_daemon_input_send, viewport_daemon_open, viewport_daemon_resume,
+    viewport_daemon_takeover, voice_daemon_session, write_daemon_session,
 };
 use crate::error::WebError;
 use crate::market::{
@@ -4246,6 +4245,475 @@ fn dispatch(
                 ),
             )
         }
+        ("POST", "/outliner/block/edit") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can modify outliner data."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let rel = form.get("rel_path").map(String::as_str).unwrap_or("");
+            let safe_path = match validate_outliner_ssr_path(rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let expected_hex = form
+                .get("expected_blake3")
+                .map(String::as_str)
+                .unwrap_or("");
+            let Some(expected_blake3) = decode_hex_32(expected_hex) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid expected_blake3.".to_owned()),
+                );
+            };
+            let Some(block_idx) = form.get("block_idx").and_then(|s| s.parse::<usize>().ok())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid block_idx.".to_owned()),
+                );
+            };
+            let new_body = form.get("body").map(String::as_str).unwrap_or("");
+            if new_body.trim().is_empty()
+                || new_body.len() > 4096
+                || new_body.contains('\n')
+                || new_body.contains('\r')
+            {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest(
+                        "Block body must be single-line and within 1..=4096 bytes.".to_owned(),
+                    ),
+                );
+            }
+            let (current, current_digest) =
+                match crate::outliner::safe_read_vault_note(workspace_dir, safe_path) {
+                    Ok(Some((t, d))) => (t, d),
+                    Ok(None) => {
+                        return HttpResponse::err_html(
+                            cfg.egress,
+                            &WebError::BadRequest("Outliner note not found.".to_owned()),
+                        );
+                    }
+                    Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                };
+            if current_digest != expected_blake3 {
+                let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+                let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                    .favorites
+                    .iter()
+                    .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+                return HttpResponse::html(
+                    409,
+                    crate::outliner::render_journal_page_full(
+                        safe_path,
+                        &current,
+                        None,
+                        Some(token),
+                        Some("CAS conflict: note changed on disk."),
+                        true,
+                        &templates,
+                        is_fav,
+                    ),
+                );
+            }
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    current.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    safe_path,
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Secret detected in note; edit blocked.".to_owned()),
+                );
+            }
+            let tree = srx_editor::outliner::parse_outliner(safe_path, true, &current);
+            let Some(block) = tree.blocks.get(block_idx) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Block index out of range.".to_owned()),
+                );
+            };
+            let start = (block.content_range.start.0 as usize).min(current.len());
+            let end = (block.content_range.end.0 as usize).min(current.len());
+            let Some(slice) = current.get(start..end) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Block edit range invalid.".to_owned()),
+                );
+            };
+            // Replace only the first line so continuation properties (`id::`, `collapsed::`) stay intact.
+            let rel_nl = slice.find('\n').unwrap_or(slice.len());
+            let trimmed_rel = if rel_nl > 0 && slice.as_bytes()[rel_nl - 1] == b'\r' {
+                rel_nl - 1
+            } else {
+                rel_nl
+            };
+            let edit_end = start + trimmed_rel;
+            let mut next = current.clone();
+            next.replace_range(start..edit_end, new_body);
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    next.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    safe_path,
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Secret detected after edit.".to_owned()),
+                );
+            }
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let notice = match crate::daemon::patch_daemon_outliner_file(
+                state_dir,
+                &srx_proto::OutlinerPatchFileReq {
+                    vault_root: vault_root.clone(),
+                    rel_path: safe_path.to_owned(),
+                    expected_blake3: current_digest,
+                    edits: vec![srx_proto::OutlinerPatchOp {
+                        start_byte: start as u64,
+                        end_byte: edit_end as u64,
+                        replacement: new_body.to_owned(),
+                    }],
+                },
+            ) {
+                Ok(r) if !r.conflict && r.diagnostic.is_none() => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_patch",
+                        &session.role,
+                        safe_path,
+                        "ALLOW",
+                    );
+                    "Saved block edit.".to_owned()
+                }
+                Ok(r) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_patch",
+                        &session.role,
+                        safe_path,
+                        "DENY",
+                    );
+                    let msg = r
+                        .diagnostic
+                        .unwrap_or_else(|| "CAS conflict on note.".to_owned());
+                    let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+                    let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                        .favorites
+                        .iter()
+                        .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+                    return HttpResponse::html(
+                        409,
+                        crate::outliner::render_journal_page_full(
+                            safe_path,
+                            &current,
+                            None,
+                            Some(token),
+                            Some(&msg),
+                            true,
+                            &templates,
+                            is_fav,
+                        ),
+                    );
+                }
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let backlinks = crate::daemon::query_daemon_graph_backlinks(
+                state_dir,
+                &srx_proto::GraphBacklinksReq {
+                    vault_root,
+                    target_slug: slug_from_rel_path(safe_path),
+                    include_unlinked: true,
+                    cursor: None,
+                    limit: 64,
+                },
+            )
+            .ok();
+            let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+            let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                .favorites
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+            HttpResponse::html(
+                200,
+                crate::outliner::render_journal_page_full(
+                    safe_path,
+                    &next,
+                    backlinks.as_ref(),
+                    Some(token),
+                    Some(&notice),
+                    true,
+                    &templates,
+                    is_fav,
+                ),
+            )
+        }
+        ("POST", "/outliner/mention/link") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can modify outliner data."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let src_rel = form.get("src_rel_path").map(String::as_str).unwrap_or("");
+            let safe_src = match validate_outliner_ssr_path(src_rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let ret_rel = form.get("return_path").map(String::as_str).unwrap_or("");
+            let safe_return = match validate_outliner_ssr_path(ret_rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let target = form.get("target").map(String::as_str).unwrap_or("").trim();
+            if target.is_empty()
+                || target.len() > 128
+                || target
+                    .chars()
+                    .any(|c| c.is_control() || matches!(c, '\n' | '\r' | '[' | ']'))
+            {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid mention target.".to_owned()),
+                );
+            }
+            let block_idx = form.get("block_idx").and_then(|s| s.parse::<usize>().ok());
+            let (src_text, src_digest) =
+                match crate::outliner::safe_read_vault_note(workspace_dir, safe_src) {
+                    Ok(Some((t, d))) => (t, d),
+                    Ok(None) => {
+                        return HttpResponse::err_html(
+                            cfg.egress,
+                            &WebError::BadRequest("Source note not found.".to_owned()),
+                        );
+                    }
+                    Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                };
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    src_text.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    safe_src,
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Secret detected in note; edit blocked.".to_owned()),
+                );
+            }
+            let src_tree = srx_editor::outliner::parse_outliner(safe_src, true, &src_text);
+            let edit_opt = block_idx
+                .and_then(|bi| {
+                    srx_editor::outliner::link_unlinked_mention_in_block_edit(
+                        &src_text, &src_tree, bi, target,
+                    )
+                })
+                .or_else(|| {
+                    srx_editor::outliner::link_unlinked_mention_edit(&src_text, &src_tree, target)
+                });
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let notice = if let Some(edit) = edit_opt {
+                let start = edit.range.start.0 as usize;
+                let end = edit.range.end.0 as usize;
+                if start > end
+                    || end > src_text.len()
+                    || !src_text.is_char_boundary(start)
+                    || !src_text.is_char_boundary(end)
+                {
+                    return HttpResponse::err_html(
+                        cfg.egress,
+                        &WebError::BadRequest("Mention edit range invalid.".to_owned()),
+                    );
+                }
+                let mut next = src_text.clone();
+                next.replace_range(start..end, &edit.replacement);
+                if matches!(
+                    srx_policy::SecretMatcher::scan(
+                        &srx_policy::LinearSecretMatcher::default(),
+                        next.as_bytes()
+                    ),
+                    srx_policy::ScrubStatus::SecretFound { .. }
+                ) {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_patch",
+                        &session.role,
+                        safe_src,
+                        "DENY",
+                    );
+                    return HttpResponse::err_html(
+                        cfg.egress,
+                        &WebError::Forbidden("Secret detected after edit.".to_owned()),
+                    );
+                }
+                match crate::daemon::patch_daemon_outliner_file(
+                    state_dir,
+                    &srx_proto::OutlinerPatchFileReq {
+                        vault_root: vault_root.clone(),
+                        rel_path: safe_src.to_owned(),
+                        expected_blake3: src_digest,
+                        edits: vec![srx_proto::OutlinerPatchOp {
+                            start_byte: edit.range.start.0,
+                            end_byte: edit.range.end.0,
+                            replacement: edit.replacement,
+                        }],
+                    },
+                ) {
+                    Ok(r) if !r.conflict && r.diagnostic.is_none() => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "outliner_patch",
+                            &session.role,
+                            safe_src,
+                            "ALLOW",
+                        );
+                        format!("Linked mention in {safe_src}.")
+                    }
+                    Ok(r) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "outliner_patch",
+                            &session.role,
+                            safe_src,
+                            "DENY",
+                        );
+                        r.diagnostic
+                            .unwrap_or_else(|| "CAS conflict on source note.".to_owned())
+                    }
+                    Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                }
+            } else {
+                "No unlinked mention found to link.".to_owned()
+            };
+            let ret_md = crate::outliner::safe_read_vault_note(workspace_dir, safe_return)
+                .ok()
+                .flatten()
+                .map(|(t, _)| t)
+                .unwrap_or_default();
+            let backlinks = crate::daemon::query_daemon_graph_backlinks(
+                state_dir,
+                &srx_proto::GraphBacklinksReq {
+                    vault_root,
+                    target_slug: slug_from_rel_path(safe_return),
+                    include_unlinked: true,
+                    cursor: None,
+                    limit: 64,
+                },
+            )
+            .ok();
+            let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+            let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                .favorites
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_return)));
+            HttpResponse::html(
+                200,
+                crate::outliner::render_journal_page_full(
+                    safe_return,
+                    &ret_md,
+                    backlinks.as_ref(),
+                    Some(token),
+                    Some(&notice),
+                    true,
+                    &templates,
+                    is_fav,
+                ),
+            )
+        }
         ("POST", "/outliner/block/delete") => {
             let form = parse_form(&req.body);
             let token = form.get("session_token").map(String::as_str).unwrap_or("");
@@ -5649,18 +6117,16 @@ fn dispatch(
                     }
                 }
             }
-            let html = crate::frontier::render_frontier_page(
-                &crate::frontier::FrontierViewModel {
-                    session_hex,
-                    branch_hex,
-                    replay_turns: &replay_turns,
-                    outbox_entries: &outbox_entries,
-                    local_rules: &local_rules,
-                    status_message: msg.as_deref(),
-                    error_message: err_live.as_deref(),
-                    daemon_connected: cfg.state_dir.is_some(),
-                },
-            );
+            let html = crate::frontier::render_frontier_page(&crate::frontier::FrontierViewModel {
+                session_hex,
+                branch_hex,
+                replay_turns: &replay_turns,
+                outbox_entries: &outbox_entries,
+                local_rules: &local_rules,
+                status_message: msg.as_deref(),
+                error_message: err_live.as_deref(),
+                daemon_connected: cfg.state_dir.is_some(),
+            });
             HttpResponse {
                 status: 200,
                 reason: "OK",
@@ -5691,9 +6157,7 @@ fn dispatch(
                 );
                 return HttpResponse::err_html(
                     cfg.egress,
-                    &WebError::Forbidden(
-                        "Frontier mutation requires Operator role.".to_owned(),
-                    ),
+                    &WebError::Forbidden("Frontier mutation requires Operator role.".to_owned()),
                 );
             }
             let Some(sd) = cfg.state_dir.as_deref() else {
@@ -5721,7 +6185,13 @@ fn dispatch(
                                     "now_ns": now_ns
                                 }),
                             )
-                            .map(|_| format!("/frontier?session={}&branch={}&msg=discarded", s_raw.trim(), b_raw.trim()))
+                            .map(|_| {
+                                format!(
+                                    "/frontier?session={}&branch={}&msg=discarded",
+                                    s_raw.trim(),
+                                    b_raw.trim()
+                                )
+                            })
                         })
                     })
                 }
@@ -6168,11 +6638,7 @@ fn dispatch(
         }
         ("GET", "/search") => {
             let q = req.query.get("q").map(String::as_str).unwrap_or("");
-            let place_filter = req
-                .query
-                .get("place")
-                .map(|s| s.trim())
-                .unwrap_or("");
+            let place_filter = req.query.get("place").map(|s| s.trim()).unwrap_or("");
             let place_id = if place_filter.is_empty() {
                 None
             } else {

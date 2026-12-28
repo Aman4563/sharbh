@@ -2122,6 +2122,142 @@ fn unix_days_from_civil_tpl(y: i32, m: u32, d: u32) -> i64 {
     era * 146_097 + (doe as i64) - 719_468
 }
 
+/// Wraps the first unprotected plain-text match of `target` inside `block_idx` with `[[...]]`.
+pub fn link_unlinked_mention_in_block_edit(
+    text: &str,
+    tree: &BlockTree,
+    block_idx: usize,
+    target: &str,
+) -> Option<TextEdit> {
+    let needle = target.trim();
+    if needle.is_empty()
+        || needle
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\n' | '\r' | '[' | ']'))
+    {
+        return None;
+    }
+    let block = tree.blocks.get(block_idx)?;
+    let start = (block.content_range.start.0 as usize).min(text.len());
+    let end = (block.content_range.end.0 as usize).min(text.len());
+    let body = text.get(start..end)?;
+    let needle_chars: Vec<String> = needle.chars().map(|c| c.to_lowercase().collect()).collect();
+
+    let is_word_char = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+
+    let mut line_off = 0usize;
+    for (line_idx, raw_line) in body.split_inclusive('\n').enumerate() {
+        let line_len = raw_line.len();
+        let line = raw_line
+            .strip_suffix("\r\n")
+            .or_else(|| raw_line.strip_suffix('\n'))
+            .unwrap_or(raw_line);
+        let trimmed = line.trim();
+        let skip_line = line_idx > 0
+            && (parse_property_line(trimmed).is_some()
+                || trimmed.eq_ignore_ascii_case(":PROPERTIES:")
+                || trimmed.eq_ignore_ascii_case(":END:")
+                || (trimmed.starts_with(':') && trimmed[1..].contains(':')));
+        if !skip_line {
+            let bytes = line.as_bytes();
+            let mut i = 0usize;
+            while i < bytes.len() {
+                // Skip protected inline spans so links/code/macros/URLs are never corrupted.
+                if bytes[i] == b'`'
+                    && let Some(rel_end) = line[i + 1..].find('`')
+                {
+                    i += 1 + rel_end + 1;
+                    continue;
+                }
+                if line[i..].starts_with("[[")
+                    && let Some(rel_end) = line[i + 2..].find("]]")
+                {
+                    i += 2 + rel_end + 2;
+                    continue;
+                }
+                if line[i..].starts_with("((")
+                    && let Some(rel_end) = line[i + 2..].find("))")
+                {
+                    i += 2 + rel_end + 2;
+                    continue;
+                }
+                if line[i..].starts_with("{{")
+                    && let Some(rel_end) = line[i + 2..].find("}}")
+                {
+                    i += 2 + rel_end + 2;
+                    continue;
+                }
+                if bytes[i] == b'['
+                    && let Some(mid) = line[i + 1..].find("](")
+                    && let Some(end_rel) = line[i + 1 + mid + 2..].find(')')
+                {
+                    i += 1 + mid + 2 + end_rel + 1;
+                    continue;
+                }
+                if (line[i..].starts_with("https://") || line[i..].starts_with("http://"))
+                    && (i == 0 || bytes[i - 1].is_ascii_whitespace())
+                {
+                    let len = line[i..]
+                        .find(char::is_whitespace)
+                        .unwrap_or(line.len() - i);
+                    i += len;
+                    continue;
+                }
+
+                let prev_ok = line[..i]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !is_word_char(c));
+                if prev_ok {
+                    let mut matched_bytes = 0usize;
+                    let mut matched = true;
+                    let mut iter = line[i..].chars();
+                    for want in &needle_chars {
+                        let Some(ch) = iter.next() else {
+                            matched = false;
+                            break;
+                        };
+                        let fold: String = ch.to_lowercase().collect();
+                        if fold != *want {
+                            matched = false;
+                            break;
+                        }
+                        matched_bytes += ch.len_utf8();
+                    }
+                    if matched && matched_bytes > 0 {
+                        let next_ok = line[i + matched_bytes..]
+                            .chars()
+                            .next()
+                            .is_none_or(|c| !is_word_char(c));
+                        if next_ok {
+                            let abs_start = start + line_off + i;
+                            let abs_end = abs_start + matched_bytes;
+                            let original = &line[i..i + matched_bytes];
+                            return Some(TextEdit {
+                                range: ByteOffset(abs_start as u64)..ByteOffset(abs_end as u64),
+                                replacement: format!("[[{original}]]"),
+                            });
+                        }
+                    }
+                }
+                if let Some(ch) = line[i..].chars().next() {
+                    i += ch.len_utf8();
+                } else {
+                    break;
+                }
+            }
+        }
+        line_off += line_len;
+    }
+    None
+}
+
+/// Wraps the first unprotected plain-text match of `target` across all blocks in `tree`.
+pub fn link_unlinked_mention_edit(text: &str, tree: &BlockTree, target: &str) -> Option<TextEdit> {
+    (0..tree.blocks.len())
+        .find_map(|idx| link_unlinked_mention_in_block_edit(text, tree, idx, target))
+}
+
 /// Extracts all `template:: <name>` subtrees from a parsed outliner document.
 pub fn extract_templates(text: &str, tree: &BlockTree) -> Vec<OutlinerTemplate> {
     let mut out = Vec::new();
@@ -2851,6 +2987,34 @@ mod tests {
         let prose = "Ordinary paragraph.\n";
         let tp = parse_outliner("README.md", true, prose);
         assert!(toggle_collapsed_property_edit(prose, &tp, 0).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn link_unlinked_mention_wraps_plain_word_and_skips_protected_spans()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let apply = |src: &str, edit: TextEdit| {
+            let mut out = src.to_owned();
+            out.replace_range(
+                edit.range.start.0 as usize..edit.range.end.0 as usize,
+                &edit.replacement,
+            );
+            out
+        };
+
+        let md = "- Skip `Architecture`, [[Architecture]], https://architecture.dev, [Architecture](https://example.com), Architectures\n  alias:: Architecture\n- Review Architecture notes\n";
+        let tree = parse_outliner("pages/ref.md", true, md);
+        assert!(link_unlinked_mention_in_block_edit(md, &tree, 0, "architecture").is_none());
+        let edit = link_unlinked_mention_edit(md, &tree, "architecture").ok_or("link mention")?;
+        let out = apply(md, edit);
+        assert!(out.contains("- Review [[Architecture]] notes\n"));
+        assert!(out.contains("alias:: Architecture\n"));
+        assert!(out.contains("`Architecture`"));
+
+        let org = "* Talk about architecture today\n";
+        let org_tree = parse_outliner("pages/ref.org", true, org);
+        let oe = link_unlinked_mention_edit(org, &org_tree, "Architecture").ok_or("org link")?;
+        assert_eq!(apply(org, oe), "* Talk about [[architecture]] today\n");
         Ok(())
     }
 }

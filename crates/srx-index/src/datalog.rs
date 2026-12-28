@@ -49,6 +49,12 @@ pub enum DatalogClause {
         value: String,
     },
     HasProperty(String),
+    PageTag(String),
+    PageHasProperty(String),
+    PagePropertyEq {
+        key: String,
+        value: String,
+    },
     Ancestor {
         max_depth: u8,
         target_slug: Option<String>,
@@ -386,6 +392,11 @@ fn count_unclosed_brackets(prefix: &str) -> usize {
     depth
 }
 
+struct PageScope {
+    page_vars: Vec<String>,
+    page_prop_vars: Vec<String>,
+}
+
 fn parse_where_groups(
     groups: &[String],
     depth_negation: usize,
@@ -393,6 +404,7 @@ fn parse_where_groups(
     joins: &mut usize,
     clause_count: &mut usize,
     rec_depth: &mut u8,
+    scope: &mut PageScope,
 ) -> Result<Vec<DatalogClause>, GraphQueryDiagnostic> {
     let mut clauses = Vec::new();
     let mut idx = 0usize;
@@ -425,6 +437,7 @@ fn parse_where_groups(
                     joins,
                     clause_count,
                     rec_depth,
+                    scope,
                 )?;
                 if inner_clauses.is_empty() {
                     return Err(diag(
@@ -458,6 +471,7 @@ fn parse_where_groups(
                     joins,
                     clause_count,
                     rec_depth,
+                    scope,
                 )?;
                 if inner_clauses.is_empty() {
                     return Err(diag(
@@ -481,6 +495,7 @@ fn parse_where_groups(
                     joins,
                     clause_count,
                     rec_depth,
+                    scope,
                 )?;
                 if inner_clauses.is_empty() {
                     return Err(diag(
@@ -581,9 +596,14 @@ fn parse_where_groups(
                 let toks = tokenize_flat(rest)?;
                 if toks.len() >= 2 {
                     let key = toks[1].trim_start_matches(':').to_ascii_lowercase();
+                    let is_page_prop = scope.page_prop_vars.iter().any(|v| v == &toks[0]);
                     *joins += 1;
                     check_clause_budget(clause_count)?;
-                    clauses.push(DatalogClause::HasProperty(key));
+                    if is_page_prop {
+                        clauses.push(DatalogClause::PageHasProperty(key));
+                    } else {
+                        clauses.push(DatalogClause::HasProperty(key));
+                    }
                 } else {
                     return Err(diag(
                         "DATALOG_SYNTAX",
@@ -608,10 +628,20 @@ fn parse_where_groups(
                         return Err(diag("DATALOG_SYNTAX", "invalid (get ...) property filter"));
                     }
                     let key = gtoks[1].trim_start_matches(':').to_ascii_lowercase();
+                    let is_page_prop = scope.page_prop_vars.iter().any(|v| v == &gtoks[0]);
                     *joins += 1;
                     check_clause_budget(clause_count)?;
                     if after_paren.is_empty() {
-                        clauses.push(DatalogClause::HasProperty(key));
+                        if is_page_prop {
+                            clauses.push(DatalogClause::PageHasProperty(key));
+                        } else {
+                            clauses.push(DatalogClause::HasProperty(key));
+                        }
+                    } else if is_page_prop {
+                        clauses.push(DatalogClause::PagePropertyEq {
+                            key,
+                            value: unquote(after_paren),
+                        });
                     } else {
                         clauses.push(DatalogClause::PropertyEq {
                             key,
@@ -681,10 +711,58 @@ fn parse_where_groups(
                             } else {
                                 clauses.push(DatalogClause::Page(val.to_ascii_lowercase()));
                             }
+                        } else if !is_ref && !scope.page_vars.contains(&toks[2]) {
+                            scope.page_vars.push(toks[2].clone());
+                        }
+                    }
+                    ":block/tags" => {
+                        if let Some(next_g) = groups.get(idx + 1)
+                            && let Some(ni) =
+                                next_g.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
+                        {
+                            let ntoks = tokenize_flat(ni)?;
+                            if ntoks.len() >= 3 && ntoks[0] == toks[2] && ntoks[1] == ":block/name"
+                            {
+                                let name = unquote(&ntoks[2])
+                                    .trim_start_matches('#')
+                                    .to_ascii_lowercase();
+                                *joins += 1;
+                                check_clause_budget(clause_count)?;
+                                clauses.push(DatalogClause::PageTag(name));
+                                idx += 2;
+                                continue;
+                            }
+                        }
+                        if !val.starts_with('?') {
+                            *joins += 1;
+                            check_clause_budget(clause_count)?;
+                            clauses.push(DatalogClause::PageTag(
+                                val.trim_start_matches('#').to_ascii_lowercase(),
+                            ));
                         }
                     }
                     ":block/properties" => {
-                        // Paired with subsequent [(get ?props :key) "val"] clause.
+                        if scope.page_vars.contains(&toks[0])
+                            && toks[2].starts_with('?')
+                            && !scope.page_prop_vars.contains(&toks[2])
+                        {
+                            scope.page_prop_vars.push(toks[2].clone());
+                        }
+                    }
+                    ":page/properties" => {
+                        if toks.len() >= 4 {
+                            let key = toks[2].trim_start_matches(':').to_ascii_lowercase();
+                            *joins += 1;
+                            check_clause_budget(clause_count)?;
+                            clauses.push(DatalogClause::PagePropertyEq {
+                                key,
+                                value: unquote(&toks[3]),
+                            });
+                        } else if toks[2].starts_with('?')
+                            && !scope.page_prop_vars.contains(&toks[2])
+                        {
+                            scope.page_prop_vars.push(toks[2].clone());
+                        }
                     }
                     ":block/name" => {
                         *joins += 1;
@@ -826,6 +904,10 @@ pub fn parse_datalog_query(raw: &str) -> Result<DatalogPlan, GraphQueryDiagnosti
     let mut joins = 0usize;
     let mut clause_count = 0usize;
     let mut rec_depth = 0u8;
+    let mut scope = PageScope {
+        page_vars: Vec::new(),
+        page_prop_vars: Vec::new(),
+    };
     let clauses = parse_where_groups(
         &groups,
         0,
@@ -833,6 +915,7 @@ pub fn parse_datalog_query(raw: &str) -> Result<DatalogPlan, GraphQueryDiagnosti
         &mut joins,
         &mut clause_count,
         &mut rec_depth,
+        &mut scope,
     )?;
     if clauses.is_empty() {
         return Err(diag(
@@ -914,6 +997,29 @@ fn compile_clause(clause: &DatalogClause, params: &mut Vec<Value>) -> String {
             let v_idx = params.len();
             format!(
                 "EXISTS (SELECT 1 FROM graph_props gp WHERE gp.vault_id = b.vault_id AND gp.block_id = b.block_id AND LOWER(gp.prop_key) = ?{k_idx} AND LOWER(COALESCE(gp.text_val, '')) = LOWER(?{v_idx}))"
+            )
+        }
+        DatalogClause::PageTag(tag) => {
+            params.push(Value::Text(tag.clone()));
+            let p_idx = params.len();
+            format!(
+                "EXISTS (SELECT 1 FROM graph_blocks pb JOIN graph_links gl ON gl.vault_id = pb.vault_id AND gl.src_block_id = pb.block_id WHERE pb.vault_id = b.vault_id AND pb.page_id = b.page_id AND pb.ord = 0 AND gl.dst_kind = 'tag' AND LOWER(gl.dst_key) = ?{p_idx})"
+            )
+        }
+        DatalogClause::PageHasProperty(key) => {
+            params.push(Value::Text(key.clone()));
+            let p_idx = params.len();
+            format!(
+                "EXISTS (SELECT 1 FROM graph_blocks pb JOIN graph_props gp ON gp.vault_id = pb.vault_id AND gp.block_id = pb.block_id WHERE pb.vault_id = b.vault_id AND pb.page_id = b.page_id AND pb.ord = 0 AND LOWER(gp.prop_key) = ?{p_idx})"
+            )
+        }
+        DatalogClause::PagePropertyEq { key, value } => {
+            params.push(Value::Text(key.clone()));
+            let k_idx = params.len();
+            params.push(Value::Text(value.clone()));
+            let v_idx = params.len();
+            format!(
+                "EXISTS (SELECT 1 FROM graph_blocks pb JOIN graph_props gp ON gp.vault_id = pb.vault_id AND gp.block_id = pb.block_id WHERE pb.vault_id = b.vault_id AND pb.page_id = b.page_id AND pb.ord = 0 AND LOWER(gp.prop_key) = ?{k_idx} AND LOWER(COALESCE(gp.text_val, '')) = LOWER(?{v_idx}))"
             )
         }
         DatalogClause::Ancestor {
@@ -1535,5 +1641,67 @@ mod tests {
         .unwrap_or_else(|e| panic!("count query: {e}"));
         assert_eq!(resp.total_count, 3);
         assert!(resp.rows.is_empty());
+    }
+
+    #[test]
+    fn datalog_page_tags_and_page_properties_match_all_blocks_on_page() {
+        let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
+            .unwrap_or_else(|e| panic!("open: {e}"));
+        let vault_id = *blake3::hash(b"datalog-page-meta-vault").as_bytes();
+        let alpha = "type:: Project\ntags:: architecture, rust\n- Overview\n- TODO Ship alpha\n";
+        let beta = "type:: Note\n- TODO Read beta\n";
+        index_vault_text(
+            &idx,
+            &vault_id,
+            "pages/alpha.md",
+            true,
+            alpha,
+            1,
+            *blake3::hash(alpha.as_bytes()).as_bytes(),
+            TrustRank::OperatorSigned,
+        )
+        .unwrap_or_else(|e| panic!("index alpha: {e}"));
+        index_vault_text(
+            &idx,
+            &vault_id,
+            "pages/beta.md",
+            true,
+            beta,
+            1,
+            *blake3::hash(beta.as_bytes()).as_bytes(),
+            TrustRank::OperatorSigned,
+        )
+        .unwrap_or_else(|e| panic!("index beta: {e}"));
+
+        let by_tag = execute_datalog_query(
+            &idx,
+            &vault_id,
+            &GraphDatalogQueryReq {
+                vault_root: "/v".to_owned(),
+                query_expr: ":where [?b :block/page ?p] [?p :block/tags ?t] [?t :block/name \"architecture\"]".to_owned(),
+                preset: None,
+                limit: 50,
+                cursor: None,
+            },
+        )
+        .unwrap_or_else(|e| panic!("tag query: {e}"));
+        assert!(by_tag.diagnostic.is_none());
+        assert_eq!(by_tag.rows.len(), 2);
+
+        let by_prop = execute_datalog_query(
+            &idx,
+            &vault_id,
+            &GraphDatalogQueryReq {
+                vault_root: "/v".to_owned(),
+                query_expr: ":where [?b :block/page ?p] [?p :block/properties ?props] [(get ?props :type) \"project\"] [?b :block/marker \"TODO\"]".to_owned(),
+                preset: None,
+                limit: 50,
+                cursor: None,
+            },
+        )
+        .unwrap_or_else(|e| panic!("prop query: {e}"));
+        assert!(by_prop.diagnostic.is_none());
+        assert_eq!(by_prop.rows.len(), 1);
+        assert!(by_prop.rows[0].body_redacted.contains("Ship alpha"));
     }
 }

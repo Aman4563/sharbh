@@ -873,6 +873,28 @@ pub fn render_outliner_blocks_html(
                     html_escape(blake3_hex)
                 ));
             }
+            let b_start = (block.content_range.start.0 as usize).min(markdown.len());
+            let b_end = (block.content_range.end.0 as usize).min(markdown.len());
+            if let Some(slice) = markdown.get(b_start..b_end) {
+                let first_line = slice
+                    .split('\n')
+                    .next()
+                    .unwrap_or("")
+                    .trim_end_matches('\r');
+                out.push_str(&format!(
+                    " <details><summary>Edit</summary><form method=\"post\" action=\"/outliner/block/edit\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
+<input type=\"text\" name=\"body\" value=\"{}\">\
+<button type=\"submit\">Save</button></form></details>",
+                    html_escape(tok),
+                    html_escape(rel_path),
+                    html_escape(blake3_hex),
+                    html_escape(first_line)
+                ));
+            }
             out.push_str(&format!(
                 " <form method=\"post\" action=\"/outliner/block/delete\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{}\">\
@@ -1124,12 +1146,32 @@ pub fn render_journal_page_full(
         for hit in &bl.hits {
             let kind = if hit.linked { "linked" } else { "unlinked" };
             body.push_str(&format!(
-                "<li><a href=\"{}\"><strong>{}</strong></a> [{}]: {}</li>",
+                "<li><a href=\"{}\"><strong>{}</strong></a> [{}]: {}",
                 note_href(&hit.src_slug),
                 html_escape(&hit.src_slug),
                 kind,
                 html_escape(&hit.snippet_redacted)
             ));
+            if !hit.linked
+                && let Some(tok) = session_token
+                && is_operator
+            {
+                body.push_str(&format!(
+                    " <form method=\"post\" action=\"/outliner/mention/link\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"src_rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{}\">\
+<input type=\"hidden\" name=\"target\" value=\"{}\">\
+<input type=\"hidden\" name=\"return_path\" value=\"{}\">\
+<button type=\"submit\">Link</button></form>",
+                    html_escape(tok),
+                    html_escape(&hit.src_rel_path),
+                    hit.ord,
+                    html_escape(&slug),
+                    html_escape(rel_path)
+                ));
+            }
+            body.push_str("</li>");
         }
         body.push_str("</ul></section>");
     }
@@ -2000,8 +2042,62 @@ mod tests {
         assert!(op_html.contains("action=\"/outliner/block/indent\""));
         assert!(op_html.contains("action=\"/outliner/block/outdent\""));
         assert!(op_html.contains("action=\"/outliner/block/move\""));
+        assert!(op_html.contains("action=\"/outliner/block/edit\""));
         assert!(op_html.contains("action=\"/outliner/block/delete\""));
         assert!(op_html.contains("Raw Markdown"));
+
+        let backlinks = GraphBacklinksResp {
+            graph_rev: 1,
+            hits: vec![
+                srx_proto::GraphBacklinkHit {
+                    src_slug: "linked_src".to_owned(),
+                    src_rel_path: "pages/linked_src.md".to_owned(),
+                    ord: 0,
+                    explicit_uuid: None,
+                    snippet_redacted: "See [[arch]]".to_owned(),
+                    linked: true,
+                    trust_rank: srx_proto::TrustRank::OperatorSigned,
+                },
+                srx_proto::GraphBacklinkHit {
+                    src_slug: "unlinked_src".to_owned(),
+                    src_rel_path: "pages/unlinked_src.md".to_owned(),
+                    ord: 1,
+                    explicit_uuid: None,
+                    snippet_redacted: "Mentions arch".to_owned(),
+                    linked: false,
+                    trust_rank: srx_proto::TrustRank::OperatorSigned,
+                },
+            ],
+            next_cursor: None,
+            has_more: false,
+            cas_overflow_digest: None,
+        };
+        let bl_op = render_journal_page_interactive(
+            "pages/arch.md",
+            "- Architecture\n",
+            Some(&backlinks),
+            Some("op-tok"),
+            None,
+            true,
+        );
+        assert_zero_js_zero_storage(&bl_op);
+        assert_eq!(
+            bl_op.matches("action=\"/outliner/mention/link\"").count(),
+            1
+        );
+        assert!(bl_op.contains("value=\"pages/unlinked_src.md\""));
+        assert!(!bl_op.contains("value=\"pages/linked_src.md\""));
+
+        let bl_obs = render_journal_page_interactive(
+            "pages/arch.md",
+            "- Architecture\n",
+            Some(&backlinks),
+            Some("obs-tok"),
+            None,
+            false,
+        );
+        assert_zero_js_zero_storage(&bl_obs);
+        assert!(!bl_obs.contains("action=\"/outliner/mention/link\""));
 
         let obs_html = render_journal_page_interactive(
             "journals/2026_12_28.md",
@@ -2022,6 +2118,7 @@ mod tests {
         assert!(!obs_html.contains("action=\"/outliner/block/indent\""));
         assert!(!obs_html.contains("action=\"/outliner/block/outdent\""));
         assert!(!obs_html.contains("action=\"/outliner/block/move\""));
+        assert!(!obs_html.contains("action=\"/outliner/block/edit\""));
         assert!(!obs_html.contains("action=\"/outliner/block/delete\""));
     }
 

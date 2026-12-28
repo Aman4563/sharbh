@@ -1685,6 +1685,114 @@ mod unix_web_outliner_live_e2e {
         let disk_unfolded = fs::read_to_string(vault.0.join("pages/collapse_e2e.md"))
             .unwrap_or_else(|e| panic!("read after unfold: {e}"));
         assert_eq!(disk_unfolded, fold_initial);
+
+        // Wave 27: Operator-only 0 B JS POST /outliner/block/edit preserves continuation properties.
+        let edit_initial = "- Old text\n  id:: keep-me\n";
+        fs::write(vault.0.join("pages/edit_e2e.md"), edit_initial)
+            .unwrap_or_else(|e| panic!("write edit_e2e: {e}"));
+        let e_hash =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(edit_initial));
+        let mut e_hex = String::with_capacity(64);
+        for b in e_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut e_hex, "{b:02x}");
+        }
+        let obs_edit = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/edit",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/edit_e2e.md&expected_blake3={e_hex}&block_idx=0&body=Nope",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_edit.status, 403);
+
+        let bad_ml = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/edit",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/edit_e2e.md&expected_blake3={e_hex}&block_idx=0&body=Line1%0ALine2",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_eq!(bad_ml.status, 400);
+
+        let bad_sec = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/edit",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/edit_e2e.md&expected_blake3={e_hex}&block_idx=0&body=sk-ant-api03-1234567890abcdef1234567890abcdef",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_eq!(bad_sec.status, 403);
+
+        let op_edit = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/edit",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/edit_e2e.md&expected_blake3={e_hex}&block_idx=0&body=Updated%20text",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_edit, "POST /outliner/block/edit");
+        assert!(op_edit.body.contains("Saved block edit."));
+        let disk_edited = fs::read_to_string(vault.0.join("pages/edit_e2e.md"))
+            .unwrap_or_else(|e| panic!("read after edit: {e}"));
+        assert_eq!(disk_edited, "- Updated text\n  id:: keep-me\n");
+
+        // Wave 27: Operator-only 0 B JS POST /outliner/mention/link converts unlinked mention to [[arch]].
+        fs::write(
+            vault.0.join("pages/mention_src.md"),
+            "- Discuss arch roadmap\n",
+        )
+        .unwrap_or_else(|e| panic!("write mention_src: {e}"));
+        let obs_link = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/mention/link",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&src_rel_path=pages/mention_src.md&block_idx=0&target=arch&return_path=pages/arch.md",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_link.status, 403);
+
+        let op_link = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/mention/link",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&src_rel_path=pages/mention_src.md&block_idx=0&target=arch&return_path=pages/arch.md",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_link, "POST /outliner/mention/link");
+        assert!(
+            op_link
+                .body
+                .contains("Linked mention in pages/mention_src.md.")
+        );
+        assert!(op_link.body.contains("[linked]"));
+        let disk_linked = fs::read_to_string(vault.0.join("pages/mention_src.md"))
+            .unwrap_or_else(|e| panic!("read after mention link: {e}"));
+        assert_eq!(disk_linked, "- Discuss [[arch]] roadmap\n");
     }
 
     #[test]
