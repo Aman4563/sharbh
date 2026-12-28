@@ -433,6 +433,40 @@ return { tool: res.tool, len: res.tool.length };
         return Err("expected InvocationUiSlotHost to reject <script> markup".to_owned());
     }
 
+    let mut outliner = srx_wasm::InvocationOutlinerHost::new();
+    outliner
+        .register_page(
+            "arch",
+            "- Overview TODO\n- token ghp_1234567890abcdef1234567890abcdef1234\n",
+        )
+        .map_err(|e| e.to_string())?;
+    let outliner_allow = srx_wasm::AllowlistPolicyGate::new(
+        [
+            "outliner_get_page".to_owned(),
+            "outliner_run_query".to_owned(),
+        ],
+        std::iter::empty(),
+        std::iter::empty(),
+    );
+    let page = outliner
+        .get_page("arch", &outliner_allow)
+        .map_err(|e| e.to_string())?;
+    if !page.contains("Overview TODO") || page.contains("ghp_") {
+        return Err("expected InvocationOutlinerHost get_page secret redaction".to_owned());
+    }
+    if outliner
+        .run_query(":view (fn [r] r)", 10, &outliner_allow)
+        .is_ok()
+    {
+        return Err("expected InvocationOutlinerHost to block :view lambdas".to_owned());
+    }
+    let query_json = outliner
+        .run_query("TODO", 10, &outliner_allow)
+        .map_err(|e| e.to_string())?;
+    if !query_json.contains("\"slug\":\"arch\"") {
+        return Err("expected InvocationOutlinerHost run_query match for arch".to_owned());
+    }
+
     Ok(())
 }
 

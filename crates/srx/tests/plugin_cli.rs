@@ -3484,12 +3484,14 @@ fn plugin_invoke_hub_wasi_runs_signed_export_via_srx_wasm() -> Result<(), Box<dy
     let plugin_path = base.join("plugin.json");
     let cedar_path = base.join("overlay.cedar");
     let cas_input_path = base.join("cas-input.txt");
+    let page_path = base.join("arch.md");
     let spec_path = base.join("spec.json");
     std::fs::write(&wasm_path, ADD_WASM_FIXTURE)?;
     std::fs::write(&hub_path, serde_json::to_vec(&hub_manifest)?)?;
     std::fs::write(&plugin_path, serde_json::to_vec(&plugin_manifest)?)?;
     std::fs::write(&cedar_path, cedar_src)?;
     std::fs::write(&cas_input_path, b"hello hub cas")?;
+    std::fs::write(&page_path, "- Overview TODO\n")?;
 
     let spec_str = spec_path.to_str().ok_or("non-UTF-8 spec path")?;
     let cache_str = cache_dir.to_str().ok_or("non-UTF-8 cache dir")?;
@@ -3504,6 +3506,12 @@ fn plugin_invoke_hub_wasi_runs_signed_export_via_srx_wasm() -> Result<(), Box<dy
             "allow_wasi_plugins": allow,
             "repo_id": "Tantrh/plugins",
             "cas_inputs": [cas_input_path],
+            "outliner_targets": [
+                { "rel_path": "notes/plan.md", "current_blake3_hex": "55".repeat(32) }
+            ],
+            "outliner_pages": [
+                { "slug": "arch", "body_path": page_path }
+            ],
         });
         std::fs::write(&spec_path, serde_json::to_vec(&obj)?)?;
         Ok(())
