@@ -105,7 +105,7 @@ pub fn build_lower(ch: char, m: SansMetrics, cursive: bool) -> MasterGlyph {
         }
         ('p', _) => lower_p(pad, w - rpad, xh, desc, v, h, ov),
         ('q', _) => lower_q(rpad, w - pad, xh, desc, v, h, ov),
-        ('r', false) => lower_r_upright(pad, w - 44.0, xh, v, h, trap),
+        ('r', false) => lower_r_upright(pad, w - 28.0, xh, v, h, trap),
         ('r', true) => lower_r_cursive(pad, w - 36.0, xh, v, h, trap),
         ('s', _) => vec![s_curve_contour(
             cx,
@@ -1124,7 +1124,7 @@ fn lower_w(w: f64, xh: f64, d: f64) -> Vec<MasterContour> {
     let lx = 52.0;
     let rx = w - 52.0;
     let cx = w * 0.5;
-    let dw = (d * 0.88).min(228.0);
+    let dw = (d * 0.94).min(242.0);
     let q1 = lx + (rx - lx) * 0.27;
     let q3 = lx + (rx - lx) * 0.73;
     let peak_y = xh * 0.92;

@@ -130,6 +130,7 @@ jobs:
             exit 0
           fi
           set -euo pipefail
+          sleep 15
           base="https://shulni.dev"
           headers=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/")
           echo "$headers" | grep -iq "font-src 'self'"
@@ -138,8 +139,12 @@ jobs:
             wf="$(basename "$wf_path")"
             ok=0
             for wf_try in 1 2 3 4 5 6 7 8 9 10 11 12; do
-              code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}/assets/fonts/${wf}" || echo "000")
-              wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/assets/fonts/${wf}" || true)
+              verify_url="${base}/assets/fonts/${wf}"
+              if [ "$wf_try" -gt 1 ]; then
+                verify_url="${verify_url}?verify=${wf_try}"
+              fi
+              code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${verify_url}" || echo "000")
+              wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${verify_url}" || true)
               echo "${base}/assets/fonts/${wf} -> HTTP ${code} (attempt ${wf_try})"
               if [ "$code" -eq 200 ] && echo "$wf_hdrs" | grep -iq "content-type: font/woff" && echo "$wf_hdrs" | grep -iq "immutable"; then
                 ok=1
@@ -252,6 +257,7 @@ jobs:
             exit 0
           fi
           set -euo pipefail
+          sleep 15
           base="https://prangri.dev"
           headers=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/")
           echo "$headers" | grep -iq "font-src 'self'"
@@ -260,8 +266,12 @@ jobs:
             wf="$(basename "$wf_path")"
             ok=0
             for wf_try in 1 2 3 4 5 6 7 8 9 10 11 12; do
-              code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}/assets/fonts/${wf}" || echo "000")
-              wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/assets/fonts/${wf}" || true)
+              verify_url="${base}/assets/fonts/${wf}"
+              if [ "$wf_try" -gt 1 ]; then
+                verify_url="${verify_url}?verify=${wf_try}"
+              fi
+              code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${verify_url}" || echo "000")
+              wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${verify_url}" || true)
               echo "${base}/assets/fonts/${wf} -> HTTP ${code} (attempt ${wf_try})"
               if [ "$code" -eq 200 ] && echo "$wf_hdrs" | grep -iq "content-type: font/woff" && echo "$wf_hdrs" | grep -iq "immutable"; then
                 ok=1
@@ -375,6 +385,7 @@ jobs:
             exit 0
           fi
           set -euo pipefail
+          sleep 15
           base="https://mandrh.dev"
           headers=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/")
           echo "$headers" | grep -iq "font-src 'self'"
@@ -383,8 +394,12 @@ jobs:
             wf="$(basename "$wf_path")"
             ok=0
             for wf_try in 1 2 3 4 5 6 7 8 9 10 11 12; do
-              code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}/assets/fonts/${wf}" || echo "000")
-              wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/assets/fonts/${wf}" || true)
+              verify_url="${base}/assets/fonts/${wf}"
+              if [ "$wf_try" -gt 1 ]; then
+                verify_url="${verify_url}?verify=${wf_try}"
+              fi
+              code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${verify_url}" || echo "000")
+              wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${verify_url}" || true)
               echo "${base}/assets/fonts/${wf} -> HTTP ${code} (attempt ${wf_try})"
               if [ "$code" -eq 200 ] && echo "$wf_hdrs" | grep -iq "content-type: font/woff" && echo "$wf_hdrs" | grep -iq "immutable"; then
                 ok=1
@@ -474,6 +489,7 @@ jobs:
             exit 0
           fi
           set -euo pipefail
+          sleep 15
           base="https://tantrh.com"
           headers=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/")
           echo "$headers" | grep -iq "font-src 'self'"
@@ -482,8 +498,12 @@ jobs:
             wf="$(basename "$wf_path")"
             ok=0
             for wf_try in 1 2 3 4 5 6 7 8 9 10 11 12; do
-              code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${base}/assets/fonts/${wf}" || echo "000")
-              wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${base}/assets/fonts/${wf}" || true)
+              verify_url="${base}/assets/fonts/${wf}"
+              if [ "$wf_try" -gt 1 ]; then
+                verify_url="${verify_url}?verify=${wf_try}"
+              fi
+              code=$(curl -sS --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null -w "%{http_code}" "${verify_url}" || echo "000")
+              wf_hdrs=$(curl -sSI --retry 5 --retry-delay 2 --retry-all-errors "${verify_url}" || true)
               echo "${base}/assets/fonts/${wf} -> HTTP ${code} (attempt ${wf_try})"
               if [ "$code" -eq 200 ] && echo "$wf_hdrs" | grep -iq "content-type: font/woff" && echo "$wf_hdrs" | grep -iq "immutable"; then
                 ok=1

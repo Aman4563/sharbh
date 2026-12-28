@@ -50,10 +50,10 @@ flowchart LR
 
 | Filename | Family | Weight / Style | Text Metrics | Icon Width | `GSUB` / `kern` | `isFixedPitch` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `SharbhNerdFont-Regular.ttf` | `Sharbh Nerd Font` | `400` Upright | Proportional | `Normal` (`1800`) | `kern` (`374`) | `false` |
-| `SharbhNerdFont-Bold.ttf` | `Sharbh Nerd Font` | `700` Upright | Proportional | `Normal` (`1800`) | `kern` (`374`) | `false` |
-| `SharbhNerdFont-Italic.ttf` | `Sharbh Nerd Font` | `400` Italic (`-9.5°`) | Proportional | `Normal` (`1800`) | `kern` (`374`) | `false` |
-| `SharbhNerdFont-BoldItalic.ttf` | `Sharbh Nerd Font` | `700` Italic (`-9.5°`) | Proportional | `Normal` (`1800`) | `kern` (`374`) | `false` |
+| `SharbhNerdFont-Regular.ttf` | `Sharbh Nerd Font` | `400` Upright | Proportional | `Normal` (`1800`) | `kern` (`375`) | `false` |
+| `SharbhNerdFont-Bold.ttf` | `Sharbh Nerd Font` | `700` Upright | Proportional | `Normal` (`1800`) | `kern` (`375`) | `false` |
+| `SharbhNerdFont-Italic.ttf` | `Sharbh Nerd Font` | `400` Italic (`-9.5°`) | Proportional | `Normal` (`1800`) | `kern` (`375`) | `false` |
+| `SharbhNerdFont-BoldItalic.ttf` | `Sharbh Nerd Font` | `700` Italic (`-9.5°`) | Proportional | `Normal` (`1800`) | `kern` (`375`) | `false` |
 | `SharbhMonoNerdFont-Regular.ttf` | `Sharbh Mono Nerd Font` | `400` Upright | Mono (`1200`) | `Normal` (`1800`) | `GSUB` (`19`) | `false` |
 | `SharbhMonoNerdFont-Bold.ttf` | `Sharbh Mono Nerd Font` | `700` Upright | Mono (`1200`) | `Normal` (`1800`) | `GSUB` (`19`) | `false` |
 | `SharbhMonoNerdFont-Italic.ttf` | `Sharbh Mono Nerd Font` | `400` Italic (`-9.5°`) | Mono (`1200`) | `Normal` (`1800`) | `GSUB` (`19`) | `false` |

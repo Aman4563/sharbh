@@ -164,8 +164,8 @@ fn digit_three(cx: f64, cap: f64, w: f64, v: f64, h: f64, ov: f64) -> Vec<Master
     let top_ry_i = (top_ry - h * 0.88).max(70.0);
     let bot_ry_i = (bot_ry - h * 0.88).max(70.0);
     let waist_l = cx - 90.0;
-    let a_top = PI - 0.42;
-    let a_bot = -PI + 0.42;
+    let a_top = PI - 0.48;
+    let a_bot = -PI + 0.48;
 
     let mut cmds = Vec::with_capacity(22);
     cmds.push(PathCmd::Move(
@@ -179,21 +179,21 @@ fn digit_three(cx: f64, cap: f64, w: f64, v: f64, h: f64, ov: f64) -> Vec<Master
         rx_o,
         top_ry,
         a_top,
-        -0.35,
+        -PI * 0.34,
         2,
-        Some(0.56),
+        None,
     );
-    cmds.push(PathCmd::Line(rx - 20.0, mid_y + 12.0));
+    cmds.push(PathCmd::Line(cx + rx_o * 0.44, mid_y));
     push_ellipse_arc(
         &mut cmds,
         cx,
         bot_cy,
         rx_o,
         bot_ry,
-        0.35,
+        PI * 0.34,
         a_bot,
         2,
-        Some(0.56),
+        None,
     );
     cmds.push(PathCmd::Line(
         cx + bot_rx_i * crate::math::cos(a_bot),
@@ -206,22 +206,22 @@ fn digit_three(cx: f64, cap: f64, w: f64, v: f64, h: f64, ov: f64) -> Vec<Master
         bot_rx_i,
         bot_ry_i,
         a_bot,
-        0.42,
+        PI * 0.46,
         2,
-        Some(0.54),
+        None,
     );
-    cmds.push(PathCmd::Line(waist_l, mid_y - h * 0.42));
-    cmds.push(PathCmd::Line(waist_l, mid_y + h * 0.42));
+    cmds.push(PathCmd::Line(waist_l, mid_y - h * 0.44));
+    cmds.push(PathCmd::Line(waist_l, mid_y + h * 0.44));
     push_ellipse_arc(
         &mut cmds,
         cx,
         top_cy,
         top_rx_i,
         top_ry_i,
-        -0.42,
+        -PI * 0.46,
         a_top,
         2,
-        Some(0.54),
+        None,
     );
     cmds.push(PathCmd::Close);
     vec![MasterContour {
