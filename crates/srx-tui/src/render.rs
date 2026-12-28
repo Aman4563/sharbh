@@ -414,15 +414,22 @@ fn composer_height_for_buffer(area_height: u16, buffer: &str, min_height: u16) -
 
 fn render_clamp_notice(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, notice: &str) {
     let spec = app.active_palette();
-    let spec = &spec;
-    let role = spec.ansi().role_warn;
-    let style = fg_style(
-        role,
-        spec.chrome().status_warn,
-        idx256_for_palette_role(spec, role),
+    let theme = crate::widgets::TuiWidgetTheme::from_palette(
+        &spec,
         app.output_cap,
+        app.morph_slider.active_profile,
     );
-    frame.render_widget(Paragraph::new(Span::styled(notice.to_owned(), style)), area);
+    let bar = srx_kit::StatusToastBarModel::new(
+        1,
+        "Notice",
+        vec![srx_kit::StatusSegment::new(
+            1,
+            notice,
+            srx_kit::ToastSeverity::Warn,
+        )],
+    );
+    let lines = crate::widgets::render_status_toast_lines(&bar, 0, false, &theme);
+    frame.render_widget(Paragraph::new(lines), area);
 }
 
 fn render_hint_bar(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
@@ -1346,11 +1353,18 @@ fn render_picker_modal(
 ) {
     let popup = centered_rect(72, 62, area);
     frame.render_widget(Clear, popup);
+    let is_theme_picker = picker.kind == crate::opencode::PickerKind::ThemePicker;
     let filtered = picker.filtered();
-    let max_rows = usize::from(popup.height.saturating_sub(4)).max(1);
+    let header_rows = if is_theme_picker { 5 } else { 4 };
+    let max_rows = usize::from(popup.height.saturating_sub(header_rows)).max(1);
     let start = picker.selected.saturating_sub(max_rows.saturating_sub(1));
     let spec = app.active_palette();
     let spec = &spec;
+    let widget_theme = crate::widgets::TuiWidgetTheme::from_palette(
+        spec,
+        app.output_cap,
+        app.morph_slider.active_profile,
+    );
     let accent_style = fg_style(
         spec.ansi().role_accent,
         spec.chrome().accent_primary,
@@ -1365,11 +1379,24 @@ fn render_picker_modal(
         app.output_cap,
     );
 
-    let mut lines: Vec<Line<'_>> = vec![Line::from(format!(
+    let mut lines: Vec<Line<'_>> = Vec::new();
+    if is_theme_picker {
+        let base_theme = match app.theme_ref {
+            srx_icons::community::ThemeRef::Builtin(id) => id,
+            srx_icons::community::ThemeRef::Community(_) => srx_icons::theme::ThemeId::SharbhDark,
+        };
+        let model =
+            srx_kit::ThemePickerModel::new(1, "Theme", base_theme, app.theme.selection.cvd_safe);
+        lines.push(crate::widgets::render_theme_picker_line(
+            &model,
+            &widget_theme,
+        ));
+    }
+    lines.push(Line::from(format!(
         "Filter: {}  ({} items)",
         app.scrub_text(&picker.query),
         filtered.len()
-    ))];
+    )));
     for (idx, it) in filtered.iter().enumerate().skip(start).take(max_rows) {
         let is_sel = idx == picker.selected;
         let marker = if is_sel { "> " } else { "  " };
@@ -3200,5 +3227,50 @@ mod plugin_render_tests {
         assert!(joined.contains("UntrustedExternal"));
         assert!(!joined.contains('\u{202e}'));
         assert!(!joined.contains('\x1b'));
+    }
+
+    #[test]
+    fn clamp_notice_renders_status_toast_widget_marker() {
+        let app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        let backend = TestBackend::new(80, 1);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let _ = terminal.draw(|f| render_clamp_notice(f, f.area(), &app, "clamped 80x24"));
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<Vec<_>>()
+            .join("");
+        assert!(rendered.contains("[WARN]"));
+        assert!(rendered.contains("clamped 80x24"));
+    }
+
+    #[test]
+    fn theme_picker_modal_renders_theme_picker_widget_header() {
+        let app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        let picker =
+            crate::opencode::PickerModal::open(crate::opencode::PickerKind::ThemePicker, &[]);
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let _ = terminal.draw(|f| render_picker_modal(f, f.area(), &app, &picker));
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<Vec<_>>()
+            .join("");
+        assert!(rendered.contains("Theme:"));
+        assert!(rendered.contains("[CVD:"));
+        assert!(rendered.contains("Filter:"));
     }
 }
