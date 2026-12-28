@@ -813,6 +813,9 @@ pub fn handle_key_event(
                     KeyCode::Backspace => {
                         let _ = app.editor.delete_to_line_boundary(false);
                     }
+                    KeyCode::Char('v' | 'V') => {
+                        let _ = app.editor.paste_from_history();
+                    }
                     _ => {
                         app.editor.status_message = "Unknown Ctrl+K chord.".to_owned();
                     }
@@ -951,6 +954,24 @@ pub fn handle_key_event(
             }
             (KeyCode::Char('j' | 'J'), mods) if mods.contains(KeyModifiers::ALT) => {
                 let _ = app.editor.join_lines();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('c'), mods)
+                if mods.contains(KeyModifiers::ALT) && !mods.contains(KeyModifiers::CONTROL) =>
+            {
+                let _ = app.editor.copy_selection();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('x'), mods)
+                if mods.contains(KeyModifiers::CONTROL) && !mods.contains(KeyModifiers::SHIFT) =>
+            {
+                let _ = app.editor.cut_selection();
+                return TuiLoopAction::Continue;
+            }
+            (KeyCode::Char('v'), mods)
+                if mods.contains(KeyModifiers::CONTROL) && !mods.contains(KeyModifiers::SHIFT) =>
+            {
+                let _ = app.editor.paste_clipboard();
                 return TuiLoopAction::Continue;
             }
             (KeyCode::Char('k'), mods)
@@ -8309,5 +8330,52 @@ mod sublime_runtime_tests {
             None,
         );
         assert_eq!(app.editor.session.cursors.selections.len(), 2);
+    }
+
+    #[test]
+    fn tui_runtime_sublime_wave5k_clipboard_and_history_keys() {
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+        app.active_pane = crate::app::TuiPane::Editor;
+        app.editor = crate::editor::TuiEditorState::open_text("lib.rs", "one\ntwo\n");
+
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT),
+            &ctx,
+            None,
+            None,
+        );
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "two\n");
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "one\ntwo\n");
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        let _ = handle_key_event(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL),
+            &ctx,
+            None,
+            None,
+        );
+        assert_eq!(app.editor.text(), "one\none\ntwo\n");
     }
 }

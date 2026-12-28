@@ -222,6 +222,13 @@ pub struct SharbhDesktopView {
     pub active_input: InputTarget,
     pub editor_line_buf: String,
     pub editor_find_buf: String,
+    pub editor_replace_buf: String,
+    pub editor_find_case_sensitive: bool,
+    pub editor_find_whole_word: bool,
+    pub editor_find_regex: bool,
+    pub editor_replace_preserve_case: bool,
+    pub editor_clipboard: Option<srx_editor::CopyCutPayload>,
+    pub editor_clipboard_history: Vec<srx_editor::CopyCutPayload>,
     pub session_input_buf: String,
     focus_handle: Option<FocusHandle>,
     pub status_message: String,
@@ -642,6 +649,13 @@ impl SharbhDesktopView {
             active_input: InputTarget::None,
             editor_line_buf: String::new(),
             editor_find_buf: String::new(),
+            editor_replace_buf: String::new(),
+            editor_find_case_sensitive: false,
+            editor_find_whole_word: false,
+            editor_find_regex: false,
+            editor_replace_preserve_case: true,
+            editor_clipboard: None,
+            editor_clipboard_history: Vec::new(),
             session_input_buf: String::new(),
             focus_handle: None,
             status_message,
@@ -1116,6 +1130,37 @@ impl Render for SharbhDesktopView {
             )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 let ks = &event.keystroke;
+                // Smart clipboard handling inside focused editor canvas.
+                if this.active_input == InputTarget::EditorCanvas
+                    && (ks.modifiers.platform || ks.modifiers.control)
+                    && !ks.modifiers.shift
+                    && !ks.modifiers.alt
+                {
+                    let lk = ks.key.to_ascii_lowercase();
+                    if lk == "c" {
+                        if let Some(text) = this.copy_editor_selection() {
+                            cx.write_to_clipboard(ClipboardItem::new_string(text));
+                            cx.notify();
+                            return;
+                        }
+                    } else if lk == "x" {
+                        match this.cut_editor_selection() {
+                            Ok(Some(text)) => {
+                                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                            }
+                            Ok(None) => {}
+                            Err(err) => this.apply_action_status(Err(err)),
+                        }
+                        cx.notify();
+                        return;
+                    } else if lk == "v" {
+                        let raw = cx.read_from_clipboard().and_then(|c| c.text());
+                        let res = this.paste_editor_clipboard(raw.as_deref());
+                        this.apply_action_status(res);
+                        cx.notify();
+                        return;
+                    }
+                }
                 // Smart macOS clipboard handling inside focused terminal pane.
                 if this.active_input == InputTarget::TerminalLive
                     && ks.modifiers.platform

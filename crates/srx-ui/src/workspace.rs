@@ -1773,6 +1773,288 @@ impl EditorDocument {
             .collect()
     }
 
+    /// Copies all selections (or full touched lines when all selections are empty).
+    pub fn copy_at_cursors(&mut self) -> srx_editor::CopyCutPayload {
+        self.sync_single_caret_if_line_col_moved();
+        self.cursors
+            .build_copy_payload(&self.buffer)
+            .unwrap_or(srx_editor::CopyCutPayload {
+                text: String::new(),
+                whole_line: false,
+            })
+    }
+
+    /// Cuts all selections (or full touched lines when all selections are empty).
+    pub fn cut_at_cursors(
+        &mut self,
+        kiosk_tv: bool,
+    ) -> Result<srx_editor::CopyCutPayload, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (payload, edits, after) = self
+            .cursors
+            .build_cut_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.apply_cursor_edit_batch("editor.cut", edits, after)?;
+        Ok(payload)
+    }
+
+    /// Pastes a [`srx_editor::CopyCutPayload`] across all active cursors.
+    pub fn paste_payload_at_cursors(
+        &mut self,
+        payload: &srx_editor::CopyCutPayload,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if payload.text.chars().any(is_bidi_override) {
+            return Err(SurfaceError::Platform(
+                "BiDi override character rejected in paste input".to_owned(),
+            ));
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_paste_payload_edits(&self.buffer, payload)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.apply_cursor_edit_batch("editor.paste", edits, after)
+    }
+
+    /// Searches the document using literal/regex, case-sensitivity, and whole-word options.
+    pub fn search_with_options(
+        &mut self,
+        query: &str,
+        case_sensitive: bool,
+        whole_word: bool,
+        regex: bool,
+    ) -> Result<usize, SurfaceError> {
+        self.search_query = query.to_owned();
+        if query.is_empty() {
+            self.search_matches.clear();
+            return Ok(0);
+        }
+        let raw_matches = if regex {
+            srx_editor::find_regex_in_buffer(
+                &self.buffer,
+                query,
+                case_sensitive,
+                MAX_EDITOR_SEARCH_MATCHES,
+            )
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?
+        } else {
+            let opts = srx_editor::BufferFindOptions {
+                query: query.to_owned(),
+                case_sensitive,
+                whole_word,
+                selection_only: None,
+                max_matches: MAX_EDITOR_SEARCH_MATCHES,
+            };
+            srx_editor::find_in_buffer(&self.buffer, &opts)
+        };
+        let mut converted = Vec::with_capacity(raw_matches.len());
+        for m in raw_matches {
+            let preview = self
+                .buffer
+                .line_utf8(u64::from(m.line))
+                .map(|s| s.trim_end_matches(['\r', '\n']).to_owned())
+                .unwrap_or_default();
+            converted.push(SearchMatch {
+                line: u64::from(m.line),
+                range: m.range,
+                preview,
+            });
+        }
+        let count = converted.len();
+        self.search_matches = converted;
+        Ok(count)
+    }
+
+    /// Replaces the currently selected or next match in the document and advances to the next hit.
+    #[allow(clippy::too_many_arguments)]
+    pub fn replace_current_match(
+        &mut self,
+        query: &str,
+        replacement: &str,
+        case_sensitive: bool,
+        whole_word: bool,
+        regex: bool,
+        preserve_case: bool,
+        kiosk_tv: bool,
+    ) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if replacement.chars().any(is_bidi_override) {
+            return Err(SurfaceError::Platform(
+                "BiDi override character rejected in replace input".to_owned(),
+            ));
+        }
+        if query.is_empty() {
+            return Ok(false);
+        }
+        let raw_matches = if regex {
+            srx_editor::find_regex_in_buffer(
+                &self.buffer,
+                query,
+                case_sensitive,
+                MAX_EDITOR_SEARCH_MATCHES,
+            )
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?
+        } else {
+            let opts = srx_editor::BufferFindOptions {
+                query: query.to_owned(),
+                case_sensitive,
+                whole_word,
+                selection_only: None,
+                max_matches: MAX_EDITOR_SEARCH_MATCHES,
+            };
+            srx_editor::find_in_buffer(&self.buffer, &opts)
+        };
+        if raw_matches.is_empty() {
+            self.search_matches.clear();
+            return Ok(false);
+        }
+        let (sel_start_b, sel_end_b) = self
+            .cursors
+            .selections
+            .get(self.cursors.primary)
+            .and_then(|sel| {
+                let (sc, ec) = sel.ordered();
+                Some((
+                    self.buffer.char_to_byte(sc).ok()?,
+                    self.buffer.char_to_byte(ec).ok()?,
+                ))
+            })
+            .unwrap_or((ByteOffset(0), ByteOffset(0)));
+        let target = raw_matches
+            .iter()
+            .find(|m| m.range.start == sel_start_b && m.range.end == sel_end_b)
+            .or_else(|| raw_matches.iter().find(|m| m.range.start >= sel_start_b))
+            .unwrap_or(&raw_matches[0]);
+        let matched = self
+            .buffer
+            .slice_utf8(target.range.clone())
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let rep_text = if regex {
+            let re = srx_editor::compile_safe_regex(query, case_sensitive)
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+            if let Some(caps) = re.captures(&matched) {
+                srx_editor::expand_regex_replacement(&caps, replacement)
+            } else {
+                replacement.to_owned()
+            }
+        } else if preserve_case {
+            srx_editor::preserve_case_replace(&matched, replacement)
+        } else {
+            replacement.to_owned()
+        };
+        if rep_text.chars().any(is_bidi_override) {
+            return Err(SurfaceError::Platform(
+                "BiDi override character rejected in expanded replacement".to_owned(),
+            ));
+        }
+        let next_search_from = target.range.start.0.saturating_add(rep_text.len() as u64);
+        self.replace_byte_range(target.range.clone(), &rep_text, kiosk_tv)?;
+        let _ = self.search_with_options(query, case_sensitive, whole_word, regex)?;
+        if !self.search_matches.is_empty() {
+            let next = self
+                .search_matches
+                .iter()
+                .find(|m| m.range.start.0 >= next_search_from)
+                .unwrap_or(&self.search_matches[0]);
+            if let (Ok(sc), Ok(ec)) = (
+                self.buffer.byte_to_char(next.range.start),
+                self.buffer.byte_to_char(next.range.end),
+            ) {
+                self.cursors = MultiCursorState::new(CursorSelection {
+                    anchor: sc,
+                    head: ec,
+                    preferred_col: None,
+                });
+                self.sync_cursor_line_col_from_state();
+            }
+        }
+        Ok(true)
+    }
+
+    /// Replaces all matches in the document in a single atomic `UndoTree` batch.
+    #[allow(clippy::too_many_arguments)]
+    pub fn replace_all_matches(
+        &mut self,
+        query: &str,
+        replacement: &str,
+        case_sensitive: bool,
+        whole_word: bool,
+        regex: bool,
+        preserve_case: bool,
+        kiosk_tv: bool,
+    ) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if replacement.chars().any(is_bidi_override) {
+            return Err(SurfaceError::Platform(
+                "BiDi override character rejected in replace input".to_owned(),
+            ));
+        }
+        if query.is_empty() {
+            return Ok(0);
+        }
+        let edits = if regex {
+            srx_editor::build_regex_replace_edits(
+                &self.buffer,
+                query,
+                replacement,
+                case_sensitive,
+                srx_editor::MAX_REPLACE_EXPANDED_DESKTOP_BYTES,
+            )
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?
+        } else {
+            let opts = srx_editor::BufferFindOptions {
+                query: query.to_owned(),
+                case_sensitive,
+                whole_word,
+                selection_only: None,
+                max_matches: MAX_EDITOR_SEARCH_MATCHES,
+            };
+            let matches = srx_editor::find_in_buffer(&self.buffer, &opts);
+            srx_editor::build_replace_edits(&self.buffer, &matches, replacement, preserve_case)
+        };
+        let count = edits.len();
+        if count == 0 {
+            let _ = self.search_with_options(query, case_sensitive, whole_word, regex)?;
+            return Ok(0);
+        }
+        if edits
+            .iter()
+            .any(|e| e.replacement.chars().any(is_bidi_override))
+        {
+            return Err(SurfaceError::Platform(
+                "BiDi override character rejected in expanded replacement".to_owned(),
+            ));
+        }
+        self.push_soft_undo();
+        let after = self.cursors.clone();
+        self.apply_cursor_edit_batch("editor.replace_all", edits, after)?;
+        let max_char = self.buffer.len_chars();
+        for sel in &mut self.cursors.selections {
+            if sel.anchor > max_char {
+                sel.anchor = max_char;
+            }
+            if sel.head > max_char {
+                sel.head = max_char;
+            }
+        }
+        self.sync_cursor_line_col_from_state();
+        let _ = self.search_with_options(query, case_sensitive, whole_word, regex)?;
+        Ok(count)
+    }
+
     /// Records the current selection snapshot in [`SoftUndoStack`].
     pub fn push_soft_undo(&mut self) {
         self.soft_undo_stack.push(self.cursors.clone());

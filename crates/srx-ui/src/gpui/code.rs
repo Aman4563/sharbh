@@ -163,7 +163,10 @@ pub fn render_code_pane(
     let z1_border = zone1_accent_border_ref(theme_id, chrome, intent);
     let is_code_focused = matches!(
         view.active_input,
-        InputTarget::EditorCanvas | InputTarget::EditorLine | InputTarget::EditorFind
+        InputTarget::EditorCanvas
+            | InputTarget::EditorLine
+            | InputTarget::EditorFind
+            | InputTarget::EditorReplace
     );
     let kiosk = view.shell.is_kiosk_tv();
     let mono = resolve_mono_font(view.shell.font_profile());
@@ -255,6 +258,7 @@ pub fn render_code_pane(
             let line_count = doc.line_count();
             let cursor_line = doc.cursor_line;
             let find_focused = view.active_input == InputTarget::EditorFind;
+            let replace_focused = view.active_input == InputTarget::EditorReplace;
             let line_edit_focused = view.active_input == InputTarget::EditorLine;
             let canvas_focused = view.active_input == InputTarget::EditorCanvas;
             let raw_crumbs = doc.breadcrumbs();
@@ -649,22 +653,40 @@ pub fn render_code_pane(
                         }),
                 );
 
-            let find_bar = if find_focused || !view.editor_find_buf.is_empty() {
+            let find_bar = if find_focused
+                || replace_focused
+                || !view.editor_find_buf.is_empty()
+                || !view.editor_replace_buf.is_empty()
+            {
                 let find_display = if find_focused {
                     view.ime_state.display_with_preedit(&view.editor_find_buf)
                 } else {
                     view.editor_find_buf.clone()
                 };
-                div()
+                let repl_display = if replace_focused {
+                    view.ime_state
+                        .display_with_preedit(&view.editor_replace_buf)
+                } else {
+                    view.editor_replace_buf.clone()
+                };
+                let case_on = view.editor_find_case_sensitive;
+                let regex_on = view.editor_find_regex;
+                let word_on = view.editor_find_whole_word;
+                let preserve_on = view.editor_replace_preserve_case;
+                let chip_fg = |on: bool| {
+                    if on {
+                        chrome.accent_primary
+                    } else {
+                        chrome.fg_muted
+                    }
+                };
+                let find_row = div()
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap_2()
                     .px_3()
                     .py_1()
-                    .bg(rgba8(chrome.bg_elevated))
-                    .border_b_1()
-                    .border_color(rgba8(chrome.border_subtle))
                     .child(
                         div()
                             .flex_1()
@@ -677,11 +699,126 @@ pub fn render_code_pane(
                     )
                     .child(
                         div()
+                            .id("find-toggle-case")
+                            .px_1()
+                            .text_xs()
+                            .cursor_pointer()
+                            .text_color(rgba8(chip_fg(case_on)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.editor_find_case_sensitive = !this.editor_find_case_sensitive;
+                                let q = this.editor_find_buf.clone();
+                                this.search_active_document(&q);
+                                cx.notify();
+                            }))
+                            .child("Aa"),
+                    )
+                    .child(
+                        div()
+                            .id("find-toggle-regex")
+                            .px_1()
+                            .text_xs()
+                            .cursor_pointer()
+                            .text_color(rgba8(chip_fg(regex_on)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.editor_find_regex = !this.editor_find_regex;
+                                let q = this.editor_find_buf.clone();
+                                this.search_active_document(&q);
+                                cx.notify();
+                            }))
+                            .child(".*"),
+                    )
+                    .child(
+                        div()
+                            .id("find-toggle-word")
+                            .px_1()
+                            .text_xs()
+                            .cursor_pointer()
+                            .text_color(rgba8(chip_fg(word_on)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.editor_find_whole_word = !this.editor_find_whole_word;
+                                let q = this.editor_find_buf.clone();
+                                this.search_active_document(&q);
+                                cx.notify();
+                            }))
+                            .child("\\b"),
+                    )
+                    .child(
+                        div()
+                            .id("find-toggle-preserve")
+                            .px_1()
+                            .text_xs()
+                            .cursor_pointer()
+                            .text_color(rgba8(chip_fg(preserve_on)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.editor_replace_preserve_case =
+                                    !this.editor_replace_preserve_case;
+                                cx.notify();
+                            }))
+                            .child("Ab"),
+                    )
+                    .child(
+                        div()
                             .text_xs()
                             .text_color(rgba8(chrome.fg_muted))
                             .child(format!("{} hits", doc.search_matches.len())),
-                    )
-                    .into_any_element()
+                    );
+                let mut bar = div()
+                    .flex()
+                    .flex_col()
+                    .bg(rgba8(chrome.bg_elevated))
+                    .border_b_1()
+                    .border_color(rgba8(chrome.border_subtle))
+                    .child(find_row);
+                if !kiosk && (replace_focused || !view.editor_replace_buf.is_empty()) {
+                    bar = bar.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .px_3()
+                            .pb_1()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .child(format!(
+                                        "Replace: {repl_display}{}",
+                                        if replace_focused { "|" } else { "" }
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("editor-replace-next-btn")
+                                    .px_2()
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let res = this.replace_next_in_active_doc().map(|_| ());
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Replace"),
+                            )
+                            .child(
+                                div()
+                                    .id("editor-replace-all-btn")
+                                    .px_2()
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let res = this.replace_all_in_active_doc().map(|_| ());
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("All"),
+                            ),
+                    );
+                }
+                bar.into_any_element()
             } else {
                 div().into_any_element()
             };

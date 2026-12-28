@@ -210,6 +210,19 @@ impl SharbhDesktopView {
                 "Cmd+K Cmd+Backspace",
                 "trash",
             ),
+            ("Editor: Copy", "Cmd+C", "code"),
+            ("Editor: Cut", "Cmd+X", "trash"),
+            ("Editor: Paste", "Cmd+V", "plus"),
+            ("Editor: Paste from History", "Cmd+K Cmd+V", "history"),
+            ("Editor: Find and Replace", "Cmd+H", "search"),
+            ("Editor: Replace Next", "Cmd+Alt+E", "search"),
+            ("Editor: Replace All", "Sublime", "search"),
+            ("Editor: Toggle Find Regex", ".*", "search"),
+            ("Editor: Toggle Find Case Sensitive", "Aa", "search"),
+            ("Editor: Toggle Find Whole Word", "\\b", "search"),
+            ("Editor: Toggle Replace Preserve Case", "Ab", "search"),
+            ("Editor: Goto Symbol", "Cmd+R", "code"),
+            ("Editor: Goto Line", "Ctrl+G", "list"),
             ("Editor: Keymap Vim", "Keymap", "code"),
             ("Editor: Keymap Helix", "Keymap", "code"),
             (
@@ -917,6 +930,58 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("editor: delete to beginning of line");
                 self.apply_action_status(res);
             }
+            "Editor: Copy" => {
+                let res = self.execute_palette_action("editor: copy");
+                self.apply_action_status(res);
+            }
+            "Editor: Cut" => {
+                let res = self.execute_palette_action("editor: cut");
+                self.apply_action_status(res);
+            }
+            "Editor: Paste" => {
+                let res = self.execute_palette_action("editor: paste");
+                self.apply_action_status(res);
+            }
+            "Editor: Paste from History" => {
+                let res = self.execute_palette_action("editor: paste from history");
+                self.apply_action_status(res);
+            }
+            "Editor: Find and Replace" => {
+                let res = self.execute_palette_action("editor: find and replace");
+                self.apply_action_status(res);
+            }
+            "Editor: Replace Next" => {
+                let res = self.execute_palette_action("editor: replace next");
+                self.apply_action_status(res);
+            }
+            "Editor: Replace All" => {
+                let res = self.execute_palette_action("editor: replace all");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Find Regex" => {
+                let res = self.execute_palette_action("editor: toggle find regex");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Find Case Sensitive" => {
+                let res = self.execute_palette_action("editor: toggle find case sensitive");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Find Whole Word" => {
+                let res = self.execute_palette_action("editor: toggle find whole word");
+                self.apply_action_status(res);
+            }
+            "Editor: Toggle Replace Preserve Case" => {
+                let res = self.execute_palette_action("editor: toggle replace preserve case");
+                self.apply_action_status(res);
+            }
+            "Editor: Goto Symbol" => {
+                let res = self.execute_palette_action("editor: goto symbol");
+                self.apply_action_status(res);
+            }
+            "Editor: Goto Line" => {
+                let res = self.execute_palette_action("editor: goto line");
+                self.apply_action_status(res);
+            }
             "Tools: Open File" => {
                 let res = self.execute_palette_action("tools: open file");
                 self.apply_action_status(res);
@@ -1616,6 +1681,56 @@ impl SharbhDesktopView {
             }
             "editor: delete to beginning of line" => {
                 self.delete_to_line_boundary(false)?;
+            }
+            "editor: copy" => {
+                let _ = self.copy_editor_selection();
+            }
+            "editor: cut" => {
+                let _ = self.cut_editor_selection()?;
+            }
+            "editor: paste" => {
+                self.paste_editor_clipboard(None)?;
+            }
+            "editor: paste from history" => {
+                self.paste_from_clipboard_history()?;
+            }
+            "editor: find and replace" => {
+                self.open_editor_replace();
+            }
+            "editor: replace next" => {
+                let _ = self.replace_next_in_active_doc()?;
+            }
+            "editor: replace all" => {
+                let _ = self.replace_all_in_active_doc()?;
+            }
+            "editor: toggle find regex" => {
+                self.editor_find_regex = !self.editor_find_regex;
+                let q = self.editor_find_buf.clone();
+                let _ = self.search_active_document(&q);
+            }
+            "editor: toggle find case sensitive" => {
+                self.editor_find_case_sensitive = !self.editor_find_case_sensitive;
+                let q = self.editor_find_buf.clone();
+                let _ = self.search_active_document(&q);
+            }
+            "editor: toggle find whole word" => {
+                self.editor_find_whole_word = !self.editor_find_whole_word;
+                let q = self.editor_find_buf.clone();
+                let _ = self.search_active_document(&q);
+            }
+            "editor: toggle replace preserve case" => {
+                self.editor_replace_preserve_case = !self.editor_replace_preserve_case;
+                self.status_message = if self.editor_replace_preserve_case {
+                    "Preserve case enabled.".to_owned()
+                } else {
+                    "Preserve case disabled.".to_owned()
+                };
+            }
+            "editor: goto symbol" => {
+                self.open_goto_symbol();
+            }
+            "editor: goto line" => {
+                self.open_goto_line();
             }
             "tools: open file" => {
                 self.open_tool(srx_kit::ToolId::OpenFile)?;
@@ -3723,8 +3838,9 @@ impl SharbhDesktopView {
                         collect_local_rename_preview(&rel_path, &full_text, &ident, &new_name);
                     let count = preview.len();
                     self.shell.ide_mut().lsp_overlay.rename_preview = preview;
-                    self.status_message =
-                        format!("Prepared {count} rename preview(s) for '{ident}' -> '{new_name}'.");
+                    self.status_message = format!(
+                        "Prepared {count} rename preview(s) for '{ident}' -> '{new_name}'."
+                    );
                 }
             }
             "lsp: signature help" => {
@@ -3858,7 +3974,10 @@ impl SharbhDesktopView {
                 if let Some(doc) = self.workspace.active_doc.as_mut() {
                     let line_idx = doc.cursor_line as u64;
                     if let Some(line_range) = doc.buffer.line_byte_range(line_idx) {
-                        let line_txt = doc.buffer.slice_utf8(line_range.clone()).unwrap_or_default();
+                        let line_txt = doc
+                            .buffer
+                            .slice_utf8(line_range.clone())
+                            .unwrap_or_default();
                         let stripped = line_txt
                             .strip_suffix("\r\n")
                             .or_else(|| line_txt.strip_suffix('\n'))
@@ -4676,7 +4795,10 @@ pub(crate) fn apply_lsp_text_edits(
 }
 
 /// Converts a `file://` URI into a workspace-relative path, rejecting traversal and BiDi controls.
-pub(crate) fn rel_path_from_workspace_file_uri(root: &std::path::Path, uri: &str) -> Option<String> {
+pub(crate) fn rel_path_from_workspace_file_uri(
+    root: &std::path::Path,
+    uri: &str,
+) -> Option<String> {
     let raw_path = uri.strip_prefix("file://")?;
     if raw_path.trim().is_empty() || raw_path.chars().any(srx_proto::is_invisible_or_control) {
         return None;

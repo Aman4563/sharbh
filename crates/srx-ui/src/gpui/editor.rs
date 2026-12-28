@@ -960,6 +960,38 @@ impl SharbhDesktopView {
                 let _ = self.find_prev_in_active_doc()?;
                 Ok(true)
             }
+            "editor.copy" => {
+                let _ = self.copy_editor_selection();
+                Ok(true)
+            }
+            "editor.cut" => {
+                let _ = self.cut_editor_selection()?;
+                Ok(true)
+            }
+            "editor.paste" => {
+                self.paste_editor_clipboard(None)?;
+                Ok(true)
+            }
+            "editor.paste_from_history" => {
+                self.paste_from_clipboard_history()?;
+                Ok(true)
+            }
+            "editor.replace_next" => {
+                let _ = self.replace_next_in_active_doc()?;
+                Ok(true)
+            }
+            "editor.replace_all" => {
+                let _ = self.replace_all_in_active_doc()?;
+                Ok(true)
+            }
+            "goto.symbol" => {
+                self.open_goto_symbol();
+                Ok(true)
+            }
+            "goto.line" => {
+                self.open_goto_line();
+                Ok(true)
+            }
             _ => Ok(false),
         }
     }
@@ -1728,6 +1760,7 @@ impl SharbhDesktopView {
             InputTarget::QuickOpen => Some(&mut self.workspace.quick_open_query),
             InputTarget::WorkspaceSearch => Some(&mut self.workspace.workspace_search_query),
             InputTarget::EditorFind => Some(&mut self.editor_find_buf),
+            InputTarget::EditorReplace => Some(&mut self.editor_replace_buf),
             InputTarget::EditorLine => Some(&mut self.editor_line_buf),
             InputTarget::SessionCommand => Some(&mut self.session_input_buf),
             InputTarget::ChatComposer => Some(&mut self.oc.chat_composer.input),
@@ -2362,11 +2395,227 @@ impl SharbhDesktopView {
 
     /// Searches the active editor document and returns the match count.
     pub fn search_active_document(&mut self, query: &str) -> usize {
+        let case_sensitive = self.editor_find_case_sensitive;
+        let whole_word = self.editor_find_whole_word;
+        let regex = self.editor_find_regex;
         let Some(doc) = self.workspace.active_doc.as_mut() else {
             return 0;
         };
-        let hits = doc.search(query);
-        self.status_message = format!("Search '{query}': {hits} match(es) in {}.", doc.rel_path);
-        hits
+        match doc.search_with_options(query, case_sensitive, whole_word, regex) {
+            Ok(hits) => {
+                self.status_message =
+                    format!("Search '{query}': {hits} match(es) in {}.", doc.rel_path);
+                hits
+            }
+            Err(err) => {
+                self.status_message = format!("Search error: {err}");
+                0
+            }
+        }
+    }
+
+    fn push_clipboard_history(&mut self, payload: srx_editor::CopyCutPayload) {
+        if payload.text.is_empty() {
+            return;
+        }
+        let matcher = srx_policy::LinearSecretMatcher::default();
+        if let srx_policy::ScrubStatus::SecretFound { .. } =
+            srx_policy::SecretMatcher::scan(&matcher, payload.text.as_bytes())
+        {
+            return;
+        }
+        if self.editor_clipboard_history.last() == Some(&payload) {
+            return;
+        }
+        self.editor_clipboard_history.push(payload);
+        const MAX_CLIPBOARD_HISTORY: usize = 16;
+        if self.editor_clipboard_history.len() > MAX_CLIPBOARD_HISTORY {
+            let drain = self.editor_clipboard_history.len() - MAX_CLIPBOARD_HISTORY;
+            self.editor_clipboard_history.drain(0..drain);
+        }
+    }
+
+    /// Copies all active selections (or full lines when carets are empty) to internal clipboard.
+    pub fn copy_editor_selection(&mut self) -> Option<String> {
+        let payload = self.workspace.active_doc.as_mut()?.copy_at_cursors();
+        if payload.text.is_empty() {
+            return None;
+        }
+        let text = payload.text.clone();
+        self.editor_clipboard = Some(payload.clone());
+        self.push_clipboard_history(payload);
+        self.status_message = "Copied selection/line(s).".to_owned();
+        Some(text)
+    }
+
+    /// Cuts all active selections (or full lines when carets are empty) to internal clipboard.
+    pub fn cut_editor_selection(&mut self) -> Result<Option<String>, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(None);
+        };
+        let payload = doc.cut_at_cursors(kiosk)?;
+        let _ = self.zed_collab.on_local_edit();
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        if payload.text.is_empty() {
+            return Ok(None);
+        }
+        let text = payload.text.clone();
+        self.editor_clipboard = Some(payload.clone());
+        self.push_clipboard_history(payload);
+        self.status_message = "Cut selection/line(s).".to_owned();
+        Ok(Some(text))
+    }
+
+    /// Pastes `external_text` (or the internal clipboard payload) across all active cursors.
+    pub fn paste_editor_clipboard(
+        &mut self,
+        external_text: Option<&str>,
+    ) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let payload = match external_text {
+            Some(raw) => {
+                if self
+                    .editor_clipboard
+                    .as_ref()
+                    .is_some_and(|p| p.text == raw)
+                {
+                    self.editor_clipboard
+                        .clone()
+                        .unwrap_or(srx_editor::CopyCutPayload {
+                            text: raw.to_owned(),
+                            whole_line: false,
+                        })
+                } else {
+                    srx_editor::CopyCutPayload {
+                        text: raw.to_owned(),
+                        whole_line: false,
+                    }
+                }
+            }
+            None => match self.editor_clipboard.clone() {
+                Some(p) => p,
+                None => return Ok(()),
+            },
+        };
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(());
+        };
+        doc.paste_payload_at_cursors(&payload, kiosk)?;
+        let _ = self.zed_collab.on_local_edit();
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = "Pasted clipboard.".to_owned();
+        Ok(())
+    }
+
+    /// Pastes the most recent non-secret clipboard history entry (`Primary+K Primary+V`).
+    pub fn paste_from_clipboard_history(&mut self) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(payload) = self.editor_clipboard_history.last().cloned() else {
+            self.status_message = "Clipboard history is empty.".to_owned();
+            return Ok(());
+        };
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(());
+        };
+        doc.paste_payload_at_cursors(&payload, kiosk)?;
+        let _ = self.zed_collab.on_local_edit();
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!(
+            "Pasted from history ({} item(s)).",
+            self.editor_clipboard_history.len()
+        );
+        Ok(())
+    }
+
+    /// Focuses the in-file Replace bar (`Primary+H`).
+    pub fn open_editor_replace(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Action failed: TV kiosk is read-only.".to_owned();
+            return;
+        }
+        self.active_stage_overlay = None;
+        self.active_input = InputTarget::EditorReplace;
+        self.status_message =
+            "Find & Replace active. Tab switches Find/Replace, Enter replaces next.".to_owned();
+    }
+
+    /// Replaces the current or next match in the active document.
+    pub fn replace_next_in_active_doc(&mut self) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        let query = self.editor_find_buf.clone();
+        let repl = self.editor_replace_buf.clone();
+        let cs = self.editor_find_case_sensitive;
+        let ww = self.editor_find_whole_word;
+        let re = self.editor_find_regex;
+        let pc = self.editor_replace_preserve_case;
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let replaced = doc.replace_current_match(&query, &repl, cs, ww, re, pc, kiosk)?;
+        let remaining = doc.search_matches.len();
+        if replaced {
+            let _ = self.zed_collab.on_local_edit();
+            self.workspace.sync_active_doc_into_map();
+            self.refresh_active_code_lenses();
+            self.status_message = format!("Replaced match ({remaining} remaining).");
+        } else {
+            self.status_message = "No matching text to replace.".to_owned();
+        }
+        Ok(replaced)
+    }
+
+    /// Replaces all matches in the active document in one atomic Undo batch.
+    pub fn replace_all_in_active_doc(&mut self) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        let query = self.editor_find_buf.clone();
+        let repl = self.editor_replace_buf.clone();
+        let cs = self.editor_find_case_sensitive;
+        let ww = self.editor_find_whole_word;
+        let re = self.editor_find_regex;
+        let pc = self.editor_replace_preserve_case;
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let count = doc.replace_all_matches(&query, &repl, cs, ww, re, pc, kiosk)?;
+        if count > 0 {
+            let _ = self.zed_collab.on_local_edit();
+            self.workspace.sync_active_doc_into_map();
+            self.refresh_active_code_lenses();
+        }
+        self.status_message = format!("Replaced {count} match(es).");
+        Ok(count)
+    }
+
+    /// Opens Goto Anything pre-seeded with `@` for Goto Symbol (`Primary+R`).
+    pub fn open_goto_symbol(&mut self) {
+        self.active_stage_overlay = None;
+        self.workspace.quick_open_query = "@".to_owned();
+        self.active_input = InputTarget::QuickOpen;
+        self.status_message = "Goto Symbol active. Type symbol name and press Enter.".to_owned();
+    }
+
+    /// Opens Goto Anything pre-seeded with `:` for Goto Line (`Ctrl+G`).
+    pub fn open_goto_line(&mut self) {
+        self.active_stage_overlay = None;
+        self.workspace.quick_open_query = ":".to_owned();
+        self.active_input = InputTarget::QuickOpen;
+        self.status_message = "Goto Line active. Type line[:col] and press Enter.".to_owned();
     }
 }

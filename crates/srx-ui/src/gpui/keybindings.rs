@@ -477,6 +477,10 @@ impl SharbhDesktopView {
                         let res = self.execute_palette_action("editor: fold all");
                         self.apply_action_status(res);
                     }
+                    "v" => {
+                        let res = self.paste_from_clipboard_history();
+                        self.apply_action_status(res);
+                    }
                     _ => {
                         self.status_message = format!("Unknown Primary+K chord: {key}.");
                     }
@@ -747,6 +751,20 @@ impl SharbhDesktopView {
             self.active_stage_overlay = None;
             self.active_input = InputTarget::EditorFind;
             self.status_message = "Find in file active. Type query and press Enter.".to_owned();
+            return true;
+        }
+        if (mod_primary && !shift && !alt && lower_key == "h")
+            || (platform && alt && !ctrl && !shift && lower_key == "f")
+        {
+            self.open_editor_replace();
+            return true;
+        }
+        if mod_primary && !shift && !alt && lower_key == "r" {
+            self.open_goto_symbol();
+            return true;
+        }
+        if ctrl && !platform && !shift && !alt && lower_key == "g" {
+            self.open_goto_line();
             return true;
         }
         if mod_primary && lower_key == "p" {
@@ -1218,6 +1236,25 @@ impl SharbhDesktopView {
                 self.apply_action_status(res.map(|_| ()));
                 return true;
             }
+            if mod_primary && !shift && !alt && lower_key == "c" {
+                let _ = self.copy_editor_selection();
+                return true;
+            }
+            if mod_primary && !shift && !alt && lower_key == "x" {
+                let res = self.cut_editor_selection().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && !shift && !alt && lower_key == "v" {
+                let res = self.paste_editor_clipboard(None);
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && alt && !shift && lower_key == "e" {
+                let res = self.replace_next_in_active_doc().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
             if mod_primary && shift && !alt && lower_key == "l" {
                 let res = self.dispatch_sublime_command_id("editor.split_selection_into_lines");
                 self.apply_action_status(res.map(|_| ()));
@@ -1495,6 +1532,7 @@ impl SharbhDesktopView {
             && matches!(
                 self.active_input,
                 InputTarget::EditorLine
+                    | InputTarget::EditorReplace
                     | InputTarget::EditorCanvas
                     | InputTarget::OutlinerBlock
                     | InputTarget::SessionCommand
@@ -1519,6 +1557,18 @@ impl SharbhDesktopView {
                 return true;
             }
             "tab" => {
+                if self.active_input == InputTarget::EditorFind && !self.shell.is_kiosk_tv() {
+                    self.active_input = InputTarget::EditorReplace;
+                    self.status_message =
+                        "Replace field active. Enter replaces next, Cmd+Shift+Enter replaces all."
+                            .to_owned();
+                    return true;
+                }
+                if self.active_input == InputTarget::EditorReplace {
+                    self.active_input = InputTarget::EditorFind;
+                    self.status_message = "Find field active. Tab switches to Replace.".to_owned();
+                    return true;
+                }
                 if self.active_input == InputTarget::ChatComposer {
                     let files: Vec<String> = self
                         .workspace
@@ -1547,6 +1597,13 @@ impl SharbhDesktopView {
                     InputTarget::QuickOpen => self.submit_quick_open(),
                     InputTarget::WorkspaceSearch => self.run_workspace_search().map(|_| ()),
                     InputTarget::EditorFind => self.submit_editor_find().map(|_| ()),
+                    InputTarget::EditorReplace => {
+                        if (ctrl && alt) || (mod_primary && shift) {
+                            self.replace_all_in_active_doc().map(|_| ())
+                        } else {
+                            self.replace_next_in_active_doc().map(|_| ())
+                        }
+                    }
                     InputTarget::EditorLine => self.commit_editor_line(),
                     InputTarget::SessionCommand => self.submit_session_command(),
                     InputTarget::ChatComposer => {

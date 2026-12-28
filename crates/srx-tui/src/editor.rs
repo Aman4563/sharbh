@@ -47,6 +47,8 @@ pub struct TuiEditorState {
     pub imported_sublime_snippets: Vec<SublimeSnippet>,
     pub imported_sublime_color_scheme: Option<SublimeColorScheme>,
     pub pending_chord: srx_kit::PendingChord,
+    pub clipboard: Option<srx_editor::CopyCutPayload>,
+    pub clipboard_history: Vec<srx_editor::CopyCutPayload>,
     pub status_message: String,
     pub dirty: bool,
     pub inline_edit: Option<srx_editor::InlineCommandSession>,
@@ -94,6 +96,8 @@ impl TuiEditorState {
             imported_sublime_snippets: Vec::new(),
             imported_sublime_color_scheme: None,
             pending_chord: srx_kit::PendingChord::new(1500),
+            clipboard: None,
+            clipboard_history: Vec::new(),
             status_message,
             dirty: false,
             inline_edit: None,
@@ -650,6 +654,157 @@ impl TuiEditorState {
         }
         self.apply_line_op_edits("editor.smart_backspace", edits, after)?;
         Ok(true)
+    }
+
+    fn push_clipboard_history(&mut self, payload: srx_editor::CopyCutPayload) {
+        if payload.text.is_empty() {
+            return;
+        }
+        let matcher = LinearSecretMatcher::default();
+        if let ScrubStatus::SecretFound { .. } = matcher.scan(payload.text.as_bytes()) {
+            return;
+        }
+        if self.clipboard_history.last() == Some(&payload) {
+            return;
+        }
+        self.clipboard_history.push(payload);
+        const MAX_TUI_CLIPBOARD_HISTORY: usize = 16;
+        if self.clipboard_history.len() > MAX_TUI_CLIPBOARD_HISTORY {
+            let drain = self.clipboard_history.len() - MAX_TUI_CLIPBOARD_HISTORY;
+            self.clipboard_history.drain(0..drain);
+        }
+    }
+
+    /// Copies all selections (or full touched lines when all selections are empty).
+    pub fn copy_selection(&mut self) -> Option<String> {
+        let payload = self
+            .session
+            .cursors
+            .build_copy_payload(&self.session.buffer)
+            .ok()?;
+        if payload.text.is_empty() {
+            return None;
+        }
+        let text = payload.text.clone();
+        self.clipboard = Some(payload.clone());
+        self.push_clipboard_history(payload);
+        self.status_message = "Copied selection/line(s).".to_owned();
+        Some(text)
+    }
+
+    /// Cuts all selections (or full touched lines when all selections are empty).
+    pub fn cut_selection(&mut self) -> Result<Option<String>, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Cut blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (payload, edits, after) = self
+            .session
+            .cursors
+            .build_cut_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.cut", edits, after)?;
+        if payload.text.is_empty() {
+            return Ok(None);
+        }
+        let text = payload.text.clone();
+        self.clipboard = Some(payload.clone());
+        self.push_clipboard_history(payload);
+        self.status_message = "Cut selection/line(s).".to_owned();
+        Ok(Some(text))
+    }
+
+    /// Pastes the internal clipboard payload across all active cursors.
+    pub fn paste_clipboard(&mut self) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Paste blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let Some(payload) = self.clipboard.clone() else {
+            return Ok(());
+        };
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_paste_payload_edits(&self.session.buffer, &payload)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.paste", edits, after)
+    }
+
+    /// Pastes the most recent non-secret clipboard history entry (`Ctrl+K V`).
+    pub fn paste_from_history(&mut self) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Paste blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let Some(payload) = self.clipboard_history.last().cloned() else {
+            self.status_message = "Clipboard history is empty.".to_owned();
+            return Ok(());
+        };
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_paste_payload_edits(&self.session.buffer, &payload)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.paste_from_history", edits, after)
+    }
+
+    /// Replaces all literal matches atomically in the active buffer.
+    pub fn replace_all_literal(
+        &mut self,
+        query: &str,
+        replacement: &str,
+        case_sensitive: bool,
+        whole_word: bool,
+        preserve_case: bool,
+    ) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Replace blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        if query.is_empty() {
+            return Ok(0);
+        }
+        let opts = srx_editor::BufferFindOptions {
+            query: query.to_owned(),
+            case_sensitive,
+            whole_word,
+            selection_only: None,
+            max_matches: 10_000,
+        };
+        let matches = srx_editor::find_in_buffer(&self.session.buffer, &opts);
+        let edits = srx_editor::build_replace_edits(
+            &self.session.buffer,
+            &matches,
+            replacement,
+            preserve_case,
+        );
+        let count = edits.len();
+        if count == 0 {
+            return Ok(0);
+        }
+        let after = self.session.cursors.clone();
+        self.apply_line_op_edits("editor.replace_all", edits, after)?;
+        let max_char = self.session.buffer.len_chars();
+        for sel in &mut self.session.cursors.selections {
+            if sel.anchor > max_char {
+                sel.anchor = max_char;
+            }
+            if sel.head > max_char {
+                sel.head = max_char;
+            }
+        }
+        Ok(count)
     }
 
     /// Pastes `clipboard` across all active cursors (line-per-cursor when counts match).
@@ -1433,6 +1588,17 @@ impl TuiEditorState {
             "editor.find_next" | "editor.find_prev" => {
                 self.status_message = format!("Requested {cmd_id}.");
             }
+            "editor.copy" => {
+                let _ = self.copy_selection();
+            }
+            "editor.cut" => {
+                let _ = self.cut_selection()?;
+            }
+            "editor.paste" => self.paste_clipboard()?,
+            "editor.paste_from_history" => self.paste_from_history()?,
+            "editor.replace_next" | "editor.replace_all" | "goto.symbol" | "goto.line" => {
+                self.status_message = format!("Requested {cmd_id}.");
+            }
             _ => return Ok(None),
         }
         Ok(Some(cmd_id))
@@ -1875,6 +2041,38 @@ foreground = "#333333"
         assert_eq!(bed.text(), "nf f(x) {}");
         assert!(bed.move_word(true, false));
         assert!(bed.session.cursors.selections[0].head.0 >= 2);
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5k_copy_cut_paste_history_and_replace() -> Result<(), TuiError> {
+        let mut ed = TuiEditorState::open_text("main.rs", "alpha\nbeta\ngamma\n");
+        let _ = ed.goto_compound(":2:2")?;
+        let cut = ed.cut_selection()?;
+        assert_eq!(cut.as_deref(), Some("beta\n"));
+        assert_eq!(ed.text(), "alpha\ngamma\n");
+        ed.paste_clipboard()?;
+        assert_eq!(ed.text(), "alpha\nbeta\ngamma\n");
+        assert!(!ed.clipboard_history.is_empty());
+
+        // Secret payloads must be omitted from clipboard history.
+        let mut sed = TuiEditorState::open_text(
+            "tmp.txt",
+            &format!("sk-{}{}", "a1b2c3d4e5f6g7h8i9j0", "k1l2m3n4o5p6q7r8s9t0"),
+        );
+        let _ = sed.copy_selection();
+        assert!(sed.clipboard_history.is_empty());
+
+        let mut hed = TuiEditorState::open_text("h.txt", "keep\n");
+        let _ = hed.copy_selection();
+        assert_eq!(hed.clipboard_history.len(), 1);
+        hed.paste_from_history()?;
+        assert_eq!(hed.text(), "keep\nkeep\n");
+
+        let mut red = TuiEditorState::open_text("r.rs", "Foo bar foo foobar");
+        let count = red.replace_all_literal("foo", "qux", false, true, true)?;
+        assert_eq!(count, 2);
+        assert_eq!(red.text(), "Qux bar qux foobar");
         Ok(())
     }
 }

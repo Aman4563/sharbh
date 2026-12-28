@@ -6493,13 +6493,16 @@ fn gpui_sublime_wave5j_chords_navigation_brackets_case_transpose_sort_and_autopa
 
 #[test]
 fn zed_phase23_apply_lsp_text_edits_and_uri_confinement() {
-    let dir = std::env::temp_dir().join(format!(
-        "srx-ui-phase23-edits-{}",
-        std::process::id(),
-    ));
+    let dir = std::env::temp_dir().join(format!("srx-ui-phase23-edits-{}", std::process::id(),));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(std::fs::create_dir_all(dir.join("src")).is_ok());
-    assert!(std::fs::write(dir.join("src/lib.rs"), "fn alpha() {}\nlet emoji = \"😀!\";\n").is_ok());
+    assert!(
+        std::fs::write(
+            dir.join("src/lib.rs"),
+            "fn alpha() {}\nlet emoji = \"😀!\";\n"
+        )
+        .is_ok()
+    );
 
     let mut view = SharbhDesktopView::with_workspace(
         None,
@@ -6539,11 +6542,9 @@ fn zed_phase23_apply_lsp_text_edits_and_uri_confinement() {
             new_text: "?".to_owned(),
         },
     ];
-    let applied = view
-        .workspace
-        .active_doc
-        .as_mut()
-        .map_or(0, |doc| crate::gpui::actions::apply_lsp_text_edits(doc, &edits));
+    let applied = view.workspace.active_doc.as_mut().map_or(0, |doc| {
+        crate::gpui::actions::apply_lsp_text_edits(doc, &edits)
+    });
     assert_eq!(applied, 2);
     let updated = view
         .workspace
@@ -6587,10 +6588,7 @@ fn zed_phase23_apply_lsp_text_edits_and_uri_confinement() {
 
 #[test]
 fn zed_phase23_lsp_advanced_actions_and_completion_accept() {
-    let dir = std::env::temp_dir().join(format!(
-        "srx-ui-phase23-lsp-{}",
-        std::process::id(),
-    ));
+    let dir = std::env::temp_dir().join(format!("srx-ui-phase23-lsp-{}", std::process::id(),));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(std::fs::create_dir_all(&dir).is_ok());
     assert!(
@@ -6705,10 +6703,7 @@ fn zed_phase23_lsp_advanced_actions_and_completion_accept() {
 
 #[test]
 fn zed_phase23_ide_lsp_and_dap_keybindings() {
-    let dir = std::env::temp_dir().join(format!(
-        "srx-ui-phase23-keys-{}",
-        std::process::id(),
-    ));
+    let dir = std::env::temp_dir().join(format!("srx-ui-phase23-keys-{}", std::process::id(),));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(std::fs::create_dir_all(&dir).is_ok());
     assert!(
@@ -6906,6 +6901,164 @@ fn zed_phase24_lsp_annotations_rev_debug_evaluate_and_remote_machine_sync() {
     assert!(dc.is_some_and(|s| s.kind == crate::zed_runtime::RemoteTargetKind::DevContainer));
     assert!(view.execute_palette_action("remote: list").is_ok());
     assert!(view.inspector_open);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gpui_sublime_wave5k_copy_cut_paste_history_find_replace_and_goto() {
+    let dir = std::env::temp_dir().join(format!("srx-ui-sublime-w5k-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(std::fs::write(dir.join("main.rs"), "alpha\nbeta\ngamma\n").is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.keymap_preset = srx_kit::KeymapPreset::Sublime;
+    assert!(view.open_workspace_file("main.rs").is_ok());
+    view.active_input = InputTarget::EditorCanvas;
+
+    let buf_text = |v: &SharbhDesktopView| {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default()
+    };
+    let set_buf = |v: &mut SharbhDesktopView, text: &str, caret: u64| {
+        if let Some(doc) = v.workspace.active_doc.as_mut() {
+            assert!(
+                doc.replace_byte_range(
+                    srx_editor::ByteOffset(0)..doc.buffer.len_bytes(),
+                    text,
+                    false,
+                )
+                .is_ok()
+            );
+            doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+                srx_editor::CharOffset(caret),
+            ));
+            doc.sync_cursor_line_col_from_state();
+        }
+    };
+
+    // Whole-line cut/paste with empty caret.
+    set_buf(&mut view, "alpha\nbeta\ngamma\n", 8);
+    assert!(view.handle_key_input_full("x", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "alpha\ngamma\n");
+    assert!(view.handle_key_input_full("v", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "alpha\nbeta\ngamma\n");
+
+    // Primary+K Primary+V pastes from history; secret payloads are omitted from history.
+    set_buf(&mut view, "keep\n", 0);
+    assert!(view.handle_key_input_full("c", None, false, true, false, false));
+    let before_secret = view.editor_clipboard_history.len();
+    let fake_secret = format!("sk-{}{}", "a1b2c3d4e5f6g7h8i9j0", "k1l2m3n4o5p6q7r8s9t0");
+    set_buf(&mut view, &fake_secret, 0);
+    assert!(view.handle_key_input_full("c", None, false, true, false, false));
+    assert_eq!(view.editor_clipboard_history.len(), before_secret);
+    set_buf(&mut view, "here\n", 0);
+    assert!(view.handle_key_input_full("k", None, false, true, false, false));
+    assert!(view.handle_key_input_full("v", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "keep\nhere\n");
+
+    // Multi-cursor copy/cut/paste.
+    set_buf(&mut view, "aa bb cc", 0);
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState {
+            primary: 0,
+            selections: vec![
+                srx_editor::CursorSelection {
+                    anchor: srx_editor::CharOffset(0),
+                    head: srx_editor::CharOffset(2),
+                    preferred_col: None,
+                },
+                srx_editor::CursorSelection {
+                    anchor: srx_editor::CharOffset(6),
+                    head: srx_editor::CharOffset(8),
+                    preferred_col: None,
+                },
+            ],
+        };
+    }
+    assert!(view.handle_key_input_full("x", None, false, true, false, false));
+    assert_eq!(buf_text(&view), " bb ");
+    assert!(view.handle_key_input_full("v", None, false, true, false, false));
+    assert_eq!(buf_text(&view), "aa bb cc");
+
+    // Primary+H opens Replace, Tab toggles Find <-> Replace, preserve-case & Replace All + Undo.
+    set_buf(&mut view, "Foo bar foo BAZ foobar", 0);
+    assert!(view.handle_key_input_full("h", None, false, true, false, false));
+    assert_eq!(view.active_input, InputTarget::EditorReplace);
+    assert!(view.handle_key_input_full("tab", None, false, false, false, false));
+    assert_eq!(view.active_input, InputTarget::EditorFind);
+    assert!(view.handle_key_input_full("tab", None, false, false, false, false));
+    assert_eq!(view.active_input, InputTarget::EditorReplace);
+
+    view.editor_find_buf = "foo".to_owned();
+    view.editor_replace_buf = "qux".to_owned();
+    view.editor_find_whole_word = true;
+    view.editor_replace_preserve_case = true;
+    assert_eq!(view.replace_all_in_active_doc().unwrap_or(0), 2);
+    assert_eq!(buf_text(&view), "Qux bar qux BAZ foobar");
+    assert!(view.execute_palette_action("editor: undo").is_ok());
+    assert_eq!(buf_text(&view), "Foo bar foo BAZ foobar");
+
+    // Regex Replace Next & Replace All.
+    view.editor_find_whole_word = false;
+    view.editor_find_regex = true;
+    view.editor_find_buf = r"(\w+)=(\d+)".to_owned();
+    view.editor_replace_buf = "$1:$2".to_owned();
+    set_buf(&mut view, "a=1 b=2", 0);
+    assert!(view.replace_next_in_active_doc().unwrap_or(false));
+    assert_eq!(buf_text(&view), "a:1 b=2");
+    assert_eq!(view.replace_all_in_active_doc().unwrap_or(0), 1);
+    assert_eq!(buf_text(&view), "a:1 b:2");
+
+    // Primary+R seeds '@' Goto Symbol; Ctrl+G seeds ':' Goto Line.
+    assert!(view.handle_key_input_full("r", None, false, true, false, false));
+    assert_eq!(view.active_input, InputTarget::QuickOpen);
+    assert_eq!(view.workspace.quick_open_query, "@");
+    assert!(view.handle_key_input_full("g", None, true, false, false, false));
+    assert_eq!(view.active_input, InputTarget::QuickOpen);
+    assert_eq!(view.workspace.quick_open_query, ":");
+
+    // TV kiosk rejects Cut, Paste, Paste-from-History, and Replace.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(kiosk.open_workspace_file("main.rs").is_ok());
+    kiosk.editor_find_buf = "alpha".to_owned();
+    kiosk.editor_replace_buf = "omega".to_owned();
+    assert!(matches!(
+        kiosk.cut_editor_selection(),
+        Err(srx_kit::SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.paste_editor_clipboard(Some("x")),
+        Err(srx_kit::SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.paste_from_clipboard_history(),
+        Err(srx_kit::SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.replace_all_in_active_doc(),
+        Err(srx_kit::SurfaceError::TvKioskReadOnly)
+    ));
 
     let _ = std::fs::remove_dir_all(&dir);
 }

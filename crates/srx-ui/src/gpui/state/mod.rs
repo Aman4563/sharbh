@@ -35,6 +35,7 @@ pub enum InputTarget {
     QuickOpen,
     WorkspaceSearch,
     EditorFind,
+    EditorReplace,
     EditorLine,
     EditorCanvas,
     SessionCommand,

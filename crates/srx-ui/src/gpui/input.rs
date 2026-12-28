@@ -201,6 +201,7 @@ impl SharbhDesktopView {
             InputTarget::QuickOpen => Some(self.workspace.quick_open_query.clone()),
             InputTarget::WorkspaceSearch => Some(self.workspace.workspace_search_query.clone()),
             InputTarget::EditorFind => Some(self.editor_find_buf.clone()),
+            InputTarget::EditorReplace => Some(self.editor_replace_buf.clone()),
             InputTarget::EditorLine => Some(self.editor_line_buf.clone()),
             InputTarget::SessionCommand => Some(self.session_input_buf.clone()),
             InputTarget::ChatComposer => Some(self.oc.chat_composer.input.clone()),
@@ -245,6 +246,9 @@ impl SharbhDesktopView {
             )),
             InputTarget::EditorFind => {
                 Some(ActiveInputAdapter::StringBuf(&mut self.editor_find_buf))
+            }
+            InputTarget::EditorReplace => {
+                Some(ActiveInputAdapter::StringBuf(&mut self.editor_replace_buf))
             }
             InputTarget::EditorLine => {
                 Some(ActiveInputAdapter::StringBuf(&mut self.editor_line_buf))
