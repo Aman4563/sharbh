@@ -418,6 +418,7 @@ impl SharbhDesktopView {
                 let res = driver.list_backends();
                 Box::new(move |view| {
                     if let Ok(resp) = res {
+                        view.chat_egress_tier = resp.egress_tier;
                         if view.selected_backend_id.is_none() {
                             view.selected_backend_id = resp
                                 .backends

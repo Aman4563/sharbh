@@ -4105,3 +4105,169 @@ fn prangri_m3b_batch7_presenters_render_in_settings() {
     assert_non_zero_bounds(term, "terminal-pane:diagnostics-probe-output");
     assert_horiz_contained(term, card, "terminal-pane:diagnostics-probe-output");
 }
+
+#[test]
+fn workbench_wave5_code_copy_onboarding_error_banner_autohide_overlay_and_overflow() {
+    fn seed_session(id: &str, title: &str, archived: bool) -> srx_proto::ChatSessionRecord {
+        srx_proto::ChatSessionRecord {
+            session_id: id.to_owned(),
+            parent_session_id: None,
+            repo_id: "sharbh".to_owned(),
+            title: title.to_owned(),
+            agent_mode: "Build".to_owned(),
+            autonomy_mode: "Manual".to_owned(),
+            sandbox_tier: "Standard".to_owned(),
+            egress_tier: "AirgapLocal".to_owned(),
+            tainted: false,
+            archived,
+            created_ns: 0,
+            updated_ns: 0,
+            worktree_id: None,
+            terminal_session_id: None,
+            browser_profile_id: None,
+        }
+    }
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+
+    // 1. Cold-start zero-backend onboarding card renders while preserving composer text.
+    view.update(vcx, |v, cx| {
+        v.shell.layout.mode = srx_kit::WorkspaceMode::ThreadFirst;
+        v.sidebar_collapsed = true;
+        v.inspector_open = false;
+        v.terminal_drawer_open = false;
+        v.chat_backends.clear();
+        v.oc.nodes.clear();
+        v.oc.chat_composer.input = "keep my draft".to_owned();
+        cx.notify();
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("workbench-onboarding-card").is_some());
+    assert!(vcx.debug_bounds("wb-onboard-local").is_some());
+    assert!(vcx.debug_bounds("wb-onboard-cloud").is_some());
+    assert!(vcx.debug_bounds("wb-onboard-acp").is_some());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.chat_composer.input, "keep my draft");
+    });
+
+    // 2. Code-block Copy button copies fenced code to clipboard.
+    view.update(vcx, |v, cx| {
+        v.chat_timeline.push_delta("```rust\nlet x = 42;\n```\n");
+        v.chat_timeline.seal_turn();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let copy_btn = must_some(
+        vcx.debug_bounds("workbench-md-copy-0"),
+        "workbench-md-copy-0",
+    );
+    vcx.simulate_click(bounds_center(copy_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()),
+        Some("let x = 42;".to_owned())
+    );
+
+    // 3. Trust tier badge and inline error recovery banner render and dismiss cleanly.
+    view.update(vcx, |v, cx| {
+        v.chat_backends = vec![srx_proto::ChatBackendEntry {
+            profile_id: "local-1".to_owned(),
+            label: "Ollama".to_owned(),
+            provider_id: "ollama".to_owned(),
+            trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+            available: true,
+            models: vec!["qwen".to_owned()],
+            keyring_ref: None,
+            detail: None,
+        }];
+        v.selected_backend_id = Some("local-1".to_owned());
+        v.last_chat_error = Some(srx_ui::gpui_app::ChatTurnErrorBanner {
+            code: srx_proto::ChatErrorCode::LocalOffline,
+            message: "Server offline".to_owned(),
+            turn_id: Some("t-1".to_owned()),
+            allow_local_secret_override: false,
+        });
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("workbench-trust-tier-badge").is_some());
+    assert!(vcx.debug_bounds("workbench-chat-error-banner").is_some());
+    let action_btn = must_some(
+        vcx.debug_bounds("workbench-chat-error-action"),
+        "workbench-chat-error-action",
+    );
+    vcx.simulate_click(bounds_center(action_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert!(v.last_chat_error.is_none());
+    });
+
+    // 4. Vertical AutoHide overlay reveals without shifting center-stage origin.x.
+    view.update(vcx, |v, cx| {
+        v.sidebar_collapsed = false;
+        v.tab_strip
+            .set_orientation(srx_kit::TabStripOrientation::Vertical);
+        v.tab_strip
+            .set_visibility(srx_kit::TabStripVisibility::AutoHide);
+        v.tab_strip.dismiss_reveal();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let center_before = must_some(vcx.debug_bounds("center-stage"), "center-stage before");
+    assert!(
+        vcx.debug_bounds("workbench-autohide-rail-overlay")
+            .is_none()
+    );
+
+    view.update(vcx, |v, cx| {
+        v.tab_strip.revealed = true;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let center_after = must_some(vcx.debug_bounds("center-stage"), "center-stage after");
+    assert!(
+        vcx.debug_bounds("workbench-autohide-rail-overlay")
+            .is_some()
+    );
+    assert_eq!(center_before.origin.x, center_after.origin.x);
+
+    // 5. Narrow horizontal pill renders overflow picker that switches session and closes.
+    view.update(vcx, |v, cx| {
+        v.tab_strip.revealed = false;
+        v.tab_strip
+            .set_orientation(srx_kit::TabStripOrientation::Horizontal);
+        v.oc.sessions = (0..6)
+            .map(|i| seed_session(&format!("ov-{i}"), &format!("Session {i}"), false))
+            .collect();
+        v.oc.active_session_id = Some("ov-0".to_owned());
+        cx.notify();
+    });
+    vcx.simulate_resize(size(px(880.0), px(560.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let overflow_btn = must_some(
+        vcx.debug_bounds("top-bar-pill-overflow"),
+        "top-bar-pill-overflow",
+    );
+    vcx.simulate_click(bounds_center(overflow_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("workbench-tab-overflow-menu").is_some());
+    let tab_item = must_some(vcx.debug_bounds("wb-overflow-tab-2"), "wb-overflow-tab-2");
+    vcx.simulate_click(bounds_center(tab_item), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert!(!v.tab_overflow_open);
+        assert_eq!(v.oc.active_session_id.as_deref(), Some("ov-2"));
+    });
+}

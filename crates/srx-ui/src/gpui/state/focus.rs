@@ -1183,6 +1183,7 @@ impl SharbhDesktopView {
     ///
     /// Never dismisses a sealed `OverlayKind::ApprovalCard` (`VER-SURF-27`).
     pub fn close_overlays(&mut self) {
+        self.tab_overflow_open = false;
         if self.palette_open
             || self.settings_open
             || self.morph_popover_open

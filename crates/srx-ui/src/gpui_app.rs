@@ -33,7 +33,7 @@ use crate::zed_runtime::{
 use gpui::{
     Bounds, ClipboardItem, Context, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, ScrollHandle, SharedString, Subscription, Task,
-    UniformListScrollHandle, Window, canvas, div, prelude::*, relative,
+    UniformListScrollHandle, Window, canvas, div, prelude::*, px, relative,
 };
 #[cfg(test)]
 use gpui::{WindowBackgroundAppearance, point};
@@ -42,9 +42,7 @@ use srx_editor::TextBuffer;
 use srx_icons::theme::ThemeId;
 #[cfg(test)]
 use srx_kit::{DiffScopeMode, PacingTier, ReviewHunkEntry};
-use srx_kit::{
-    OverlayKind, PartFlushReport, PartRegion, PlanDagLayout, SurfaceError, WorkspaceMode,
-};
+use srx_kit::{OverlayKind, PartFlushReport, PartRegion, PlanDagLayout, WorkspaceMode};
 #[cfg(test)]
 use srx_proto::ChangeId;
 use srx_proto::{
@@ -271,6 +269,11 @@ pub struct SharbhDesktopView {
     pub chat_composer_model: crate::gpui::composer::ComposerModel,
     pub chat_backends: Vec<srx_proto::ChatBackendEntry>,
     pub selected_backend_id: Option<String>,
+    pub chat_egress_tier: srx_proto::EgressTier,
+    pub last_chat_error: Option<ChatTurnErrorBanner>,
+    pub last_submitted_prompt: Option<String>,
+    pub pending_secret_override: bool,
+    pub tab_overflow_open: bool,
     pub(crate) monotonic_origin: std::time::Instant,
     pub(crate) user_surface_config_path: Option<PathBuf>,
     pub(crate) chat_backend_driver: Option<std::sync::Arc<crate::daemon::LiveDaemonBackendDriver>>,
@@ -776,6 +779,11 @@ impl SharbhDesktopView {
             chat_composer_model,
             chat_backends: Vec::new(),
             selected_backend_id: None,
+            chat_egress_tier: srx_proto::EgressTier::AirgapLocal,
+            last_chat_error: None,
+            last_submitted_prompt: None,
+            pending_secret_override: false,
+            tab_overflow_open: false,
             monotonic_origin: std::time::Instant::now(),
             user_surface_config_path,
             chat_backend_driver: None,
@@ -1318,12 +1326,18 @@ impl Render for SharbhDesktopView {
             .overflow_hidden()
             .child(center);
         let _ = self.drain_chat_stream_into_timeline();
+        let vertical_autohide_overlay = self.shell.layout.mode == WorkspaceMode::ThreadFirst
+            && self.tab_strip.orientation == srx_kit::TabStripOrientation::Vertical
+            && self.tab_strip.visibility == srx_kit::TabStripVisibility::AutoHide
+            && self.tab_strip.revealed
+            && !self.sidebar_collapsed
+            && !clamped_docks.rail_collapsed
+            && !self.shell.is_kiosk_tv();
         let show_left_rail = if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
             match self.tab_strip.orientation {
                 srx_kit::TabStripOrientation::Vertical => {
                     !self.sidebar_collapsed
-                        && (self.tab_strip.visibility == srx_kit::TabStripVisibility::Pinned
-                            || self.tab_strip.revealed)
+                        && self.tab_strip.visibility == srx_kit::TabStripVisibility::Pinned
                         && !clamped_docks.rail_collapsed
                 }
                 srx_kit::TabStripOrientation::Horizontal => {
@@ -1335,7 +1349,13 @@ impl Render for SharbhDesktopView {
         } else {
             !self.sidebar_collapsed && !clamped_docks.rail_collapsed
         };
-        let mut middle = div().flex().flex_row().flex_1().min_h_0().min_w_0();
+        let mut middle = div()
+            .relative()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_h_0()
+            .min_w_0();
         if show_left_rail {
             middle = middle
                 .child(crate::gpui::rail::render_rail(
@@ -1368,6 +1388,105 @@ impl Render for SharbhDesktopView {
                     clamped_docks.inspector_px as f32,
                     cx,
                 ));
+        }
+        if vertical_autohide_overlay {
+            let chrome_layout = srx_kit::ChromeLayoutSolver::solve(srx_kit::ChromeLayoutInput {
+                viewport_width_px: viewport_w_f32,
+                rail_width_px: self.rail_width_px,
+                fixed_right_chrome_px: srx_kit::APPROVAL_BEACON_SLOT_PX + 420.0,
+                dynamic_type_scale: 1.0,
+                is_macos: cfg!(target_os = "macos"),
+                is_fullscreen: window.is_fullscreen(),
+                main_stage_is_split: self.inspector_open,
+                tab_count: self.oc.sessions.len(),
+                orientation: self.tab_strip.orientation,
+                visibility: self.tab_strip.visibility,
+            });
+            if chrome_layout.use_slide_over {
+                middle = middle.child(
+                    div()
+                        .id("workbench-autohide-backdrop")
+                        .debug_selector(|| "workbench-autohide-backdrop".to_owned())
+                        .absolute()
+                        .inset_0()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.tab_strip.dismiss_reveal();
+                            cx.notify();
+                        })),
+                );
+            }
+            middle = middle.child(
+                div()
+                    .id("workbench-autohide-rail-overlay")
+                    .debug_selector(|| "workbench-autohide-rail-overlay".to_owned())
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left_0()
+                    .bg(crate::gpui::tokens::rgba8(chrome.bg_elevated))
+                    .border_r_1()
+                    .border_color(crate::gpui::tokens::rgba8(sash_line))
+                    .child(crate::gpui::rail::render_rail(
+                        self,
+                        clamped_docks.rail_px as f32,
+                        cx,
+                    )),
+            );
+        }
+        if self.tab_overflow_open
+            && self.shell.layout.mode == WorkspaceMode::ThreadFirst
+            && !self.shell.is_kiosk_tv()
+        {
+            let (overflow_tabs, overflow_active_idx) =
+                crate::gpui::tabs::build_top_bar_tabs(&self.oc);
+            let mut menu = div()
+                .id("workbench-tab-overflow-menu")
+                .debug_selector(|| "workbench-tab-overflow-menu".to_owned())
+                .absolute()
+                .top_1()
+                .left_3()
+                .min_w(px(180.0))
+                .max_w(px(280.0))
+                .p_1()
+                .rounded(px(8.0))
+                .bg(crate::gpui::tokens::rgba8(chrome.bg_elevated))
+                .border_1()
+                .border_color(crate::gpui::tokens::rgba8(sash_line))
+                .flex()
+                .flex_col()
+                .gap_0p5();
+            for (idx, (sid, label)) in overflow_tabs.into_iter().enumerate() {
+                let is_active = idx == overflow_active_idx;
+                let click_sid = sid.clone();
+                menu = menu.child(
+                    div()
+                        .id(SharedString::from(format!("wb-overflow-tab-{idx}")))
+                        .debug_selector(move || format!("wb-overflow-tab-{idx}"))
+                        .px_2()
+                        .py_1()
+                        .rounded(px(6.0))
+                        .when(is_active, |el| {
+                            el.bg(crate::gpui::tokens::rgba8(chrome.bg_selection))
+                        })
+                        .hover(|s| s.bg(crate::gpui::tokens::rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(crate::gpui::tokens::rgba8(if is_active {
+                            chrome.accent_primary
+                        } else {
+                            chrome.fg_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !click_sid.is_empty() {
+                                this.oc_switch_session(click_sid.clone());
+                            }
+                            this.tab_overflow_open = false;
+                            cx.notify();
+                        }))
+                        .child(SharedString::from(label)),
+                );
+            }
+            middle = middle.child(menu);
         }
 
         self.sync_tab_strip_guards();
@@ -1494,6 +1613,25 @@ fn default_user_surface_config_path() -> Option<PathBuf> {
     })
 }
 
+/// Inline chat-turn error state displayed above the composer with a 1:1 recovery action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatTurnErrorBanner {
+    pub code: srx_proto::ChatErrorCode,
+    pub message: String,
+    pub turn_id: Option<String>,
+    pub allow_local_secret_override: bool,
+}
+
+/// Returns the user-facing trust-tier badge label for a chat backend.
+#[must_use]
+pub const fn trust_tier_label(tier: srx_proto::BackendTrustTier) -> &'static str {
+    match tier {
+        srx_proto::BackendTrustTier::NativeLocal => "Local",
+        srx_proto::BackendTrustTier::NativeCloudProxy => "Cloud",
+        srx_proto::BackendTrustTier::InteropByoAcp => "Interop / BYO",
+    }
+}
+
 impl SharbhDesktopView {
     /// Pastes sanitized plain text into the chat composer, collapsing large pastes into chips.
     pub fn paste_into_chat_composer(&mut self, raw: &str) -> Result<bool, srx_kit::SurfaceError> {
@@ -1501,6 +1639,7 @@ impl SharbhDesktopView {
             return Err(srx_kit::SurfaceError::TvKioskReadOnly);
         }
         let clean = crate::security::DropPasteGuard::new().sanitize_plain_text(raw)?;
+        self.pending_secret_override = false;
         if clean.collapsed_to_chip {
             self.chat_composer_model.insert_text(raw)?;
             self.status_message = format!(
@@ -1530,6 +1669,98 @@ impl SharbhDesktopView {
                 .or_else(|| Some(entry.profile_id.clone()));
         }
         Some(sel.to_owned())
+    }
+
+    /// Returns the trust tier for `selected_backend_id`, defaulting to `NativeLocal`.
+    #[must_use]
+    pub fn selected_backend_trust_tier(&self) -> srx_proto::BackendTrustTier {
+        if let Some(sel) = self.selected_backend_id.as_deref()
+            && let Some(entry) = self.chat_backends.iter().find(|b| b.profile_id == sel)
+        {
+            return entry.trust_tier;
+        }
+        srx_proto::BackendTrustTier::NativeLocal
+    }
+
+    /// Computes the effective egress tier for submit-time secret scanning.
+    #[must_use]
+    pub fn effective_submit_egress_tier(&self) -> srx_proto::EgressTier {
+        match self.selected_backend_trust_tier() {
+            srx_proto::BackendTrustTier::NativeCloudProxy
+            | srx_proto::BackendTrustTier::InteropByoAcp => {
+                if self.chat_egress_tier == srx_proto::EgressTier::AirgapLocal {
+                    srx_proto::EgressTier::InternetRelay
+                } else {
+                    self.chat_egress_tier
+                }
+            }
+            srx_proto::BackendTrustTier::NativeLocal => self.chat_egress_tier,
+        }
+    }
+
+    /// Runs the single 1:1 recovery action associated with a [`srx_proto::ChatErrorCode`].
+    pub fn execute_chat_error_recovery(&mut self, code: srx_proto::ChatErrorCode) {
+        self.last_chat_error = None;
+        match code {
+            srx_proto::ChatErrorCode::RateLimited
+            | srx_proto::ChatErrorCode::AcpCrashed
+            | srx_proto::ChatErrorCode::SseIdleTimeout
+            | srx_proto::ChatErrorCode::SseMaxDuration => {
+                if self.oc.chat_composer.input.trim().is_empty()
+                    && let Some(prev) = self.last_submitted_prompt.clone()
+                {
+                    self.oc.chat_composer.input = prev;
+                }
+                self.submit_chat_composer_live();
+            }
+            srx_proto::ChatErrorCode::LocalOffline => {
+                self.status_message = "Probing local loopback engines...".to_owned();
+                self.refresh_chat_backends_live();
+            }
+            srx_proto::ChatErrorCode::StreamReset => {
+                self.oc_refresh_all();
+                self.status_message = "Reloaded active session state.".to_owned();
+            }
+            srx_proto::ChatErrorCode::LocalOom
+            | srx_proto::ChatErrorCode::PolicyBlocked
+            | srx_proto::ChatErrorCode::AcpMissing => {
+                let current = self.selected_backend_id.as_deref();
+                let next = self
+                    .chat_backends
+                    .iter()
+                    .find(|b| b.available && Some(b.profile_id.as_str()) != current)
+                    .map(|b| (b.profile_id.clone(), b.label.clone()));
+                if let Some((profile_id, label)) = next {
+                    self.selected_backend_id = Some(profile_id);
+                    self.pending_secret_override = false;
+                    self.status_message = format!("Switched backend to {label}.");
+                } else {
+                    self.open_settings();
+                }
+            }
+            srx_proto::ChatErrorCode::AirgapDenied => {
+                self.open_settings();
+                self.status_message =
+                    "Cloud egress blocked under AirgapLocal; opt in under Settings or run `srx config set egress`."
+                        .to_owned();
+            }
+            srx_proto::ChatErrorCode::KeychainLocked
+            | srx_proto::ChatErrorCode::KeyMissing
+            | srx_proto::ChatErrorCode::AuthRejected => {
+                self.open_settings();
+                self.status_message =
+                    "Update credentials in Settings or run `srx auth login`.".to_owned();
+            }
+            srx_proto::ChatErrorCode::AcpAuthRequired => {
+                self.open_settings();
+                self.status_message =
+                    "Re-authenticate the external ACP CLI and refresh backends.".to_owned();
+            }
+            srx_proto::ChatErrorCode::CapabilityMissing => {
+                self.status_message =
+                    "Daemon lacks CHAT_STREAM_V1 capability; upgrade srxd.".to_owned();
+            }
+        }
     }
 }
 

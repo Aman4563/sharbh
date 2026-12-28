@@ -689,9 +689,6 @@ impl SharbhDesktopView {
             .map(|c| c.payload.clone())
             .collect();
         let has_chips = !chip_payloads.is_empty();
-        if has_chips {
-            self.chat_composer_model.clear();
-        }
         let raw_inline = self.oc.chat_composer.input.trim().to_owned();
         let raw = if has_chips {
             let mut parts = Vec::new();
@@ -703,6 +700,29 @@ impl SharbhDesktopView {
         } else {
             raw_inline
         };
+        if !raw.is_empty() && !raw.starts_with('/') {
+            let egress = self.effective_submit_egress_tier();
+            if let Err(err) = crate::security::DropPasteGuard::new().validate_submit_text(
+                &raw,
+                egress,
+                self.pending_secret_override,
+            ) {
+                self.last_chat_error = Some(crate::gpui_app::ChatTurnErrorBanner {
+                    code: srx_proto::ChatErrorCode::PolicyBlocked,
+                    message: format!("Secret detected before send ({err})."),
+                    turn_id: None,
+                    allow_local_secret_override: egress == srx_proto::EgressTier::AirgapLocal,
+                });
+                self.status_message = format!("Blocked secret before send: {err}");
+                return;
+            }
+            self.pending_secret_override = false;
+            self.last_chat_error = None;
+            self.last_submitted_prompt = Some(raw.clone());
+        }
+        if has_chips {
+            self.chat_composer_model.clear();
+        }
         let local_status = self.oc.submit_chat_composer();
         if !has_chips
             && let Some(arg) = raw.strip_prefix("/design")

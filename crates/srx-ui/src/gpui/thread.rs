@@ -10,8 +10,8 @@ use crate::gpui::widgets::SrxTextInput;
 use crate::gpui_app::{InputTarget, SharbhDesktopView};
 use crate::security::DropPasteGuard;
 use gpui::{
-    Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    ClipboardItem, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use srx_kit::{ChatMode, ThreadCardKind};
 use std::cell::Cell;
@@ -342,15 +342,57 @@ fn render_workbench_markdown_timeline(
                     .bg(rgba8(chrome.bg_recessed))
                     .border_1()
                     .border_color(rgba8(border));
-                if !lang.is_empty() {
-                    code_box = code_box.child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba8(chrome.fg_muted))
-                            .child(lang.clone()),
-                    );
-                }
+                let copy_text = lines
+                    .iter()
+                    .map(|l| l.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let header_lang = if lang.is_empty() {
+                    "code".to_owned()
+                } else {
+                    lang.clone()
+                };
+                code_box = code_box.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(chrome.fg_muted))
+                                .child(header_lang),
+                        )
+                        .when(!view.shell.is_kiosk_tv(), |el| {
+                            el.child(
+                                div()
+                                    .id(SharedString::from(format!("workbench-md-copy-{idx}")))
+                                    .debug_selector(move || format!("workbench-md-copy-{idx}"))
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_elevated))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_secondary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            copy_text.clone(),
+                                        ));
+                                        this.status_message =
+                                            "Copied code block to clipboard.".to_owned();
+                                        cx.notify();
+                                    }))
+                                    .child("Copy"),
+                            )
+                        }),
+                );
                 for line in lines.iter().take(200) {
                     let mut line_el = div()
                         .flex()
@@ -1502,6 +1544,240 @@ pub fn render_thread_stage(
                 && view.chat_timeline.block_count() == 0;
             let has_chips = !view.chat_composer_model.chips().is_empty();
             let is_streaming = view.chat_composer_model.is_streaming();
+            let onboarding_card = if show_zero_backend {
+                let policy_note = if view.chat_egress_tier == srx_proto::EgressTier::AirgapLocal {
+                    "AirgapLocal active — zero external calls until opt-in"
+                } else {
+                    "Select a local, cloud, or ACP backend"
+                };
+                Some(
+                    div()
+                        .id("workbench-onboarding-card")
+                        .debug_selector(|| "workbench-onboarding-card".to_owned())
+                        .w_full()
+                        .max_w(px(760.0))
+                        .mx_auto()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .p(px(pad))
+                        .rounded(px(card_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba8(chrome.fg_primary))
+                                .child("Connect a backend to start"),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_muted))
+                                .child(policy_note),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id("wb-onboard-local")
+                                        .debug_selector(|| "wb-onboard-local".to_owned())
+                                        .px_2()
+                                        .py_1()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_selection))
+                                        .border_1()
+                                        .border_color(rgba8(border))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.refresh_chat_backends_live();
+                                            this.status_message =
+                                                "Probing local loopback models...".to_owned();
+                                            cx.notify();
+                                        }))
+                                        .child("Connect Local Model"),
+                                )
+                                .child(
+                                    div()
+                                        .id("wb-onboard-cloud")
+                                        .debug_selector(|| "wb-onboard-cloud".to_owned())
+                                        .px_2()
+                                        .py_1()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_recessed))
+                                        .border_1()
+                                        .border_color(rgba8(border))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.fg_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.open_settings();
+                                            this.status_message =
+                                                "Configure a cloud API key and explicit egress opt-in in Settings."
+                                                    .to_owned();
+                                            cx.notify();
+                                        }))
+                                        .child("Add Cloud API Key"),
+                                )
+                                .child(
+                                    div()
+                                        .id("wb-onboard-acp")
+                                        .debug_selector(|| "wb-onboard-acp".to_owned())
+                                        .px_2()
+                                        .py_1()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_recessed))
+                                        .border_1()
+                                        .border_color(rgba8(border))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.fg_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.refresh_chat_backends_live();
+                                            this.open_settings();
+                                            this.status_message =
+                                                "Scanning installed ACP CLIs...".to_owned();
+                                            cx.notify();
+                                        }))
+                                        .child("Attach External ACP CLI"),
+                                ),
+                        ),
+                )
+            } else {
+                None
+            };
+            let error_banner = view.last_chat_error.clone().map(|err| {
+                let err_code = err.code;
+                let allow_override = err.allow_local_secret_override;
+                let turn_tag = err.turn_id.as_ref().map(|tid| format!("Turn {tid}"));
+                div()
+                    .id("workbench-chat-error-banner")
+                    .debug_selector(|| "workbench-chat-error-banner".to_owned())
+                    .w_full()
+                    .max_w(px(760.0))
+                    .mx_auto()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .p(px(pad))
+                    .rounded(px(card_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(chrome.status_warn))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            .min_w_0()
+                            .when_some(turn_tag, |row, tag| {
+                                row.child(
+                                    div()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_elevated))
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgba8(chrome.status_warn))
+                                        .child(tag),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_primary))
+                                    .child(err.message),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .flex_shrink_0()
+                            .when(allow_override, |row| {
+                                row.child(
+                                    div()
+                                        .id("workbench-secret-override-local")
+                                        .debug_selector(|| {
+                                            "workbench-secret-override-local".to_owned()
+                                        })
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.status_warn))
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgba8(chrome.bg_canvas))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.pending_secret_override = true;
+                                            this.last_chat_error = None;
+                                            this.submit_chat_composer_live();
+                                            cx.notify();
+                                        }))
+                                        .child("Allow Once (Local Only)"),
+                                )
+                            })
+                            .when(!allow_override, |row| {
+                                row.child(
+                                    div()
+                                        .id("workbench-chat-error-action")
+                                        .debug_selector(|| {
+                                            "workbench-chat-error-action".to_owned()
+                                        })
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.accent_primary))
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgba8(chrome.accent_on_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.execute_chat_error_recovery(err_code);
+                                            cx.notify();
+                                        }))
+                                        .child(err_code.recovery_label()),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .id("workbench-chat-error-dismiss")
+                                    .debug_selector(|| "workbench-chat-error-dismiss".to_owned())
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.last_chat_error = None;
+                                        cx.notify();
+                                    }))
+                                    .child("Dismiss"),
+                            ),
+                    )
+            });
             let mut backend_strip = div()
                 .id("workbench-backend-strip")
                 .debug_selector(|| "workbench-backend-strip".to_owned())
@@ -1518,6 +1794,23 @@ pub fn render_thread_stage(
                         .child("No local or cloud backend configured"),
                 );
             } else {
+                backend_strip = backend_strip.child(
+                    div()
+                        .id("workbench-trust-tier-badge")
+                        .debug_selector(|| "workbench-trust-tier-badge".to_owned())
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child(crate::gpui_app::trust_tier_label(
+                            view.selected_backend_trust_tier(),
+                        )),
+                );
                 for backend in view.chat_backends.iter().take(6) {
                     let profile_id = backend.profile_id.clone();
                     let selected = view.selected_backend_id.as_deref() == Some(profile_id.as_str());
@@ -1544,6 +1837,7 @@ pub fn render_thread_stage(
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.selected_backend_id = Some(profile_id.clone());
+                                this.pending_secret_override = false;
                                 cx.notify();
                             }))
                             .child(label),
@@ -1579,11 +1873,13 @@ pub fn render_thread_stage(
                         .child(label),
                 );
             }
-            el.when(
-                show_zero_backend || !view.chat_backends.is_empty(),
-                |box_el| box_el.child(backend_strip),
-            )
-            .when(has_chips, |box_el| box_el.child(chips_row))
+            el.when_some(onboarding_card, |box_el, card| box_el.child(card))
+                .when_some(error_banner, |box_el, banner| box_el.child(banner))
+                .when(
+                    show_zero_backend || !view.chat_backends.is_empty(),
+                    |box_el| box_el.child(backend_strip),
+                )
+                .when(has_chips, |box_el| box_el.child(chips_row))
             .child(
                 div()
                     .flex()

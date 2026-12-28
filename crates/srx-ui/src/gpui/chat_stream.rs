@@ -200,11 +200,25 @@ impl SharbhDesktopView {
                         .chat_timeline
                         .push_tool_output(format!("Tool {call_id}"), body);
                 }
-                ChatStreamEventKind::TurnCompleted { .. }
-                | ChatStreamEventKind::TurnCancelled
-                | ChatStreamEventKind::TurnFailed { .. } => {
+                ChatStreamEventKind::TurnCompleted { .. } => {
                     self.chat_composer_model.set_streaming(false);
                     self.chat_timeline.seal_turn();
+                    self.last_chat_error = None;
+                }
+                ChatStreamEventKind::TurnCancelled => {
+                    self.chat_composer_model.set_streaming(false);
+                    self.chat_timeline.seal_turn();
+                }
+                ChatStreamEventKind::TurnFailed { code, message } => {
+                    self.chat_composer_model.set_streaming(false);
+                    self.chat_timeline.seal_turn();
+                    self.last_chat_error = Some(crate::gpui_app::ChatTurnErrorBanner {
+                        code: *code,
+                        message: message.clone(),
+                        turn_id: (!ev.turn_id.is_empty()).then(|| ev.turn_id.clone()),
+                        allow_local_secret_override: false,
+                    });
+                    self.status_message = format!("{}: {}", code.recovery_label(), message);
                 }
                 _ => {}
             }

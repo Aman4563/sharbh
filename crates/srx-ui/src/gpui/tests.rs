@@ -9235,3 +9235,134 @@ fn zed_phase29_collab_peer_follow_jump_and_voice_deafen() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn workbench_wave5_onboarding_error_recovery_secret_gate_and_trust_tiers() {
+    // 1. trust_tier_label maps every BackendTrustTier variant.
+    assert_eq!(
+        crate::gpui_app::trust_tier_label(srx_proto::BackendTrustTier::NativeLocal),
+        "Local"
+    );
+    assert_eq!(
+        crate::gpui_app::trust_tier_label(srx_proto::BackendTrustTier::NativeCloudProxy),
+        "Cloud"
+    );
+    assert_eq!(
+        crate::gpui_app::trust_tier_label(srx_proto::BackendTrustTier::InteropByoAcp),
+        "Interop / BYO"
+    );
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    assert_eq!(view.chat_egress_tier, srx_proto::EgressTier::AirgapLocal);
+    assert!(view.last_chat_error.is_none());
+
+    // 2. TurnFailed preserves partial streamed Markdown text, stops streaming, and sets error banner.
+    view.chat_stream.push_event(
+        srx_proto::ChatStreamEvent {
+            seq: 1,
+            session_id: "s-1".to_owned(),
+            turn_id: "turn-7".to_owned(),
+            trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+            kind: srx_proto::ChatStreamEventKind::TextDelta {
+                text: "partial answer".to_owned(),
+            },
+        },
+        0,
+    );
+    view.chat_stream.push_event(
+        srx_proto::ChatStreamEvent {
+            seq: 2,
+            session_id: "s-1".to_owned(),
+            turn_id: "turn-7".to_owned(),
+            trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+            kind: srx_proto::ChatStreamEventKind::TurnFailed {
+                code: srx_proto::ChatErrorCode::LocalOffline,
+                message: "Ollama not reachable".to_owned(),
+            },
+        },
+        50,
+    );
+    let _ = view.drain_chat_stream_into_timeline();
+    assert!(!view.chat_composer_model.is_streaming());
+    assert!(view.chat_timeline.block_count() >= 1);
+    let banner = view
+        .last_chat_error
+        .as_ref()
+        .unwrap_or_else(|| panic!("expected error banner"));
+    assert_eq!(banner.code, srx_proto::ChatErrorCode::LocalOffline);
+    assert_eq!(banner.turn_id.as_deref(), Some("turn-7"));
+    assert!(!banner.allow_local_secret_override);
+
+    // 3. Recovery actions clear last_chat_error and cycle backends / open settings as specified.
+    view.chat_backends = vec![
+        srx_proto::ChatBackendEntry {
+            profile_id: "local-a".to_owned(),
+            label: "Local A".to_owned(),
+            provider_id: "ollama".to_owned(),
+            trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+            available: true,
+            models: vec!["qwen".to_owned()],
+            keyring_ref: None,
+            detail: None,
+        },
+        srx_proto::ChatBackendEntry {
+            profile_id: "cloud-b".to_owned(),
+            label: "Cloud B".to_owned(),
+            provider_id: "openai".to_owned(),
+            trust_tier: srx_proto::BackendTrustTier::NativeCloudProxy,
+            available: true,
+            models: vec!["gpt".to_owned()],
+            keyring_ref: None,
+            detail: None,
+        },
+    ];
+    view.selected_backend_id = Some("local-a".to_owned());
+    view.execute_chat_error_recovery(srx_proto::ChatErrorCode::LocalOffline);
+    assert!(view.last_chat_error.is_none());
+    assert!(view.status_message.contains("Probing local loopback"));
+
+    view.execute_chat_error_recovery(srx_proto::ChatErrorCode::LocalOom);
+    assert_eq!(view.selected_backend_id.as_deref(), Some("cloud-b"));
+
+    view.execute_chat_error_recovery(srx_proto::ChatErrorCode::PolicyBlocked);
+    assert_eq!(view.selected_backend_id.as_deref(), Some("local-a"));
+
+    view.execute_chat_error_recovery(srx_proto::ChatErrorCode::StreamReset);
+    assert!(view.status_message.contains("Reloaded active session"));
+
+    view.execute_chat_error_recovery(srx_proto::ChatErrorCode::AirgapDenied);
+    assert!(view.settings_open);
+    view.settings_open = false;
+
+    // 4. Submit-time secret gate under AirgapLocal preserves draft and permits one-shot local override.
+    let secret = "AKIAIOSFODNN7EXAMPLE";
+    view.selected_backend_id = Some("local-a".to_owned());
+    view.chat_egress_tier = srx_proto::EgressTier::AirgapLocal;
+    view.oc.chat_composer.input = secret.to_owned();
+    view.submit_chat_composer_live();
+    assert_eq!(view.oc.chat_composer.input, secret);
+    let err = view
+        .last_chat_error
+        .as_ref()
+        .unwrap_or_else(|| panic!("expected secret block banner"));
+    assert_eq!(err.code, srx_proto::ChatErrorCode::PolicyBlocked);
+    assert!(err.allow_local_secret_override);
+
+    view.pending_secret_override = true;
+    view.submit_chat_composer_live();
+    assert!(!view.pending_secret_override);
+    assert!(view.last_chat_error.is_none());
+
+    // 5. Under Cloud backend, secret override is strictly forbidden even if forced true.
+    view.selected_backend_id = Some("cloud-b".to_owned());
+    view.oc.chat_composer.input = secret.to_owned();
+    view.pending_secret_override = true;
+    view.submit_chat_composer_live();
+    assert_eq!(view.oc.chat_composer.input, secret);
+    let cloud_err = view
+        .last_chat_error
+        .as_ref()
+        .unwrap_or_else(|| panic!("expected cloud secret block banner"));
+    assert_eq!(cloud_err.code, srx_proto::ChatErrorCode::PolicyBlocked);
+    assert!(!cloud_err.allow_local_secret_override);
+}

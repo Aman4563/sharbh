@@ -226,6 +226,28 @@ pub fn render_integrated_top_bar(
                     tabs.len()
                 ))),
         );
+        if tabs.len() > 1 && !kiosk {
+            tabs_row = tabs_row.child(
+                div()
+                    .id("top-bar-pill-overflow")
+                    .debug_selector(|| "top-bar-pill-overflow".to_owned())
+                    .px_1p5()
+                    .py_1()
+                    .rounded(px(6.0))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.tab_overflow_open = !this.tab_overflow_open;
+                        cx.notify();
+                    }))
+                    .child("▾"),
+            );
+        }
     } else {
         for (idx, (sid, label)) in tabs.iter().take(layout.visible_tabs).enumerate() {
             let is_active = idx == active_idx;
@@ -329,12 +351,27 @@ pub fn render_integrated_top_bar(
         TabStripOrientation::Horizontal => "Tabs: H",
         TabStripOrientation::Vertical => "Tabs: V",
     };
+    let show_autohide_dot = !kiosk
+        && view.tab_strip.visibility == TabStripVisibility::AutoHide
+        && !view.tab_strip.revealed
+        && (pending > 0 || view.last_chat_error.is_some());
     let drawer_toggles = div()
         .flex()
         .flex_row()
         .items_center()
         .gap_1()
         .flex_shrink_0()
+        .when(show_autohide_dot, |el| {
+            el.child(
+                div()
+                    .id("top-bar-autohide-dot")
+                    .debug_selector(|| "top-bar-autohide-dot".to_owned())
+                    .w(px(8.0))
+                    .h(px(8.0))
+                    .rounded(px(4.0))
+                    .bg(rgba8(chrome.status_warn)),
+            )
+        })
         .when(!kiosk, |el| {
             el.child(
                 div()
@@ -608,6 +645,7 @@ impl SharbhDesktopView {
             TabStripOrientation::Vertical => TabStripOrientation::Horizontal,
             TabStripOrientation::Horizontal => TabStripOrientation::Vertical,
         };
+        self.tab_overflow_open = false;
         self.sync_tab_strip_guards();
         self.tab_strip.set_orientation(next);
         self.workbench_surface_cfg.tabs_orientation = self.tab_strip.orientation;
