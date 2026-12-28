@@ -15,7 +15,7 @@ use std::sync::Mutex;
 /// Schema version (`PRAGMA user_version`) for `srx-spaces.db` (`ADR-0036`).
 pub const SPACES_V1_USER_VERSION: u32 = 1;
 
-/// Non-rewindable `STRICT` DDL for per-Space `srx-spaces.db` (`3` tables, `3` `ABORT` triggers).
+/// Non-rewindable `STRICT` DDL for per-Space `srx-spaces.db` (`3` tables, `4` `ABORT` triggers).
 pub const SPACES_V1_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS space_dag_nodes (
     space_id TEXT NOT NULL,
@@ -45,6 +45,12 @@ CREATE TABLE IF NOT EXISTS space_epoch_headers (
     PRIMARY KEY (space_id, epoch)
 ) STRICT;
 
+CREATE TRIGGER IF NOT EXISTS trg_space_epoch_headers_no_update
+BEFORE UPDATE ON space_epoch_headers
+BEGIN
+    SELECT RAISE(ABORT, 'srx-spaces.db space_epoch_headers is append-only');
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_space_epoch_headers_no_delete
 BEFORE DELETE ON space_epoch_headers
 BEGIN
@@ -66,6 +72,36 @@ pub struct SpacesStore {
     path: Option<PathBuf>,
     // Keep last so Rust drops `Connection` before releasing `<db_path>.lock`.
     _custody_lock: Option<DbCustodyLock>,
+}
+
+fn validate_space_id_arg(space_id: &str) -> Result<(), KernelError> {
+    if space_id.is_empty()
+        || space_id.len() > 64
+        || space_id
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+    {
+        return Err(KernelError::Storage("invalid space_id".to_owned()));
+    }
+    Ok(())
+}
+
+fn epoch_to_i64(epoch: u64) -> Result<i64, KernelError> {
+    if epoch == 0 {
+        return Err(KernelError::Storage("epoch must be >= 1".to_owned()));
+    }
+    i64::try_from(epoch).map_err(|_| KernelError::Storage("epoch exceeds i64::MAX".to_owned()))
+}
+
+fn ct_eq_slice(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 impl SpacesStore {
@@ -149,6 +185,7 @@ impl SpacesStore {
 
     /// Lists all persisted [`SpaceDagNode`] rows for `space_id` ordered by `(created_ns, node_hash)`.
     pub fn list_dag_nodes(&self, space_id: &str) -> Result<Vec<SpaceDagNode>, KernelError> {
+        validate_space_id_arg(space_id)?;
         let conn = self.lock()?;
         let mut stmt = conn
             .prepare(
@@ -165,6 +202,13 @@ impl SpacesStore {
             let json = row.map_err(|e| KernelError::Storage(format!("read dag row: {e}")))?;
             let node: SpaceDagNode = serde_json::from_str(&json)
                 .map_err(|e| KernelError::Storage(format!("decode space DAG node: {e}")))?;
+            if node.space_id != space_id {
+                return Err(KernelError::Storage(
+                    "space DAG node space_id mismatch".to_owned(),
+                ));
+            }
+            srx_kernel::collab::spaces::verify_space_dag_node(&node)
+                .map_err(|e| KernelError::Storage(format!("corrupt space DAG node: {e}")))?;
             out.push(node);
         }
         Ok(out)
@@ -172,16 +216,34 @@ impl SpacesStore {
 
     /// Persists a detached epoch header keyed by `(space_id, epoch)`.
     pub fn put_epoch_header(&self, header: &DetachedEpochHeader) -> Result<[u8; 32], KernelError> {
+        validate_space_id_arg(&header.space_id)?;
+        let epoch_i64 = epoch_to_i64(header.epoch)?;
         let sha = header
             .header_sha256()
             .map_err(|e| KernelError::Storage(format!("hash epoch header: {e}")))?;
         let json = serde_json::to_string(header)
             .map_err(|e| KernelError::Storage(format!("serialize epoch header: {e}")))?;
         let conn = self.lock()?;
+        let existing: Option<Vec<u8>> = conn
+            .query_row(
+                "SELECT header_sha256 FROM space_epoch_headers WHERE space_id = ?1 AND epoch = ?2",
+                params![header.space_id, epoch_i64],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("check existing epoch header: {e}")))?;
+        if let Some(existing_sha) = existing {
+            if existing_sha.len() == 32 && ct_eq_slice(&existing_sha, &sha) {
+                return Ok(sha);
+            }
+            return Err(KernelError::Storage(
+                "conflicting epoch header for (space_id, epoch)".to_owned(),
+            ));
+        }
         conn.execute(
-            "INSERT OR IGNORE INTO space_epoch_headers (space_id, epoch, header_sha256, header_json)
+            "INSERT INTO space_epoch_headers (space_id, epoch, header_sha256, header_json)
              VALUES (?1, ?2, ?3, ?4)",
-            params![header.space_id, header.epoch as i64, sha.as_slice(), json],
+            params![header.space_id, epoch_i64, sha.as_slice(), json],
         )
         .map_err(|e| KernelError::Storage(format!("insert epoch header: {e}")))?;
         Ok(sha)
@@ -193,12 +255,14 @@ impl SpacesStore {
         space_id: &str,
         epoch: u64,
     ) -> Result<Option<([u8; 32], DetachedEpochHeader)>, KernelError> {
+        validate_space_id_arg(space_id)?;
+        let epoch_i64 = epoch_to_i64(epoch)?;
         let conn = self.lock()?;
         let row: Option<(Vec<u8>, String)> = conn
             .query_row(
                 "SELECT header_sha256, header_json FROM space_epoch_headers
                  WHERE space_id = ?1 AND epoch = ?2",
-                params![space_id, epoch as i64],
+                params![space_id, epoch_i64],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
@@ -215,6 +279,19 @@ impl SpacesStore {
         sha.copy_from_slice(&sha_vec);
         let header: DetachedEpochHeader = serde_json::from_str(&json)
             .map_err(|e| KernelError::Storage(format!("decode epoch header: {e}")))?;
+        if header.space_id != space_id || header.epoch != epoch {
+            return Err(KernelError::Storage(
+                "epoch header identity mismatch in srx-spaces.db".to_owned(),
+            ));
+        }
+        let computed = header
+            .header_sha256()
+            .map_err(|e| KernelError::Storage(format!("hash loaded epoch header: {e}")))?;
+        if !ct_eq_slice(&computed, &sha) {
+            return Err(KernelError::Storage(
+                "epoch header digest mismatch in srx-spaces.db".to_owned(),
+            ));
+        }
         Ok(Some((sha, header)))
     }
 
@@ -228,6 +305,12 @@ impl SpacesStore {
         action_digest: [u8; 32],
         consumed_ns: i64,
     ) -> Result<bool, KernelError> {
+        validate_space_id_arg(space_id)?;
+        if request_id == [0u8; 16] || action_digest == [0u8; 32] {
+            return Err(KernelError::Storage(
+                "request_id and action_digest must be non-zero".to_owned(),
+            ));
+        }
         let conn = self.lock()?;
         let rows = conn
             .execute(
@@ -423,5 +506,69 @@ mod tests {
             Err(e) => panic!("recent_events: {e}"),
         };
         assert_eq!(events.len(), 2);
+    }
+
+    #[test]
+    fn spaces_db_blocks_epoch_header_updates_equivocation_and_zero_args() {
+        let store = match SpacesStore::open_in_memory() {
+            Ok(s) => s,
+            Err(e) => panic!("open in-memory: {e}"),
+        };
+        let sk = SigningKey::from_bytes(&[0x66u8; 32]);
+        let hdr = DetachedEpochHeader {
+            space_id: "team-beta".to_owned(),
+            epoch: 1,
+            dek_commitment_sha256: [0x11u8; 32],
+            stanzas: vec![MemberDekStanza {
+                member_pk: sk.verifying_key().to_bytes(),
+                envelope_ver: 1,
+                stanza_bytes: vec![0xaa; 16],
+            }],
+        };
+        let sha = match store.put_epoch_header(&hdr) {
+            Ok(s) => s,
+            Err(e) => panic!("put hdr: {e}"),
+        };
+        // Identical re-insert is idempotent.
+        assert_eq!(store.put_epoch_header(&hdr).ok(), Some(sha));
+
+        // Equivocating header for same (space_id, epoch) is rejected.
+        let mut alt = hdr.clone();
+        alt.dek_commitment_sha256 = [0x22u8; 32];
+        assert!(store.put_epoch_header(&alt).is_err());
+
+        // UPDATE trigger blocks direct mutation.
+        {
+            let conn = match store.lock() {
+                Ok(c) => c,
+                Err(e) => panic!("lock: {e}"),
+            };
+            assert!(
+                conn.execute(
+                    "UPDATE space_epoch_headers SET header_json = '{}' WHERE space_id = 'team-beta'",
+                    [],
+                )
+                .is_err()
+            );
+        }
+
+        // Invalid epoch bounds, control/BiDi space_id, and zero CAS IDs rejected.
+        let mut zero_epoch = hdr.clone();
+        zero_epoch.epoch = 0;
+        assert!(store.put_epoch_header(&zero_epoch).is_err());
+        let mut max_epoch = hdr;
+        max_epoch.epoch = u64::MAX;
+        assert!(store.put_epoch_header(&max_epoch).is_err());
+        assert!(store.list_dag_nodes("bad\u{202E}id").is_err());
+        assert!(
+            store
+                .consume_approval_request_cas("team-beta", [0u8; 16], [1u8; 32], 10)
+                .is_err()
+        );
+        assert!(
+            store
+                .consume_approval_request_cas("team-beta", [1u8; 16], [0u8; 32], 10)
+                .is_err()
+        );
     }
 }
