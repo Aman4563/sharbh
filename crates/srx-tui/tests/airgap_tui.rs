@@ -555,3 +555,35 @@ fn tui_preserves_zero_rf_optical_frontier_across_airgap_and_rejects_invalid() ->
     assert!(app.optical_frontier_summary().is_none());
     Ok(())
 }
+
+#[test]
+fn tui_render_fails_closed_on_direct_airgap_proximity_and_forged_optical_mutation() {
+    let mut app = TuiApp::new();
+    app.set_airgap_posture(EgressTier::AirgapLocal, HostRadioAdvisory::Partial);
+    app.proximity_view = ProximitySurfaceView::active(1_800, None);
+    app.optical_frontier = Some(srx_kit::OpticalFrontierSurfaceView {
+        workspace_id: "ws-forged<script>".to_owned(),
+        repo_head_short: "deadbeef".to_owned(),
+        frame_count: 1,
+        signature_verified: true,
+        airgap_enforced: true,
+    });
+
+    let backend = TestBackend::new(140, 24);
+    let Ok(mut terminal) = Terminal::new(backend);
+    let Ok(_) = terminal.draw(|frame| render_app(frame, &app));
+    let buf = terminal.backend().buffer();
+    let mut header = String::new();
+    for y in 0..3u16 {
+        for x in 0..140u16 {
+            header.push_str(buf[(x, y)].symbol());
+        }
+        header.push('\n');
+    }
+    assert!(header.contains("[AIRGAP:LOCAL]"), "header was:\n{header}");
+    assert!(!header.contains("[BLE:ACTIVE]"), "header was:\n{header}");
+    assert!(
+        !header.contains("ws-forged"),
+        "forged optical frontier leaked into header:\n{header}"
+    );
+}
