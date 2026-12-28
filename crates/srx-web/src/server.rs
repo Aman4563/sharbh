@@ -566,6 +566,69 @@ fn handle_connection(
     let _ = write_response(&mut write_stream, &resp);
 }
 
+fn is_unsafe_inbox_param_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+fn scrub_inbox_preview_text(matcher: &LinearSecretMatcher, raw: &str, max_bytes: usize) -> String {
+    let mut stripped = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                Some(']') => {
+                    chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            chars.next();
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                _ => continue,
+            }
+        }
+        if is_unsafe_inbox_param_char(ch) {
+            continue;
+        }
+        stripped.push(ch);
+    }
+    let redacted = matcher.redact(&stripped).0;
+    if redacted.len() <= max_bytes {
+        return redacted;
+    }
+    let mut end = max_bytes;
+    while !redacted.is_char_boundary(end) {
+        end -= 1;
+    }
+    redacted[..end].to_owned()
+}
+
 fn is_kiosk_role(role: &str) -> bool {
     role == "KioskViewer" || role == "Kiosk"
 }
@@ -5281,8 +5344,10 @@ fn dispatch(
                 );
             };
             let mark_read = matches!(
-                form.get("mark_read").map(String::as_str),
-                Some("1" | "true" | "on")
+                form.get("mark_read")
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .as_deref(),
+                Some("1" | "true" | "on" | "yes")
             );
             if mark_read && session.role != "Operator" {
                 record_audit(
@@ -5312,6 +5377,27 @@ fn dispatch(
                 .map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "@all".to_owned());
+            if run_id.len() > 128
+                || run_id.chars().any(is_unsafe_inbox_param_char)
+                || recipient.is_empty()
+                || recipient.len() > 128
+                || recipient.chars().any(is_unsafe_inbox_param_char)
+            {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_inbox_check",
+                    &session.role,
+                    "invalid_params",
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest(
+                        "run_id and recipient must be <= 128 clean characters.".to_owned(),
+                    ),
+                );
+            }
             let notice_res = match &cfg.state_dir {
                 Some(sd) => match check_daemon_mailbox(
                     sd,
@@ -5323,15 +5409,24 @@ fn dispatch(
                 ) {
                     Ok(msgs) => {
                         let matcher = LinearSecretMatcher::new();
-                        let preview = msgs
+                        let mut preview = msgs
                             .iter()
                             .take(10)
                             .map(|m| {
-                                let body = matcher.redact(&m.body).0;
-                                format!("{} -> {}: {}", m.sender, m.recipient, body)
+                                let sender = scrub_inbox_preview_text(&matcher, &m.sender, 128);
+                                let recip = scrub_inbox_preview_text(&matcher, &m.recipient, 128);
+                                let body = scrub_inbox_preview_text(&matcher, &m.body, 256);
+                                format!("{sender} -> {recip}: {body}")
                             })
                             .collect::<Vec<_>>()
                             .join(" | ");
+                        if preview.len() > 2_048 {
+                            let mut end = 2_048;
+                            while !preview.is_char_boundary(end) {
+                                end -= 1;
+                            }
+                            preview.truncate(end);
+                        }
                         record_audit(
                             auth,
                             now_ns,
@@ -19286,5 +19381,57 @@ mod editor_web_tests {
             "127.0.0.1:40000".parse().unwrap_or_else(|e| panic!("{e}"));
         let resp = dispatch(&req, peer, &cfg, &auth, b"", b"");
         assert_eq!(resp.status, 403);
+    }
+
+    #[test]
+    fn inbox_preview_strips_bidi_ansi_before_redact_and_validates_params() {
+        let matcher = LinearSecretMatcher::new();
+        let cleaned = scrub_inbox_preview_text(
+            &matcher,
+            "tok \x1b[31mghp_\u{202E}1234567890abcdefghijklmnopqrstuvwxyz1234\x1b[0m",
+            256,
+        );
+        assert!(!cleaned.contains("ghp_1234567890"));
+        assert!(!cleaned.contains('\u{202E}'));
+        assert!(!cleaned.contains('\x1b'));
+        let trunc = scrub_inbox_preview_text(&matcher, &"é".repeat(50), 11);
+        assert!(trunc.len() <= 11);
+
+        let cfg = WebSecurityConfig {
+            egress: EgressTier::AirgapLocal,
+            workspace_dir: None,
+            state_dir: None,
+            ..WebSecurityConfig::default()
+        };
+        let auth = Mutex::new(WebAuthState::new());
+        let kiosk_token = auth
+            .lock()
+            .unwrap_or_else(|e| panic!("{e}"))
+            .insert_test_kiosk_session(system_now_ns());
+        let peer: std::net::SocketAddr =
+            "127.0.0.1:40001".parse().unwrap_or_else(|e| panic!("{e}"));
+        let upper_req = HttpRequest {
+            method: "POST".to_owned(),
+            path: "/workspace/daemon/inbox/check".to_owned(),
+            query: BTreeMap::new(),
+            headers: BTreeMap::new(),
+            body: format!("session_token={kiosk_token}&run_id=r1&mark_read=TRUE").into_bytes(),
+        };
+        assert_eq!(
+            dispatch(&upper_req, peer, &cfg, &auth, b"", b"").status,
+            403
+        );
+
+        let bad_param_req = HttpRequest {
+            method: "POST".to_owned(),
+            path: "/workspace/daemon/inbox/check".to_owned(),
+            query: BTreeMap::new(),
+            headers: BTreeMap::new(),
+            body: format!("session_token={kiosk_token}&run_id=r1%0abad").into_bytes(),
+        };
+        assert_eq!(
+            dispatch(&bad_param_req, peer, &cfg, &auth, b"", b"").status,
+            400
+        );
     }
 }
