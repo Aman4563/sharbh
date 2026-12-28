@@ -601,6 +601,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Implements Wave 1B outbound ACP client, srx mcp serve, OAuth 2.1 PKCE/RFC 9728 broker, and MCP 2025-11-25 reverse-RPCs (50d23780d), alongside Cyber Roll, Cyber Cross (64-game, 16-kata suite, 318be7ed7), and PBR v3.1 flagship polish (536f3ba21).",
         local_cmd: "cargo test -p srx --lib",
     },
+    Act1ProofAnchor {
+        title: "Unconditional SubmitForm Receipts, Clamped Modals & Priority Overflow Bar",
+        commit_ref: "c78f66739",
+        anchor_rel: "crates/srx-webview/src/lib.rs",
+        boundary: "Enforces unconditional SubmitForm receipts, wall-clock expiry, and srx-relay SQLite ban (c78f66739), and wires clamped modals, sanitized SrxTextInput, focus-stable panels, subview shell, and priority overflow bar across srx-ui (96fbc74ef, 10c9b4b8f, afacbb1f4).",
+        local_cmd: "cargo test -p srx-webview --lib",
+    },
+    Act1ProofAnchor {
+        title: "Roam Thing Inheritance, DTN Binary Wire Codecs & Authenticated Proximity Routes",
+        commit_ref: "4661d3ef6",
+        anchor_rel: "crates/srx-web/src/lib.rs",
+        boundary: "Adds Roam Thing inheritance, invite redemption, inbox creation, presence, and plugin diagnostics (ec27a536e), binary wire codecs for DtnSpoolTelemetry and DtnHaveSummary (4d5aec678), and authenticated proximity pair and enqueue HTTP routes (4661d3ef6).",
+        local_cmd: "cargo test -p srx-web --lib",
+    },
+    Act1ProofAnchor {
+        title: "v0.3 Tracks 1-3: ABI v1 Edit-Digest, Zero-SQLite 14d Relay & SpaceMembershipDag",
+        commit_ref: "a95cc2f05",
+        anchor_rel: "crates/srx-collab/src/lib.rs",
+        boundary: "Implements v0.3 Track 1 ABI v1 edit-digest and 0 B JS edit-confirm (e09fc0f95), Track 2 zero-SQLite 14 d relay segments, chunks, and peek/ack (aaa099164), and Track 3 SpaceMembershipDag, srx-spaces.db, and Cedar inv-18 (a95cc2f05).",
+        local_cmd: "cargo test -p srx-collab --lib",
+    },
+    Act1ProofAnchor {
+        title: "Sandboxed srx-debug-worker, Lane::Debug DAP RPCs & Collab P2P Invite UI",
+        commit_ref: "9f9bdbfb5",
+        anchor_rel: "crates/srx-ui/src/lib.rs",
+        boundary: "Wires sandboxed srx-debug-worker and srxd Lane::Debug DAP RPCs (174b58fb8), and connects live DAP worker actions and collab P2P invite RPCs in srx-ui (9f9bdbfb5).",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -647,7 +675,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 84);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 88);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -738,6 +766,10 @@ mod tests {
             "CMD_SESSION_READ_V2",
             "EscPrecedence",
             "OAuth 2.1 PKCE",
+            "SubmitForm receipts",
+            "DtnSpoolTelemetry",
+            "SpaceMembershipDag",
+            "Lane::Debug",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }

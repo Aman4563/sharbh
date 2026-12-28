@@ -807,7 +807,9 @@ fn manikya_commit_1a_validators_and_frontmatter_work() -> Result<(), Box<dyn std
     }
     let legacy_washout = audit_diff_washout(&washed_out, &["loha-light"]);
     assert!(
-        legacy_washout.iter().any(|d| d.code == "TOKEN_DIFF_WASHOUT"),
+        legacy_washout
+            .iter()
+            .any(|d| d.code == "TOKEN_DIFF_WASHOUT"),
         "expected TOKEN_DIFF_WASHOUT on synthetic washed-out loha-light"
     );
 
@@ -839,7 +841,9 @@ fn manikya_commit_1a_validators_and_frontmatter_work() -> Result<(), Box<dyn std
     assert!(
         audit_accent_warn_collision(&accent_collide, &["sharbh-dark"])
             .iter()
-            .any(|d| d.code == "TOKEN_ACCENT_WARN_COLLISION" && d.message.contains("accent_primary"))
+            .any(
+                |d| d.code == "TOKEN_ACCENT_WARN_COLLISION" && d.message.contains("accent_primary")
+            )
     );
     Ok(())
 }

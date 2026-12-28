@@ -322,7 +322,13 @@ pub fn audit_diff_washout(tokens: &BrandTokens, slugs: &[&str]) -> Vec<TokenDiag
             .cvd_overrides
             .get("diff_add_bg")
             .or_else(|| t.diff.get("add_bg"));
-        type WashoutEntry<'a> = (&'a str, Option<&'a ResolvedColor>, &'a str, Option<&'a ResolvedColor>, &'a str);
+        type WashoutEntry<'a> = (
+            &'a str,
+            Option<&'a ResolvedColor>,
+            &'a str,
+            Option<&'a ResolvedColor>,
+            &'a str,
+        );
         let checks: [WashoutEntry<'_>; 4] = [
             (
                 "diff.add_bg",
