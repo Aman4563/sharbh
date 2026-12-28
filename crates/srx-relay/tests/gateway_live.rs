@@ -2286,4 +2286,620 @@ mod unix_gateway_tests {
         let _ = srv.await;
         let _ = std::fs::remove_dir_all(&state_dir);
     }
+
+    fn hex_encode(bytes: &[u8]) -> String {
+        let mut out = String::with_capacity(bytes.len() * 2);
+        for b in bytes {
+            use std::fmt::Write;
+            let _ = write!(&mut out, "{b:02x}");
+        }
+        out
+    }
+
+    async fn read_ws_text_frame(
+        ws: &mut TcpStream,
+        buf: &mut Vec<u8>,
+        timeout: Duration,
+    ) -> Option<String> {
+        let mut tmp = [0u8; 4096];
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            if buf.len() >= 2 {
+                let opcode = buf[0] & 0x0f;
+                let len0 = (buf[1] & 0x7f) as usize;
+                let (hdr_len, plen) = if len0 < 126 {
+                    (2, len0)
+                } else if len0 == 126 {
+                    if buf.len() < 4 {
+                        (4, usize::MAX)
+                    } else {
+                        (4, u16::from_be_bytes([buf[2], buf[3]]) as usize)
+                    }
+                } else {
+                    return None;
+                };
+                if plen != usize::MAX && buf.len() >= hdr_len + plen {
+                    let payload = buf[hdr_len..hdr_len + plen].to_vec();
+                    buf.drain(..hdr_len + plen);
+                    if opcode == 0x1 {
+                        return Some(String::from_utf8_lossy(&payload).into_owned());
+                    }
+                    continue;
+                }
+            }
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            let n = tokio::time::timeout(remaining, ws.read(&mut tmp))
+                .await
+                .ok()?
+                .ok()?;
+            if n == 0 {
+                return None;
+            }
+            buf.extend_from_slice(&tmp[..n]);
+        }
+    }
+
+    #[tokio::test]
+    async fn live_gateway_v2_sessions_read_and_ws_v2_streams_json_and_single_exit_frame() {
+        use srx_proto::{CMD_SESSION_READ_V2, SessionReadV2Req, SessionReadV2Resp};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let state_dir = temp_dir("v2-pty-ws");
+        let sock_path = state_dir.join("client.sock");
+        let listener_uds = std::os::unix::net::UnixListener::bind(&sock_path)
+            .unwrap_or_else(|e| panic!("bind uds: {e}"));
+        let ws_poll = Arc::new(AtomicUsize::new(0));
+        let ws_poll_c = Arc::clone(&ws_poll);
+        let seen_gens = Arc::new(Mutex::new(Vec::<Option<u64>>::new()));
+        let seen_gens_c = Arc::clone(&seen_gens);
+
+        std::thread::spawn(move || {
+            for conn in listener_uds.incoming().flatten() {
+                let ws_poll = Arc::clone(&ws_poll_c);
+                let seen_gens = Arc::clone(&seen_gens_c);
+                std::thread::spawn(move || {
+                    let mut stream = conn;
+                    let mut recv_seq = StreamSeqTracker::new();
+                    let Ok((_h, hello_env)) = read_wire_frame(&mut stream, true, &mut recv_seq)
+                    else {
+                        return;
+                    };
+                    if hello_env.kind != KIND_CLIENT_HELLO {
+                        return;
+                    }
+                    let sh = ServerHello {
+                        negotiated: ProtoVersion::CURRENT,
+                        daemon_nonce: [0x21u8; 32],
+                        requires_reconnect_mac: false,
+                        session_caps: 0,
+                    };
+                    let sh_env = RpcEnvelope {
+                        proto_version: ProtoVersion::CURRENT,
+                        kind: KIND_SERVER_HELLO,
+                        body_bytes: postcard::to_allocvec(&sh).unwrap_or_default(),
+                        ext_bytes: Vec::new(),
+                    };
+                    if write_wire_frame(
+                        &mut stream,
+                        SocketPlane::Client,
+                        FrameFlags::empty(),
+                        0,
+                        &sh_env,
+                        true,
+                    )
+                    .is_err()
+                    {
+                        return;
+                    }
+                    if read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                        return;
+                    }
+                    let mut send_seq = 1u64;
+                    while let Ok((_h, env)) = read_wire_frame(&mut stream, false, &mut recv_seq) {
+                        let body = match env.kind {
+                            CMD_PAIR_LIST => {
+                                let rec = PairedDeviceRecord {
+                                    id: "dev-v2".to_owned(),
+                                    surface: "mobile".to_owned(),
+                                    ticket_code: "SRX-PAIR-V2".to_owned(),
+                                    revoked: false,
+                                    approved: true,
+                                    created_ns: 0,
+                                    expires_ns: i64::MAX / 2,
+                                };
+                                serde_json::to_vec(&vec![rec]).unwrap_or_default()
+                            }
+                            CMD_SESSION_READ_V2 => {
+                                let req: SessionReadV2Req = serde_json::from_slice(&env.body_bytes)
+                                    .unwrap_or_else(|e| panic!("decode v2 req: {e}"));
+                                if req.session_id == "rest-s1" {
+                                    serde_json::to_vec(&SessionReadV2Resp {
+                                        session_id: "rest-s1".to_owned(),
+                                        generation: 9,
+                                        next_seq: 14,
+                                        oldest_available_seq: 3,
+                                        truncated: true,
+                                        data_utf8: "REST_V2".to_owned(),
+                                        alive: true,
+                                        exit_code: None,
+                                    })
+                                    .unwrap_or_default()
+                                } else {
+                                    seen_gens
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(req.expected_generation);
+                                    let idx = ws_poll.fetch_add(1, Ordering::SeqCst);
+                                    let resp = match idx {
+                                        0 => SessionReadV2Resp {
+                                            session_id: "s1".to_owned(),
+                                            generation: 4,
+                                            next_seq: 2,
+                                            oldest_available_seq: 0,
+                                            truncated: false,
+                                            data_utf8: "CHUNK_1".to_owned(),
+                                            alive: true,
+                                            exit_code: None,
+                                        },
+                                        _ => SessionReadV2Resp {
+                                            session_id: "s1".to_owned(),
+                                            generation: 5,
+                                            next_seq: 3,
+                                            oldest_available_seq: 0,
+                                            truncated: false,
+                                            data_utf8: String::new(),
+                                            alive: false,
+                                            exit_code: Some(0),
+                                        },
+                                    };
+                                    serde_json::to_vec(&resp).unwrap_or_default()
+                                }
+                            }
+                            _ => b"[]".to_vec(),
+                        };
+                        let resp_env = RpcEnvelope {
+                            proto_version: ProtoVersion::CURRENT,
+                            kind: env.kind,
+                            body_bytes: body,
+                            ext_bytes: Vec::new(),
+                        };
+                        if write_wire_frame(
+                            &mut stream,
+                            SocketPlane::Client,
+                            FrameFlags::RESPONSE,
+                            send_seq,
+                            &resp_env,
+                            false,
+                        )
+                        .is_err()
+                        {
+                            break;
+                        }
+                        send_seq = send_seq.saturating_add(1);
+                    }
+                });
+            }
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| panic!("bind http: {e}"));
+        let port = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("addr: {e}"))
+            .port();
+        let mut cfg = GatewayConfig::loopback(state_dir.clone());
+        cfg.listen_addr = format!("127.0.0.1:{port}");
+        cfg.bearer_token = Some("v2-pty-tok".to_owned());
+        let shutdown = Arc::new(Notify::new());
+        let _guard = ShutdownGuard(Arc::clone(&shutdown));
+        let srv = tokio::spawn(serve_gateway(cfg, listener, Arc::clone(&shutdown)));
+
+        // 1. POST /api/v2/sessions/read forwards CMD_SESSION_READ_V2 and returns JSON.
+        let body = r#"{"session_id":"rest-s1","after_seq":5,"expected_generation":9}"#;
+        let req = format!(
+            "POST /api/v2/sessions/read HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer v2-pty-tok\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let raw_resp = http_call(port, &req).await;
+        assert!(raw_resp.starts_with("HTTP/1.1 200 OK"), "{raw_resp}");
+        let json_body = raw_resp.split("\r\n\r\n").nth(1).unwrap_or("");
+        let parsed: SessionReadV2Resp = serde_json::from_str(json_body)
+            .unwrap_or_else(|e| panic!("json: {e} body={json_body}"));
+        assert_eq!(parsed.generation, 9);
+        assert_eq!(parsed.next_seq, 14);
+        assert_eq!(parsed.oldest_available_seq, 3);
+        assert!(parsed.truncated);
+        assert_eq!(parsed.data_utf8, "REST_V2");
+
+        // 2. GET /api/v1/sessions/ws?id=s1&protocol=v2 streams JSON frames + single exit frame.
+        let mut ws = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap_or_else(|e| panic!("ws connect: {e}"));
+        let upgrade = "GET /api/v1/sessions/ws?id=s1&protocol=v2&token=v2-pty-tok HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+        ws.write_all(upgrade.as_bytes())
+            .await
+            .unwrap_or_else(|e| panic!("ws write: {e}"));
+        let mut acc = Vec::new();
+        let mut tmp = [0u8; 2048];
+        let hdr_end = loop {
+            let n = tokio::time::timeout(Duration::from_secs(2), ws.read(&mut tmp))
+                .await
+                .unwrap_or_else(|_| panic!("ws hdr timeout"))
+                .unwrap_or_else(|e| panic!("ws hdr read: {e}"));
+            acc.extend_from_slice(&tmp[..n]);
+            if let Some(pos) = acc.windows(4).position(|w| w == b"\r\n\r\n") {
+                break pos;
+            }
+        };
+        assert!(String::from_utf8_lossy(&acc[..hdr_end]).starts_with("HTTP/1.1 101"));
+        let mut ws_buf = acc[hdr_end + 4..].to_vec();
+
+        let f1 = read_ws_text_frame(&mut ws, &mut ws_buf, Duration::from_secs(2))
+            .await
+            .unwrap_or_else(|| panic!("missing ws v2 frame 1"));
+        let p1: SessionReadV2Resp =
+            serde_json::from_str(&f1).unwrap_or_else(|e| panic!("f1 json: {e} raw={f1}"));
+        assert_eq!(p1.generation, 4);
+        assert_eq!(p1.data_utf8, "CHUNK_1");
+        assert!(p1.alive);
+
+        let f2 = read_ws_text_frame(&mut ws, &mut ws_buf, Duration::from_secs(2))
+            .await
+            .unwrap_or_else(|| panic!("missing ws v2 exit frame"));
+        let p2: SessionReadV2Resp =
+            serde_json::from_str(&f2).unwrap_or_else(|e| panic!("f2 json: {e} raw={f2}"));
+        assert_eq!(p2.generation, 5);
+        assert!(!p2.alive);
+        assert_eq!(p2.exit_code, Some(0));
+
+        // Polling continues, yet no duplicate exit frame is emitted.
+        let dup = read_ws_text_frame(&mut ws, &mut ws_buf, Duration::from_millis(220)).await;
+        assert!(
+            dup.is_none(),
+            "expected no duplicate exit frame, got {dup:?}"
+        );
+        assert!(
+            ws_poll.load(Ordering::SeqCst) >= 3,
+            "expected additional daemon poll after exit"
+        );
+        let gens = seen_gens.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert_eq!(gens[0], None);
+        assert_eq!(gens[1], Some(4));
+        assert_eq!(gens[2], Some(5));
+
+        shutdown.notify_waiters();
+        drop(ws);
+        let _ = srv.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+    }
+
+    #[tokio::test]
+    async fn live_gateway_p256_decide_signed_returns_404_409_403_429_and_502_rollback() {
+        use ring::rand::SystemRandom;
+        use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
+        use srx_proto::{
+            ApprovalDecideReq, ApprovalDecideSignedReq, CMD_APPROVAL_DECIDE, PendingApprovalRecord,
+        };
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng)
+            .unwrap_or_else(|_| panic!("generate pkcs8"));
+        let kp = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), &rng)
+            .unwrap_or_else(|_| panic!("from_pkcs8"));
+        let pk_hex = hex_encode(kp.public_key().as_ref());
+
+        let state_dir = temp_dir("p256-live");
+        let sock_path = state_dir.join("client.sock");
+        let listener_uds = std::os::unix::net::UnixListener::bind(&sock_path)
+            .unwrap_or_else(|e| panic!("bind uds: {e}"));
+
+        let mut list = vec![
+            PendingApprovalRecord {
+                id: "appr-done".to_owned(),
+                session_id: Some("s1".to_owned()),
+                title: "already decided".to_owned(),
+                scope: "exec".to_owned(),
+                status: "approved".to_owned(),
+                created_ns: 0,
+                decided_ns: Some(1),
+                thread_id: None,
+                action_digest: None,
+                action_risk: None,
+                payload_blake3: None,
+            },
+            PendingApprovalRecord {
+                id: "appr-flaky".to_owned(),
+                session_id: Some("s1".to_owned()),
+                title: "flaky".to_owned(),
+                scope: "exec".to_owned(),
+                status: "pending".to_owned(),
+                created_ns: 0,
+                decided_ns: None,
+                thread_id: None,
+                action_digest: None,
+                action_risk: None,
+                payload_blake3: None,
+            },
+        ];
+        for i in 0..256 {
+            list.push(PendingApprovalRecord {
+                id: format!("appr-{i}"),
+                session_id: None,
+                title: "cap".to_owned(),
+                scope: "exec".to_owned(),
+                status: "pending".to_owned(),
+                created_ns: 0,
+                decided_ns: None,
+                thread_id: None,
+                action_digest: None,
+                action_risk: None,
+                payload_blake3: None,
+            });
+        }
+        let approvals = Arc::new(Mutex::new(list));
+        let approvals_c = Arc::clone(&approvals);
+        let fail_flaky_once = Arc::new(AtomicBool::new(true));
+        let fail_flaky_c = Arc::clone(&fail_flaky_once);
+
+        std::thread::spawn(move || {
+            for conn in listener_uds.incoming().flatten() {
+                let approvals = Arc::clone(&approvals_c);
+                let fail_flaky = Arc::clone(&fail_flaky_c);
+                std::thread::spawn(move || {
+                    let mut stream = conn;
+                    let mut recv_seq = StreamSeqTracker::new();
+                    let Ok((_h, hello_env)) = read_wire_frame(&mut stream, true, &mut recv_seq)
+                    else {
+                        return;
+                    };
+                    if hello_env.kind != KIND_CLIENT_HELLO {
+                        return;
+                    }
+                    let sh = ServerHello {
+                        negotiated: ProtoVersion::CURRENT,
+                        daemon_nonce: [0x33u8; 32],
+                        requires_reconnect_mac: false,
+                        session_caps: 0,
+                    };
+                    let sh_env = RpcEnvelope {
+                        proto_version: ProtoVersion::CURRENT,
+                        kind: KIND_SERVER_HELLO,
+                        body_bytes: postcard::to_allocvec(&sh).unwrap_or_default(),
+                        ext_bytes: Vec::new(),
+                    };
+                    if write_wire_frame(
+                        &mut stream,
+                        SocketPlane::Client,
+                        FrameFlags::empty(),
+                        0,
+                        &sh_env,
+                        true,
+                    )
+                    .is_err()
+                    {
+                        return;
+                    }
+                    if read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                        return;
+                    }
+                    let mut send_seq = 1u64;
+                    while let Ok((_h, env)) = read_wire_frame(&mut stream, false, &mut recv_seq) {
+                        let mut flags = FrameFlags::RESPONSE;
+                        let body = match env.kind {
+                            CMD_PAIR_LIST => {
+                                let rec = PairedDeviceRecord {
+                                    id: "dev-ios".to_owned(),
+                                    surface: "mobile".to_owned(),
+                                    ticket_code: "SRX-PAIR-IOS".to_owned(),
+                                    revoked: false,
+                                    approved: true,
+                                    created_ns: 0,
+                                    expires_ns: i64::MAX / 2,
+                                };
+                                serde_json::to_vec(&vec![rec]).unwrap_or_default()
+                            }
+                            CMD_APPROVAL_LIST => {
+                                let guard = approvals.lock().unwrap_or_else(|e| e.into_inner());
+                                serde_json::to_vec(&*guard).unwrap_or_default()
+                            }
+                            CMD_APPROVAL_DECIDE => {
+                                let req: ApprovalDecideReq =
+                                    serde_json::from_slice(&env.body_bytes)
+                                        .unwrap_or_else(|e| panic!("decode decide: {e}"));
+                                if req.approval_id == "appr-flaky"
+                                    && fail_flaky.swap(false, Ordering::SeqCst)
+                                {
+                                    flags |= FrameFlags::ERROR;
+                                    b"{\"code\":\"backend\",\"message\":\"transient\"}".to_vec()
+                                } else {
+                                    serde_json::json!({ "id": req.approval_id, "status": "approved" })
+                                        .to_string()
+                                        .into_bytes()
+                                }
+                            }
+                            _ => b"[]".to_vec(),
+                        };
+                        let resp_env = RpcEnvelope {
+                            proto_version: ProtoVersion::CURRENT,
+                            kind: env.kind,
+                            body_bytes: body,
+                            ext_bytes: Vec::new(),
+                        };
+                        if write_wire_frame(
+                            &mut stream,
+                            SocketPlane::Client,
+                            flags,
+                            send_seq,
+                            &resp_env,
+                            false,
+                        )
+                        .is_err()
+                        {
+                            break;
+                        }
+                        send_seq = send_seq.saturating_add(1);
+                    }
+                });
+            }
+        });
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| panic!("bind http: {e}"));
+        let port = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("addr: {e}"))
+            .port();
+        let mut cfg = GatewayConfig::loopback(state_dir.clone());
+        cfg.listen_addr = format!("127.0.0.1:{port}");
+        cfg.bearer_token = Some("p256-tok".to_owned());
+        let shutdown = Arc::new(Notify::new());
+        let _guard = ShutdownGuard(Arc::clone(&shutdown));
+        let srv = tokio::spawn(serve_gateway(cfg, listener, Arc::clone(&shutdown)));
+
+        let post_signed = |aid: &str, nonce: &str| {
+            let msg = format!("srx-approve-v1|{aid}|true|dev-ios|{nonce}");
+            let sig = kp
+                .sign(&rng, msg.as_bytes())
+                .unwrap_or_else(|_| panic!("sign"));
+            let payload = ApprovalDecideSignedReq {
+                approval_id: aid.to_owned(),
+                allow: true,
+                actor: "ios".to_owned(),
+                device_id: "dev-ios".to_owned(),
+                nonce: nonce.to_owned(),
+                key_alg: "p256".to_owned(),
+                pubkey_hex: pk_hex.clone(),
+                signature_hex: hex_encode(sig.as_ref()),
+                biometric_verified: true,
+            };
+            let body = serde_json::to_string(&payload).unwrap_or_default();
+            format!(
+                "POST /api/v1/approvals/decide-signed HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer p256-tok\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+        };
+
+        // 1. Unknown approval_id -> 404.
+        let r404 = http_call(port, &post_signed("appr-missing", "n-miss")).await;
+        assert!(r404.starts_with("HTTP/1.1 404 Not Found"), "{r404}");
+
+        // 2. Non-pending approval_id -> 409.
+        let r409 = http_call(port, &post_signed("appr-done", "n-done")).await;
+        assert!(r409.starts_with("HTTP/1.1 409 Conflict"), "{r409}");
+
+        // 3. Backend failure -> 502, nonce rolled back so retry with same nonce returns 200.
+        let r502 = http_call(port, &post_signed("appr-flaky", "n-flaky")).await;
+        assert!(r502.starts_with("HTTP/1.1 502 Bad Gateway"), "{r502}");
+        let r200 = http_call(port, &post_signed("appr-flaky", "n-flaky")).await;
+        assert!(r200.starts_with("HTTP/1.1 200 OK"), "{r200}");
+
+        // 4. Replay of succeeded nonce -> 403.
+        let r403 = http_call(port, &post_signed("appr-flaky", "n-flaky")).await;
+        assert!(r403.starts_with("HTTP/1.1 403 Forbidden"), "{r403}");
+
+        // 5. Fill remaining 255 slots (256 total with n-flaky), then 257th returns 429 + Retry-After: 5.
+        for i in 0..255 {
+            let aid = format!("appr-{i}");
+            let r = http_call(port, &post_signed(&aid, &format!("n-cap-{i}"))).await;
+            assert!(r.starts_with("HTTP/1.1 200 OK"), "at {i}: {r}");
+        }
+        let r429 = http_call(port, &post_signed("appr-255", "n-cap-255")).await;
+        assert!(r429.starts_with("HTTP/1.1 429 Too Many Requests"), "{r429}");
+        assert!(
+            r429.to_ascii_lowercase().contains("retry-after: 5"),
+            "missing Retry-After: 5 in {r429}"
+        );
+
+        shutdown.notify_waiters();
+        let _ = srv.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+    }
+
+    #[tokio::test]
+    async fn live_gateway_sse_v1_resync_required_for_evicted_or_ahead_last_event_id() {
+        let state_dir = temp_dir("sse-rs");
+        let writes = Arc::new(Mutex::new(Vec::new()));
+        let read_sent = Arc::new(Mutex::new(false));
+        spawn_mock_srxd(state_dir.clone(), writes, read_sent);
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|e| panic!("bind http: {e}"));
+        let port = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("addr: {e}"))
+            .port();
+        let mut cfg = GatewayConfig::loopback(state_dir.clone());
+        cfg.listen_addr = format!("127.0.0.1:{port}");
+        cfg.bearer_token = Some("sse-tok".to_owned());
+        let shutdown = Arc::new(Notify::new());
+        let _guard = ShutdownGuard(Arc::clone(&shutdown));
+        let srv = tokio::spawn(serve_gateway(cfg, listener, Arc::clone(&shutdown)));
+
+        // 1. Initial connection without Last-Event-ID gets snapshot from shared SseFanoutHub.
+        let mut sse1 = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap_or_else(|e| panic!("connect sse1: {e}"));
+        sse1.write_all(
+            b"GET /api/v1/events/sse HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer sse-tok\r\n\r\n",
+        )
+        .await
+        .unwrap_or_else(|e| panic!("write sse1: {e}"));
+        let mut buf1 = String::new();
+        let mut tmp = [0u8; 4096];
+        let deadline1 = tokio::time::Instant::now() + Duration::from_secs(2);
+        while tokio::time::Instant::now() < deadline1 {
+            match tokio::time::timeout(Duration::from_millis(200), sse1.read(&mut tmp)).await {
+                Ok(Ok(n)) if n > 0 => {
+                    buf1.push_str(&String::from_utf8_lossy(&tmp[..n]));
+                    if buf1.contains("event: snapshot") {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(buf1.contains("event: snapshot"), "sse1={buf1}");
+        drop(sse1);
+
+        // 2. Reconnect with ahead/evicted Last-Event-ID emits event: resync_required + snapshot.
+        let mut sse2 = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap_or_else(|e| panic!("connect sse2: {e}"));
+        sse2.write_all(
+            b"GET /api/v1/events/sse HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer sse-tok\r\nLast-Event-ID: 9999\r\n\r\n",
+        )
+        .await
+        .unwrap_or_else(|e| panic!("write sse2: {e}"));
+        let mut buf2 = String::new();
+        let deadline2 = tokio::time::Instant::now() + Duration::from_secs(2);
+        while tokio::time::Instant::now() < deadline2 {
+            match tokio::time::timeout(Duration::from_millis(200), sse2.read(&mut tmp)).await {
+                Ok(Ok(n)) if n > 0 => {
+                    buf2.push_str(&String::from_utf8_lossy(&tmp[..n]));
+                    if buf2.contains("event: resync_required") && buf2.contains("event: snapshot") {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            buf2.contains("event: resync_required")
+                && buf2.contains("evicted_or_restarted")
+                && buf2.contains("event: snapshot"),
+            "sse2={buf2}"
+        );
+
+        shutdown.notify_waiters();
+        drop(sse2);
+        let _ = srv.await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+    }
 }
