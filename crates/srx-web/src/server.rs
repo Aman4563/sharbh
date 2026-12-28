@@ -11777,6 +11777,16 @@ fn dispatch(
                     let _ = validate_identity_label(&body.expected_issuer, "expected_issuer", 256)?;
                     let _ =
                         validate_identity_label(&body.expected_audience, "expected_audience", 256)?;
+                    if let Some(ref did) = body.expected_did_web {
+                        let _ = validate_identity_label(did, "expected_did_web", 256)?;
+                    }
+                    if body.jwt.to_ascii_lowercase().contains("srx-rk1-")
+                        || body.jwks_json.to_ascii_lowercase().contains("srx-rk1-")
+                    {
+                        return Err(WebError::BadRequest(
+                            "Refusing recovery-kit text in federation payload.".to_owned(),
+                        ));
+                    }
                     let sd = cfg.state_dir.as_deref().ok_or_else(|| {
                         WebError::BadRequest("No --state-dir configured.".to_owned())
                     })?;

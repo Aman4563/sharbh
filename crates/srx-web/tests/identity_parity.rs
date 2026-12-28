@@ -276,3 +276,98 @@ fn identity_endpoints_enforce_auth_defaults_and_kiosk_denial()
     }
     Ok(())
 }
+
+#[test]
+fn identity_web_validators_and_endpoints_reject_zero_hex_unicode_tags_and_rk_federation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_web::WebError;
+    use srx_web::daemon::{validate_identity_hex_64, validate_identity_label};
+
+    let zero_hex = "00".repeat(32);
+    assert!(matches!(
+        validate_identity_hex_64(&zero_hex, "node_id_hex"),
+        Err(WebError::BadRequest(_))
+    ));
+    assert!(matches!(
+        validate_identity_label("Bad\u{E0001}Label", "device_label", 64),
+        Err(WebError::BadRequest(_))
+    ));
+    assert!(matches!(
+        validate_identity_label("Bad\u{00AD}Label", "device_label", 64),
+        Err(WebError::BadRequest(_))
+    ));
+
+    let srv = Arc::new(WebServer::bind(WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        egress: EgressTier::LanVpnMesh,
+        ..WebSecurityConfig::default()
+    })?);
+    let op_tok = mint_operator_token(&srv)?;
+
+    for (route, payload) in [
+        (
+            "/api/v1/daemon/identity/device/add",
+            serde_json::json!({
+                "node_id_hex": zero_hex,
+                "device_label": "tablet-1",
+                "surface_kind": "tablet"
+            })
+            .to_string(),
+        ),
+        (
+            "/api/v1/daemon/identity/device/add",
+            serde_json::json!({
+                "node_id_hex": "11".repeat(32),
+                "device_label": "Bad\u{E0001}Host",
+                "surface_kind": "tablet"
+            })
+            .to_string(),
+        ),
+        (
+            "/api/v1/daemon/identity/device/revoke",
+            serde_json::json!({ "node_id_hex": zero_hex }).to_string(),
+        ),
+        (
+            "/api/v1/daemon/identity/federation/revoke",
+            serde_json::json!({ "attestation_id_hex": zero_hex }).to_string(),
+        ),
+        (
+            "/api/v1/daemon/identity/federation/bind",
+            serde_json::json!({
+                "jwt": "SRX-RK1-LEAK",
+                "jwks_json": "{}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+        ),
+        (
+            "/api/v1/daemon/identity/federation/bind",
+            serde_json::json!({
+                "jwt": "a.b.c",
+                "jwks_json": "{\"k\":\"srx-rk1-leak\"}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+        ),
+        (
+            "/api/v1/daemon/identity/federation/bind",
+            serde_json::json!({
+                "jwt": "a.b.c",
+                "jwks_json": "{}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "expected_did_web": "did:web:bad\u{E0001}.example.com",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+        ),
+    ] {
+        let (s, body) = call_once(&srv, "POST", route, &payload, Some(&op_tok))?;
+        assert_eq!(s, 400, "expected 400 for {route} ({payload}), got {body}");
+    }
+    Ok(())
+}

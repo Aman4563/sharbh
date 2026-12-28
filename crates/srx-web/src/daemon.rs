@@ -4641,6 +4641,11 @@ pub fn validate_identity_hex_64(raw: &str, field: &str) -> Result<String, WebErr
             "{field} must be 64 ASCII hex characters."
         )));
     }
+    if trimmed.bytes().all(|b| b == b'0') {
+        return Err(WebError::BadRequest(format!(
+            "{field} must not be all-zero."
+        )));
+    }
     Ok(trimmed.to_ascii_lowercase())
 }
 
@@ -4657,17 +4662,7 @@ pub fn validate_identity_label(raw: &str, field: &str, max_len: usize) -> Result
             "Refusing recovery-kit text in {field}."
         )));
     }
-    if trimmed.chars().any(|c| {
-        c.is_control()
-            || matches!(
-                c,
-                '\u{061C}'
-                    | '\u{200B}'..='\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2066}'..='\u{2069}'
-                    | '\u{FEFF}'
-            )
-    }) {
+    if trimmed.chars().any(srx_proto::is_invisible_or_control) {
         return Err(WebError::BadRequest(format!(
             "{field} contains disallowed control or bidi characters."
         )));
