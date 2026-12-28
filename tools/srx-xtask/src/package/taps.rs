@@ -19,6 +19,7 @@ pub enum TrinityRepo {
     Sharbh,
     Shulni,
     Prangri,
+    Mandrh,
 }
 
 impl TrinityRepo {
@@ -27,8 +28,9 @@ impl TrinityRepo {
             "sharbh" => Ok(Self::Sharbh),
             "shulni" => Ok(Self::Shulni),
             "prangri" => Ok(Self::Prangri),
+            "mandrh" => Ok(Self::Mandrh),
             other => Err(format!(
-                "Unsupported repo '{other}'. Expected sharbh, shulni, or prangri."
+                "Unsupported repo '{other}'. Expected sharbh, shulni, prangri, or mandrh."
             )),
         }
     }
@@ -38,6 +40,7 @@ impl TrinityRepo {
             Self::Sharbh => "sharbh",
             Self::Shulni => "shulni",
             Self::Prangri => "prangri",
+            Self::Mandrh => "mandrh",
         }
     }
 
@@ -46,6 +49,7 @@ impl TrinityRepo {
             Self::Sharbh => "sarvex@sharbh",
             Self::Shulni => "sarvex@shulni",
             Self::Prangri => "sarvex@prangri",
+            Self::Mandrh => "sarvex@mandrh",
         }
     }
 
@@ -54,6 +58,7 @@ impl TrinityRepo {
             Self::Sharbh => "Tantrh/sharbh",
             Self::Shulni => "Tantrh/shulni",
             Self::Prangri => "Tantrh/prangri",
+            Self::Mandrh => "Tantrh/mandrh",
         }
     }
 
@@ -62,6 +67,7 @@ impl TrinityRepo {
             Self::Sharbh => "Sharbh",
             Self::Shulni => "Shulni",
             Self::Prangri => "Prangri",
+            Self::Mandrh => "Mandrh",
         }
     }
 }
@@ -459,6 +465,110 @@ fn render_prangri_scoop(
     ))
 }
 
+fn render_mandrh_formula(
+    class_name: &str,
+    version: &str,
+    tag: &str,
+    sums: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let base = format!("https://github.com/Tantrh/mandrh/releases/download/{tag}");
+    let mac_arm = format!("mandrh-v{version}-aarch64-apple-darwin.tar.gz");
+    let mac_x64 = format!("mandrh-v{version}-x86_64-apple-darwin.tar.gz");
+    let lin_arm = format!("mandrh-v{version}-aarch64-unknown-linux-gnu.tar.gz");
+    let lin_x64 = format!("mandrh-v{version}-x86_64-unknown-linux-gnu.tar.gz");
+
+    Ok(format!(
+        r##"class {class_name} < Formula
+  desc "Mandrh capability-isolated Agentic Operating System lifecycle CLI"
+  homepage "https://mandrh.dev"
+  version "{version}"
+  license "Apache-2.0"
+
+  on_macos do
+    on_arm do
+      url "{base}/{mac_arm}"
+      sha256 "{mac_arm_sha}"
+    end
+    on_intel do
+      url "{base}/{mac_x64}"
+      sha256 "{mac_x64_sha}"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "{base}/{lin_arm}"
+      sha256 "{lin_arm_sha}"
+    end
+    on_intel do
+      url "{base}/{lin_x64}"
+      sha256 "{lin_x64_sha}"
+    end
+  end
+
+  def install
+    bin.install "bin/mn"
+    doc.install "LICENSE", "NOTICE", "README.md"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{{bin}}/mn --version")
+    system bin/"mn", "doctor", "--json"
+  end
+end
+"##,
+        mac_arm_sha = require_hash(sums, &mac_arm)?,
+        mac_x64_sha = require_hash(sums, &mac_x64)?,
+        lin_arm_sha = require_hash(sums, &lin_arm)?,
+        lin_x64_sha = require_hash(sums, &lin_x64)?,
+    ))
+}
+
+fn render_mandrh_scoop(
+    version: &str,
+    tag: &str,
+    sums: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let base = format!("https://github.com/Tantrh/mandrh/releases/download/{tag}");
+    let x64_zip = format!("mandrh-v{version}-x86_64-pc-windows-msvc.zip");
+    let arm64_zip = format!("mandrh-v{version}-aarch64-pc-windows-msvc.zip");
+
+    Ok(format!(
+        r#"{{
+  "version": "{version}",
+  "description": "Mandrh capability-isolated Agentic Operating System lifecycle CLI",
+  "homepage": "https://mandrh.dev",
+  "license": "Apache-2.0",
+  "architecture": {{
+    "64bit": {{
+      "url": "{base}/{x64_zip}",
+      "hash": "{x64_sha}"
+    }},
+    "arm64": {{
+      "url": "{base}/{arm64_zip}",
+      "hash": "{arm64_sha}"
+    }}
+  }},
+  "bin": [
+    "bin/mn.exe"
+  ],
+  "autoupdate": {{
+    "architecture": {{
+      "64bit": {{
+        "url": "https://github.com/Tantrh/mandrh/releases/download/v$version/mandrh-v$version-x86_64-pc-windows-msvc.zip"
+      }},
+      "arm64": {{
+        "url": "https://github.com/Tantrh/mandrh/releases/download/v$version/mandrh-v$version-aarch64-pc-windows-msvc.zip"
+      }}
+    }}
+  }}
+}}
+"#,
+        x64_sha = require_hash(sums, &x64_zip)?,
+        arm64_sha = require_hash(sums, &arm64_zip)?,
+    ))
+}
+
 fn validate_rendered(repo: TrinityRepo, tag: &str, rendered: &RenderedTaps) -> Result<(), String> {
     let url_prefix = format!(
         "https://github.com/{}/releases/download/{tag}/",
@@ -564,6 +674,23 @@ pub fn render_trinity_manifests(
                 scoop.insert(format!("bucket/{token}.json"), scoop_json);
             }
         }
+        TrinityRepo::Mandrh => {
+            homebrew.insert(
+                "Formula/mandrh.rb".to_owned(),
+                render_mandrh_formula(repo.base_class(), v, tag, sums)?,
+            );
+            let scoop_json = render_mandrh_scoop(v, tag, sums)?;
+            scoop.insert("bucket/mandrh.json".to_owned(), scoop_json.clone());
+            if ch != "stable" {
+                let class_name = format!("{}{}", repo.base_class(), channel_class_suffix(ch));
+                let token = format!("mandrh-{ch}");
+                homebrew.insert(
+                    format!("Formula/{token}.rb"),
+                    render_mandrh_formula(&class_name, v, tag, sums)?,
+                );
+                scoop.insert(format!("bucket/{token}.json"), scoop_json);
+            }
+        }
     }
 
     let rendered = RenderedTaps { homebrew, scoop };
@@ -610,7 +737,7 @@ fn next_val<'a>(args: &'a [String], idx: &mut usize, flag: &str) -> Result<&'a s
 
 fn print_usage() {
     println!(
-        "Usage: cargo xtask release publish-taps --repo <sharbh|shulni|prangri> --tag <v...> [options]"
+        "Usage: cargo xtask release publish-taps --repo <sharbh|shulni|prangri|mandrh> --tag <v...> [options]"
     );
     println!("Options:");
     println!("  --dry-run                  Download, verify, and print rendered manifest digests");
@@ -1037,6 +1164,12 @@ mod tests {
             "prangri-v0.0.1-x86_64-unknown-linux-gnu.tar.gz",
             "prangri-v0.0.1-x86_64-pc-windows-msvc.zip",
             "prangri-v0.0.1-aarch64-pc-windows-msvc.zip",
+            "mandrh-v0.0.1-aarch64-apple-darwin.tar.gz",
+            "mandrh-v0.0.1-x86_64-apple-darwin.tar.gz",
+            "mandrh-v0.0.1-aarch64-unknown-linux-gnu.tar.gz",
+            "mandrh-v0.0.1-x86_64-unknown-linux-gnu.tar.gz",
+            "mandrh-v0.0.1-x86_64-pc-windows-msvc.zip",
+            "mandrh-v0.0.1-aarch64-pc-windows-msvc.zip",
         ] {
             sums.insert(name.to_owned(), fake_hex('1'));
         }
@@ -1062,6 +1195,30 @@ mod tests {
         assert_eq!(prangri.homebrew.len(), 2);
         assert_eq!(prangri.scoop.len(), 2);
         assert!(prangri.homebrew.contains_key("Formula/prangri-alpha.rb"));
+
+        let mandrh_repo =
+            TrinityRepo::parse("mandrh").unwrap_or_else(|e| panic!("mandrh parse: {e}"));
+        let mandrh_stable = render_trinity_manifests(mandrh_repo, &stable_tag, &sums)
+            .unwrap_or_else(|e| panic!("mandrh stable manifests: {e}"));
+        assert_eq!(mandrh_stable.homebrew.len(), 1);
+        assert_eq!(mandrh_stable.scoop.len(), 1);
+        assert!(mandrh_stable.homebrew["Formula/mandrh.rb"].contains("bin.install \"bin/mn\""));
+        assert!(
+            mandrh_stable.homebrew["Formula/mandrh.rb"]
+                .contains("https://github.com/Tantrh/mandrh/releases/download/v0.0.1/")
+        );
+        assert!(mandrh_stable.scoop["bucket/mandrh.json"].contains("\"bin/mn.exe\""));
+
+        let mandrh_alpha = render_trinity_manifests(mandrh_repo, &r3_tag, &sums)
+            .unwrap_or_else(|e| panic!("mandrh alpha manifests: {e}"));
+        assert_eq!(mandrh_alpha.homebrew.len(), 2);
+        assert_eq!(mandrh_alpha.scoop.len(), 2);
+        assert!(
+            mandrh_alpha
+                .homebrew
+                .contains_key("Formula/mandrh-alpha.rb")
+        );
+        assert!(mandrh_alpha.scoop.contains_key("bucket/mandrh-alpha.json"));
 
         assert!(
             render_trinity_manifests(TrinityRepo::Shulni, &stable_tag, &BTreeMap::new()).is_err()

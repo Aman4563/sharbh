@@ -48,7 +48,7 @@ flowchart LR
 | `cargo xtask release doctor` | Local toolchain audit | Ready or missing status for all 6 triples, packagers, and `gh` | `cargo`, `srx-xtask` (zero external crates) |
 | `cargo xtask release readiness` | Usable-ADE and working-code gate | Checks usable-ADE crates and tasks for `0.1.0-alpha.N+`; checks backlog and smoke tests for stable `0.1.0+` | `cargo`, `srx-xtask` (zero external crates) |
 | `cargo xtask release publish` | Zero-CI-minute release upload | Manifest bundle, notes, and GitHub Release via free `gh` CLI | `gh`, `tar`, `srx-xtask` (zero external crates) |
-| `cargo xtask release publish-taps` | Signed Trinity tap and bucket sync | Downloads and verifies `SHA256SUMS.sig`, renders manifests, and pushes SSH-signed commits to `Tantrh/homebrew-tap` and `Tantrh/scoop-bucket` for `sharbh`, `shulni`, or `prangri` | `cargo`, `gh`, `git`, `ssh-keygen`, `srx-xtask` (zero external crates) |
+| `cargo xtask release publish-taps` | Signed Trinity tap and bucket sync | Downloads and verifies `SHA256SUMS.sig`, renders manifests, and pushes SSH-signed commits to `Tantrh/homebrew-tap` and `Tantrh/scoop-bucket` for `sharbh`, `shulni`, `prangri`, or `mandrh` | `cargo`, `gh`, `git`, `ssh-keygen`, `srx-xtask` (zero external crates) |
 | `cargo xtask release assemble` | Manifest and checksum assembly | Homebrew, Scoop, WinGet, AUR, Chocolatey, Nix, `SHA256SUMS`; `--bundle` stages archive and top-level copies | `cargo`, `srx-xtask` (zero external crates) |
 | `cargo xtask release verify` | Pure-Rust release verification | Verifies `SHA256SUMS`, archive magic bytes, optional `--strict-all`, and optional `SSHSIG` | `cargo`, `srx-xtask` (zero external crates), optional `ssh-keygen` |
 | `cargo xtask release notes` | Release notes extraction | Markdown release notes from `CHANGELOG.md` | `cargo`, `srx-xtask` (zero external crates) |
@@ -141,7 +141,7 @@ Upload an assembled directory to GitHub Releases with free `gh`:
 cargo xtask release publish --out dist/v<VERSION>
 ```
 
-Sync signed Homebrew tap and Scoop bucket manifests for any Sharbh Trinity release (`sharbh`, `shulni`, or `prangri`):
+Sync signed Homebrew tap and Scoop bucket manifests for `sharbh`, `shulni`, `prangri`, or `mandrh`:
 
 ```bash
 cargo xtask release publish-taps --repo sharbh --tag v<VERSION>-r<N> --dry-run
