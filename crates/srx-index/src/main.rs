@@ -754,9 +754,13 @@ fn encode_worker_json<T: serde::Serialize>(val: &T) -> Result<Vec<u8>, (String, 
 
 fn handle_worker_envelope(
     idx: &SqliteSearchIndex,
+    lsp_mgr: &mut srx_index::lsp_worker::LspSessionManager,
     kind: u16,
     body: &[u8],
 ) -> Result<Vec<u8>, (String, String)> {
+    if srx_index::lsp_worker::LspSessionManager::is_lsp_opcode(kind) {
+        return lsp_mgr.handle_lsp_rpc(kind, body);
+    }
     use srx_proto::{
         CMD_GRAPH_BACKLINKS, CMD_GRAPH_DATALOG_QUERY, CMD_GRAPH_FORCE_LAYOUT, CMD_GRAPH_NEIGHBORS,
         CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF,
@@ -1008,6 +1012,7 @@ fn run_serve(args: &[String]) -> Result<(), String> {
 
     let idx = SqliteSearchIndex::open(&db_path, Arc::new(OfflineEmbedder::unavailable()))
         .map_err(|e| e.to_string())?;
+    let mut lsp_mgr = srx_index::lsp_worker::LspSessionManager::new();
 
     let (tx, rx) = mpsc::channel::<Result<Option<srx_proto::RpcEnvelope>, String>>();
     std::thread::spawn(move || {
@@ -1049,7 +1054,8 @@ fn run_serve(args: &[String]) -> Result<(), String> {
             Ok(Err(err)) => return Err(err),
         };
 
-        let (flags, body_bytes) = match handle_worker_envelope(&idx, env.kind, &env.body_bytes) {
+        let (flags, body_bytes) =
+            match handle_worker_envelope(&idx, &mut lsp_mgr, env.kind, &env.body_bytes) {
             Ok(bytes) => (srx_proto::FrameFlags::RESPONSE, bytes),
             Err((code, message)) => {
                 let err_body = serde_json::to_vec(&srx_proto::RpcErrorPayload { code, message })
@@ -1126,13 +1132,14 @@ mod tests {
 
         let idx = SqliteSearchIndex::open_in_memory(Arc::new(OfflineEmbedder::unavailable()))
             .unwrap_or_else(|e| panic!("open index: {e}"));
+        let mut lsp_mgr = srx_index::lsp_worker::LspSessionManager::new();
         let root_str = dir.to_string_lossy().into_owned();
 
         let status_body = serde_json::to_vec(&GraphStatusReq {
             vault_root: root_str.clone(),
         })
         .unwrap_or_default();
-        let status_out = handle_worker_envelope(&idx, CMD_GRAPH_STATUS, &status_body)
+        let status_out = handle_worker_envelope(&idx, &mut lsp_mgr, CMD_GRAPH_STATUS, &status_body)
             .unwrap_or_else(|e| panic!("status: {e:?}"));
         let status: GraphStatusResp =
             serde_json::from_slice(&status_out).unwrap_or_else(|e| panic!("decode status: {e}"));
@@ -1146,7 +1153,7 @@ mod tests {
             limit: 50,
         })
         .unwrap_or_default();
-        let list_out = handle_worker_envelope(&idx, CMD_GRAPH_PAGE_LIST, &list_body)
+        let list_out = handle_worker_envelope(&idx, &mut lsp_mgr, CMD_GRAPH_PAGE_LIST, &list_body)
             .unwrap_or_else(|e| panic!("page list: {e:?}"));
         let list: GraphPageListResp =
             serde_json::from_slice(&list_out).unwrap_or_else(|e| panic!("decode list: {e}"));
@@ -1160,7 +1167,7 @@ mod tests {
             limit: 20,
         })
         .unwrap_or_default();
-        let bl_out = handle_worker_envelope(&idx, CMD_GRAPH_BACKLINKS, &bl_body)
+        let bl_out = handle_worker_envelope(&idx, &mut lsp_mgr, CMD_GRAPH_BACKLINKS, &bl_body)
             .unwrap_or_else(|e| panic!("backlinks: {e:?}"));
         let bl: GraphBacklinksResp =
             serde_json::from_slice(&bl_out).unwrap_or_else(|e| panic!("decode bl: {e}"));
@@ -1172,8 +1179,9 @@ mod tests {
             max_depth: 4,
         })
         .unwrap_or_default();
-        let res_out = handle_worker_envelope(&idx, CMD_GRAPH_RESOLVE_REF, &res_body)
-            .unwrap_or_else(|e| panic!("resolve ref: {e:?}"));
+        let res_out =
+            handle_worker_envelope(&idx, &mut lsp_mgr, CMD_GRAPH_RESOLVE_REF, &res_body)
+                .unwrap_or_else(|e| panic!("resolve ref: {e:?}"));
         let resolved: GraphResolveRefResp =
             serde_json::from_slice(&res_out).unwrap_or_else(|e| panic!("decode ref: {e}"));
         assert!(resolved.target.is_some());
@@ -1185,7 +1193,7 @@ mod tests {
             limit: 50,
         })
         .unwrap_or_default();
-        let q_out = handle_worker_envelope(&idx, CMD_GRAPH_QUERY, &q_body)
+        let q_out = handle_worker_envelope(&idx, &mut lsp_mgr, CMD_GRAPH_QUERY, &q_body)
             .unwrap_or_else(|e| panic!("query: {e:?}"));
         let q: GraphQueryResp =
             serde_json::from_slice(&q_out).unwrap_or_else(|e| panic!("decode query: {e}"));
@@ -1199,7 +1207,7 @@ mod tests {
             limit: 20,
         })
         .unwrap_or_default();
-        let n_out = handle_worker_envelope(&idx, CMD_GRAPH_NEIGHBORS, &n_body)
+        let n_out = handle_worker_envelope(&idx, &mut lsp_mgr, CMD_GRAPH_NEIGHBORS, &n_body)
             .unwrap_or_else(|e| panic!("neighbors: {e:?}"));
         let n: GraphNeighborsResp =
             serde_json::from_slice(&n_out).unwrap_or_else(|e| panic!("decode neighbors: {e}"));
@@ -1211,8 +1219,9 @@ mod tests {
             expected_blake3: [0u8; 32],
         })
         .unwrap_or_default();
-        let reindex_out = handle_worker_envelope(&idx, CMD_GRAPH_REINDEX_PATH, &reindex_body)
-            .unwrap_or_else(|e| panic!("reindex: {e:?}"));
+        let reindex_out =
+            handle_worker_envelope(&idx, &mut lsp_mgr, CMD_GRAPH_REINDEX_PATH, &reindex_body)
+                .unwrap_or_else(|e| panic!("reindex: {e:?}"));
         let reindex: GraphReindexPathResp =
             serde_json::from_slice(&reindex_out).unwrap_or_else(|e| panic!("decode reindex: {e}"));
         assert!(!reindex.removed);
@@ -1227,8 +1236,13 @@ mod tests {
             expected_blake3: [0u8; 32],
         })
         .unwrap_or_default();
-        let org_out = handle_worker_envelope(&idx, CMD_GRAPH_REINDEX_PATH, &org_reindex_body)
-            .unwrap_or_else(|e| panic!("org reindex: {e:?}"));
+        let org_out = handle_worker_envelope(
+            &idx,
+            &mut lsp_mgr,
+            CMD_GRAPH_REINDEX_PATH,
+            &org_reindex_body,
+        )
+        .unwrap_or_else(|e| panic!("org reindex: {e:?}"));
         let org_res: GraphReindexPathResp =
             serde_json::from_slice(&org_out).unwrap_or_else(|e| panic!("decode org: {e}"));
         assert_eq!(org_res.blocks_indexed, 1);
@@ -1243,8 +1257,9 @@ mod tests {
             cursor: None,
         })
         .unwrap_or_default();
-        let dl_out = handle_worker_envelope(&idx, srx_proto::CMD_GRAPH_DATALOG_QUERY, &dl_body)
-            .unwrap_or_else(|e| panic!("datalog: {e:?}"));
+        let dl_out =
+            handle_worker_envelope(&idx, &mut lsp_mgr, srx_proto::CMD_GRAPH_DATALOG_QUERY, &dl_body)
+                .unwrap_or_else(|e| panic!("datalog: {e:?}"));
         let dl: srx_proto::GraphDatalogQueryResp =
             serde_json::from_slice(&dl_out).unwrap_or_else(|e| panic!("decode datalog: {e}"));
         assert!(dl.diagnostic.is_none());
@@ -1258,9 +1273,13 @@ mod tests {
             cursor: None,
         })
         .unwrap_or_default();
-        let bad_dl_out =
-            handle_worker_envelope(&idx, srx_proto::CMD_GRAPH_DATALOG_QUERY, &bad_dl_body)
-                .unwrap_or_else(|e| panic!("bad datalog: {e:?}"));
+        let bad_dl_out = handle_worker_envelope(
+            &idx,
+            &mut lsp_mgr,
+            srx_proto::CMD_GRAPH_DATALOG_QUERY,
+            &bad_dl_body,
+        )
+        .unwrap_or_else(|e| panic!("bad datalog: {e:?}"));
         let bad_dl: srx_proto::GraphDatalogQueryResp =
             serde_json::from_slice(&bad_dl_out).unwrap_or_else(|e| panic!("decode bad dl: {e}"));
         assert_eq!(
@@ -1275,9 +1294,13 @@ mod tests {
             iterations: 20,
         })
         .unwrap_or_default();
-        let layout_out =
-            handle_worker_envelope(&idx, srx_proto::CMD_GRAPH_FORCE_LAYOUT, &layout_body)
-                .unwrap_or_else(|e| panic!("layout: {e:?}"));
+        let layout_out = handle_worker_envelope(
+            &idx,
+            &mut lsp_mgr,
+            srx_proto::CMD_GRAPH_FORCE_LAYOUT,
+            &layout_body,
+        )
+        .unwrap_or_else(|e| panic!("layout: {e:?}"));
         let layout: srx_proto::GraphForceLayoutResp =
             serde_json::from_slice(&layout_out).unwrap_or_else(|e| panic!("decode layout: {e}"));
         assert!(layout.nodes.len() >= 2);
@@ -1297,8 +1320,9 @@ mod tests {
             expected_blake3: [0u8; 32],
         })
         .unwrap_or_default();
-        let _ = handle_worker_envelope(&idx, CMD_GRAPH_REINDEX_PATH, &card_reindex)
-            .unwrap_or_else(|e| panic!("card reindex: {e:?}"));
+        let _ =
+            handle_worker_envelope(&idx, &mut lsp_mgr, CMD_GRAPH_REINDEX_PATH, &card_reindex)
+                .unwrap_or_else(|e| panic!("card reindex: {e:?}"));
         let due_body = serde_json::to_vec(&srx_proto::SrsDueListReq {
             vault_root: root_str.clone(),
             now_epoch_s: 1_700_000_000,
@@ -1306,8 +1330,9 @@ mod tests {
             cursor: None,
         })
         .unwrap_or_default();
-        let due_out = handle_worker_envelope(&idx, srx_proto::CMD_SRS_DUE_LIST, &due_body)
-            .unwrap_or_else(|e| panic!("srs due: {e:?}"));
+        let due_out =
+            handle_worker_envelope(&idx, &mut lsp_mgr, srx_proto::CMD_SRS_DUE_LIST, &due_body)
+                .unwrap_or_else(|e| panic!("srs due: {e:?}"));
         let due: srx_proto::SrsDueListResp =
             serde_json::from_slice(&due_out).unwrap_or_else(|e| panic!("decode srs due: {e}"));
         assert_eq!(due.cards.len(), 1);
@@ -1318,14 +1343,19 @@ mod tests {
             now_epoch_s: 1_700_000_000,
         })
         .unwrap_or_default();
-        let rev_out = handle_worker_envelope(&idx, srx_proto::CMD_SRS_RECORD_REVIEW, &rev_body)
-            .unwrap_or_else(|e| panic!("srs rev: {e:?}"));
+        let rev_out = handle_worker_envelope(
+            &idx,
+            &mut lsp_mgr,
+            srx_proto::CMD_SRS_RECORD_REVIEW,
+            &rev_body,
+        )
+        .unwrap_or_else(|e| panic!("srs rev: {e:?}"));
         let rev: srx_proto::SrsRecordReviewResp =
             serde_json::from_slice(&rev_out).unwrap_or_else(|e| panic!("decode srs rev: {e}"));
         assert_eq!(rev.card.repetitions, 1);
         assert!(rev.card.due_epoch_s > 1_700_000_000);
 
-        assert!(handle_worker_envelope(&idx, 0xFFFF, b"{}").is_err());
+        assert!(handle_worker_envelope(&idx, &mut lsp_mgr, 0xFFFF, b"{}").is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

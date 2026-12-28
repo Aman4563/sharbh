@@ -101,7 +101,9 @@ pub use srx_proto::{
     CMD_COLLAB_ADD_PEER, CMD_COLLAB_PEER_CURSORS, CMD_COLLAB_P2P_INFO, CMD_COLLAB_VOICE_STATE,
     CMD_CONFIG_SHOW, CMD_CUSTOMIZATION_LIST,
     CMD_DAP_EVALUATE, CMD_DAP_SET_BREAKPOINTS, CMD_DAP_STACK_TRACE, CMD_DAP_START, CMD_DAP_STEP,
-    CMD_DAP_STOP, CMD_DAP_VARIABLES,
+    CMD_DAP_STOP, CMD_DAP_VARIABLES, CMD_LSP_CODE_ACTIONS, CMD_LSP_COMPLETION, CMD_LSP_DEFINITION,
+    CMD_LSP_DIAGNOSTICS, CMD_LSP_DID_CHANGE, CMD_LSP_DID_OPEN, CMD_LSP_DOC_SYMBOLS, CMD_LSP_FORMAT,
+    CMD_LSP_HOVER, CMD_LSP_START, CMD_LSP_STOP,
     CMD_DELTA_BLAME, CMD_DELTA_COMMENT, CMD_DELTA_RECORD_OP, CMD_DELTA_REWIND, CMD_DELTA_SHARE,
     CMD_DELTA_SNAPSHOT, CMD_DELTA_WORKTREE_FORK, CMD_DELTA_WORKTREE_SWITCH,
     CMD_DESIGN_OVERLAY_STATE, CMD_DESIGN_SOURCEMAP_RESOLVE, CMD_DEVICE_APPROVAL_CHECK,
@@ -2284,6 +2286,14 @@ impl DaemonRuntime {
         Ok((server_hello, ready))
     }
 
+    /// Configures an explicit validated `srx-index` worker binary path.
+    pub fn set_index_worker_bin(&self, bin: PathBuf) -> Result<(), DaemonError> {
+        self.index_worker
+            .lock()
+            .map_err(|_| DaemonError::Io("index_worker lock poisoned".to_owned()))?
+            .set_bin_override(bin)
+    }
+
     /// Dispatches one JSON-body `RpcEnvelope` on the given socket plane.
     ///
     /// Returns `(response_json_bytes, should_shutdown)`.
@@ -4399,6 +4409,45 @@ impl DaemonRuntime {
                     return Err(DaemonError::UnauthorizedPlane(env.kind));
                 }
                 self.validate_graph_request(env.kind, &env.body_bytes)?;
+                let resp_bytes = self
+                    .index_worker
+                    .lock()
+                    .map_err(|_| DaemonError::Io("index_worker lock poisoned".to_owned()))?
+                    .call(env.kind, &env.body_bytes)?;
+                Ok((resp_bytes, false))
+            }
+            CMD_LSP_START
+            | CMD_LSP_DID_OPEN
+            | CMD_LSP_DID_CHANGE
+            | CMD_LSP_HOVER
+            | CMD_LSP_DEFINITION
+            | CMD_LSP_COMPLETION
+            | CMD_LSP_DIAGNOSTICS
+            | CMD_LSP_CODE_ACTIONS
+            | CMD_LSP_DOC_SYMBOLS
+            | CMD_LSP_FORMAT
+            | CMD_LSP_STOP => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(env.kind));
+                }
+                if env.kind == CMD_LSP_START {
+                    let req: srx_proto::LspStartReq = decode_json(&env.body_bytes)?;
+                    for (label, val) in [
+                        ("command", req.command.as_str()),
+                        ("workspace_root", req.workspace_root.as_str()),
+                    ] {
+                        if val.trim().is_empty()
+                            || val.chars().any(srx_proto::is_invisible_or_control)
+                            || std::path::Path::new(val)
+                                .components()
+                                .any(|c| matches!(c, std::path::Component::ParentDir))
+                        {
+                            return Err(DaemonError::BadRequest(format!(
+                                "invalid LSP {label} (empty, control, BiDi, or traversal)"
+                            )));
+                        }
+                    }
+                }
                 let resp_bytes = self
                     .index_worker
                     .lock()

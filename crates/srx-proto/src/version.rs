@@ -465,6 +465,17 @@ pub mod rpc_kind {
     // Async LSP `3.18`/`3.17` RPCs (`0x0830..=0x083F`, avoiding Outliner Core `0x0810..=0x082F`, `ADR-0035`).
     pub const LSP_RANGE_START: u16 = 0x0830;
     pub const LSP_RANGE_END: u16 = 0x083F;
+    pub const CMD_LSP_START: u16 = crate::daemon_rpc::CMD_LSP_START;
+    pub const CMD_LSP_DID_OPEN: u16 = crate::daemon_rpc::CMD_LSP_DID_OPEN;
+    pub const CMD_LSP_DID_CHANGE: u16 = crate::daemon_rpc::CMD_LSP_DID_CHANGE;
+    pub const CMD_LSP_HOVER: u16 = crate::daemon_rpc::CMD_LSP_HOVER;
+    pub const CMD_LSP_DEFINITION: u16 = crate::daemon_rpc::CMD_LSP_DEFINITION;
+    pub const CMD_LSP_COMPLETION: u16 = crate::daemon_rpc::CMD_LSP_COMPLETION;
+    pub const CMD_LSP_DIAGNOSTICS: u16 = crate::daemon_rpc::CMD_LSP_DIAGNOSTICS;
+    pub const CMD_LSP_CODE_ACTIONS: u16 = crate::daemon_rpc::CMD_LSP_CODE_ACTIONS;
+    pub const CMD_LSP_DOC_SYMBOLS: u16 = crate::daemon_rpc::CMD_LSP_DOC_SYMBOLS;
+    pub const CMD_LSP_FORMAT: u16 = crate::daemon_rpc::CMD_LSP_FORMAT;
+    pub const CMD_LSP_STOP: u16 = crate::daemon_rpc::CMD_LSP_STOP;
     // SCIP symbol graph RPCs (`0x0840..=0x084F`, `ADR-0035`).
     pub const SCIP_RANGE_START: u16 = 0x0840;
     pub const SCIP_RANGE_END: u16 = 0x084F;

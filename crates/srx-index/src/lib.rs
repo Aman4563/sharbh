@@ -10,6 +10,7 @@ pub mod language;
 pub mod layout;
 pub mod lsp;
 pub mod lsp_client;
+pub mod lsp_worker;
 pub mod overlay;
 pub mod query;
 pub mod scip;

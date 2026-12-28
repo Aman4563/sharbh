@@ -88,6 +88,7 @@ impl ActiveIndexChild {
 pub(crate) struct LazyIndexWorker {
     db_path: PathBuf,
     idle_ttl: Duration,
+    bin_override: Option<PathBuf>,
     child: Option<ActiveIndexChild>,
 }
 
@@ -97,8 +98,21 @@ impl LazyIndexWorker {
         Self {
             db_path,
             idle_ttl: DEFAULT_INDEX_IDLE_TTL,
+            bin_override: None,
             child: None,
         }
+    }
+
+    /// Overrides the `srx-index` binary path after validating helper file safety.
+    pub(crate) fn set_bin_override(&mut self, bin: PathBuf) -> Result<(), DaemonError> {
+        if !srx_sys::is_safe_helper_file(&bin) {
+            return Err(DaemonError::BadRequest(format!(
+                "srx-index binary '{}' is missing, a symlink, or not a safe executable",
+                bin.display()
+            )));
+        }
+        self.bin_override = Some(bin);
+        Ok(())
     }
 
     /// Returns `true` when an `srx-index serve` child process is currently attached.
@@ -126,8 +140,10 @@ impl LazyIndexWorker {
     }
 
     fn spawn(&mut self) -> Result<(), DaemonError> {
-        let Some(index_bin) = crate::sup::locate_sibling_or_path("srx-index") else {
-            return Err(DaemonError::Io("srx-index binary unavailable".to_owned()));
+        let index_bin = match self.bin_override.clone() {
+            Some(p) => p,
+            None => crate::sup::locate_sibling_or_path("srx-index")
+                .ok_or_else(|| DaemonError::Io("srx-index binary unavailable".to_owned()))?,
         };
         let parent_dir = self
             .db_path
@@ -135,6 +151,12 @@ impl LazyIndexWorker {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| std::path::Path::new("."));
         let idle_secs = self.idle_ttl.as_secs().max(1);
+        let mut safe_env = BTreeMap::new();
+        for (k, v) in std::env::vars() {
+            if matches!(k.as_str(), "PATH" | "LANG" | "LC_ALL" | "TMPDIR" | "TERM") {
+                safe_env.insert(k, v);
+            }
+        }
         let plan = JailPlan {
             worktree_root: parent_dir.to_string_lossy().into_owned(),
             read_only_mounts: Vec::new(),
@@ -147,7 +169,7 @@ impl LazyIndexWorker {
                 "--idle-secs".to_owned(),
                 idle_secs.to_string(),
             ],
-            clean_env: scrub_child_env(&BTreeMap::new()),
+            clean_env: scrub_child_env(&safe_env),
             deny_network: true,
             allow_loopback_port: None,
             allow_loopback_bind: false,

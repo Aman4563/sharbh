@@ -15,6 +15,10 @@ path = "src/lib.rs"
 name = "srx-index"
 path = "src/main.rs"
 
+[[example]]
+name = "mock_lsp_server"
+path = "examples/mock_lsp_server.rs"
+
 [lints]
 workspace = true
 

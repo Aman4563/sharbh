@@ -177,6 +177,19 @@ pub const CMD_DAP_EVALUATE: u16 = 0x0375;
 pub const CMD_DAP_STOP: u16 = 0x0376;
 pub const CMD_DAP_WORKER_ERROR: u16 = 0x037F;
 
+/// Live async LSP `3.18`/`3.17` RPCs (`0x0830..=0x083A`, `Lane::Lsp`, `ADR-0035`).
+pub const CMD_LSP_START: u16 = 0x0830;
+pub const CMD_LSP_DID_OPEN: u16 = 0x0831;
+pub const CMD_LSP_DID_CHANGE: u16 = 0x0832;
+pub const CMD_LSP_HOVER: u16 = 0x0833;
+pub const CMD_LSP_DEFINITION: u16 = 0x0834;
+pub const CMD_LSP_COMPLETION: u16 = 0x0835;
+pub const CMD_LSP_DIAGNOSTICS: u16 = 0x0836;
+pub const CMD_LSP_CODE_ACTIONS: u16 = 0x0837;
+pub const CMD_LSP_DOC_SYMBOLS: u16 = 0x0838;
+pub const CMD_LSP_FORMAT: u16 = 0x0839;
+pub const CMD_LSP_STOP: u16 = 0x083A;
+
 /// Maximum inline edit context window size sent in `InlineEditStartReq` (`64 KiB`).
 pub const MAX_INLINE_EDIT_CONTEXT_BYTES: usize = 64 * 1024;
 /// Maximum inline edit prompt size sent in `InlineEditStartReq` (`4 KiB`).
@@ -6100,6 +6113,259 @@ pub struct DapWorkerError {
     pub message: String,
 }
 
+/// UTF-16 position DTO for `CMD_LSP_*` RPCs (`0x0830..=0x083A`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspPosDto {
+    pub line: u32,
+    pub character: u32,
+}
+
+/// Half-open UTF-16 range DTO for `CMD_LSP_*` RPCs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspRangeDto {
+    pub start: LspPosDto,
+    pub end: LspPosDto,
+}
+
+/// Target location DTO returned by `CMD_LSP_DEFINITION` (`0x0834`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspLocationDto {
+    pub uri: String,
+    pub range: LspRangeDto,
+}
+
+/// Secret-scrubbed diagnostic DTO returned by `CMD_LSP_DIAGNOSTICS` (`0x0836`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDiagnosticDto {
+    pub range: LspRangeDto,
+    pub severity: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    pub message: String,
+}
+
+/// Completion item DTO returned by `CMD_LSP_COMPLETION` (`0x0835`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspCompletionDto {
+    pub label: String,
+    pub insert_text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// Code action DTO returned by `CMD_LSP_CODE_ACTIONS` (`0x0837`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspCodeActionDto {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    pub is_preferred: bool,
+}
+
+/// Document symbol DTO returned by `CMD_LSP_DOC_SYMBOLS` (`0x0838`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspSymbolDto {
+    pub name: String,
+    pub kind: String,
+    pub line: u32,
+}
+
+/// Single document replacement edit returned by `CMD_LSP_FORMAT` (`0x0839`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspTextEditDto {
+    pub range: LspRangeDto,
+    pub new_text: String,
+}
+
+/// Request payload for `CMD_LSP_START` (`0x0830`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspStartReq {
+    pub language_id: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    pub workspace_root: String,
+}
+
+/// Response payload for `CMD_LSP_START` (`0x0830`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspStartResp {
+    pub language_id: String,
+    pub hover: bool,
+    pub definition: bool,
+    pub completion: bool,
+    pub formatting: bool,
+    pub pull_diagnostics: bool,
+}
+
+/// Request payload for `CMD_LSP_DID_OPEN` (`0x0831`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDidOpenReq {
+    pub language_id: String,
+    pub uri: String,
+    pub version: i32,
+    pub text: String,
+}
+
+/// Request payload for `CMD_LSP_DID_CHANGE` (`0x0832`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDidChangeReq {
+    pub language_id: String,
+    pub uri: String,
+    pub version: i32,
+    pub text: String,
+}
+
+/// Acknowledgement payload returned by `CMD_LSP_DID_OPEN`, `CMD_LSP_DID_CHANGE`, and `CMD_LSP_STOP`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspAckResp {
+    pub ok: bool,
+}
+
+/// Request payload for `CMD_LSP_HOVER` (`0x0833`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspHoverReq {
+    pub language_id: String,
+    pub uri: String,
+    pub pos: LspPosDto,
+}
+
+/// Response payload for `CMD_LSP_HOVER` (`0x0833`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspHoverResp {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contents_markdown: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<LspRangeDto>,
+}
+
+/// Request payload for `CMD_LSP_DEFINITION` (`0x0834`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDefinitionReq {
+    pub language_id: String,
+    pub uri: String,
+    pub pos: LspPosDto,
+}
+
+/// Response payload for `CMD_LSP_DEFINITION` (`0x0834`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDefinitionResp {
+    #[serde(default)]
+    pub locations: Vec<LspLocationDto>,
+}
+
+/// Request payload for `CMD_LSP_COMPLETION` (`0x0835`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspCompletionReq {
+    pub language_id: String,
+    pub uri: String,
+    pub pos: LspPosDto,
+}
+
+/// Response payload for `CMD_LSP_COMPLETION` (`0x0835`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspCompletionResp {
+    #[serde(default)]
+    pub items: Vec<LspCompletionDto>,
+}
+
+/// Request payload for `CMD_LSP_DIAGNOSTICS` (`0x0836`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDiagnosticsReq {
+    pub language_id: String,
+    pub uri: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_result_id: Option<String>,
+}
+
+/// Response payload for `CMD_LSP_DIAGNOSTICS` (`0x0836`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDiagnosticsResp {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_id: Option<String>,
+    #[serde(default)]
+    pub diagnostics: Vec<LspDiagnosticDto>,
+}
+
+/// Request payload for `CMD_LSP_CODE_ACTIONS` (`0x0837`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspCodeActionsReq {
+    pub language_id: String,
+    pub uri: String,
+    pub range: LspRangeDto,
+}
+
+/// Response payload for `CMD_LSP_CODE_ACTIONS` (`0x0837`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspCodeActionsResp {
+    #[serde(default)]
+    pub actions: Vec<LspCodeActionDto>,
+}
+
+/// Request payload for `CMD_LSP_DOC_SYMBOLS` (`0x0838`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDocSymbolsReq {
+    pub language_id: String,
+    pub uri: String,
+}
+
+/// Response payload for `CMD_LSP_DOC_SYMBOLS` (`0x0838`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspDocSymbolsResp {
+    #[serde(default)]
+    pub symbols: Vec<LspSymbolDto>,
+}
+
+/// Request payload for `CMD_LSP_FORMAT` (`0x0839`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspFormatReq {
+    pub language_id: String,
+    pub uri: String,
+    pub tab_size: u32,
+    pub insert_spaces: bool,
+}
+
+/// Response payload for `CMD_LSP_FORMAT` (`0x0839`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspFormatResp {
+    #[serde(default)]
+    pub edits: Vec<LspTextEditDto>,
+}
+
+/// Request payload for `CMD_LSP_STOP` (`0x083A`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LspStopReq {
+    pub language_id: String,
+}
+
 #[cfg(test)]
 mod dap_rpc_tests {
     use super::*;
@@ -6171,6 +6437,69 @@ mod dap_rpc_tests {
         assert_eq!(
             serde_json::from_str::<DapWorkerError>(&encoded).ok(),
             Some(werr)
+        );
+    }
+
+    #[test]
+    fn lsp_opcodes_within_reserved_range_and_dtos_roundtrip() {
+        let ops = [
+            rpc_kind::CMD_LSP_START,
+            rpc_kind::CMD_LSP_DID_OPEN,
+            rpc_kind::CMD_LSP_DID_CHANGE,
+            rpc_kind::CMD_LSP_HOVER,
+            rpc_kind::CMD_LSP_DEFINITION,
+            rpc_kind::CMD_LSP_COMPLETION,
+            rpc_kind::CMD_LSP_DIAGNOSTICS,
+            rpc_kind::CMD_LSP_CODE_ACTIONS,
+            rpc_kind::CMD_LSP_DOC_SYMBOLS,
+            rpc_kind::CMD_LSP_FORMAT,
+            rpc_kind::CMD_LSP_STOP,
+        ];
+        for (idx, op) in ops.iter().enumerate() {
+            assert_eq!(*op, rpc_kind::LSP_RANGE_START + idx as u16);
+            assert!((rpc_kind::LSP_RANGE_START..=rpc_kind::LSP_RANGE_END).contains(op));
+        }
+        let start = LspStartReq {
+            language_id: String::from("rust"),
+            command: String::from("rust-analyzer"),
+            args: alloc::vec![],
+            workspace_root: String::from("/repo"),
+        };
+        let encoded = serde_json::to_string(&start).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<LspStartReq>(&encoded).ok(),
+            Some(start)
+        );
+        assert!(
+            serde_json::from_str::<LspStartReq>(
+                r#"{"language_id":"rust","command":"ra","workspace_root":"/r","extra":1}"#
+            )
+            .is_err()
+        );
+        let fmt = LspFormatReq {
+            language_id: String::from("rust"),
+            uri: String::from("file:///repo/src/lib.rs"),
+            tab_size: 4,
+            insert_spaces: true,
+        };
+        let encoded = serde_json::to_string(&fmt).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<LspFormatReq>(&encoded).ok(),
+            Some(fmt)
+        );
+        let diags = LspDiagnosticsResp {
+            result_id: Some(String::from("r1")),
+            diagnostics: alloc::vec![LspDiagnosticDto {
+                range: LspRangeDto::default(),
+                severity: 1,
+                code: Some(String::from("E0001")),
+                message: String::from("err"),
+            }],
+        };
+        let encoded = serde_json::to_string(&diags).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<LspDiagnosticsResp>(&encoded).ok(),
+            Some(diags)
         );
     }
 }
