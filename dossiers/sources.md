@@ -304,6 +304,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `vmware-tanzu/carvel-vendir` | [vendir](./vendir/README.md) | Transferred to `carvel-dev/vendir` (verified 2026-12-28) |
 | `vmware-tanzu/carvel-kbld` | [kbld](./kbld/README.md) | Transferred to `carvel-dev/kbld` (verified 2026-12-28) |
 | `kubernetes-incubator/cri-tools` | [cri-tools](./cri-tools/README.md) | Transferred to `kubernetes-sigs/cri-tools` (verified 2026-12-28) |
+| `DirectXMan12/k8s-prometheus-adapter` | [prometheus-adapter](./prometheus-adapter/README.md) | Transferred to `kubernetes-sigs/prometheus-adapter` (verified 2026-12-28) |
+| `martinlindhe/wmi_exporter` | [windows-exporter](./windows-exporter/README.md) | Transferred to `prometheus-community/windows_exporter` (verified 2026-12-28) |
 
 ---
 

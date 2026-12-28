@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1013 (7 manual source-level audits + 1006 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 553 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1021 (7 manual source-level audits + 1014 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 561 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 39 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1224,3 +1224,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Carvel kbld | [kbld](./kbld/README.md) | Open-source, **Apache-2.0** *(immutable image-digest resolver CLI)* | **Interop** |
 | CSI external-attacher | [external-attacher](./external-attacher/README.md) | Open-source, **Apache-2.0** *(CSI VolumeAttachment sidecar)* | **Interop** |
 | cert-manager approver-policy | [approver-policy](./approver-policy/README.md) | Open-source, **Apache-2.0** *(CertificateRequest approval controller)* | **Interop** |
+| windows_exporter | [windows-exporter](./windows-exporter/README.md) | Open-source, **MIT** *(Prometheus Windows host exporter)* | **Interop** |
+| helm-diff | [helm-diff](./helm-diff/README.md) | Open-source, **Apache-2.0** *(Helm release pre-upgrade diff plugin)* | **Interop** |
+| Prometheus Pushgateway | [pushgateway](./pushgateway/README.md) | Open-source, **Apache-2.0** *(ephemeral batch-job metrics cache)* | **Interop** |
+| CNI Plugins | [cni-plugins](./cni-plugins/README.md) | Open-source, **Apache-2.0** *(reference CNCF CNI network plugins)* | **Interop** |
+| Prometheus Adapter | [prometheus-adapter](./prometheus-adapter/README.md) | Open-source, **Apache-2.0** *(K8s custom/external metrics adapter)* | **Interop** |
+| Argo CD Image Updater | [argocd-image-updater](./argocd-image-updater/README.md) | Open-source, **Apache-2.0** *(automated Argo CD image updater)* | **Interop** |
+| chart-testing (ct) | [chart-testing](./chart-testing/README.md) | Open-source, **Apache-2.0** *(Helm chart CI lint & test CLI)* | **Interop** |
+| Gateway API Inference Extension | [gateway-api-inference-extension](./gateway-api-inference-extension/README.md) | Open-source, **Apache-2.0** *(Gateway API LLM routing extension)* | **Interop** |

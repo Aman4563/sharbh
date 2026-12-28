@@ -612,6 +612,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: argocd-image-updater
+    name: Argo CD Image Updater
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/argocd-image-updater/README.md
+    local_checkout: null
+    upstream_repo: argoproj-labs/argocd-image-updater
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: arize-phoenix
     name: Arize Phoenix
     track: "Section 9. Observability, Tracing, Evals & MCP/LLM Gateways (Domain A)"
@@ -1560,6 +1572,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: chart-testing
+    name: chart-testing (ct)
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/chart-testing/README.md
+    local_checkout: null
+    upstream_repo: helm/chart-testing
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: checkov
     name: Checkov
     track: "Section 6. Security, Vulnerability & Code-Review Agentic Harnesses"
@@ -1968,6 +1992,18 @@ sources:
     last_checked_ref: null
     last_release_tag: nightly-next
     last_polled_at: 2026-12-20
+  - slug: cni-plugins
+    name: CNI Plugins
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/cni-plugins/README.md
+    local_checkout: null
+    upstream_repo: containernetworking/plugins
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: cockroachdb
     name: CockroachDB
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -4008,6 +4044,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: gateway-api-inference-extension
+    name: Gateway API Inference Extension
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/gateway-api-inference-extension/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/gateway-api-inference-extension
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: gemini-cli
     name: Gemini CLI (google-gemini/gemini-cli)
     track: Section 4. Terminal & Headless Coding Agents & Model-Vendor CLIs
@@ -4748,6 +4796,18 @@ sources:
     dossier_path: dossiers/helm/README.md
     local_checkout: null
     upstream_repo: helm/helm
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: helm-diff
+    name: helm-diff
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/helm-diff/README.md
+    local_checkout: null
+    upstream_repo: databus23/helm-diff
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -9120,6 +9180,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: prometheus-adapter
+    name: Prometheus Adapter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and NOTICE verified)"
+    dossier_path: dossiers/prometheus-adapter/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/prometheus-adapter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: prometheus-operator
     name: Prometheus Operator
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -9200,6 +9272,18 @@ sources:
     dossier_path: dossiers/pulumi/README.md
     local_checkout: null
     upstream_repo: pulumi/pulumi
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: pushgateway
+    name: Prometheus Pushgateway
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and NOTICE verified)"
+    dossier_path: dossiers/pushgateway/README.md
+    local_checkout: null
+    upstream_repo: prometheus/pushgateway
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -11733,6 +11817,18 @@ sources:
     local_checkout: null
     upstream_repo: tazz4843/whisper-rs
     poll_tier: tier3-foundation
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: windows-exporter
+    name: windows_exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE verified)"
+    dossier_path: dossiers/windows-exporter/README.md
+    local_checkout: null
+    upstream_repo: prometheus-community/windows_exporter
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -28437,6 +28533,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3eebba71b447570a
+  - id: FEAT-ARGOCD-IMAGE-UPDATER-001
+    kind: feature
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Automated registry polling (registry-scanner/, pkg/, internal/)"
+    summary: Monitors OCI container registries for newer image tags or digests matching configured update constraints.
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a10cf13c423b5329
+  - id: FEAT-ARGOCD-IMAGE-UPDATER-002
+    kind: feature
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Argo CD integration (api/, config/, ext/)"
+    summary: Updates argocd Application parameters either imperatively via Argo CD API or declaratively via Git write-back commits.
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6cfc414a389f4dbc
+  - id: FEAT-ARGOCD-IMAGE-UPDATER-003
+    kind: feature
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Five simultaneous release lines (v1.5.1, v1.4.1, v1.3.4, v1.2.4, v1.1.5)"
+    summary: Shipped synchronized updates across five minor branches on 2026-11-24.
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 15c52f9f734e6455
+  - id: FEAT-ARGOCD-IMAGE-UPDATER-004
+    kind: feature
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Local test entrypoint (cmd/, test/, hack/)"
+    summary: Lets operators test tag selection logic before activating cluster-wide write-back loops.
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7d21345050546d15
+  - id: FEAT-ARGOCD-IMAGE-UPDATER-005
+    kind: feature
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Git write-back vs. Argo CD API mode
+    summary: "Write-back commits preserve GitOps history and PR auditability, whereas imperative edits bypass repository review."
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3bf7641a4b3af567
+  - id: FEAT-ARGOCD-IMAGE-UPDATER-006
+    kind: feature
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Large open backlog (283 open issues across 1,744 stars)"
+    summary: "High issue volume reflects registry edge cases, annotation complexity, and multi-branch maintenance load."
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 690f1a97d373dafc
+  - id: FEAT-ARGOCD-IMAGE-UPDATER-007
+    kind: feature
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Security & review hygiene (SECURITY.md, CODEOWNERS, OWNERS, .coderabbit.yaml)"
+    summary: Publishes root disclosure policy; zero published GitHub Security Advisories as of 2026-12-28.
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 50eebc0daf5c4a78
+  - id: FEAT-ARGOCD-IMAGE-UPDATER-008
+    kind: feature
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Docs pipeline (docs/, mkdocs.yml, .readthedocs.yml, .codecov.yml)"
+    summary: Maintains versioned documentation and code coverage tracking.
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6406fb3fa762eedd
+  - id: FEAT-ARGOCD-IMAGE-UPDATER-009
+    kind: feature
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Credential concentration risk
+    summary: Needs both private OCI registry read credentials and Git repository write keys when operating write-back mode.
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d577aa39bd74d4fe
+  - id: FEAT-ARGOCD-IMAGE-UPDATER-010
+    kind: feature
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Complements argocd & kargo
+    summary: Handles lightweight tag/digest automation whereas kargo manages full multi-stage promotion pipelines.
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c9a0bc1ad2f7adda
+  - id: FEAT-ARGOCD-IMAGE-UPDATER-011
+    kind: feature
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Argo CD Image Updater strictly as an optional remote GitOps Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d4e2602a5e41a4ff
+  - id: FEAT-ARGOCD-IMAGE-UPDATER-012
+    kind: feature
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides an Apache-2.0 argoproj-labs controller (v1.5.1, 1,744 stars, 395 forks) with S..."
+    summary: "Provides an Apache-2.0 argoproj-labs controller (v1.5.1, 1,744 stars, 395 forks) with SECURITY.md, five parallel release branches (v1.1–v1.5), and zero published GitHub Security..."
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L200
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1ed6cbb541c29117
   - id: FEAT-ARIZE-PHOENIX-001
     kind: feature
     source_slug: arize-phoenix
@@ -53657,6 +53993,226 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 47c4ea509a503cde
+  - id: FEAT-CHART-TESTING-001
+    kind: feature
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Change-aware chart linting & testing (ct/, pkg/)"
+    summary: "Detects modified Helm charts via Git diff, runs lint checks, and executes ephemeral install/test cycles inside Kubernetes."
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7426a97057ad9502
+  - id: FEAT-CHART-TESTING-002
+    kind: feature
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Ephemeral kind test harness (e2e-kind.sh)
+    summary: Validates chart installation flows cleanly against local disposable kind clusters.
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8c594acab75c5906
+  - id: FEAT-CHART-TESTING-003
+    kind: feature
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Packaged CI container (Dockerfile, etc/, examples/)"
+    summary: Bundles ct and supporting config presets for reproducible CI jobs.
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5d47e25c77f70fa4
+  - id: FEAT-CHART-TESTING-004
+    kind: feature
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Annual/semi-annual cadence (v3.15.0, v3.14.0, v3.13.0, v3.12.0, v3.11.0)"
+    summary: Steady mature release rhythm with commits pushed 2026-12-24.
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: da5a6849b08832e6
+  - id: FEAT-CHART-TESTING-005
+    kind: feature
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Ultra-low issue queue (2 open issues across 1,648 stars)"
+    summary: Clean focused scope backed by 260 forks under the helm org.
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7da9f196283f8c6b
+  - id: FEAT-CHART-TESTING-006
+    kind: feature
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Release automation (.goreleaser.yml, .golangci.yml, build.sh, setup.sh)"
+    summary: Keeps static Go binaries and lint verification reproducible.
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8c7c3867a8ab976a
+  - id: FEAT-CHART-TESTING-007
+    kind: feature
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing repo-local security pointer
+    summary: "No root SECURITY.md observed and securityPolicyUrl: null on helm/chart-testing; escalate via parent Helm org security channels."
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 92e2650a9e07ec6e
+  - id: FEAT-CHART-TESTING-008
+    kind: feature
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Helm ecosystem synergy (helm, helm-diff, kind)"
+    summary: Complements helm authoring and helm-diff previews with automated install/upgrade CI verification.
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6295ed191f41b46a
+  - id: FEAT-CHART-TESTING-009
+    kind: feature
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Untrusted PR chart execution
+    summary: Running ct install on external pull requests deploys attacker-supplied templates and container images into CI test clusters.
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 62af2cd62663a73a
+  - id: FEAT-CHART-TESTING-010
+    kind: feature
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 chart-testing strictly as an optional external Helm-CI Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 509ce36f2a7e9492
+  - id: FEAT-CHART-TESTING-011
+    kind: feature
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the official Apache-2.0 Helm chart CI CLI (v3.15.0, 1,648 stars, 260 forks, 2 ..."
+    summary: "Provides the official Apache-2.0 Helm chart CI CLI (v3.15.0, 1,648 stars, 260 forks, 2 issues) with e2e-kind.sh, .goreleaser.yml, and zero published GitHub Security Advisories."
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: af8b71478edb6ad4
   - id: FEAT-CHECKOV-001
     kind: feature
     source_slug: checkov
@@ -63717,6 +64273,246 @@ items:
     approved_at: 2026-12-20
     decision_note: Approved first-party pure-Rust capability from refreshed Supersede dossier.
     fingerprint: cccacb0fdf8761ca
+  - id: FEAT-CNI-PLUGINS-001
+    kind: feature
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Modular reference plugins (plugins/, pkg/)"
+    summary: "Implements bridge, macvlan, ipvlan, loopback, host-local IPAM, portmap, and bandwidth CNI binaries chained by container runtimes."
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8b336eb44f6d5505
+  - id: FEAT-CNI-PLUGINS-002
+    kind: feature
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Cross-platform builds (build_linux.sh, build_windows.sh)"
+    summary: Compiles plugin bundles for both Linux and Windows Kubernetes node hosts.
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4f2de631f3ba5777
+  - id: FEAT-CNI-PLUGINS-003
+    kind: feature
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Integration test harnesses (test_linux.sh, test_windows.sh, integration/)"
+    summary: Validates plugin chaining and packet plumbing across OS network namespaces.
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 904f6387744b6029
+  - id: FEAT-CNI-PLUGINS-004
+    kind: feature
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Milestone v1.10.0 release (2026-11-09)
+    summary: "Follows v1.9.1 (2026-03-16), v1.9.0 (2025-12-09), v1.8.0 (2025-09-01), and v1.7.1 (2025-04-25), with commits pushed 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d12127a9263e6e44
+  - id: FEAT-CNI-PLUGINS-005
+    kind: feature
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Strong ecosystem reuse (885 forks across 2,603 stars)"
+    summary: Consumed inside nearly every Kubernetes node image and runtime distro.
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 894938c01cc7cae2
+  - id: FEAT-CNI-PLUGINS-006
+    kind: feature
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "DCO & maintainer governance (DCO, OWNERS.md, RELEASING.md)"
+    summary: Aligns with CNCF Container Networking standards.
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4e7af358f71ef2be
+  - id: FEAT-CNI-PLUGINS-007
+    kind: feature
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing security pointer
+    summary: "No root SECURITY.md observed and securityPolicyUrl: null on the repository."
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ecfe9a72fc4f173b
+  - id: FEAT-CNI-PLUGINS-008
+    kind: feature
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Portmap nftables advisory (CVE-2025-67499)
+    summary: "GHSA-jv3w-x3r3-g6rm (medium, 2025-12-09) disclosed that the portmap nftables backend can intercept non-local traffic."
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f48253f174e36b79
+  - id: FEAT-CNI-PLUGINS-009
+    kind: feature
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Chained under cilium, calico, & multus"
+    summary: Provides low-level loopback/interface/portmap building blocks beneath higher-level CNI solutions.
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2f21fcf8fb390f4a
+  - id: FEAT-CNI-PLUGINS-010
+    kind: feature
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Host-root network privilege
+    summary: CNI plugins execute with CAP_NET_ADMIN / host-network access directly on cluster nodes.
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a20bac112c5c3427
+  - id: FEAT-CNI-PLUGINS-011
+    kind: feature
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 CNI Plugins strictly as an optional external node-networking Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fb6f2167e0c4abb2
+  - id: FEAT-CNI-PLUGINS-012
+    kind: feature
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the reference Apache-2.0 CNCF CNI plugin collection (v1.10.0, 2,603 stars, 885..."
+    summary: "Provides the reference Apache-2.0 CNCF CNI plugin collection (v1.10.0, 2,603 stars, 885 forks, 65 issues) spanning Linux and Windows with active December 2026 commits."
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L200
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72b8e04568fa57f8
   - id: FEAT-COCKROACHDB-001
     kind: feature
     source_slug: cockroachdb
@@ -115677,6 +116473,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 6b678432d1ae3e20
+  - id: FEAT-GATEWAY-API-INFERENCE-EXTENSION-001
+    kind: feature
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Inference-aware Gateway API CRDs (api/, apix/, client-go/)"
+    summary: Extends standard gateway-api routing objects to model AI model pools and serving targets declaratively.
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: caba20e4c9594830
+  - id: FEAT-GATEWAY-API-INFERENCE-EXTENSION-002
+    kind: feature
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Endpoint Picker extension (cmd/, internal/, pkg/, lwepp.Dockerfile)"
+    summary: Selects optimal LLM serving replicas (such as vllm) using live inference routing signals over Gateway external-processing hooks.
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: "0b464d19140ab9a3"
+  - id: FEAT-GATEWAY-API-INFERENCE-EXTENSION-003
+    kind: feature
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Formal conformance suite (conformance/, test/)"
+    summary: Verifies compatible gateway implementations like envoy-gateway against shared routing expectations.
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dd846403d67f868d
+  - id: FEAT-GATEWAY-API-INFERENCE-EXTENSION-004
+    kind: feature
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-module Go workspace (go.work, tools/, version/)"
+    summary: "Separates API types, client generation, and runtime picker packages cleanly."
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 718367afa65265e2
+  - id: FEAT-GATEWAY-API-INFERENCE-EXTENSION-005
+    kind: feature
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Rapid post-1.0 cadence (v1.6.2, v1.6.1, v1.6.0, v1.5.0, v1.5.0-rc.2)"
+    summary: "Five releases shipped between April and September 2026, with commits continuing through 2026-12-21."
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 90de8aa036b998c7
+  - id: FEAT-GATEWAY-API-INFERENCE-EXTENSION-006
+    kind: feature
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Tight issue backlog (9 open issues across 821 stars)
+    summary: High contributor engagement backed by 340 forks under Kubernetes SIGs.
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 013553d83afdc660
+  - id: FEAT-GATEWAY-API-INFERENCE-EXTENSION-007
+    kind: feature
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dual security governance (SECURITY.md, SECURITY_CONTACTS)"
+    summary: Publishes both root disclosure policy and Kubernetes security contacts; zero published GitHub Security Advisories (2026-12-28).
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d893660e30a5509c
+  - id: FEAT-GATEWAY-API-INFERENCE-EXTENSION-008
+    kind: feature
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Generated API docs (crd-ref-docs.yaml, mkdocs.yml, site-src/, netlify.toml)"
+    summary: Keeps CRD references synchronized with repository schemas.
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: db94537df749465d
+  - id: FEAT-GATEWAY-API-INFERENCE-EXTENSION-009
+    kind: feature
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements gateway-api, envoy-gateway, vllm, & lws"
+    summary: Connects Gateway ingress routing directly to distributed model-serving pods managed by lws.
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 61076fc3bf36d4b9
+  - id: FEAT-GATEWAY-API-INFERENCE-EXTENSION-010
+    kind: feature
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Data-plane routing boundary
+    summary: Placing Endpoint Picker inline on inference calls means picker outages or unbounded prompt inspection can affect serving latency and privacy.
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8a3bd2a374f6e532
+  - id: FEAT-GATEWAY-API-INFERENCE-EXTENSION-011
+    kind: feature
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Gateway API Inference Extension strictly as an optional remote AI-routing Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ea27f645f457d3a6
+  - id: FEAT-GATEWAY-API-INFERENCE-EXTENSION-012
+    kind: feature
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Provides the official Apache-2.0 Kubernetes SIG-Network inference routing extension (v1...
+    summary: "Provides the official Apache-2.0 Kubernetes SIG-Network inference routing extension (v1.6.2, 821 stars, 340 forks, 9 issues) with SECURITY.md, SECURITY_CONTACTS, conformance/, a..."
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ea8aeb7937e4ff62
   - id: FEAT-GEMINI-CLI-001
     kind: feature
     source_slug: gemini-cli
@@ -134757,6 +135793,226 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 9aaaf90ab24c38de
+  - id: FEAT-HELM-DIFF-001
+    kind: feature
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Pre-upgrade release diffing (cmd/, diff/, manifest/)"
+    summary: Compares live Kubernetes Helm release manifests against proposed chart renders before mutating clusters.
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 987c09c20843a0a0
+  - id: FEAT-HELM-DIFF-002
+    kind: feature
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Helm plugin contract (plugin.yaml, main.go)"
+    summary: Integrates directly under helm diff and serves as a foundational dependency beneath helmfile.
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0d9f538fa61824ef
+  - id: FEAT-HELM-DIFF-003
+    kind: feature
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Cross-platform binary installers (install-binary.sh, install-binary.ps1, Dockerfile.rel..."
+    summary: "Automates plugin installation across Unix, Windows, and container CI environments."
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19415524baf8854c
+  - id: FEAT-HELM-DIFF-004
+    kind: feature
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Rapid patch cadence (v3.15.16, v3.15.15, v3.15.14, v3.15.13, v3.15.12)"
+    summary: "Five releases shipped across four months through December 2026, with commits pushed 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1bc62fc8f39671dc
+  - id: FEAT-HELM-DIFF-005
+    kind: feature
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Static analysis discipline (.golangci.yaml, staticcheck.conf, main_test.go)"
+    summary: Runs Go linters and fixture tests (testdata/).
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4b9ac747d30bdf2b
+  - id: FEAT-HELM-DIFF-006
+    kind: feature
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Compact open backlog (40 open issues across 3,537 stars)"
+    summary: Steady community maintenance backed by 347 forks.
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 00ea97a7928c61c3
+  - id: FEAT-HELM-DIFF-007
+    kind: feature
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing security metadata
+    summary: Neither root SECURITY.md nor GitHub securityPolicyUrl is present on the personal-namespace repo (databus23/helm-diff).
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9b645d13e7172102
+  - id: FEAT-HELM-DIFF-008
+    kind: feature
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Secret-diff exposure risk
+    summary: Diffing Kubernetes Secret objects can print sensitive values straight into CI logs unless masked or suppressed.
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d2566b4bf8ffe2f6
+  - id: FEAT-HELM-DIFF-009
+    kind: feature
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements helm, helmfile, & chart-testing"
+    summary: Provides human-readable change review between helm renders and helmfile applies alongside CI chart-testing.
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2c49361937dc224a
+  - id: FEAT-HELM-DIFF-010
+    kind: feature
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 helm-diff strictly as an optional external Helm-diff Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d29f2f37c4eec59b
+  - id: FEAT-HELM-DIFF-011
+    kind: feature
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the standard Apache-2.0 Helm release-diff plugin (v3.15.16, 3,537 stars, 347 f..."
+    summary: "Provides the standard Apache-2.0 Helm release-diff plugin (v3.15.16, 3,537 stars, 347 forks, 40 issues) with active December 2026 commits, staticcheck.conf, and zero published G..."
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d3b00bc29d1700d
   - id: FEAT-HELMFILE-001
     kind: feature
     source_slug: helmfile
@@ -242057,6 +243313,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a9d3852db466218c
+  - id: FEAT-PROMETHEUS-ADAPTER-001
+    kind: feature
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes custom & external metrics API (cmd/, pkg/)"
+    summary: Exposes custom.metrics.k8s.io and external.metrics.k8s.io endpoints backed by PromQL queries for HorizontalPodAutoscaler decisions.
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd51ff6634b5d4f2
+  - id: FEAT-PROMETHEUS-ADAPTER-002
+    kind: feature
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Aggregated APIService deployment (deploy/, docs/)"
+    summary: Registers as a Kubernetes aggregated API server behind TLS client-CA verification.
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cf9bc4cb5da42466
+  - id: FEAT-PROMETHEUS-ADAPTER-003
+    kind: feature
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-year release lag (v0.12.0, 2024-05-17)"
+    summary: Approximately 2.5 years elapsed since the last tagged release despite repository pushes landing 2026-12-21.
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3400caf32f08eb22
+  - id: FEAT-PROMETHEUS-ADAPTER-004
+    kind: feature
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Low open backlog (3 open issues across 2,096 stars)"
+    summary: Small issue surface backed by 571 forks under SIG-Instrumentation.
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e65e7c2839ab26a8
+  - id: FEAT-PROMETHEUS-ADAPTER-005
+    kind: feature
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dual security governance (SECURITY.md, SECURITY_CONTACTS, NOTICE)"
+    summary: Publishes both root disclosure policy and Kubernetes security contacts; 0 published GitHub Security Advisories verified live (2026-12-28 HTTP 200).
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: edd4dffdf02251dd
+  - id: FEAT-PROMETHEUS-ADAPTER-006
+    kind: feature
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Org transfer continuity (DirectXMan12/k8s-prometheus-adapter)
+    summary: Preserves historical links via clean redirect.
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d5afd2a079c6129
+  - id: FEAT-PROMETHEUS-ADAPTER-007
+    kind: feature
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Build & verification harness (cloudbuild.yaml, Dockerfile, hack/, test/)"
+    summary: Standardizes Kubernetes SIG image builds and CI checks.
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6380694ce5b33063
+  - id: FEAT-PROMETHEUS-ADAPTER-008
+    kind: feature
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Complements metrics-server & kube-state-metrics
+    summary: Extends core resource metrics (metrics-server) with application-defined Prometheus series.
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d29a061a1fcd0031
+  - id: FEAT-PROMETHEUS-ADAPTER-009
+    kind: feature
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Overlaps with keda
+    summary: Newer autoscaling stacks often favor keda ScaledObject controllers over aggregated APIService rules.
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8dd5b4ba9e7724dc
+  - id: FEAT-PROMETHEUS-ADAPTER-010
+    kind: feature
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: APIService failure blast radius
+    summary: Misconfigured or unhealthy aggregated API servers can stall kubectl discovery and namespace deletions across clusters.
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a0067df729dc973e
+  - id: FEAT-PROMETHEUS-ADAPTER-011
+    kind: feature
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Prometheus Adapter strictly as an optional remote metrics-API Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0fdebc3a30d43327
+  - id: FEAT-PROMETHEUS-ADAPTER-012
+    kind: feature
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Provides the official Apache-2.0 SIG-Instrumentation custom/external metrics adapter (v...
+    summary: "Provides the official Apache-2.0 SIG-Instrumentation custom/external metrics adapter (v0.12.0, 2,096 stars, 571 forks, 3 issues) with SECURITY.md, SECURITY_CONTACTS, NOTICE, and..."
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6bb45c79d0a1e640
   - id: FEAT-PROMETHEUS-OPERATOR-001
     kind: feature
     source_slug: prometheus-operator
@@ -244037,6 +245533,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 09a3e87b74e25e22
+  - id: FEAT-PUSHGATEWAY-001
+    kind: feature
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Ephemeral batch metrics cache (api/, handler/, storage/)"
+    summary: Accepts pushed metrics from short-lived cron or CI jobs and exposes them for pull-based prometheus scraping.
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 95a665db539881f6
+  - id: FEAT-PUSHGATEWAY-002
+    kind: feature
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Native histogram support (histogram/)
+    summary: Handles structured histogram metric families inside the in-memory and optional persistence store.
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 73e288c057bd0d31
+  - id: FEAT-PUSHGATEWAY-003
+    kind: feature
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Distroless container packaging (Dockerfile.distroless, README-containers.md)"
+    summary: Ships minimal runtime images reducing container attack surface.
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a58d5a290b60d336
+  - id: FEAT-PUSHGATEWAY-004
+    kind: feature
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Prometheus release builder (.promu.yml, VERSION, main.go)"
+    summary: "Shares standardized CNCF Prometheus build, lint, and tagging pipelines."
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b0f39c83e2469c6d
+  - id: FEAT-PUSHGATEWAY-005
+    kind: feature
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedded status UI (asset/, resources/)"
+    summary: Lets operators inspect grouped pushed series and stale job entries in a browser.
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c8554cc53761ff36
+  - id: FEAT-PUSHGATEWAY-006
+    kind: feature
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Predictable maintenance cadence (v1.11.4, v1.11.3, v1.11.2, v1.11.1, v1.11.0)"
+    summary: Ships targeted patch updates twice per year with only 5 open issues.
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f3255077457647df
+  - id: FEAT-PUSHGATEWAY-007
+    kind: feature
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Strong governance (MAINTAINERS.md, NOTICE, SECURITY.md)"
+    summary: Official Prometheus org repository with zero published GitHub Security Advisories (2026-12-28).
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 23dca7e294700b01
+  - id: FEAT-PUSHGATEWAY-008
+    kind: feature
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Test utilities (testutil/)
+    summary: "Covers API, handler, and storage persistence regression paths."
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0e9896ccf325ac5f
+  - id: FEAT-PUSHGATEWAY-009
+    kind: feature
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Unauthenticated write/delete hazard
+    summary: Exposing HTTP push or admin delete endpoints without proxy auth allows arbitrary metric injection or wiping.
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f5a0558f1938ee8b
+  - id: FEAT-PUSHGATEWAY-010
+    kind: feature
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements prometheus, alertmanager, prometheus-operator, & blackbox-exporter"
+    summary: Bridges short-lived batch jobs into pull-centric Prometheus alerting stacks.
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dd44c87eb5cf2b92
+  - id: FEAT-PUSHGATEWAY-011
+    kind: feature
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Prometheus Pushgateway strictly as an optional external metrics-intermediary Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8bec09cd5fc074ad
+  - id: FEAT-PUSHGATEWAY-012
+    kind: feature
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the official Apache-2.0 CNCF batch-metrics intermediary (v1.11.4, 3,378 stars,..."
+    summary: "Provides the official Apache-2.0 CNCF batch-metrics intermediary (v1.11.4, 3,378 stars, 507 forks, 5 issues) with Dockerfile.distroless, SECURITY.md, NOTICE, and zero published ..."
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fdde8924c8b3ba1c
   - id: FEAT-PYDANTIC-AI-001
     kind: feature
     source_slug: pydantic-ai
@@ -307537,6 +309273,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 398e36548f510a70
+  - id: FEAT-WINDOWS-EXPORTER-001
+    kind: feature
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Windows host metrics collection (cmd/, internal/, pkg/)"
+    summary: "Scrapes OS, service, CPU, memory, and networking counters for Prometheus pipelines."
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4b5b696bce8b859d
+  - id: FEAT-WINDOWS-EXPORTER-002
+    kind: feature
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Windows installer & container options (installer/, Dockerfile)"
+    summary: Ships MSI packaging for native hosts plus container artifacts for Windows Kubernetes nodes.
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1b854bd0c73357d0
+  - id: FEAT-WINDOWS-EXPORTER-003
+    kind: feature
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Declarative collector config (config.yaml, UPGRADE.md)"
+    summary: Enables or disables individual collectors and tracks breaking changes across v0.32.x upgrades.
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b11334b479a12f09
+  - id: FEAT-WINDOWS-EXPORTER-004
+    kind: feature
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active December release cadence (v0.32.2, v0.32.1, v0.32.0)"
+    summary: "Three stable releases plus two beta prereleases shipped between October and December 2026, with commits pushed 2026-12-26."
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c644be8eb6815d9f
+  - id: FEAT-WINDOWS-EXPORTER-005
+    kind: feature
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Tiny open issue queue (2 open issues across 3,674 stars)"
+    summary: High triage discipline backed by 788 forks.
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f35e6c329acd13ba
+  - id: FEAT-WINDOWS-EXPORTER-006
+    kind: feature
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Security & privacy governance (SECURITY.md, PRIVACY.md, MAINTAINERS.md)"
+    summary: Publishes root disclosure and privacy documentation; 0 published GitHub Security Advisories verified live (2026-12-28 HTTP 200).
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2a21c218b181b624
+  - id: FEAT-WINDOWS-EXPORTER-007
+    kind: feature
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Agent-ready docs (AGENTS.md, CLAUDE.md, docs/, contrib/)"
+    summary: Documents repository conventions and community dashboards/configs.
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ab2ff4dccea9641f
+  - id: FEAT-WINDOWS-EXPORTER-008
+    kind: feature
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Automation & release hygiene (.goreleaser.yaml, .golangci.yaml, renovate.json, tools/)"
+    summary: "Standardizes static builds, lint checks, and dependency updates."
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 47622ee527176991
+  - id: FEAT-WINDOWS-EXPORTER-009
+    kind: feature
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Org transfer continuity (martinlindhe/wmi_exporter)
+    summary: Redirects legacy WMI exporter links to prometheus-community/windows_exporter.
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 816a4993028b1784
+  - id: FEAT-WINDOWS-EXPORTER-010
+    kind: feature
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements node-exporter, blackbox-exporter, & prometheus-operator"
+    summary: Provides Windows-host parity beside Linux node-exporter scraped by prometheus.
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bedc566d6562ab6b
+  - id: FEAT-WINDOWS-EXPORTER-011
+    kind: feature
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies MIT windows_exporter strictly as an optional external observability Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2bee2d43e7ade54
+  - id: FEAT-WINDOWS-EXPORTER-012
+    kind: feature
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the leading MIT Prometheus Windows host exporter (v0.32.2, 3,674 stars, 788 fo..."
+    summary: "Provides the leading MIT Prometheus Windows host exporter (v0.32.2, 3,674 stars, 788 forks, 2 issues) with SECURITY.md, PRIVACY.md, UPGRADE.md, MSI installer/, and zero publishe..."
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2ab6fb4ae2b4d3c9
   - id: FEAT-WINDSURF-001
     kind: feature
     source_slug: windsurf
@@ -327117,6 +329093,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: b4cda41adf2b6d9e
+  - id: PAIN-ARGOCD-IMAGE-UPDATER-001
+    kind: pain-point
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: argocd-image-updater vs. kargo
+    summary: "Simpler single-purpose image-tag watcher (v1.5.1), lacking multi-stage verification gates and freight modeling found in kargo."
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 601c7a881ac31381
+  - id: PAIN-ARGOCD-IMAGE-UPDATER-002
+    kind: pain-point
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go controller vs. pure Rust
+    summary: "Native argoproj-labs stack, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ca99f2c9bdfce789
+  - id: PAIN-ARGOCD-IMAGE-UPDATER-003
+    kind: pain-point
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps GitOps automation controllers strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L109
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5c0456d874790239
+  - id: PAIN-ARGOCD-IMAGE-UPDATER-004
+    kind: pain-point
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Granting automated controllers unchecked direct push access to protected production bra...
+    summary: Granting automated controllers unchecked direct push access to protected production branches.
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b965eaa27d4bcafd
+  - id: PAIN-ARGOCD-IMAGE-UPDATER-005
+    kind: pain-point
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Operating imperative live-cluster mutation modes that hide change history outside Git.
+    summary: Operating imperative live-cluster mutation modes that hide change history outside Git.
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7d55515424ecc376
+  - id: PAIN-ARGOCD-IMAGE-UPDATER-006
+    kind: pain-point
+    source_slug: argocd-image-updater
+    source_name: Argo CD Image Updater
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go GitOps controllers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go GitOps controllers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/argocd-image-updater/README.md#L212
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 29a6b424c185c84c
   - id: PAIN-ARIZE-PHOENIX-001
     kind: pain-point
     source_slug: arize-phoenix
@@ -341237,6 +343333,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 48aaa475700274a6
+  - id: PAIN-CHART-TESTING-001
+    kind: pain-point
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: chart-testing vs. ad-hoc shell CI
+    summary: "Standardizes changed-chart detection, linting, and install/upgrade checks cleanly (ct/, pkg/), adding one extra wrapper tool over raw helm commands."
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bcf412d68439eba9
+  - id: PAIN-CHART-TESTING-002
+    kind: pain-point
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go CLI vs. pure Rust
+    summary: "Official Helm ecosystem tool, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 76dd61947f784b28
+  - id: PAIN-CHART-TESTING-003
+    kind: pain-point
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps Helm CI CLIs strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f39d3bfb48f58df8
+  - id: PAIN-CHART-TESTING-004
+    kind: pain-point
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Executing ct install on untrusted forked PRs inside shared or credentialed clusters.
+    summary: Executing ct install on untrusted forked PRs inside shared or credentialed clusters.
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6ab507747e55ac0b
+  - id: PAIN-CHART-TESTING-005
+    kind: pain-point
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Omitting a repo-local SECURITY.md or securityPolicyUrl on official CI tooling.
+    summary: Omitting a repo-local SECURITY.md or securityPolicyUrl on official CI tooling.
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 864cdf9aa7555a99
+  - id: PAIN-CHART-TESTING-006
+    kind: pain-point
+    source_slug: chart-testing
+    source_name: chart-testing (ct)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go Helm CI wrappers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go Helm CI wrappers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/chart-testing/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a1933fbf1692e1de
   - id: PAIN-CHECKOV-001
     kind: pain-point
     source_slug: checkov
@@ -347117,6 +349333,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 7384251bbecdabdc
+  - id: PAIN-CNI-PLUGINS-001
+    kind: pain-point
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Reference cni-plugins vs. eBPF CNIs (cilium)
+    summary: "Minimal, universally compatible OS networking primitives, lacking built-in observability and advanced policy engines found in cilium or calico."
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 365e49d918371234
+  - id: PAIN-CNI-PLUGINS-002
+    kind: pain-point
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go binaries vs. pure Rust
+    summary: "CNCF reference standard, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 05404aba198248ef
+  - id: PAIN-CNI-PLUGINS-003
+    kind: pain-point
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps node networking plugins strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L109
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 597af7b297626524
+  - id: PAIN-CNI-PLUGINS-004
+    kind: pain-point
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping unpatched portmap nftables plugins vulnerable to non-local traffic interceptio...
+    summary: Shipping unpatched portmap nftables plugins vulnerable to non-local traffic interception (CVE-2025-67499).
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bc3b4db1ab2b56b1
+  - id: PAIN-CNI-PLUGINS-005
+    kind: pain-point
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Omitting a root SECURITY.md or securityPolicyUrl on critical node-root repositories.
+    summary: Omitting a root SECURITY.md or securityPolicyUrl on critical node-root repositories.
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0e4e0bab814ee51c
+  - id: PAIN-CNI-PLUGINS-006
+    kind: pain-point
+    source_slug: cni-plugins
+    source_name: CNI Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding privileged Go networking plugins inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding privileged Go networking plugins inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/cni-plugins/README.md#L212
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f858144253efa9a7
   - id: PAIN-COCKROACHDB-001
     kind: pain-point
     source_slug: cockroachdb
@@ -374497,6 +376833,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: bca8ac199a6087f4
+  - id: PAIN-GATEWAY-API-INFERENCE-EXTENSION-001
+    kind: pain-point
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Inference-aware routing vs. generic HTTP LB
+    summary: "Matches requests cleanly to optimal GPU model replicas (vllm, lws), adding CRD and picker-extension complexity over plain round-robin load balancing."
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a29068eb075cec90
+  - id: PAIN-GATEWAY-API-INFERENCE-EXTENSION-002
+    kind: pain-point
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go extension vs. pure Rust
+    summary: "Official Kubernetes SIG-Network stack, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5fafef7dece04549
+  - id: PAIN-GATEWAY-API-INFERENCE-EXTENSION-003
+    kind: pain-point
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps AI gateway extensions strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 76855f29be45c22c
+  - id: PAIN-GATEWAY-API-INFERENCE-EXTENSION-004
+    kind: pain-point
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Logging raw user prompt bodies inside routing extensions or ingress telemetry.
+    summary: Logging raw user prompt bodies inside routing extensions or ingress telemetry.
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1dd590afb895d58a
+  - id: PAIN-GATEWAY-API-INFERENCE-EXTENSION-005
+    kind: pain-point
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Connecting external-processing gRPC hooks without mTLS and HA replicas.
+    summary: Connecting external-processing gRPC hooks without mTLS and HA replicas.
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bc4fc65cb4c1d70c
+  - id: PAIN-GATEWAY-API-INFERENCE-EXTENSION-006
+    kind: pain-point
+    source_slug: gateway-api-inference-extension
+    source_name: Gateway API Inference Extension
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go Kubernetes gateway extensions inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go Kubernetes gateway extensions inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/gateway-api-inference-extension/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6ad3b230c4769bda
   - id: PAIN-GEMINI-CLI-001
     kind: pain-point
     source_slug: gemini-cli
@@ -384877,6 +387333,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a1e42be4be96737b
+  - id: PAIN-HELM-DIFF-001
+    kind: pain-point
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Client plugin helm-diff vs. GitOps UIs
+    summary: "Instant local and CI diffing with zero cluster controller footprint, lacking continuous drift reconciliation."
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4e5410378785eec5
+  - id: PAIN-HELM-DIFF-002
+    kind: pain-point
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go CLI plugin vs. pure Rust
+    summary: "Tightly coupled to Helm's plugin runtime (plugin.yaml), kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b8c147621fa540e4
+  - id: PAIN-HELM-DIFF-003
+    kind: pain-point
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps Helm plugins strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 03a00e5ea41bdfab
+  - id: PAIN-HELM-DIFF-004
+    kind: pain-point
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Printing unmasked Kubernetes Secret payloads straight into shared CI logs or PR comments.
+    summary: Printing unmasked Kubernetes Secret payloads straight into shared CI logs or PR comments.
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 51bae26523a24f25
+  - id: PAIN-HELM-DIFF-005
+    kind: pain-point
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on personal repositories without a root SECURITY.md or securityPolicyUrl.
+    summary: Relying on personal repositories without a root SECURITY.md or securityPolicyUrl.
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9766ab518223feb7
+  - id: PAIN-HELM-DIFF-006
+    kind: pain-point
+    source_slug: helm-diff
+    source_name: helm-diff
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go Helm plugins inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go Helm plugins inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/helm-diff/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 75f6cb6f89709f19
   - id: PAIN-HELMFILE-001
     kind: pain-point
     source_slug: helmfile
@@ -442397,6 +444973,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 03afc448f77fe17a
+  - id: PAIN-PROMETHEUS-ADAPTER-001
+    kind: pain-point
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Aggregated prometheus-adapter vs. keda
+    summary: "Uses native Kubernetes HPA objects directly, adding APIService fragility and complex YAML rule mapping compared to keda."
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 85443d71f3fd4636
+  - id: PAIN-PROMETHEUS-ADAPTER-002
+    kind: pain-point
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go adapter vs. pure Rust
+    summary: "Official SIG-Instrumentation runtime, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a8c35b51ad4d7184
+  - id: PAIN-PROMETHEUS-ADAPTER-003
+    kind: pain-point
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps remote metrics adapters strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98cc503a438a7041
+  - id: PAIN-PROMETHEUS-ADAPTER-004
+    kind: pain-point
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on 2.5-year-old tagged container images without continuous dependency scanning.
+    summary: Relying on 2.5-year-old tagged container images without continuous dependency scanning.
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d00d2c23d42b838c
+  - id: PAIN-PROMETHEUS-ADAPTER-005
+    kind: pain-point
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling cluster namespace deletion health to single-replica aggregated APIService pods.
+    summary: Coupling cluster namespace deletion health to single-replica aggregated APIService pods.
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d38733315afc5063
+  - id: PAIN-PROMETHEUS-ADAPTER-006
+    kind: pain-point
+    source_slug: prometheus-adapter
+    source_name: Prometheus Adapter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go Kubernetes metrics adapters inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go Kubernetes metrics adapters inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/prometheus-adapter/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1411ae97526a89bc
   - id: PAIN-PROMETHEUS-OPERATOR-001
     kind: pain-point
     source_slug: prometheus-operator
@@ -443597,6 +446293,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 887b40b8464d7891
+  - id: PAIN-PUSHGATEWAY-001
+    kind: pain-point
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Pushgateway vs. direct Prometheus scrape
+    summary: "Solves ephemeral service-level batch jobs cleanly, yet breaks native up health semantics for long-running services."
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7ed3726d7fe31c3e
+  - id: PAIN-PUSHGATEWAY-002
+    kind: pain-point
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go daemon vs. pure Rust
+    summary: "Canonical CNCF Prometheus binary, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5160609bde4d0ed9
+  - id: PAIN-PUSHGATEWAY-003
+    kind: pain-point
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps metrics intermediaries strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 91f82e52c110adcd
+  - id: PAIN-PUSHGATEWAY-004
+    kind: pain-point
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on pushed metrics forever without explicit job-freshness expiration alerts.
+    summary: Relying on pushed metrics forever without explicit job-freshness expiration alerts.
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 52cc6bff0e84f5c2
+  - id: PAIN-PUSHGATEWAY-005
+    kind: pain-point
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing unauthenticated HTTP metric-write and group-delete endpoints broadly.
+    summary: Exposing unauthenticated HTTP metric-write and group-delete endpoints broadly.
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d1e181ee51ccb3fa
+  - id: PAIN-PUSHGATEWAY-006
+    kind: pain-point
+    source_slug: pushgateway
+    source_name: Prometheus Pushgateway
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go telemetry servers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go telemetry servers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/pushgateway/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 458278f71fd4e06c
   - id: PAIN-PYDANTIC-AI-001
     kind: pain-point
     source_slug: pydantic-ai
@@ -478657,6 +481473,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 50c833aa412cb7f9
+  - id: PAIN-WINDOWS-EXPORTER-001
+    kind: pain-point
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Windows-native windows_exporter vs. node-exporter
+    summary: "Delivers native Windows host telemetry where Linux-only node-exporter does not apply, adding MSI lifecycle management."
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 05f722800a0df0fd
+  - id: PAIN-WINDOWS-EXPORTER-002
+    kind: pain-point
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go daemon vs. pure Rust
+    summary: "Community standard under prometheus-community, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f86645f3e6cbe3e8
+  - id: PAIN-WINDOWS-EXPORTER-003
+    kind: pain-point
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps host telemetry exporters strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 12fe28c98d1819d4
+  - id: PAIN-WINDOWS-EXPORTER-004
+    kind: pain-point
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing unauthenticated host /metrics endpoints to untrusted networks.
+    summary: Exposing unauthenticated host /metrics endpoints to untrusted networks.
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b35b3ac305d37f07
+  - id: PAIN-WINDOWS-EXPORTER-005
+    kind: pain-point
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping exporters without clear UPGRADE.md migration guidance across minor bumps.
+    summary: Shipping exporters without clear UPGRADE.md migration guidance across minor bumps.
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: be99578c86428c3e
+  - id: PAIN-WINDOWS-EXPORTER-006
+    kind: pain-point
+    source_slug: windows-exporter
+    source_name: windows_exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding external Go host exporters inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding external Go host exporters inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/windows-exporter/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2c0333cf421802f
   - id: PAIN-WINDSURF-001
     kind: pain-point
     source_slug: windsurf
