@@ -206,25 +206,7 @@ fn run_self_test() -> Result<String, String> {
 
 const MAX_CLI_ERR_DISPLAY_CHARS: usize = 128;
 
-const fn is_invisible_format_cli(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{FFF9}'..='\u{FFFB}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
+use srx_proto::is_invisible_format as is_invisible_format_cli;
 
 fn sanitize_cli_args(args: &[&str]) -> String {
     let raw = args.join(" ");

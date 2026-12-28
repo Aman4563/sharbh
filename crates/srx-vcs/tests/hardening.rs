@@ -619,3 +619,20 @@ fn runner_keeps_exit_status_when_stderr_exceeds_capture_cap() {
 
     let _ = fs::remove_dir_all(&repo);
 }
+
+#[test]
+fn adr0034_hunk_stage_patch_rejects_invisible_format_paths() {
+    use srx_vcs::{build_hunk_stage_patch, compute_gutter_hunks};
+
+    let hunks = compute_gutter_hunks("a\n", "b\n");
+    let Some(hunk) = hunks.first() else {
+        panic!("expected one diff hunk");
+    };
+    for ch in ['\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+        let bad_path = format!("src/{ch}lib.rs");
+        assert!(
+            build_hunk_stage_patch(&bad_path, hunk).is_err(),
+            "expected hunk patch reject for {ch:?}"
+        );
+    }
+}

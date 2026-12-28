@@ -33,23 +33,7 @@ struct ParsedArgs {
 const MAX_STDIN_NAME_BYTES: usize = 256;
 const MAX_CLI_DIRS: usize = 64;
 
-fn is_invisible_format(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
+use srx_proto::is_invisible_format;
 
 fn validate_cli_path(val: &str, flag: &str) -> Result<(), String> {
     if val.is_empty() || val != val.trim() {

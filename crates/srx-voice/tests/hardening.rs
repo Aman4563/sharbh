@@ -527,11 +527,12 @@ fn voice_rejects_invisible_chars_bad_paths_der_sigs_session_ttl_and_invalid_phon
         aliases: vec![
             ("bad\u{200B}".to_owned(), "replaced".to_owned()),
             ("sharp".to_owned(), "evil\u{202E}".to_owned()),
+            ("annot".to_owned(), "bad\u{FFF9}".to_owned()),
         ],
         max_terms: 64,
     };
     assert_eq!(
-        rerank_transcript_with_vocab("check sharp bad\u{200B} ok", &bidi_vocab),
-        "check sharp bad\u{200B} ok"
+        rerank_transcript_with_vocab("check sharp bad\u{200B} annot ok", &bidi_vocab),
+        "check sharp bad\u{200B} annot ok"
     );
 }

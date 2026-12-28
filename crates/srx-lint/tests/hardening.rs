@@ -226,10 +226,15 @@ fn deep_lint_invisible_chars_sarif_ansi_repo_cap_and_stderr_hardening()
     for bad in [
         vec!["--stdin", "--stdin-name", "../evil.md"],
         vec!["--stdin", "--stdin-name", "bad\u{200B}.md"],
+        vec!["--stdin", "--stdin-name", "bad\u{3164}.md"],
+        vec!["--stdin", "--stdin-name", "bad\u{FFF9}.md"],
     ] {
         let out = Command::new(bin).args(&bad).output()?;
         assert_eq!(out.status.code(), Some(2), "expected exit 2 for {bad:?}");
-        assert!(!String::from_utf8_lossy(&out.stderr).contains('\u{200B}'));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!stderr.contains('\u{200B}'));
+        assert!(!stderr.contains('\u{3164}'));
+        assert!(!stderr.contains('\u{FFF9}'));
     }
 
     let err_dir = unique_dir("deep-stderr");

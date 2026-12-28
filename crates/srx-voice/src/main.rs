@@ -160,21 +160,7 @@ enum CliAction {
     SelfTest,
 }
 
-const fn is_invisible_or_bidi(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
+use srx_proto::is_invisible_format as is_invisible_or_bidi;
 
 fn sanitize_err_args(args: &[&str]) -> String {
     const MAX_CHARS: usize = 128;

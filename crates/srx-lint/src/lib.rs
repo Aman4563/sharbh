@@ -12,32 +12,7 @@ pub mod rules;
 pub mod sarif;
 pub mod selftest;
 
-pub(crate) const fn is_bidi_override(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
-
-pub(crate) const fn is_invisible_format(ch: char) -> bool {
-    is_bidi_override(ch)
-        || matches!(
-            ch,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200D}'
-                | '\u{2028}'..='\u{2029}'
-                | '\u{2060}'..='\u{2065}'
-                | '\u{206A}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
+pub(crate) use srx_proto::is_invisible_format;
 
 pub use dict::{
     DictAuditCode, DictAuditEvent, DictPolicyResolution, ExternalDictCandidates,
