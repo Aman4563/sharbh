@@ -1,7 +1,7 @@
 //! GPUI presenters for code-level Prangri M3B controls and composites (`K-INV-15a`).
 
 use gpui::{
-    AnyElement, InteractiveElement, IntoElement, ParentElement, Styled, div,
+    AnyElement, Div, InteractiveElement, IntoElement, ParentElement, Styled, div,
     prelude::FluentBuilder, px,
 };
 use srx_kit::{
@@ -28,8 +28,8 @@ fn severity_color(severity: ToastSeverity, style: &ControlStyle) -> gpui::Rgba {
     }
 }
 
-/// Renders a [`ToggleModel`] (`Checkbox` or `Switch`) with non-color ASCII marker.
-pub fn render_toggle(id: &'static str, model: &ToggleModel, style: &ControlStyle) -> AnyElement {
+/// Renders a [`ToggleModel`] (`Checkbox` or `Switch`) as a composable [`Div`].
+pub fn render_toggle_div(id: impl Into<String>, model: &ToggleModel, style: &ControlStyle) -> Div {
     let min_target = f32::from(ActionListModel::min_target_px(style.touch, style.tv_10ft));
     let ring = model.is_focused() && !model.is_disabled() && show_ring(style);
     let fg = if model.is_disabled() {
@@ -48,7 +48,7 @@ pub fn render_toggle(id: &'static str, model: &ToggleModel, style: &ControlStyle
     } else {
         style.border
     };
-    let selector = format!("toggle:{id}");
+    let selector = format!("toggle:{}", id.into());
     let mut row = div()
         .debug_selector(move || selector.clone())
         .flex()
@@ -70,7 +70,12 @@ pub fn render_toggle(id: &'static str, model: &ToggleModel, style: &ControlStyle
     {
         row = row.child(div().text_color(style.muted).child(detail.to_owned()));
     }
-    row.into_any_element()
+    row
+}
+
+/// Renders a [`ToggleModel`] (`Checkbox` or `Switch`) with non-color ASCII marker.
+pub fn render_toggle(id: &'static str, model: &ToggleModel, style: &ControlStyle) -> AnyElement {
+    render_toggle_div(id, model, style).into_any_element()
 }
 
 /// Renders a [`SelectModel`] trigger and optional bounded popup list.
@@ -227,12 +232,12 @@ pub fn render_status_toast_bar(
     root.child(bar).into_any_element()
 }
 
-/// Renders a presets-only [`ThemePickerModel`] over `ThemeId::ALL` and CVD-safe toggle state.
-pub fn render_theme_picker(
+/// Renders a presets-only [`ThemePickerModel`] as a composable [`Div`].
+pub fn render_theme_picker_div(
     id: &'static str,
     model: &ThemePickerModel,
     style: &ControlStyle,
-) -> AnyElement {
+) -> Div {
     let min_target = f32::from(ActionListModel::min_target_px(style.touch, style.tv_10ft));
     let ring = model.is_focused() && show_ring(style);
     let cvd_tag = if model.cvd_safe() {
@@ -270,7 +275,15 @@ pub fn render_theme_picker(
                 })
                 .child(cvd_tag),
         )
-        .into_any_element()
+}
+
+/// Renders a presets-only [`ThemePickerModel`] over `ThemeId::ALL` and CVD-safe toggle state.
+pub fn render_theme_picker(
+    id: &'static str,
+    model: &ThemePickerModel,
+    style: &ControlStyle,
+) -> AnyElement {
+    render_theme_picker_div(id, model, style).into_any_element()
 }
 
 /// Renders a filtered, bounded-indent [`TreeViewModel`].

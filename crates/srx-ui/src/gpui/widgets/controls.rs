@@ -1,9 +1,11 @@
 //! GPUI presenters for `ActionListModel`, `ButtonBarModel`, and `SplitTabStripModel`.
 
+use crate::gpui::tokens::rgba8;
 use gpui::{
     AnyElement, InteractiveElement, IntoElement, ParentElement, Rgba, Styled, div,
     prelude::FluentBuilder, px,
 };
+use srx_icons::theme::ChromeTokens;
 use srx_kit::{
     ActionListModel, ActionListOrientation, ButtonBarModel, FocusModality, PillPaddingMetrics,
     SplitTabOrientation, SplitTabStripModel, UiDensity, pill_padding_metrics,
@@ -24,6 +26,31 @@ pub struct ControlStyle {
     pub tv_10ft: bool,
     pub touch: bool,
     pub focus_modality: FocusModality,
+}
+
+impl ControlStyle {
+    /// Builds a [`ControlStyle`] directly from active [`ChromeTokens`].
+    #[must_use]
+    pub fn from_chrome(
+        chrome: &ChromeTokens,
+        radius_px: f32,
+        high_contrast: bool,
+        tv_10ft: bool,
+    ) -> Self {
+        Self {
+            bg: rgba8(chrome.bg_elevated),
+            fg: rgba8(chrome.fg_primary),
+            muted: rgba8(chrome.fg_muted),
+            accent: rgba8(chrome.accent_primary),
+            border: rgba8(chrome.border_subtle),
+            danger: rgba8(chrome.status_fail),
+            radius_px,
+            high_contrast,
+            tv_10ft,
+            touch: false,
+            focus_modality: FocusModality::Pointer,
+        }
+    }
 }
 
 /// Renders an [`ActionListModel`] honoring orientation, disabled items, filtering, and targets.

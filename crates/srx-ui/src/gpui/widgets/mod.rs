@@ -11,7 +11,8 @@ pub mod zone0;
 
 pub use bars::{OverflowBarEntry, render_overflow_bar};
 pub use composites::{
-    render_select, render_status_toast_bar, render_theme_picker, render_toggle, render_tree_view,
+    render_select, render_status_toast_bar, render_theme_picker, render_theme_picker_div,
+    render_toggle, render_toggle_div, render_tree_view,
 };
 pub use controls::{ControlStyle, render_action_list, render_button_bar, render_split_tab_strip};
 pub use input::{SrxTextField, SrxTextInput, sanitize_text_for_input};

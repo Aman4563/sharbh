@@ -181,6 +181,7 @@ pub fn render_settings(
     let shadows_allowed = allows_elevation_shadow_for_intent_ref(theme_id, intent);
     let hc = theme_id.is_high_contrast();
     let kiosk = view.shell.is_kiosk_tv();
+    let ctrl_style = crate::gpui::widgets::ControlStyle::from_chrome(chrome, card_r, hc, kiosk);
     let sections: [(SettingsSection, &str); 11] = [
         (SettingsSection::Appearance, "Appearance"),
         (SettingsSection::Editor, "Editor"),
@@ -356,47 +357,46 @@ pub fn render_settings(
                             .child("Workspace"),
                     )
                     .child(
-                        div()
-                            .id("set-toggle-modified")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(if view.settings_modified_only {
-                                chrome.bg_selection
-                            } else {
-                                chrome.bg_elevated
-                            }))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let _ = this.toggle_settings_modified_only();
-                                cx.notify();
-                            }))
-                            .child("Modified Only"),
+                        crate::gpui::widgets::render_toggle_div(
+                            "settings-modified",
+                            &srx_kit::ToggleModel::checkbox(
+                                3,
+                                "Modified Only",
+                                view.settings_modified_only,
+                            ),
+                            &ctrl_style,
+                        )
+                        .id("set-toggle-modified")
+                        .text_xs()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.toggle_settings_modified_only();
+                            cx.notify();
+                        })),
                     )
                     .child(
-                        div()
-                            .id("set-toggle-raw")
-                            .px_2()
-                            .py_1()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(if view.settings_raw_view {
-                                chrome.bg_selection
-                            } else {
-                                chrome.bg_elevated
-                            }))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let _ = this.toggle_settings_raw_view();
-                                cx.notify();
-                            }))
-                            .child("Raw View"),
+                        crate::gpui::widgets::render_toggle_div(
+                            "settings-raw",
+                            &srx_kit::ToggleModel::checkbox(4, "Raw View", view.settings_raw_view),
+                            &ctrl_style,
+                        )
+                        .id("set-toggle-raw")
+                        .text_xs()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.toggle_settings_raw_view();
+                            cx.notify();
+                        })),
                     );
                 let mut schema_rows = div().flex().flex_col().gap_1();
-                for item in view.shell.ide().settings_search.search("") {
+                for (idx, item) in view
+                    .shell
+                    .ide()
+                    .settings_search
+                    .search("")
+                    .into_iter()
+                    .enumerate()
+                {
                     let eff = view.shell.ide().settings_search.effective(&item.key);
                     let is_modified = eff.is_some_and(|v| v != &item.default_value);
                     if view.settings_modified_only && !is_modified {
@@ -407,52 +407,34 @@ pub fn render_settings(
                         Some(srx_kit::SettingValue::Bool(b)) => *b,
                         _ => false,
                     };
-                    let val_label = if view.settings_raw_view {
+                    let label = if view.settings_raw_view {
                         format!("{key_owned}: {cur_bool}")
-                    } else if item.security_sensitive {
-                        format!("{} (locked)", if cur_bool { "ON" } else { "OFF" })
-                    } else if cur_bool {
-                        "ON".to_owned()
                     } else {
-                        "OFF".to_owned()
+                        item.title.clone()
                     };
+                    let mut toggle_model =
+                        srx_kit::ToggleModel::switch((idx + 10) as u64, label, cur_bool)
+                            .with_disabled(kiosk || item.security_sensitive);
+                    if item.security_sensitive {
+                        toggle_model = toggle_model.with_detail("locked");
+                    }
                     schema_rows = schema_rows.child(
-                        div()
-                            .id(SharedString::from(format!("set-item-{}", item.key)))
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .p_2()
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_elevated))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .when(!kiosk, |el| {
-                                el.cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let res = this.set_ide_setting_bool(&key_owned, !cur_bool);
-                                        this.apply_action_status(res);
-                                        cx.notify();
-                                    }))
-                            })
-                            .child(div().text_color(rgba8(chrome.fg_primary)).child(
-                                if view.settings_raw_view {
-                                    item.key.clone()
-                                } else {
-                                    item.title.clone()
-                                },
-                            ))
-                            .child(
-                                div()
-                                    .text_color(rgba8(if item.security_sensitive {
-                                        chrome.status_warn
-                                    } else {
-                                        chrome.accent_primary
-                                    }))
-                                    .child(val_label),
-                            ),
+                        crate::gpui::widgets::render_toggle_div(
+                            format!("ide-setting-{}", item.key),
+                            &toggle_model,
+                            &ctrl_style,
+                        )
+                        .id(SharedString::from(format!("set-item-{}", item.key)))
+                        .justify_between()
+                        .text_xs()
+                        .when(!kiosk, |el| {
+                            el.cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let res = this.set_ide_setting_bool(&key_owned, !cur_bool);
+                                    this.apply_action_status(res);
+                                    cx.notify();
+                                }))
+                        }),
                     );
                 }
                 div()
@@ -1534,56 +1516,50 @@ pub fn render_settings(
                         }
                     }
                 }
+                let active_builtin = match active_ref {
+                    srx_icons::community::ThemeRef::Builtin(id) => id,
+                    srx_icons::community::ThemeRef::Community(_) => {
+                        srx_icons::theme::ThemeId::SharbhDark
+                    }
+                };
+                let theme_picker = srx_kit::ThemePickerModel::new(
+                    1,
+                    "Active Theme",
+                    active_builtin,
+                    view.shell.is_cvd_safe(),
+                );
+                let cvd_toggle =
+                    srx_kit::ToggleModel::switch(2, "CVD-Safe Palette", view.shell.is_cvd_safe());
                 div()
                     .flex()
                     .flex_col()
                     .gap_3()
                     .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_muted))
-                            .child("SHARBH TRINITY (22)"),
+                        crate::gpui::widgets::render_theme_picker_div(
+                            "settings-appearance",
+                            &theme_picker,
+                            &ctrl_style,
+                        )
+                        .text_xs(),
                     )
-                    .child(trinity_grid)
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_muted))
-                            .child("COMMUNITY OPEN SOURCE (40)"),
-                    )
-                    .child(community_grid)
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .gap_2()
                             .child(
-                                div()
-                                    .id("set-toggle-cvd")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded(px(card_r))
-                                    .bg(rgba8(if view.shell.is_cvd_safe() {
-                                        chrome.accent_primary
-                                    } else {
-                                        chrome.bg_elevated
-                                    }))
-                                    .text_xs()
-                                    .text_color(rgba8(if view.shell.is_cvd_safe() {
-                                        chrome.accent_on_primary
-                                    } else {
-                                        chrome.fg_primary
-                                    }))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.toggle_cvd_safe();
-                                        cx.notify();
-                                    }))
-                                    .child(if view.shell.is_cvd_safe() {
-                                        "CVD-Safe: On"
-                                    } else {
-                                        "CVD-Safe: Off"
-                                    }),
+                                crate::gpui::widgets::render_toggle_div(
+                                    "cvd-safe",
+                                    &cvd_toggle,
+                                    &ctrl_style,
+                                )
+                                .id("set-toggle-cvd")
+                                .text_xs()
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toggle_cvd_safe();
+                                    cx.notify();
+                                })),
                             )
                             .child(
                                 div()
@@ -1608,7 +1584,27 @@ pub fn render_settings(
                                         "Zed Theme Mode: {}",
                                         view.zed_delta.settings.theme.mode.label()
                                     )),
-                            )
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child("SHARBH TRINITY (22)"),
+                    )
+                    .child(trinity_grid)
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .child("COMMUNITY OPEN SOURCE (40)"),
+                    )
+                    .child(community_grid)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_2()
                             .child(
                                 div()
                                     .id("set-cycle-font")

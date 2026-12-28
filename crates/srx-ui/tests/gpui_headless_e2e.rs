@@ -2532,3 +2532,71 @@ fn wave12_rail_pin_reorder_archived_restore_and_kiosk_guard_headless_e2e() {
         );
     });
 }
+
+#[test]
+fn settings_wires_theme_picker_and_toggle_composites() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+
+    vcx.simulate_resize(size(px(1280.0), px(800.0)));
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Appearance);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card appearance",
+    );
+    let picker = must_some(
+        vcx.debug_bounds("theme-picker:settings-appearance"),
+        "theme-picker:settings-appearance",
+    );
+    let cvd = must_some(vcx.debug_bounds("toggle:cvd-safe"), "toggle:cvd-safe");
+    assert_non_zero_bounds(picker, "theme-picker:settings-appearance");
+    assert_non_zero_bounds(cvd, "toggle:cvd-safe");
+    assert_bounds_contained(picker, card, eps, "theme-picker:settings-appearance");
+    assert_bounds_contained(cvd, card, eps, "toggle:cvd-safe");
+    assert!(!view.read_with(vcx, |v, _| v.shell.is_cvd_safe()));
+
+    vcx.simulate_click(bounds_center(cvd), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert!(
+        view.read_with(vcx, |v, _| v.shell.is_cvd_safe()),
+        "clicking toggle:cvd-safe must enable CVD-safe palette"
+    );
+
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Editor);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card_ed = must_some(vcx.debug_bounds("settings-card"), "settings-card editor");
+    let modified = must_some(
+        vcx.debug_bounds("toggle:settings-modified"),
+        "toggle:settings-modified",
+    );
+    let raw = must_some(
+        vcx.debug_bounds("toggle:settings-raw"),
+        "toggle:settings-raw",
+    );
+    assert_non_zero_bounds(modified, "toggle:settings-modified");
+    assert_non_zero_bounds(raw, "toggle:settings-raw");
+    assert_bounds_contained(modified, card_ed, eps, "toggle:settings-modified");
+    assert_bounds_contained(raw, card_ed, eps, "toggle:settings-raw");
+    assert!(!view.read_with(vcx, |v, _| v.settings_modified_only));
+
+    vcx.simulate_click(bounds_center(modified), Modifiers::none());
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    assert!(
+        view.read_with(vcx, |v, _| v.settings_modified_only),
+        "clicking toggle:settings-modified must toggle modified-only filter"
+    );
+}
