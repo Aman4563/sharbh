@@ -1038,6 +1038,7 @@ pub struct TuiApp {
     pub sparkline: Option<ResourceSparkline>,
     pub theme: ResolvedTheme,
     pub theme_ref: srx_icons::community::ThemeRef,
+    pub theme_polarity: srx_kit::ThemePolarityMode,
     pub os_prefers_dark: bool,
     pub output_cap: OutputCapability,
     pub icon_mode: IconMode,
@@ -1332,6 +1333,7 @@ impl TuiApp {
             }),
             theme,
             theme_ref,
+            theme_polarity: srx_kit::CANONICAL_SURFACE_DEFAULTS.theme_mode,
             os_prefers_dark: true,
             output_cap: OutputCapability::TrueColor,
             icon_mode: IconMode::BmpUnicode,
@@ -1693,6 +1695,30 @@ impl TuiApp {
                 self.theme.fallback_reason = resolved_ref.fallback_reason;
             }
         }
+    }
+
+    /// Sets [`srx_kit::ThemePolarityMode`] and resolves Sharbh theme polarity against `os_prefers_dark`.
+    pub fn set_theme_polarity(&mut self, mode: srx_kit::ThemePolarityMode) {
+        self.theme_polarity = mode;
+        let slug = srx_kit::resolve_sharbh_theme_slug(mode, !self.os_prefers_dark);
+        let cvd = self.theme.selection.cvd_safe;
+        self.set_theme(slug, Some(cvd));
+    }
+
+    /// Cycles [`srx_kit::ThemePolarityMode`] (`System -> Light -> Dark -> System`).
+    pub fn cycle_theme_polarity(&mut self) -> srx_kit::ThemePolarityMode {
+        let next = self.theme_polarity.cycle();
+        self.set_theme_polarity(next);
+        self.push_chat_line(&format!("[theme-mode] set to {}.", next.as_str()));
+        next
+    }
+
+    /// Returns Antigravity pill/chip/button padding metrics for the effective TUI density.
+    #[must_use]
+    pub fn pill_padding_metrics(&self, cols: u16, rows: u16) -> srx_kit::PillPaddingMetrics {
+        let spacing =
+            effective_density_for_tui_layout(self.requested_density, cols, rows, self.layout_mode);
+        srx_kit::pill_padding_metrics(spacing.effective)
     }
 
     /// Returns the active unified theme palette (built-in or community).
@@ -3102,5 +3128,54 @@ foreground = "#f0f0f8"
         ));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tui_theme_polarity_defaults_to_system_and_scales_pill_padding() {
+        let mut app = TuiApp::new();
+        assert_eq!(app.theme_polarity, srx_kit::ThemePolarityMode::System);
+        app.os_prefers_dark = false;
+        app.set_theme_polarity(srx_kit::ThemePolarityMode::System);
+        assert_eq!(
+            app.theme.selection.id,
+            srx_icons::theme::ThemeId::SharbhLight
+        );
+        app.os_prefers_dark = true;
+        app.set_theme_polarity(srx_kit::ThemePolarityMode::System);
+        assert_eq!(
+            app.theme.selection.id,
+            srx_icons::theme::ThemeId::SharbhDark
+        );
+        assert_eq!(
+            app.cycle_theme_polarity(),
+            srx_kit::ThemePolarityMode::Light
+        );
+        assert_eq!(
+            app.theme.selection.id,
+            srx_icons::theme::ThemeId::SharbhLight
+        );
+        assert_eq!(app.cycle_theme_polarity(), srx_kit::ThemePolarityMode::Dark);
+        assert_eq!(
+            app.theme.selection.id,
+            srx_icons::theme::ThemeId::SharbhDark
+        );
+        assert_eq!(
+            app.cycle_theme_polarity(),
+            srx_kit::ThemePolarityMode::System
+        );
+
+        app.set_density(srx_kit::UiDensity::Comfortable);
+        assert_eq!(
+            app.pill_padding_metrics(60, 20),
+            srx_kit::pill_padding_metrics(srx_kit::UiDensity::Compact)
+        );
+        assert_eq!(
+            app.pill_padding_metrics(80, 24),
+            srx_kit::pill_padding_metrics(srx_kit::UiDensity::Normal)
+        );
+        assert_eq!(
+            app.pill_padding_metrics(140, 44),
+            srx_kit::pill_padding_metrics(srx_kit::UiDensity::Comfortable)
+        );
     }
 }

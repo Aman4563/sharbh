@@ -51,24 +51,24 @@
   --srx-r-pill: 999px;
   --srx-radius: var(--srx-r-md);
   --srx-radius-sm: var(--srx-r-sm);
-  --srx-sp-1: 0.25rem;
-  --srx-sp-2: 0.5rem;
-  --srx-sp-3: 1rem;
-  --srx-sp-4: 1.25rem;
-  --srx-sp-5: 1.5rem;
-  --srx-section-gap: clamp(2.5rem, 4.5vw, 3.5rem);
-  --srx-pad-card: 0.75rem var(--srx-sp-4);
-  --srx-pad-card-sm: 0.6rem var(--srx-sp-3);
-  --srx-gap-grid: var(--srx-sp-3);
-  --srx-main-pad: var(--srx-sp-5);
-  --srx-container-px: clamp(16px, 3.2vw, 28px);
-  --srx-btn-pad: 0.56rem 1.25rem;
-  --srx-hero-btn-pad: 0.62rem 1.38rem;
-  --srx-btn-fs: 0.86rem;
-  --srx-chip-pad: 0.44rem 1.05rem;
-  --srx-badge-pad: 0.36rem 1.05rem;
-  --srx-cell-pad: 0.55rem 0.8rem;
-  --srx-hero-pad: clamp(1.75rem, 3.4vw, 2.5rem) 0 var(--srx-sp-5);
+  --srx-sp-1: 0.15rem;
+  --srx-sp-2: 0.28rem;
+  --srx-sp-3: 0.5rem;
+  --srx-sp-4: 0.65rem;
+  --srx-sp-5: 0.8rem;
+  --srx-section-gap: clamp(1.25rem, 2.25vw, 1.75rem);
+  --srx-pad-card: 0.42rem 0.65rem;
+  --srx-pad-card-sm: 0.32rem 0.5rem;
+  --srx-gap-grid: 0.55rem;
+  --srx-main-pad: 0.75rem;
+  --srx-container-px: clamp(10px, 1.6vw, 16px);
+  --srx-btn-pad: 0.28rem 0.65rem;
+  --srx-hero-btn-pad: 0.34rem 0.78rem;
+  --srx-btn-fs: 0.84rem;
+  --srx-chip-pad: 0.22rem 0.55rem;
+  --srx-badge-pad: 0.18rem 0.55rem;
+  --srx-cell-pad: 0.28rem 0.42rem;
+  --srx-hero-pad: clamp(0.85rem, 1.7vw, 1.25rem) 0 0.75rem;
   /* Unified Trinity Next-Gen Component Kit (--nx-*) token bridge */
   --nx-bg: var(--srx-bg);
   --nx-band: var(--srx-band);
@@ -208,27 +208,29 @@ body {
   position: fixed; inset: -64px 0; z-index: -1; pointer-events: none; overflow: hidden;
   transform-origin: center top; will-change: transform;
   background-image: url("brand/hero-grid-dark.svg");
-  background-repeat: no-repeat; background-position: center top; background-size: cover;
+  background-repeat: no-repeat; background-position: center center; background-size: cover;
   background-color: var(--srx-bg);
 }
 .page-backdrop::after {
   content: ""; position: absolute; inset: 0; pointer-events: none;
   background:
-    radial-gradient(ellipse 76% 68% at 50% 26%, color-mix(in srgb, var(--srx-bg) 72%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 82%, transparent) 66%, color-mix(in srgb, var(--srx-bg) 92%, transparent) 100%),
-    linear-gradient(to bottom, color-mix(in srgb, var(--srx-bg) 22%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 42%, transparent) 65%, color-mix(in srgb, var(--srx-bg) 76%, transparent) 100%);
+    radial-gradient(ellipse 76% 68% at 50% 34%, color-mix(in srgb, var(--srx-bg) 52%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 72%, transparent) 68%, color-mix(in srgb, var(--srx-bg) 88%, transparent) 100%),
+    linear-gradient(180deg, color-mix(in srgb, var(--srx-bg) 18%, transparent) 0%, color-mix(in srgb, var(--srx-bg) 68%, transparent) 100%);
 }
 :root:has(#theme-light:checked) .page-backdrop { background-image: url("brand/hero-grid-light.svg"); }
 :root:has(#theme-light:checked) .page-backdrop::after {
   background:
-    radial-gradient(ellipse 80% 72% at 50% 28%, transparent 0%, color-mix(in srgb, var(--srx-bg) 24%, transparent) 72%, color-mix(in srgb, var(--srx-bg) 46%, transparent) 100%),
-    linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--srx-bg) 18%, transparent) 70%, color-mix(in srgb, var(--srx-bg) 38%, transparent) 100%);
+    radial-gradient(ellipse 72% 54% at 50% 18%, rgba(217, 119, 6, 0.08) 0%, transparent 68%),
+    radial-gradient(ellipse 56% 48% at 82% 12%, rgba(15, 23, 42, 0.05) 0%, transparent 64%),
+    linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--srx-bg) 28%, transparent) 100%);
 }
 @media (prefers-color-scheme: light) {
   :root:not(:has(#theme-obsidian:checked)) .page-backdrop { background-image: url("brand/hero-grid-light.svg"); }
   :root:not(:has(#theme-obsidian:checked)) .page-backdrop::after {
     background:
-      radial-gradient(ellipse 80% 72% at 50% 28%, transparent 0%, color-mix(in srgb, var(--srx-bg) 24%, transparent) 72%, color-mix(in srgb, var(--srx-bg) 46%, transparent) 100%),
-      linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--srx-bg) 18%, transparent) 70%, color-mix(in srgb, var(--srx-bg) 38%, transparent) 100%);
+      radial-gradient(ellipse 72% 54% at 50% 18%, rgba(217, 119, 6, 0.08) 0%, transparent 68%),
+      radial-gradient(ellipse 56% 48% at 82% 12%, rgba(15, 23, 42, 0.05) 0%, transparent 64%),
+      linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--srx-bg) 28%, transparent) 100%);
   }
 }
 @media (min-width: 720px) and (prefers-color-scheme: dark) {
@@ -556,7 +558,7 @@ a:hover { color: var(--srx-link-hover); text-decoration-thickness: 2px; }
 .beacon-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--srx-ok); box-shadow: 0 0 0 3px var(--srx-ok-soft); flex-shrink: 0; }
 
 /* --- Typography & Headings --- */
-main { padding: 1.8rem 0 4.5rem; }
+main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
 .prose { max-width: 70ch; color: var(--srx-prose); }
 .card.prose { max-width: none; }
 .lead { font-size: clamp(1.03rem, 1.4vw, 1.18rem); line-height: 1.58; color: var(--srx-prose); max-width: 58ch; }
@@ -638,7 +640,7 @@ strong { color: var(--srx-ink); }
 }
 .apple-hero > * { max-width: 100%; min-width: 0; }
 .hero-mark {
-  width: 64px; height: 64px; display: block; border-radius: var(--srx-r-lg); margin-bottom: var(--srx-sp-3);
+  width: 64px; height: 64px; display: block; border-radius: var(--srx-r-lg); margin-bottom: 0.55rem;
   box-shadow: 0 12px 32px -12px rgba(220, 130, 10, 0.35), 0 0 0 1px var(--srx-border-strong);
 }
 .hero-badge {
@@ -646,7 +648,7 @@ strong { color: var(--srx-ink); }
   padding: var(--srx-badge-pad); border-radius: var(--srx-r-pill);
   border: 1px solid var(--srx-border-strong); background: var(--srx-panel);
   font-family: var(--srx-font-mono); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em;
-  color: var(--srx-accent-hi); margin-bottom: var(--srx-sp-3); box-shadow: none;
+  color: var(--srx-accent-hi); margin-bottom: 0.5rem; box-shadow: none;
 }
 .hero-badge--ok { border-color: var(--srx-ok); color: var(--srx-ok); background: var(--srx-ok-soft); }
 .hero-sep { color: var(--srx-muted); }
@@ -655,14 +657,14 @@ strong { color: var(--srx-ink); }
   font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 1.06;
-  margin: var(--srx-sp-2) 0 var(--srx-sp-3);
+  margin: 0.35rem 0 0.45rem;
   max-width: 18ch;
 }
-.apple-hero .lead { margin: 0 auto var(--srx-sp-4); max-width: 58ch; font-size: clamp(1.04rem, 1.45vw, 1.2rem); color: var(--srx-prose); }
-.apple-hero .btn-row { justify-content: center; gap: 0.75rem; margin: 0 0 var(--srx-sp-4); }
-.apple-hero > .btn-row .btn { min-height: 44px; padding: var(--srx-hero-btn-pad); }
+.apple-hero .lead { margin: 0 auto 0.65rem; max-width: 58ch; font-size: clamp(1.04rem, 1.45vw, 1.2rem); color: var(--srx-prose); }
+.apple-hero .btn-row { justify-content: center; gap: 0.45rem; margin: 0 0 0.6rem; }
+.apple-hero > .btn-row .btn { min-height: 36px; padding: var(--srx-hero-btn-pad); }
 .hero-lanes {
-  max-width: min(68ch, 100%); margin: 0 auto var(--srx-sp-4); padding: 0.55rem 1.15rem;
+  max-width: min(68ch, 100%); margin: 0 auto 0.55rem; padding: 0.3rem 0.65rem;
   border-radius: var(--srx-r-ctrl); border: 1px solid var(--srx-border);
   background: color-mix(in srgb, var(--srx-ink) 4%, var(--srx-panel));
   font-size: 0.84rem; line-height: 1.6; text-align: center; overflow-wrap: anywhere;
@@ -804,11 +806,11 @@ strong { color: var(--srx-ink); }
 
 .ade-stage {
   background: var(--srx-panel); border: 1px solid var(--srx-border); border-radius: var(--srx-r-lg);
-  padding: var(--srx-sp-3); box-shadow: var(--srx-shadow-lg);
+  padding: 0.45rem 0.6rem; box-shadow: var(--srx-shadow-lg);
 }
 .ade-topbar {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65rem;
-  padding: 0 0 0.85rem; border-bottom: 1px solid var(--srx-border); margin-bottom: 0.85rem;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem;
+  padding: 0 0 0.45rem; border-bottom: 1px solid var(--srx-border); margin-bottom: 0.45rem;
 }
 .ade-dots { display: inline-flex; gap: 0.35rem; align-items: center; }
 .ade-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--srx-overlay); border: 1px solid var(--srx-border); }
@@ -820,7 +822,7 @@ strong { color: var(--srx-ink); }
   border: 0; background: transparent; box-shadow: none;
 }
 .ade-tab {
-  min-height: 36px; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 28px; display: inline-flex; align-items: center; justify-content: center;
   font-size: 0.74rem; font-weight: 650; line-height: 1.25; padding: var(--srx-chip-pad);
   border-radius: var(--srx-r-pill);
   border: 1px solid var(--srx-border); background: var(--srx-panel); color: var(--srx-prose); cursor: pointer;
@@ -2128,32 +2130,32 @@ main :is(.nx-bento-card, .nx-step-pane, .nx-island-stage) {
 
 /* 3-mode density spacing (Compact / Normal / Comfortable) across all morph modes */
 :root:has(#density-compact:checked) {
-  --srx-sp-1: 0.15rem; --srx-sp-2: 0.35rem; --srx-sp-3: 0.65rem; --srx-sp-4: 0.75rem; --srx-sp-5: 0.95rem;
-  --srx-pad-card: 0.5rem var(--srx-sp-4); --srx-pad-card-sm: 0.45rem 0.55rem; --srx-gap-grid: var(--srx-sp-3);
-  --srx-main-pad: var(--srx-sp-3); --srx-section-gap: clamp(1.25rem, 2.4vw, 1.75rem);
-  --srx-container-px: clamp(10px, 2vw, 16px); --srx-btn-pad: 0.36rem 0.88rem; --srx-hero-btn-pad: 0.42rem 0.96rem; --srx-btn-fs: 0.81rem;
-  --srx-chip-pad: 0.28rem 0.74rem; --srx-badge-pad: 0.22rem 0.72rem; --srx-cell-pad: 0.32rem 0.52rem;
-  --srx-hero-pad: clamp(1rem, 2vw, 1.4rem) 0 var(--srx-sp-4);
+  --srx-sp-1: 0.1rem; --srx-sp-2: 0.2rem; --srx-sp-3: 0.35rem; --srx-sp-4: 0.45rem; --srx-sp-5: 0.55rem;
+  --srx-pad-card: 0.28rem 0.45rem; --srx-pad-card-sm: 0.22rem 0.35rem; --srx-gap-grid: 0.4rem;
+  --srx-main-pad: 0.5rem; --srx-section-gap: clamp(0.85rem, 1.5vw, 1.2rem);
+  --srx-container-px: clamp(8px, 1.2vw, 12px); --srx-btn-pad: 0.2rem 0.48rem; --srx-hero-btn-pad: 0.24rem 0.56rem; --srx-btn-fs: 0.8rem;
+  --srx-chip-pad: 0.16rem 0.42rem; --srx-badge-pad: 0.14rem 0.42rem; --srx-cell-pad: 0.2rem 0.32rem;
+  --srx-hero-pad: clamp(0.55rem, 1.1vw, 0.85rem) 0 0.5rem;
 }
 :root:has(#density-comfortable:checked) {
-  --srx-sp-1: 0.35rem; --srx-sp-2: 0.75rem; --srx-sp-3: 1.35rem; --srx-sp-4: 1.75rem; --srx-sp-5: 2.25rem;
-  --srx-pad-card: 1.05rem var(--srx-sp-4); --srx-pad-card-sm: 0.85rem 1.25rem; --srx-gap-grid: var(--srx-sp-3);
-  --srx-main-pad: var(--srx-sp-5); --srx-section-gap: clamp(3.75rem, 6.5vw, 5.25rem);
-  --srx-container-px: clamp(22px, 5vw, 44px); --srx-btn-pad: 0.74rem 1.55rem; --srx-hero-btn-pad: 0.8rem 1.68rem; --srx-btn-fs: 0.94rem;
-  --srx-chip-pad: 0.58rem 1.32rem; --srx-badge-pad: 0.48rem 1.32rem; --srx-cell-pad: 0.85rem 1.15rem;
-  --srx-hero-pad: clamp(3rem, 5.8vw, 4.25rem) 0 var(--srx-sp-5);
+  --srx-sp-1: 0.24rem; --srx-sp-2: 0.44rem; --srx-sp-3: 0.8rem; --srx-sp-4: 1rem; --srx-sp-5: 1.25rem;
+  --srx-pad-card: 0.65rem 1rem; --srx-pad-card-sm: 0.5rem 0.75rem; --srx-gap-grid: 0.85rem;
+  --srx-main-pad: 1.15rem; --srx-section-gap: clamp(1.9rem, 3.4vw, 2.75rem);
+  --srx-container-px: clamp(14px, 2.6vw, 24px); --srx-btn-pad: 0.44rem 1rem; --srx-hero-btn-pad: 0.5rem 1.12rem; --srx-btn-fs: 0.9rem;
+  --srx-chip-pad: 0.34rem 0.85rem; --srx-badge-pad: 0.28rem 0.85rem; --srx-cell-pad: 0.44rem 0.65rem;
+  --srx-hero-pad: clamp(1.4rem, 2.8vw, 2rem) 0 1.15rem;
 }
 /* Standardized spacing for shared containers and child margin trims */
 main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
 .container, .container--wide, .footer-inner { padding-inline: var(--srx-container-px); }
 .round-card, .a11y-baseline-bar, [popover] { padding: var(--srx-pad-card); }
-.stage-card, .ms-row { padding: 0.72rem var(--srx-sp-3); }
-.container .nx-section { margin-block: 1rem; }
-.container :is(.nx-stepper, .nx-compare, .nx-cmp-rows) { gap: 0.7rem; }
+.stage-card, .ms-row { padding: 0.45rem 0.6rem; }
+.container .nx-section { margin-block: 0.5rem; }
+.container :is(.nx-stepper, .nx-compare, .nx-cmp-rows) { gap: 0.45rem; }
 .container :is(.nx-step-pane, .nx-cmp-row) { padding-top: var(--nx-sp-2); }
-.container .nx-acc-sum { padding: 0.68rem var(--nx-sp-3); }
-.container .nx-acc-body { padding: 0 var(--nx-sp-3) 0.72rem; }
-.container .nx-island-stage { padding: 0.75rem var(--nx-sp-3); }
+.container .nx-acc-sum { padding: 0.4rem var(--nx-sp-3); }
+.container .nx-acc-body { padding: 0 var(--nx-sp-3) 0.42rem; }
+.container .nx-island-stage { padding: 0.45rem var(--nx-sp-3); }
 .showcase-zones { gap: var(--srx-gap-grid); }
 .hero-pills, .axis-row, .zone-swatches, .stack-pills { gap: var(--srx-sp-2); }
 :is(.card, .card-link, .game-card, .gallery-card, .stage-card, .ade-stage, .micro-pg, .verdict-card, .console-stage, .round-card, .contain-stage, .contain-lane, .contain-result-card, .replay-panel, .alert, .font-lab, .doc-sidebar, .doc-toc, [popover]) > :first-child { margin-top: 0; }

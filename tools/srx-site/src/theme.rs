@@ -35,19 +35,19 @@ const HERO_GRID_DARK_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" vie
 const HERO_GRID_LIGHT_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" fill="none">
 <defs>
 <pattern id="g" width="64" height="64" patternUnits="userSpaceOnUse">
-<path d="M64 0H0V64" stroke="#0F172A" stroke-opacity="0.11" stroke-width="1"/>
+<path d="M64 0H0V64" stroke="#0F172A" stroke-opacity="0.16" stroke-width="1"/>
 </pattern>
 <radialGradient id="r" cx="50%" cy="22%" r="68%">
-<stop offset="0%" stop-color="#D97706" stop-opacity="0.14"/>
-<stop offset="55%" stop-color="#94A3B8" stop-opacity="0.05"/>
+<stop offset="0%" stop-color="#D97706" stop-opacity="0.17"/>
+<stop offset="55%" stop-color="#94A3B8" stop-opacity="0.06"/>
 <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
 </radialGradient>
 </defs>
 <rect width="1280" height="720" fill="url(#g)"/>
 <rect width="1280" height="720" fill="url(#r)"/>
-<circle cx="640" cy="210" r="240" stroke="#92400E" stroke-opacity="0.14" stroke-width="1"/>
-<circle cx="640" cy="210" r="380" stroke="#334155" stroke-opacity="0.09" stroke-width="1" stroke-dasharray="6 10"/>
-<path d="M640 0V720M0 210H1280" stroke="#B45309" stroke-opacity="0.11" stroke-width="1"/>
+<circle cx="640" cy="210" r="240" stroke="#92400E" stroke-opacity="0.21" stroke-width="1"/>
+<circle cx="640" cy="210" r="380" stroke="#334155" stroke-opacity="0.15" stroke-width="1" stroke-dasharray="6 10"/>
+<path d="M640 0V720M0 210H1280" stroke="#B45309" stroke-opacity="0.16" stroke-width="1"/>
 </svg>"##;
 pub const PREFS_JS_REL: &str = "assets/prefs.js";
 pub const PREFS_JS: &str = "(()=>{try{const s=localStorage,g=[[\"srx-morph\",\"srx_morph\"],[\"srx-theme\",\"srx_theme_v3\"],[\"srx-density\",\"srx_density\"]];g.forEach(([n,k])=>{const r=s.getItem(k),v=k===\"srx_theme_v3\"&&r===\"fam-nalanda\"?\"theme-parchment\":r,e=v&&document.getElementById(v);if(e&&e.name===n)e.checked=true;});const c=document.getElementById(\"cvd-safe\");if(c&&s.getItem(\"srx_cvd\")===\"1\")c.checked=true;document.addEventListener(\"change\",ev=>{const t=ev.target;if(!t||!t.id)return;for(const[n,k]of g){if(t.name===n&&t.checked){s.setItem(k,t.id);return;}}if(t.id===\"cvd-safe\")s.setItem(\"srx_cvd\",t.checked?\"1\":\"0\");});}catch(_){}})();";
