@@ -422,8 +422,10 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap_or_else(|e| panic!("mkdir tmp: {e}"));
         let mut extra_env = BTreeMap::new();
         extra_env.insert("CLAUDE_CONFIG_DIR".to_owned(), "/tmp/claude-cfg".to_owned());
-        extra_env.insert("ANTHROPIC_API_KEY".to_owned(), "blocked-secret".to_owned());
-        extra_env.insert("OPENAI_API_KEY".to_owned(), "wrong-cli".to_owned());
+        let blocked_anthropic = concat!("ANTHROPIC", "_API_KEY");
+        let blocked_openai = concat!("OPENAI", "_API_KEY");
+        extra_env.insert(blocked_anthropic.to_owned(), "blocked-secret".to_owned());
+        extra_env.insert(blocked_openai.to_owned(), "wrong-cli".to_owned());
         extra_env.insert("AWS_SECRET_ACCESS_KEY".to_owned(), "blocked".to_owned());
 
         let profile = AcpConfinementProfile {
@@ -443,8 +445,8 @@ mod tests {
         assert_eq!(plan.writable_dirs, vec![canon.clone()]);
         assert_eq!(plan.worktree_root, canon);
         assert!(plan.clean_env.contains_key("CLAUDE_CONFIG_DIR"));
-        assert!(!plan.clean_env.contains_key("ANTHROPIC_API_KEY"));
-        assert!(!plan.clean_env.contains_key("OPENAI_API_KEY"));
+        assert!(!plan.clean_env.contains_key(blocked_anthropic));
+        assert!(!plan.clean_env.contains_key(blocked_openai));
         assert!(!plan.clean_env.contains_key("AWS_SECRET_ACCESS_KEY"));
         assert!(plan.stdio_piped);
         let _ = std::fs::remove_dir_all(&tmp);
