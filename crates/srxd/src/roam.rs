@@ -994,6 +994,7 @@ impl DaemonRuntime {
             plugins.push(row);
         }
         plugins.extend(refused);
+        srx_policy::enforce_roam_plugin_dependencies(&mut plugins);
         let active_count = plugins
             .iter()
             .filter(|p| p.verdict == srx_proto::RoamPluginVerdict::Active)
@@ -1049,12 +1050,20 @@ impl DaemonRuntime {
                 req.name
             )));
         }
-        let affected_dependents: Vec<String> = list
-            .plugins
-            .iter()
-            .filter(|p| p.requires.iter().any(|d| d == &req.name))
-            .map(|p| p.name.clone())
-            .collect();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut queue = std::collections::VecDeque::new();
+        seen.insert(req.name.clone());
+        queue.push_back(req.name.clone());
+        let mut affected_set = std::collections::BTreeSet::new();
+        while let Some(cur) = queue.pop_front() {
+            for p in &list.plugins {
+                if p.requires.iter().any(|d| d == &cur) && seen.insert(p.name.clone()) {
+                    affected_set.insert(p.name.clone());
+                    queue.push_back(p.name.clone());
+                }
+            }
+        }
+        let affected_dependents: Vec<String> = affected_set.into_iter().collect();
         let ts = now_ns();
         self.ensure_global_roam_place(ts)?;
         self.lock_roam_kernel()?
@@ -1869,6 +1878,71 @@ mod roam_daemon_tests {
                 .is_err()
             );
         }
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
+    }
+
+    #[test]
+    fn plugin_dependency_enforcement_and_transitive_toggle_dependents()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("plugin-deps")?;
+        let plugins_dir = rt.config.state_dir.join("plugins");
+        let a_dir = plugins_dir.join("acme-a");
+        let b_dir = plugins_dir.join("acme-b");
+        let miss_dir = plugins_dir.join("acme-miss");
+        std::fs::create_dir_all(&a_dir)?;
+        std::fs::create_dir_all(&b_dir)?;
+        std::fs::create_dir_all(&miss_dir)?;
+        std::fs::write(
+            a_dir.join("plugin.json"),
+            r#"{"name":"acme.a","version":"1.0.0","title":"A","description":"Requires canvas.","requires":["srx.canvas"]}"#,
+        )?;
+        std::fs::write(
+            b_dir.join("plugin.json"),
+            r#"{"name":"acme.b","version":"1.0.0","title":"B","description":"Requires A.","requires":["acme.a"]}"#,
+        )?;
+        std::fs::write(
+            miss_dir.join("plugin.json"),
+            r#"{"name":"acme.miss","version":"1.0.0","title":"Miss","description":"Missing dep.","requires":["no.such.plugin"]}"#,
+        )?;
+
+        let list0 = rt.handle_roam_plugin_list()?;
+        let find = |list: &srx_proto::RoamPluginListResp, n: &str| {
+            list.plugins
+                .iter()
+                .find(|p| p.name == n)
+                .cloned()
+                .unwrap_or_else(|| panic!("missing plugin {n}"))
+        };
+        assert_eq!(find(&list0, "acme.a").verdict, srx_proto::RoamPluginVerdict::Active);
+        assert_eq!(find(&list0, "acme.b").verdict, srx_proto::RoamPluginVerdict::Active);
+        let miss = find(&list0, "acme.miss");
+        assert_eq!(miss.verdict, srx_proto::RoamPluginVerdict::Refused);
+        assert!(miss.reason.as_deref().unwrap_or("").contains("no.such.plugin"));
+
+        let tog_off = rt.handle_roam_plugin_toggle(&srx_proto::RoamPluginToggleReq {
+            name: "srx.canvas".to_owned(),
+            enabled: false,
+            is_tv_kiosk: false,
+        })?;
+        assert!(tog_off.affected_dependents.contains(&"acme.a".to_owned()));
+        assert!(tog_off.affected_dependents.contains(&"acme.b".to_owned()));
+
+        let list_off = rt.handle_roam_plugin_list()?;
+        let a_off = find(&list_off, "acme.a");
+        assert_eq!(a_off.verdict, srx_proto::RoamPluginVerdict::Refused);
+        assert!(a_off.reason.as_deref().unwrap_or("").contains("srx.canvas"));
+        assert_eq!(find(&list_off, "acme.b").verdict, srx_proto::RoamPluginVerdict::Refused);
+
+        rt.handle_roam_plugin_toggle(&srx_proto::RoamPluginToggleReq {
+            name: "srx.canvas".to_owned(),
+            enabled: true,
+            is_tv_kiosk: false,
+        })?;
+        let list_on = rt.handle_roam_plugin_list()?;
+        assert_eq!(find(&list_on, "acme.a").verdict, srx_proto::RoamPluginVerdict::Active);
+        assert_eq!(find(&list_on, "acme.b").verdict, srx_proto::RoamPluginVerdict::Active);
 
         let _ = std::fs::remove_dir_all(base);
         Ok(())

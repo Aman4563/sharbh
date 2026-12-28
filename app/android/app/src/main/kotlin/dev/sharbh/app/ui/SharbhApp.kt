@@ -5034,6 +5034,11 @@ fun RoamParitySheetScreen(client: GatewayClient) {
     var canvasNote by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
     var searchHits by remember { mutableStateOf<List<RoamMessageHitDto>>(emptyList()) }
+    var presence by remember { mutableStateOf<List<RoamPresenceDto>>(emptyList()) }
+    var docPreview by remember { mutableStateOf<RoamDocsRespDto?>(null) }
+    var docTitle by remember { mutableStateOf<String?>(null) }
+    var inboxTitle by remember { mutableStateOf("") }
+    var handoffSummary by remember { mutableStateOf("") }
     var refreshTick by remember { mutableStateOf(0) }
 
     LaunchedEffect(refreshTick) {
@@ -5058,6 +5063,11 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 plugins = (0 until plArr.length()).mapNotNull { plArr.optJSONObject(it)?.let(RoamPluginRowDto::fromJson) }
             }
             runCatching { stepsInfo = client.fetchRoamStepsInfo() }
+            runCatching {
+                val prObj = JSONObject(client.fetchRoamPresence())
+                val prArr = prObj.optJSONArray("members") ?: JSONArray()
+                presence = (0 until prArr.length()).mapNotNull { prArr.optJSONObject(it)?.let(RoamPresenceDto::fromJson) }
+            }
             if (!client.tvKiosk) {
                 runCatching { onboarding = client.syncRoamOnboarding(0, 0, false) }
                 runCatching {
@@ -5081,7 +5091,7 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 OutlinedButton(onClick = { selectedChip = chip }) { Text(chip) }
             }
         }
-        Text("Active view: $selectedChip · Places: ${places.size} · Inbox: ${inbox.size} · Invites: ${invites.size} · Plugins: ${plugins.size}")
+        Text("Active view: $selectedChip · Places: ${places.size} · Presence: ${presence.size} · Inbox: ${inbox.size} · Invites: ${invites.size} · Plugins: ${plugins.size}")
         if (selectedChip == "Steps" && stepsInfo != null) {
             Text("Steps (${stepsInfo!!.steps.size})", style = MaterialTheme.typography.titleMedium)
             stepsInfo!!.steps.forEach { s ->
@@ -5197,13 +5207,25 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 ) {
                     Text("/r/${inv.slug} (${inv.usedCount}/${inv.maxUses})")
                     if (!client.tvKiosk) {
-                        OutlinedButton(onClick = {
-                            scope.launch(Dispatchers.IO) {
-                                runCatching { client.revokeRoamInvite(inv.inviteId) }
-                                    .onSuccess { refreshTick++ }
-                                    .onFailure { notice = it.message }
-                            }
-                        }) { Text("Revoke") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    runCatching { client.redeemRoamInvite(inv.slug, "mobile-user") }
+                                        .onSuccess {
+                                            notice = "Redeemed /r/${inv.slug}"
+                                            refreshTick++
+                                        }
+                                        .onFailure { notice = it.message }
+                                }
+                            }) { Text("Redeem") }
+                            OutlinedButton(onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    runCatching { client.revokeRoamInvite(inv.inviteId) }
+                                        .onSuccess { refreshTick++ }
+                                        .onFailure { notice = it.message }
+                                }
+                            }) { Text("Revoke") }
+                        }
                     }
                 }
             }
@@ -5237,6 +5259,45 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 }
             }
         }
+        if (!client.tvKiosk) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = inboxTitle,
+                    onValueChange = { inboxTitle = it },
+                    label = { Text("New inbox request") },
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(onClick = {
+                    val t = inboxTitle
+                    inboxTitle = ""
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { client.createRoamInboxRequest(t) }
+                            .onSuccess {
+                                notice = "Created inbox request"
+                                refreshTick++
+                            }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("Create") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = handoffSummary,
+                    onValueChange = { handoffSummary = it },
+                    label = { Text("Handoff summary") },
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(onClick = {
+                    val s = handoffSummary
+                    handoffSummary = ""
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { client.handoffRoamSession(summary = s) }
+                            .onSuccess { notice = "Saved handoff" }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("Handoff") }
+            }
+        }
         if (plugins.isNotEmpty()) {
             Text("Plugins (${plugins.size})", style = MaterialTheme.typography.titleMedium)
             plugins.forEach { plugin ->
@@ -5245,18 +5306,34 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text("${plugin.title} (${plugin.name})")
-                    if (plugin.required) {
-                        Text("Required", style = MaterialTheme.typography.bodySmall)
-                    } else if (!client.tvKiosk) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(onClick = {
                             scope.launch(Dispatchers.IO) {
-                                runCatching { client.toggleRoamPlugin(plugin.name, !plugin.enabled) }
-                                    .onSuccess { refreshTick++ }
+                                runCatching { client.fetchRoamDocs(plugin.name, false) }
+                                    .onSuccess {
+                                        docTitle = plugin.name
+                                        docPreview = it
+                                    }
                                     .onFailure { notice = it.message }
                             }
-                        }) { Text(if (plugin.enabled) "Disable" else "Enable") }
+                        }) { Text("Docs") }
+                        if (plugin.required) {
+                            Text("Required", style = MaterialTheme.typography.bodySmall)
+                        } else if (!client.tvKiosk) {
+                            OutlinedButton(onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    runCatching { client.toggleRoamPlugin(plugin.name, !plugin.enabled) }
+                                        .onSuccess { refreshTick++ }
+                                        .onFailure { notice = it.message }
+                                }
+                            }) { Text(if (plugin.enabled) "Disable" else "Enable") }
+                        }
                     }
                 }
+            }
+            docPreview?.let { doc ->
+                Text(docTitle ?: "Docs", style = MaterialTheme.typography.titleSmall)
+                Text(doc.body.take(400), style = MaterialTheme.typography.bodySmall)
             }
         }
         val stepNum = ((onboarding?.currentStep ?: 0) + 1).coerceAtMost(12)

@@ -3416,12 +3416,26 @@ fn dispatch(
                             limit: 100,
                         }),
                     ) {
+                let presence = crate::daemon::call_daemon_roam_json::<
+                    _,
+                    srx_proto::RoamPresenceSyncResp,
+                >(
+                    sd,
+                    srx_proto::CMD_ROAM_PRESENCE_SYNC,
+                    Some(&srx_proto::RoamPresenceSyncReq {
+                        session_id: "default".to_owned(),
+                        member: None,
+                    }),
+                )
+                .map(|r| r.members)
+                .unwrap_or_default();
                 crate::roam::render_roam_places_live(
                     show_all,
                     include_archived,
                     selected_place,
                     &resp.places,
                     &resp.things,
+                    &presence,
                 )
             } else {
                 crate::roam::render_roam_places(show_all)
@@ -3705,16 +3719,26 @@ fn dispatch(
                         ))
                     } else {
                         let id = format!("place-{}", now_ns.unsigned_abs() % 1_000_000);
+                        let parent_id = form
+                            .get("parent_id")
+                            .map(|s| s.trim())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("global")
+                            .to_owned();
+                        let inherit_things = form
+                            .get("inherit_things")
+                            .map(|v| v != "0" && v != "false")
+                            .unwrap_or(true);
                         crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceDto>(
                             sd,
                             srx_proto::CMD_ROAM_PLACE_UPSERT,
                             Some(&srx_proto::RoamPlaceDto {
                                 place_id: id,
-                                parent_id: Some("global".to_owned()),
+                                parent_id: Some(parent_id),
                                 kind: srx_proto::RoamPlaceKind::Project,
                                 title: title.to_owned(),
                                 private_flag: false,
-                                inherit_things: true,
+                                inherit_things,
                                 pinned: false,
                                 archived: false,
                                 updated_ns: now_ns,
@@ -3783,6 +3807,13 @@ fn dispatch(
                             Some("a2a_policy") => srx_proto::RoamThingKind::A2aPolicy,
                             _ => srx_proto::RoamThingKind::Document,
                         };
+                        let inherit_mode = match form.get("inherit_mode").map(String::as_str) {
+                            Some("inherit") => srx_proto::RoamInheritMode::Inherit,
+                            Some("disable_here") | Some("disable") => {
+                                srx_proto::RoamInheritMode::DisableHere
+                            }
+                            _ => srx_proto::RoamInheritMode::OverrideHere,
+                        };
                         let thing_id = format!("thing-{}", now_ns.unsigned_abs() % 1_000_000);
                         crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamThingDto>(
                             sd,
@@ -3791,7 +3822,7 @@ fn dispatch(
                                 thing_id,
                                 place_id: place_id.to_owned(),
                                 kind,
-                                inherit_mode: srx_proto::RoamInheritMode::OverrideHere,
+                                inherit_mode,
                                 title: title.to_owned(),
                                 payload_json: "{}".to_owned(),
                                 updated_ns: now_ns,

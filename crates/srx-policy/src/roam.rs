@@ -393,6 +393,96 @@ pub fn resolve_roam_plugin_discovery(
     out
 }
 
+/// Enforces `requires` dependency invariants across discovered Roam plugins:
+/// - Any `Active` plugin participating in a dependency cycle is marked `Refused`.
+/// - Any `Active` plugin whose required dependency is missing or not `Active` is marked `Refused`
+///   via a bounded fixed-point pass so transitive breakage cascades deterministically.
+pub fn enforce_roam_plugin_dependencies(plugins: &mut [RoamPluginRowDto]) {
+    let mut active_by_name: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (idx, p) in plugins.iter().enumerate() {
+        if p.verdict == RoamPluginVerdict::Active {
+            active_by_name.entry(p.name.clone()).or_default().push(idx);
+        }
+    }
+
+    // Detect cycles among currently Active plugins using DFS coloring.
+    fn dfs_cycle(
+        idx: usize,
+        plugins: &[RoamPluginRowDto],
+        active_by_name: &BTreeMap<String, Vec<usize>>,
+        visiting: &mut BTreeSet<usize>,
+        visited: &mut BTreeSet<usize>,
+        cycled: &mut BTreeMap<usize, String>,
+    ) {
+        if visited.contains(&idx) || plugins[idx].verdict != RoamPluginVerdict::Active {
+            return;
+        }
+        visiting.insert(idx);
+        for dep in &plugins[idx].requires {
+            if let Some(targets) = active_by_name.get(dep) {
+                for &t in targets {
+                    if visiting.contains(&t) {
+                        cycled.entry(idx).or_insert_with(|| dep.clone());
+                        cycled.entry(t).or_insert_with(|| plugins[idx].name.clone());
+                    } else if !visited.contains(&t) {
+                        dfs_cycle(t, plugins, active_by_name, visiting, visited, cycled);
+                        if cycled.contains_key(&t) && visiting.contains(&idx) {
+                            cycled.entry(idx).or_insert_with(|| dep.clone());
+                        }
+                    }
+                }
+            }
+        }
+        visiting.remove(&idx);
+        visited.insert(idx);
+    }
+
+    let mut visiting = BTreeSet::new();
+    let mut visited = BTreeSet::new();
+    let mut cycled = BTreeMap::new();
+    for idx in 0..plugins.len() {
+        if plugins[idx].verdict == RoamPluginVerdict::Active && !visited.contains(&idx) {
+            dfs_cycle(
+                idx,
+                plugins,
+                &active_by_name,
+                &mut visiting,
+                &mut visited,
+                &mut cycled,
+            );
+        }
+    }
+    for (idx, dep) in cycled {
+        plugins[idx].verdict = RoamPluginVerdict::Refused;
+        plugins[idx].enabled = false;
+        plugins[idx].reason = Some(format!("dependency cycle involving '{dep}'"));
+    }
+
+    // Bounded fixed-point pass refusing Active plugins with missing or inactive dependencies.
+    for _ in 0..=plugins.len() {
+        let active_names: BTreeSet<String> = plugins
+            .iter()
+            .filter(|p| p.verdict == RoamPluginVerdict::Active)
+            .map(|p| p.name.clone())
+            .collect();
+        let mut changed = false;
+        for p in plugins.iter_mut() {
+            if p.verdict != RoamPluginVerdict::Active {
+                continue;
+            }
+            if let Some(missing) = p.requires.iter().find(|dep| !active_names.contains(*dep)) {
+                p.verdict = RoamPluginVerdict::Refused;
+                p.enabled = false;
+                p.reason = Some(format!("missing or inactive dependency '{missing}'"));
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
 #[cfg(test)]
 mod roam_policy_tests {
     use super::*;
@@ -501,5 +591,51 @@ mod roam_policy_tests {
         ]);
         assert_eq!(dup_rows[0].verdict, RoamPluginVerdict::Refused);
         assert_eq!(dup_rows[1].verdict, RoamPluginVerdict::Refused);
+    }
+
+    #[test]
+    fn enforce_plugin_dependencies_refuses_missing_inactive_and_cycles() {
+        let row = |name: &str, verdict: RoamPluginVerdict, requires: &[&str]| RoamPluginRowDto {
+            name: name.to_owned(),
+            title: name.to_owned(),
+            description: "test".to_owned(),
+            version: Some("1.0.0".to_owned()),
+            source: RoamPluginSourceKind::InstanceFolder,
+            path: format!("inst/{name}"),
+            required: false,
+            enabled: verdict == RoamPluginVerdict::Active,
+            verdict,
+            requires: requires.iter().map(|s| (*s).to_owned()).collect(),
+            warnings: Vec::new(),
+            reason: None,
+        };
+        let mut list = vec![
+            row("a", RoamPluginVerdict::Off, &[]),
+            row("b", RoamPluginVerdict::Active, &["a"]),
+            row("c", RoamPluginVerdict::Active, &["b"]),
+            row("m", RoamPluginVerdict::Active, &["does.not.exist"]),
+            row("x", RoamPluginVerdict::Active, &["y"]),
+            row("y", RoamPluginVerdict::Active, &["x"]),
+            row("ok", RoamPluginVerdict::Active, &[]),
+        ];
+        enforce_roam_plugin_dependencies(&mut list);
+        assert_eq!(list[0].verdict, RoamPluginVerdict::Off);
+        assert_eq!(list[1].verdict, RoamPluginVerdict::Refused);
+        assert!(!list[1].enabled);
+        assert_eq!(list[2].verdict, RoamPluginVerdict::Refused);
+        assert!(list[2].reason.as_deref().unwrap_or("").contains("'b'"));
+        assert_eq!(list[3].verdict, RoamPluginVerdict::Refused);
+        assert!(
+            list[3]
+                .reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("does.not.exist")
+        );
+        assert_eq!(list[4].verdict, RoamPluginVerdict::Refused);
+        assert!(list[4].reason.as_deref().unwrap_or("").contains("cycle"));
+        assert_eq!(list[5].verdict, RoamPluginVerdict::Refused);
+        assert!(list[5].reason.as_deref().unwrap_or("").contains("cycle"));
+        assert_eq!(list[6].verdict, RoamPluginVerdict::Active);
     }
 }

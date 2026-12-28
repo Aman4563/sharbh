@@ -22,6 +22,18 @@ fn esc(raw: &str) -> String {
     out
 }
 
+fn pct_encode_query(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 fn page_shell(title: &str, body: &str) -> String {
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{} · Sharbh Roam</title></head>\
@@ -237,18 +249,33 @@ pub fn render_roam_plugins(plugins: &[srx_proto::RoamPluginRowDto], is_operator:
     )
 }
 
-/// Renders `GET /places` with live `srxd` places/things data and inherited Thing resolution.
+/// Renders `GET /places` with live `srxd` places/things data, presence, and inherited Thing resolution.
 pub fn render_roam_places_live(
     show_all_things: bool,
     include_archived: bool,
     selected_place: &str,
     places: &[srx_proto::RoamPlaceDto],
     things: &[srx_proto::RoamThingDto],
+    presence: &[srx_proto::RoamPresenceDto],
 ) -> String {
     let mode_lbl = if show_all_things {
         "All Things (Content + Config)"
     } else {
         "Content First"
+    };
+    let presence_lbl = if presence.is_empty() {
+        "0".to_owned()
+    } else {
+        format!(
+            "{} ({})",
+            presence.len(),
+            presence
+                .iter()
+                .take(4)
+                .map(|m| esc(&m.display_name))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
     };
     let archive_nav = if include_archived {
         "<a href=\"/places\">Hide archived</a>"
@@ -320,10 +347,12 @@ pub fn render_roam_places_live(
     page_shell(
         "Places",
         &format!(
-            "<h1>Places &amp; Things</h1><p>View: <strong>{mode_lbl}</strong> · Place: <code>{}</code> · {} effective thing(s)</p>\
+            "<h1>Places &amp; Things</h1><p>View: <strong>{mode_lbl}</strong> · Place: <code>{}</code> · Presence: {presence_lbl} · {} effective thing(s)</p>\
 <p><a href=\"/places?all=1\">Show all things</a> | <a href=\"/places\">Content only</a> | {archive_nav}</p>\
 <section><h2>Create Place</h2>\
 <form method=\"post\" action=\"/places/create\"><label>New Place <input name=\"title\" required></label>\
+<label>Parent <select name=\"parent_id\">{place_options}</select></label>\
+<label>Inheritance <select name=\"inherit_things\"><option value=\"1\" selected>Inherit</option><option value=\"0\">Isolated</option></select></label>\
 <button type=\"submit\">Create Place</button></form></section>\
 <section><h2>Places</h2><ul>{place_list}</ul></section>\
 <section><h2>New Thing</h2>\
@@ -342,6 +371,7 @@ pub fn render_roam_places_live(
 <option value=\"mcp_server\">McpServer</option>\
 <option value=\"a2a_policy\">A2aPolicy</option>\
 </select></label>\
+<label>Mode <select name=\"inherit_mode\"><option value=\"override_here\" selected>OverrideHere</option><option value=\"inherit\">Inherit</option><option value=\"disable_here\">DisableHere</option></select></label>\
 <button type=\"submit\">Create Thing</button></form></section>\
 <section><h2>Effective Things ({})</h2><ul>{thing_list}</ul></section>",
             esc(selected_place),
@@ -564,7 +594,13 @@ pub fn render_roam_docs_live(resp: &srx_proto::RoamDocsResp, selected: &str) -> 
     }
     let mut headings = String::new();
     for h in &resp.headings {
-        headings.push_str(&format!("<li>{}</li>", esc(h)));
+        let heading_text = h.trim_start_matches('#').trim();
+        let sec_q = pct_encode_query(heading_text);
+        headings.push_str(&format!(
+            "<li><a href=\"/roam/docs?doc={id}&amp;section={sec_q}\">{}</a></li>",
+            esc(h),
+            id = esc(selected)
+        ));
     }
     let heading_block = if headings.is_empty() {
         String::new()
@@ -688,6 +724,7 @@ mod roam_web_tests {
                     payload_json: "{}".to_owned(),
                     updated_ns: 1,
                 }],
+                &[],
             ),
             render_roam_widgets(),
             render_roam_search("<script>alert(1)</script>"),

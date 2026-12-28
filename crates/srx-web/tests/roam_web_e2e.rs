@@ -295,6 +295,39 @@ mod unix_roam_web_e2e {
             "missing inherited Thing marker on {new_place_id}: {}",
             inh_page.body
         );
+        let dis_post = call(
+            &server,
+            addr,
+            "POST",
+            "/things/create",
+            &form_hdr,
+            &format!("title=WebThing&place_id={new_place_id}&kind=instructions&inherit_mode=disable_here"),
+        );
+        assert_eq!(dis_post.status, 303);
+        let dis_page = call(
+            &server,
+            addr,
+            "GET",
+            &format!("/places?place={new_place_id}&all=1"),
+            &auth_hdr,
+            "",
+        );
+        assert_zero_js(&dis_page, "/places after disable_here");
+        assert!(
+            !dis_page.body.contains("WebThing"),
+            "disable_here should suppress inherited WebThing: {}",
+            dis_page.body
+        );
+        let doc_sec = call(
+            &server,
+            addr,
+            "GET",
+            "/roam/docs?doc=srx.auth&section=Overview",
+            &auth_hdr,
+            "",
+        );
+        assert_zero_js(&doc_sec, "/roam/docs section");
+        assert!(doc_sec.body.contains("Overview"));
 
         // 4. Canvas append -> visible, undo -> gone.
         let c_add = call(

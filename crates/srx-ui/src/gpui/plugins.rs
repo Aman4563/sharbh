@@ -719,6 +719,7 @@ pub fn render_live_daemon_plugins_section(
         .enumerate()
     {
         let pname = p.name.clone();
+        let pname_doc = p.name.clone();
         let next_enabled = !p.enabled;
         let state_lbl = if p.required {
             "Required"
@@ -727,48 +728,249 @@ pub fn render_live_daemon_plugins_section(
         } else {
             "Enable"
         };
+        let mut notes = Vec::new();
+        if let Some(reason) = p.reason.as_deref().filter(|r| !r.trim().is_empty()) {
+            notes.push(reason.to_owned());
+        }
+        for w in &p.warnings {
+            if !w.trim().is_empty() {
+                notes.push(w.clone());
+            }
+        }
+        let note_str = notes.join("; ");
         roam_card = roam_card.child(
             div()
                 .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_2()
+                .flex_col()
+                .gap(gpui::px(2.0))
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(rgba8(chrome.fg_primary))
-                        .child(format!("{} — {}", p.name, p.title)),
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgba8(chrome.fg_primary))
+                                .child(format!(
+                                    "{} — {} [{:?} · {:?}]",
+                                    p.name, p.title, p.source, p.verdict
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("roam-plugin-docs-{idx}")))
+                                        .px_2()
+                                        .py(gpui::px(1.0))
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_recessed))
+                                        .border_1()
+                                        .border_color(rgba8(border))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if let Some(dir) = this.shell.daemon_state_dir() {
+                                                let doc_name = pname_doc.clone();
+                                                let req = srx_proto::RoamDocsReq {
+                                                    doc: Some(doc_name.clone()),
+                                                    outline: false,
+                                                    section: None,
+                                                };
+                                                spawn_plugin_rpc(
+                                                    cx,
+                                                    move || {
+                                                        crate::daemon::DesktopDaemonClient::new(dir)
+                                                            .roam_docs_read(&req)
+                                                    },
+                                                    move |this, res| match res {
+                                                        Ok(resp) => {
+                                                            this.roam.active_doc_id =
+                                                                Some(doc_name);
+                                                            this.roam.active_doc_outline = false;
+                                                            this.roam.active_doc_resp = Some(resp);
+                                                        }
+                                                        Err(e) => {
+                                                            this.status_message = format!(
+                                                                "Roam docs load failed: {e}"
+                                                            );
+                                                        }
+                                                    },
+                                                );
+                                            }
+                                        }))
+                                        .child("Docs"),
+                                )
+                                .when(!kiosk && !p.required, |el| {
+                                    el.child(
+                                        div()
+                                            .id(SharedString::from(format!(
+                                                "roam-plugin-toggle-{idx}"
+                                            )))
+                                            .px_2()
+                                            .py(gpui::px(1.0))
+                                            .rounded(px(chip_r))
+                                            .bg(rgba8(chrome.bg_recessed))
+                                            .border_1()
+                                            .border_color(rgba8(border))
+                                            .text_xs()
+                                            .text_color(rgba8(chrome.fg_primary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let _ = this
+                                                    .toggle_roam_plugin_live(&pname, next_enabled);
+                                                cx.notify();
+                                            }))
+                                            .child(state_lbl),
+                                    )
+                                })
+                                .when(p.required, |el| {
+                                    el.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgba8(chrome.fg_muted))
+                                            .child("Required"),
+                                    )
+                                }),
+                        ),
                 )
-                .when(!kiosk && !p.required, |el| {
-                    el.child(
-                        div()
-                            .id(SharedString::from(format!("roam-plugin-toggle-{idx}")))
-                            .px_2()
-                            .py(gpui::px(1.0))
-                            .rounded(px(chip_r))
-                            .bg(rgba8(chrome.bg_recessed))
-                            .border_1()
-                            .border_color(rgba8(border))
-                            .text_xs()
-                            .text_color(rgba8(chrome.fg_primary))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let _ = this.toggle_roam_plugin_live(&pname, next_enabled);
-                                cx.notify();
-                            }))
-                            .child(state_lbl),
-                    )
-                })
-                .when(p.required, |el| {
+                .when(!note_str.is_empty(), |el| {
                     el.child(
                         div()
                             .text_xs()
-                            .text_color(rgba8(chrome.fg_muted))
-                            .child("Required"),
+                            .text_color(rgba8(chrome.status_warn))
+                            .child(note_str),
                     )
                 }),
         );
+    }
+    if let Some(doc_resp) = &view.roam.active_doc_resp {
+        let doc_label = view
+            .roam
+            .active_doc_id
+            .clone()
+            .unwrap_or_else(|| "index".to_owned());
+        let doc_toggle_id = doc_label.clone();
+        let next_outline = !view.roam.active_doc_outline;
+        let preview: String = doc_resp.body.chars().take(600).collect();
+        let mut doc_card = div()
+            .mt_1()
+            .p_2()
+            .rounded(px(chip_r))
+            .bg(rgba8(chrome.bg_recessed))
+            .border_1()
+            .border_color(rgba8(border))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(format!("Roam Doc Reader: {doc_label}")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("roam-doc-toggle-outline")
+                                    .px_2()
+                                    .py(gpui::px(1.0))
+                                    .rounded(px(chip_r))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(dir) = this.shell.daemon_state_dir() {
+                                            let req = srx_proto::RoamDocsReq {
+                                                doc: Some(doc_toggle_id.clone()),
+                                                outline: next_outline,
+                                                section: None,
+                                            };
+                                            spawn_plugin_rpc(
+                                                cx,
+                                                move || {
+                                                    crate::daemon::DesktopDaemonClient::new(dir)
+                                                        .roam_docs_read(&req)
+                                                },
+                                                move |this, res| match res {
+                                                    Ok(resp) => {
+                                                        this.roam.active_doc_outline = next_outline;
+                                                        this.roam.active_doc_resp = Some(resp);
+                                                    }
+                                                    Err(e) => {
+                                                        this.status_message = format!(
+                                                            "Roam doc toggle failed: {e}"
+                                                        );
+                                                    }
+                                                },
+                                            );
+                                        }
+                                    }))
+                                    .child(if view.roam.active_doc_outline {
+                                        "Full"
+                                    } else {
+                                        "Outline"
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .id("roam-doc-close")
+                                    .px_2()
+                                    .py(gpui::px(1.0))
+                                    .rounded(px(chip_r))
+                                    .border_1()
+                                    .border_color(rgba8(border))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.roam.active_doc_id = None;
+                                        this.roam.active_doc_resp = None;
+                                        cx.notify();
+                                    }))
+                                    .child("Close"),
+                            ),
+                    ),
+            );
+        for h in doc_resp.headings.iter().take(8) {
+            doc_card = doc_card.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .child(h.clone()),
+            );
+        }
+        if !preview.is_empty() {
+            doc_card = doc_card.child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .child(preview),
+            );
+        }
+        roam_card = roam_card.child(doc_card);
     }
     col = col.child(roam_card);
 
@@ -933,48 +1135,221 @@ pub fn render_live_daemon_plugins_section(
     }
     if !kiosk {
         let active_place = view.roam.workspace.active_place_id.clone();
-        places_row = places_row.child(
-            div()
-                .id("roam-invite-create-btn")
-                .px_2()
-                .py(gpui::px(1.0))
-                .rounded(px(chip_r))
-                .bg(rgba8(chrome.bg_recessed))
-                .border_1()
-                .border_color(rgba8(chrome.accent_primary))
-                .text_xs()
-                .text_color(rgba8(chrome.accent_primary))
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(dir) = this.shell.daemon_state_dir() {
-                        let req = srx_proto::RoamInviteCreateReq {
-                            scope_place_id: active_place.clone(),
-                            scope_thing_id: None,
-                            role: srx_proto::RoamRole::Participant,
-                            max_uses: 5,
-                            ttl_secs: 3600,
-                            is_tv_kiosk: false,
-                        };
-                        spawn_plugin_rpc(
-                            cx,
-                            move || {
-                                crate::daemon::DesktopDaemonClient::new(dir)
-                                    .roam_invite_create(&req)
-                            },
-                            |this, res| {
-                                this.status_message = match res {
-                                    Ok(inv) => format!(
-                                        "Created invite /r/{} ({})",
-                                        inv.slug, inv.scope_place_id
-                                    ),
-                                    Err(e) => format!("Create invite failed: {e}"),
+        let active_place_add = active_place.clone();
+        let active_place_arch = active_place.clone();
+        let active_place_req = active_place.clone();
+        let next_place_num = view.roam.workspace.places.len().saturating_add(1);
+        places_row = places_row
+            .child(
+                div()
+                    .id("roam-place-add-btn")
+                    .px_2()
+                    .py(gpui::px(1.0))
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .text_xs()
+                    .text_color(rgba8(chrome.accent_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(dir) = this.shell.daemon_state_dir() {
+                            let dto = srx_proto::RoamPlaceDto {
+                                place_id: format!("place-desk-{next_place_num}"),
+                                parent_id: Some(active_place_add.clone()),
+                                kind: srx_proto::RoamPlaceKind::Project,
+                                title: format!("Place {next_place_num}"),
+                                private_flag: false,
+                                inherit_things: true,
+                                pinned: false,
+                                archived: false,
+                                updated_ns: 0,
+                            };
+                            spawn_plugin_rpc(
+                                cx,
+                                move || {
+                                    crate::daemon::DesktopDaemonClient::new(dir)
+                                        .roam_place_upsert(&dto)
+                                },
+                                |this, res| {
+                                    this.status_message = match res {
+                                        Ok(p) => {
+                                            this.refresh_roam_from_daemon();
+                                            format!("Created place {} ({})", p.place_id, p.title)
+                                        }
+                                        Err(e) => format!("Create place failed: {e}"),
+                                    };
+                                },
+                            );
+                        }
+                    }))
+                    .child("+ Place"),
+            )
+            .when(view.roam.workspace.active_place_id != "global", |el| {
+                el.child(
+                    div()
+                        .id("roam-place-archive-btn")
+                        .px_2()
+                        .py(gpui::px(1.0))
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(chrome.status_warn))
+                        .text_xs()
+                        .text_color(rgba8(chrome.status_warn))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(dir) = this.shell.daemon_state_dir() {
+                                let req = srx_proto::RoamPlaceArchiveReq {
+                                    place_id: active_place_arch.clone(),
+                                    restore: false,
+                                    is_tv_kiosk: false,
                                 };
-                            },
-                        );
-                    }
-                }))
-                .child("Create Invite"),
-        );
+                                spawn_plugin_rpc(
+                                    cx,
+                                    move || {
+                                        crate::daemon::DesktopDaemonClient::new(dir)
+                                            .roam_place_archive(&req)
+                                    },
+                                    |this, res| {
+                                        this.status_message = match res {
+                                            Ok(r) => {
+                                                this.roam.workspace.active_place_id =
+                                                    "global".to_owned();
+                                                this.refresh_roam_from_daemon();
+                                                format!("Archived place {}.", r.place_id)
+                                            }
+                                            Err(e) => format!("Archive place failed: {e}"),
+                                        };
+                                    },
+                                );
+                            }
+                        }))
+                        .child("Archive Place"),
+                )
+            })
+            .child(
+                div()
+                    .id("roam-inbox-create-btn")
+                    .px_2()
+                    .py(gpui::px(1.0))
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(dir) = this.shell.daemon_state_dir() {
+                            let req = srx_proto::RoamInboxRespondReq {
+                                decision: "create".to_owned(),
+                                kind: Some(srx_proto::RoamRequestKind::Question),
+                                title: Some("Desktop check-in".to_owned()),
+                                place_id: Some(active_place_req.clone()),
+                                ..srx_proto::RoamInboxRespondReq::default()
+                            };
+                            spawn_plugin_rpc(
+                                cx,
+                                move || {
+                                    crate::daemon::DesktopDaemonClient::new(dir)
+                                        .roam_inbox_respond(&req)
+                                },
+                                |this, res| {
+                                    this.status_message = match res {
+                                        Ok(item) => {
+                                            this.refresh_roam_from_daemon();
+                                            format!("Created inbox request {}.", item.request_id)
+                                        }
+                                        Err(e) => format!("Inbox create failed: {e}"),
+                                    };
+                                },
+                            );
+                        }
+                    }))
+                    .child("+ Request"),
+            )
+            .child(
+                div()
+                    .id("roam-handoff-btn")
+                    .px_2()
+                    .py(gpui::px(1.0))
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(dir) = this.shell.daemon_state_dir() {
+                            let req = srx_proto::RoamHandoffResetReq {
+                                session_id: "default".to_owned(),
+                                summary: "Desktop session handoff".to_owned(),
+                                is_tv_kiosk: false,
+                            };
+                            spawn_plugin_rpc(
+                                cx,
+                                move || {
+                                    crate::daemon::DesktopDaemonClient::new(dir)
+                                        .roam_handoff_reset(&req)
+                                },
+                                |this, res| {
+                                    this.status_message = match res {
+                                        Ok(r) => format!(
+                                            "Handoff saved ({} B, redacted={}).",
+                                            r.scrubbed_bytes, r.secrets_redacted
+                                        ),
+                                        Err(e) => format!("Handoff failed: {e}"),
+                                    };
+                                },
+                            );
+                        }
+                    }))
+                    .child("Handoff"),
+            )
+            .child(
+                div()
+                    .id("roam-invite-create-btn")
+                    .px_2()
+                    .py(gpui::px(1.0))
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_recessed))
+                    .border_1()
+                    .border_color(rgba8(chrome.accent_primary))
+                    .text_xs()
+                    .text_color(rgba8(chrome.accent_primary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(dir) = this.shell.daemon_state_dir() {
+                            let req = srx_proto::RoamInviteCreateReq {
+                                scope_place_id: active_place.clone(),
+                                scope_thing_id: None,
+                                role: srx_proto::RoamRole::Participant,
+                                max_uses: 5,
+                                ttl_secs: 3600,
+                                is_tv_kiosk: false,
+                            };
+                            spawn_plugin_rpc(
+                                cx,
+                                move || {
+                                    crate::daemon::DesktopDaemonClient::new(dir)
+                                        .roam_invite_create(&req)
+                                },
+                                |this, res| {
+                                    this.status_message = match res {
+                                        Ok(inv) => format!(
+                                            "Created invite /r/{} ({})",
+                                            inv.slug, inv.scope_place_id
+                                        ),
+                                        Err(e) => format!("Create invite failed: {e}"),
+                                    };
+                                },
+                            );
+                        }
+                    }))
+                    .child("Create Invite"),
+            );
     }
     ws_card = ws_card.child(places_row);
     ws_card = ws_card.child(
@@ -1022,6 +1397,118 @@ pub fn render_live_daemon_plugins_section(
             );
         }
         ws_card = ws_card.child(things_col);
+    }
+    let canvas_place_add = view.roam.workspace.active_place_id.clone();
+    let canvas_place_undo = view.roam.workspace.active_place_id.clone();
+    ws_card = ws_card.child(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgba8(chrome.fg_muted))
+                    .child(format!("Canvas: {} op(s)", view.roam.canvas_ops.len())),
+            )
+            .when(!kiosk, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("roam-canvas-add-btn")
+                                .px_2()
+                                .py(gpui::px(1.0))
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(dir) = this.shell.daemon_state_dir() {
+                                        let req = srx_proto::RoamCanvasOpReq {
+                                            place_id: canvas_place_add.clone(),
+                                            author_id: "desktop".to_owned(),
+                                            action: "append".to_owned(),
+                                            tool: srx_proto::RoamCanvasTool::Text,
+                                            payload_json: "{\"text\":\"Desktop note\"}".to_owned(),
+                                            is_tv_kiosk: false,
+                                        };
+                                        spawn_plugin_rpc(
+                                            cx,
+                                            move || {
+                                                crate::daemon::DesktopDaemonClient::new(dir)
+                                                    .roam_canvas_op(&req)
+                                            },
+                                            |this, res| match res {
+                                                Ok(ops) => this.roam.canvas_ops = ops,
+                                                Err(e) => {
+                                                    this.status_message =
+                                                        format!("Canvas append failed: {e}");
+                                                }
+                                            },
+                                        );
+                                    }
+                                }))
+                                .child("+ Note"),
+                        )
+                        .child(
+                            div()
+                                .id("roam-canvas-undo-btn")
+                                .px_2()
+                                .py(gpui::px(1.0))
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.status_warn))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(dir) = this.shell.daemon_state_dir() {
+                                        let req = srx_proto::RoamCanvasOpReq {
+                                            place_id: canvas_place_undo.clone(),
+                                            author_id: "desktop".to_owned(),
+                                            action: "undo".to_owned(),
+                                            tool: srx_proto::RoamCanvasTool::Text,
+                                            payload_json: String::new(),
+                                            is_tv_kiosk: false,
+                                        };
+                                        spawn_plugin_rpc(
+                                            cx,
+                                            move || {
+                                                crate::daemon::DesktopDaemonClient::new(dir)
+                                                    .roam_canvas_op(&req)
+                                            },
+                                            |this, res| match res {
+                                                Ok(ops) => this.roam.canvas_ops = ops,
+                                                Err(e) => {
+                                                    this.status_message =
+                                                        format!("Canvas undo failed: {e}");
+                                                }
+                                            },
+                                        );
+                                    }
+                                }))
+                                .child("Undo"),
+                        ),
+                )
+            }),
+    );
+    for op in view.roam.canvas_ops.iter().rev().take(4) {
+        ws_card = ws_card.child(
+            div()
+                .text_xs()
+                .text_color(rgba8(chrome.fg_secondary))
+                .child(format!("{} ({:?}): {}", op.op_id, op.tool, op.payload_json)),
+        );
     }
     let active_invites: Vec<_> = view
         .roam

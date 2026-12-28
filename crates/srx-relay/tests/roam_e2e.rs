@@ -109,6 +109,14 @@ mod unix_roam_relay_tests {
         )
         .unwrap_or_else(|e| panic!("write shared manifest: {e}"));
 
+        let dep_dir = state_dir.join("plugins/acme-dep");
+        std::fs::create_dir_all(&dep_dir).unwrap_or_else(|e| panic!("mkdir dep: {e}"));
+        std::fs::write(
+            dep_dir.join("plugin.json"),
+            r#"{"name":"acme.dep","version":"1.0.0","title":"Dep","description":"Depends on canvas.","requires":["srx.canvas"]}"#,
+        )
+        .unwrap_or_else(|e| panic!("write dep manifest: {e}"));
+
         let _srxd = ChildGuard(
             Command::new(&srxd_bin)
                 .args([
@@ -610,6 +618,39 @@ mod unix_roam_relay_tests {
             h.starts_with("HTTP/1.1 200 OK") && b.contains("\"status\":\"submitted\""),
             "inbox submit failed: {h} {b}"
         );
+
+        // 16. Dependency graph refuses acme.dep while srx.canvas is Off (from step 13), then restores Active
+        let (h, b) = http_get_host(port, "/api/v1/roam/plugins", "localhost", root_token).await;
+        assert!(h.starts_with("HTTP/1.1 200 OK"), "{h} {b}");
+        let pj_off: Value = serde_json::from_str(&b).unwrap_or_default();
+        let dep_off = pj_off["plugins"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|p| p["name"] == "acme.dep"))
+            .unwrap_or(&Value::Null);
+        assert_eq!(dep_off["verdict"], 3, "expected acme.dep Refused: {dep_off}");
+        assert!(
+            dep_off["reason"]
+                .as_str()
+                .unwrap_or("")
+                .contains("srx.canvas"),
+            "expected reason naming srx.canvas: {dep_off}"
+        );
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/plugins/toggle",
+            root_token,
+            r#"{"name":"srx.canvas","enabled":true,"is_tv_kiosk":false}"#,
+        )
+        .await;
+        assert!(h.starts_with("HTTP/1.1 200 OK"), "{h} {b}");
+        let (h, b) = http_get_host(port, "/api/v1/roam/plugins", "localhost", root_token).await;
+        assert!(h.starts_with("HTTP/1.1 200 OK"), "{h} {b}");
+        let pj_on: Value = serde_json::from_str(&b).unwrap_or_default();
+        let dep_on = pj_on["plugins"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|p| p["name"] == "acme.dep"))
+            .unwrap_or(&Value::Null);
+        assert_eq!(dep_on["verdict"], 0, "expected acme.dep Active: {dep_on}");
 
         shutdown.notify_waiters();
         let _ = srv.await;

@@ -1844,6 +1844,49 @@ class GatewayClient(
         return postRaw("/api/v1/roam/search", body)
     }
 
+    fun redeemRoamInvite(slug: String, principalId: String): String {
+        ensureWritable()
+        val body = JSONObject()
+            .put("place_id", "global")
+            .put("principal_id", principalId)
+            .put("principal_kind", "User")
+            .put("role", 2)
+            .put("invite_slug", slug)
+            .put("is_tv_kiosk", false)
+        return postRaw("/api/v1/roam/invites/redeem", body)
+    }
+
+    fun createRoamInboxRequest(title: String, kind: Int = 0, placeId: String = "global"): String {
+        ensureWritable()
+        val body = JSONObject()
+            .put("request_id", "")
+            .put("decision", "create")
+            .put("title", title)
+            .put("kind", kind)
+            .put("place_id", placeId)
+            .put("is_tv_kiosk", false)
+        return postRaw("/api/v1/roam/inbox/respond", body)
+    }
+
+    fun fetchRoamPresence(sessionId: String = "default"): String {
+        val body = JSONObject().put("session_id", sessionId)
+        return postRaw("/api/v1/roam/presence", body)
+    }
+
+    fun fetchRoamDocs(doc: String, outline: Boolean = false): RoamDocsRespDto {
+        val body = JSONObject().put("doc", doc).put("outline", outline)
+        return RoamDocsRespDto.fromJson(JSONObject(postRaw("/api/v1/roam/docs", body)))
+    }
+
+    fun handoffRoamSession(sessionId: String = "default", summary: String): String {
+        ensureWritable()
+        val body = JSONObject()
+            .put("session_id", sessionId)
+            .put("summary", summary)
+            .put("is_tv_kiosk", false)
+        return postRaw("/api/v1/roam/handoff", body)
+    }
+
     companion object {
         const val MAX_MEDIA_BLOB_BYTES: Int = 10 * 1024 * 1024
         private val FORBIDDEN_DELTA_CLOUD_HOSTS = listOf("delta.dev", "zed.dev", "zed.industries")

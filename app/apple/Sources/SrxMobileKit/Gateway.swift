@@ -2252,4 +2252,69 @@ public final class GatewayClient: @unchecked Sendable {
         }
         return []
     }
+
+    /// Redeems a scoped invite slug (`POST /api/v1/roam/invites/redeem`, blocked in TV kiosk mode).
+    public func redeemRoamInvite(slug: String, principalId: String) async throws -> Data {
+        try ensureWritable()
+        return try await postData(
+            "/api/v1/roam/invites/redeem",
+            body: [
+                "place_id": "global",
+                "principal_id": principalId,
+                "principal_kind": "User",
+                "role": 2,
+                "invite_slug": slug,
+                "is_tv_kiosk": false,
+            ]
+        )
+    }
+
+    /// Creates a pending Unified Request Inbox item (`POST /api/v1/roam/inbox/respond`, blocked in TV kiosk mode).
+    public func createRoamInboxRequest(title: String, kind: UInt8 = 0, placeId: String = "global") async throws -> Data {
+        try ensureWritable()
+        return try await postData(
+            "/api/v1/roam/inbox/respond",
+            body: [
+                "request_id": "",
+                "decision": "create",
+                "title": title,
+                "kind": kind,
+                "place_id": placeId,
+                "is_tv_kiosk": false,
+            ]
+        )
+    }
+
+    /// Fetches live Roam presence members (`POST /api/v1/roam/presence`).
+    public func fetchRoamPresence(sessionId: String = "default") async throws -> [RoamPresenceDto] {
+        let data = try await postData("/api/v1/roam/presence", body: ["session_id": sessionId])
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let arr = obj["members"],
+           let raw = try? JSONSerialization.data(withJSONObject: arr) {
+            return (try? decoder.decode([RoamPresenceDto].self, from: raw)) ?? []
+        }
+        return []
+    }
+
+    /// Reads plugin documentation outline or body (`POST /api/v1/roam/docs`).
+    public func fetchRoamDocs(doc: String, outline: Bool = false) async throws -> RoamDocsRespDto {
+        let data = try await postData(
+            "/api/v1/roam/docs",
+            body: ["doc": doc, "outline": outline]
+        )
+        return try decoder.decode(RoamDocsRespDto.self, from: data)
+    }
+
+    /// Creates a scrubbed transcript-preserving handoff (`POST /api/v1/roam/handoff`, blocked in TV kiosk mode).
+    public func handoffRoamSession(sessionId: String = "default", summary: String) async throws -> Data {
+        try ensureWritable()
+        return try await postData(
+            "/api/v1/roam/handoff",
+            body: [
+                "session_id": sessionId,
+                "summary": summary,
+                "is_tv_kiosk": false,
+            ]
+        )
+    }
 }

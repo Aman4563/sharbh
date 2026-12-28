@@ -87,7 +87,8 @@ pub use relay::{
 pub use report::{ReportPolicyError, authorize_report_submission, validate_report_draft};
 pub use roam::{
     RoamPolicyError, check_roam_a2a_dispatch, check_roam_elevation, is_roam_host_allowed,
-    resolve_roam_plugin_discovery, roam_role_allows_tick, sanitize_roam_handoff, scrub_roam_text,
+    enforce_roam_plugin_dependencies, resolve_roam_plugin_discovery, roam_role_allows_tick,
+    sanitize_roam_handoff, scrub_roam_text,
     validate_public_host_entry, validate_roam_plugin_manifest, validate_roam_plugin_name,
 };
 pub use secrets::{

@@ -4371,6 +4371,40 @@ pub fn dispatch_submitted_line(
                                     app.push_chat_line("[roam] usage: /plugins off <name>");
                                 }
                             }
+                            Some("info") => {
+                                if let Some(name) = parts.next() {
+                                    match b.roam_plugin_list() {
+                                        Ok(resp) => {
+                                            if let Some(p) =
+                                                resp.plugins.iter().find(|r| r.name == name)
+                                            {
+                                                app.push_chat_line(&format!(
+                                                    "[roam] {} [{:?} · {:?}] requires=[{}]",
+                                                    p.name,
+                                                    p.source,
+                                                    p.verdict,
+                                                    p.requires.join(", ")
+                                                ));
+                                                if let Some(reason) = p.reason.as_deref() {
+                                                    app.push_chat_line(&format!(
+                                                        "  reason: {reason}"
+                                                    ));
+                                                }
+                                                for w in &p.warnings {
+                                                    app.push_chat_line(&format!("  warning: {w}"));
+                                                }
+                                            } else {
+                                                app.push_chat_line(&format!(
+                                                    "[roam] plugin '{name}' not found"
+                                                ));
+                                            }
+                                        }
+                                        Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                    }
+                                } else {
+                                    app.push_chat_line("[roam] usage: /plugins info <name>");
+                                }
+                            }
                             _ => match b.roam_plugin_list() {
                                 Ok(resp) => app.push_chat_line(&format!(
                                     "[roam] plugins: active={} off={} shadowed={} refused={} total={}",
@@ -4908,6 +4942,167 @@ pub fn dispatch_submitted_line(
                                 Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                             },
                         },
+                        "/thing" => match parts.next() {
+                            Some("create") => {
+                                if let (Some(place_id), Some(kind_s), Some(mode_s)) =
+                                    (parts.next(), parts.next(), parts.next())
+                                {
+                                    let title = parts.collect::<Vec<_>>().join(" ");
+                                    if title.trim().is_empty() {
+                                        app.push_chat_line(
+                                            "[roam] usage: /thing create <place> <kind> <inherit|override|disable> <title>",
+                                        );
+                                    } else {
+                                        let kind = match kind_s.to_ascii_lowercase().as_str() {
+                                            "canvas" => srx_proto::RoamThingKind::Canvas,
+                                            "widget" => srx_proto::RoamThingKind::Widget,
+                                            "instructions" => {
+                                                srx_proto::RoamThingKind::Instructions
+                                            }
+                                            "session_defaults" | "session-defaults" => {
+                                                srx_proto::RoamThingKind::SessionDefaults
+                                            }
+                                            "coding_tools" | "coding-tools" => {
+                                                srx_proto::RoamThingKind::CodingTools
+                                            }
+                                            "provider" => srx_proto::RoamThingKind::Provider,
+                                            "ssh_host" | "ssh-host" => {
+                                                srx_proto::RoamThingKind::SshHost
+                                            }
+                                            "mcp_server" | "mcp-server" => {
+                                                srx_proto::RoamThingKind::McpServer
+                                            }
+                                            "a2a_policy" | "a2a-policy" => {
+                                                srx_proto::RoamThingKind::A2aPolicy
+                                            }
+                                            _ => srx_proto::RoamThingKind::Document,
+                                        };
+                                        let inherit_mode = match mode_s.to_ascii_lowercase().as_str()
+                                        {
+                                            "override" | "override_here" | "override-here" => {
+                                                srx_proto::RoamInheritMode::OverrideHere
+                                            }
+                                            "disable" | "disable_here" | "disable-here" => {
+                                                srx_proto::RoamInheritMode::DisableHere
+                                            }
+                                            _ => srx_proto::RoamInheritMode::Inherit,
+                                        };
+                                        let slug: String = title
+                                            .to_ascii_lowercase()
+                                            .chars()
+                                            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                                            .collect();
+                                        let thing_id = format!(
+                                            "thing-{}",
+                                            if slug.is_empty() { "item" } else { &slug }
+                                        );
+                                        match b.roam_thing_upsert(&srx_proto::RoamThingDto {
+                                            thing_id,
+                                            place_id: place_id.to_owned(),
+                                            kind,
+                                            inherit_mode,
+                                            title,
+                                            payload_json: "{}".to_owned(),
+                                            updated_ns: 0,
+                                        }) {
+                                            Ok(t) => app.push_chat_line(&format!(
+                                                "[roam] thing saved {} on {} ({:?}, {:?})",
+                                                t.thing_id, t.place_id, t.kind, t.inherit_mode
+                                            )),
+                                            Err(e) => {
+                                                app.push_chat_line(&format!("[roam] error: {e}"))
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    app.push_chat_line(
+                                        "[roam] usage: /thing create <place> <kind> <inherit|override|disable> <title>",
+                                    );
+                                }
+                            }
+                            target => {
+                                let pid = target.unwrap_or("global");
+                                match b.roam_place_list(&srx_proto::RoamPlaceListReq {
+                                    include_archived: false,
+                                    include_config_things: true,
+                                    limit: 200,
+                                }) {
+                                    Ok(resp) => {
+                                        let resolved = srx_kit::roam::resolve_inherited_things(
+                                            &resp.places,
+                                            &resp.things,
+                                            pid,
+                                        );
+                                        app.push_chat_line(&format!(
+                                            "[roam] effective things for {pid}: {}",
+                                            resolved.len()
+                                        ));
+                                        for rt in resolved.iter().take(12) {
+                                            let inh = rt
+                                                .inherited_from
+                                                .as_deref()
+                                                .map(|p| format!(" [inherited from {p}]"))
+                                                .unwrap_or_default();
+                                            app.push_chat_line(&format!(
+                                                "  {} ({:?}, {:?}){inh}",
+                                                rt.thing.title, rt.thing.kind, rt.thing.inherit_mode
+                                            ));
+                                        }
+                                    }
+                                    Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                }
+                            }
+                        },
+                        "/presence" => {
+                            let sid = parts.next().unwrap_or("default").to_owned();
+                            match b.roam_presence_sync(&srx_proto::RoamPresenceSyncReq {
+                                session_id: sid,
+                                member: None,
+                            }) {
+                                Ok(resp) => {
+                                    app.push_chat_line(&format!(
+                                        "[roam] presence session={} count={}",
+                                        resp.session_id,
+                                        resp.members.len()
+                                    ));
+                                    for m in resp.members.iter().take(12) {
+                                        app.push_chat_line(&format!(
+                                            "  {} ({:?})",
+                                            m.display_name, m.role
+                                        ));
+                                    }
+                                }
+                                Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                            }
+                        }
+                        "/roam-handoff" => {
+                            if let Some(sid) = parts.next() {
+                                let summary = parts.collect::<Vec<_>>().join(" ");
+                                if summary.trim().is_empty() {
+                                    app.push_chat_line(
+                                        "[roam] usage: /roam-handoff <session_id> <summary>",
+                                    );
+                                } else {
+                                    match b.roam_handoff_reset(&srx_proto::RoamHandoffResetReq {
+                                        session_id: sid.to_owned(),
+                                        summary,
+                                        is_tv_kiosk: false,
+                                    }) {
+                                        Ok(resp) => app.push_chat_line(&format!(
+                                            "[roam] handoff saved session={} bytes={} redacted={}",
+                                            resp.session_id,
+                                            resp.scrubbed_bytes,
+                                            resp.secrets_redacted
+                                        )),
+                                        Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                    }
+                                }
+                            } else {
+                                app.push_chat_line(
+                                    "[roam] usage: /roam-handoff <session_id> <summary>",
+                                );
+                            }
+                        }
                         "/search-msg" => {
                             let query = parts.collect::<Vec<_>>().join(" ");
                             if query.is_empty() {

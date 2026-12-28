@@ -3250,3 +3250,25 @@ public struct RoamMessageHitDto: Identifiable, Codable, Equatable, Sendable {
         case snippet
     }
 }
+
+/// One live Roam participant from `/api/v1/roam/presence`.
+public struct RoamPresenceDto: Identifiable, Codable, Equatable, Sendable {
+    public let principalId: String
+    public let displayName: String
+    public let isAgent: Bool
+    public let role: UInt8
+    public var id: String { principalId }
+
+    enum CodingKeys: String, CodingKey {
+        case principalId = "principal_id"
+        case displayName = "display_name"
+        case isAgent = "is_agent"
+        case role
+    }
+}
+
+/// Documentation response payload from `/api/v1/roam/docs`.
+public struct RoamDocsRespDto: Codable, Equatable, Sendable {
+    public let headings: [String]
+    public let body: String
+}

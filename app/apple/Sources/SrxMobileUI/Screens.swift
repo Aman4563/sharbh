@@ -3131,6 +3131,9 @@ public struct RoamSheetView: View {
     @State private var chatModeEnabled: Bool = false
     @State private var canvasNote: String = ""
     @State private var searchQuery: String = ""
+    @State private var inboxTitle: String = ""
+    @State private var redeemPrincipal: String = "mobile-user"
+    @State private var handoffSummary: String = ""
 
     public init(store: SharbhStore) {
         self.store = store
@@ -3209,7 +3212,7 @@ public struct RoamSheetView: View {
                             .font(.subheadline)
                     }
                 }
-                Text("Active view: \(selectedChip)")
+                Text("Active view: \(selectedChip) · Presence: \(store.roamPresence.count)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -3219,6 +3222,9 @@ public struct RoamSheetView: View {
                         Text("/r/\(inv.slug) (\(inv.usedCount)/\(inv.maxUses))").font(.caption)
                         Spacer()
                         if !store.client.tvKiosk {
+                            Button("Redeem") {
+                                Task { await store.redeemRoamInvite(slug: inv.slug, principalId: redeemPrincipal) }
+                            }
                             Button("Revoke") {
                                 Task { await store.revokeRoamInvite(inviteId: inv.inviteId) }
                             }
@@ -3242,6 +3248,18 @@ public struct RoamSheetView: View {
                     }
                 }
                 if !store.client.tvKiosk {
+                    TextField("New inbox request", text: $inboxTitle)
+                    Button("Create Request") {
+                        let t = inboxTitle
+                        inboxTitle = ""
+                        Task { await store.createRoamInboxRequest(title: t) }
+                    }
+                    TextField("Handoff summary", text: $handoffSummary)
+                    Button("Save Handoff") {
+                        let s = handoffSummary
+                        handoffSummary = ""
+                        Task { await store.handoffRoamSession(summary: s) }
+                    }
                     Button("Create Participant Invite") {
                         Task { await store.createRoamInvite() }
                     }
@@ -3265,6 +3283,9 @@ public struct RoamSheetView: View {
                             Text(plugin.name).font(.caption2).foregroundStyle(.secondary)
                         }
                         Spacer()
+                        Button("Docs") {
+                            Task { await store.loadRoamDoc(doc: plugin.name, outline: false) }
+                        }
                         if plugin.required {
                             Text("Required").font(.caption2)
                         } else if !store.client.tvKiosk {
@@ -3272,6 +3293,12 @@ public struct RoamSheetView: View {
                                 Task { await store.toggleRoamPlugin(name: plugin.name, enabled: !plugin.enabled) }
                             }
                         }
+                    }
+                }
+                if let doc = store.roamDocPreview {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(store.roamDocTitle ?? "Docs").font(.caption).bold()
+                        Text(String(doc.body.prefix(400))).font(.caption2)
                     }
                 }
             }

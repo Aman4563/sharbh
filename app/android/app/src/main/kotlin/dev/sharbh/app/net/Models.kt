@@ -3009,3 +3009,32 @@ data class RoamMessageHitDto(
         )
     }
 }
+
+data class RoamPresenceDto(
+    val principalId: String,
+    val displayName: String,
+    val isAgent: Boolean,
+    val role: Int,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = RoamPresenceDto(
+            principalId = json.optString("principal_id"),
+            displayName = json.optString("display_name"),
+            isAgent = json.optBoolean("is_agent", false),
+            role = json.optInt("role", 1),
+        )
+    }
+}
+
+data class RoamDocsRespDto(
+    val headings: List<String>,
+    val body: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): RoamDocsRespDto {
+            val arr = json.optJSONArray("headings") ?: JSONArray()
+            val headings = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotEmpty) }
+            return RoamDocsRespDto(headings = headings, body = json.optString("body"))
+        }
+    }
+}

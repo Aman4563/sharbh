@@ -96,6 +96,9 @@ public final class SharbhStore: ObservableObject {
     @Published public var roamOnboarding: RoamOnboardingDto?
     @Published public var roamCanvasOps: [RoamCanvasOpDto] = []
     @Published public var roamSearchHits: [RoamMessageHitDto] = []
+    @Published public var roamPresence: [RoamPresenceDto] = []
+    @Published public var roamDocPreview: RoamDocsRespDto?
+    @Published public var roamDocTitle: String?
 
     public var pendingDeviceApprovalCount: Int {
         pairs.filter { !$0.revoked && !$0.approved }.count
@@ -1593,6 +1596,7 @@ public final class SharbhStore: ObservableObject {
             roamInbox = try await client.fetchRoamInbox()
             roamInvites = try await client.fetchRoamInvites()
             roamStepsInfo = try? await client.fetchRoamStepsInfo()
+            roamPresence = (try? await client.fetchRoamPresence()) ?? []
             let pluginsData = try await client.fetchRoamPlugins()
             if let obj = try? JSONSerialization.jsonObject(with: pluginsData) as? [String: Any],
                let arr = obj["plugins"],
@@ -1703,6 +1707,47 @@ public final class SharbhStore: ObservableObject {
     public func searchRoamMessages(query: String) async {
         do {
             roamSearchHits = try await client.searchRoamMessages(query: query)
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func redeemRoamInvite(slug: String, principalId: String) async {
+        guard !client.tvKiosk, !slug.isEmpty, !principalId.isEmpty else { return }
+        do {
+            let _ = try await client.redeemRoamInvite(slug: slug, principalId: principalId)
+            orcaNotice = "Redeemed /r/\(slug)"
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func createRoamInboxRequest(title: String, placeId: String = "global") async {
+        guard !client.tvKiosk, !title.isEmpty else { return }
+        do {
+            let _ = try await client.createRoamInboxRequest(title: title, placeId: placeId)
+            orcaNotice = "Created inbox request."
+            await refreshRoam()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func loadRoamDoc(doc: String, outline: Bool = false) async {
+        do {
+            roamDocPreview = try await client.fetchRoamDocs(doc: doc, outline: outline)
+            roamDocTitle = doc
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func handoffRoamSession(summary: String) async {
+        guard !client.tvKiosk, !summary.isEmpty else { return }
+        do {
+            let _ = try await client.handoffRoamSession(summary: summary)
+            orcaNotice = "Saved Roam handoff."
         } catch {
             lastErrorMessage = error.localizedDescription
         }

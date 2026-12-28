@@ -2303,6 +2303,14 @@ impl DaemonBridge {
     }
 
     #[cfg(unix)]
+    pub fn roam_presence_sync(
+        &self,
+        req: &srx_proto::RoamPresenceSyncReq,
+    ) -> Result<srx_proto::RoamPresenceSyncResp, String> {
+        self.call_json(srx_proto::CMD_ROAM_PRESENCE_SYNC, req)
+    }
+
+    #[cfg(unix)]
     pub fn thread_archive(
         &self,
         req: &srx_proto::ThreadArchiveReq,
