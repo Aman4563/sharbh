@@ -7,11 +7,13 @@ mod engine;
 pub mod gate;
 pub mod gateway;
 pub mod hub;
+pub mod local_rules;
 mod paths;
 pub mod quorum;
 pub mod relay;
 pub mod report;
 pub mod roam;
+pub mod scrub;
 mod secrets;
 pub mod sigstore;
 
@@ -59,6 +61,11 @@ pub use hub::{
     validate_wasi_capability_proof, verify_dsse_threshold, verify_single_dsse_ed25519,
     verify_static_hub_snapshot, verify_wasi_plugin_capability_proof,
 };
+pub use local_rules::{
+    LocalRuleError, MAX_LOCAL_RULE_ID_BYTES, MAX_LOCAL_RULE_PATTERN_BYTES,
+    is_local_rule_storage_isolated, promote_local_rule_two_halves, quarantine_local_rule,
+    validate_local_rule_draft,
+};
 pub use paths::{
     ActorPrincipal, FileMeta, PathCheckFs, PathPolicyError, TRANSIENT_GIT_RELPATH_ALLOWLIST,
     is_allowlisted_transient_git_relpath, is_blob_pointer_path, is_protected_path,
@@ -91,6 +98,7 @@ pub use roam::{
     roam_role_allows_tick, sanitize_roam_handoff, scrub_roam_text, validate_public_host_entry,
     validate_roam_plugin_manifest, validate_roam_plugin_name,
 };
+pub use scrub::{REDACTED_MARKER, scrub_text_value, strip_control_and_bidi};
 pub use secrets::{
     BrokerSecretRef, BrokerSecretRefError, LinearSecretMatcher, MAX_BROKER_REF_BYTES,
     PolicySecretBytes, ScrubStatus, SecretMatcher, parse_broker_secret_ref,
