@@ -2156,12 +2156,12 @@ CI executes every gate below before any commit lands on `main`.
 ### 5.7 Desktop Workbench Chat Stream Wire Contracts ([workbench.md](../design/workbench.md))
 
 * **Capability and worker ID:** `CapFlags::CHAT_STREAM_V1 = 1 << 41` (after `PROTOCOL_WAVE2_V1 = 1 << 40`); `WORKER_ID_CHAT_AGENT_BYTES = 0x0194_0000_0000_7000_8000_0000_0000_0009`.
-* **Reuse rule:** Reuse `0x0087` (prompt), `0x0089` (interrupt), `0x0094` (auth ref), and `0x00CE` (push subscribe). Add one client opcode (`0x00F1`) and four worker opcodes (`0x0350..=0x0353`).
+* **Reuse rule:** Reuse `0x0087` (prompt), `0x0089` (interrupt), `0x0094` (auth ref), and `0x00CE` (push subscribe). Add one client opcode (`0x00F3`) and four worker opcodes (`0x0350..=0x0353`).
 * **Bounds and error contract:** `TOOL_OUTPUT_CAS_SPILL_BYTES = 4_096`, `CHAT_EVENT_REPLAY_RING_CAP = 256`, and `CHAT_INLINE_PROMPT_MAX_BYTES = 48 * 1024`. `EXT_TAG_TRACE_CTX` stays solely in `RpcEnvelope::ext_bytes`.
 
 | Opcode | Name | Direction | Notes |
 | :--- | :--- | :--- | :--- |
-| `0x00F1` | `CMD_CHAT_BACKEND_LIST` | `client -> srxd` | Lists loopback models, `keychain://` profiles, and allowlisted `ACP` binaries (`<= 150 ms`, zero HTTP/exec). |
+| `0x00F3` | `CMD_CHAT_BACKEND_LIST` | `client -> srxd` | Lists loopback models, `keychain://` profiles, and allowlisted `ACP` binaries (`<= 150 ms`, zero HTTP/exec). |
 | `0x0350` | `CMD_CHAT_WORKER_REGISTER` | `srx-agent -> srxd` | Registers `WORKER_ID_CHAT_AGENT` capabilities and session scope (`Lane::Relay`). |
 | `0x0351` | `CMD_CHAT_WORKER_TURN_START` | `srxd -> srx-agent` | Starts one confined turn against `srx-llm`, `srx-proxy`, or `ACP`. |
 | `0x0352` | `CMD_CHAT_WORKER_TURN_STOP` | `srxd -> srx-agent` | Interrupts an active turn and reaps child process groups. |

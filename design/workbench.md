@@ -187,7 +187,7 @@ flowchart LR
 
 ### 2. Canonical Wire Protocol and Off-Thread Push Streaming
 
-Reuse existing opcodes and add only one client opcode (`0x00F1`) plus one capability flag (`CapFlags::CHAT_STREAM_V1 = 1 << 41` after `PROTOCOL_WAVE2_V1 = 1 << 40`). Mirror all new opcodes in `rpc_kind` inside `crates/srx-proto/src/version.rs`. Carry `EXT_TAG_TRACE_CTX` (`0x0001`, 24 bytes) solely in `RpcEnvelope::ext_bytes` (never duplicated inside DTO payloads).
+Reuse existing opcodes and add only one client opcode (`0x00F3`) plus one capability flag (`CapFlags::CHAT_STREAM_V1 = 1 << 41` after `PROTOCOL_WAVE2_V1 = 1 << 40`). Mirror all new opcodes in `rpc_kind` inside `crates/srx-proto/src/version.rs`. Carry `EXT_TAG_TRACE_CTX` (`0x0001`, 24 bytes) solely in `RpcEnvelope::ext_bytes` (never duplicated inside DTO payloads).
 
 #### Client-Plane Opcodes (`SocketPlane::Client`)
 
@@ -197,7 +197,7 @@ Reuse existing opcodes and add only one client opcode (`0x00F1`) plus one capabi
 | `0x0089` | `CMD_CHAT_INTERRUPT` | `Client -> srxd` | `Client` | Reused | JSON. Cancels an active `turn_id` and interrupts the worker or `ACP` child. |
 | `0x0094` | `CMD_AUTH_PROVIDER` | `Client -> srxd` | `Client` | Reused | JSON. Registers or removes an opaque `keychain://<service>/<account>` URI. Never carries raw secrets. |
 | `0x00CE` | `CMD_EVENTS_SUBSCRIBE` | `Client -> srxd` | `Client` | Reused | JSON. Subscribes to `"chat"` and `"approval"` topics on one push reader thread with a `256`-event replay ring and `SnapshotReset` resync. |
-| `0x00F1` | `CMD_CHAT_BACKEND_LIST` | `Client -> srxd` | `Client` | New | JSON. Lists local loopback models, registered `keychain://` profiles, and allowlisted `ACP` binaries. |
+| `0x00F3` | `CMD_CHAT_BACKEND_LIST` | `Client -> srxd` | `Client` | New | JSON. Lists local loopback models, registered `keychain://` profiles, and allowlisted `ACP` binaries. |
 
 * **`64 KiB` client cap rule:** `SocketPlane::Client` rejects payloads above `64 KiB` (`INLINE_PAYLOAD_CAP`). `srx-ui` sends prompts `<= 48 KiB` inline inside `CMD_CHAT_PROMPT`. For prompts `> 48 KiB` and `<= 256 KiB`, `srx-ui` writes the UTF-8 payload to the local `CAS` store and transmits the `ContentDigest` handle.
 * **`CMD_CHAT_BACKEND_LIST` safety:** `srxd` makes zero HTTP requests and executes zero external binaries before consent. It uses `srx_sys::LoopbackPortScanner` plus `listener_pid_for_port` UID verification within a `150 ms` deadline, and `srx_sys::resolve_helper_bin` path checks only.
@@ -299,7 +299,7 @@ Keep `workbench-layout.v2.json` unchanged on disk for per-repository geometry. D
 * **Run cloud TLS inside `srxd`:** Rejected because `srxd` forbids LLM and TLS linkage (`< 50 MiB` idle RSS) and `srx-proxy` already owns `rustls` and `PinnedAllowRule`.
 * **Add `srx-sys/src/keychain.rs` or route raw secrets via `0x00D9`:** Rejected because `srx-sys` enforces `#![forbid(unsafe_code)]`, routing raw secrets through `srxd` breaks zero-secret isolation, and multi-binary Keychain access triggers repeated macOS ACL prompts.
 * **Create `workbench-layout.v3.json` with migration code:** Rejected because moving four user-global fields to `~/.config/srx/config.toml` leaves zero new per-repository layout fields and preserves `workbench-layout.v2.json` unchanged.
-* **Mint five new opcodes `0x00F1..=0x00D9`:** Rejected because `0x0087`, `0x0089`, `0x0094`, and `0x00CE` already cover prompt, interrupt, auth ref, and push subscribe; only `CMD_CHAT_BACKEND_LIST` (`0x00F1`) is missing.
+* **Mint five new opcodes `0x00F3..=0x00F7`:** Rejected because `0x0087`, `0x0089`, `0x0094`, and `0x00CE` already cover prompt, interrupt, auth ref, and push subscribe; only `CMD_CHAT_BACKEND_LIST` (`0x00F3`) is missing.
 * **Use `gpui::uniform_list` or a parallel `HeightIndex`:** Rejected because `uniform_list` clips variable-height Markdown blocks, and `gpui::list` (`ListState`) already manages variable heights natively.
 * **Link the 22-crate `anomalyco/rune` workspace or port `rune-motion`/`rune-justify`:** Rejected because `deny.toml` denies unknown git dependencies, fat-LTO builds cost excessive time and RAM, and Phase 1 requires zero speculative motion or justification ports.
 * **Dedicated `32 px` horizontal tab sub-strip:** Rejected because integrated horizontal tabs inside the `40 px` top bar save vertical viewport height while keeping a `>= 80 px` drag corridor.
@@ -372,9 +372,9 @@ Milestone 1 freezes the wire contract, mock echo seam, and `BackendDriver` trait
 
 1. [crates/srx-proto/src/version.rs](../crates/srx-proto/src/version.rs) (Modify)
    * Add `CapFlags::CHAT_STREAM_V1 = 1 << 41` after `PROTOCOL_WAVE2_V1 = 1 << 40`.
-   * Mirror `CMD_CHAT_BACKEND_LIST` (`0x00F1`) and worker opcodes `0x0350..=0x0353` in `rpc_kind`.
+   * Mirror `CMD_CHAT_BACKEND_LIST` (`0x00F3`) and worker opcodes `0x0350..=0x0353` in `rpc_kind`.
 2. [crates/srx-proto/src/daemon_rpc.rs](../crates/srx-proto/src/daemon_rpc.rs) (Modify)
-   * Reuse `0x0087`, `0x0089`, `0x0094`, and `0x00CE`; add only `CMD_CHAT_BACKEND_LIST` (`0x00F1`).
+   * Reuse `0x0087`, `0x0089`, `0x0094`, and `0x00CE`; add only `CMD_CHAT_BACKEND_LIST` (`0x00F3`).
    * Add worker opcodes `0x0350..=0x0353` for `WORKER_ID_CHAT_AGENT`.
    * Define `TOOL_OUTPUT_CAS_SPILL_BYTES: usize = 4_096` and closed `ChatErrorCode` enum.
    * Keep `EXT_TAG_TRACE_CTX` solely in `RpcEnvelope::ext_bytes`.
@@ -393,13 +393,13 @@ Milestone 1 freezes the wire contract, mock echo seam, and `BackendDriver` trait
    * Wire `BrokerSecretResolver` to `keychain://` with signed `X-Srx-Declassification-Receipt` `credential_slot` binding.
    * Add Anthropic (`anthropic-version`), OpenAI, Google (`x-goog-api-key`), and OpenRouter (`provider.data_collection = "deny"`) routes.
    * Emit explicit SSE timeout and truncation error frames (`SseIdleTimeout`, `SseMaxDuration`).
-6. [crates/srx-agent/Cargo.toml](../crates/srx-agent/Cargo.toml), `crates/srx-agent/src/acp_client.rs` (Create), [crates/srx-agent/src/lib.rs](../crates/srx-agent/src/lib.rs), and [crates/srx-agent/src/main.rs](../crates/srx-agent/src/main.rs) (Modify)
+6. [crates/srx-agent/Cargo.toml](../crates/srx-agent/Cargo.toml), `crates/srx-agent/src/acp_worker.rs` (Create; coexists alongside Wave 1B `acp_client.rs`), [crates/srx-agent/src/lib.rs](../crates/srx-agent/src/lib.rs), and [crates/srx-agent/src/main.rs](../crates/srx-agent/src/main.rs) (Modify)
    * Depend directly on `srx-sandbox-sys` (not `srx-sandbox`) and enable tokio feature `"process"`.
    * Execute native turns against unchanged `srx-llm serve` (`AirgapLocal`) or `srx-proxy` (cloud APIs).
    * Spill tool outputs above `4_096` bytes to local `CAS`.
    * Confine `ACP` children to worktree RW with per-CLI allowlists, `session/request_permission -> SafetyCapsule`, max `2` children, and `60 s` reap via `terminate_process_group`.
 7. [crates/srxd/src/lib.rs](../crates/srxd/src/lib.rs), [crates/srxd/src/server.rs](../crates/srxd/src/server.rs), [crates/srxd/src/rpc_lanes.rs](../crates/srxd/src/rpc_lanes.rs), [crates/srxd/src/sup.rs](../crates/srxd/src/sup.rs), and [crates/srxd/src/opencode.rs](../crates/srxd/src/opencode.rs) (Modify)
-   * Register `0x00F1` and worker opcodes `0x0350..=0x0353` in `server.rs` and `rpc_lanes.rs`.
+   * Register `0x00F3` and worker opcodes `0x0350..=0x0353` in `server.rs` and `rpc_lanes.rs`.
    * Supervise lazy `srx-agent`, `srx-proxy`, and `srx-llm` workers with `60 s` idle reap and key-reload restarts.
    * Implement `CMD_CHAT_BACKEND_LIST` using `LoopbackPortScanner`, `listener_pid_for_port` UID checks (`<= 150 ms`), and `resolve_helper_bin`.
    * Back `CMD_EVENTS_SUBSCRIBE` (`0x00CE`) with a `256`-event replay ring and `SnapshotReset`.
@@ -459,7 +459,7 @@ Milestone 1 freezes the wire contract, mock echo seam, and `BackendDriver` trait
 16. [design/opencode.md](./opencode.md), [design/t3code.md](./t3code.md), [design/zed.md](./zed.md), [design/shell.md](./shell.md), [design/antigravity.md](./antigravity.md), [specs/surfaces.md](../specs/surfaces.md), [specs/proto.md](../specs/proto.md), and [design/README.md](./README.md) (Modify)
     * Remove contradictory `shell-layout.v2.json`, stale opcodes, and conflicting rail rules from companion docs.
     * Reconcile `specs/surfaces.md` §3.7 `Cmd+K` precedence and remove duplicate §6.5/§6.6 headings.
-    * Register `CMD_CHAT_BACKEND_LIST` (`0x00F1`), `CapFlags::CHAT_STREAM_V1`, and `0x0350..=0x0353` in `specs/proto.md`.
+    * Register `CMD_CHAT_BACKEND_LIST` (`0x00F3`), `CapFlags::CHAT_STREAM_V1`, and `0x0350..=0x0353` in `specs/proto.md`.
     * Add `srx-docgen` retired-token lint rules and update [design/README.md](./README.md).
 17. [crates/srx-ui/src/gpui/tests.rs](../crates/srx-ui/src/gpui/tests.rs), [crates/srx-ui/tests/live_desktop.rs](../crates/srx-ui/tests/live_desktop.rs), [crates/srx-drive/Cargo.toml](../crates/srx-drive/Cargo.toml), [crates/srx-drive/src/lib.rs](../crates/srx-drive/src/lib.rs), and [crates/srx-drive/tests/drive.rs](../crates/srx-drive/tests/drive.rs) (Modify)
     * Update stale selector tests while keeping all `INV-SURF-10`, `VER-SURF-27`, `INV-SURF-02`, and `Dormant0Hz` assertions.

@@ -1100,7 +1100,7 @@ impl DaemonRuntime {
         Ok(true)
     }
 
-    /// Probes local loopback engines, stored `keychain://` refs, and allowlisted ACP CLIs (`0x00F1`).
+    /// Probes local loopback engines, stored `keychain://` refs, and allowlisted ACP CLIs (`0x00F3`).
     ///
     /// Makes zero HTTP calls and executes zero external binaries before consent, capped at `150 ms`.
     pub fn handle_chat_backend_list(&self) -> Result<srx_proto::ChatBackendListResp, DaemonError> {
