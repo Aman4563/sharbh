@@ -615,7 +615,7 @@ mod unix_tui_opencode_tests {
         let w9_aid = w9_rows[0].annotation_id.clone();
         assert!(!w9_aid.is_empty());
         assert_eq!(w9_rows[0].line_start, 42);
-        assert!(!w9_rows[0].author.is_empty());
+        assert_eq!(w9_rows[0].author, "tui");
         assert!(
             !w9_rows[0]
                 .body

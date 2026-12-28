@@ -581,6 +581,7 @@ mod unix_ui_opencode_tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].annotation_id, aid);
         assert_eq!(rows[0].line_start, 17);
+        assert_eq!(rows[0].author, "desktop");
         assert!(!rows[0].resolved);
         assert!(
             !rows[0]

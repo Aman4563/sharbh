@@ -71,6 +71,7 @@ fn v9_to_v10_migration_creates_backup_and_supports_bindings_and_filters() -> Tes
         line_end: 12,
         line_blake3_prefix: [0x33u8; 8],
         trust_rank: 2,
+        author: "tui".to_owned(),
         body: "comment A".to_owned(),
         resolved: false,
         created_ns: 200,
@@ -85,6 +86,7 @@ fn v9_to_v10_migration_creates_backup_and_supports_bindings_and_filters() -> Tes
         line_end: 21,
         line_blake3_prefix: [0x44u8; 8],
         trust_rank: 2,
+        author: "desktop".to_owned(),
         body: "comment B".to_owned(),
         resolved: false,
         created_ns: 201,
@@ -96,9 +98,11 @@ fn v9_to_v10_migration_creates_backup_and_supports_bindings_and_filters() -> Tes
     assert_eq!(all.len(), 2);
     let by_sess = store.list_diff_annotations_filtered(Some("src/lib.rs"), Some(&sid_a), None)?;
     assert_eq!(by_sess.len(), 1);
+    assert_eq!(by_sess[0].author, "tui");
     assert_eq!(by_sess[0].body, "comment A");
     let by_wt = store.list_diff_annotations_filtered(None, None, Some("wt-beta"))?;
     assert_eq!(by_wt.len(), 1);
+    assert_eq!(by_wt[0].author, "desktop");
     assert_eq!(by_wt[0].body, "comment B");
 
     // Reopening a future schema version fails closed.

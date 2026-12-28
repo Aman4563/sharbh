@@ -1530,6 +1530,10 @@ impl KernelStore {
             "ALTER TABLE diff_annotations ADD COLUMN resolved INTEGER NOT NULL DEFAULT 0 CHECK (resolved IN (0, 1))",
             [],
         );
+        let _ = conn.execute(
+            "ALTER TABLE diff_annotations ADD COLUMN author TEXT NOT NULL DEFAULT 'reviewer'",
+            [],
+        );
         // Idempotent additive column upgrade for pre-existing `sessions` tables.
         let _ = conn.execute(
             "ALTER TABLE sessions ADD COLUMN title TEXT NOT NULL DEFAULT ''",
@@ -6184,6 +6188,7 @@ pub struct DiffAnnotationRow {
     pub line_end: u32,
     pub line_blake3_prefix: [u8; 8],
     pub trust_rank: u8,
+    pub author: String,
     pub body: String,
     pub resolved: bool,
     pub created_ns: i64,
@@ -6962,6 +6967,12 @@ impl KernelStore {
 
     /// Inserts one hash-anchored diff review comment into `diff_annotations` (`FF-047`).
     pub fn insert_diff_annotation(&self, row: &DiffAnnotationRow) -> Result<(), KernelError> {
+        let author = if row.author.trim().is_empty() {
+            "reviewer"
+        } else {
+            row.author.trim()
+        };
+        reject_secret_in_field("diff_annotations.author", author)?;
         reject_secret_in_field("diff_annotations.body", &row.body)?;
         let line_end = row.line_end.max(row.line_start.max(1));
         let line_start = row.line_start.max(1);
@@ -6970,8 +6981,8 @@ impl KernelStore {
             "INSERT INTO diff_annotations (
                 annotation_id, file_path, base_oid, line_start, line_end,
                 line_blake3_prefix, trust_rank, body, resolved, created_ns,
-                session_id, worktree_id
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                session_id, worktree_id, author
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 row.annotation_id.as_slice(),
                 row.file_path,
@@ -6985,6 +6996,7 @@ impl KernelStore {
                 row.created_ns,
                 row.session_id.as_ref().map(|s| s.as_slice()),
                 row.worktree_id.as_deref(),
+                author,
             ],
         )
         .map_err(|e| KernelError::Storage(format!("insert_diff_annotation: {e}")))?;
@@ -7026,7 +7038,7 @@ impl KernelStore {
         let mut out = Vec::new();
         let sql = "SELECT annotation_id, file_path, base_oid, line_start, line_end,
                           line_blake3_prefix, trust_rank, body, resolved, created_ns,
-                          session_id, worktree_id
+                          session_id, worktree_id, author
                    FROM diff_annotations
                    WHERE (?1 IS NULL OR file_path = ?1)
                      AND (?2 IS NULL OR session_id = ?2)
@@ -7053,12 +7065,13 @@ impl KernelStore {
                         r.get::<_, i64>(9)?,
                         r.get::<_, Option<Vec<u8>>>(10)?,
                         r.get::<_, Option<String>>(11)?,
+                        r.get::<_, String>(12)?,
                     ))
                 },
             )
             .map_err(|e| KernelError::Storage(format!("query list_diff_annotations: {e}")))?;
         for item in rows {
-            let (aid, fp, oid, ls, le, prefix, rank, body, resolved, created_ns, sid, wid) =
+            let (aid, fp, oid, ls, le, prefix, rank, body, resolved, created_ns, sid, wid, author) =
                 item.map_err(|e| KernelError::Storage(format!("row list_diff_annotations: {e}")))?;
             out.push(DiffAnnotationRow {
                 annotation_id: bytes_to_arr16(&aid)?,
@@ -7068,6 +7081,7 @@ impl KernelStore {
                 line_end: u32::try_from(le.max(1)).unwrap_or(1),
                 line_blake3_prefix: bytes_to_arr8(&prefix)?,
                 trust_rank: u8::try_from(rank.clamp(0, 4)).unwrap_or(0),
+                author,
                 body,
                 resolved,
                 created_ns,
@@ -9751,6 +9765,7 @@ mod local_automation_tests {
             line_end: 8,
             line_blake3_prefix: [0x33; 8],
             trust_rank: 3,
+            author: "desktop".to_owned(),
             body: "Check bounds here.".to_owned(),
             resolved: false,
             created_ns: 240,
@@ -9758,7 +9773,9 @@ mod local_automation_tests {
             worktree_id: Some("wt-main".to_owned()),
         };
         store.insert_diff_annotation(&ann)?;
-        assert_eq!(store.list_diff_annotations(Some("src/lib.rs"))?.len(), 1);
+        let listed = store.list_diff_annotations(Some("src/lib.rs"))?;
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].author, "desktop");
         assert!(store.set_diff_annotation_resolved(ann.annotation_id, true)?);
         assert!(store.list_diff_annotations(Some("src/lib.rs"))?[0].resolved);
         assert!(store.set_diff_annotation_resolved(ann.annotation_id, false)?);

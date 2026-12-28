@@ -1389,6 +1389,12 @@ impl DaemonRuntime {
             ));
         }
         let body = scrub_text(req.body.trim());
+        let scrubbed_author = scrub_text(req.author.trim());
+        let author: String = if scrubbed_author.trim().is_empty() {
+            "reviewer".to_owned()
+        } else {
+            scrubbed_author.trim().chars().take(64).collect()
+        };
         let oid = sha256_bytes(req.content_hash.as_bytes());
         let b3 = blake3::hash(
             format!("{}:{}:{}", req.file_path, req.line_start, req.content_hash).as_bytes(),
@@ -1410,6 +1416,7 @@ impl DaemonRuntime {
             line_end: req.line_end.max(req.line_start.max(1)),
             line_blake3_prefix: prefix,
             trust_rank: 3,
+            author: author.clone(),
             body: body.clone(),
             resolved: false,
             created_ns: now_ns,
@@ -1430,7 +1437,7 @@ impl DaemonRuntime {
             line_end: row.line_end,
             line_blake3_prefix_hex: hex_encode(&row.line_blake3_prefix),
             trust_rank: row.trust_rank,
-            author: req.author.clone(),
+            author,
             body,
             created_ns: now_ns,
             resolved: false,
@@ -1472,7 +1479,7 @@ impl DaemonRuntime {
                 line_end: r.line_end,
                 line_blake3_prefix_hex: hex_encode(&r.line_blake3_prefix),
                 trust_rank: r.trust_rank,
-                author: "reviewer".to_owned(),
+                author: r.author,
                 body: r.body,
                 created_ns: r.created_ns,
                 resolved: r.resolved,
