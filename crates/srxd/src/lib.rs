@@ -27,6 +27,7 @@ pub mod server;
 mod shell;
 pub mod spaces;
 pub mod sup;
+pub mod viewport;
 
 pub use pty_mgr::pty_utf8_carry_flushes_total;
 pub use srx_proto::{CMD_SESSION_READ_V2, SessionReadV2Req, SessionReadV2Resp};
@@ -1150,6 +1151,7 @@ pub struct DaemonRuntime {
     opencode_revert_undo_stack: Mutex<BTreeMap<[u8; 16], Vec<Vec<srx_store::SessionNodeRow>>>>,
     index_worker: Mutex<index_worker::LazyIndexWorker>,
     inline_edit_sessions: Mutex<BTreeMap<String, InlineEditSessionState>>,
+    pub(crate) viewport_sessions: Mutex<viewport::ViewportSessionRegistry>,
 }
 
 struct InlineEditSessionState {
@@ -1573,6 +1575,7 @@ impl DaemonRuntime {
             opencode_revert_undo_stack: Mutex::new(BTreeMap::new()),
             index_worker: Mutex::new(index_worker::LazyIndexWorker::new(index_db_path)),
             inline_edit_sessions: Mutex::new(BTreeMap::new()),
+            viewport_sessions: Mutex::new(viewport::ViewportSessionRegistry::new()),
         })
     }
 
@@ -2231,7 +2234,8 @@ impl DaemonRuntime {
             | CapFlags::MORPH_FIDELITY_V2.bits()
             | CapFlags::ROAM_PARITY_V1.bits()
             | CapFlags::PTY_CURSOR_V1.bits()
-            | CapFlags::TEAM_SPACES_V1.bits(),
+            | CapFlags::TEAM_SPACES_V1.bits()
+            | CapFlags::BROWSER_VIEWPORT_V1.bits(),
     );
 
     /// Evaluates the two-step greeting for local IPC connections using [`Self::DAEMON_SUPPORTED_CAPS`].
@@ -4724,6 +4728,60 @@ impl DaemonRuntime {
             CMD_INLINE_EDIT_CANCEL => {
                 let req: InlineEditCancelReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_inline_edit_cancel(plane, &req)?)
+            }
+            srx_proto::CMD_VIEWPORT_SESSION_OPEN => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_VIEWPORT_SESSION_OPEN,
+                    ));
+                }
+                let req: srx_proto::ViewportSessionOpenReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_viewport_session_open(&req)?)
+            }
+            srx_proto::CMD_VIEWPORT_FRAME_PULL => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_VIEWPORT_FRAME_PULL,
+                    ));
+                }
+                let req: srx_proto::ViewportFramePullReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_viewport_frame_pull(&req)?)
+            }
+            srx_proto::CMD_VIEWPORT_INPUT_SEND => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_VIEWPORT_INPUT_SEND,
+                    ));
+                }
+                let req: srx_proto::ViewportInputSendReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_viewport_input_send(&req)?)
+            }
+            srx_proto::CMD_VIEWPORT_TAKEOVER_REQUEST => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_VIEWPORT_TAKEOVER_REQUEST,
+                    ));
+                }
+                let req: srx_proto::ViewportTakeoverReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_viewport_takeover_request(&req)?)
+            }
+            srx_proto::CMD_VIEWPORT_TAKEOVER_RESUME => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_VIEWPORT_TAKEOVER_RESUME,
+                    ));
+                }
+                let req: srx_proto::ViewportTakeoverResumeReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_viewport_takeover_resume(&req)?)
+            }
+            srx_proto::CMD_VIEWPORT_SESSION_CLOSE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(
+                        srx_proto::CMD_VIEWPORT_SESSION_CLOSE,
+                    ));
+                }
+                let req: srx_proto::ViewportSessionCloseReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_viewport_session_close(&req)?)
             }
             srx_proto::CMD_SPACE_CREATE => {
                 if plane == SocketPlane::Worker {

@@ -9,6 +9,7 @@ mod antigravity_cli;
 mod audit;
 mod blob;
 mod bots;
+mod browser;
 mod client;
 mod diag;
 mod doctor;
@@ -310,6 +311,11 @@ enum OrchCommands {
     Space {
         #[command(subcommand)]
         action: Box<spaces::SpaceAction>,
+    },
+    /// Manage split-tier interactive browser viewports via `srxd` (`ADR-0037`).
+    Browser {
+        #[command(subcommand)]
+        action: Box<browser::BrowserAction>,
     },
     /// List, inspect, or preview built-in Sharbh Trinity themes.
     Theme {
@@ -2141,6 +2147,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             OrchCommands::Space { action } => {
                 let use_json = cli.output_format.eq_ignore_ascii_case("json");
                 spaces::handle_space_command(*action, use_json)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            OrchCommands::Browser { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                browser::handle_browser_command(*action, use_json)?;
                 Ok(ExitCode::SUCCESS)
             }
             OrchCommands::Theme { action } => cmd_theme(*action, &theme_ctx),

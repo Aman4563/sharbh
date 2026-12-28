@@ -35,6 +35,7 @@ pub mod surfaces;
 pub mod unicode;
 pub mod verify;
 pub mod version;
+pub mod viewport;
 
 pub use auth::*;
 pub use blob::*;
@@ -78,3 +79,4 @@ pub use surfaces::*;
 pub use unicode::{is_bidi_override, is_invisible_format, is_invisible_or_control};
 pub use verify::*;
 pub use version::*;
+pub use viewport::*;
