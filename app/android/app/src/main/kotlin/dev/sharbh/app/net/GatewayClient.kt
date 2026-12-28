@@ -970,6 +970,18 @@ class GatewayClient(
                         .put("keymap_mode", settings.keymapMode)
                         .put("two_phase_revert", settings.twoPhaseRevert)
                         .put("voice_safety_gate", settings.voiceSafetyGate)
+                        .put("roam_start_app", settings.roamStartApp)
+                        .put("roam_chat_mode_default", settings.roamChatModeDefault)
+                        .put("roam_transcript_detail_level", settings.roamTranscriptDetailLevel)
+                        .put("roam_text_zoom_pct", settings.roamTextZoomPct)
+                        .put("roam_show_all_things", settings.roamShowAllThings)
+                        .put("roam_place_inherit_default", settings.roamPlaceInheritDefault)
+                        .put("roam_public_hosts", JSONArray(settings.roamPublicHosts))
+                        .put("roam_a2a_enabled", settings.roamA2aEnabled)
+                        .put("roam_canvas_follow_enabled", settings.roamCanvasFollowEnabled)
+                        .put("roam_widgets_sandbox_only", settings.roamWidgetsSandboxOnly)
+                        .put("roam_backup_target", settings.roamBackupTarget)
+                        .put("roam_onboarding_completed", settings.roamOnboardingCompleted)
                         .put("project_scoped", projectScoped)
                         .put("trusted_workspace", !projectScoped),
                 ),

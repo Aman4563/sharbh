@@ -3128,7 +3128,6 @@ struct ShellToolsSheetView: View {
 public struct RoamSheetView: View {
     @ObservedObject var store: SharbhStore
     @State private var selectedChip: String = "Chat"
-    @State private var chatModeEnabled: Bool = false
     @State private var canvasNote: String = ""
     @State private var searchQuery: String = ""
     @State private var inboxTitle: String = ""
@@ -3151,8 +3150,16 @@ public struct RoamSheetView: View {
                         }
                     }
                 }
-                Toggle("Chat Mode", isOn: $chatModeEnabled)
-                    .disabled(store.client.tvKiosk)
+                HStack(spacing: 8) {
+                    Text("Mode:").font(.caption)
+                    ForEach(["auto", "people", "agent"], id: \.self) { mode in
+                        Button(mode.capitalized + (store.antigravitySettings.roamChatModeDefault == mode ? " *" : "")) {
+                            Task { await store.setRoamChatMode(mode) }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(store.client.tvKiosk)
+                    }
+                }
             }
             if selectedChip == "Steps", let info = store.roamStepsInfo {
                 Section("Steps (\(info.steps.count))") {
@@ -3205,7 +3212,7 @@ public struct RoamSheetView: View {
                     if !store.client.tvKiosk {
                         Button("+ Widget") {
                             let wid = "widget-ios-\(Int(Date().timeIntervalSince1970))"
-                            Task { await store.upsertRoamThing(thingId: wid, placeId: "global", title: "Mobile widget", kind: "widget") }
+                            Task { await store.upsertRoamThing(thingId: wid, placeId: store.selectedRoamPlaceId, title: "Mobile widget", kind: "widget") }
                         }
                     }
                 }
@@ -3229,8 +3236,11 @@ public struct RoamSheetView: View {
                 } else {
                     ForEach(store.roamPlaces) { place in
                         HStack {
-                            Text("\(place.title) (\(place.placeId))")
-                                .font(.subheadline)
+                            Button("\(place.title) (\(place.placeId))\(store.selectedRoamPlaceId == place.placeId ? " *" : "")") {
+                                Task { await store.selectRoamPlace(place.placeId) }
+                            }
+                            .buttonStyle(.plain)
+                            .font(.subheadline)
                             Spacer()
                             if !store.client.tvKiosk && place.placeId != "global" {
                                 Button("Move") {
@@ -3257,7 +3267,7 @@ public struct RoamSheetView: View {
                     HStack(spacing: 8) {
                         Button("+ Thing") {
                             let tid = "thing-ios-\(Int(Date().timeIntervalSince1970))"
-                            Task { await store.upsertRoamThing(thingId: tid, placeId: "global", title: "Mobile note") }
+                            Task { await store.upsertRoamThing(thingId: tid, placeId: store.selectedRoamPlaceId, title: "Mobile note") }
                         }
                         Button("Check Out") {
                             Task { await store.leaveRoamPresence() }
@@ -3319,7 +3329,7 @@ public struct RoamSheetView: View {
                         Task { await store.createRoamInvite() }
                     }
                     Button("Set Editor") {
-                        Task { await store.setRoamRole(placeId: "global", principalId: redeemPrincipal, role: 3) }
+                        Task { await store.setRoamRole(placeId: store.selectedRoamPlaceId, principalId: redeemPrincipal, role: 3) }
                     }
                     Button("Check In") {
                         Task { await store.joinRoamPresence() }
@@ -3332,9 +3342,14 @@ public struct RoamSheetView: View {
                 }
             }
             Section("Roam Plugins (\(store.roamPlugins.count))") {
-                if !store.client.tvKiosk {
-                    Button("Apply Plugins") {
-                        Task { await store.applyRoamPlugins() }
+                HStack(spacing: 8) {
+                    Button("Plugins Guide") {
+                        Task { await store.loadRoamDoc(doc: "roam.plugins", outline: false) }
+                    }
+                    if !store.client.tvKiosk {
+                        Button("Apply Plugins") {
+                            Task { await store.applyRoamPlugins() }
+                        }
                     }
                 }
                 ForEach(store.roamPlugins) { plugin in
@@ -3342,6 +3357,9 @@ public struct RoamSheetView: View {
                         VStack(alignment: .leading) {
                             Text(plugin.title).font(.subheadline)
                             Text(plugin.name).font(.caption2).foregroundStyle(.secondary)
+                            if let reason = plugin.reason, !reason.isEmpty {
+                                Text(reason).font(.caption2).foregroundStyle(.orange)
+                            }
                         }
                         Spacer()
                         Button("Docs") {
@@ -3349,7 +3367,7 @@ public struct RoamSheetView: View {
                         }
                         if plugin.required {
                             Text("Required").font(.caption2)
-                        } else if !store.client.tvKiosk {
+                        } else if !store.client.tvKiosk && plugin.verdict != 2 && plugin.verdict != 3 && plugin.verdict != 4 {
                             Button(plugin.enabled ? "Disable" : "Enable") {
                                 Task { await store.toggleRoamPlugin(name: plugin.name, enabled: !plugin.enabled) }
                             }

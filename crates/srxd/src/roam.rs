@@ -303,6 +303,8 @@ impl DaemonRuntime {
                 members.retain(|cur| cur.principal_id != m.principal_id);
             } else {
                 let mut next = m.clone();
+                let (clean_name, _) = scrub_roam_text(&next.display_name);
+                next.display_name = clean_name.chars().take(128).collect();
                 next.last_seen_ns = ts;
                 if let Some(slot) = members
                     .iter_mut()
@@ -565,12 +567,13 @@ impl DaemonRuntime {
                             "canvas op payload exceeds 8192 bytes".to_owned(),
                         ));
                     }
+                    let (clean_payload, _) = scrub_roam_text(&req.payload_json);
                     let op = RoamCanvasOpDto {
                         op_id: format!("op-{}", Uuid::now_v7().simple()),
                         place_id: req.place_id.clone(),
                         author_id: req.author_id.clone(),
                         tool: req.tool,
-                        payload_json: req.payload_json.clone(),
+                        payload_json: clean_payload,
                         undone: false,
                         created_ns: ts,
                     };
@@ -1213,10 +1216,67 @@ impl DaemonRuntime {
         (headings, markdown.to_owned())
     }
 
+    fn builtin_roam_guide(doc_id: &str) -> Option<(&'static str, &'static str, &'static str)> {
+        match doc_id {
+            "roam.plugins" | "plugins" => Some((
+                "roam.plugins",
+                "Sharbh Roam Plugins",
+                "# Sharbh Roam Plugins\n\n\
+## Overview\n\n\
+Sharbh ships 44 built-in Roam plugins. Six plugins are required and stay active: `srx.auth`, `srx.things`, `srx.sessions`, `srx.harness`, `srx.control`, and `srx.chrome`. Local plugins are validated declaratively without running arbitrary JavaScript or shell install hooks.\n\n\
+## Discovery & Precedence\n\n\
+The daemon scans sources in precedence order from lowest to highest: Builtin, DevicePolicy, OwnerSource, InstanceFolder, and SharedFolder. Higher sources shadow lower entries with the same name. Duplicate entries in the same source are refused.\n\n\
+## Manifest & Policy\n\n\
+Each local plugin supplies a `plugin.json` manifest up to 16 KiB. Names, versions, titles, and descriptions must stay within schema bounds. Missing dependencies, disabled dependencies, and dependency cycles are refused.\n\n\
+## Extension Points\n\n\
+Plugins attach to 12 declarative zero-JS UI extension slots across Desktop, Web, Mobile, TUI, and CLI. All web views render strict-CSP HTML without `<script>` or inline styles.\n\n\
+## CLI & Workflows\n\n\
+Run `srx roam plugin list`, `srx roam plugin info --name <id>`, `srx roam plugin on --name <id>`, `srx roam plugin off --name <id>`, `srx roam plugin apply`, `srx roam plugin new --name <id>`, and `srx roam plugin validate --dir <path>`.",
+            )),
+            "roam.apps" | "apps" => Some((
+                "roam.apps",
+                "Sharbh Roam Apps & Surfaces",
+                "# Sharbh Roam Apps & Surfaces\n\n\
+## Overview\n\n\
+Roam surfaces run across Desktop GPUI, zero-JS Web, native iOS and Android, SSH TUI, CLI, and read-only TV kiosk.\n\n\
+## App Precedence\n\n\
+App selection follows strict order: explicit `?view=`, explicit `?app=`, deepest Place `opens_with`, then default home app. Apps cannot combine `custom_chrome` and `extend_into_title_bar`.\n\n\
+## Zero-JS & Sandbox Boundaries\n\n\
+Web and site views emit zero JavaScript, zero inline styles, zero cookies, and zero Web Storage. TV kiosk surfaces reject all mutations fail-closed.",
+            )),
+            "roam.places" | "places" => Some((
+                "roam.places",
+                "Sharbh Roam Places & Things",
+                "# Sharbh Roam Places & Things\n\n\
+## Overview\n\n\
+Places form a hierarchy rooted at `global`. Things attach documents, canvases, widgets, instructions, and policies to a Place.\n\n\
+## Inheritance & Isolation\n\n\
+Child Places inherit Things top-down unless `inherit_things` is false. `OverrideHere` replaces an inherited entry and `DisableHere` suppresses it.\n\n\
+## Roles & Invites\n\n\
+Roles progress from Viewer to Participant, Editor, and Admin. Invite links never grant Admin directly; Admin elevation requires an explicit human approval receipt.",
+            )),
+            _ => None,
+        }
+    }
+
     pub fn handle_roam_docs_read(
         &self,
         req: &srx_proto::RoamDocsReq,
     ) -> Result<srx_proto::RoamDocsResp, DaemonError> {
+        if let Some(doc_id) = req.doc.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            && let Some((_id, _title, md)) = Self::builtin_roam_guide(doc_id)
+        {
+            let (headings, body) = Self::extract_markdown_headings_and_section(
+                md,
+                req.section.as_deref(),
+                req.outline,
+            );
+            return Ok(srx_proto::RoamDocsResp {
+                docs: Vec::new(),
+                headings,
+                body,
+            });
+        }
         let list = self.handle_roam_plugin_list()?;
         if let Some(doc_id) = req.doc.as_deref().filter(|s| !s.trim().is_empty()) {
             let mut parts = doc_id.splitn(2, ':');
@@ -1284,9 +1344,23 @@ impl DaemonRuntime {
                     None
                 };
                 let markdown = raw_md.unwrap_or_else(|| {
+                    let reqs = if p.requires.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        p.requires.join(", ")
+                    };
+                    let reason = p.reason.as_deref().unwrap_or("none");
                     format!(
-                        "# {}\n\n{}\n\n## Overview\n\nState: {:?}",
-                        p.title, p.description, p.verdict
+                        "# {}\n\n{}\n\n## Overview\n\nPlugin: `{}`\nSource: {:?}\nRequired: {}\n\n## State & Policy\n\nState: {:?}\nRequires: {}\nReason: {}\n\n## Workflows\n\nUse `srx roam plugin info --name {}` or toggle in Desktop, Web, or Mobile.",
+                        p.title,
+                        p.description,
+                        p.name,
+                        p.source,
+                        p.required,
+                        p.verdict,
+                        reqs,
+                        reason,
+                        p.name
                     )
                 });
                 let (headings, body) = Self::extract_markdown_headings_and_section(
@@ -1304,7 +1378,31 @@ impl DaemonRuntime {
                 "Unknown Roam doc '{doc_id}'"
             )));
         }
-        let mut docs = Vec::with_capacity(list.plugins.len());
+        let mut docs = Vec::with_capacity(list.plugins.len() + 3);
+        for (id, title, desc) in [
+            (
+                "roam.plugins",
+                "Sharbh Roam Plugins",
+                "Discovery precedence, manifest bounds, extension slots, and CLI workflows.",
+            ),
+            (
+                "roam.apps",
+                "Sharbh Roam Apps & Surfaces",
+                "App precedence rules and zero-JS/sandbox boundaries.",
+            ),
+            (
+                "roam.places",
+                "Sharbh Roam Places & Things",
+                "Place hierarchy, inheritance isolation, roles, and invites.",
+            ),
+        ] {
+            docs.push(srx_proto::RoamDocSummaryDto {
+                id: id.to_owned(),
+                title: title.to_owned(),
+                description: desc.to_owned(),
+                state: "Guide".to_owned(),
+            });
+        }
         for p in list.plugins {
             let state = format!("{:?}", p.verdict);
             docs.push(srx_proto::RoamDocSummaryDto {
@@ -1581,7 +1679,7 @@ mod roam_daemon_tests {
             outline: true,
             section: None,
         })?;
-        assert_eq!(docs.headings.len(), 2);
+        assert_eq!(docs.headings.len(), 4);
 
         rt.handle_roam_place_upsert(&RoamPlaceDto {
             place_id: "p1".to_owned(),
@@ -2251,6 +2349,90 @@ mod roam_daemon_tests {
         })?;
         assert!(!thing.title.contains("ghp_1234567890"));
         assert!(!thing.payload_json.contains("ghp_1234567890"));
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
+    }
+
+    #[test]
+    fn canvas_and_presence_scrub_secrets() -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("canvas-presence-scrub")?;
+        let fake_tok = "ghp_1234567890abcdefghijklmnopqrstuvwx99";
+        let sid = format!("sess-scrub-{}", Uuid::now_v7().simple());
+        let ops = rt.handle_roam_canvas_op(&RoamCanvasOpReq {
+            place_id: "global".to_owned(),
+            author_id: "op".to_owned(),
+            action: "append".to_owned(),
+            tool: srx_proto::RoamCanvasTool::Text,
+            payload_json: format!("{{\"text\":\"note {fake_tok}\"}}"),
+            is_tv_kiosk: false,
+        })?;
+        assert!(!ops.is_empty());
+        assert!(ops.iter().all(|o| !o.payload_json.contains("ghp_1234567890")));
+
+        let pres = rt.handle_roam_presence_sync(&RoamPresenceSyncReq {
+            session_id: sid,
+            member: Some(RoamPresenceDto {
+                principal_id: "op-scrub".to_owned(),
+                display_name: format!("User {fake_tok}"),
+                is_agent: false,
+                role: RoamRole::Participant,
+                cursor_x: None,
+                cursor_y: None,
+                last_seen_ns: 0,
+            }),
+        })?;
+        assert!(
+            pres.members
+                .iter()
+                .all(|m| !m.display_name.contains("ghp_1234567890"))
+        );
+
+        let _ = std::fs::remove_dir_all(base);
+        Ok(())
+    }
+
+    #[test]
+    fn roam_docs_serves_builtin_guides_and_plugin_sections()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (rt, base) = temp_runtime("roam-docs-guides")?;
+        let index = rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+            doc: None,
+            outline: false,
+            section: None,
+        })?;
+        for guide_id in ["roam.plugins", "roam.apps", "roam.places"] {
+            assert!(
+                index.docs.iter().any(|d| d.id == guide_id),
+                "missing guide {guide_id}"
+            );
+        }
+
+        let plugins_alias = rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+            doc: Some("plugins".to_owned()),
+            outline: false,
+            section: None,
+        })?;
+        assert!(plugins_alias.body.contains("# Sharbh Roam Plugins"));
+        assert!(!plugins_alias.headings.is_empty());
+
+        let sec = rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+            doc: Some("roam.plugins".to_owned()),
+            outline: false,
+            section: Some("Discovery & Precedence".to_owned()),
+        })?;
+        assert!(sec.body.contains("Discovery & Precedence"));
+        assert!(sec.body.contains("DevicePolicy"));
+        assert!(!sec.body.contains("## CLI & Workflows"));
+
+        let builtin = rt.handle_roam_docs_read(&srx_proto::RoamDocsReq {
+            doc: Some("srx.things".to_owned()),
+            outline: false,
+            section: None,
+        })?;
+        assert!(builtin.body.contains("## Overview"));
+        assert!(builtin.body.contains("## State & Policy"));
+        assert!(builtin.body.contains("## Workflows"));
 
         let _ = std::fs::remove_dir_all(base);
         Ok(())

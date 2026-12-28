@@ -179,7 +179,8 @@ pub fn render_roam_search(query: &str) -> String {
         "Message Search",
         &format!(
             "<h1>Message Search</h1><form method=\"get\" action=\"/search\">\
-<label>Query <input name=\"q\" value=\"{}\"></label><button type=\"submit\">Search</button></form>\
+<label>Query <input name=\"q\" value=\"{}\"></label>\
+<label>Place <input name=\"place\" value=\"\"></label><button type=\"submit\">Search</button></form>\
 <p>Searches scrubbed committed text without waking idle session workers.</p>",
             esc(query)
         ),
@@ -241,7 +242,8 @@ pub fn render_roam_plugins(plugins: &[srx_proto::RoamPluginRowDto], is_operator:
     page_shell(
         "Plugins",
         &format!(
-            "<h1>Roam Plugins ({})</h1><p>Manifests are validated without executing plugin code.</p>{apply_form}\
+            "<h1>Roam Plugins ({})</h1><p>Manifests are validated without executing plugin code.</p>\
+<p><a href=\"/roam/docs?doc=roam.plugins\">Plugins Guide</a></p>{apply_form}\
 <table><thead><tr><th>Name</th><th>Title</th><th>Source</th><th>State</th><th>Description</th><th>Notes</th><th>Docs</th><th>Action</th></tr></thead>\
 <tbody>{rows}</tbody></table>",
             plugins.len()

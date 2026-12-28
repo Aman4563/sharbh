@@ -639,6 +639,29 @@ mod unix_roam_web_e2e {
             plugins_page.body.contains("/roam/docs?doc="),
             "missing /roam/docs?doc= links in /roam/plugins"
         );
+        let guide = call(
+            &server,
+            addr,
+            "GET",
+            "/roam/docs?doc=roam.plugins",
+            &auth_hdr,
+            "",
+        );
+        assert_zero_js(&guide, "/roam/docs?doc=roam.plugins");
+        assert!(guide.body.contains("Sharbh Roam Plugins"));
+        let guide_sec = call(
+            &server,
+            addr,
+            "GET",
+            "/roam/docs?doc=roam.plugins&section=Discovery%20%26%20Precedence",
+            &auth_hdr,
+            "",
+        );
+        assert_zero_js(
+            &guide_sec,
+            "/roam/docs?doc=roam.plugins&section=Discovery%20%26%20Precedence",
+        );
+        assert!(guide_sec.body.contains("Discovery &amp; Precedence"));
 
         // 8. Handoff scrubs fake secret and /search finds marker without the secret.
         let ho = call(

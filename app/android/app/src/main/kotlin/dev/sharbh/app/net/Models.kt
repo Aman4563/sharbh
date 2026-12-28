@@ -1180,6 +1180,18 @@ data class AntigravitySettings(
     val keymapMode: String = "cua",
     val twoPhaseRevert: Boolean = true,
     val voiceSafetyGate: Boolean = true,
+    val roamStartApp: String = "home",
+    val roamChatModeDefault: String = "auto",
+    val roamTranscriptDetailLevel: Int = 2,
+    val roamTextZoomPct: Int = 100,
+    val roamShowAllThings: Boolean = false,
+    val roamPlaceInheritDefault: Boolean = true,
+    val roamPublicHosts: List<String> = emptyList(),
+    val roamA2aEnabled: Boolean = false,
+    val roamCanvasFollowEnabled: Boolean = true,
+    val roamWidgetsSandboxOnly: Boolean = true,
+    val roamBackupTarget: String = "local-only",
+    val roamOnboardingCompleted: Boolean = false,
 ) {
     companion object {
         private fun presetRank(p: String): Int = when (p) {
@@ -1197,6 +1209,9 @@ data class AntigravitySettings(
 
         fun fromJson(json: JSONObject): AntigravitySettings {
             val allow = json.optJSONArray("browser_allowlist")?.let { arr ->
+                (0 until arr.length()).map { arr.optString(it) }
+            } ?: emptyList()
+            val roamHosts = json.optJSONArray("roam_public_hosts")?.let { arr ->
                 (0 until arr.length()).map { arr.optString(it) }
             } ?: emptyList()
             return AntigravitySettings(
@@ -1227,6 +1242,18 @@ data class AntigravitySettings(
                 keymapMode = json.optString("keymap_mode", "cua"),
                 twoPhaseRevert = json.optBoolean("two_phase_revert", true),
                 voiceSafetyGate = json.optBoolean("voice_safety_gate", true),
+                roamStartApp = json.optString("roam_start_app", "home"),
+                roamChatModeDefault = json.optString("roam_chat_mode_default", "auto"),
+                roamTranscriptDetailLevel = json.optInt("roam_transcript_detail_level", 2),
+                roamTextZoomPct = json.optInt("roam_text_zoom_pct", 100),
+                roamShowAllThings = json.optBoolean("roam_show_all_things", false),
+                roamPlaceInheritDefault = json.optBoolean("roam_place_inherit_default", true),
+                roamPublicHosts = roamHosts,
+                roamA2aEnabled = json.optBoolean("roam_a2a_enabled", false),
+                roamCanvasFollowEnabled = json.optBoolean("roam_canvas_follow_enabled", true),
+                roamWidgetsSandboxOnly = json.optBoolean("roam_widgets_sandbox_only", true),
+                roamBackupTarget = json.optString("roam_backup_target", "local-only"),
+                roamOnboardingCompleted = json.optBoolean("roam_onboarding_completed", false),
             )
         }
     }
@@ -1257,6 +1284,18 @@ data class AntigravitySettings(
             keymapMode = incoming.keymapMode,
             twoPhaseRevert = twoPhaseRevert || incoming.twoPhaseRevert,
             voiceSafetyGate = voiceSafetyGate || incoming.voiceSafetyGate,
+            roamStartApp = incoming.roamStartApp,
+            roamChatModeDefault = incoming.roamChatModeDefault,
+            roamTranscriptDetailLevel = incoming.roamTranscriptDetailLevel.coerceIn(1, 4),
+            roamTextZoomPct = incoming.roamTextZoomPct.coerceIn(75, 175),
+            roamShowAllThings = incoming.roamShowAllThings,
+            roamPlaceInheritDefault = incoming.roamPlaceInheritDefault,
+            roamPublicHosts = roamPublicHosts,
+            roamA2aEnabled = roamA2aEnabled && incoming.roamA2aEnabled,
+            roamCanvasFollowEnabled = incoming.roamCanvasFollowEnabled,
+            roamWidgetsSandboxOnly = roamWidgetsSandboxOnly || incoming.roamWidgetsSandboxOnly,
+            roamBackupTarget = incoming.roamBackupTarget,
+            roamOnboardingCompleted = incoming.roamOnboardingCompleted,
         )
     }
 }
@@ -2908,6 +2947,7 @@ data class RoamPluginRowDto(
     val required: Boolean = false,
     val enabled: Boolean = true,
     val verdict: Int = 0,
+    val reason: String? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject) = RoamPluginRowDto(
@@ -2920,6 +2960,7 @@ data class RoamPluginRowDto(
             required = json.optBoolean("required", false),
             enabled = json.optBoolean("enabled", true),
             verdict = json.optInt("verdict", 0),
+            reason = if (json.isNull("reason")) null else json.optString("reason").takeIf { it.isNotEmpty() },
         )
     }
 }

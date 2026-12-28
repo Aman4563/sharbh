@@ -1330,6 +1330,18 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
     public var keymapMode: String
     public var twoPhaseRevert: Bool
     public var voiceSafetyGate: Bool
+    public var roamStartApp: String
+    public var roamChatModeDefault: String
+    public var roamTranscriptDetailLevel: Int
+    public var roamTextZoomPct: Int
+    public var roamShowAllThings: Bool
+    public var roamPlaceInheritDefault: Bool
+    public var roamPublicHosts: [String]
+    public var roamA2aEnabled: Bool
+    public var roamCanvasFollowEnabled: Bool
+    public var roamWidgetsSandboxOnly: Bool
+    public var roamBackupTarget: String
+    public var roamOnboardingCompleted: Bool
 
     enum CodingKeys: String, CodingKey {
         case preset
@@ -1359,6 +1371,18 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
         case keymapMode = "keymap_mode"
         case twoPhaseRevert = "two_phase_revert"
         case voiceSafetyGate = "voice_safety_gate"
+        case roamStartApp = "roam_start_app"
+        case roamChatModeDefault = "roam_chat_mode_default"
+        case roamTranscriptDetailLevel = "roam_transcript_detail_level"
+        case roamTextZoomPct = "roam_text_zoom_pct"
+        case roamShowAllThings = "roam_show_all_things"
+        case roamPlaceInheritDefault = "roam_place_inherit_default"
+        case roamPublicHosts = "roam_public_hosts"
+        case roamA2aEnabled = "roam_a2a_enabled"
+        case roamCanvasFollowEnabled = "roam_canvas_follow_enabled"
+        case roamWidgetsSandboxOnly = "roam_widgets_sandbox_only"
+        case roamBackupTarget = "roam_backup_target"
+        case roamOnboardingCompleted = "roam_onboarding_completed"
     }
 
     public init(
@@ -1388,7 +1412,19 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
         showThinking: Bool = false,
         keymapMode: String = "cua",
         twoPhaseRevert: Bool = true,
-        voiceSafetyGate: Bool = true
+        voiceSafetyGate: Bool = true,
+        roamStartApp: String = "home",
+        roamChatModeDefault: String = "auto",
+        roamTranscriptDetailLevel: Int = 2,
+        roamTextZoomPct: Int = 100,
+        roamShowAllThings: Bool = false,
+        roamPlaceInheritDefault: Bool = true,
+        roamPublicHosts: [String] = [],
+        roamA2aEnabled: Bool = false,
+        roamCanvasFollowEnabled: Bool = true,
+        roamWidgetsSandboxOnly: Bool = true,
+        roamBackupTarget: String = "local-only",
+        roamOnboardingCompleted: Bool = false
     ) {
         self.activeModel = activeModel
         self.thinkingLevel = thinkingLevel
@@ -1417,6 +1453,18 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
         self.keymapMode = keymapMode
         self.twoPhaseRevert = twoPhaseRevert
         self.voiceSafetyGate = voiceSafetyGate
+        self.roamStartApp = roamStartApp
+        self.roamChatModeDefault = roamChatModeDefault
+        self.roamTranscriptDetailLevel = roamTranscriptDetailLevel
+        self.roamTextZoomPct = roamTextZoomPct
+        self.roamShowAllThings = roamShowAllThings
+        self.roamPlaceInheritDefault = roamPlaceInheritDefault
+        self.roamPublicHosts = roamPublicHosts
+        self.roamA2aEnabled = roamA2aEnabled
+        self.roamCanvasFollowEnabled = roamCanvasFollowEnabled
+        self.roamWidgetsSandboxOnly = roamWidgetsSandboxOnly
+        self.roamBackupTarget = roamBackupTarget
+        self.roamOnboardingCompleted = roamOnboardingCompleted
     }
 
     public init(from decoder: Decoder) throws {
@@ -1448,6 +1496,18 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
         keymapMode = try c.decodeIfPresent(String.self, forKey: .keymapMode) ?? "cua"
         twoPhaseRevert = try c.decodeIfPresent(Bool.self, forKey: .twoPhaseRevert) ?? true
         voiceSafetyGate = try c.decodeIfPresent(Bool.self, forKey: .voiceSafetyGate) ?? true
+        roamStartApp = try c.decodeIfPresent(String.self, forKey: .roamStartApp) ?? "home"
+        roamChatModeDefault = try c.decodeIfPresent(String.self, forKey: .roamChatModeDefault) ?? "auto"
+        roamTranscriptDetailLevel = try c.decodeIfPresent(Int.self, forKey: .roamTranscriptDetailLevel) ?? 2
+        roamTextZoomPct = try c.decodeIfPresent(Int.self, forKey: .roamTextZoomPct) ?? 100
+        roamShowAllThings = try c.decodeIfPresent(Bool.self, forKey: .roamShowAllThings) ?? false
+        roamPlaceInheritDefault = try c.decodeIfPresent(Bool.self, forKey: .roamPlaceInheritDefault) ?? true
+        roamPublicHosts = try c.decodeIfPresent([String].self, forKey: .roamPublicHosts) ?? []
+        roamA2aEnabled = try c.decodeIfPresent(Bool.self, forKey: .roamA2aEnabled) ?? false
+        roamCanvasFollowEnabled = try c.decodeIfPresent(Bool.self, forKey: .roamCanvasFollowEnabled) ?? true
+        roamWidgetsSandboxOnly = try c.decodeIfPresent(Bool.self, forKey: .roamWidgetsSandboxOnly) ?? true
+        roamBackupTarget = try c.decodeIfPresent(String.self, forKey: .roamBackupTarget) ?? "local-only"
+        roamOnboardingCompleted = try c.decodeIfPresent(Bool.self, forKey: .roamOnboardingCompleted) ?? false
     }
 
     public func clampedForUntrustedWorkspace(baseline: AntigravitySettings) -> AntigravitySettings {
@@ -1457,6 +1517,11 @@ public struct AntigravitySettings: Codable, Equatable, Sendable {
         if baseline.sandboxEnabled { copy.sandboxEnabled = true }
         if baseline.t3UntrustedHooksBlocked { copy.t3UntrustedHooksBlocked = true }
         if baseline.requireApprovalForNewDevices { copy.requireApprovalForNewDevices = true }
+        copy.roamWidgetsSandboxOnly = true
+        copy.roamA2aEnabled = false
+        copy.roamPublicHosts = baseline.roamPublicHosts
+        copy.roamTranscriptDetailLevel = min(max(copy.roamTranscriptDetailLevel, 1), 4)
+        copy.roamTextZoomPct = min(max(copy.roamTextZoomPct, 75), 175)
         return copy
     }
 }
@@ -3170,10 +3235,11 @@ public struct RoamPluginRowDto: Identifiable, Codable, Equatable, Sendable {
     public let required: Bool
     public let enabled: Bool
     public let verdict: UInt8
+    public let reason: String?
     public var id: String { name }
 
     enum CodingKeys: String, CodingKey {
-        case name, title, description, version, source, path, required, enabled, verdict
+        case name, title, description, version, source, path, required, enabled, verdict, reason
     }
 }
 

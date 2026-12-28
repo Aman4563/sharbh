@@ -258,6 +258,9 @@ fn t3code_parity_website_routes_and_schema_stay_zero_js() {
     assert!(roam_schema.contains("roam_public_hosts"));
     assert!(roam_schema.contains("0x00D9"));
     assert!(roam_schema.contains("0x00EE"));
+    assert!(roam_schema.contains("\"auto\", \"people\", \"agent\""));
+    assert!(roam_schema.contains("\"maximum\": 4"));
+    assert!(roam_schema.contains("\"maximum\": 175"));
     let roam_plugin_schema = fs::read_to_string(out.join("schema/roam-plugin.json"))
         .unwrap_or_else(|e| panic!("read schema/roam-plugin.json: {e}"));
     assert!(roam_plugin_schema.contains("16384"));

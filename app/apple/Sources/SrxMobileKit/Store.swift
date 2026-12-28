@@ -89,6 +89,7 @@ public final class SharbhStore: ObservableObject {
     @Published public var workerHealth: WorkerHealthDto?
     @Published public var lastMediaMeta: MediaOpenRespDto?
     @Published public var roamPlaces: [RoamPlaceDto] = []
+    @Published public var selectedRoamPlaceId: String = "global"
     @Published public var roamThings: [RoamThingDto] = []
     @Published public var roamInbox: [RoamInboxItemDto] = []
     @Published public var roamPlugins: [RoamPluginRowDto] = []
@@ -1612,7 +1613,7 @@ public final class SharbhStore: ObservableObject {
             }
             if !client.tvKiosk {
                 roamOnboarding = try? await client.syncRoamOnboarding(completedMask: 0, currentStep: 0, reset: false)
-                roamCanvasOps = (try? await client.canvasOp(placeId: "global", action: "list")) ?? []
+                roamCanvasOps = (try? await client.canvasOp(placeId: selectedRoamPlaceId, action: "list")) ?? []
             }
         } catch {
             lastErrorMessage = error.localizedDescription
@@ -1693,10 +1694,29 @@ public final class SharbhStore: ObservableObject {
         }
     }
 
+    public func selectRoamPlace(_ placeId: String) async {
+        selectedRoamPlaceId = placeId
+        if !client.tvKiosk {
+            roamCanvasOps = (try? await client.canvasOp(placeId: placeId, action: "list")) ?? []
+        }
+    }
+
+    public func setRoamChatMode(_ mode: String) async {
+        guard !client.tvKiosk, ["auto", "people", "agent"].contains(mode) else { return }
+        var updated = antigravitySettings
+        updated.roamChatModeDefault = mode
+        do {
+            antigravitySettings = try await client.updateAntigravitySettings(updated)
+            orcaNotice = "Chat mode: \(mode)"
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
     public func appendRoamCanvasNote(_ text: String, tool: Int = 5) async {
         guard !client.tvKiosk, !text.isEmpty else { return }
         do {
-            roamCanvasOps = try await client.canvasOp(placeId: "global", action: "append", text: text, tool: tool)
+            roamCanvasOps = try await client.canvasOp(placeId: selectedRoamPlaceId, action: "append", text: text, tool: tool)
         } catch {
             lastErrorMessage = error.localizedDescription
         }
@@ -1705,7 +1725,7 @@ public final class SharbhStore: ObservableObject {
     public func undoRoamCanvasOp() async {
         guard !client.tvKiosk else { return }
         do {
-            roamCanvasOps = try await client.canvasOp(placeId: "global", action: "undo")
+            roamCanvasOps = try await client.canvasOp(placeId: selectedRoamPlaceId, action: "undo")
         } catch {
             lastErrorMessage = error.localizedDescription
         }

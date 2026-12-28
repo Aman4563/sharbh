@@ -5023,6 +5023,8 @@ private fun QuotaScreen(
 fun RoamParitySheetScreen(client: GatewayClient) {
     val scope = rememberCoroutineScope()
     var selectedChip by remember { mutableStateOf("Chat") }
+    var selectedPlaceId by remember { mutableStateOf("global") }
+    var agSettings by remember { mutableStateOf(AntigravitySettings()) }
     var notice by remember { mutableStateOf<String?>(null) }
     var places by remember { mutableStateOf<List<RoamPlaceDto>>(emptyList()) }
     var things by remember { mutableStateOf<List<RoamThingDto>>(emptyList()) }
@@ -5044,8 +5046,9 @@ fun RoamParitySheetScreen(client: GatewayClient) {
     var handoffSummary by remember { mutableStateOf("") }
     var refreshTick by remember { mutableStateOf(0) }
 
-    LaunchedEffect(refreshTick) {
+    LaunchedEffect(refreshTick, selectedPlaceId) {
         withContext(Dispatchers.IO) {
+            runCatching { agSettings = client.getAntigravitySettings() }
             runCatching {
                 val pObj = JSONObject(client.fetchRoamPlaces())
                 val pArr = pObj.optJSONArray("places") ?: JSONArray()
@@ -5076,7 +5079,7 @@ fun RoamParitySheetScreen(client: GatewayClient) {
             if (!client.tvKiosk) {
                 runCatching { onboarding = client.syncRoamOnboarding(0, 0, false) }
                 runCatching {
-                    val cArr = JSONArray(client.canvasOp("global", "list", ""))
+                    val cArr = JSONArray(client.canvasOp(selectedPlaceId, "list", ""))
                     canvasOps = (0 until cArr.length()).mapNotNull { cArr.optJSONObject(it)?.let(RoamCanvasOpDto::fromJson) }
                 }
             }
@@ -5096,7 +5099,23 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 OutlinedButton(onClick = { selectedChip = chip }) { Text(chip) }
             }
         }
-        Text("Active view: $selectedChip · Places: ${places.size} · Presence: ${presence.size} · Inbox: ${inbox.size} · Invites: ${invites.size} · Plugins: ${plugins.size}")
+        Text("Active view: $selectedChip · Place: $selectedPlaceId · Places: ${places.size} · Presence: ${presence.size} · Inbox: ${inbox.size} · Invites: ${invites.size} · Plugins: ${plugins.size}")
+        if (!client.tvKiosk) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Mode:", style = MaterialTheme.typography.bodySmall)
+                listOf("auto", "people", "agent").forEach { mode ->
+                    OutlinedButton(onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { agSettings = client.updateAntigravitySettings(agSettings.copy(roamChatModeDefault = mode)) }
+                                .onSuccess { notice = "Chat mode: $mode" }
+                                .onFailure { notice = it.message }
+                        }
+                    }) {
+                        Text(mode.replaceFirstChar { it.uppercase() } + if (agSettings.roamChatModeDefault == mode) " *" else "")
+                    }
+                }
+            }
+        }
         if (selectedChip == "Steps" && stepsInfo != null) {
             Text("Steps (${stepsInfo!!.steps.size})", style = MaterialTheme.typography.titleMedium)
             stepsInfo!!.steps.forEach { s ->
@@ -5130,7 +5149,7 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                         val note = canvasNote
                         canvasNote = ""
                         scope.launch(Dispatchers.IO) {
-                            runCatching { client.canvasOp("global", "append", note) }
+                            runCatching { client.canvasOp(selectedPlaceId, "append", note) }
                                 .onSuccess { refreshTick++ }
                                 .onFailure { notice = it.message }
                         }
@@ -5139,14 +5158,14 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                         val note = canvasNote.ifBlank { "Mobile box" }
                         canvasNote = ""
                         scope.launch(Dispatchers.IO) {
-                            runCatching { client.canvasOp("global", "append", note, 1) }
+                            runCatching { client.canvasOp(selectedPlaceId, "append", note, 1) }
                                 .onSuccess { refreshTick++ }
                                 .onFailure { notice = it.message }
                         }
                     }) { Text("+ Box") }
                     OutlinedButton(onClick = {
                         scope.launch(Dispatchers.IO) {
-                            runCatching { client.canvasOp("global", "undo", "") }
+                            runCatching { client.canvasOp(selectedPlaceId, "undo", "") }
                                 .onSuccess { refreshTick++ }
                                 .onFailure { notice = it.message }
                         }
@@ -5231,7 +5250,7 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 OutlinedButton(onClick = {
                     scope.launch(Dispatchers.IO) {
                         val tid = "thing-and-${System.currentTimeMillis()}"
-                        runCatching { client.upsertRoamThing(tid, "global", "Mobile note") }
+                        runCatching { client.upsertRoamThing(tid, selectedPlaceId, "Mobile note") }
                             .onSuccess {
                                 notice = "Created thing"
                                 refreshTick++
@@ -5276,7 +5295,7 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                 OutlinedButton(onClick = {
                     scope.launch(Dispatchers.IO) {
                         val wid = "widget-and-${System.currentTimeMillis()}"
-                        runCatching { client.upsertRoamThing(wid, "global", "Mobile widget", "widget") }
+                        runCatching { client.upsertRoamThing(wid, selectedPlaceId, "Mobile widget", "widget") }
                             .onSuccess {
                                 notice = "Created widget"
                                 refreshTick++
@@ -5293,7 +5312,9 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("${p.title} (${p.placeId})", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { selectedPlaceId = p.placeId }) {
+                        Text("${p.title} (${p.placeId})" + if (selectedPlaceId == p.placeId) " *" else "")
+                    }
                     if (!client.tvKiosk && p.placeId != "global") {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = {
@@ -5324,7 +5345,7 @@ fun RoamParitySheetScreen(client: GatewayClient) {
         if (!client.tvKiosk) {
             OutlinedButton(onClick = {
                 scope.launch(Dispatchers.IO) {
-                    runCatching { client.setRoamRole("global", "mobile-user", 3) }
+                    runCatching { client.setRoamRole(selectedPlaceId, "mobile-user", 3) }
                         .onSuccess {
                             notice = "Set editor role"
                             refreshTick++
@@ -5434,13 +5455,34 @@ fun RoamParitySheetScreen(client: GatewayClient) {
             }
         }
         if (plugins.isNotEmpty()) {
-            Text("Plugins (${plugins.size})", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Plugins (${plugins.size})", style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { client.fetchRoamDocs("roam.plugins", false) }
+                            .onSuccess {
+                                docTitle = "roam.plugins"
+                                docOutline = false
+                                docPreview = it
+                            }
+                            .onFailure { notice = it.message }
+                    }
+                }) { Text("Plugins Guide") }
+            }
             plugins.forEach { plugin ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("${plugin.title} (${plugin.name})")
+                    Column {
+                        Text("${plugin.title} (${plugin.name})")
+                        plugin.reason?.takeIf { it.isNotEmpty() }?.let { r ->
+                            Text(r, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(onClick = {
                             scope.launch(Dispatchers.IO) {
@@ -5455,7 +5497,7 @@ fun RoamParitySheetScreen(client: GatewayClient) {
                         }) { Text("Docs") }
                         if (plugin.required) {
                             Text("Required", style = MaterialTheme.typography.bodySmall)
-                        } else if (!client.tvKiosk) {
+                        } else if (!client.tvKiosk && plugin.verdict !in setOf(2, 3, 4)) {
                             OutlinedButton(onClick = {
                                 scope.launch(Dispatchers.IO) {
                                     runCatching { client.toggleRoamPlugin(plugin.name, !plugin.enabled) }

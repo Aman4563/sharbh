@@ -660,39 +660,95 @@ pub fn render_live_daemon_plugins_section(
                         roam_active, roam_off, roam_req
                     )),
             )
-            .when(!kiosk, |el| {
-                el.child(
-                    div()
-                        .id("roam-plugins-apply")
-                        .px_2()
-                        .py(gpui::px(2.0))
-                        .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_recessed))
-                        .border_1()
-                        .border_color(rgba8(border))
-                        .text_xs()
-                        .text_color(rgba8(chrome.accent_primary))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(dir) = this.shell.daemon_state_dir() {
-                                spawn_plugin_rpc(
-                                    cx,
-                                    move || crate::daemon::DesktopDaemonClient::new(dir).roam_plugin_apply(),
-                                    |this, res| {
-                                        this.status_message = match res {
-                                            Ok(r) => format!(
-                                                "Roam apply: active={} off={} shadowed={} refused={}",
-                                                r.active_count, r.off_count, r.shadowed_count, r.refused_count
-                                            ),
-                                            Err(e) => format!("Roam apply failed: {e}"),
-                                        };
-                                    },
-                                );
-                            }
-                        }))
-                        .child("Apply"),
-                )
-            }),
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .id("roam-plugins-guide-btn")
+                            .px_2()
+                            .py(gpui::px(2.0))
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .text_xs()
+                            .text_color(rgba8(chrome.accent_primary))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(dir) = this.shell.daemon_state_dir() {
+                                    let req = srx_proto::RoamDocsReq {
+                                        doc: Some("roam.plugins".to_owned()),
+                                        outline: false,
+                                        section: None,
+                                    };
+                                    spawn_plugin_rpc(
+                                        cx,
+                                        move || {
+                                            crate::daemon::DesktopDaemonClient::new(dir)
+                                                .roam_docs_read(&req)
+                                        },
+                                        |this, res| match res {
+                                            Ok(resp) => {
+                                                this.roam.active_doc_id =
+                                                    Some("roam.plugins".to_owned());
+                                                this.roam.active_doc_outline = false;
+                                                this.roam.active_doc_section = None;
+                                                this.roam.active_doc_resp = Some(resp);
+                                            }
+                                            Err(e) => {
+                                                this.status_message =
+                                                    format!("Roam plugins guide failed: {e}");
+                                            }
+                                        },
+                                    );
+                                }
+                            }))
+                            .child("Plugins Guide"),
+                    )
+                    .when(!kiosk, |el| {
+                        el.child(
+                            div()
+                                .id("roam-plugins-apply")
+                                .px_2()
+                                .py(gpui::px(2.0))
+                                .rounded(px(chip_r))
+                                .bg(rgba8(chrome.bg_recessed))
+                                .border_1()
+                                .border_color(rgba8(border))
+                                .text_xs()
+                                .text_color(rgba8(chrome.accent_primary))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(dir) = this.shell.daemon_state_dir() {
+                                        spawn_plugin_rpc(
+                                            cx,
+                                            move || {
+                                                crate::daemon::DesktopDaemonClient::new(dir)
+                                                    .roam_plugin_apply()
+                                            },
+                                            |this, res| {
+                                                this.status_message = match res {
+                                                    Ok(r) => format!(
+                                                        "Roam apply: active={} off={} shadowed={} refused={}",
+                                                        r.active_count,
+                                                        r.off_count,
+                                                        r.shadowed_count,
+                                                        r.refused_count
+                                                    ),
+                                                    Err(e) => format!("Roam apply failed: {e}"),
+                                                };
+                                            },
+                                        );
+                                    }
+                                }))
+                                .child("Apply"),
+                        )
+                    }),
+            ),
     );
     roam_card = roam_card.child(
         div()
@@ -809,7 +865,12 @@ pub fn render_live_daemon_plugins_section(
                                         }))
                                         .child("Docs"),
                                 )
-                                .when(!kiosk && !p.required, |el| {
+                                .when(
+                                    !kiosk
+                                        && !p.required
+                                        && p.verdict != srx_proto::RoamPluginVerdict::Refused
+                                        && p.verdict != srx_proto::RoamPluginVerdict::Shadowed,
+                                    |el| {
                                     el.child(
                                         div()
                                             .id(SharedString::from(format!(
@@ -1233,6 +1294,7 @@ pub fn render_live_daemon_plugins_section(
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.roam.workspace.active_place_id = pid.clone();
+                    this.refresh_roam_from_daemon();
                     cx.notify();
                 }))
                 .child(p.title.clone()),
@@ -1665,7 +1727,7 @@ pub fn render_live_daemon_plugins_section(
                             let req = srx_proto::RoamRoleSetReq {
                                 place_id: role_place.clone(),
                                 principal_id: "desktop-user".to_owned(),
-                                principal_kind: "User".to_owned(),
+                                principal_kind: "person".to_owned(),
                                 role: srx_proto::RoamRole::Editor,
                                 is_tv_kiosk: false,
                                 ..srx_proto::RoamRoleSetReq::default()
