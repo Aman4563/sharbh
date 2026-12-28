@@ -23,7 +23,7 @@ use srx_wit::{
     CodemodePlan, CodemodeStep, CodemodeToolCall, ExtensionLimits, PluginManifest, PtcLimits,
     PtcOutcome, SHARBH_CORE_WIT, SigstorePin, WitCapability,
 };
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::Read as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -44,75 +44,6 @@ const MAX_HUB_CAS_INPUT_BYTES: u64 = 64 * 1024;
 const MAX_HUB_OUTLINER_TARGETS: usize = 8;
 const MAX_HUB_OUTLINER_PAGES: usize = 8;
 const MAX_HUB_OUTLINER_PAGE_BYTES: u64 = 64 * 1024;
-
-#[cfg(unix)]
-const fn unix_o_nofollow() -> i32 {
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        0x0100
-    }
-    #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-    {
-        0o100000
-    }
-    #[cfg(all(
-        target_os = "linux",
-        not(any(target_arch = "aarch64", target_arch = "arm"))
-    ))]
-    {
-        0o400000
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    )))]
-    {
-        0
-    }
-}
-
-#[cfg(unix)]
-const fn unix_o_nonblock() -> i32 {
-    #[cfg(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly"
-    ))]
-    {
-        0x0004
-    }
-    #[cfg(target_os = "linux")]
-    {
-        0x0800
-    }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    )))]
-    {
-        0
-    }
-}
 
 fn is_unsafe_path_str(path: &str) -> bool {
     path.is_empty()
@@ -488,31 +419,13 @@ fn read_portable_wasm_nofollow(path: &Path) -> Result<Vec<u8>, String> {
             MAX_WASM_PLUGIN_BYTES
         ));
     }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
-    }
-    let mut file = opts
-        .open(path)
+    let mut file = srx_sys::open_regular_read_nofollow(path)
         .map_err(|e| format!("cannot open '{}': {e}", path.display()))?;
     let opened_meta = file
         .metadata()
         .map_err(|e| format!("cannot stat opened '{}': {e}", path.display()))?;
     if !opened_meta.file_type().is_file() {
         return Err(format!("non-regular file rejected: '{}'", path.display()));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt as _;
-        if (meta.dev(), meta.ino()) != (opened_meta.dev(), opened_meta.ino()) {
-            return Err(format!(
-                "file changed between stat and open: '{}'",
-                path.display()
-            ));
-        }
     }
     if opened_meta.len() > MAX_WASM_PLUGIN_BYTES {
         return Err(format!(
@@ -591,43 +504,8 @@ fn read_regular_file_nofollow(path: &Path, max_bytes: u64, label: &str) -> Resul
     if meta.len() > max_bytes {
         return Err(format!("{label} exceeds max size ({max_bytes} bytes)"));
     }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.custom_flags(unix_o_nofollow() | unix_o_nonblock());
-    }
-    let file = opts
-        .open(path)
-        .map_err(|e| format!("cannot open {label} '{}': {e}", path.display()))?;
-    let opened_meta = file
-        .metadata()
-        .map_err(|e| format!("cannot stat opened {label} '{}': {e}", path.display()))?;
-    if !opened_meta.file_type().is_file() {
-        return Err(format!(
-            "non-regular file rejected for {label}: '{}'",
-            path.display()
-        ));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt as _;
-        if (meta.dev(), meta.ino()) != (opened_meta.dev(), opened_meta.ino()) {
-            return Err(format!(
-                "{label} changed between stat and open: '{}'",
-                path.display()
-            ));
-        }
-    }
-    let mut bytes = Vec::new();
-    file.take(max_bytes.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("cannot read {label} '{}': {e}", path.display()))?;
-    if bytes.len() as u64 > max_bytes {
-        return Err(format!("{label} exceeds max size ({max_bytes} bytes)"));
-    }
-    Ok(bytes)
+    srx_sys::read_regular_file_capped(path, max_bytes, label)
+        .map_err(|e| format!("cannot read {label} '{}': {e}", path.display()))
 }
 
 fn decode_hex_32(raw: &str) -> Result<[u8; 32], String> {

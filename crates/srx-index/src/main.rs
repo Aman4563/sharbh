@@ -746,7 +746,11 @@ fn handle_worker_envelope(
             let exists = std::fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file());
             let resp = if exists {
                 if req.expected_blake3 != [0u8; 32]
-                    && let Ok(bytes) = std::fs::read(&target)
+                    && let Ok(bytes) = srx_sys::read_regular_file_capped(
+                        &target,
+                        srx_editor::outliner::MAX_OUTLINER_BYTES as u64,
+                        "vault note",
+                    )
                 {
                     let actual = *blake3::hash(&bytes).as_bytes();
                     if actual != req.expected_blake3 {

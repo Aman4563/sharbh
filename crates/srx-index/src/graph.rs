@@ -86,8 +86,9 @@ fn read_configured_vault_dirs(vault_root: &Path) -> (String, String) {
     let mut pages_dir = String::from("pages");
     let mut journals_dir = String::from("journals");
     let overlay_path = vault_root.join(".srx").join("logseq.toml");
-    if is_regular_non_symlink(&overlay_path)
-        && let Ok(text) = std::fs::read_to_string(&overlay_path)
+    if let Ok(bytes) =
+        srx_sys::read_regular_file_capped(&overlay_path, 64 * 1024, "outliner config")
+        && let Ok(text) = String::from_utf8(bytes)
     {
         let mut in_outliner = false;
         for raw_line in text.lines() {
@@ -1739,6 +1740,36 @@ mod tests {
         let bl_after = graph_backlinks(&idx, &summary.vault_id, "project/design", false, 50)
             .unwrap_or_else(|e| panic!("backlinks after delete: {e}"));
         assert!(bl_after.hits.is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_configured_vault_dirs_rejects_symlink_config() {
+        let root = std::env::temp_dir().join(format!(
+            "srx-index-symlink-cfg-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".srx")).unwrap_or_else(|e| panic!("mkdir .srx: {e}"));
+        let outside = root.join("real-logseq.toml");
+        std::fs::write(
+            &outside,
+            "[outliner]\npages_directory = \"custom_pages\"\njournals_directory = \"custom_journals\"\n",
+        )
+        .unwrap_or_else(|e| panic!("write outside cfg: {e}"));
+        std::os::unix::fs::symlink(&outside, root.join(".srx/logseq.toml"))
+            .unwrap_or_else(|e| panic!("symlink cfg: {e}"));
+
+        assert_eq!(
+            read_configured_vault_dirs(&root),
+            ("pages".to_owned(), "journals".to_owned())
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }
