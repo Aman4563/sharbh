@@ -413,7 +413,8 @@ cmd: srx|roam onboard|srx-roam-onboard|shipped|--json,--reset,--state-dir,--step
 cmd: srx|roam paths|srx-roam-paths|shipped|--json|Print canonical config, data, state, log, cache, and plugin directories
 cmd: srx|roam place|srx-roam-place|shipped|--all-things,--dry-run,--id,--json,--state-dir,--target,--title|List, create, move, archive, or restore Places
 cmd: srx|roam plugin|srx-roam-plugin|shipped|--dir,--json,--name,--state-dir|Manage Roam plugins (`list`, `info`, `on`, `off`, `apply`, `new`, `validate`)
-cmd: srx|roam presence|srx-roam-presence|shipped|--join,--json,--session,--state-dir|List live Presence participants in a session or check in via `--join`
+cmd: srx|roam presence|srx-roam-presence|shipped|--join,--json,--leave,--session,--state-dir|List live Presence participants in a session, check in via `--join`, or leave via `--leave`
+cmd: srx|roam read-mark|srx-roam-read-mark|shipped|--json,--principal,--session,--state-dir,--ts|Record a read mark for a session and principal
 cmd: srx|roam role-set|srx-roam-role-set|shipped|--json,--receipt,--state-dir|Set a Place role (Admin requires `--receipt`)
 cmd: srx|roam search-msg|srx-roam-search-msg|shipped|--json,--place,--state-dir|Search committed scrubbed message text across sessions
 cmd: srx|roam steps|srx-roam-steps|shipped|--json,--session,--state-dir|Inspect agent Steps and 6-tab Session Info
