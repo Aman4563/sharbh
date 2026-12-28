@@ -493,6 +493,8 @@ pub mod rpc_kind {
     pub const CMD_COLLAB_WORKER_CURSOR_UPSERT: u16 = 0x0A1B;
     pub const CMD_COLLAB_WORKER_PEER_FOLLOW: u16 = 0x0A1C;
     pub const CMD_COLLAB_WORKER_ERROR: u16 = 0x0A1D;
+    pub const CMD_COLLAB_WORKER_P2P_INFO: u16 = 0x0A1E;
+    pub const CMD_COLLAB_WORKER_ADD_PEER: u16 = 0x0A1F;
     pub const VOICE_START: u16 = 0x0A20;
     // Decentralized compute and inference mesh (`design/mesh.md`, `0x0B00..=0x0B0F`).
     pub const CMD_MESH_ENABLE: u16 = 0x0B00;

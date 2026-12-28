@@ -702,3 +702,174 @@ async fn collab_iroh_two_peers_exchange_authenticated_frames_and_reject_spoof() 
     let _ = node_b.shutdown().await;
     Ok(())
 }
+
+#[test]
+fn collab_two_worker_processes_sync_cursors_over_live_iroh_p2p() -> Result<(), String> {
+    use srx_proto::rpc_kind::{
+        CMD_COLLAB_JOIN, CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS, CMD_COLLAB_WORKER_ADD_PEER,
+        CMD_COLLAB_WORKER_CURSOR_UPSERT, CMD_COLLAB_WORKER_P2P_INFO,
+    };
+    use srx_proto::{
+        CollabJoinResp, CollabLeaveReq, CollabLeaveResp, CollabPeerCursorDto,
+        CollabPeerCursorsReq, CollabPeerCursorsResp, CollabWorkerAck, CollabWorkerAddPeerReq,
+        CollabWorkerP2pInfoResp, StreamSeqTracker,
+    };
+    use std::process::Stdio;
+
+    let bin = env!("CARGO_BIN_EXE_srx-collab-worker");
+    let spawn = |seed_hex: &str| {
+        Command::new(bin)
+            .args([
+                "--egress",
+                "lan-vpn-mesh",
+                "--room-id",
+                "mesh-e2e",
+                "--idle-timeout-s",
+                "30",
+                "--stdio-ipc",
+                "--iroh-p2p",
+                "--local-node-id",
+                seed_hex,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("spawn worker: {e}"))
+    };
+
+    let seed_a = "51".repeat(32);
+    let seed_b = "52".repeat(32);
+    let pub_a = *iroh::SecretKey::from_bytes(&[0x51u8; 32]).public().as_bytes();
+
+    let mut proc_a = spawn(&seed_a)?;
+    let mut proc_b = spawn(&seed_b)?;
+    let mut in_a = proc_a.stdin.take().ok_or("missing stdin a")?;
+    let mut out_a = proc_a.stdout.take().ok_or("missing stdout a")?;
+    let mut in_b = proc_b.stdin.take().ok_or("missing stdin b")?;
+    let mut out_b = proc_b.stdout.take().ok_or("missing stdout b")?;
+    let (mut seq_a, mut seq_b) = (0u64, 0u64);
+    let (mut rx_a, mut rx_b) = (StreamSeqTracker::new(), StreamSeqTracker::new());
+
+    // Ready handshakes.
+    for (out, rx) in [(&mut out_a, &mut rx_a), (&mut out_b, &mut rx_b)] {
+        let env = recv_test_worker_frame(out, rx)?;
+        assert_eq!(env.kind, CMD_COLLAB_JOIN);
+        let ready: CollabJoinResp =
+            serde_json::from_slice(&env.body_bytes).map_err(|e| format!("decode ready: {e}"))?;
+        assert!(ready.joined && ready.room_id == "mesh-e2e");
+    }
+
+    // Fetch live iroh EndpointAddr JSON from both workers.
+    send_test_worker_frame(&mut in_a, &mut seq_a, CMD_COLLAB_WORKER_P2P_INFO, &serde_json::json!({}))?;
+    let info_a_env = recv_test_worker_frame(&mut out_a, &mut rx_a)?;
+    assert_eq!(info_a_env.kind, CMD_COLLAB_WORKER_P2P_INFO);
+    let info_a: CollabWorkerP2pInfoResp = serde_json::from_slice(&info_a_env.body_bytes)
+        .map_err(|e| format!("decode p2p info a: {e}"))?;
+    assert!(info_a.p2p_active);
+    let addr_a_json = info_a
+        .endpoint_addr_json
+        .ok_or("worker A missing endpoint_addr_json")?;
+
+    send_test_worker_frame(&mut in_b, &mut seq_b, CMD_COLLAB_WORKER_P2P_INFO, &serde_json::json!({}))?;
+    let info_b_env = recv_test_worker_frame(&mut out_b, &mut rx_b)?;
+    assert_eq!(info_b_env.kind, CMD_COLLAB_WORKER_P2P_INFO);
+    let info_b: CollabWorkerP2pInfoResp = serde_json::from_slice(&info_b_env.body_bytes)
+        .map_err(|e| format!("decode p2p info b: {e}"))?;
+    assert!(info_b.p2p_active);
+    let addr_b_json = info_b
+        .endpoint_addr_json
+        .ok_or("worker B missing endpoint_addr_json")?;
+
+    // Cross-register peers in both workers.
+    send_test_worker_frame(
+        &mut in_a,
+        &mut seq_a,
+        CMD_COLLAB_WORKER_ADD_PEER,
+        &CollabWorkerAddPeerReq {
+            endpoint_addr_json: addr_b_json,
+            device_label: "worker-b".to_owned(),
+        },
+    )?;
+    let add_a_env = recv_test_worker_frame(&mut out_a, &mut rx_a)?;
+    assert_eq!(add_a_env.kind, CMD_COLLAB_WORKER_ADD_PEER);
+    let add_a: CollabWorkerAck =
+        serde_json::from_slice(&add_a_env.body_bytes).map_err(|e| format!("decode add a: {e}"))?;
+    assert!(add_a.ok);
+
+    send_test_worker_frame(
+        &mut in_b,
+        &mut seq_b,
+        CMD_COLLAB_WORKER_ADD_PEER,
+        &CollabWorkerAddPeerReq {
+            endpoint_addr_json: addr_a_json,
+            device_label: "worker-a".to_owned(),
+        },
+    )?;
+    let add_b_env = recv_test_worker_frame(&mut out_b, &mut rx_b)?;
+    assert_eq!(add_b_env.kind, CMD_COLLAB_WORKER_ADD_PEER);
+    let add_b: CollabWorkerAck =
+        serde_json::from_slice(&add_b_env.body_bytes).map_err(|e| format!("decode add b: {e}"))?;
+    assert!(add_b.ok);
+
+    // Upsert Worker A's own cursor -> Worker A broadcasts over QUIC iroh to Worker B.
+    send_test_worker_frame(
+        &mut in_a,
+        &mut seq_a,
+        CMD_COLLAB_WORKER_CURSOR_UPSERT,
+        &CollabPeerCursorDto {
+            node_id: pub_a,
+            device_label: "worker-a".to_owned(),
+            doc_id: "src/p2p.rs".to_owned(),
+            line: 77,
+            col: 9,
+            updated_lamport: 15,
+        },
+    )?;
+    let up_env = recv_test_worker_frame(&mut out_a, &mut rx_a)?;
+    assert_eq!(up_env.kind, CMD_COLLAB_WORKER_CURSOR_UPSERT);
+    let up_ack: CollabWorkerAck =
+        serde_json::from_slice(&up_env.body_bytes).map_err(|e| format!("decode up ack: {e}"))?;
+    assert!(up_ack.ok);
+
+    // Query Worker B and verify Worker A's cursor arrived over real OS-process QUIC iroh.
+    send_test_worker_frame(
+        &mut in_b,
+        &mut seq_b,
+        CMD_COLLAB_PEER_CURSORS,
+        &CollabPeerCursorsReq {
+            room_id: "mesh-e2e".to_owned(),
+            doc_id: Some("src/p2p.rs".to_owned()),
+        },
+    )?;
+    let curs_env = recv_test_worker_frame(&mut out_b, &mut rx_b)?;
+    assert_eq!(curs_env.kind, CMD_COLLAB_PEER_CURSORS);
+    let curs: CollabPeerCursorsResp =
+        serde_json::from_slice(&curs_env.body_bytes).map_err(|e| format!("decode curs: {e}"))?;
+    assert_eq!(curs.cursors.len(), 1);
+    assert_eq!(curs.cursors[0].node_id, pub_a);
+    assert_eq!(curs.cursors[0].line, 77);
+    assert_eq!(curs.cursors[0].col, 9);
+
+    // Clean shutdown for both worker processes.
+    for (inp, seq, out, rx, proc_h) in [
+        (&mut in_a, &mut seq_a, &mut out_a, &mut rx_a, &mut proc_a),
+        (&mut in_b, &mut seq_b, &mut out_b, &mut rx_b, &mut proc_b),
+    ] {
+        send_test_worker_frame(
+            inp,
+            seq,
+            CMD_COLLAB_LEAVE,
+            &CollabLeaveReq {
+                room_id: "mesh-e2e".to_owned(),
+            },
+        )?;
+        let l_env = recv_test_worker_frame(out, rx)?;
+        assert_eq!(l_env.kind, CMD_COLLAB_LEAVE);
+        let left: CollabLeaveResp =
+            serde_json::from_slice(&l_env.body_bytes).map_err(|e| format!("decode leave: {e}"))?;
+        assert!(left.left && left.idle_reap_started);
+        let st = proc_h.wait().map_err(|e| format!("wait worker: {e}"))?;
+        assert!(st.success(), "expected exit 0, got {st}");
+    }
+    Ok(())
+}

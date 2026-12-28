@@ -5228,6 +5228,24 @@ pub struct CollabWorkerError {
     pub message: String,
 }
 
+/// Worker-plane response for `CMD_COLLAB_WORKER_P2P_INFO` (`0x0A1E`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabWorkerP2pInfoResp {
+    pub p2p_active: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint_addr_json: Option<String>,
+    pub connected_peers: u32,
+}
+
+/// Worker-plane request for `CMD_COLLAB_WORKER_ADD_PEER` (`0x0A1F`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollabWorkerAddPeerReq {
+    pub endpoint_addr_json: String,
+    pub device_label: String,
+}
+
 #[cfg(test)]
 mod collab_live_v1_tests {
     use super::*;
@@ -5252,6 +5270,8 @@ mod collab_live_v1_tests {
             rpc_kind::CMD_COLLAB_WORKER_CURSOR_UPSERT,
             rpc_kind::CMD_COLLAB_WORKER_PEER_FOLLOW,
             rpc_kind::CMD_COLLAB_WORKER_ERROR,
+            rpc_kind::CMD_COLLAB_WORKER_P2P_INFO,
+            rpc_kind::CMD_COLLAB_WORKER_ADD_PEER,
         ];
         for (idx, op) in worker_opcodes.iter().enumerate() {
             assert_eq!(*op, 0x0A1B + idx as u16);
@@ -5360,6 +5380,39 @@ mod collab_live_v1_tests {
             Some(werr)
         );
         assert!(serde_json::from_str::<CollabWorkerError>(r#"{"message":"x","extra":1}"#).is_err());
+
+        let p2p_info = CollabWorkerP2pInfoResp {
+            p2p_active: true,
+            endpoint_addr_json: Some(String::from("{}")),
+            connected_peers: 2,
+        };
+        let encoded = serde_json::to_string(&p2p_info).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabWorkerP2pInfoResp>(&encoded).ok(),
+            Some(p2p_info)
+        );
+        assert!(
+            serde_json::from_str::<CollabWorkerP2pInfoResp>(
+                r#"{"p2p_active":false,"connected_peers":0,"extra":1}"#
+            )
+            .is_err()
+        );
+
+        let add_peer = CollabWorkerAddPeerReq {
+            endpoint_addr_json: String::from("{}"),
+            device_label: String::from("bob"),
+        };
+        let encoded = serde_json::to_string(&add_peer).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<CollabWorkerAddPeerReq>(&encoded).ok(),
+            Some(add_peer)
+        );
+        assert!(
+            serde_json::from_str::<CollabWorkerAddPeerReq>(
+                r#"{"endpoint_addr_json":"{}","device_label":"bob","extra":1}"#
+            )
+            .is_err()
+        );
     }
 
     #[test]

@@ -10,15 +10,16 @@ use serde::de::DeserializeOwned;
 use srx_policy::{is_invisible_format, validate_relay_authority};
 use srx_proto::rpc_kind::{
     CMD_COLLAB_FOLLOW, CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS, CMD_COLLAB_VOICE_STATE,
-    CMD_COLLAB_WORKER_CURSOR_UPSERT, CMD_COLLAB_WORKER_ERROR, CMD_COLLAB_WORKER_PEER_FOLLOW,
+    CMD_COLLAB_WORKER_ADD_PEER, CMD_COLLAB_WORKER_CURSOR_UPSERT, CMD_COLLAB_WORKER_ERROR,
+    CMD_COLLAB_WORKER_P2P_INFO, CMD_COLLAB_WORKER_PEER_FOLLOW,
 };
 use srx_proto::{
     CMD_COLLAB_JOIN, CollabFollowReq, CollabFollowResp, CollabJoinReq, CollabJoinResp,
     CollabLeaveReq, CollabLeaveResp, CollabPeerCursorDto, CollabPeerCursorsReq,
     CollabPeerCursorsResp, CollabVoiceStateReq, CollabVoiceStateResp, CollabWorkerAck,
-    CollabWorkerError, CollabWorkerPeerFollowReq, EgressTier, FRAME_HEADER_LEN, FrameFlags,
-    ProtoVersion, RpcEnvelope, SocketPlane, StreamSeqTracker, decode_worker_frame,
-    decode_worker_frame_header, encode_worker_frame,
+    CollabWorkerAddPeerReq, CollabWorkerError, CollabWorkerP2pInfoResp, CollabWorkerPeerFollowReq,
+    EgressTier, FRAME_HEADER_LEN, FrameFlags, ProtoVersion, RpcEnvelope, SocketPlane,
+    StreamSeqTracker, decode_worker_frame, decode_worker_frame_header, encode_worker_frame,
 };
 use srx_sandbox_sys::{
     ChildProcessHandle, JailPlan, spawn_confined_process, terminate_process_group,
@@ -351,6 +352,19 @@ impl CollabDaemonState {
         relay_url: Option<&str>,
         egress: EgressTier,
     ) -> Option<u32> {
+        self.ensure_worker_spawned_with_p2p(bin_path, state_dir, room_id, relay_url, egress, false)
+    }
+
+    /// Spawns or reuses an explicit validated `srx-collab-worker` binary with optional `iroh` P2P.
+    pub fn ensure_worker_spawned_with_p2p(
+        &mut self,
+        bin_path: &Path,
+        state_dir: &Path,
+        room_id: &str,
+        relay_url: Option<&str>,
+        egress: EgressTier,
+        enable_p2p: bool,
+    ) -> Option<u32> {
         self.idle_reap_deadline = None;
         if egress == EgressTier::AirgapLocal {
             self.stop_worker();
@@ -423,7 +437,7 @@ impl CollabDaemonState {
                 self.stop_worker();
             }
         }
-        let plan = build_collab_worker_jail_plan(
+        let mut plan = build_collab_worker_jail_plan(
             bin_path,
             state_dir,
             room_id,
@@ -432,6 +446,10 @@ impl CollabDaemonState {
             self.idle_ttl_secs,
             self.local_node_id,
         );
+        if enable_p2p {
+            plan.command.push("--iroh-p2p".to_owned());
+            plan.allow_loopback_bind = egress != EgressTier::AirgapLocal;
+        }
         let mut handle = match spawn_confined_process(&plan) {
             Ok(h) => h,
             Err(err) => {
@@ -526,6 +544,28 @@ impl CollabDaemonState {
             return true;
         }
         false
+    }
+
+    /// Queries `iroh` P2P status and endpoint address JSON from the live worker.
+    pub fn worker_p2p_info(&mut self) -> Result<Option<CollabWorkerP2pInfoResp>, DaemonError> {
+        self.call_worker_json::<_, CollabWorkerP2pInfoResp>(
+            CMD_COLLAB_WORKER_P2P_INFO,
+            &serde_json::json!({}),
+        )
+    }
+
+    /// Registers a remote peer `iroh::EndpointAddr` JSON on the live worker.
+    pub fn worker_add_peer(
+        &mut self,
+        req: &CollabWorkerAddPeerReq,
+    ) -> Result<Option<CollabWorkerAck>, DaemonError> {
+        validate_clean_text("device_label", &req.device_label, MAX_CURSOR_LABEL_BYTES)?;
+        if req.endpoint_addr_json.is_empty() || req.endpoint_addr_json.len() > 8_192 {
+            return Err(DaemonError::BadRequest(
+                "invalid endpoint_addr_json length (expected 1..=8192)".to_owned(),
+            ));
+        }
+        self.call_worker_json::<_, CollabWorkerAck>(CMD_COLLAB_WORKER_ADD_PEER, req)
     }
 
     /// Immediately terminates any active `srx-collab-worker` and clears the idle deadline.

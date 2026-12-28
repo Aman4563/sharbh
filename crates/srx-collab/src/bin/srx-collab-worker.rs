@@ -8,26 +8,31 @@
 //! and exits cleanly with `0 MiB` RSS after `--idle-timeout-s` or `CMD_COLLAB_LEAVE`.
 
 use srx_collab::worker::{
-    CollabLiveEngine, DEFAULT_WORKER_IDLE_TTL_SECS, MAX_WORKER_IDLE_TTL_SECS,
+    CollabIrohNode, CollabLiveEngine, CollabWireFrame, DEFAULT_WORKER_IDLE_TTL_SECS,
+    MAX_WORKER_IDLE_TTL_SECS,
 };
-use srx_collab::{CollabSurfaceKind, PeerCursorState, PeerIdentity};
+use srx_collab::{CollabSurfaceKind, MAX_FOLLOW_PEERS, PeerCursorState, PeerIdentity};
 use srx_proto::rpc_kind::{
     CMD_COLLAB_FOLLOW, CMD_COLLAB_JOIN, CMD_COLLAB_LEAVE, CMD_COLLAB_PEER_CURSORS,
-    CMD_COLLAB_VOICE_STATE, CMD_COLLAB_WORKER_CURSOR_UPSERT, CMD_COLLAB_WORKER_ERROR,
-    CMD_COLLAB_WORKER_PEER_FOLLOW,
+    CMD_COLLAB_VOICE_STATE, CMD_COLLAB_WORKER_ADD_PEER, CMD_COLLAB_WORKER_CURSOR_UPSERT,
+    CMD_COLLAB_WORKER_ERROR, CMD_COLLAB_WORKER_P2P_INFO, CMD_COLLAB_WORKER_PEER_FOLLOW,
 };
 use srx_proto::{
     CollabFollowReq, CollabFollowResp, CollabJoinResp, CollabLeaveReq, CollabLeaveResp,
     CollabPeerCursorDto, CollabPeerCursorsReq, CollabPeerCursorsResp, CollabVoiceStateReq,
-    CollabVoiceStateResp, CollabWorkerAck, CollabWorkerError, CollabWorkerPeerFollowReq,
-    EgressTier, FRAME_HEADER_LEN, FrameFlags, ProtoVersion, RpcEnvelope, StreamSeqTracker,
-    decode_worker_frame, decode_worker_frame_header, encode_worker_frame, is_invisible_or_control,
+    CollabVoiceStateResp, CollabWorkerAck, CollabWorkerAddPeerReq, CollabWorkerError,
+    CollabWorkerP2pInfoResp, CollabWorkerPeerFollowReq, EgressTier, FRAME_HEADER_LEN, FrameFlags,
+    ProtoVersion, RpcEnvelope, StreamSeqTracker, decode_worker_frame, decode_worker_frame_header,
+    encode_worker_frame, is_invisible_or_control,
 };
 use std::io::{self, ErrorKind, Read, Write};
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const MAX_COLLAB_WORKER_FRAME_BYTES: usize = 1_048_576;
+const MAX_PEER_ADDR_JSON_BYTES: usize = 8_192;
+const MAX_DEVICE_LABEL_BYTES: usize = 128;
 
 struct WorkerCli {
     egress: EgressTier,
@@ -36,10 +41,16 @@ struct WorkerCli {
     idle_timeout_s: u64,
     stdio_ipc: bool,
     local_node_id: [u8; 32],
+    iroh_p2p: bool,
+    peer_addrs_json: Vec<String>,
 }
 
 fn validate_clean_arg(raw: &str, flag: &str) -> Result<(), String> {
-    if raw.is_empty() || raw.len() > 2048 || raw.chars().any(is_invisible_or_control) {
+    validate_clean_arg_capped(raw, flag, 2048)
+}
+
+fn validate_clean_arg_capped(raw: &str, flag: &str, max_bytes: usize) -> Result<(), String> {
+    if raw.is_empty() || raw.len() > max_bytes || raw.chars().any(is_invisible_or_control) {
         return Err(format!("invalid {flag} value"));
     }
     Ok(())
@@ -65,7 +76,7 @@ fn print_help() {
     println!();
     println!("USAGE:");
     println!(
-        "  srx-collab-worker [--egress airgap-local|lan-vpn-mesh|internet-relay] [--relay-url <url>] [--room-id <id>] [--idle-timeout-s <secs>] [--stdio-ipc] [--local-node-id <64-hex>]"
+        "  srx-collab-worker [--egress airgap-local|lan-vpn-mesh|internet-relay] [--relay-url <url>] [--room-id <id>] [--idle-timeout-s <secs>] [--stdio-ipc] [--local-node-id <64-hex>] [--iroh-p2p] [--peer-addr-json <json>]"
     );
     println!("  srx-collab-worker --help");
     println!("  srx-collab-worker --version");
@@ -79,6 +90,8 @@ fn parse_args() -> Result<Option<WorkerCli>, String> {
     let mut idle_timeout_s = DEFAULT_WORKER_IDLE_TTL_SECS;
     let mut stdio_ipc = false;
     let mut local_node_id = [1u8; 32];
+    let mut iroh_p2p = false;
+    let mut peer_addrs_json = Vec::new();
 
     let mut i = 0usize;
     while i < args.len() {
@@ -94,6 +107,21 @@ fn parse_args() -> Result<Option<WorkerCli>, String> {
             "--stdio-ipc" => {
                 stdio_ipc = true;
                 i += 1;
+            }
+            "--iroh-p2p" => {
+                iroh_p2p = true;
+                i += 1;
+            }
+            "--peer-addr-json" => {
+                let val = args
+                    .get(i + 1)
+                    .ok_or("missing value for --peer-addr-json")?;
+                validate_clean_arg_capped(val, "--peer-addr-json", MAX_PEER_ADDR_JSON_BYTES)?;
+                if peer_addrs_json.len() >= MAX_FOLLOW_PEERS {
+                    return Err(format!("too many --peer-addr-json entries (max {MAX_FOLLOW_PEERS})"));
+                }
+                peer_addrs_json.push(val.clone());
+                i += 2;
             }
             "--local-node-id" => {
                 let val = args.get(i + 1).ok_or("missing value for --local-node-id")?;
@@ -150,6 +178,8 @@ fn parse_args() -> Result<Option<WorkerCli>, String> {
         idle_timeout_s,
         stdio_ipc,
         local_node_id,
+        iroh_p2p,
+        peer_addrs_json,
     }))
 }
 
@@ -223,19 +253,146 @@ fn read_worker_frame<R: Read>(
     Ok(Some(env))
 }
 
-fn run_stdio_ipc(cli: &WorkerCli, engine: &mut CollabLiveEngine) -> ExitCode {
+fn parse_and_register_peer(
+    raw_json: &str,
+    device_label: &str,
+    local_node_id: [u8; 32],
+    engine: &Arc<Mutex<CollabLiveEngine>>,
+    p2p_node: Option<&CollabIrohNode>,
+    peers: &mut Vec<iroh::EndpointAddr>,
+) -> Result<(), String> {
+    if raw_json.is_empty()
+        || raw_json.len() > MAX_PEER_ADDR_JSON_BYTES
+        || raw_json.chars().any(is_invisible_or_control)
+    {
+        return Err("invalid endpoint_addr_json".to_owned());
+    }
+    if device_label.trim().is_empty()
+        || device_label.len() > MAX_DEVICE_LABEL_BYTES
+        || device_label.chars().any(is_invisible_or_control)
+    {
+        return Err("invalid device_label".to_owned());
+    }
+    let addr: iroh::EndpointAddr = serde_json::from_str(raw_json)
+        .map_err(|e| format!("bad endpoint_addr_json: {e}"))?;
+    let peer_id = *addr.id.as_bytes();
+    if peer_id == [0u8; 32] {
+        return Err("peer node_id must not be all zeros".to_owned());
+    }
+    if peer_id == local_node_id {
+        return Err("cannot add local peer as remote peer".to_owned());
+    }
+    if !peers.iter().any(|p| p.id == addr.id) && peers.len() >= MAX_FOLLOW_PEERS {
+        return Err(format!("peer cap exceeded ({MAX_FOLLOW_PEERS})"));
+    }
+    {
+        let mut eng = engine
+            .lock()
+            .map_err(|_| "collab engine lock poisoned".to_owned())?;
+        eng.register_peer(PeerIdentity {
+            node_id: peer_id,
+            device_label: device_label.to_owned(),
+            surface: CollabSurfaceKind::DesktopGui,
+            revoked: false,
+        });
+    }
+    if let Some(node) = p2p_node {
+        node.add_peer_addr(addr.clone());
+    }
+    if let Some(existing) = peers.iter_mut().find(|p| p.id == addr.id) {
+        *existing = addr;
+    } else {
+        peers.push(addr);
+    }
+    Ok(())
+}
+
+fn broadcast_p2p_frame(
+    rt: Option<&tokio::runtime::Runtime>,
+    p2p_node: Option<&CollabIrohNode>,
+    peers: &[iroh::EndpointAddr],
+    frame: &CollabWireFrame,
+) {
+    let (Some(rt), Some(node)) = (rt, p2p_node) else {
+        return;
+    };
+    for addr in peers {
+        let _ = rt.block_on(node.send_frame(addr.clone(), frame));
+    }
+}
+
+fn shutdown_p2p(rt: Option<tokio::runtime::Runtime>, p2p_node: Option<CollabIrohNode>) {
+    if let (Some(rt), Some(node)) = (rt, p2p_node) {
+        let _ = rt.block_on(node.shutdown());
+    }
+}
+
+fn run_stdio_ipc(cli: &WorkerCli, local_node_id: [u8; 32], secret_key: Option<iroh::SecretKey>) -> ExitCode {
+    let mut raw_engine = CollabLiveEngine::new(local_node_id, cli.egress);
+    if let Err(err) = raw_engine.join_room(&cli.room_id, cli.relay_url.as_deref(), cli.egress) {
+        eprintln!("srx-collab-worker: join refused: {err}");
+        return ExitCode::from(1);
+    }
     let local_peer = PeerIdentity {
-        node_id: cli.local_node_id,
+        node_id: local_node_id,
         device_label: "local".to_owned(),
         surface: CollabSurfaceKind::DesktopGui,
         revoked: false,
     };
-    engine.register_peer(local_peer.clone());
-    if let Some(room) = engine.active_room.as_mut()
+    raw_engine.register_peer(local_peer.clone());
+    if let Some(room) = raw_engine.active_room.as_mut()
         && let Err(err) = room.join(&local_peer)
     {
         eprintln!("srx-collab-worker: local audio room join failed: {err}");
         return ExitCode::from(1);
+    }
+
+    let engine = Arc::new(Mutex::new(raw_engine));
+    let mut rt: Option<tokio::runtime::Runtime> = None;
+    let mut p2p_node: Option<CollabIrohNode> = None;
+    let mut peers: Vec<iroh::EndpointAddr> = Vec::new();
+
+    if cli.iroh_p2p {
+        let sk = secret_key.unwrap_or_else(|| iroh::SecretKey::from_bytes(&local_node_id));
+        let runtime = match tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+        {
+            Ok(r) => r,
+            Err(err) => {
+                eprintln!("srx-collab-worker: tokio runtime init failed: {err}");
+                return ExitCode::from(1);
+            }
+        };
+        let node = match runtime.block_on(CollabIrohNode::bind(
+            cli.egress,
+            cli.relay_url.as_deref(),
+            sk,
+            engine.clone(),
+        )) {
+            Ok(n) => n,
+            Err(err) => {
+                eprintln!("srx-collab-worker: iroh bind failed: {err}");
+                return ExitCode::from(1);
+            }
+        };
+        rt = Some(runtime);
+        p2p_node = Some(node);
+        for (idx, raw_peer) in cli.peer_addrs_json.iter().enumerate() {
+            if let Err(err) = parse_and_register_peer(
+                raw_peer,
+                &format!("peer-{idx}"),
+                local_node_id,
+                &engine,
+                p2p_node.as_ref(),
+                &mut peers,
+            ) {
+                eprintln!("srx-collab-worker: invalid --peer-addr-json: {err}");
+                shutdown_p2p(rt, p2p_node);
+                return ExitCode::from(2);
+            }
+        }
     }
 
     let mut next_tx_seq = 0u64;
@@ -243,10 +400,11 @@ fn run_stdio_ipc(cli: &WorkerCli, engine: &mut CollabLiveEngine) -> ExitCode {
     let ready = CollabJoinResp {
         joined: true,
         room_id: cli.room_id.clone(),
-        peer_count: 1,
+        peer_count: u32::try_from(peers.len().saturating_add(1)).unwrap_or(u32::MAX),
     };
     if let Err(err) = emit_json(&mut next_tx_seq, CMD_COLLAB_JOIN, &ready) {
         eprintln!("srx-collab-worker: ready emit failed: {err}");
+        shutdown_p2p(rt, p2p_node);
         return ExitCode::from(1);
     }
 
@@ -258,34 +416,50 @@ fn run_stdio_ipc(cli: &WorkerCli, engine: &mut CollabLiveEngine) -> ExitCode {
             Ok(None) => break,
             Err(err) => {
                 let _ = emit_err(&mut next_tx_seq, err);
+                shutdown_p2p(rt, p2p_node);
                 return ExitCode::from(1);
             }
         };
 
         let send_res = match env.kind {
             CMD_COLLAB_FOLLOW => match serde_json::from_slice::<CollabFollowReq>(&env.body_bytes) {
-                Ok(req) => match req.target_node_id {
-                    None => {
-                        engine.follow.unfollow();
-                        emit_json(
-                            &mut next_tx_seq,
-                            CMD_COLLAB_FOLLOW,
-                            &CollabFollowResp {
-                                following_node_id: None,
-                            },
-                        )
-                    }
-                    Some(target) => match engine.follow.start_following(target) {
-                        Ok(()) => emit_json(
-                            &mut next_tx_seq,
-                            CMD_COLLAB_FOLLOW,
-                            &CollabFollowResp {
-                                following_node_id: Some(target),
-                            },
-                        ),
+                Ok(req) => {
+                    let follow_res = match engine.lock() {
+                        Ok(mut eng) => match req.target_node_id {
+                            None => {
+                                eng.follow.unfollow();
+                                Ok(None)
+                            }
+                            Some(target) => eng.follow.start_following(target).map(|()| Some(target)),
+                        },
+                        Err(_) => {
+                            let _ = emit_err(&mut next_tx_seq, "collab engine lock poisoned");
+                            shutdown_p2p(rt, p2p_node);
+                            return ExitCode::from(1);
+                        }
+                    };
+                    match follow_res {
+                        Ok(target) => {
+                            broadcast_p2p_frame(
+                                rt.as_ref(),
+                                p2p_node.as_ref(),
+                                &peers,
+                                &CollabWireFrame::Follow {
+                                    follower_node_id: local_node_id,
+                                    target_node_id: target,
+                                },
+                            );
+                            emit_json(
+                                &mut next_tx_seq,
+                                CMD_COLLAB_FOLLOW,
+                                &CollabFollowResp {
+                                    following_node_id: target,
+                                },
+                            )
+                        }
                         Err(err) => emit_err(&mut next_tx_seq, err.to_string()),
-                    },
-                },
+                    }
+                }
                 Err(err) => emit_err(&mut next_tx_seq, format!("bad CollabFollowReq: {err}")),
             },
             CMD_COLLAB_VOICE_STATE => {
@@ -296,32 +470,54 @@ fn run_stdio_ipc(cli: &WorkerCli, engine: &mut CollabLiveEngine) -> ExitCode {
                                 &mut next_tx_seq,
                                 "room_id does not match active collaboration room",
                             )
-                        } else if let Some(room) = engine.active_room.as_mut() {
-                            let res = room
-                                .set_deafened(&cli.local_node_id, req.deafened)
-                                .and_then(|()| {
-                                    if !req.deafened {
-                                        room.set_muted(&cli.local_node_id, req.muted)
-                                    } else {
-                                        Ok(())
-                                    }
-                                });
-                            match res {
-                                Ok(()) => {
-                                    let p = room.participants().get(&cli.local_node_id);
+                        } else {
+                            let voice_res = match engine.lock() {
+                                Ok(mut eng) => match eng.active_room.as_mut() {
+                                    Some(room) => room
+                                        .set_deafened(&local_node_id, req.deafened)
+                                        .and_then(|()| {
+                                            if !req.deafened {
+                                                room.set_muted(&local_node_id, req.muted)
+                                            } else {
+                                                Ok(())
+                                            }
+                                        })
+                                        .map(|()| {
+                                            let p = room.participants().get(&local_node_id);
+                                            (
+                                                p.is_some_and(|v| v.muted),
+                                                p.is_some_and(|v| v.deafened),
+                                            )
+                                        })
+                                        .map_err(|e| e.to_string()),
+                                    None => Err("no active collaboration room".to_owned()),
+                                },
+                                Err(_) => {
+                                    let _ = emit_err(&mut next_tx_seq, "collab engine lock poisoned");
+                                    shutdown_p2p(rt, p2p_node);
+                                    return ExitCode::from(1);
+                                }
+                            };
+                            match voice_res {
+                                Ok((muted, deafened)) => {
+                                    broadcast_p2p_frame(
+                                        rt.as_ref(),
+                                        p2p_node.as_ref(),
+                                        &peers,
+                                        &CollabWireFrame::Voice {
+                                            node_id: local_node_id,
+                                            muted,
+                                            deafened,
+                                        },
+                                    );
                                     emit_json(
                                         &mut next_tx_seq,
                                         CMD_COLLAB_VOICE_STATE,
-                                        &CollabVoiceStateResp {
-                                            muted: p.is_some_and(|v| v.muted),
-                                            deafened: p.is_some_and(|v| v.deafened),
-                                        },
+                                        &CollabVoiceStateResp { muted, deafened },
                                     )
                                 }
-                                Err(err) => emit_err(&mut next_tx_seq, err.to_string()),
+                                Err(err) => emit_err(&mut next_tx_seq, err),
                             }
-                        } else {
-                            emit_err(&mut next_tx_seq, "no active collaboration room")
                         }
                     }
                     Err(err) => {
@@ -338,20 +534,27 @@ fn run_stdio_ipc(cli: &WorkerCli, engine: &mut CollabLiveEngine) -> ExitCode {
                                 "room_id does not match active collaboration room",
                             )
                         } else {
-                            let cursors = engine
-                                .follow
-                                .cursors()
-                                .values()
-                                .filter(|c| req.doc_id.as_deref().is_none_or(|d| c.doc_id == d))
-                                .map(|c| CollabPeerCursorDto {
-                                    node_id: c.node_id,
-                                    device_label: c.device_label.clone(),
-                                    doc_id: c.doc_id.clone(),
-                                    line: u32::try_from(c.line).unwrap_or(u32::MAX),
-                                    col: u32::try_from(c.col).unwrap_or(u32::MAX),
-                                    updated_lamport: c.updated_lamport,
-                                })
-                                .collect();
+                            let cursors = match engine.lock() {
+                                Ok(eng) => eng
+                                    .follow
+                                    .cursors()
+                                    .values()
+                                    .filter(|c| req.doc_id.as_deref().is_none_or(|d| c.doc_id == d))
+                                    .map(|c| CollabPeerCursorDto {
+                                        node_id: c.node_id,
+                                        device_label: c.device_label.clone(),
+                                        doc_id: c.doc_id.clone(),
+                                        line: u32::try_from(c.line).unwrap_or(u32::MAX),
+                                        col: u32::try_from(c.col).unwrap_or(u32::MAX),
+                                        updated_lamport: c.updated_lamport,
+                                    })
+                                    .collect(),
+                                Err(_) => {
+                                    let _ = emit_err(&mut next_tx_seq, "collab engine lock poisoned");
+                                    shutdown_p2p(rt, p2p_node);
+                                    return ExitCode::from(1);
+                                }
+                            };
                             emit_json(
                                 &mut next_tx_seq,
                                 CMD_COLLAB_PEER_CURSORS,
@@ -366,22 +569,43 @@ fn run_stdio_ipc(cli: &WorkerCli, engine: &mut CollabLiveEngine) -> ExitCode {
             }
             CMD_COLLAB_WORKER_CURSOR_UPSERT => {
                 match serde_json::from_slice::<CollabPeerCursorDto>(&env.body_bytes) {
-                    Ok(dto) => match engine.follow.update_cursor(PeerCursorState {
-                        node_id: dto.node_id,
-                        device_label: dto.device_label,
-                        doc_id: dto.doc_id,
-                        line: dto.line as usize,
-                        col: dto.col as usize,
-                        selection_end: None,
-                        updated_lamport: dto.updated_lamport,
-                    }) {
-                        Ok(ok) => emit_json(
-                            &mut next_tx_seq,
-                            CMD_COLLAB_WORKER_CURSOR_UPSERT,
-                            &CollabWorkerAck { ok },
-                        ),
-                        Err(err) => emit_err(&mut next_tx_seq, err.to_string()),
-                    },
+                    Ok(dto) => {
+                        let cursor = PeerCursorState {
+                            node_id: dto.node_id,
+                            device_label: dto.device_label,
+                            doc_id: dto.doc_id,
+                            line: dto.line as usize,
+                            col: dto.col as usize,
+                            selection_end: None,
+                            updated_lamport: dto.updated_lamport,
+                        };
+                        let res = match engine.lock() {
+                            Ok(mut eng) => eng.follow.update_cursor(cursor.clone()),
+                            Err(_) => {
+                                let _ = emit_err(&mut next_tx_seq, "collab engine lock poisoned");
+                                shutdown_p2p(rt, p2p_node);
+                                return ExitCode::from(1);
+                            }
+                        };
+                        match res {
+                            Ok(ok) => {
+                                if ok && cursor.node_id == local_node_id {
+                                    broadcast_p2p_frame(
+                                        rt.as_ref(),
+                                        p2p_node.as_ref(),
+                                        &peers,
+                                        &CollabWireFrame::Cursor(cursor),
+                                    );
+                                }
+                                emit_json(
+                                    &mut next_tx_seq,
+                                    CMD_COLLAB_WORKER_CURSOR_UPSERT,
+                                    &CollabWorkerAck { ok },
+                                )
+                            }
+                            Err(err) => emit_err(&mut next_tx_seq, err.to_string()),
+                        }
+                    }
                     Err(err) => {
                         emit_err(&mut next_tx_seq, format!("bad CollabPeerCursorDto: {err}"))
                     }
@@ -390,9 +614,10 @@ fn run_stdio_ipc(cli: &WorkerCli, engine: &mut CollabLiveEngine) -> ExitCode {
             CMD_COLLAB_WORKER_PEER_FOLLOW => {
                 match serde_json::from_slice::<CollabWorkerPeerFollowReq>(&env.body_bytes) {
                     Ok(req) => {
-                        engine
-                            .follow
-                            .set_peer_follow(req.follower_node_id, req.target_node_id);
+                        if let Ok(mut eng) = engine.lock() {
+                            eng.follow
+                                .set_peer_follow(req.follower_node_id, req.target_node_id);
+                        }
                         emit_json(
                             &mut next_tx_seq,
                             CMD_COLLAB_WORKER_PEER_FOLLOW,
@@ -405,6 +630,50 @@ fn run_stdio_ipc(cli: &WorkerCli, engine: &mut CollabLiveEngine) -> ExitCode {
                     ),
                 }
             }
+            CMD_COLLAB_WORKER_P2P_INFO => {
+                let addr_json = match p2p_node.as_ref() {
+                    Some(node) => serde_json::to_string(&node.addr()).ok(),
+                    None => None,
+                };
+                emit_json(
+                    &mut next_tx_seq,
+                    CMD_COLLAB_WORKER_P2P_INFO,
+                    &CollabWorkerP2pInfoResp {
+                        p2p_active: p2p_node.is_some(),
+                        endpoint_addr_json: addr_json,
+                        connected_peers: u32::try_from(peers.len()).unwrap_or(u32::MAX),
+                    },
+                )
+            }
+            CMD_COLLAB_WORKER_ADD_PEER => {
+                match serde_json::from_slice::<CollabWorkerAddPeerReq>(&env.body_bytes) {
+                    Ok(req) => {
+                        if p2p_node.is_none() {
+                            emit_err(&mut next_tx_seq, "iroh p2p is not enabled on this worker")
+                        } else {
+                            match parse_and_register_peer(
+                                &req.endpoint_addr_json,
+                                &req.device_label,
+                                local_node_id,
+                                &engine,
+                                p2p_node.as_ref(),
+                                &mut peers,
+                            ) {
+                                Ok(()) => emit_json(
+                                    &mut next_tx_seq,
+                                    CMD_COLLAB_WORKER_ADD_PEER,
+                                    &CollabWorkerAck { ok: true },
+                                ),
+                                Err(err) => emit_err(&mut next_tx_seq, err),
+                            }
+                        }
+                    }
+                    Err(err) => emit_err(
+                        &mut next_tx_seq,
+                        format!("bad CollabWorkerAddPeerReq: {err}"),
+                    ),
+                }
+            }
             CMD_COLLAB_LEAVE => match serde_json::from_slice::<CollabLeaveReq>(&env.body_bytes) {
                 Ok(req) => {
                     if req.room_id != cli.room_id {
@@ -413,7 +682,9 @@ fn run_stdio_ipc(cli: &WorkerCli, engine: &mut CollabLiveEngine) -> ExitCode {
                             "room_id does not match active collaboration room",
                         )
                     } else {
-                        engine.leave_room();
+                        if let Ok(mut eng) = engine.lock() {
+                            eng.leave_room();
+                        }
                         let _ = emit_json(
                             &mut next_tx_seq,
                             CMD_COLLAB_LEAVE,
@@ -422,6 +693,7 @@ fn run_stdio_ipc(cli: &WorkerCli, engine: &mut CollabLiveEngine) -> ExitCode {
                                 idle_reap_started: true,
                             },
                         );
+                        shutdown_p2p(rt, p2p_node);
                         return ExitCode::SUCCESS;
                     }
                 }
@@ -431,11 +703,15 @@ fn run_stdio_ipc(cli: &WorkerCli, engine: &mut CollabLiveEngine) -> ExitCode {
         };
         if let Err(err) = send_res {
             eprintln!("srx-collab-worker: ipc emit failed: {err}");
+            shutdown_p2p(rt, p2p_node);
             return ExitCode::from(1);
         }
     }
 
-    engine.leave_room();
+    if let Ok(mut eng) = engine.lock() {
+        eng.leave_room();
+    }
+    shutdown_p2p(rt, p2p_node);
     ExitCode::SUCCESS
 }
 
@@ -449,14 +725,19 @@ fn main() -> ExitCode {
         }
     };
 
+    if cli.stdio_ipc {
+        if cli.iroh_p2p {
+            let sk = iroh::SecretKey::from_bytes(&cli.local_node_id);
+            let pub_id = *sk.public().as_bytes();
+            return run_stdio_ipc(&cli, pub_id, Some(sk));
+        }
+        return run_stdio_ipc(&cli, cli.local_node_id, None);
+    }
+
     let mut engine = CollabLiveEngine::new(cli.local_node_id, cli.egress);
     if let Err(err) = engine.join_room(&cli.room_id, cli.relay_url.as_deref(), cli.egress) {
         eprintln!("srx-collab-worker: join refused: {err}");
         return ExitCode::from(1);
-    }
-
-    if cli.stdio_ipc {
-        return run_stdio_ipc(&cli, &mut engine);
     }
 
     let deadline = Instant::now() + Duration::from_secs(cli.idle_timeout_s);
