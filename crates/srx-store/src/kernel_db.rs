@@ -300,7 +300,7 @@ fn try_cow_clone_pre_ddl_backup(conn: &Connection, db_path: &Path, backup_path: 
     match status {
         Ok(s) if s.success() => true,
         _ => {
-            let _ = std::fs::remove_file(backup_path);
+            let _ = srx_sys::remove_regular_file_nofollow(backup_path, "migration backup");
             false
         }
     }
@@ -578,7 +578,8 @@ impl KernelStore {
                             backup_path.display()
                         )));
                     }
-                    std::fs::remove_file(&backup_path).map_err(|e| {
+                    srx_sys::remove_regular_file_nofollow(&backup_path, "stale migration backup")
+                        .map_err(|e| {
                         KernelError::Storage(format!(
                             "remove stale migration backup {} failed: {e}",
                             backup_path.display()
@@ -599,35 +600,10 @@ impl KernelStore {
                 }
                 #[cfg(unix)]
                 {
-                    use std::fs::OpenOptions;
-                    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-                    let bfile = OpenOptions::new()
-                        .read(true)
-                        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                        .open(&backup_path)
+                    srx_sys::harden_regular_file_mode_0600(&backup_path, "migration backup")
                         .map_err(|e| {
                             KernelError::Storage(format!(
-                                "open backup {} nofollow failed: {e}",
-                                backup_path.display()
-                            ))
-                        })?;
-                    let bmeta = bfile.metadata().map_err(|e| {
-                        KernelError::Storage(format!(
-                            "stat backup {} failed: {e}",
-                            backup_path.display()
-                        ))
-                    })?;
-                    if !bmeta.file_type().is_file() {
-                        return Err(KernelError::Storage(format!(
-                            "migration backup {} is not a regular file",
-                            backup_path.display()
-                        )));
-                    }
-                    bfile
-                        .set_permissions(std::fs::Permissions::from_mode(0o600))
-                        .map_err(|e| {
-                            KernelError::Storage(format!(
-                                "set_permissions 0600 on backup {} failed: {e}",
+                                "harden 0600 on backup {} failed: {e}",
                                 backup_path.display()
                             ))
                         })?;
@@ -645,8 +621,14 @@ impl KernelStore {
                     && std::fs::symlink_metadata(&backup_path)
                         .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
                 {
-                    let _ = std::fs::remove_file(sidecar_path(path, "-wal"));
-                    let _ = std::fs::remove_file(sidecar_path(path, "-shm"));
+                    let _ = srx_sys::remove_regular_file_nofollow(
+                        &sidecar_path(path, "-wal"),
+                        "wal sidecar",
+                    );
+                    let _ = srx_sys::remove_regular_file_nofollow(
+                        &sidecar_path(path, "-shm"),
+                        "shm sidecar",
+                    );
                     std::fs::rename(&backup_path, path).map_err(|re| {
                         KernelError::Storage(format!(
                             "migration failed ({err}) and backup restore failed: {re}"
@@ -4856,12 +4838,14 @@ impl KernelStore {
                         backup_path.display()
                     )));
                 }
-                std::fs::remove_file(backup_path).map_err(|e| {
-                    KernelError::Storage(format!(
-                        "remove migration backup {} failed: {e}",
-                        backup_path.display()
-                    ))
-                })?;
+                srx_sys::remove_regular_file_nofollow(backup_path, "migration backup").map_err(
+                    |e| {
+                        KernelError::Storage(format!(
+                            "remove migration backup {} failed: {e}",
+                            backup_path.display()
+                        ))
+                    },
+                )?;
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {

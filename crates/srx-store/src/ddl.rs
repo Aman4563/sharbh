@@ -56,7 +56,7 @@ impl DbCustodyLock {
             #[cfg(unix)]
             {
                 use std::fs::OpenOptions;
-                use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+                use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
                 let f = OpenOptions::new()
                     .read(true)
                     .write(true)
@@ -83,13 +83,14 @@ impl DbCustodyLock {
                     )));
                 }
                 if (meta.mode() & 0o777) != 0o600 {
-                    f.set_permissions(std::fs::Permissions::from_mode(0o600))
-                        .map_err(|e| {
+                    srx_sys::harden_regular_file_mode_0600(&lock_path, "custody lock").map_err(
+                        |e| {
                             KernelError::Storage(format!(
                                 "set_permissions 0600 on custody lock '{}' failed: {e}",
                                 lock_path.display()
                             ))
-                        })?;
+                        },
+                    )?;
                 }
                 f
             }
@@ -198,8 +199,7 @@ fn resolve_and_check_db_path(path: &Path) -> Result<PathBuf, KernelError> {
 /// before `Connection::open` acquires SQLite `fcntl` locks (`K-INV-22`).
 #[cfg(unix)]
 pub fn prepare_db_and_sidecars_0600(path: &Path) -> Result<(), KernelError> {
-    use std::fs::OpenOptions;
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::MetadataExt;
     let resolved = resolve_and_check_db_path(path)?;
 
     let repair_if_needed =
@@ -213,62 +213,26 @@ pub fn prepare_db_and_sidecars_0600(path: &Path) -> Result<(), KernelError> {
             if (prev.mode() & 0o777) == 0o600 {
                 return Ok(());
             }
-            let file = OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(target)
-                .map_err(|e| {
-                    KernelError::Storage(format!(
-                        "open {label} '{}' nofollow failed: {e}",
-                        target.display()
-                    ))
-                })?;
-            let open_meta = file.metadata().map_err(|e| {
-                KernelError::Storage(format!("stat {label} '{}': {e}", target.display()))
-            })?;
-            if !open_meta.file_type().is_file()
-                || open_meta.dev() != prev.dev()
-                || open_meta.ino() != prev.ino()
-            {
-                return Err(KernelError::Storage(format!(
-                    "{label} '{}' changed during mode remediation (TOCTOU detected)",
+            srx_sys::harden_regular_file_mode_0600(target, label).map_err(|e| {
+                KernelError::Storage(format!(
+                    "harden 0600 on {label} '{}' failed: {e}",
                     target.display()
-                )));
-            }
-            file.set_permissions(std::fs::Permissions::from_mode(0o600))
-                .map_err(|e| {
-                    KernelError::Storage(format!(
-                        "set_permissions 0600 on {label} '{}' failed: {e}",
-                        target.display()
-                    ))
-                })
+                ))
+            })
         };
 
     match std::fs::symlink_metadata(&resolved) {
         Ok(meta) => repair_if_needed(&resolved, &meta, "db path")?,
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(&resolved)
-            {
-                Ok(_) => {}
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                    let meta = std::fs::symlink_metadata(&resolved).map_err(|stat_err| {
-                        KernelError::Storage(format!(
-                            "stat db path '{}' failed: {stat_err}",
+            if let Err(create_err) = srx_sys::open_new_private_file(&resolved, "db path") {
+                match std::fs::symlink_metadata(&resolved) {
+                    Ok(meta) => repair_if_needed(&resolved, &meta, "db path")?,
+                    Err(_) => {
+                        return Err(KernelError::Storage(format!(
+                            "create db '{}' failed: {create_err}",
                             resolved.display()
-                        ))
-                    })?;
-                    repair_if_needed(&resolved, &meta, "db path")?;
-                }
-                Err(e) => {
-                    return Err(KernelError::Storage(format!(
-                        "create db '{}' failed: {e}",
-                        resolved.display()
-                    )));
+                        )));
+                    }
                 }
             }
         }
@@ -377,25 +341,14 @@ pub fn open_db_nofollow(path: &Path) -> Result<Connection, KernelError> {
         }
     }
     #[cfg(unix)]
-    if !exists {
-        use std::fs::OpenOptions;
-        use std::os::unix::fs::OpenOptionsExt;
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&resolved)
-        {
-            Ok(_) => {}
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-            Err(e) => {
-                return Err(KernelError::Storage(format!(
-                    "create db '{}' failed: {e}",
-                    resolved.display()
-                )));
-            }
-        }
+    if !exists
+        && let Err(create_err) = srx_sys::open_new_private_file(&resolved, "db path")
+        && !std::fs::symlink_metadata(&resolved).is_ok_and(|m| m.file_type().is_file())
+    {
+        return Err(KernelError::Storage(format!(
+            "create db '{}' failed: {create_err}",
+            resolved.display()
+        )));
     }
     #[cfg(not(unix))]
     let _ = exists;
