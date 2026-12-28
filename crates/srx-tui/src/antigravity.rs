@@ -104,6 +104,14 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         summary: "Control isolated browser worker",
     },
     SlashCommandSpec {
+        command: "/media",
+        summary: "Inspect or rasterize workspace media preview",
+    },
+    SlashCommandSpec {
+        command: "/design",
+        summary: "Toggle Design Mode overlays (A/G/D) or resolve sourcemaps",
+    },
+    SlashCommandSpec {
         command: "/thread",
         summary: "Manage Multi-Agent Thread Hub (new|steer|queue|send|archive|filter)",
     },
@@ -522,6 +530,16 @@ mod tests {
         assert_eq!(
             app.handle_slash_command("/btw why?", ctx.clone()),
             SlashCommandResult::SideQuestion("why?".to_owned())
+        );
+        assert!(slash_completions("/med").iter().any(|s| s.command == "/media"));
+        assert!(slash_completions("/des").iter().any(|s| s.command == "/design"));
+        assert_eq!(
+            app.handle_slash_command("/media docs/spec.pdf 2", ctx.clone()),
+            SlashCommandResult::MediaPreviewCmd("docs/spec.pdf 2".to_owned())
+        );
+        assert_eq!(
+            app.handle_slash_command("/design overlay A", ctx.clone()),
+            SlashCommandResult::DesignCmd("overlay A".to_owned())
         );
         assert_eq!(
             app.handle_slash_command("/diff", ctx.clone()),

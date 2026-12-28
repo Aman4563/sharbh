@@ -3135,6 +3135,216 @@ impl MobileBrowserGuard {
         }
         Ok(trimmed.to_owned())
     }
+
+    /// Validates an isolated browser profile name (1..=64 ASCII alphanumeric, `-`, or `_`).
+    pub fn validate_profile(profile: &str) -> Result<String, &'static str> {
+        let trimmed = profile.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 64
+            || !trimmed
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return Err("invalid browser profile name");
+        }
+        Ok(trimmed.to_owned())
+    }
+
+    fn validate_rel_path(rel_path: &str) -> Result<String, &'static str> {
+        let trimmed = rel_path.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 4096
+            || trimmed.starts_with(['/', '\\'])
+            || trimmed.contains(':')
+            || trimmed.contains('\\')
+            || trimmed.chars().any(|c| {
+                c.is_control()
+                    || matches!(
+                        c,
+                        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
+                    )
+            })
+            || trimmed.split('/').any(|s| s.is_empty() || s == "." || s == "..")
+        {
+            return Err("invalid relative workspace path");
+        }
+        Ok(trimmed.to_owned())
+    }
+
+    /// Builds a validated `BrowserResizeReq`, rejecting TV kiosk mutations and invalid dimensions.
+    pub fn build_resize_req(
+        profile: &str,
+        width: u32,
+        height: u32,
+        kiosk_tv: bool,
+    ) -> Result<srx_proto::BrowserResizeReq, &'static str> {
+        if kiosk_tv {
+            return Err("tv kiosk mode is read-only");
+        }
+        let profile = Self::validate_profile(profile)?;
+        if !(1..=7680).contains(&width) || !(1..=7680).contains(&height) {
+            return Err("viewport dimensions must be in 1..=7680");
+        }
+        Ok(srx_proto::BrowserResizeReq {
+            profile,
+            width,
+            height,
+        })
+    }
+
+    /// Builds a validated `BrowserHistoryReq`, rejecting TV kiosk mutations and unknown actions.
+    pub fn build_history_req(
+        profile: &str,
+        action: &str,
+        kiosk_tv: bool,
+    ) -> Result<srx_proto::BrowserHistoryReq, &'static str> {
+        if kiosk_tv {
+            return Err("tv kiosk mode is read-only");
+        }
+        let profile = Self::validate_profile(profile)?;
+        let action = action.trim().to_ascii_lowercase();
+        if !matches!(action.as_str(), "back" | "forward" | "reload") {
+            return Err("history action must be back, forward, or reload");
+        }
+        Ok(srx_proto::BrowserHistoryReq { profile, action })
+    }
+
+    /// Builds a validated `BrowserCloseReq`, rejecting TV kiosk mutations.
+    pub fn build_close_req(
+        profile: &str,
+        kiosk_tv: bool,
+    ) -> Result<srx_proto::BrowserCloseReq, &'static str> {
+        if kiosk_tv {
+            return Err("tv kiosk mode is read-only");
+        }
+        Ok(srx_proto::BrowserCloseReq {
+            profile: Self::validate_profile(profile)?,
+        })
+    }
+
+    /// Builds a confined `MediaRenderPreviewReq` for mobile image/SVG/PDF preview requests.
+    pub fn build_media_preview_req(
+        rel_path: &str,
+        max_width: u32,
+        max_height: u32,
+        page_index: usize,
+    ) -> Result<srx_proto::MediaRenderPreviewReq, &'static str> {
+        let rel_path = Self::validate_rel_path(rel_path)?;
+        if !(1..=2048).contains(&max_width) || !(1..=2048).contains(&max_height) {
+            return Err("media preview dimensions must be in 1..=2048");
+        }
+        if page_index > 4096 {
+            return Err("media preview page index must be <= 4096");
+        }
+        Ok(srx_proto::MediaRenderPreviewReq {
+            worktree_id: String::new(),
+            rel_path,
+            max_width,
+            max_height,
+            page_index,
+        })
+    }
+}
+
+/// Companion Design Mode overlay state (`A`/`G`/`D`) and fail-closed RPC builders.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MobileDesignOverlayState {
+    pub alignment: bool,
+    pub grid: bool,
+    pub dimensions: bool,
+    pub grid_columns: u16,
+    pub active_shortcuts: Vec<String>,
+}
+
+impl Default for MobileDesignOverlayState {
+    fn default() -> Self {
+        Self {
+            alignment: false,
+            grid: false,
+            dimensions: false,
+            grid_columns: 12,
+            active_shortcuts: Vec::new(),
+        }
+    }
+}
+
+impl MobileDesignOverlayState {
+    /// Builds mobile overlay state from a daemon `DesignOverlayStateResp`.
+    pub fn from_resp(resp: &srx_proto::DesignOverlayStateResp) -> Self {
+        Self {
+            alignment: resp.alignment,
+            grid: resp.grid,
+            dimensions: resp.dimensions,
+            grid_columns: resp.grid_columns,
+            active_shortcuts: resp
+                .active_shortcuts
+                .iter()
+                .take(16)
+                .map(|s| sanitize_lane_b_display(s))
+                .collect(),
+        }
+    }
+
+    /// Builds a validated `DesignOverlayToggleReq`, rejecting TV kiosk mutations.
+    pub fn build_toggle_req(
+        mode_key: &str,
+        kiosk_tv: bool,
+    ) -> Result<srx_proto::DesignOverlayToggleReq, &'static str> {
+        if kiosk_tv {
+            return Err("tv kiosk mode is read-only");
+        }
+        let trimmed = mode_key.trim();
+        if trimmed.eq_ignore_ascii_case("reset") {
+            return Ok(srx_proto::DesignOverlayToggleReq {
+                reset: true,
+                ..srx_proto::DesignOverlayToggleReq::default()
+            });
+        }
+        let upper = trimmed.to_ascii_uppercase();
+        if !matches!(upper.as_str(), "A" | "G" | "D") {
+            return Err("design overlay mode must be A, G, D, or reset");
+        }
+        Ok(srx_proto::DesignOverlayToggleReq {
+            toggle_modes: vec![upper],
+            ..srx_proto::DesignOverlayToggleReq::default()
+        })
+    }
+
+    /// Builds a confined `DesignSourcemapResolveReq`, rejecting TV kiosk mutations and traversal.
+    pub fn build_sourcemap_req(
+        map_rel_path: &str,
+        generated_line: u32,
+        generated_column: u32,
+        kiosk_tv: bool,
+    ) -> Result<srx_proto::DesignSourcemapResolveReq, &'static str> {
+        if kiosk_tv {
+            return Err("tv kiosk mode is read-only");
+        }
+        let map_rel_path = MobileBrowserGuard::validate_rel_path(map_rel_path)?;
+        Ok(srx_proto::DesignSourcemapResolveReq {
+            worktree_id: String::new(),
+            map_rel_path,
+            generated_line,
+            generated_column,
+        })
+    }
+
+    /// Returns a compact badge summary for mobile and tablet headers.
+    pub fn summary_badge(&self) -> String {
+        if self.active_shortcuts.is_empty() {
+            format!("Design: off ({} col)", self.grid_columns)
+        } else {
+            format!(
+                "Design: {} ({} col)",
+                self.active_shortcuts.join("/"),
+                self.grid_columns
+            )
+        }
+    }
+}
+
+fn default_mobile_work_mode() -> String {
+    "software_engineering".to_owned()
 }
 
 /// Mobile-side Antigravity ADE settings with fail-closed untrusted tighten-only clamping.
@@ -3149,6 +3359,10 @@ pub struct AntigravityMobileSettings {
     pub notifications_enabled: bool,
     pub keep_awake: bool,
     pub browser_allowlist: Vec<String>,
+    #[serde(default = "default_mobile_work_mode")]
+    pub work_mode: String,
+    #[serde(default)]
+    pub browser_tab_muted: bool,
 }
 
 impl Default for AntigravityMobileSettings {
@@ -3163,6 +3377,8 @@ impl Default for AntigravityMobileSettings {
             notifications_enabled: true,
             keep_awake: false,
             browser_allowlist: Vec::new(),
+            work_mode: default_mobile_work_mode(),
+            browser_tab_muted: false,
         }
     }
 }
@@ -3185,12 +3401,37 @@ impl AntigravityMobileSettings {
         }
     }
 
+    fn normalize_work_mode(mode: &str) -> String {
+        if mode.trim() == "knowledge_work" {
+            "knowledge_work".to_owned()
+        } else {
+            "software_engineering".to_owned()
+        }
+    }
+
+    /// Synchronizes mobile settings from a daemon `AntigravitySettingsDto`.
+    pub fn apply_daemon_dto(&mut self, dto: &srx_proto::AntigravitySettingsDto) {
+        self.active_model = dto.active_model.clone();
+        self.thinking_level = dto.thinking_level.clone();
+        self.preset = dto.preset.clone();
+        self.sandbox_enabled = dto.sandbox_enabled;
+        self.non_workspace_file_access = dto.non_workspace_file_access.clone();
+        self.internet_access = dto.internet_access.clone();
+        self.notifications_enabled = dto.notifications_enabled;
+        self.keep_awake = dto.keep_awake;
+        self.browser_allowlist = dto.browser_allowlist.clone();
+        self.work_mode = Self::normalize_work_mode(&dto.work_mode);
+        self.browser_tab_muted = dto.browser_tab_muted;
+    }
+
     /// Applies an update while refusing to loosen security when `trusted_workspace` is false.
     pub fn apply_clamped(&mut self, incoming: &Self, trusted_workspace: bool) {
         self.active_model = incoming.active_model.clone();
         self.thinking_level = incoming.thinking_level.clone();
         self.notifications_enabled = incoming.notifications_enabled;
         self.keep_awake = incoming.keep_awake;
+        self.work_mode = Self::normalize_work_mode(&incoming.work_mode);
+        self.browser_tab_muted = incoming.browser_tab_muted;
         if trusted_workspace {
             self.preset = incoming.preset.clone();
             self.sandbox_enabled = incoming.sandbox_enabled;
@@ -5237,5 +5478,68 @@ mod sse_and_escape_tests {
             srx_kit::CursorUpdate::Append
         );
         assert_eq!(st.confirmed.len(), MAX_PREDICTIVE_CONFIRMED_BYTES);
+    }
+
+    #[test]
+    fn mobile_browser_media_design_and_settings_parity_guards() {
+        let legacy_json = r#"{
+            "active_model": "local-default",
+            "thinking_level": "high",
+            "preset": "request_review",
+            "sandbox_enabled": true,
+            "non_workspace_file_access": "ask",
+            "internet_access": "ask",
+            "notifications_enabled": true,
+            "keep_awake": false,
+            "browser_allowlist": []
+        }"#;
+        let parsed: AntigravityMobileSettings =
+            serde_json::from_str(legacy_json).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(parsed.work_mode, "software_engineering");
+        assert!(!parsed.browser_tab_muted);
+
+        assert!(MobileBrowserGuard::build_resize_req("default", 1280, 720, true).is_err());
+        assert!(MobileBrowserGuard::build_resize_req("../bad", 1280, 720, false).is_err());
+        assert!(MobileBrowserGuard::build_resize_req("default", 0, 720, false).is_err());
+        assert!(MobileBrowserGuard::build_resize_req("default", 1280, 720, false).is_ok());
+
+        assert!(MobileBrowserGuard::build_history_req("default", "back", true).is_err());
+        assert!(MobileBrowserGuard::build_history_req("default", "jump", false).is_err());
+        assert!(MobileBrowserGuard::build_history_req("default", "reload", false).is_ok());
+
+        assert!(MobileBrowserGuard::build_close_req("default", true).is_err());
+        assert!(MobileBrowserGuard::build_close_req("work-1", false).is_ok());
+
+        assert!(MobileBrowserGuard::build_media_preview_req("../secret.pdf", 512, 512, 0).is_err());
+        assert!(MobileBrowserGuard::build_media_preview_req("docs/spec.pdf", 0, 512, 0).is_err());
+        assert!(MobileBrowserGuard::build_media_preview_req("docs/spec.pdf", 512, 512, 4097).is_err());
+        let media = MobileBrowserGuard::build_media_preview_req("docs/spec.pdf", 512, 512, 2)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(media.page_index, 2);
+
+        assert!(MobileDesignOverlayState::build_toggle_req("A", true).is_err());
+        assert!(MobileDesignOverlayState::build_toggle_req("X", false).is_err());
+        assert!(MobileDesignOverlayState::build_toggle_req("reset", false)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .reset);
+        assert!(MobileDesignOverlayState::build_sourcemap_req("../app.map", 1, 2, false).is_err());
+        assert!(MobileDesignOverlayState::build_sourcemap_req("dist/app.map", 1, 2, true).is_err());
+        assert!(MobileDesignOverlayState::build_sourcemap_req("dist/app.map", 1, 2, false).is_ok());
+
+        let state = MobileDesignOverlayState::from_resp(&srx_proto::DesignOverlayStateResp {
+            alignment: true,
+            grid: true,
+            dimensions: false,
+            grid_columns: 12,
+            grid_gutter_px: 16,
+            grid_margin_px: 24,
+            grid_baseline_px: 8,
+            active_shortcuts: vec!["A".to_owned(), "G".to_owned()],
+        });
+        assert_eq!(state.summary_badge(), "Design: A/G (12 col)");
+        assert_eq!(
+            MobileDesignOverlayState::default().summary_badge(),
+            "Design: off (12 col)"
+        );
     }
 }

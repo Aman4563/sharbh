@@ -6234,11 +6234,96 @@ pub fn dispatch_submitted_line(
                                 "[browser] usage: /browser add-to-chat <@eN> <epoch>",
                             );
                         }
+                    } else if matches!(arg.trim(), "back" | "forward" | "reload") {
+                        let action = arg.trim().to_owned();
+                        match b.browser_history(&srx_proto::BrowserHistoryReq {
+                            profile: "default".to_owned(),
+                            action,
+                        }) {
+                            Ok(resp) => app.push_chat_line(&format!(
+                                "[browser] history idx={} entries={} epoch={}",
+                                resp.index,
+                                resp.entries.len(),
+                                resp.frame_epoch
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[browser] {e}")),
+                        }
+                    } else if arg.trim() == "close" || arg.starts_with("close ") {
+                        let profile = arg
+                            .strip_prefix("close")
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("default")
+                            .to_owned();
+                        match b.browser_close(&srx_proto::BrowserCloseReq { profile }) {
+                            Ok(resp) => app.push_chat_line(&format!(
+                                "[browser] profile {} closed={}",
+                                resp.profile, resp.closed
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[browser] {e}")),
+                        }
+                    } else if let Some(rest) = arg.strip_prefix("resize ") {
+                        let mut parts = rest.split_whitespace();
+                        if let (Some(w_raw), Some(h_raw)) = (parts.next(), parts.next())
+                            && let (Ok(width), Ok(height)) =
+                                (w_raw.parse::<u32>(), h_raw.parse::<u32>())
+                            && width > 0
+                            && height > 0
+                            && width <= 7680
+                            && height <= 7680
+                        {
+                            match b.browser_resize(&srx_proto::BrowserResizeReq {
+                                profile: "default".to_owned(),
+                                width,
+                                height,
+                            }) {
+                                Ok(resp) => app.push_chat_line(&format!(
+                                    "[browser] viewport {}x{} (epoch={})",
+                                    resp.width, resp.height, resp.frame_epoch
+                                )),
+                                Err(e) => app.push_chat_line(&format!("[browser] {e}")),
+                            }
+                        } else {
+                            app.push_chat_line("[browser] usage: /browser resize <width> <height>");
+                        }
+                    } else if let Some(rest) = arg.strip_prefix("input ") {
+                        let mut parts = rest.splitn(2, ' ');
+                        let kind = parts.next().unwrap_or("").trim().to_owned();
+                        let payload_json = parts
+                            .next()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("{}")
+                            .to_owned();
+                        if kind.is_empty() {
+                            app.push_chat_line(
+                                "[browser] usage: /browser input <kind> [payload_json]",
+                            );
+                        } else {
+                            match b.browser_input(&srx_proto::BrowserInputReq {
+                                profile: "default".to_owned(),
+                                frame_epoch: app.browser_frame_epoch,
+                                kind,
+                                payload_json,
+                            }) {
+                                Ok(resp) => app.push_chat_line(&format!(
+                                    "[browser] input accepted={} (epoch={}): {}",
+                                    resp.accepted, resp.frame_epoch, resp.detail
+                                )),
+                                Err(e) => app.push_chat_line(&format!("[browser] {e}")),
+                            }
+                        }
                     }
                 }
             }
             SlashCommandResult::MediaPreviewCmd(arg) => {
-                let rel = arg.trim();
+                let mut parts = arg.split_whitespace();
+                let rel = parts.next().unwrap_or("");
+                let page_index = parts
+                    .next()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|&p| p >= 1)
+                    .map_or(0, |p| p.saturating_sub(1).min(4096));
                 let Some(root) = workspace_root else {
                     app.push_chat_line("[media] no active workspace root");
                     return TuiLoopAction::Continue;
@@ -6255,7 +6340,7 @@ pub fn dispatch_submitted_line(
                                 rel_path: summary.rel_path.clone(),
                                 max_width: 512,
                                 max_height: 512,
-                                page_index: 0,
+                                page_index,
                             };
                             if let Ok(resp) = b.media_render_preview(&req) {
                                 summary.dimensions = Some((resp.width, resp.height));
@@ -6273,6 +6358,9 @@ pub fn dispatch_submitted_line(
                             "exif-metadata-only"
                         };
                         let worker_note = match summary.daemon_png_bytes {
+                            Some(n) if page_index > 0 => {
+                                format!(", worker={n}B p{}", page_index + 1)
+                            }
                             Some(n) => format!(", worker={n}B"),
                             None => String::new(),
                         };
@@ -6283,6 +6371,90 @@ pub fn dispatch_submitted_line(
                         app.media_preview = Some(summary);
                     }
                     Err(e) => app.push_chat_line(&format!("[media] {e}")),
+                }
+            }
+            SlashCommandResult::DesignCmd(arg) => {
+                let trimmed = arg.trim();
+                if trimmed.is_empty() {
+                    app.push_chat_line("[design] status");
+                } else {
+                    app.push_chat_line(&format!("[design] {trimmed}"));
+                }
+                #[cfg(unix)]
+                if let Some(b) = bridge {
+                    if let Some(rest) = trimmed.strip_prefix("sourcemap ") {
+                        let mut parts = rest.split_whitespace();
+                        let map_rel_path = parts.next().unwrap_or("");
+                        let line_raw = parts.next().unwrap_or("0");
+                        let col_raw = parts.next().unwrap_or("0");
+                        let path_ok = !map_rel_path.is_empty()
+                            && !map_rel_path.starts_with(['/', '\\'])
+                            && !map_rel_path.contains(':')
+                            && !map_rel_path.chars().any(char::is_control)
+                            && map_rel_path.split(['/', '\\']).all(|seg| seg != "..");
+                        if !path_ok {
+                            app.push_chat_line(
+                                "[design] invalid map_rel_path (relative workspace path required)",
+                            );
+                        } else if let (Ok(generated_line), Ok(generated_column)) =
+                            (line_raw.parse::<u32>(), col_raw.parse::<u32>())
+                        {
+                            match b.design_sourcemap_resolve(
+                                &srx_proto::DesignSourcemapResolveReq {
+                                    worktree_id: String::new(),
+                                    map_rel_path: map_rel_path.to_owned(),
+                                    generated_line,
+                                    generated_column,
+                                },
+                            ) {
+                                Ok(resp) if resp.found => app.push_chat_line(&format!(
+                                    "[design] sourcemap {}:{}:{} ({})",
+                                    resp.relative_path.unwrap_or_default(),
+                                    resp.line.unwrap_or(0),
+                                    resp.column.unwrap_or(0),
+                                    resp.symbol.unwrap_or_else(|| "-".to_owned())
+                                )),
+                                Ok(_) => {
+                                    app.push_chat_line("[design] sourcemap: no mapping found");
+                                }
+                                Err(e) => app.push_chat_line(&format!("[design] {e}")),
+                            }
+                        } else {
+                            app.push_chat_line(
+                                "[design] usage: /design sourcemap <map_rel_path> <line> <col>",
+                            );
+                        }
+                    } else {
+                        let rest = trimmed
+                            .strip_prefix("overlay")
+                            .map(str::trim)
+                            .unwrap_or(trimmed);
+                        let (toggle_modes, reset) = if rest == "reset" {
+                            (Vec::new(), true)
+                        } else {
+                            let modes = rest
+                                .split_whitespace()
+                                .filter_map(|t| match t.to_ascii_uppercase().as_str() {
+                                    "A" => Some("A".to_owned()),
+                                    "G" => Some("G".to_owned()),
+                                    "D" => Some("D".to_owned()),
+                                    _ => None,
+                                })
+                                .collect();
+                            (modes, false)
+                        };
+                        match b.design_overlay_state(&srx_proto::DesignOverlayToggleReq {
+                            toggle_modes,
+                            reset,
+                            ..srx_proto::DesignOverlayToggleReq::default()
+                        }) {
+                            Ok(resp) => app.push_chat_line(&format!(
+                                "[design] overlays A={} G={} D={} ({} col)",
+                                resp.alignment, resp.grid, resp.dimensions, resp.grid_columns
+                            )),
+                            Err(e) => app.push_chat_line(&format!("[design] {e}")),
+                        }
+                    }
                 }
             }
         },

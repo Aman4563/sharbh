@@ -313,6 +313,7 @@ pub enum SlashCommandResult {
     AuxTabCycled(String),
     BrowserCmd(String),
     MediaPreviewCmd(String),
+    DesignCmd(String),
     OpenedIdeWorkbench(IdeOverlayTab),
     OpenedEvalGate,
     OpenedIdentity,
@@ -2248,6 +2249,7 @@ impl TuiApp {
                 }
             }
             "/media" => SlashCommandResult::MediaPreviewCmd(rest.to_owned()),
+            "/design" => SlashCommandResult::DesignCmd(rest.to_owned()),
             "/eval" => {
                 self.overlay = TuiOverlay::EvalGate;
                 self.push_chat_line("[eval] Opened Structured Output & Eval Gate overlay.");
