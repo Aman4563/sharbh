@@ -1916,69 +1916,29 @@ impl MobilePostureState {
         Ok(decoded)
     }
 
-    /// Decodes a 17-byte `shulni` binary DTN telemetry frame into proximity posture, failing closed.
+    /// Decodes a 17-byte `shulni` binary DTN telemetry frame via `srx-kit`, failing closed.
     pub fn apply_dtn_telemetry_wire(&mut self, raw: &[u8]) -> Result<(), MobileError> {
-        if raw.len() != MOBILE_DTN_TELEMETRY_WIRE_BYTES {
-            return Err(MobileError::Codec(
-                "invalid mobile DTN telemetry wire length".to_owned(),
-            ));
-        }
-        let mode = raw[0];
-        if mode > MOBILE_DTN_WIRE_L2CAP_COC {
-            return Err(MobileError::Codec(
-                "unknown mobile DTN transport wire byte".to_owned(),
-            ));
-        }
-        let queued = u32::from_le_bytes([raw[1], raw[2], raw[3], raw[4]]);
-        let control = u32::from_le_bytes([raw[5], raw[6], raw[7], raw[8]]);
-        let bulk = u32::from_le_bytes([raw[9], raw[10], raw[11], raw[12]]);
-        let tombstones = u32::from_le_bytes([raw[13], raw[14], raw[15], raw[16]]);
-        if mode == MOBILE_DTN_WIRE_DISABLED {
-            if (queued | control | bulk | tombstones) != 0 {
-                return Err(MobileError::Codec(
-                    "disabled mobile DTN telemetry must have zero counters".to_owned(),
-                ));
-            }
-        } else {
-            let sum = control.checked_add(bulk).ok_or_else(|| {
-                MobileError::Codec("mobile DTN telemetry counter overflow".to_owned())
-            })?;
-            if queued < sum {
-                return Err(MobileError::Codec(
-                    "mobile DTN telemetry queued < control + bulk".to_owned(),
-                ));
-            }
-        }
-
+        let updated = self
+            .proximity
+            .clone()
+            .with_dtn_telemetry_wire(raw)
+            .map_err(MobileError::Codec)?;
         if self.airgap.egress_tier == EgressTier::AirgapLocal {
             self.proximity = ProximitySurfaceView::for_airgap_override();
-            return Ok(());
-        }
-        if !self.proximity.radio_active {
-            self.proximity = ProximitySurfaceView::disabled();
-            return Ok(());
-        }
-        if mode == MOBILE_DTN_WIRE_DISABLED {
-            self.proximity.transport_mode = None;
-            self.proximity.spool_queued = 0;
-            self.proximity.spool_control = 0;
-            self.proximity.spool_bulk = 0;
-            self.proximity.spool_tombstones = 0;
-            return Ok(());
-        }
-        let label = if mode == MOBILE_DTN_WIRE_GATT {
-            "gatt"
         } else {
-            "l2cap_coc"
-        };
-        self.proximity = self.proximity.clone().with_dtn_telemetry(
-            Some(label.to_owned()),
-            queued,
-            control,
-            bulk,
-            tombstones,
-        );
+            self.proximity = updated;
+        }
         Ok(())
+    }
+
+    /// Encodes the active DTN telemetry state into 17 LE bytes (`[0; 17]` under `AirgapLocal`).
+    pub fn dtn_telemetry_wire(&self) -> Result<[u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES], MobileError> {
+        if self.airgap.egress_tier == EgressTier::AirgapLocal {
+            return Ok([0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES]);
+        }
+        self.proximity
+            .to_dtn_telemetry_wire()
+            .map_err(MobileError::Codec)
     }
 }
 
@@ -4620,6 +4580,10 @@ mod posture_tests {
         let mut posture = MobilePostureState::default();
         posture.apply_dtn_telemetry_wire(&l2cap_wire)?;
         assert_eq!(posture.dtn_spool_summary(), None);
+        assert_eq!(
+            posture.dtn_telemetry_wire()?,
+            [0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES]
+        );
 
         posture.apply_airgap(AirgapSurfaceView::from_posture(
             EgressTier::LanVpnMesh,
@@ -4634,8 +4598,13 @@ mod posture_tests {
             posture.dtn_spool_summary().as_deref(),
             Some("[BLE:L2CAP] q=2 ctrl=1 bulk=1 tomb=1")
         );
+        assert_eq!(posture.dtn_telemetry_wire()?, l2cap_wire);
 
         posture.apply_dtn_telemetry_wire(&[0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES])?;
+        assert_eq!(
+            posture.dtn_telemetry_wire()?,
+            [0u8; MOBILE_DTN_TELEMETRY_WIRE_BYTES]
+        );
         assert_eq!(posture.proximity.transport_mode, None);
         assert_eq!(posture.proximity.spool_queued, 0);
         assert_eq!(posture.proximity.spool_control, 0);
