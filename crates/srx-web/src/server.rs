@@ -43,15 +43,17 @@ use crate::daemon::{
     revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe, run_daemon_pool_action,
     run_daemon_relay_probe, run_daemon_schedule_now, run_daemon_verify_self_test,
     sanitize_terminal_output, search_daemon_marketplace, send_daemon_chat_prompt,
-    send_daemon_mailbox, share_daemon_delta, spawn_daemon_session, spawn_daemon_subagent,
-    start_daemon_loop, start_daemon_worker, stat_daemon_media_range, stop_daemon_blob_transfer,
-    stream_daemon_swarm_events, switch_daemon_delta_worktree, switch_daemon_thread_model,
-    sync_daemon_pins, toggle_daemon_schedule, update_daemon_chat_session, update_daemon_run,
-    update_daemon_settings, update_daemon_task, update_daemon_worktree_card,
-    validate_blob_filter_name, validate_identity_hex_64, validate_identity_label,
-    validate_mesh_intent, viewport_daemon_close, viewport_daemon_frame_pull,
-    viewport_daemon_input_send, viewport_daemon_open, viewport_daemon_resume,
-    viewport_daemon_takeover, voice_daemon_session, write_daemon_session,
+    send_daemon_mailbox, share_daemon_delta, space_daemon_approval_edit_confirm,
+    space_daemon_create, space_daemon_dag_sync, space_daemon_list, space_daemon_member_remove,
+    space_daemon_role_grant, space_daemon_rotate_epoch, spawn_daemon_session,
+    spawn_daemon_subagent, start_daemon_loop, start_daemon_worker, stat_daemon_media_range,
+    stop_daemon_blob_transfer, stream_daemon_swarm_events, switch_daemon_delta_worktree,
+    switch_daemon_thread_model, sync_daemon_pins, toggle_daemon_schedule,
+    update_daemon_chat_session, update_daemon_run, update_daemon_settings, update_daemon_task,
+    update_daemon_worktree_card, validate_blob_filter_name, validate_identity_hex_64,
+    validate_identity_label, validate_mesh_intent, viewport_daemon_close,
+    viewport_daemon_frame_pull, viewport_daemon_input_send, viewport_daemon_open,
+    viewport_daemon_resume, viewport_daemon_takeover, voice_daemon_session, write_daemon_session,
 };
 use crate::error::WebError;
 use crate::market::{
@@ -3729,6 +3731,371 @@ fn dispatch(
                     true,
                 ),
             )
+        }
+        ("GET", "/spaces") => {
+            let selected = req
+                .query
+                .get("space")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty() && s.len() <= 64);
+            let msg = req
+                .query
+                .get("msg")
+                .map(|s| s.chars().take(128).collect::<String>());
+            let mut err_live = req
+                .query
+                .get("err")
+                .map(|s| s.chars().take(256).collect::<String>());
+            let mut spaces = Vec::new();
+            let mut sync_snapshot = None;
+            if let Some(sd) = cfg.state_dir.as_deref() {
+                match space_daemon_list(sd, &srx_proto::SpaceListReq { limit: Some(128) }) {
+                    Ok(resp) => spaces = resp.spaces,
+                    Err(e) => {
+                        if err_live.is_none() {
+                            err_live = Some(e.to_string());
+                        }
+                    }
+                }
+                if let Some(space_id) = selected {
+                    match space_daemon_dag_sync(
+                        sd,
+                        &srx_proto::SpaceDagSyncReq {
+                            space_id: space_id.to_owned(),
+                            known_node_hashes_hex: Vec::new(),
+                            actor_role: Some("Operator".to_owned()),
+                            surface_kind: Some(SurfaceKind::Web),
+                        },
+                    ) {
+                        Ok(snap) => sync_snapshot = Some(snap),
+                        Err(e) => {
+                            if err_live.is_none() {
+                                err_live = Some(e.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            let html =
+                crate::spaces::render_spaces_page(&crate::spaces::SpacesSupervisionViewModel {
+                    spaces: &spaces,
+                    selected_space: selected,
+                    sync_snapshot: sync_snapshot.as_ref(),
+                    pending_edit: None,
+                    status_message: msg.as_deref(),
+                    error_message: err_live.as_deref(),
+                    daemon_connected: cfg.state_dir.is_some(),
+                });
+            HttpResponse {
+                status: 200,
+                reason: "OK",
+                content_type: "text/html; charset=utf-8",
+                headers: document_headers(),
+                body: html.into_bytes(),
+            }
+        }
+        (
+            "POST",
+            "/spaces/create"
+            | "/spaces/role-grant"
+            | "/spaces/member-remove"
+            | "/spaces/rotate-epoch"
+            | "/spaces/edit/preview"
+            | "/spaces/edit/confirm",
+        ) => {
+            let authed_op = bearer_token(&req.headers).and_then(|tok| {
+                auth.lock()
+                    .ok()
+                    .and_then(|mut a| a.get_session(tok, now_ns))
+            });
+            let Some(session) = authed_op.filter(|s| s.role == "Operator") else {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "space_mutation",
+                    "Observer",
+                    &req.path,
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Team Spaces mutation requires Operator role.".to_owned()),
+                );
+            };
+            let form = parse_form(&req.body);
+            let space_id = form
+                .get("space_id")
+                .map(|s| s.trim())
+                .unwrap_or("")
+                .to_owned();
+            if space_id.is_empty() || space_id.len() > 64 {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("space_id must be 1..=64 bytes.".to_owned()),
+                );
+            }
+            if req.path == "/spaces/edit/preview" {
+                let request_id = form
+                    .get("request_id_hex")
+                    .map(|s| s.trim())
+                    .unwrap_or("")
+                    .to_owned();
+                let action_digest = form
+                    .get("action_digest_hex")
+                    .map(|s| s.trim())
+                    .unwrap_or("")
+                    .to_owned();
+                let edited_patch = form
+                    .get("edited_patch")
+                    .map(String::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let requires_step_up = form
+                    .get("requires_step_up")
+                    .is_some_and(|v| v == "true" || v == "1");
+                let staged_res = auth
+                    .lock()
+                    .map_err(|_| {
+                        WebError::BadRequest("Authentication state unavailable.".to_owned())
+                    })
+                    .and_then(|mut a| {
+                        a.stage_pending_edit(
+                            &session.session_token,
+                            &request_id,
+                            &action_digest,
+                            &edited_patch,
+                            requires_step_up,
+                            now_ns,
+                        )
+                    });
+                return match staged_res {
+                    Ok(staged) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "space_mutation",
+                            "Operator",
+                            &req.path,
+                            "ALLOW",
+                        );
+                        let spaces = cfg
+                            .state_dir
+                            .as_deref()
+                            .and_then(|sd| {
+                                space_daemon_list(sd, &srx_proto::SpaceListReq { limit: Some(128) })
+                                    .ok()
+                            })
+                            .map(|r| r.spaces)
+                            .unwrap_or_default();
+                        let html = crate::spaces::render_spaces_page(
+                            &crate::spaces::SpacesSupervisionViewModel {
+                                spaces: &spaces,
+                                selected_space: Some(&space_id),
+                                sync_snapshot: None,
+                                pending_edit: Some(&staged),
+                                status_message: Some("Edit preview staged; confirm to commit."),
+                                error_message: None,
+                                daemon_connected: cfg.state_dir.is_some(),
+                            },
+                        );
+                        HttpResponse {
+                            status: 200,
+                            reason: "OK",
+                            content_type: "text/html; charset=utf-8",
+                            headers: document_headers(),
+                            body: html.into_bytes(),
+                        }
+                    }
+                    Err(err) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "space_mutation",
+                            "Operator",
+                            &req.path,
+                            "DENY",
+                        );
+                        HttpResponse::err_html(cfg.egress, &err)
+                    }
+                };
+            }
+            let Some(sd) = cfg.state_dir.as_deref() else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Io(std::io::Error::new(
+                        std::io::ErrorKind::NotConnected,
+                        "Team Spaces mutation requires connected srxd daemon.",
+                    )),
+                );
+            };
+            let result: Result<String, WebError> = match req.path.as_str() {
+                "/spaces/edit/confirm" => {
+                    let request_id = form
+                        .get("request_id_hex")
+                        .map(|s| s.trim())
+                        .unwrap_or("")
+                        .to_owned();
+                    let expected_digest = form
+                        .get("expected_digest_hex")
+                        .map(|s| s.trim())
+                        .unwrap_or("")
+                        .to_owned();
+                    let step_up = form
+                        .get("step_up_receipt_hex")
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty());
+                    auth.lock()
+                        .map_err(|_| {
+                            WebError::BadRequest("Authentication state unavailable.".to_owned())
+                        })
+                        .and_then(|mut a| {
+                            a.confirm_pending_edit(
+                                &session.session_token,
+                                &request_id,
+                                &expected_digest,
+                                step_up,
+                                now_ns,
+                            )
+                        })
+                        .and_then(|confirmed| {
+                            space_daemon_approval_edit_confirm(
+                                sd,
+                                &srx_proto::SpaceApprovalEditConfirmReq {
+                                    space_id: space_id.clone(),
+                                    request_id_hex: confirmed.request_id,
+                                    action_digest_hex: confirmed.action_digest_hex,
+                                    edited_patch_sha256_hex: confirmed.edited_patch_sha256_hex,
+                                    actor: "srx-web".to_owned(),
+                                    actor_role: Some("Operator".to_owned()),
+                                    surface_kind: Some(SurfaceKind::Web),
+                                },
+                            )
+                        })
+                        .and_then(|resp| {
+                            if resp.accepted {
+                                Ok(format!("/spaces?space={space_id}&msg=edit_confirmed"))
+                            } else {
+                                Err(WebError::Conflict(
+                                    "Approval edit request was already consumed by srxd."
+                                        .to_owned(),
+                                ))
+                            }
+                        })
+                }
+                "/spaces/create" => {
+                    let genesis_node_json = form
+                        .get("genesis_node_json")
+                        .map(String::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let epoch_header_json = form
+                        .get("epoch_header_json")
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned);
+                    space_daemon_create(
+                        sd,
+                        &srx_proto::SpaceCreateReq {
+                            space_id: space_id.clone(),
+                            genesis_node_json,
+                            epoch_header_json,
+                            actor_role: Some("Operator".to_owned()),
+                            surface_kind: Some(SurfaceKind::Web),
+                        },
+                    )
+                    .map(|_| format!("/spaces?space={space_id}&msg=created"))
+                }
+                "/spaces/role-grant" => {
+                    let node_json = form
+                        .get("node_json")
+                        .map(String::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    space_daemon_role_grant(
+                        sd,
+                        &srx_proto::SpaceRoleGrantReq {
+                            space_id: space_id.clone(),
+                            node_json,
+                            actor_role: Some("Operator".to_owned()),
+                            surface_kind: Some(SurfaceKind::Web),
+                        },
+                    )
+                    .map(|_| format!("/spaces?space={space_id}&msg=role_granted"))
+                }
+                "/spaces/member-remove" => {
+                    let node_json = form
+                        .get("node_json")
+                        .map(String::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let epoch_header_json = form
+                        .get("epoch_header_json")
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned);
+                    space_daemon_member_remove(
+                        sd,
+                        &srx_proto::SpaceMemberRemoveReq {
+                            space_id: space_id.clone(),
+                            node_json,
+                            epoch_header_json,
+                            actor_role: Some("Operator".to_owned()),
+                            surface_kind: Some(SurfaceKind::Web),
+                        },
+                    )
+                    .map(|_| format!("/spaces?space={space_id}&msg=member_removed"))
+                }
+                "/spaces/rotate-epoch" => {
+                    let node_json = form
+                        .get("node_json")
+                        .map(String::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let epoch_header_json = form
+                        .get("epoch_header_json")
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned);
+                    space_daemon_rotate_epoch(
+                        sd,
+                        &srx_proto::SpaceRotateEpochReq {
+                            space_id: space_id.clone(),
+                            node_json,
+                            epoch_header_json,
+                            actor_role: Some("Operator".to_owned()),
+                            surface_kind: Some(SurfaceKind::Web),
+                        },
+                    )
+                    .map(|_| format!("/spaces?space={space_id}&msg=epoch_rotated"))
+                }
+                _ => Err(WebError::BadRequest(
+                    "Unknown Team Spaces mutation route.".to_owned(),
+                )),
+            };
+            match result {
+                Ok(dest) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "space_mutation",
+                        "Operator",
+                        &req.path,
+                        "ALLOW",
+                    );
+                    HttpResponse::see_other(&dest)
+                }
+                Err(err) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "space_mutation",
+                        "Operator",
+                        &req.path,
+                        "DENY",
+                    );
+                    HttpResponse::err_html(cfg.egress, &err)
+                }
+            }
         }
         ("GET", "/browser") => {
             let sid = req

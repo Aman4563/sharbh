@@ -20,6 +20,8 @@ pub mod security;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod spaces;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ui;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod viewport;
@@ -51,11 +53,13 @@ pub use daemon::{
     remove_daemon_worktree, resolve_daemon_gate, resolve_daemon_graph_ref, revoke_daemon_mcp_tool,
     revoke_daemon_pair, run_daemon_graph_query, run_daemon_mcp_probe, run_daemon_pool_action,
     run_daemon_relay_probe, run_daemon_schedule_now, run_daemon_verify_self_test,
-    sanitize_terminal_output, search_daemon_marketplace, spawn_daemon_session,
-    spawn_daemon_subagent, start_daemon_loop, stop_daemon_blob_transfer, toggle_daemon_schedule,
-    update_daemon_run, update_daemon_settings, update_daemon_worktree_card, viewport_daemon_close,
-    viewport_daemon_frame_pull, viewport_daemon_input_send, viewport_daemon_open,
-    viewport_daemon_resume, viewport_daemon_takeover, write_daemon_session,
+    sanitize_terminal_output, search_daemon_marketplace, space_daemon_approval_edit_confirm,
+    space_daemon_create, space_daemon_dag_append, space_daemon_dag_sync, space_daemon_list,
+    space_daemon_member_remove, space_daemon_role_grant, space_daemon_rotate_epoch,
+    spawn_daemon_session, spawn_daemon_subagent, start_daemon_loop, stop_daemon_blob_transfer,
+    toggle_daemon_schedule, update_daemon_run, update_daemon_settings, update_daemon_worktree_card,
+    viewport_daemon_close, viewport_daemon_frame_pull, viewport_daemon_input_send,
+    viewport_daemon_open, viewport_daemon_resume, viewport_daemon_takeover, write_daemon_session,
 };
 
 pub use error::WebError;
@@ -81,6 +85,8 @@ pub use security::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use server::WebServer;
+#[cfg(not(target_arch = "wasm32"))]
+pub use spaces::{SpacesSupervisionViewModel, render_spaces_page};
 #[cfg(not(target_arch = "wasm32"))]
 pub use ui::{
     PolicyProbeInput, TRINITY_FAMILIES, TvWallboardView, WorkspaceView, build_app_css,

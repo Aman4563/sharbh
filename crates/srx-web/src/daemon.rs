@@ -36,7 +36,10 @@ use srx_proto::{
     PlanMutationOp, PlanMutationResponse, PluginUiSlotActionReq, PluginUiSlotActionResp,
     RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, ScheduleCreateReq,
     ScheduleIdReq, ScheduleRecord, ScheduleToggleReq, SessionForkReq, SessionForkResp,
-    SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SubagentDto,
+    SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq,
+    SpaceApprovalEditConfirmReq, SpaceApprovalEditConfirmResp, SpaceCreateReq, SpaceDagAppendReq,
+    SpaceDagAppendResp, SpaceDagSyncReq, SpaceDagSyncResp, SpaceListReq, SpaceListResp,
+    SpaceMemberRemoveReq, SpaceRoleGrantReq, SpaceRotateEpochReq, SpaceSummaryDto, SubagentDto,
     SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp, SubagentSpawnReq,
     SwarmEventSubscribeRequest, SwarmPushEvent, TaskCreateReq, TaskRecord, TaskUpdateReq,
     ThreadArchiveReq, ThreadCheckpointCreateReq, ThreadCheckpointListReq, ThreadCheckpointRecord,
@@ -1235,7 +1238,8 @@ mod unix {
             &sock,
             SocketPlane::Client,
             srx_proto::CapFlags::PTY_CURSOR_V1.bits()
-                | srx_proto::CapFlags::BROWSER_VIEWPORT_V1.bits(),
+                | srx_proto::CapFlags::BROWSER_VIEWPORT_V1.bits()
+                | srx_proto::CapFlags::TEAM_SPACES_V1.bits(),
         )
         .map_err(|e| WebError::BadRequest(format!("srxd unavailable: {e}")))
     }
@@ -7290,6 +7294,71 @@ pub fn viewport_daemon_close(
     req: &ViewportSessionCloseReq,
 ) -> Result<ViewportSessionCloseResp, WebError> {
     call_daemon_roam_json(state_dir, srx_proto::CMD_VIEWPORT_SESSION_CLOSE, Some(req))
+}
+
+/// Creates a multi-principal Team Space via `srxd` (`0x0DC0`, `ADR-0036`).
+pub fn space_daemon_create(
+    state_dir: &Path,
+    req: &SpaceCreateReq,
+) -> Result<SpaceSummaryDto, WebError> {
+    call_daemon_roam_json(state_dir, srx_proto::CMD_SPACE_CREATE, Some(req))
+}
+
+/// Lists active Team Spaces managed by `srxd` (`0x0DC1`, `ADR-0036`).
+pub fn space_daemon_list(state_dir: &Path, req: &SpaceListReq) -> Result<SpaceListResp, WebError> {
+    call_daemon_roam_json(state_dir, srx_proto::CMD_SPACE_LIST, Some(req))
+}
+
+/// Appends a signed DAG node to a Team Space via `srxd` (`0x0DC2`, `ADR-0036`).
+pub fn space_daemon_dag_append(
+    state_dir: &Path,
+    req: &SpaceDagAppendReq,
+) -> Result<SpaceDagAppendResp, WebError> {
+    call_daemon_roam_json(state_dir, srx_proto::CMD_SPACE_DAG_APPEND, Some(req))
+}
+
+/// Syncs missing Team Space DAG nodes and epoch header from `srxd` (`0x0DC3`, `ADR-0036`).
+pub fn space_daemon_dag_sync(
+    state_dir: &Path,
+    req: &SpaceDagSyncReq,
+) -> Result<SpaceDagSyncResp, WebError> {
+    call_daemon_roam_json(state_dir, srx_proto::CMD_SPACE_DAG_SYNC, Some(req))
+}
+
+/// Rotates a Team Space encryption epoch via `srxd` (`0x0DC4`, `ADR-0036`).
+pub fn space_daemon_rotate_epoch(
+    state_dir: &Path,
+    req: &SpaceRotateEpochReq,
+) -> Result<SpaceDagAppendResp, WebError> {
+    call_daemon_roam_json(state_dir, srx_proto::CMD_SPACE_ROTATE_EPOCH, Some(req))
+}
+
+/// Grants a role inside a Team Space via `srxd` (`0x0DC5`, `ADR-0036`).
+pub fn space_daemon_role_grant(
+    state_dir: &Path,
+    req: &SpaceRoleGrantReq,
+) -> Result<SpaceDagAppendResp, WebError> {
+    call_daemon_roam_json(state_dir, srx_proto::CMD_SPACE_ROLE_GRANT, Some(req))
+}
+
+/// Removes a member and rotates a Team Space epoch via `srxd` (`0x0DC6`, `ADR-0036`).
+pub fn space_daemon_member_remove(
+    state_dir: &Path,
+    req: &SpaceMemberRemoveReq,
+) -> Result<SpaceDagAppendResp, WebError> {
+    call_daemon_roam_json(state_dir, srx_proto::CMD_SPACE_MEMBER_REMOVE, Some(req))
+}
+
+/// Confirms an edited approval request via atomic single-use CAS in `srxd` (`0x0DC7`, `ADR-0036`).
+pub fn space_daemon_approval_edit_confirm(
+    state_dir: &Path,
+    req: &SpaceApprovalEditConfirmReq,
+) -> Result<SpaceApprovalEditConfirmResp, WebError> {
+    call_daemon_roam_json(
+        state_dir,
+        srx_proto::CMD_SPACE_APPROVAL_EDIT_CONFIRM,
+        Some(req),
+    )
 }
 
 #[cfg(test)]
