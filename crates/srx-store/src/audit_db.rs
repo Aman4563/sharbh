@@ -26,6 +26,58 @@ pub const MAX_RECENT_AUDIT_EVENTS: usize = 256;
 pub const MAX_AUDIT_PAYLOAD_BYTES: usize = 1024 * 1024;
 /// Maximum permitted `ext_jcs` size for one audit event or receipt (`64 KiB`).
 pub const MAX_AUDIT_EXT_JCS_BYTES: usize = 64 * 1024;
+/// Maximum permitted `ext_jcs` size for a CAS-pointer `verify_receipts` row (`4 KiB`, `ADR-0040`).
+pub const MAX_VERIFY_RECEIPT_POINTER_EXT_BYTES: usize = 4 * 1024;
+
+/// Compact CAS pointer stored in `srx-audit.db::verify_receipts.ext_jcs` (`ADR-0040`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifyReceiptCasPointer {
+    pub receipt_cas_blake3: String,
+    pub snapshot_id: String,
+    pub diff_blake3: String,
+    pub verdict: String,
+    pub trace_id: Option<String>,
+}
+
+fn validate_lower_hex_exact(
+    field: &str,
+    raw: &str,
+    expected_len: usize,
+) -> Result<(), KernelError> {
+    if raw.len() != expected_len
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(KernelError::Storage(format!(
+            "{field} must be exactly {expected_len} lowercase hexadecimal characters"
+        )));
+    }
+    Ok(())
+}
+
+/// Validates and canonicalizes a [`VerifyReceiptCasPointer`] into JCS (`<= 4 KiB`).
+pub fn format_verify_receipt_pointer_ext_jcs(
+    ptr: &VerifyReceiptCasPointer,
+) -> Result<String, KernelError> {
+    validate_lower_hex_exact("receipt_cas_blake3", &ptr.receipt_cas_blake3, 64)?;
+    validate_lower_hex_exact("snapshot_id", &ptr.snapshot_id, 64)?;
+    validate_lower_hex_exact("diff_blake3", &ptr.diff_blake3, 64)?;
+    require_clean_text("verdict", &ptr.verdict)?;
+    if let Some(ref tid) = ptr.trace_id {
+        validate_lower_hex_exact("trace_id", tid, 32)?;
+    }
+    let val = serde_json::to_value(ptr)
+        .map_err(|e| KernelError::Storage(format!("serialize verify_receipt pointer: {e}")))?;
+    let jcs = to_jcs(&val)?;
+    if jcs.len() > MAX_VERIFY_RECEIPT_POINTER_EXT_BYTES {
+        return Err(KernelError::Storage(format!(
+            "verify_receipt pointer ext_jcs exceeds {MAX_VERIFY_RECEIPT_POINTER_EXT_BYTES} bytes"
+        )));
+    }
+    Ok(jcs)
+}
 /// Maximum rows returned by [`AuditStore::export_verified`].
 pub const MAX_AUDIT_EXPORT_ROWS: usize = 10_000;
 /// Current schema version for [`AuditExportReport`].
@@ -743,6 +795,75 @@ impl AuditStore {
         tx.commit()
             .map_err(|e| KernelError::Storage(format!("commit verify_receipt tx: {e}")))?;
         Ok((seq, Sha256Digest(row_hash)))
+    }
+
+    /// Appends one `verify_receipts` row whose `ext_jcs` is a validated `<= 4 KiB` CAS pointer (`ADR-0040`).
+    ///
+    /// Preserves the frozen `srx-audit.db` v1 schema (`7` tables, `14` triggers, zero `ALTER TABLE`).
+    pub fn record_verify_receipt_with_cas_pointer(
+        &self,
+        input: &SwarmVerifyReceiptInput,
+        ptr: &VerifyReceiptCasPointer,
+    ) -> Result<(u64, Sha256Digest), KernelError> {
+        let ext_jcs = format_verify_receipt_pointer_ext_jcs(ptr)?;
+        let updated = SwarmVerifyReceiptInput {
+            envelope_id: input.envelope_id,
+            change_id: input.change_id,
+            lane: input.lane.clone(),
+            bucket: input.bucket.clone(),
+            evidence_tier: input.evidence_tier,
+            assurance_rank: input.assurance_rank,
+            disposition: input.disposition,
+            status_tag: input.status_tag.clone(),
+            verdict: input.verdict.clone(),
+            attribution: input.attribution.clone(),
+            read_only_ok: input.read_only_ok,
+            pre_tree_sha384: input.pre_tree_sha384,
+            post_tree_sha384: input.post_tree_sha384,
+            ext_jcs,
+            created_ns: input.created_ns,
+        };
+        self.record_verify_receipt(&updated)
+    }
+
+    /// Extracts deduplicated sorted 32-byte `receipt_cas_blake3` digests from an [`AuditExportReport`].
+    pub fn extract_verify_receipt_cas_digests(report: &AuditExportReport) -> Vec<[u8; 32]> {
+        let mut digests = std::collections::BTreeSet::new();
+        for row in &report.rows {
+            if row.table != AuditTable::VerifyReceipts {
+                continue;
+            }
+            let Some(ext_raw) = row.record.get("ext_jcs").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Ok(ptr) = serde_json::from_str::<VerifyReceiptCasPointer>(ext_raw) else {
+                continue;
+            };
+            if ptr.receipt_cas_blake3.len() != 64
+                || !ptr
+                    .receipt_cas_blake3
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                continue;
+            }
+            let mut out = [0u8; 32];
+            let bytes = ptr.receipt_cas_blake3.as_bytes();
+            let mut ok = true;
+            for i in 0..32 {
+                match (hex_nibble(bytes[i * 2]), hex_nibble(bytes[i * 2 + 1])) {
+                    (Ok(hi), Ok(lo)) => out[i] = (hi << 4) | lo,
+                    _ => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok {
+                digests.insert(out);
+            }
+        }
+        digests.into_iter().collect()
     }
 
     /// Appends one hash-chained row into `compute_receipts` (zero `ALTER TABLE`).

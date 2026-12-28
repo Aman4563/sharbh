@@ -9,9 +9,9 @@ use crate::ddl::{
     KERNEL_V7_USER_VERSION, KERNEL_V8_DDL, KERNEL_V8_USER_VERSION, KERNEL_V9_DDL,
     KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_USER_VERSION, KERNEL_V11_DDL,
     KERNEL_V11_USER_VERSION, KERNEL_V12_DDL, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
-    KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_USER_VERSION, apply_pragmas,
-    is_invisible_format, open_db_nofollow, open_db_read_only_nofollow,
-    prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
+    KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_USER_VERSION, KERNEL_V15_DDL,
+    KERNEL_V15_USER_VERSION, apply_pragmas, is_invisible_format, open_db_nofollow,
+    open_db_read_only_nofollow, prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
@@ -31,9 +31,10 @@ use srx_kernel::{
 };
 use srx_kernel::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
-    PlanItemId, PlanOverlayMismatch, PluginCrlState, PluginLifecycleState,
-    PluginRevocationTargetKind, ReplayExecMode, ReplayTurnRecordV2, ShadowOutboxEntry,
-    ShadowOutboxState, TrustRank,
+    ConflictSeverity, ConflictState, ConflictTier, DismissedFeedbackRecord, EvalStatus,
+    GraphCompleteness, PlanItemId, PlanOverlayMismatch, PluginCrlState, PluginLifecycleState,
+    PluginRevocationTargetKind, ReplayExecMode, ReplayTurnRecordV2, ReviewUnitSummary,
+    SemanticConflict, ShadowOutboxEntry, ShadowOutboxState, TrustRank,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -196,6 +197,29 @@ pub struct LocalUsageTotals {
     pub output_tokens: u64,
     pub cache_read_tokens: u64,
     pub estimated_usd_micros: u64,
+}
+
+/// `cas_pins.owner_kind` label used for `review_units` CAS blobs (`ADR-0040`).
+pub const REVIEW_UNIT_CAS_OWNER_KIND: &str = "review_unit";
+/// `cas_pins.owner_kind` label used for `eval_runs` report CAS blobs (`ADR-0040`).
+pub const EVAL_RUN_CAS_OWNER_KIND: &str = "eval_run";
+
+/// Persisted evaluation run row (`eval_runs`, `user_version = 15`, `ADR-0040`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EvalRunRow {
+    pub eval_run_id: [u8; 16],
+    pub suite_name: String,
+    pub candidate_model: String,
+    pub rules_sha256: [u8; 32],
+    pub cap_usd_micros: u64,
+    pub spent_usd_micros: u64,
+    pub tasks_total: u32,
+    pub tasks_passed: u32,
+    pub conflicts_count: u32,
+    pub resume_cursor: u32,
+    pub report_cas_blake3: Option<[u8; 32]>,
+    pub status: EvalStatus,
+    pub created_ns: i64,
 }
 
 /// Active or released CoW worktree lease row (`worktree_leases`, `user_version = 13`).
@@ -653,10 +677,10 @@ impl KernelStore {
                     }
                     if live_ver == 0 {
                         conn.execute_batch(&format!(
-                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\n{KERNEL_V11_DDL}\n{KERNEL_V12_DDL}\n{KERNEL_V13_DDL}\n{KERNEL_V14_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
+                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\n{KERNEL_V11_DDL}\n{KERNEL_V12_DDL}\n{KERNEL_V13_DDL}\n{KERNEL_V14_DDL}\n{KERNEL_V15_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
                         ))
                         .map_err(|e| {
-                            KernelError::Storage(format!("kernel v14 init failed: {e}"))
+                            KernelError::Storage(format!("kernel v15 init failed: {e}"))
                         })?;
                     }
                     Ok(())
@@ -1614,6 +1638,65 @@ impl KernelStore {
                                 conn,
                                 backup_path_created,
                                 KernelError::Storage(format!("kernel v13->v14 commit failed: {e}")),
+                            );
+                        }
+                    }
+                    Err(e) => return restore_backup(conn, backup_path_created, e),
+                }
+            }
+            if current_ver < KERNEL_V15_USER_VERSION {
+                if let Err(e) = conn.execute_batch("BEGIN IMMEDIATE;") {
+                    return restore_backup(
+                        conn,
+                        backup_path_created,
+                        KernelError::Storage(format!("kernel v14->v15 begin failed: {e}")),
+                    );
+                }
+                let result = (|| -> Result<(), KernelError> {
+                    let live_ver: u32 = conn
+                        .pragma_query_value(None, "user_version", |row| row.get(0))
+                        .map_err(|e| {
+                            KernelError::Storage(format!("read user_version failed: {e}"))
+                        })?;
+                    if live_ver > KERNEL_SCHEMA_VERSION {
+                        return Err(KernelError::Storage(format!(
+                            "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+                        )));
+                    }
+                    if live_ver == KERNEL_V14_USER_VERSION {
+                        conn.execute_batch(&format!(
+                            "{KERNEL_V15_DDL}\nPRAGMA user_version = {KERNEL_V15_USER_VERSION};"
+                        ))
+                        .map_err(|e| {
+                            KernelError::Storage(format!("kernel v14->v15 ddl failed: {e}"))
+                        })?;
+                        if let Some(ref bpath) = backup_path_created {
+                            let bstr = bpath.to_string_lossy().into_owned();
+                            conn.execute(
+                                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                            )
+                            .map_err(|e| {
+                                KernelError::Storage(format!("store migration backup path: {e}"))
+                            })?;
+                            conn.execute(
+                                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                            )
+                            .map_err(|e| {
+                                KernelError::Storage(format!("store migration completed_ns: {e}"))
+                            })?;
+                        }
+                    }
+                    Ok(())
+                })();
+                match result {
+                    Ok(()) => {
+                        if let Err(e) = conn.execute_batch("COMMIT;") {
+                            return restore_backup(
+                                conn,
+                                backup_path_created,
+                                KernelError::Storage(format!("kernel v14->v15 commit failed: {e}")),
                             );
                         }
                     }
@@ -10140,6 +10223,606 @@ impl KernelStore {
         }
         Ok(out)
     }
+
+    /// Upserts one `review_units` row and optionally pins its CAS digests in `cas_pins` (`ADR-0040`).
+    pub fn upsert_review_unit(
+        &self,
+        row: &ReviewUnitSummary,
+        pin_cas_ns: Option<i64>,
+    ) -> Result<(), KernelError> {
+        require_clean_text("change_id", &row.change_id)?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin upsert_review_unit tx: {e}")))?;
+        tx.execute(
+            "INSERT INTO review_units (
+                review_id, task_id, change_id, base_commit, intent_groups_cas_blake3,
+                latest_receipt_blake3, conflict_state, graph_completeness, updated_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(review_id) DO UPDATE SET
+                task_id = excluded.task_id,
+                change_id = excluded.change_id,
+                base_commit = excluded.base_commit,
+                intent_groups_cas_blake3 = excluded.intent_groups_cas_blake3,
+                latest_receipt_blake3 = excluded.latest_receipt_blake3,
+                conflict_state = excluded.conflict_state,
+                graph_completeness = excluded.graph_completeness,
+                updated_ns = excluded.updated_ns",
+            params![
+                row.review_id.as_slice(),
+                row.task_id.as_slice(),
+                row.change_id,
+                row.base_commit.as_slice(),
+                row.intent_groups_cas_blake3.as_slice(),
+                row.latest_receipt_blake3.as_ref().map(|d| d.as_slice()),
+                row.conflict_state.as_str(),
+                row.graph_completeness.as_str(),
+                row.updated_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("upsert_review_unit: {e}")))?;
+        if let Some(pin_ns) = pin_cas_ns {
+            tx.execute(
+                "INSERT INTO cas_pins (digest, owner_kind, owner_id, pinned_ns)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(digest, owner_kind, owner_id) DO UPDATE SET pinned_ns = excluded.pinned_ns",
+                params![
+                    row.intent_groups_cas_blake3.as_slice(),
+                    REVIEW_UNIT_CAS_OWNER_KIND,
+                    row.review_id.as_slice(),
+                    pin_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("pin intent_groups cas: {e}")))?;
+            if let Some(ref receipt_digest) = row.latest_receipt_blake3 {
+                tx.execute(
+                    "INSERT INTO cas_pins (digest, owner_kind, owner_id, pinned_ns)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(digest, owner_kind, owner_id) DO UPDATE SET pinned_ns = excluded.pinned_ns",
+                    params![
+                        receipt_digest.as_slice(),
+                        REVIEW_UNIT_CAS_OWNER_KIND,
+                        row.review_id.as_slice(),
+                        pin_ns,
+                    ],
+                )
+                .map_err(|e| KernelError::Storage(format!("pin latest_receipt cas: {e}")))?;
+            }
+        }
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit upsert_review_unit tx: {e}")))?;
+        Ok(())
+    }
+
+    /// Loads one `review_units` row by `review_id`.
+    pub fn get_review_unit(
+        &self,
+        review_id: &[u8; 16],
+    ) -> Result<Option<ReviewUnitSummary>, KernelError> {
+        let conn = self.lock()?;
+        let row = conn
+            .query_row(
+                "SELECT review_id, task_id, change_id, base_commit, intent_groups_cas_blake3,
+                        latest_receipt_blake3, conflict_state, graph_completeness, updated_ns
+                 FROM review_units
+                 WHERE review_id = ?1",
+                params![review_id.as_slice()],
+                |r| {
+                    Ok((
+                        r.get::<_, Vec<u8>>(0)?,
+                        r.get::<_, Vec<u8>>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Vec<u8>>(3)?,
+                        r.get::<_, Vec<u8>>(4)?,
+                        r.get::<_, Option<Vec<u8>>>(5)?,
+                        r.get::<_, String>(6)?,
+                        r.get::<_, String>(7)?,
+                        r.get::<_, i64>(8)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("get_review_unit: {e}")))?;
+        row.map(decode_review_unit_row).transpose()
+    }
+
+    /// Lists `review_units` rows, optionally filtered by `task_id` (capped at `1024`).
+    pub fn list_review_units(
+        &self,
+        task_id: Option<&[u8; 16]>,
+        limit: usize,
+    ) -> Result<Vec<ReviewUnitSummary>, KernelError> {
+        let capped = i64::try_from(limit.min(1_024)).unwrap_or(1_024);
+        let conn = self.lock()?;
+        let sql = if task_id.is_some() {
+            "SELECT review_id, task_id, change_id, base_commit, intent_groups_cas_blake3,
+                    latest_receipt_blake3, conflict_state, graph_completeness, updated_ns
+             FROM review_units
+             WHERE task_id = ?1
+             ORDER BY updated_ns DESC
+             LIMIT ?2"
+        } else {
+            "SELECT review_id, task_id, change_id, base_commit, intent_groups_cas_blake3,
+                    latest_receipt_blake3, conflict_state, graph_completeness, updated_ns
+             FROM review_units
+             ORDER BY updated_ns DESC
+             LIMIT ?1"
+        };
+        let mut stmt = conn
+            .prepare(sql)
+            .map_err(|e| KernelError::Storage(format!("prepare list_review_units: {e}")))?;
+        let map_row = |r: &rusqlite::Row<'_>| {
+            Ok((
+                r.get::<_, Vec<u8>>(0)?,
+                r.get::<_, Vec<u8>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Vec<u8>>(3)?,
+                r.get::<_, Vec<u8>>(4)?,
+                r.get::<_, Option<Vec<u8>>>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, i64>(8)?,
+            ))
+        };
+        let iter = if let Some(tid) = task_id {
+            stmt.query_map(params![tid.as_slice(), capped], map_row)
+        } else {
+            stmt.query_map(params![capped], map_row)
+        }
+        .map_err(|e| KernelError::Storage(format!("query list_review_units: {e}")))?;
+        let mut out = Vec::new();
+        for item in iter {
+            let tuple =
+                item.map_err(|e| KernelError::Storage(format!("row list_review_units: {e}")))?;
+            out.push(decode_review_unit_row(tuple)?);
+        }
+        Ok(out)
+    }
+
+    /// Inserts one dismissal record into `review_dismissed_feedback` (`ADR-0040`).
+    ///
+    /// Enforces `UNIQUE(repo_id, rule_or_finding_id, symbol_fingerprint)` strictly.
+    pub fn record_dismissed_feedback(
+        &self,
+        rec: &DismissedFeedbackRecord,
+    ) -> Result<(), KernelError> {
+        require_clean_text("repo_id", &rec.repo_id)?;
+        require_clean_text("rule_or_finding_id", &rec.rule_or_finding_id)?;
+        require_clean_text("reason", &rec.reason)?;
+        require_clean_text("actor_id", &rec.actor_id)?;
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO review_dismissed_feedback (
+                dismissal_id, repo_id, rule_or_finding_id, symbol_fingerprint,
+                reason, actor_id, created_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                rec.dismissal_id.as_slice(),
+                rec.repo_id,
+                rec.rule_or_finding_id,
+                rec.symbol_fingerprint.as_slice(),
+                rec.reason,
+                rec.actor_id,
+                rec.created_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("record_dismissed_feedback: {e}")))?;
+        Ok(())
+    }
+
+    /// Lists dismissal records for `repo_id` ordered newest first (capped at `1024`).
+    pub fn list_dismissed_feedback(
+        &self,
+        repo_id: &str,
+        limit: usize,
+    ) -> Result<Vec<DismissedFeedbackRecord>, KernelError> {
+        require_clean_text("repo_id", repo_id)?;
+        let capped = i64::try_from(limit.min(1_024)).unwrap_or(1_024);
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT dismissal_id, repo_id, rule_or_finding_id, symbol_fingerprint,
+                        reason, actor_id, created_ns
+                 FROM review_dismissed_feedback
+                 WHERE repo_id = ?1
+                 ORDER BY created_ns DESC
+                 LIMIT ?2",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_dismissed_feedback: {e}")))?;
+        let iter = stmt
+            .query_map(params![repo_id, capped], |r| {
+                Ok((
+                    r.get::<_, Vec<u8>>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Vec<u8>>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, i64>(6)?,
+                ))
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_dismissed_feedback: {e}")))?;
+        let mut out = Vec::new();
+        for item in iter {
+            let (id_v, repo_id, rule_id, fp_v, reason, actor_id, created_ns) = item
+                .map_err(|e| KernelError::Storage(format!("row list_dismissed_feedback: {e}")))?;
+            out.push(DismissedFeedbackRecord {
+                dismissal_id: id_v
+                    .try_into()
+                    .map_err(|_| KernelError::Storage("corrupt dismissal_id length".to_owned()))?,
+                repo_id,
+                rule_or_finding_id: rule_id,
+                symbol_fingerprint: bytes_to_32(&fp_v)?,
+                reason,
+                actor_id,
+                created_ns,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Upserts one `semantic_conflict_snapshots` row (`ADR-0040`).
+    pub fn upsert_semantic_conflict(&self, row: &SemanticConflict) -> Result<(), KernelError> {
+        require_clean_text("worktree_a", &row.worktree_a)?;
+        require_clean_text("worktree_b", &row.worktree_b)?;
+        require_clean_text("symbol_key", &row.symbol_key)?;
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO semantic_conflict_snapshots (
+                conflict_id, worktree_a, worktree_b, tier, symbol_key,
+                severity, completeness, resolved_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(conflict_id) DO UPDATE SET
+                worktree_a = excluded.worktree_a,
+                worktree_b = excluded.worktree_b,
+                tier = excluded.tier,
+                symbol_key = excluded.symbol_key,
+                severity = excluded.severity,
+                completeness = excluded.completeness,
+                resolved_ns = excluded.resolved_ns",
+            params![
+                row.conflict_id.as_slice(),
+                row.worktree_a,
+                row.worktree_b,
+                row.tier.as_str(),
+                row.symbol_key,
+                row.severity.as_str(),
+                row.completeness.as_str(),
+                row.resolved_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("upsert_semantic_conflict: {e}")))?;
+        Ok(())
+    }
+
+    /// Lists unresolved (`resolved_ns IS NULL`) semantic conflicts (capped at `1024`).
+    pub fn list_unresolved_conflicts(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<SemanticConflict>, KernelError> {
+        let capped = i64::try_from(limit.min(1_024)).unwrap_or(1_024);
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT conflict_id, worktree_a, worktree_b, tier, symbol_key,
+                        severity, completeness, resolved_ns
+                 FROM semantic_conflict_snapshots
+                 WHERE resolved_ns IS NULL
+                 LIMIT ?1",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_unresolved_conflicts: {e}")))?;
+        let iter = stmt
+            .query_map(params![capped], |r| {
+                Ok((
+                    r.get::<_, Vec<u8>>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, Option<i64>>(7)?,
+                ))
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_unresolved_conflicts: {e}")))?;
+        let mut out = Vec::new();
+        for item in iter {
+            let (id_v, wt_a, wt_b, tier_s, sym, sev_s, comp_s, resolved_ns) = item
+                .map_err(|e| KernelError::Storage(format!("row list_unresolved_conflicts: {e}")))?;
+            let tier = ConflictTier::parse_str(&tier_s)
+                .ok_or_else(|| KernelError::Storage(format!("invalid conflict tier: {tier_s}")))?;
+            let severity = ConflictSeverity::parse_str(&sev_s).ok_or_else(|| {
+                KernelError::Storage(format!("invalid conflict severity: {sev_s}"))
+            })?;
+            let completeness = GraphCompleteness::parse_str(&comp_s).ok_or_else(|| {
+                KernelError::Storage(format!("invalid graph completeness: {comp_s}"))
+            })?;
+            out.push(SemanticConflict {
+                conflict_id: id_v
+                    .try_into()
+                    .map_err(|_| KernelError::Storage("corrupt conflict_id length".to_owned()))?,
+                worktree_a: wt_a,
+                worktree_b: wt_b,
+                tier,
+                symbol_key: sym,
+                severity,
+                completeness,
+                resolved_ns,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Marks one semantic conflict resolved with `resolved_ns`.
+    pub fn resolve_semantic_conflict(
+        &self,
+        conflict_id: &[u8; 16],
+        resolved_ns: i64,
+    ) -> Result<bool, KernelError> {
+        let conn = self.lock()?;
+        let updated = conn
+            .execute(
+                "UPDATE semantic_conflict_snapshots
+                 SET resolved_ns = ?1
+                 WHERE conflict_id = ?2 AND resolved_ns IS NULL",
+                params![resolved_ns, conflict_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("resolve_semantic_conflict: {e}")))?;
+        Ok(updated > 0)
+    }
+
+    /// Inserts one `eval_runs` row and pins `report_cas_blake3` if present (`ADR-0040`).
+    pub fn insert_eval_run(&self, row: &EvalRunRow) -> Result<(), KernelError> {
+        require_clean_text("suite_name", &row.suite_name)?;
+        require_clean_text("candidate_model", &row.candidate_model)?;
+        let cap_i64 = i64::try_from(row.cap_usd_micros)
+            .map_err(|_| KernelError::Storage("cap_usd_micros exceeds i64".to_owned()))?;
+        let spent_i64 = i64::try_from(row.spent_usd_micros)
+            .map_err(|_| KernelError::Storage("spent_usd_micros exceeds i64".to_owned()))?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin insert_eval_run tx: {e}")))?;
+        tx.execute(
+            "INSERT INTO eval_runs (
+                eval_run_id, suite_name, candidate_model, rules_sha256, cap_usd_micros,
+                spent_usd_micros, tasks_total, tasks_passed, conflicts_count, resume_cursor,
+                report_cas_blake3, status, created_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                row.eval_run_id.as_slice(),
+                row.suite_name,
+                row.candidate_model,
+                row.rules_sha256.as_slice(),
+                cap_i64,
+                spent_i64,
+                i64::from(row.tasks_total),
+                i64::from(row.tasks_passed),
+                i64::from(row.conflicts_count),
+                i64::from(row.resume_cursor),
+                row.report_cas_blake3.as_ref().map(|d| d.as_slice()),
+                row.status.as_str(),
+                row.created_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("insert_eval_run: {e}")))?;
+        if let Some(ref digest) = row.report_cas_blake3 {
+            tx.execute(
+                "INSERT INTO cas_pins (digest, owner_kind, owner_id, pinned_ns)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(digest, owner_kind, owner_id) DO UPDATE SET pinned_ns = excluded.pinned_ns",
+                params![
+                    digest.as_slice(),
+                    EVAL_RUN_CAS_OWNER_KIND,
+                    row.eval_run_id.as_slice(),
+                    row.created_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("pin eval_run report cas: {e}")))?;
+        }
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit insert_eval_run tx: {e}")))?;
+        Ok(())
+    }
+
+    /// Loads one `eval_runs` row by `eval_run_id`.
+    pub fn get_eval_run(&self, eval_run_id: &[u8; 16]) -> Result<Option<EvalRunRow>, KernelError> {
+        let conn = self.lock()?;
+        let row = conn
+            .query_row(
+                "SELECT eval_run_id, suite_name, candidate_model, rules_sha256, cap_usd_micros,
+                        spent_usd_micros, tasks_total, tasks_passed, conflicts_count, resume_cursor,
+                        report_cas_blake3, status, created_ns
+                 FROM eval_runs
+                 WHERE eval_run_id = ?1",
+                params![eval_run_id.as_slice()],
+                |r| {
+                    Ok((
+                        r.get::<_, Vec<u8>>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Vec<u8>>(3)?,
+                        r.get::<_, i64>(4)?,
+                        r.get::<_, i64>(5)?,
+                        r.get::<_, i64>(6)?,
+                        r.get::<_, i64>(7)?,
+                        r.get::<_, i64>(8)?,
+                        r.get::<_, i64>(9)?,
+                        r.get::<_, Option<Vec<u8>>>(10)?,
+                        r.get::<_, String>(11)?,
+                        r.get::<_, i64>(12)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("get_eval_run: {e}")))?;
+        row.map(decode_eval_run_row).transpose()
+    }
+
+    /// Updates progress fields on an `eval_runs` row and pins `report_cas_blake3` if present.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_eval_run_progress(
+        &self,
+        eval_run_id: &[u8; 16],
+        spent_usd_micros: u64,
+        tasks_passed: u32,
+        conflicts_count: u32,
+        resume_cursor: u32,
+        report_cas_blake3: Option<[u8; 32]>,
+        status: EvalStatus,
+        pin_ns: i64,
+    ) -> Result<bool, KernelError> {
+        let spent_i64 = i64::try_from(spent_usd_micros)
+            .map_err(|_| KernelError::Storage("spent_usd_micros exceeds i64".to_owned()))?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin update_eval_run_progress tx: {e}")))?;
+        let updated = tx
+            .execute(
+                "UPDATE eval_runs
+                 SET spent_usd_micros = ?1,
+                     tasks_passed = ?2,
+                     conflicts_count = ?3,
+                     resume_cursor = ?4,
+                     report_cas_blake3 = ?5,
+                     status = ?6
+                 WHERE eval_run_id = ?7",
+                params![
+                    spent_i64,
+                    i64::from(tasks_passed),
+                    i64::from(conflicts_count),
+                    i64::from(resume_cursor),
+                    report_cas_blake3.as_ref().map(|d| d.as_slice()),
+                    status.as_str(),
+                    eval_run_id.as_slice(),
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("update_eval_run_progress: {e}")))?;
+        if updated > 0
+            && let Some(ref digest) = report_cas_blake3
+        {
+            tx.execute(
+                "INSERT INTO cas_pins (digest, owner_kind, owner_id, pinned_ns)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(digest, owner_kind, owner_id) DO UPDATE SET pinned_ns = excluded.pinned_ns",
+                params![
+                    digest.as_slice(),
+                    EVAL_RUN_CAS_OWNER_KIND,
+                    eval_run_id.as_slice(),
+                    pin_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("pin eval_run report cas: {e}")))?;
+        }
+        tx.commit().map_err(|e| {
+            KernelError::Storage(format!("commit update_eval_run_progress tx: {e}"))
+        })?;
+        Ok(updated > 0)
+    }
+}
+
+type ReviewUnitTuple = (
+    Vec<u8>,
+    Vec<u8>,
+    String,
+    Vec<u8>,
+    Vec<u8>,
+    Option<Vec<u8>>,
+    String,
+    String,
+    i64,
+);
+
+fn decode_review_unit_row(t: ReviewUnitTuple) -> Result<ReviewUnitSummary, KernelError> {
+    let (rev_v, task_v, change_id, base_v, intent_v, rec_v, cs_s, gc_s, updated_ns) = t;
+    let latest_receipt_blake3 = match rec_v {
+        Some(b) => Some(bytes_to_32(&b)?),
+        None => None,
+    };
+    let conflict_state = ConflictState::parse_str(&cs_s)
+        .ok_or_else(|| KernelError::Storage(format!("invalid conflict_state: {cs_s}")))?;
+    let graph_completeness = GraphCompleteness::parse_str(&gc_s)
+        .ok_or_else(|| KernelError::Storage(format!("invalid graph_completeness: {gc_s}")))?;
+    Ok(ReviewUnitSummary {
+        review_id: rev_v
+            .try_into()
+            .map_err(|_| KernelError::Storage("corrupt review_id length".to_owned()))?,
+        task_id: task_v
+            .try_into()
+            .map_err(|_| KernelError::Storage("corrupt task_id length".to_owned()))?,
+        change_id,
+        base_commit: bytes_to_32(&base_v)?,
+        intent_groups_cas_blake3: bytes_to_32(&intent_v)?,
+        latest_receipt_blake3,
+        conflict_state,
+        graph_completeness,
+        updated_ns,
+    })
+}
+
+type EvalRunTuple = (
+    Vec<u8>,
+    String,
+    String,
+    Vec<u8>,
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    Option<Vec<u8>>,
+    String,
+    i64,
+);
+
+fn decode_eval_run_row(t: EvalRunTuple) -> Result<EvalRunRow, KernelError> {
+    let (
+        id_v,
+        suite_name,
+        candidate_model,
+        rules_v,
+        cap_i,
+        spent_i,
+        total_i,
+        passed_i,
+        conflicts_i,
+        cursor_i,
+        rep_v,
+        status_s,
+        created_ns,
+    ) = t;
+    let report_cas_blake3 = match rep_v {
+        Some(b) => Some(bytes_to_32(&b)?),
+        None => None,
+    };
+    let status = EvalStatus::parse_str(&status_s)
+        .ok_or_else(|| KernelError::Storage(format!("invalid eval status: {status_s}")))?;
+    Ok(EvalRunRow {
+        eval_run_id: id_v
+            .try_into()
+            .map_err(|_| KernelError::Storage("corrupt eval_run_id length".to_owned()))?,
+        suite_name,
+        candidate_model,
+        rules_sha256: bytes_to_32(&rules_v)?,
+        cap_usd_micros: u64::try_from(cap_i)
+            .map_err(|_| KernelError::Storage("negative cap_usd_micros".to_owned()))?,
+        spent_usd_micros: u64::try_from(spent_i)
+            .map_err(|_| KernelError::Storage("negative spent_usd_micros".to_owned()))?,
+        tasks_total: u32::try_from(total_i)
+            .map_err(|_| KernelError::Storage("invalid tasks_total".to_owned()))?,
+        tasks_passed: u32::try_from(passed_i)
+            .map_err(|_| KernelError::Storage("invalid tasks_passed".to_owned()))?,
+        conflicts_count: u32::try_from(conflicts_i)
+            .map_err(|_| KernelError::Storage("invalid conflicts_count".to_owned()))?,
+        resume_cursor: u32::try_from(cursor_i)
+            .map_err(|_| KernelError::Storage("invalid resume_cursor".to_owned()))?,
+        report_cas_blake3,
+        status,
+        created_ns,
+    })
 }
 
 #[cfg(test)]

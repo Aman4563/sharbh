@@ -469,8 +469,11 @@ pub const KERNEL_V13_USER_VERSION: u32 = 13;
 /// `srx-kernel.db` schema version for `replay_turns_v2` and `shadow_outbox` (`ADR-0038`).
 pub const KERNEL_V14_USER_VERSION: u32 = 14;
 
-/// Active `srx-kernel.db` schema version (`user_version = 14`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V14_USER_VERSION;
+/// `srx-kernel.db` schema version for review units, dismissed feedback, semantic conflicts, and eval runs (`ADR-0040`).
+pub const KERNEL_V15_USER_VERSION: u32 = 15;
+
+/// Active `srx-kernel.db` schema version (`user_version = 15`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V15_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -510,6 +513,9 @@ pub const KERNEL_V13_TABLE_COUNT: usize = 78;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 14` (`78 + 2`).
 pub const KERNEL_V14_TABLE_COUNT: usize = 80;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 15` (`80 + 4`).
+pub const KERNEL_V15_TABLE_COUNT: usize = 84;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -1043,6 +1049,61 @@ CREATE TABLE shadow_outbox (
 
 CREATE INDEX idx_shadow_outbox_branch_state
     ON shadow_outbox (branch_id, state);
+"#;
+
+/// `v14 -> v15` review units, dismissed feedback, semantic conflict snapshots, and eval runs (`ADR-0040`).
+pub const KERNEL_V15_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS review_units (
+    review_id BLOB PRIMARY KEY CHECK (length(review_id) = 16),
+    task_id BLOB NOT NULL CHECK (length(task_id) = 16),
+    change_id TEXT NOT NULL,
+    base_commit BLOB NOT NULL CHECK (length(base_commit) = 32),
+    intent_groups_cas_blake3 BLOB NOT NULL CHECK (length(intent_groups_cas_blake3) = 32),
+    latest_receipt_blake3 BLOB NULL CHECK (latest_receipt_blake3 IS NULL OR length(latest_receipt_blake3) = 32),
+    conflict_state TEXT NOT NULL CHECK (conflict_state IN ('Clean','Warn','Blocked','Unknown')),
+    graph_completeness TEXT NOT NULL CHECK (graph_completeness IN ('Exact','Partial','Truncated','UnsupportedLang')),
+    updated_ns INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_review_units_task ON review_units(task_id);
+
+CREATE TABLE IF NOT EXISTS review_dismissed_feedback (
+    dismissal_id BLOB PRIMARY KEY CHECK (length(dismissal_id) = 16),
+    repo_id TEXT NOT NULL,
+    rule_or_finding_id TEXT NOT NULL,
+    symbol_fingerprint BLOB NOT NULL CHECK (length(symbol_fingerprint) = 32),
+    reason TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    created_ns INTEGER NOT NULL,
+    UNIQUE(repo_id, rule_or_finding_id, symbol_fingerprint)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS semantic_conflict_snapshots (
+    conflict_id BLOB PRIMARY KEY CHECK (length(conflict_id) = 16),
+    worktree_a TEXT NOT NULL,
+    worktree_b TEXT NOT NULL,
+    tier TEXT NOT NULL CHECK (tier IN ('tier0_merge','tier1_scip','tier2_refinery')),
+    symbol_key TEXT NOT NULL,
+    severity TEXT NOT NULL CHECK (severity IN ('Info','Warn','Block')),
+    completeness TEXT NOT NULL CHECK (completeness IN ('Exact','Partial','Truncated','UnsupportedLang')),
+    resolved_ns INTEGER NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_conflicts_unresolved ON semantic_conflict_snapshots(resolved_ns);
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+    eval_run_id BLOB PRIMARY KEY CHECK (length(eval_run_id) = 16),
+    suite_name TEXT NOT NULL,
+    candidate_model TEXT NOT NULL,
+    rules_sha256 BLOB NOT NULL CHECK (length(rules_sha256) = 32),
+    cap_usd_micros INTEGER NOT NULL CHECK (cap_usd_micros > 0),
+    spent_usd_micros INTEGER NOT NULL DEFAULT 0 CHECK (spent_usd_micros >= 0),
+    tasks_total INTEGER NOT NULL CHECK (tasks_total >= 0),
+    tasks_passed INTEGER NOT NULL DEFAULT 0 CHECK (tasks_passed >= 0 AND tasks_passed <= tasks_total),
+    conflicts_count INTEGER NOT NULL DEFAULT 0 CHECK (conflicts_count >= 0),
+    resume_cursor INTEGER NOT NULL DEFAULT 0 CHECK (resume_cursor >= 0 AND resume_cursor <= tasks_total),
+    report_cas_blake3 BLOB NULL CHECK (report_cas_blake3 IS NULL OR length(report_cas_blake3) = 32),
+    status TEXT NOT NULL CHECK (status IN ('Queued','Running','PausedCap','Completed','Failed')),
+    created_ns INTEGER NOT NULL
+) STRICT;
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.
