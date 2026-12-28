@@ -495,7 +495,7 @@ Emit scrubbed `AtomicU64` plus OTLP counters with `EXT_TAG_TRACE_CTX` correlatio
   1. **Compute scope (locked):** Defer custom local GQA/KV engines and on-laptop RLVR in favor of `Interop` `llama-server`/`mlx-lm` plus Tier 2A zero-gradient distillation (`$0`).
   2. **Security gates (locked):** Enforce `DbCustodyLock`, `Tier1MicroVm` for untrusted live apps, and `TrustRank` distillation quarantine as hard Phase 0/1 release gates.
   3. **UX ergonomics (locked):** Auto-allow reversible worktree edits with one-key Undo (`500 ms` dwell for irreversible/boundary actions only) and plain Git `.srx/rules/`.
-* **ADR staging (after `ADR-0035`):** `ADR-0036` (Unified `CheckpointCoordinator` and `ReplayTapeV2`), `ADR-0037` (Two-Tier Airlocked Distillation and Skill Graduation), `ADR-0038` (Semantic Claims and Behavioral Review), and `ADR-0039` (Four-Zone KV Engine and `ContextIR`).
+* **ADR staging (after `ADR-0036`):** `ADR-0037` (Unified `CheckpointCoordinator` and `ReplayTapeV2`), `ADR-0038` (Two-Tier Airlocked Distillation and Skill Graduation), `ADR-0039` (Semantic Claims and Behavioral Review), and `ADR-0040` (Four-Zone KV Engine and `ContextIR`).
 
 ---
 
@@ -588,9 +588,9 @@ Emit scrubbed `AtomicU64` plus OTLP counters with `EXT_TAG_TRACE_CTX` correlatio
 19. **`crates/srx-cluster/src/` and `crates/srx-dream/src/worker.rs` (Modify)**
     * **Type / Scope:** `L4`/`L2` optional Tier 2B specialist RLVR runner hooks.
     * **Proposed Changes:** Export `srx.trajectory/v1` CAS bundles strictly when `OrgMdm` permits, `distillation_permitted == true`, `(trust_ring_id, repo_id)` partitioning holds, and `DSSE` provenance receipts attach.
-20. **`adr/0036-*.md` through `adr/0039-*.md`, `adr/README.md`, and `design/README.md` (Create / Modify)**
+20. **`adr/0037-*.md` through `adr/0040-*.md`, `adr/README.md`, and `design/README.md` (Create / Modify)**
     * **Type / Scope:** Architecture Decision Records and documentation indexes.
-    * **Proposed Changes:** Draft accepted ADRs for `CheckpointCoordinator`/`ReplayTapeV2` (`ADR-0036`), two-tier airlocked distillation (`ADR-0037`), semantic claims and behavioral review (`ADR-0038`), and four-zone KV/`ContextIR` (`ADR-0039`).
+    * **Proposed Changes:** Draft accepted ADRs for `CheckpointCoordinator`/`ReplayTapeV2` (`ADR-0037`), two-tier airlocked distillation (`ADR-0038`), semantic claims and behavioral review (`ADR-0039`), and four-zone KV/`ContextIR` (`ADR-0040`).
       Keep `cargo xtask docs check` and `cargo xtask research check` green.
 
 ### Verification Plan

@@ -9,7 +9,7 @@
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
 
 <!-- srx:sync:start:adr_index_summary -->
-* **Records:** 35 (33 Accepted, 2 Proposed) | **Version:** `0.0.1`
+* **Records:** 36 (33 Accepted, 3 Proposed) | **Version:** `0.0.1`
 
 | ID | Title | Status | Scope |
 | :--- | :--- | :--- | :--- |
@@ -48,6 +48,7 @@ These records lock Sharbh's foundation crates and runtime boundaries. Each recor
 | [ADR-0033](./0033-mandrh.md) | Mandrh Agentic Operating System Substrate and Sharbh Vyuha Boundary | **Accepted** | One-way `mandrh -> sharbh` consumption, `./mandrh` submodule isolation, Two-Ring ABI, two-tier `fork_world()`, hardened zero-SSH Linux `UKI`, `Sharbh Vyuha` Zone-2 taxonomy, `Padmaraga` + `Sphatika` (`345°`) brand anchor, and reserved `srx-proto` wire hooks (`MN-0`–`MN-3`). |
 | [ADR-0034](./0034-rings.md) | Five-Layer Monotonic Architecture and Lean v0.1.0 Reslice | **Accepted** | Five-layer monotonic crate topology (`L0`–`L4`), lean `v0.1.0` `21`-crate core (`CUJ 1`), `#![no_std]` Unicode guard unification in `srx-proto`, `srx-sys` Unix flag exports, `cargo xtask arch check` ratchet, and global `deny.toml` bans for `biscuit-auth`, `difftastic`, and `aya-ebpf`. |
 | [ADR-0035](./0035-protocols.md) | Live Multi-Protocol Runtime, Crate Walls, and Wave Staging | **Accepted** | `CapFlags::PROTOCOL_WAVE1_V1` (`1 << 39`), `CapFlags::PROTOCOL_WAVE2_V1` (`1 << 40`), disjoint `rpc_kind` protocol ranges, `SandboxProvider::spawn_piped`, clean-room `srx-mcp` (retiring `rmcp`), `srx-proxy` sole TLS/OAuth/OTLP egress wall, unified `srx-llm` `WireProtocol`, pure-Rust OTLP/HTTP JSON, `agent-client-protocol-schema` and `lsp-types` gated on `cargo deny check`, and Wave 0/1A/1B/2A/2B staging under `ADR-0034`. |
+| [ADR-0036](./0036-spaces.md) | Multi-Principal Team Spaces, Cross-Device Supervision, and Zero-SQLite BlindMailbox | **Proposed** | Separate multi-principal `SpaceMembershipDag` (`srx-kernel` `L0` re-exported by `srx-collab` `L2`), per-Space `0600` `srx-spaces.db` with `DbCustodyLock`, atomic `RemoveMemberAndRotate` with fresh DEK, two-level `O(N)` `X-Wing` wrap (`identity-pqc`), `PeerRole` mapping with `Cedar` `inv-18a`/`inv-18b`, frozen `SRX_MOBILE_ABI_VERSION = 1` via `ApprovalReceipt` digest folding and `ExtTlvEntry`, `0 B JS` `srx-web` risk-split edit-confirm with `form-action 'self'`, zero-SQLite time-rotated `0600` `srx-relay` `14 d` segments with `peek`/`ack`, candidate `CapFlags::TEAM_SPACES_V1` (`1 << 45`), and candidate `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`). |
 <!-- srx:sync:end:adr_index_summary -->
 
 ## First-Party Library and Fork Policy
@@ -97,6 +98,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0033](./0033-mandrh.md) | Mandrh Agentic Operating System Substrate and Sharbh Vyuha Boundary | **Accepted** | Excluded `./mandrh` submodule, Two-Ring ABI, two-tier `fork_world()`, hardened `UKI`, `Sharbh Vyuha`, `CapFlags::MANDRH_HOST_V1`, `0x0D90..=0x0D9F` | `Apache-2.0` | [design/mandrh.md](../design/mandrh.md) |
 | [ADR-0034](./0034-rings.md) | Five-Layer Monotonic Architecture and Lean v0.1.0 Reslice | **Accepted** | `L0`–`L4` monotonic topology, `21`-crate `v0.1.0`, `srx-proto::unicode`, `srx-sys` flags, strict `arch check` | `Apache-2.0` | [design/rings.md](../design/rings.md) |
 | [ADR-0035](./0035-protocols.md) | Live Multi-Protocol Runtime, Crate Walls, and Wave Staging | **Accepted** | Clean-room `srx-mcp`, `srx-proxy` egress wall, unified `srx-llm` `WireProtocol`, pure-Rust OTLP/HTTP JSON, `ACP`/`LSP` wave staging | `Apache-2.0` | [design/protocols.md](../design/protocols.md) |
+| [ADR-0036](./0036-spaces.md) | Multi-Principal Team Spaces, Cross-Device Supervision, and Zero-SQLite BlindMailbox | **Proposed** | `SpaceMembershipDag` (`L0` + `L2`), atomic `RemoveMemberAndRotate`, `ABI v1` `ExtTlvEntry`, `0 B JS` risk-split edit, `14 d` `peek`/`ack` segments, `1 << 45`, `0x0DC0..=0x0DCF` | `Apache-2.0` | [design/spaces.md](../design/spaces.md) |
 
 ## Trade-offs and Future Enhancements Matrix
 
@@ -137,6 +139,7 @@ Sharbh treats every `Foundation` crate as a replaceable dependency behind an int
 | [ADR-0033](./0033-mandrh.md) | Prebuilt `UKI` waits on post-`MN-1` legal lane | One-way `sharbh-binaries.lock`, user-side `mn-xtask` `UKI` recipes, zero `GPL-2.0` in repo | Excluded `./mandrh` (`mn-abi`, `mn-sim`, `mn-vmm`, `mn-init`, `mn-attest`, `mn-site`) | Post-`MN-1` `CCS` mirror, `bhyve` gate, `24` themes (`48` states) parity |
 | [ADR-0034](./0034-rings.md) | `--strict` waits on Phase 1/Track H; `L2`–`L4` deferred past `CUJ 1` | `srx-proto::unicode`, `srx-sys` Unix flags, ratcheted `arch check` (`21` legacy edges) | `srx-proto`, `srx-sys`, `srx-xtask::arch`, `deny.toml` | Phase 1 `--strict` green and signed `CUJ 1` receipts |
 | [ADR-0035](./0035-protocols.md) | Retiring `rmcp` and gating `ACP`/`LSP` adds Wave 0-2B sequencing | `SandboxProvider::spawn_piped`, `srx-proxy` sole TLS/OAuth/OTLP wall, `cargo deny` gate | Clean-room `srx-mcp`, `srx-llm`, `srx-telemetry` | Wave 1A-2B live MCP, ACP, LSP, and OTLP/HTTP parity |
+| [ADR-0036](./0036-spaces.md) | `ExternalMutation` web step-up; `64`-seat cap pre-MLS; opt-in `identity-pqc` | `RemoveMemberAndRotate` fresh DEK, `peek`/`ack` `0600` segments, `DbCustodyLock`, `inv-18a`/`inv-18b` | `srx-kernel::collab::spaces`, `srx-collab` re-export, zero-SQLite `srx-relay` | Ordered Delivery Service for `RFC 9420` MLS above `64` seats |
 
 ## Dependency Map to Normative Specs
 
@@ -177,6 +180,7 @@ flowchart LR
     ADR33["ADR-0033: Mandrh OS Substrate"] --> S33["./mandrh + Two-Ring ABI + 0x0D90..0x0D9F"]
     ADR34["ADR-0034: Five-Layer ADE & Lean v0.1.0"] --> S34["L0-L4 + srx-proto::unicode + arch check"]
     ADR35["ADR-0035: Live Multi-Protocol Runtime"] --> S35["MCP + ACP + LSP + OTLP/HTTP + Wave 0-2B"]
+    ADR36["ADR-0036: Team Spaces & BlindMailbox (Proposed)"] --> S36["SpaceMembershipDag + 14 d Segments + ABI v1"]
 ```
 
 ## Cross-References

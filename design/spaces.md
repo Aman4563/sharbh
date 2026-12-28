@@ -5,7 +5,7 @@
 * **Status:** Draft
 * **Date:** `2026-12-28`
 * **Standard:** ASD-STE100 Issue 9
-* **References:** [Design Index](./README.md) | [Bots Phase 0/1](./bots.md) | [Identity Core](./identity.md) | [Frontier Brief](./frontier.md) | [Protocols](./protocols.md) | [ADR-0025](../adr/0025-identity.md) | [ADR-0031](../adr/0031-federation.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md)
+* **References:** [Design Index](./README.md) | [Bots Phase 0/1](./bots.md) | [Identity Core](./identity.md) | [Frontier Brief](./frontier.md) | [Protocols](./protocols.md) | [ADR-0025](../adr/0025-identity.md) | [ADR-0031](../adr/0031-federation.md) | [ADR-0033](../adr/0033-mandrh.md) | [ADR-0034](../adr/0034-rings.md) | [ADR-0036](../adr/0036-spaces.md)
 
 ---
 
@@ -17,7 +17,7 @@ This RFC defines three sequenced tracks:
 
 * **Track 1 — Cross-Device Supervision:** Risk-split approval preview, `"Edit Before Approve"`, and receipt verification across `srx-mobile` and `0 B JS` `srx-web`.
 * **Track 2 — `14 d` `BlindMailbox` Webhook Buffer:** Zero-SQLite, time-rotated `0600` segment files in `srx-relay` with capability-gated ingress and chunk split support.
-* **Track 3 — Multi-Principal Team Spaces (`ADR-0036` proposal):** `SpaceMembershipDag` in `srx-kernel` (`L0`), re-exported by `srx-collab` (`L2`), with atomic epoch rotation on member removal.
+* **Track 3 — Multi-Principal Team Spaces ([ADR-0036](../adr/0036-spaces.md) proposal):** `SpaceMembershipDag` in `srx-kernel` (`L0`), re-exported by `srx-collab` (`L2`), with atomic epoch rotation on member removal.
 
 Each track ships independently after its own gate passes. Track 1 does not depend on Track 2 or Track 3.
 
@@ -271,7 +271,7 @@ flowchart LR
 
 ### Target Files (`Create` / `Modify`)
 
-1. **`adr/0036-spaces.md`** (`Create`) and **`adr/README.md`** (`Modify`): Accept `ADR-0036` and reconcile [frontier.md](./frontier.md) ADR numbering before code edits.
+1. **`adr/0036-spaces.md`** ([ADR-0036](../adr/0036-spaces.md)) and **`adr/README.md`** (`Modify`): Accept `ADR-0036` and reconcile [frontier.md](./frontier.md) ADR numbering before code edits.
 2. **`crates/srx-proto/src/version.rs`** (`Modify`): Add `CapFlags::TEAM_SPACES_V1` (`1 << 45`) and `TEAM_SPACES_RANGE` (`0x0DC0..=0x0DCF`) behind `v0.3` gating.
 3. **`crates/srx-mobile/src/types.rs`** and **`crates/srx-mobile/src/security.rs`** (`Modify`): Add `ExtTlvEntry` metadata helpers and `b"srx.assert.edit.v1"` digest folding; keep `MobileApprovalCard` and `BiometricAssertion` frozen.
 4. **`crates/srx-web/src/server.rs`**, **`crates/srx-web/src/csp.rs`**, and **`crates/srx-web/src/security.rs`** (`Modify`): Add two-step HTML `<form>` preview and confirmation flow, pending-edit slot cap (`64`, `120 s`), `LinearSecretMatcher` `HTTP 422`, and `form-action 'self'`.
