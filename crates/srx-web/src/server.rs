@@ -9241,6 +9241,133 @@ fn dispatch(
                 Some((notice_res.0, &notice_res.1)),
             )
         }
+        ("POST", "/workspace/daemon/task/update") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or logged out.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "daemon_task_update",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Only Operator sessions can update tasks.".to_owned()),
+                );
+            }
+            let dir = form.get("dir").map(String::as_str).unwrap_or("");
+            let entries = load_dir_entries(cfg, dir).unwrap_or_default();
+            let probe = PolicyProbeInput::default();
+            let task_id = form
+                .get("task_id")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let status_raw = form
+                .get("status")
+                .map(|s| s.trim().to_ascii_lowercase())
+                .unwrap_or_default();
+            let parsed_status = match status_raw.as_str() {
+                "pending" => Some(OrchTaskStatus::Pending),
+                "ready" => Some(OrchTaskStatus::Ready),
+                "dispatched" => Some(OrchTaskStatus::Dispatched),
+                "completed" => Some(OrchTaskStatus::Completed),
+                "failed" => Some(OrchTaskStatus::Failed),
+                "blocked" => Some(OrchTaskStatus::Blocked),
+                _ => None,
+            };
+            let note = form
+                .get("note")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
+            let notice_res = match (parsed_status, &cfg.state_dir) {
+                (None, _) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "daemon_task_update",
+                        &session.role,
+                        "form",
+                        "DENY",
+                    );
+                    (
+                        "alert-bad",
+                        format!("Invalid task status '{status_raw}'."),
+                    )
+                }
+                (Some(status), Some(sd)) => match update_daemon_task(
+                    sd,
+                    &TaskUpdateReq {
+                        task_id,
+                        status,
+                        note,
+                    },
+                ) {
+                    Ok(task) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_task_update",
+                            &session.role,
+                            &task.id,
+                            "OK",
+                        );
+                        (
+                            "alert-ok",
+                            format!("Task '{}' updated to '{}'.", task.id, task.status.as_str()),
+                        )
+                    }
+                    Err(e) => {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "daemon_task_update",
+                            &session.role,
+                            "form",
+                            "DENY",
+                        );
+                        ("alert-bad", e.to_string())
+                    }
+                },
+                (Some(_), None) => (
+                    "alert-warn",
+                    "Standalone mode: pass --state-dir to bridge srxd.".to_owned(),
+                ),
+            };
+            render_ws_html(
+                cfg,
+                auth,
+                now_ns,
+                &session,
+                dir,
+                &entries,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "",
+                false,
+                &[],
+                &probe,
+                None,
+                None,
+                Some((notice_res.0, &notice_res.1)),
+            )
+        }
         ("POST", "/workspace/daemon/worker/start") => {
             let form = parse_form(&req.body);
             let token = form.get("session_token").map(String::as_str).unwrap_or("");

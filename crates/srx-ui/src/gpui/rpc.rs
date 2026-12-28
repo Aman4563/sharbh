@@ -185,6 +185,30 @@ impl SharbhDesktopView {
         Ok(rec)
     }
 
+    /// Updates an Orca orchestration task status via `srxd` (blocked in TV kiosk mode).
+    pub fn update_orca_task(
+        &mut self,
+        task_id: String,
+        status: srx_proto::OrchTaskStatus,
+        note: Option<String>,
+    ) -> Result<TaskRecord, SurfaceError> {
+        let result = self
+            .shell
+            .dispatch_live_action(DesktopLiveAction::UpdateTask(srx_proto::TaskUpdateReq {
+                task_id,
+                status,
+                note,
+            }))?;
+        let DesktopLiveResult::Task(rec) = result else {
+            return Err(SurfaceError::Platform(
+                "unexpected srxd response for UpdateTask".to_owned(),
+            ));
+        };
+        self.status_message = format!("Updated task {} -> {}.", rec.id, rec.status.as_str());
+        self.refresh_daemon();
+        Ok(rec)
+    }
+
     /// Creates an Orca decision gate via `srxd` (blocked in TV kiosk mode).
     pub fn create_orca_gate(
         &mut self,

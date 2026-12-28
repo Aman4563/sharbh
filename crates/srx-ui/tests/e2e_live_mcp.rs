@@ -13,8 +13,8 @@ mod unix_ui_live_mcp_tests {
         ActionRisk, GateCreateReq, GateListReq, GateResolveReq, GateStatus, McpCallReq,
         McpGrantReq, McpGrantsListReq, McpProbeReq, McpRevokeReq, PairCreateReq, PairRevokeReq,
         RunCreateReq, RunUpdateReq, SessionKillReq, SessionReadReq, SessionSpawnReq,
-        SessionWriteReq, TaskCreateReq, TaskListReq, WorktreeCardState, WorktreeCardUpdateReq,
-        WorktreeCreateReq, WorktreeDiffReq, WorktreeRemoveReq,
+        SessionWriteReq, TaskCreateReq, TaskListReq, TaskUpdateReq, WorktreeCardState,
+        WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeRemoveReq,
     };
     use srx_ui::{DesktopLiveAction, DesktopLiveResult, DesktopShell, HeadlessDesktopBackend};
     use std::fs;
@@ -1429,7 +1429,7 @@ done\n",
             other => panic!("unexpected CreateRun result: {other:?}"),
         };
 
-        // 3. Create task.
+        // 3. Create task and verify UpdateTask + sync_daemon() live task refresh.
         let task = match shell
             .dispatch_live_action(DesktopLiveAction::CreateTask(TaskCreateReq {
                 run_id: run.id.clone(),
@@ -1442,6 +1442,29 @@ done\n",
             DesktopLiveResult::Task(task) => task,
             other => panic!("unexpected CreateTask result: {other:?}"),
         };
+        let updated_task = match shell
+            .dispatch_live_action(DesktopLiveAction::UpdateTask(TaskUpdateReq {
+                task_id: task.id.clone(),
+                status: OrchTaskStatus::Blocked,
+                note: Some("waiting on gate".to_owned()),
+            }))
+            .unwrap_or_else(|e| panic!("UpdateTask: {e}"))
+        {
+            DesktopLiveResult::Task(t) => t,
+            other => panic!("unexpected UpdateTask result: {other:?}"),
+        };
+        assert_eq!(updated_task.status, OrchTaskStatus::Blocked);
+        let synced = shell
+            .sync_daemon()
+            .unwrap_or_else(|e| panic!("sync_daemon: {e}"));
+        assert!(
+            synced
+                .tasks
+                .iter()
+                .any(|t| t.id == task.id && t.status == OrchTaskStatus::Blocked),
+            "expected synced tasks to include updated task: {:?}",
+            synced.tasks
+        );
 
         // 4. Start worker with --on and --inject fields.
         let disp = match shell
@@ -1546,6 +1569,14 @@ done\n",
                 title: "nope".to_owned(),
                 spec: String::new(),
                 depends_on: Vec::new(),
+            })),
+            Err(SurfaceError::TvKioskReadOnly)
+        ));
+        assert!(matches!(
+            kiosk.dispatch_live_action(DesktopLiveAction::UpdateTask(TaskUpdateReq {
+                task_id: task.id.clone(),
+                status: OrchTaskStatus::Completed,
+                note: None,
             })),
             Err(SurfaceError::TvKioskReadOnly)
         ));

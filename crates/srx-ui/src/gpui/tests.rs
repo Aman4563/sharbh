@@ -5518,6 +5518,28 @@ fn orca_gpui_methods_enforce_tv_kiosk_readonly_and_preview_import_fail_closed() 
 }
 
 #[test]
+fn orca_gpui_wave18_update_task_enforces_kiosk_guard() {
+    let mut desk = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert_eq!(
+        kiosk.update_orca_task(
+            "t-1".to_owned(),
+            srx_proto::OrchTaskStatus::Completed,
+            Some("done".to_owned()),
+        ),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert!(matches!(
+        desk.update_orca_task(
+            "t-1".to_owned(),
+            srx_proto::OrchTaskStatus::Blocked,
+            Some("waiting".to_owned()),
+        ),
+        Err(SurfaceError::Platform(_))
+    ));
+}
+
+#[test]
 fn orca_gpui_sanitize_and_redact_strips_ansi_bidi_and_split_secrets() {
     let bidi_secret = format!("{}ghp_\u{200B}1234567890abcdefghijklmnop", "tok=");
     let raw = format!("\x1b]52;c;ZXY=\x07\x1b[31magent\u{202E}\u{E0041}\x1b[0m {bidi_secret}");

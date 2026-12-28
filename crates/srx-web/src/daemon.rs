@@ -483,6 +483,7 @@ pub struct DaemonSnapshot {
     pub mcp_status: Option<McpStatusResp>,
     pub mcp_grants: Vec<McpGrantDto>,
     pub gates: Vec<GateRecord>,
+    pub tasks: Vec<TaskRecord>,
     pub paired_devices: Vec<PairedDeviceRecord>,
     pub swarm_events: Vec<SwarmPushEvent>,
     pub usage_model: String,
@@ -1449,6 +1450,23 @@ mod unix {
             }
         }
         gates.truncate(MAX_DAEMON_ITEMS);
+        let mut tasks = Vec::new();
+        for run in &runs {
+            if tasks.len() >= MAX_DAEMON_ITEMS {
+                break;
+            }
+            if let Ok(body) = serde_json::to_vec(&TaskListReq {
+                run_id: run.id.clone(),
+            }) && let Ok(mut run_tasks) =
+                call_json::<Vec<TaskRecord>>(&mut client, CMD_TASK_LIST, &body)
+            {
+                for t in &mut run_tasks {
+                    sanitize_task_record(t);
+                }
+                tasks.extend(run_tasks);
+            }
+        }
+        tasks.truncate(MAX_DAEMON_ITEMS);
         let mut paired_devices: Vec<PairedDeviceRecord> =
             call_json(&mut client, CMD_PAIR_LIST, &[]).unwrap_or_default();
         paired_devices.truncate(MAX_DAEMON_ITEMS);
@@ -1702,6 +1720,7 @@ mod unix {
             mcp_status,
             mcp_grants,
             gates,
+            tasks,
             paired_devices,
             swarm_events,
             usage_model,

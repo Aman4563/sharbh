@@ -6024,6 +6024,52 @@ done\n",
             .unwrap_or_else(|| panic!("missing verify-e2e task: {}", tasks.body))
             .to_owned();
 
+        // 2b. Operator sees live task + update form; KioskViewer sees read-only badge and gets 403 on update.
+        assert!(t_create.body.contains("verify-e2e"));
+        assert!(t_create.body.contains(&task_id));
+        assert!(t_create.body.contains("/workspace/daemon/task/update"));
+        assert!(!t_create.body.contains("<script"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let k_ws = send_http(
+            addr,
+            "POST",
+            "/workspace/browse",
+            &form_hdr,
+            &format!("session_token={kiosk_tok}"),
+        );
+        let _ = h.join();
+        assert_eq!(k_ws.status, 200, "kiosk browse: {}", k_ws.body);
+        assert!(k_ws.body.contains("verify-e2e"));
+        assert!(!k_ws.body.contains("/workspace/daemon/task/update"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let k_upd = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/task/update",
+            &form_hdr,
+            &format!("session_token={kiosk_tok}&task_id={task_id}&status=blocked"),
+        );
+        let _ = h.join();
+        assert_eq!(k_upd.status, 403, "kiosk task update: {}", k_upd.body);
+        assert!(k_upd.body.contains("SRX-WEB-FORBIDDEN"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let op_upd = send_http(
+            addr,
+            "POST",
+            "/workspace/daemon/task/update",
+            &form_hdr,
+            &format!(
+                "session_token={op_tok}&task_id={task_id}&status=blocked&note=waiting+on+review"
+            ),
+        );
+        let _ = h.join();
+        assert_eq!(op_upd.status, 200, "operator task update: {}", op_upd.body);
+        assert!(op_upd.body.contains("blocked"), "{}", op_upd.body);
+        assert!(!op_upd.body.contains("<script"));
+
         // 3. Start worker via zero-JS form and parse dispatch_id from notice HTML.
         let h = spawn_one_shot(Arc::clone(&server));
         let w_start = send_http(

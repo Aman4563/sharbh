@@ -2036,6 +2036,219 @@ fn render_agents_body(
                 ),
         );
     }
+    if !live.tasks.is_empty() {
+        let mut tasks_box = div()
+            .id("insp-orca-tasks")
+            .debug_selector(|| "insp-orca-tasks".to_owned())
+            .flex()
+            .flex_col()
+            .gap_1()
+            .pt_1()
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .child(format!("Orca Tasks ({})", live.tasks.len())),
+            );
+        for task in live.tasks.iter().take(12) {
+            let tid_done = task.id.clone();
+            let tid_block = task.id.clone();
+            let task_sel = format!("insp-task-{}", task.id);
+            let done_sel = format!("insp-task-done-{}", task.id);
+            let block_sel = format!("insp-task-block-{}", task.id);
+            let title = super::rpc::sanitize_and_redact_orca_text(&task.title);
+            let status = task.status;
+            tasks_box = tasks_box.child(
+                div()
+                    .id(SharedString::from(task_sel.clone()))
+                    .debug_selector(move || task_sel.clone())
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_1()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .text_xs()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(format!("{title} ({})", status.as_str())),
+                    )
+                    .when(!kiosk && status != srx_proto::OrchTaskStatus::Completed, |el| {
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id(SharedString::from(done_sel.clone()))
+                                        .debug_selector(move || done_sel.clone())
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_recessed))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this
+                                                .update_orca_task(
+                                                    tid_done.clone(),
+                                                    srx_proto::OrchTaskStatus::Completed,
+                                                    None,
+                                                )
+                                                .map(|_| ());
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Done"),
+                                )
+                                .when(status != srx_proto::OrchTaskStatus::Blocked, |row| {
+                                    row.child(
+                                        div()
+                                            .id(SharedString::from(block_sel.clone()))
+                                            .debug_selector(move || block_sel.clone())
+                                            .px_1()
+                                            .rounded(px(chip_r))
+                                            .bg(rgba8(chrome.bg_recessed))
+                                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                            .text_color(rgba8(chrome.fg_secondary))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let res = this
+                                                    .update_orca_task(
+                                                        tid_block.clone(),
+                                                        srx_proto::OrchTaskStatus::Blocked,
+                                                        None,
+                                                    )
+                                                    .map(|_| ());
+                                                this.apply_action_status(res);
+                                                cx.notify();
+                                            }))
+                                            .child("Block"),
+                                    )
+                                }),
+                        )
+                    }),
+            );
+        }
+        col = col.child(tasks_box);
+    }
+    if !live.gates.is_empty() {
+        let mut gates_box = div()
+            .id("insp-orca-gates")
+            .debug_selector(|| "insp-orca-gates".to_owned())
+            .flex()
+            .flex_col()
+            .gap_1()
+            .pt_1()
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba8(chrome.fg_secondary))
+                    .child(format!("Orca Gates ({} open)", live.open_gate_count)),
+            );
+        for gate in live.gates.iter().take(8) {
+            let gid_approve = gate.id.clone();
+            let gid_reject = gate.id.clone();
+            let gate_sel = format!("insp-gate-{}", gate.id);
+            let approve_sel = format!("insp-gate-approve-{}", gate.id);
+            let reject_sel = format!("insp-gate-reject-{}", gate.id);
+            let question = super::rpc::sanitize_and_redact_orca_text(&gate.question);
+            let status_label = match gate.status {
+                srx_proto::GateStatus::Open => "open".to_owned(),
+                srx_proto::GateStatus::Resolved => gate
+                    .decision
+                    .as_deref()
+                    .map(super::rpc::sanitize_and_redact_orca_text)
+                    .unwrap_or_else(|| "resolved".to_owned()),
+            };
+            gates_box = gates_box.child(
+                div()
+                    .id(SharedString::from(gate_sel.clone()))
+                    .debug_selector(move || gate_sel.clone())
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_1()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .text_xs()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(format!("{question} ({status_label})")),
+                    )
+                    .when(!kiosk && gate.status == srx_proto::GateStatus::Open, |el| {
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id(SharedString::from(approve_sel.clone()))
+                                        .debug_selector(move || approve_sel.clone())
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_recessed))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this
+                                                .resolve_gate(
+                                                    gid_approve.clone(),
+                                                    "approve".to_owned(),
+                                                )
+                                                .map(|_| ());
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Approve"),
+                                )
+                                .child(
+                                    div()
+                                        .id(SharedString::from(reject_sel.clone()))
+                                        .debug_selector(move || reject_sel.clone())
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_recessed))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.status_fail))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this
+                                                .resolve_gate(
+                                                    gid_reject.clone(),
+                                                    "reject".to_owned(),
+                                                )
+                                                .map(|_| ());
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Reject"),
+                                ),
+                        )
+                    }),
+            );
+        }
+        col = col.child(gates_box);
+    }
     if let Some(preview) = view.shell.last_orca_import_preview() {
         let theme = super::rpc::sanitize_and_redact_orca_text(
             preview.theme_name.as_deref().unwrap_or("default"),

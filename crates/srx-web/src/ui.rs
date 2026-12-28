@@ -25,7 +25,8 @@ use srx_kit::{
 };
 use srx_policy::PolicyDecision;
 use srx_proto::{
-    EgressTier, GateStatus, HostRadioAdvisory, SessionReadResp, WorktreeCardState, WorktreeDiffResp,
+    EgressTier, GateStatus, HostRadioAdvisory, OrchTaskStatus, SessionReadResp, WorktreeCardState,
+    WorktreeDiffResp,
 };
 
 /// Canonical 11-family Trinity registry: `(slug, display_name, dark_id, light_id)`.
@@ -3327,6 +3328,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
     }
     let orca_runs_count = view.daemon.runs.len();
     let orca_wt_count = view.daemon.worktrees.len();
+    let orca_tasks_count = view.daemon.tasks.len();
     let orca_open_gates_count = view
         .daemon
         .gates
@@ -3401,6 +3403,21 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <input class=\"input\" type=\"text\" name=\"title\" placeholder=\"task title\" required>\
 <input class=\"input\" type=\"text\" name=\"spec\" placeholder=\"spec\">\
 <button class=\"btn\" type=\"submit\">Add Task</button></form>\
+<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/task/update\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<label class=\"field-lbl\">Update Task Status</label>\
+<input class=\"input\" type=\"text\" name=\"task_id\" placeholder=\"task_id\" required>\
+<select class=\"input\" name=\"status\">\
+<option value=\"pending\">pending</option>\
+<option value=\"ready\">ready</option>\
+<option value=\"dispatched\">dispatched</option>\
+<option value=\"completed\">completed</option>\
+<option value=\"failed\">failed</option>\
+<option value=\"blocked\">blocked</option>\
+</select>\
+<input class=\"input\" type=\"text\" name=\"note\" placeholder=\"note (optional)\">\
+<button class=\"btn\" type=\"submit\">Update Task</button></form>\
 <form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/worker/start\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
@@ -3464,6 +3481,49 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
 <button class=\"btn\" type=\"submit\">Preview orca.yaml (passive)</button></form></details>"
     );
+    let mut task_rows = String::new();
+    for task in &view.daemon.tasks {
+        let note_suffix = task
+            .note
+            .as_deref()
+            .filter(|n| !n.is_empty())
+            .map(|n| format!(" · {}", html_escape(n)))
+            .unwrap_or_default();
+        let status_label = task.status.as_str();
+        let controls = if is_operator && task.status != OrchTaskStatus::Completed {
+            let mut btns = format!(
+                "<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/task/update\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"task_id\" value=\"{}\">\
+<input type=\"hidden\" name=\"status\" value=\"completed\">\
+<button class=\"btn\" type=\"submit\">Complete</button></form>",
+                html_escape(&task.id),
+            );
+            if task.status != OrchTaskStatus::Blocked {
+                btns.push_str(&format!(
+                    "<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/task/update\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"task_id\" value=\"{}\">\
+<input type=\"hidden\" name=\"status\" value=\"blocked\">\
+<button class=\"btn\" type=\"submit\">Block</button></form>",
+                    html_escape(&task.id),
+                ));
+            }
+            format!("<div class=\"pills\"><span class=\"badge\">{status_label}</span>{btns}</div>")
+        } else {
+            format!("<span class=\"badge\">{status_label}{note_suffix}</span>")
+        };
+        task_rows.push_str(&format!(
+            "<div class=\"plan-row\"><span class=\"plan-meta\"><span class=\"plan-key\">{}</span><span class=\"plan-title\">{}</span></span>{controls}</div>",
+            html_escape(&task.id),
+            html_escape(&task.title),
+        ));
+    }
+    if task_rows.is_empty() {
+        task_rows.push_str("<p class=\"badge\">No orchestration tasks.</p>");
+    }
     let mut gate_rows = String::new();
     for gate in &view.daemon.gates {
         let decision_suffix = gate
@@ -4331,6 +4391,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <span class=\"badge\">Orca Parity</span> \
 <span class=\"badge\">Runs: {orca_runs_count}</span> \
 <span class=\"badge\">Worktrees: {orca_wt_count}</span> \
+<span class=\"badge\">Tasks: {orca_tasks_count}</span> \
 <span class=\"badge\">Open Gates: {orca_open_gates_count}</span> \
 <span class=\"badge\">0 B JS · No Storage</span>\
 </div>\
@@ -4381,6 +4442,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <div class=\"grid grid-2\">\n\
 <div id=\"srx-approvals\"{approval_panel_cls}><h3>{ic_shield_alert}Approvals</h3>{approval_hint_html}<div class=\"audit-list\">{approval_rows}</div></div>\n\
 <div><h3>{ic_shield_check}Decision Gates</h3><div class=\"audit-list\">{gate_rows}</div></div>\n\
+<div><h3>{ic_play}Orca Tasks</h3><div class=\"audit-list\">{task_rows}</div></div>\n\
 </div>\n\
 <div class=\"card-spacer\"><h3>{ic_phone}Paired Devices</h3>{pair_tv_form}<div class=\"audit-list\">{pair_rows}</div></div>\n\
 {worker_summary_html}\

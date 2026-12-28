@@ -2413,6 +2413,114 @@ fn orca_wave17_task_and_gate_composer_click_and_mutual_exclusion_headless_e2e() 
 }
 
 #[test]
+fn orca_wave18_agents_drawer_renders_live_tasks_and_gates_with_kiosk_guard_headless_e2e() {
+    let make_live = || srx_ui::daemon::DesktopLiveState {
+        runs: vec![srx_proto::RunRecord {
+            id: "run-1".to_owned(),
+            name: "orca-w18".to_owned(),
+            worktree_id: None,
+            max_depth: 1,
+            status: "active".to_owned(),
+            created_ns: 1,
+        }],
+        tasks: vec![
+            srx_proto::TaskRecord {
+                id: "t-1".to_owned(),
+                run_id: "run-1".to_owned(),
+                title: "wire-live-tasks".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+                status: srx_proto::OrchTaskStatus::Ready,
+                note: None,
+                created_ns: 1,
+                updated_ns: 1,
+            },
+            srx_proto::TaskRecord {
+                id: "t-2".to_owned(),
+                run_id: "run-1".to_owned(),
+                title: "already-done".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+                status: srx_proto::OrchTaskStatus::Completed,
+                note: None,
+                created_ns: 2,
+                updated_ns: 2,
+            },
+        ],
+        gates: vec![srx_proto::GateRecord {
+            id: "g-1".to_owned(),
+            run_id: "run-1".to_owned(),
+            task_id: Some("t-1".to_owned()),
+            question: "ship wave 18?".to_owned(),
+            options: vec!["approve".to_owned(), "reject".to_owned()],
+            status: srx_proto::GateStatus::Open,
+            decision: None,
+            resolved_by: None,
+            note: None,
+            created_ns: 3,
+            resolved_ns: None,
+        }],
+        open_gate_count: 1,
+        ..srx_ui::daemon::DesktopLiveState::default()
+    };
+
+    let mut cx = TestAppContext::single();
+    let (_view, vcx) = open_test_view(&mut cx, None);
+    _view.update(vcx, |v, cx| {
+        v.inspector_open = true;
+        v.active_drawer_tool = srx_kit::ToolId::BackgroundTasks;
+        let _ = v.shell.apply_live_state_snapshot(make_live());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+
+    for sel in [
+        "insp-orca-tasks",
+        "insp-task-t-1",
+        "insp-task-done-t-1",
+        "insp-task-block-t-1",
+        "insp-task-t-2",
+        "insp-orca-gates",
+        "insp-gate-g-1",
+        "insp-gate-approve-g-1",
+        "insp-gate-reject-g-1",
+    ] {
+        assert_non_zero_bounds(must_some(vcx.debug_bounds(sel), sel), sel);
+    }
+    assert!(vcx.debug_bounds("insp-task-done-t-2").is_none());
+
+    // TV kiosk hides task/gate action selectors and rejects update_orca_task.
+    let mut kcx = TestAppContext::single();
+    let (kview, kvcx) = kcx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace(None, None, true, ThemeId::SharbhDark, false);
+        v.set_focus_handle(handle.clone());
+        let _ = v.shell.apply_live_state_snapshot(make_live());
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    let _ = kvcx.refresh();
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    for sel in [
+        "insp-task-done-t-1",
+        "insp-task-block-t-1",
+        "insp-gate-approve-g-1",
+        "insp-gate-reject-g-1",
+    ] {
+        assert!(kvcx.debug_bounds(sel).is_none(), "unexpected {sel} on TV");
+    }
+    kview.update(kvcx, |v, _| {
+        assert_eq!(
+            v.update_orca_task("t-1".to_owned(), srx_proto::OrchTaskStatus::Blocked, None),
+            Err(srx_kit::SurfaceError::TvKioskReadOnly)
+        );
+    });
+}
+
+#[test]
 fn kiosk_tv_hides_mutating_code_tab_and_proposal_controls() {
     let mut kcx = TestAppContext::single();
     let (_kview, kvcx) = kcx.add_window_view(|window, cx| {

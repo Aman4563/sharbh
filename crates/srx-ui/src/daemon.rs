@@ -21,9 +21,9 @@ use srx_proto::{
     RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp, SessionReadV2Req,
     SessionReadV2Resp, SessionResizeReq, SessionSpawnReq, SessionWriteReq, SrsDueListReq,
     SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp, SwarmEventSubscribeRequest,
-    SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord, VerifySelfTestResp, VerifyStatusResp,
-    WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq, WhiteboardPatchResp,
-    WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerStartReq,
+    SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord, TaskUpdateReq, VerifySelfTestResp,
+    VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq,
+    WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerStartReq,
     WorktreeApplyPatchReq, WorktreeApplyPatchResp, WorktreeCardUpdateReq, WorktreeCreateReq,
     WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord, WorktreeRemoveReq,
 };
@@ -47,7 +47,7 @@ use srx_proto::{
     CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_READ_V2, CMD_SESSION_RESIZE,
     CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SRS_DUE_LIST,
     CMD_SRS_RECORD_REVIEW, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
-    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_THREAD_ARCHIVE,
+    CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
     CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
     CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
     CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
@@ -63,6 +63,8 @@ use std::path::{Path, PathBuf};
 const MAX_GATE_RUNS_PER_REFRESH: usize = 16;
 #[cfg(unix)]
 const MAX_GATES_PER_REFRESH: usize = 64;
+#[cfg(unix)]
+const MAX_TASKS_PER_REFRESH: usize = 64;
 
 /// Validated response returned by `CMD_PROXIMITY_PAIR` (`0x0A0D`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -1170,6 +1172,8 @@ pub struct DesktopLiveState {
     pub sessions: Vec<LiveSessionInfo>,
     pub approvals: Vec<PendingApprovalRecord>,
     pub gates: Vec<GateRecord>,
+    #[serde(default)]
+    pub tasks: Vec<TaskRecord>,
     pub paired_devices: Vec<PairedDeviceRecord>,
     pub threads: Vec<srx_proto::ThreadRecord>,
     #[serde(default)]
@@ -1210,6 +1214,7 @@ impl Default for DesktopLiveState {
             sessions: Vec::new(),
             approvals: Vec::new(),
             gates: Vec::new(),
+            tasks: Vec::new(),
             paired_devices: Vec::new(),
             threads: Vec::new(),
             thread_checkpoints: Vec::new(),
@@ -1300,6 +1305,7 @@ pub enum DesktopLiveAction {
     CreateRun(RunCreateReq),
     UpdateRun(RunUpdateReq),
     CreateTask(TaskCreateReq),
+    UpdateTask(TaskUpdateReq),
     ListTasks(TaskListReq),
     ListGates(GateListReq),
     CreateGate(GateCreateReq),
@@ -1442,6 +1448,7 @@ impl DesktopLiveAction {
             | Self::CreateRun(_)
             | Self::UpdateRun(_)
             | Self::CreateTask(_)
+            | Self::UpdateTask(_)
             | Self::CreateGate(_)
             | Self::ResolveGate(_)
             | Self::StartWorker(_)
@@ -2535,6 +2542,22 @@ fn refresh_on_client_cached(
         .iter()
         .filter(|g| g.status == GateStatus::Open)
         .count();
+    let mut tasks: Vec<TaskRecord> = Vec::new();
+    for run in runs.iter().take(MAX_GATE_RUNS_PER_REFRESH) {
+        if tasks.len() >= MAX_TASKS_PER_REFRESH {
+            break;
+        }
+        let req = TaskListReq {
+            run_id: run.id.clone(),
+        };
+        match call_json::<_, Vec<TaskRecord>>(client, CMD_TASK_LIST, &req) {
+            Ok(run_tasks) => {
+                let remaining = MAX_TASKS_PER_REFRESH.saturating_sub(tasks.len());
+                tasks.extend(run_tasks.into_iter().take(remaining));
+            }
+            Err(_) => break,
+        }
+    }
     let threads: Vec<srx_proto::ThreadRecord> =
         call_empty(client, CMD_THREAD_LIST).unwrap_or_default();
     let mut thread_checkpoints: Vec<srx_proto::ThreadCheckpointRecord> = Vec::new();
@@ -2617,6 +2640,7 @@ fn refresh_on_client_cached(
         sessions,
         approvals,
         gates,
+        tasks,
         paired_devices,
         threads,
         thread_checkpoints,
@@ -2721,6 +2745,11 @@ fn execute_on_client(
         DesktopLiveAction::CreateTask(req) => Ok(DesktopLiveResult::Task(call_json(
             client,
             CMD_TASK_CREATE,
+            &req,
+        )?)),
+        DesktopLiveAction::UpdateTask(req) => Ok(DesktopLiveResult::Task(call_json(
+            client,
+            CMD_TASK_UPDATE,
             &req,
         )?)),
         DesktopLiveAction::ListTasks(req) => Ok(DesktopLiveResult::Tasks(call_json(
