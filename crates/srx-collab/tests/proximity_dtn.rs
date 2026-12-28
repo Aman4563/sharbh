@@ -2348,3 +2348,99 @@ fn dtn_telemetry_and_have_summary_binary_wire_codecs_match_shulni_and_fail_close
     assert!(DtnHaveSummary::decode_wire(&huge_count).is_err());
     Ok(())
 }
+
+#[test]
+fn cross_trinity_golden_wire_vectors_lock_telemetry_have_beacon_tombstone_and_padding()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_collab::dtn::{
+        DTN_BEACON_WIRE_BYTES, DTN_BEACON_WIRE_VERSION, DTN_HAVE_PREFIX_BYTES,
+        DTN_HAVE_WIRE_VERSION, DTN_TELEMETRY_WIRE_BYTES, DTN_TOMBSTONE_WIRE_BYTES,
+        DTN_TOMBSTONE_WIRE_VERSION, DeliveryTombstone, DiscoveryBeaconFrame, DtnHaveSummary,
+        DtnSpoolTelemetry, ProximityDtnSpool, ProximityTransportMode, pad_proximity_envelope,
+        sign_delivery_tombstone, unpad_proximity_envelope,
+    };
+
+    // 1. 17-byte LE DtnSpoolTelemetry golden vectors (matches sn-sys, srx-sn, pn-seam, srx-kit, srx-mobile).
+    assert_eq!(
+        DtnSpoolTelemetry::default().encode_wire(None)?,
+        [0u8; DTN_TELEMETRY_WIRE_BYTES]
+    );
+    let tel = DtnSpoolTelemetry {
+        queued_bundles: 5,
+        control_bundles: 2,
+        bulk_bundles: 3,
+        tombstones: 1,
+    };
+    let expected_tel: [u8; DTN_TELEMETRY_WIRE_BYTES] =
+        [2, 5, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0];
+    assert_eq!(
+        tel.encode_wire(Some(ProximityTransportMode::L2capCoc))?,
+        expected_tel
+    );
+    assert_eq!(
+        DtnSpoolTelemetry::decode_wire(&expected_tel)?,
+        (Some(ProximityTransportMode::L2capCoc), tel)
+    );
+
+    // 2. DtnHaveSummary v1 golden vector (matches sn-sys and srx-sn).
+    let have = DtnHaveSummary {
+        prefixes: vec![
+            [0x11u8; DTN_HAVE_PREFIX_BYTES],
+            [0x22u8; DTN_HAVE_PREFIX_BYTES],
+        ],
+    };
+    let mut expected_have = vec![DTN_HAVE_WIRE_VERSION, 2, 0];
+    expected_have.extend_from_slice(&[0x11u8; DTN_HAVE_PREFIX_BYTES]);
+    expected_have.extend_from_slice(&[0x22u8; DTN_HAVE_PREFIX_BYTES]);
+    assert_eq!(have.encode_wire()?, expected_have);
+    assert_eq!(DtnHaveSummary::decode_wire(&expected_have)?, have);
+
+    // 3. 33-byte DiscoveryBeaconFrame golden vector (matches sn-sys).
+    let beacon = DiscoveryBeaconFrame {
+        epoch: 7,
+        time_slot: 42,
+        tag: [0xABu8; 16],
+    };
+    let mut expected_beacon = [0u8; DTN_BEACON_WIRE_BYTES];
+    expected_beacon[0] = DTN_BEACON_WIRE_VERSION;
+    expected_beacon[1..9].copy_from_slice(&7u64.to_le_bytes());
+    expected_beacon[9..17].copy_from_slice(&42u64.to_le_bytes());
+    expected_beacon[17..33].copy_from_slice(&[0xABu8; 16]);
+    assert_eq!(beacon.encode_wire()?, expected_beacon);
+    assert_eq!(DiscoveryBeaconFrame::decode_wire(&expected_beacon)?, beacon);
+
+    // 4. 137-byte DeliveryTombstone wire layout and spool verification (matches sn-sys).
+    let sk = SigningKey::from_bytes(&[0x22u8; 32]);
+    let vk = sk.verifying_key().to_bytes();
+    let bundle_id = [0x11u8; 32];
+    let delivered_ns = 1_700_000_000i64;
+    let tomb = sign_delivery_tombstone(bundle_id, delivered_ns, &sk);
+    let tomb_wire = tomb.encode_wire()?;
+    assert_eq!(tomb_wire.len(), DTN_TOMBSTONE_WIRE_BYTES);
+    assert_eq!(tomb_wire[0], DTN_TOMBSTONE_WIRE_VERSION);
+    assert_eq!(&tomb_wire[1..33], &bundle_id);
+    assert_eq!(&tomb_wire[33..41], &delivered_ns.to_le_bytes());
+    assert_eq!(&tomb_wire[41..73], &vk);
+    assert_eq!(&tomb_wire[73..137], tomb.signature.as_slice());
+    let decoded_tomb = DeliveryTombstone::decode_wire(&tomb_wire)?;
+    assert_eq!(decoded_tomb, tomb);
+    let mut spool = ProximityDtnSpool::new();
+    spool.register_tombstone_key(bundle_id, vk);
+    assert!(spool.apply_tombstone(&decoded_tomb)?);
+    assert!(spool.is_tombstoned(&bundle_id));
+
+    // 5. Padding bucket golden vectors (matches sn-sys and srx-sn).
+    let padded_small = pad_proximity_envelope(b"hello")?;
+    assert_eq!(padded_small.len(), 512);
+    assert_eq!(&padded_small[..4], &[5, 0, 0, 0]);
+    assert_eq!(&padded_small[4..9], b"hello");
+    assert!(padded_small[9..].iter().all(|&b| b == 0));
+    assert_eq!(unpad_proximity_envelope(&padded_small)?, b"hello");
+
+    let med = vec![0x42u8; 509];
+    let padded_med = pad_proximity_envelope(&med)?;
+    assert_eq!(padded_med.len(), 1_024);
+    assert_eq!(&padded_med[..4], &509u32.to_le_bytes());
+    assert_eq!(unpad_proximity_envelope(&padded_med)?, med);
+    Ok(())
+}
