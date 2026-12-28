@@ -3295,7 +3295,8 @@ impl WorkspaceWorkbenchState {
             .filter(|m| {
                 !is_sensitive_search_path(&m.rel_path) && !is_protected_write_path(&m.rel_path)
             })
-            .filter_map(|m| seen.insert(m.rel_path.clone()).then(|| m.rel_path.clone()))
+            .filter(|m| seen.insert(m.rel_path.clone()))
+            .map(|m| m.rel_path.clone())
             .collect();
 
         let case_sensitive = self.project_replace_case_sensitive;
