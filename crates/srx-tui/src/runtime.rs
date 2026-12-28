@@ -4220,6 +4220,7 @@ pub fn dispatch_submitted_line(
                 if let Some(b) = bridge {
                     match b.quota_summary() {
                         Ok(q) => {
+                            app.observe_quota_pool(q.clone(), None);
                             app.push_chat_line(&format!(
                                 "[quota] rev={} active={}/{} quarantined={} draining={}",
                                 q.quota_revision,
@@ -4274,6 +4275,7 @@ pub fn dispatch_submitted_line(
                     if parts.is_empty() {
                         match b.quota_and_pool() {
                             Ok((q, p)) => {
+                                app.observe_quota_pool(q.clone(), Some(p.clone()));
                                 let sys_now_ns = std::time::SystemTime::now()
                                     .duration_since(std::time::UNIX_EPOCH)
                                     .ok()

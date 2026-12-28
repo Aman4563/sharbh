@@ -1458,6 +1458,29 @@ impl DaemonBridge {
             app.settings_model.roam_backup_target = s.roam_backup_target;
             app.settings_model.roam_onboarding_completed = s.roam_onboarding_completed;
         }
+        if let Ok(bytes) = client.call_raw(srx_proto::rpc_kind::CMD_QUOTA_SUMMARY, Vec::new())
+            && let Ok(q) = serde_json::from_slice::<srx_proto::QuotaSummaryResp>(&bytes)
+        {
+            let cached_pool = self
+                .quota_pool_cache
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().filter(|(rev, _)| *rev == q.quota_revision).map(|(_, p)| p.clone()));
+            let pool = if cached_pool.is_some() {
+                cached_pool
+            } else if let Ok(pbytes) =
+                client.call_raw(srx_proto::rpc_kind::CMD_POOL_STATUS, Vec::new())
+                && let Ok(p) = serde_json::from_slice::<srx_proto::PoolStatusResp>(&pbytes)
+            {
+                if let Ok(mut g) = self.quota_pool_cache.lock() {
+                    *g = Some((q.quota_revision, p.clone()));
+                }
+                Some(p)
+            } else {
+                None
+            };
+            app.observe_quota_pool(q, pool);
+        }
         self.restore_client(client);
         true
     }

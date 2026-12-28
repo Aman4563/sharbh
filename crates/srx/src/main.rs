@@ -6407,6 +6407,13 @@ fn cmd_llm_pool(action: LlmPoolAction) -> ExitCode {
                     }
                 }
             } else {
+                let qsum: Option<srx_proto::QuotaSummaryResp> =
+                    client::rpc_call_empty_structured(
+                        &dir,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::rpc_kind::CMD_QUOTA_SUMMARY,
+                    )
+                    .ok();
                 let sys_now_ns = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .ok()
@@ -6416,6 +6423,10 @@ fn cmd_llm_pool(action: LlmPoolAction) -> ExitCode {
                     .accounts
                     .iter()
                     .map(|a| a.updated_ns)
+                    .chain(
+                        qsum.iter()
+                            .flat_map(|q| q.windows.iter().map(|w| w.updated_ns)),
+                    )
                     .max()
                     .unwrap_or(0);
                 let now_ns = sys_now_ns.max(latest_updated_ns);
@@ -6424,7 +6435,7 @@ fn cmd_llm_pool(action: LlmPoolAction) -> ExitCode {
                     resp.quota_revision,
                     resp.accounts.len()
                 );
-                if let Some(msg) = format_pool_exhaustion_summary(&resp, None, now_ns) {
+                if let Some(msg) = format_pool_exhaustion_summary(&resp, qsum.as_ref(), now_ns) {
                     println!("EXHAUSTED: {msg}");
                 }
                 for a in &resp.accounts {

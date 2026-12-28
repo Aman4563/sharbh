@@ -311,6 +311,14 @@ fn build_header_line<'a>(
         };
         p4_meta.push((badge, style));
     }
+    if include_usage && let Some((badge, alert)) = format_tui_quota_header_badge(app) {
+        let style = if alert {
+            safety_badge_style_for_palette(spec, false, app.output_cap)
+        } else {
+            muted_style
+        };
+        p4_meta.push((app.scrub_text(&badge), style));
+    }
     if include_usage && !app.threads.is_empty() {
         p4_meta.push((format!("Threads: {}", app.threads.len()), Style::default()));
     }
@@ -2116,6 +2124,45 @@ pub fn render_ptc_trace_lines(app: &TuiApp) -> Vec<Line<'static>> {
     lines
 }
 
+pub(crate) fn format_tui_quota_header_badge(app: &TuiApp) -> Option<(String, bool)> {
+    if !app.settings_model.show_byo_quota_telemetry {
+        return None;
+    }
+    let q = app.quota_summary.as_ref()?;
+    if let Some(pool) = app.pool_status.as_ref()
+        && !pool.accounts.is_empty()
+        && pool
+            .accounts
+            .iter()
+            .all(|a| a.status != "active" || a.draining)
+    {
+        return Some(("[QUOTA:EXHAUSTED]".to_owned(), true));
+    }
+    let fp = q.active_account_fp.as_deref().filter(|s| !s.is_empty())?;
+    let prov = q.active_provider.as_deref().unwrap_or("llm");
+    let matching = q
+        .windows
+        .iter()
+        .find(|w| w.account_fp == fp && w.window_kind == "rolling_5h")
+        .or_else(|| q.windows.iter().find(|w| w.account_fp == fp));
+    let label = matching.map_or(fp, |w| w.handle_label.as_str());
+    let draining = matching.is_some_and(|w| w.draining) || q.draining_accounts > 0;
+    if draining {
+        return Some((format!("Quota: {prov}/{label} DRAINING"), true));
+    }
+    let pct = matching.and_then(|w| match (w.remaining_requests, w.limit_requests) {
+        (Some(rem), Some(lim)) if lim > 0 => Some(rem.saturating_mul(100) / lim),
+        _ => match (w.remaining_tokens, w.limit_tokens) {
+            (Some(rem), Some(lim)) if lim > 0 => Some(rem.saturating_mul(100) / lim),
+            _ => None,
+        },
+    });
+    match pct {
+        Some(p) => Some((format!("Quota: {prov}/{label} {p}%"), p <= 15)),
+        None => Some((format!("Quota: {prov}/{label}"), false)),
+    }
+}
+
 #[cfg(test)]
 mod plugin_render_tests {
     use super::*;
@@ -2766,5 +2813,130 @@ mod plugin_render_tests {
         assert!(rendered.contains("read_file"));
         assert!(rendered.contains("NON-REVERSIBLE"));
         assert!(rendered.contains("UndoToast"));
+    }
+
+    #[test]
+    fn tui_quota_header_badge_and_rotation_notice_respect_telemetry_toggle() {
+        let mut app = TuiApp::new();
+        app.settings_model.show_byo_quota_telemetry = true;
+
+        let make_window = |fp: &str, handle: &str, kind: &str, rem: u64, lim: u64, draining: bool| {
+            srx_proto::QuotaWindowStatusDto {
+                account_fp: fp.to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: handle.to_owned(),
+                window_kind: kind.to_owned(),
+                billing_class: "quota_pack".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                source: "official_header".to_owned(),
+                draining,
+                limit_requests: Some(lim),
+                remaining_requests: Some(rem),
+                limit_tokens: None,
+                remaining_tokens: None,
+                reset_at_ns: None,
+                staleness_ms: 5,
+                updated_ns: 1_000,
+            }
+        };
+        let make_acct = |fp: &str, handle: &str, status: &str, draining: bool, reason: Option<&str>| {
+            srx_proto::PoolAccountStatusDto {
+                account_fp: fp.to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: handle.to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: status.to_owned(),
+                draining,
+                reason_code: reason.map(str::to_owned),
+                consecutive_faults: 0,
+                weight: 100,
+                token_epoch: 1,
+                cooldown_until_ns: None,
+                updated_ns: 1_000,
+            }
+        };
+
+        let q_ok = srx_proto::QuotaSummaryResp {
+            quota_revision: 1,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("aaaaaaaaaaaa".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: vec![make_window("aaaaaaaaaaaa", "work", "rolling_5h", 80, 100, false)],
+        };
+        let p_ok = srx_proto::PoolStatusResp {
+            quota_revision: 1,
+            accounts: vec![
+                make_acct("aaaaaaaaaaaa", "work", "active", false, None),
+                make_acct("bbbbbbbbbbbb", "backup", "active", false, None),
+            ],
+        };
+        app.observe_quota_pool(q_ok, Some(p_ok));
+        assert_eq!(
+            format_tui_quota_header_badge(&app),
+            Some(("Quota: openai/work 80%".to_owned(), false))
+        );
+        assert!(
+            !app.chat_lines
+                .iter()
+                .any(|l| l.starts_with("[quota] rotated "))
+        );
+
+        let q_low = srx_proto::QuotaSummaryResp {
+            quota_revision: 2,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("aaaaaaaaaaaa".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: vec![make_window("aaaaaaaaaaaa", "work", "rolling_5h", 10, 100, false)],
+        };
+        app.observe_quota_pool(q_low, None);
+        assert_eq!(
+            format_tui_quota_header_badge(&app),
+            Some(("Quota: openai/work 10%".to_owned(), true))
+        );
+
+        let q_rot = srx_proto::QuotaSummaryResp {
+            quota_revision: 3,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("bbbbbbbbbbbb".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 1,
+            windows: vec![make_window("bbbbbbbbbbbb", "backup", "rolling_5h", 90, 100, false)],
+        };
+        let p_rot = srx_proto::PoolStatusResp {
+            quota_revision: 3,
+            accounts: vec![
+                make_acct("aaaaaaaaaaaa", "work", "cooldown", true, Some("429_rate_limit")),
+                make_acct("bbbbbbbbbbbb", "backup", "active", false, None),
+            ],
+        };
+        app.observe_quota_pool(q_rot, Some(p_rot));
+        assert_eq!(
+            format_tui_quota_header_badge(&app),
+            Some(("Quota: openai/backup DRAINING".to_owned(), true))
+        );
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l == "[quota] rotated openai/aaaaaaaaaaaa -> openai/bbbbbbbbbbbb (429_rate_limit)")
+        );
+
+        let p_ex = srx_proto::PoolStatusResp {
+            quota_revision: 4,
+            accounts: vec![
+                make_acct("aaaaaaaaaaaa", "work", "quarantined", false, None),
+                make_acct("bbbbbbbbbbbb", "backup", "active", true, None),
+            ],
+        };
+        app.pool_status = Some(p_ex);
+        assert_eq!(
+            format_tui_quota_header_badge(&app),
+            Some(("[QUOTA:EXHAUSTED]".to_owned(), true))
+        );
+
+        app.settings_model.show_byo_quota_telemetry = false;
+        assert_eq!(format_tui_quota_header_badge(&app), None);
     }
 }

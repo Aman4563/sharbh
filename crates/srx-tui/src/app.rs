@@ -1045,6 +1045,9 @@ pub struct TuiApp {
     pub icon_mode: IconMode,
     pub font_profile: ResolvedFontProfile,
     pub usage: Option<srx_proto::UsageSummaryResp>,
+    pub quota_summary: Option<srx_proto::QuotaSummaryResp>,
+    pub pool_status: Option<srx_proto::PoolStatusResp>,
+    pub(crate) last_active_quota_account: Option<(String, String)>,
     pub airgap_view: srx_kit::AirgapSurfaceView,
     pub proximity_view: srx_kit::ProximitySurfaceView,
     pub mesh_banner: srx_kit::MeshBannerState,
@@ -1315,6 +1318,9 @@ impl TuiApp {
             icon_mode: IconMode::BmpUnicode,
             font_profile: ResolvedFontProfile::default(),
             usage: None,
+            quota_summary: None,
+            pool_status: None,
+            last_active_quota_account: None,
             airgap_view: srx_kit::AirgapSurfaceView::default(),
             proximity_view: srx_kit::ProximitySurfaceView::disabled(),
             mesh_banner: srx_kit::MeshBannerState::disabled(),
@@ -2645,6 +2651,51 @@ impl TuiApp {
         if self.chat_lines.len() > MAX_CHAT_LINES {
             let overflow = self.chat_lines.len() - MAX_CHAT_LINES;
             self.chat_lines.drain(0..overflow);
+        }
+    }
+
+    /// Records the latest quota summary and optional pool status, emitting one
+    /// zero-PII rotation line in chat whenever the active account fingerprint changes.
+    pub fn observe_quota_pool(
+        &mut self,
+        quota: srx_proto::QuotaSummaryResp,
+        pool: Option<srx_proto::PoolStatusResp>,
+    ) {
+        if let Some(fp) = quota.active_account_fp.as_deref().filter(|s| !s.is_empty()) {
+            let prov = quota.active_provider.as_deref().unwrap_or("provider");
+            if let Some((prev_prov, prev_fp)) = self.last_active_quota_account.as_ref()
+                && prev_fp != fp
+            {
+                let prev_acct = pool
+                    .as_ref()
+                    .or(self.pool_status.as_ref())
+                    .and_then(|p| p.accounts.iter().find(|a| a.account_fp == *prev_fp));
+                let reason = if let Some(acct) = prev_acct {
+                    if let Some(code) = acct.reason_code.as_deref().filter(|s| !s.is_empty()) {
+                        code
+                    } else if acct.status == "quarantined" {
+                        "quarantined"
+                    } else if acct.status == "reauth_required" {
+                        "reauth_required"
+                    } else if acct.status == "cooldown" {
+                        "cooldown"
+                    } else if acct.draining {
+                        "draining"
+                    } else {
+                        "pool_rotation"
+                    }
+                } else {
+                    "pool_rotation"
+                };
+                self.push_chat_line(&format!(
+                    "[quota] rotated {prev_prov}/{prev_fp} -> {prov}/{fp} ({reason})"
+                ));
+            }
+            self.last_active_quota_account = Some((prov.to_owned(), fp.to_owned()));
+        }
+        self.quota_summary = Some(quota);
+        if let Some(p) = pool {
+            self.pool_status = Some(p);
         }
     }
 }
