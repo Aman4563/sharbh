@@ -4560,6 +4560,7 @@ pub fn dispatch_submitted_line(
                                             role,
                                             approval_receipt_id: receipt,
                                             is_tv_kiosk: false,
+                                            ..srx_proto::RoamRoleSetReq::default()
                                         }) {
                                             Ok(resp) => app.push_chat_line(&format!(
                                                 "[roam] role {} on {} = {:?}",
@@ -4585,6 +4586,40 @@ pub fn dispatch_submitted_line(
                             ),
                         },
                         "/inbox" => match parts.next() {
+                            Some("create") => {
+                                let kind_raw = parts.next().unwrap_or("");
+                                let kind = match kind_raw.to_ascii_lowercase().as_str() {
+                                    "question" => Some(srx_proto::RoamRequestKind::Question),
+                                    "elevation" => Some(srx_proto::RoamRequestKind::Elevation),
+                                    "make-thing" | "makething" => {
+                                        Some(srx_proto::RoamRequestKind::MakeThing)
+                                    }
+                                    "sign-in" | "signin" => {
+                                        Some(srx_proto::RoamRequestKind::SignIn)
+                                    }
+                                    _ => None,
+                                };
+                                let title = parts.collect::<Vec<_>>().join(" ");
+                                if let (Some(kind), false) = (kind, title.trim().is_empty()) {
+                                    match b.roam_inbox_respond(&srx_proto::RoamInboxRespondReq {
+                                        decision: "create".to_owned(),
+                                        kind: Some(kind),
+                                        title: Some(title),
+                                        place_id: Some("global".to_owned()),
+                                        ..srx_proto::RoamInboxRespondReq::default()
+                                    }) {
+                                        Ok(item) => app.push_chat_line(&format!(
+                                            "[roam] inbox created {} [{:?}] {}",
+                                            item.request_id, item.kind, item.title
+                                        )),
+                                        Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                    }
+                                } else {
+                                    app.push_chat_line(
+                                        "[roam] usage: /inbox create <question|elevation|make-thing|sign-in> <title>",
+                                    );
+                                }
+                            }
                             Some(act @ ("approve" | "decline")) => {
                                 if let Some(rid) = parts.next() {
                                     let decision = if act == "approve" { "submitted" } else { "declined" };
@@ -4595,6 +4630,7 @@ pub fn dispatch_submitted_line(
                                         granted_role: None,
                                         approval_receipt_id: None,
                                         is_tv_kiosk: false,
+                                        ..srx_proto::RoamInboxRespondReq::default()
                                     }) {
                                         Ok(item) => app.push_chat_line(&format!(
                                             "[roam] inbox {} status={}",
@@ -4815,6 +4851,27 @@ pub fn dispatch_submitted_line(
                                         inv.invite_id, inv.slug, inv.role
                                     )),
                                     Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                }
+                            }
+                            Some("redeem") => {
+                                if let (Some(slug), Some(principal)) = (parts.next(), parts.next())
+                                {
+                                    match b.roam_role_set(&srx_proto::RoamRoleSetReq {
+                                        principal_id: principal.to_owned(),
+                                        principal_kind: "User".to_owned(),
+                                        invite_slug: Some(slug.to_owned()),
+                                        ..srx_proto::RoamRoleSetReq::default()
+                                    }) {
+                                        Ok(resp) => app.push_chat_line(&format!(
+                                            "[roam] redeemed /r/{slug} for {} -> {} ({:?})",
+                                            resp.principal_id, resp.place_id, resp.role
+                                        )),
+                                        Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
+                                    }
+                                } else {
+                                    app.push_chat_line(
+                                        "[roam] usage: /invite redeem <slug> <principal_id>",
+                                    );
                                 }
                             }
                             Some("revoke") => {

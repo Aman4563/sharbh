@@ -6,10 +6,10 @@
 use serde::{Deserialize, Serialize};
 use srx_proto::{
     ROAM_ONBOARDING_STEP_COUNT, RoamAppSpecDto, RoamCanvasOpDto, RoamChatMode, RoamInboxItemDto,
-    RoamInviteDto, RoamOnboardingDto, RoamPlaceDto, RoamPresenceDto, RoamRequestKind,
-    RoamStepsInfoResp, RoamThingDto, RoamUiExtensionSlotKind,
+    RoamInheritMode, RoamInviteDto, RoamOnboardingDto, RoamPlaceDto, RoamPresenceDto,
+    RoamRequestKind, RoamStepsInfoResp, RoamThingDto, RoamUiExtensionSlotKind,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub use srx_proto::{
     BUILTIN_ROAM_PLUGINS as ROAM_BUILTIN_PLUGINS, BuiltinRoamPluginSpec as RoamBuiltinPluginSpec,
@@ -50,6 +50,70 @@ pub fn pick_home_app<'a>(
         return Some(found);
     }
     apps.iter().filter(valid).find(|a| a.listed)
+}
+
+/// One effective Thing resolved for a target Place along its inheritance chain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoamResolvedThing {
+    pub thing: RoamThingDto,
+    pub inherited_from: Option<String>,
+}
+
+/// Resolves effective Things for `target_place_id` walking ancestors top-down.
+///
+/// Stops when `inherit_things == false`, on a missing parent, on a visited cycle, or at depth 64.
+/// Keyed by `(kind as u8, title)` so `OverrideHere` replaces and `DisableHere` suppresses inherited rows.
+pub fn resolve_inherited_things(
+    places: &[RoamPlaceDto],
+    things: &[RoamThingDto],
+    target_place_id: &str,
+) -> Vec<RoamResolvedThing> {
+    let by_id: BTreeMap<&str, &RoamPlaceDto> =
+        places.iter().map(|p| (p.place_id.as_str(), p)).collect();
+    let mut chain: Vec<&str> = Vec::new();
+    let mut visited: BTreeSet<&str> = BTreeSet::new();
+    let mut cur = Some(target_place_id);
+    while let Some(pid) = cur {
+        if chain.len() >= 64 || !visited.insert(pid) {
+            break;
+        }
+        chain.push(pid);
+        let Some(place) = by_id.get(pid) else {
+            break;
+        };
+        if !place.inherit_things {
+            break;
+        }
+        cur = place.parent_id.as_deref();
+    }
+    chain.reverse();
+
+    let mut effective: BTreeMap<(u8, String), RoamResolvedThing> = BTreeMap::new();
+    for pid in chain {
+        for t in things.iter().filter(|t| t.place_id == pid) {
+            let key = (t.kind as u8, t.title.clone());
+            match t.inherit_mode {
+                RoamInheritMode::DisableHere => {
+                    effective.remove(&key);
+                }
+                RoamInheritMode::Inherit | RoamInheritMode::OverrideHere => {
+                    let inherited_from = if pid == target_place_id {
+                        None
+                    } else {
+                        Some(pid.to_owned())
+                    };
+                    effective.insert(
+                        key,
+                        RoamResolvedThing {
+                            thing: t.clone(),
+                            inherited_from,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    effective.into_values().collect()
 }
 
 /// Bounded declarative zero-JS registry for the 12 Roam UI extension points.
@@ -319,5 +383,59 @@ mod roam_kit_tests {
             reg.entries(RoamUiExtensionSlotKind::ToolCard),
             &["acme.polls.card".to_owned()]
         );
+    }
+
+    #[test]
+    fn resolve_inherited_things_handles_override_disable_barrier_and_cycles() {
+        use srx_proto::{RoamPlaceKind, RoamThingKind};
+        let place = |id: &str, parent: Option<&str>, inherit: bool| RoamPlaceDto {
+            place_id: id.to_owned(),
+            parent_id: parent.map(str::to_owned),
+            kind: RoamPlaceKind::Project,
+            title: id.to_owned(),
+            private_flag: false,
+            inherit_things: inherit,
+            pinned: false,
+            archived: false,
+            updated_ns: 0,
+        };
+        let thing = |id: &str, pid: &str, title: &str, mode: RoamInheritMode| RoamThingDto {
+            thing_id: id.to_owned(),
+            place_id: pid.to_owned(),
+            kind: RoamThingKind::Instructions,
+            inherit_mode: mode,
+            title: title.to_owned(),
+            payload_json: "{}".to_owned(),
+            updated_ns: 0,
+        };
+        let places = vec![
+            place("global", None, true),
+            place("proj", Some("global"), true),
+            place("sess", Some("proj"), true),
+            place("isolated", Some("proj"), false),
+            place("cyc-a", Some("cyc-b"), true),
+            place("cyc-b", Some("cyc-a"), true),
+        ];
+        let things = vec![
+            thing("t1", "global", "Rules", RoamInheritMode::Inherit),
+            thing("t2", "global", "Legacy", RoamInheritMode::Inherit),
+            thing("t3", "proj", "Rules", RoamInheritMode::OverrideHere),
+            thing("t4", "sess", "Legacy", RoamInheritMode::DisableHere),
+            thing("t5", "isolated", "Local", RoamInheritMode::OverrideHere),
+            thing("t6", "cyc-a", "Loop", RoamInheritMode::Inherit),
+        ];
+        let resolved = resolve_inherited_things(&places, &things, "sess");
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].thing.thing_id, "t3");
+        assert_eq!(resolved[0].inherited_from.as_deref(), Some("proj"));
+
+        let iso = resolve_inherited_things(&places, &things, "isolated");
+        assert_eq!(iso.len(), 1);
+        assert_eq!(iso[0].thing.thing_id, "t5");
+        assert_eq!(iso[0].inherited_from, None);
+
+        let cyc = resolve_inherited_things(&places, &things, "cyc-a");
+        assert_eq!(cyc.len(), 1);
+        assert_eq!(cyc[0].thing.thing_id, "t6");
     }
 }

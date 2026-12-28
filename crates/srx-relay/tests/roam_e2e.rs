@@ -513,6 +513,104 @@ mod unix_roam_relay_tests {
             "internal plugin override leaked into places/list: {h} {b}"
         );
 
+        // 14. Transactional invite redemption increments used_count and rejects reuse past max_uses
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/invites",
+            root_token,
+            r#"{"scope_place_id":"global","role":2,"max_uses":1,"ttl_secs":3600,"is_tv_kiosk":false}"#,
+        )
+        .await;
+        assert!(h.starts_with("HTTP/1.1 200 OK"), "{h} {b}");
+        let inv2: Value = serde_json::from_str(&b).unwrap_or_default();
+        let inv2_slug = inv2["slug"].as_str().unwrap_or_default().to_owned();
+        let inv2_id = inv2["invite_id"].as_str().unwrap_or_default().to_owned();
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/invites/redeem",
+            root_token,
+            &json!({
+                "place_id": "global",
+                "principal_id": "alice-e2e",
+                "principal_kind": "User",
+                "role": 2,
+                "invite_slug": inv2_slug,
+                "is_tv_kiosk": false
+            })
+            .to_string(),
+        )
+        .await;
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"accepted\":true"),
+            "redeem failed: {h} {b}"
+        );
+        let (h, b) = http_get_host(port, "/api/v1/roam/invites", "localhost", root_token).await;
+        assert!(h.starts_with("HTTP/1.1 200 OK"), "{h} {b}");
+        let list_j: Value = serde_json::from_str(&b).unwrap_or_default();
+        let redeemed_row = list_j["invites"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|r| r["invite_id"] == inv2_id))
+            .unwrap_or(&Value::Null);
+        assert_eq!(redeemed_row["used_count"], 1, "expected used_count=1: {b}");
+        let (h, _b) = http_post(
+            port,
+            "/api/v1/roam/invites/redeem",
+            root_token,
+            &json!({
+                "place_id": "global",
+                "principal_id": "bob-e2e",
+                "principal_kind": "User",
+                "role": 2,
+                "invite_slug": inv2_slug,
+                "is_tv_kiosk": false
+            })
+            .to_string(),
+        )
+        .await;
+        assert!(
+            !h.starts_with("HTTP/1.1 200 OK"),
+            "redeem past max_uses must fail: {h}"
+        );
+
+        // 15. Inbox creation (decision="create") -> list -> resolve ("submitted")
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/inbox/respond",
+            root_token,
+            r#"{"request_id":"","decision":"create","title":"Need review","kind":0,"place_id":"global","is_tv_kiosk":false}"#,
+        )
+        .await;
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"status\":\"pending\""),
+            "inbox create failed: {h} {b}"
+        );
+        let created_inbox: Value = serde_json::from_str(&b).unwrap_or_default();
+        let inbox_id = created_inbox["request_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let (h, b) = http_get_host(port, "/api/v1/roam/inbox", "localhost", root_token).await;
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains(&inbox_id),
+            "inbox list missing created item: {h} {b}"
+        );
+        let (h, b) = http_post(
+            port,
+            "/api/v1/roam/inbox/respond",
+            root_token,
+            &json!({
+                "request_id": inbox_id,
+                "decision": "submitted",
+                "is_tv_kiosk": false
+            })
+            .to_string(),
+        )
+        .await;
+        assert!(
+            h.starts_with("HTTP/1.1 200 OK") && b.contains("\"status\":\"submitted\""),
+            "inbox submit failed: {h} {b}"
+        );
+
         shutdown.notify_waiters();
         let _ = srv.await;
         drop(_srxd);

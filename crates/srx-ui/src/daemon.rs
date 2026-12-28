@@ -4399,6 +4399,44 @@ impl DesktopDaemonClient {
         ))
     }
 
+    #[cfg(unix)]
+    pub fn roam_presence_sync(
+        &self,
+        req: &srx_proto::RoamPresenceSyncReq,
+    ) -> Result<srx_proto::RoamPresenceSyncResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_PRESENCE_SYNC, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_presence_sync(
+        &self,
+        _req: &srx_proto::RoamPresenceSyncReq,
+    ) -> Result<srx_proto::RoamPresenceSyncResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    pub fn roam_docs_read(
+        &self,
+        req: &srx_proto::RoamDocsReq,
+    ) -> Result<srx_proto::RoamDocsResp, SurfaceError> {
+        let mut client = self.connect()?;
+        call_json(&mut client, srx_proto::CMD_ROAM_DOCS_READ, req)
+    }
+
+    #[cfg(not(unix))]
+    pub fn roam_docs_read(
+        &self,
+        _req: &srx_proto::RoamDocsReq,
+    ) -> Result<srx_proto::RoamDocsResp, SurfaceError> {
+        Err(SurfaceError::Platform(
+            "live UDS desktop client requires Unix".to_owned(),
+        ))
+    }
+
     /// Queries `CMD_PROXIMITY_STATUS` (`0x0A0B`), returning the `AirgapLocal` override when air-gapped.
     #[cfg(unix)]
     pub fn query_proximity_status(

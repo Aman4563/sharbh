@@ -142,13 +142,45 @@ impl DaemonRuntime {
         &self,
         req: &RoamRoleSetReq,
     ) -> Result<RoamRoleSetResp, DaemonError> {
+        if req.is_tv_kiosk {
+            return Err(DaemonError::BadRequest(
+                "TV kiosk read-only surface cannot modify roles".to_owned(),
+            ));
+        }
+        let ts = now_ns();
+        if let Some(slug) = req
+            .invite_slug
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if req.principal_id.trim().is_empty() {
+                return Err(DaemonError::BadRequest(
+                    "principal_id must be non-empty to redeem an invite".to_owned(),
+                ));
+            }
+            let resp = self
+                .lock_roam_kernel()?
+                .redeem_roam_invite(slug, req.principal_id.trim(), &req.principal_kind, ts)
+                .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
+            self.publish_daemon_event(
+                "roam.invite",
+                serde_json::json!({
+                    "slug": slug,
+                    "place_id": resp.place_id,
+                    "principal_id": resp.principal_id,
+                    "action": "redeem",
+                })
+                .to_string(),
+            );
+            return Ok(resp);
+        }
         let has_receipt = req
             .approval_receipt_id
             .as_deref()
             .is_some_and(|s| !s.trim().is_empty());
         check_roam_elevation(req.role, has_receipt, req.is_tv_kiosk)
             .map_err(|e| DaemonError::BadRequest(e.to_string()))?;
-        let ts = now_ns();
         self.lock_roam_kernel()?
             .set_roam_place_role(
                 &req.place_id,
@@ -297,6 +329,56 @@ impl DaemonRuntime {
                 "TV kiosk read-only surface cannot answer inbox requests".to_owned(),
             ));
         }
+        let ts = now_ns();
+        if req.decision.trim().eq_ignore_ascii_case("create") {
+            let raw_title = req.title.as_deref().unwrap_or("").trim();
+            if raw_title.is_empty() {
+                return Err(DaemonError::BadRequest(
+                    "Inbox request title must be non-empty".to_owned(),
+                ));
+            }
+            let (scrubbed_title, _) = srx_policy::scrub_roam_text(raw_title);
+            let (scrubbed_note, _) = srx_policy::scrub_roam_text(req.response_text.trim());
+            let request_id = if req.request_id.trim().is_empty() {
+                format!("inbox-{}", Uuid::now_v7().simple())
+            } else {
+                req.request_id.trim().to_owned()
+            };
+            let place_id = req
+                .place_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("global")
+                .to_owned();
+            let session_id = req
+                .session_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("default")
+                .to_owned();
+            let item = RoamInboxItemDto {
+                request_id,
+                place_id,
+                session_id,
+                kind: req.kind.unwrap_or(RoamRequestKind::Question),
+                title: scrubbed_title,
+                detail_json: serde_json::json!({ "note": scrubbed_note }).to_string(),
+                status: "pending".to_owned(),
+                created_ns: ts,
+                resolved_ns: None,
+            };
+            self.lock_roam_kernel()?
+                .insert_roam_inbox_request(&item, ts)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            self.publish_daemon_event(
+                "roam.inbox",
+                serde_json::json!({ "request_id": item.request_id, "action": "created" })
+                    .to_string(),
+            );
+            return Ok(item);
+        }
         let target_role = req.granted_role.unwrap_or(RoamRole::None);
         if target_role == RoamRole::Admin {
             let has_receipt = req
@@ -315,7 +397,6 @@ impl DaemonRuntime {
                 )));
             }
         };
-        let ts = now_ns();
         let resolved = {
             let k = self.lock_roam_kernel()?;
             let res = k
@@ -1270,8 +1351,7 @@ mod roam_daemon_tests {
             principal_id: "agent-1".to_owned(),
             principal_kind: "agent".to_owned(),
             role: RoamRole::Admin,
-            approval_receipt_id: None,
-            is_tv_kiosk: false,
+            ..RoamRoleSetReq::default()
         });
         assert!(err.is_err());
 
@@ -1281,8 +1361,8 @@ mod roam_daemon_tests {
             principal_id: "u-1".to_owned(),
             principal_kind: "user".to_owned(),
             role: RoamRole::Viewer,
-            approval_receipt_id: None,
             is_tv_kiosk: true,
+            ..RoamRoleSetReq::default()
         });
         assert!(err_tv.is_err());
 
@@ -1605,30 +1685,64 @@ mod roam_daemon_tests {
             rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
                 request_id: "req-ok".to_owned(),
                 decision: "bogus".to_owned(),
-                response_text: String::new(),
-                granted_role: None,
-                approval_receipt_id: None,
-                is_tv_kiosk: false,
+                ..RoamInboxRespondReq::default()
             })
             .is_err()
         );
         let ok = rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
             request_id: "req-ok".to_owned(),
             decision: "submitted".to_owned(),
-            response_text: String::new(),
-            granted_role: None,
-            approval_receipt_id: None,
-            is_tv_kiosk: false,
+            ..RoamInboxRespondReq::default()
         })?;
         assert_eq!(ok.status, "submitted");
         assert!(
             rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
                 request_id: "does-not-exist".to_owned(),
                 decision: "declined".to_owned(),
-                response_text: String::new(),
-                granted_role: None,
-                approval_receipt_id: None,
-                is_tv_kiosk: false,
+                ..RoamInboxRespondReq::default()
+            })
+            .is_err()
+        );
+
+        // Inbox creation via decision = "create" + secret scrubbing + resolve.
+        let created = rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
+            decision: "create".to_owned(),
+            title: Some("Deploy with ghp_1234567890abcdefghijklmnopqrstuvwx99".to_owned()),
+            kind: Some(RoamRequestKind::Question),
+            place_id: Some("global".to_owned()),
+            ..RoamInboxRespondReq::default()
+        })?;
+        assert_eq!(created.status, "pending");
+        assert!(!created.title.contains("ghp_1234567890"));
+        let approved = rt.handle_roam_inbox_respond(&RoamInboxRespondReq {
+            request_id: created.request_id.clone(),
+            decision: "submitted".to_owned(),
+            ..RoamInboxRespondReq::default()
+        })?;
+        assert_eq!(approved.status, "submitted");
+
+        // Invite redemption via handle_roam_role_set(invite_slug).
+        let inv = rt.handle_roam_invite_create(&RoamInviteCreateReq {
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::Participant,
+            max_uses: 1,
+            ttl_secs: 3600,
+            is_tv_kiosk: false,
+        })?;
+        let redeemed = rt.handle_roam_role_set(&RoamRoleSetReq {
+            principal_id: "alice".to_owned(),
+            principal_kind: "User".to_owned(),
+            invite_slug: Some(inv.slug.clone()),
+            ..RoamRoleSetReq::default()
+        })?;
+        assert!(redeemed.accepted);
+        assert_eq!(redeemed.role, RoamRole::Participant);
+        assert!(
+            rt.handle_roam_role_set(&RoamRoleSetReq {
+                principal_id: "bob".to_owned(),
+                invite_slug: Some(inv.slug),
+                ..RoamRoleSetReq::default()
             })
             .is_err()
         );

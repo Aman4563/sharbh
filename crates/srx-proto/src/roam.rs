@@ -224,7 +224,7 @@ pub struct RoamPlaceListResp {
 }
 
 /// Request payload for `CMD_ROAM_ROLE_SET` (`0x00DC`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoamRoleSetReq {
     pub place_id: String,
@@ -234,6 +234,8 @@ pub struct RoamRoleSetReq {
     pub role: RoamRole,
     #[serde(default)]
     pub approval_receipt_id: Option<String>,
+    #[serde(default)]
+    pub invite_slug: Option<String>,
     #[serde(default)]
     pub is_tv_kiosk: bool,
 }
@@ -361,7 +363,7 @@ pub struct RoamInboxItemDto {
 }
 
 /// Request payload for `CMD_ROAM_INBOX_RESPOND` (`0x00E3`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoamInboxRespondReq {
     pub request_id: String,
@@ -372,6 +374,14 @@ pub struct RoamInboxRespondReq {
     pub granted_role: Option<RoamRole>,
     #[serde(default)]
     pub approval_receipt_id: Option<String>,
+    #[serde(default)]
+    pub place_id: Option<String>,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub kind: Option<RoamRequestKind>,
+    #[serde(default)]
+    pub title: Option<String>,
     #[serde(default)]
     pub is_tv_kiosk: bool,
 }

@@ -2542,6 +2542,12 @@ impl SharbhDesktopView {
         }) {
             self.roam.canvas_ops = ops;
         }
+        if let Ok(resp) = bridge.roam_presence_sync(&srx_proto::RoamPresenceSyncReq {
+            session_id: "default".to_owned(),
+            member: None,
+        }) {
+            self.roam.workspace.presence = resp.members;
+        }
     }
 
     /// Toggles an optional Roam plugin in memory and persists to `srxd` when connected.

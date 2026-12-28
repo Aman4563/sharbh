@@ -223,6 +223,67 @@ fn migrates_v11_to_v12_and_roundtrips_roam_tables() -> Result<(), Box<dyn std::e
         "internal plugin override rows must not leak into list_roam_things"
     );
 
+    // Transactional invite redemption checks max_uses, revoked, and expired states.
+    store.create_roam_invite(
+        &RoamInviteDto {
+            invite_id: "inv-once".to_owned(),
+            slug: "once-slug".to_owned(),
+            scope_place_id: "proj-b".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::Editor,
+            max_uses: 1,
+            used_count: 0,
+            expires_ns: 500,
+            revoked_ns: None,
+        },
+        150,
+    )?;
+    let redeemed = store.redeem_roam_invite("once-slug", "alice", "User", 200)?;
+    assert!(redeemed.accepted);
+    assert_eq!(redeemed.place_id, "proj-b");
+    assert_eq!(redeemed.role, RoamRole::Editor);
+    assert_eq!(store.get_roam_place_role("proj-b", "alice")?, RoamRole::Editor);
+    assert!(
+        store
+            .list_roam_invites(100)?
+            .iter()
+            .any(|i| i.slug == "once-slug" && i.used_count == 1)
+    );
+    assert!(store.redeem_roam_invite("once-slug", "bob", "User", 210).is_err());
+
+    store.create_roam_invite(
+        &RoamInviteDto {
+            invite_id: "inv-rev".to_owned(),
+            slug: "rev-slug".to_owned(),
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::Viewer,
+            max_uses: 5,
+            used_count: 0,
+            expires_ns: 500,
+            revoked_ns: None,
+        },
+        150,
+    )?;
+    store.revoke_roam_invite("inv-rev", 160)?;
+    assert!(store.redeem_roam_invite("rev-slug", "carol", "User", 200).is_err());
+
+    store.create_roam_invite(
+        &RoamInviteDto {
+            invite_id: "inv-exp".to_owned(),
+            slug: "exp-slug".to_owned(),
+            scope_place_id: "global".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::Participant,
+            max_uses: 5,
+            used_count: 0,
+            expires_ns: 180,
+            revoked_ns: None,
+        },
+        150,
+    )?;
+    assert!(store.redeem_roam_invite("exp-slug", "dave", "User", 200).is_err());
+
     drop(store);
     {
         let conn = Connection::open(&db_path)?;

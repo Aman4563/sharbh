@@ -977,22 +977,48 @@ pub fn render_live_daemon_plugins_section(
         );
     }
     ws_card = ws_card.child(places_row);
-    let active_things: Vec<_> = view
-        .roam
-        .workspace
-        .things
-        .iter()
-        .filter(|t| t.place_id == view.roam.workspace.active_place_id)
-        .take(8)
-        .collect();
-    if !active_things.is_empty() {
+    ws_card = ws_card.child(
+        div()
+            .text_xs()
+            .text_color(rgba8(chrome.fg_muted))
+            .child(format!(
+                "Presence: {}",
+                if view.roam.workspace.presence.is_empty() {
+                    "0".to_owned()
+                } else {
+                    format!(
+                        "{} ({})",
+                        view.roam.workspace.presence.len(),
+                        view.roam
+                            .workspace
+                            .presence
+                            .iter()
+                            .take(4)
+                            .map(|m| m.display_name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                }
+            )),
+    );
+    let resolved_things = srx_kit::roam::resolve_inherited_things(
+        &view.roam.workspace.places,
+        &view.roam.workspace.things,
+        &view.roam.workspace.active_place_id,
+    );
+    if !resolved_things.is_empty() {
         let mut things_col = div().flex().flex_col().gap_1();
-        for t in active_things {
+        for rt in resolved_things.iter().take(8) {
+            let suffix = rt
+                .inherited_from
+                .as_deref()
+                .map(|pid| format!(" [inherited from {pid}]"))
+                .unwrap_or_default();
             things_col = things_col.child(
                 div()
                     .text_xs()
                     .text_color(rgba8(chrome.fg_secondary))
-                    .child(format!("{} ({:?})", t.title, t.kind)),
+                    .child(format!("{} ({:?}){suffix}", rt.thing.title, rt.thing.kind)),
             );
         }
         ws_card = ws_card.child(things_col);
@@ -1255,6 +1281,7 @@ pub fn render_live_daemon_plugins_section(
                                                 granted_role: None,
                                                 approval_receipt_id: None,
                                                 is_tv_kiosk: false,
+                                                ..srx_proto::RoamInboxRespondReq::default()
                                             };
                                             spawn_plugin_rpc(
                                                 cx,
@@ -1299,6 +1326,7 @@ pub fn render_live_daemon_plugins_section(
                                                 granted_role: None,
                                                 approval_receipt_id: None,
                                                 is_tv_kiosk: false,
+                                                ..srx_proto::RoamInboxRespondReq::default()
                                             };
                                             spawn_plugin_rpc(
                                                 cx,

@@ -3495,6 +3495,12 @@ fn dispatch(
                 .query
                 .get("archived")
                 .is_some_and(|v| v == "1" || v == "true");
+            let selected_place = req
+                .query
+                .get("place")
+                .map(String::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("global");
             let html = if let Some(sd) = cfg.state_dir.as_deref()
                 && let Ok(resp) =
                     crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamPlaceListResp>(
@@ -3509,6 +3515,7 @@ fn dispatch(
                 crate::roam::render_roam_places_live(
                     show_all,
                     include_archived,
+                    selected_place,
                     &resp.places,
                     &resp.things,
                 )
@@ -3744,19 +3751,22 @@ fn dispatch(
                 body: html.into_bytes(),
             }
         }
-        ("POST", "/places/create")
-        | ("POST", "/places/move")
-        | ("POST", "/places/archive")
-        | ("POST", "/things/create")
-        | ("POST", "/invites/create")
-        | ("POST", "/invites/revoke")
-        | ("POST", "/roles/set")
-        | ("POST", "/inbox/respond")
-        | ("POST", "/canvas/op")
-        | ("POST", "/roam/plugins/toggle")
-        | ("POST", "/roam/plugins/apply")
-        | ("POST", "/roam/onboarding/step")
-        | ("POST", "/roam/handoff") => {
+        ("POST", path)
+            if path == "/places/create"
+                || path == "/places/move"
+                || path == "/places/archive"
+                || path == "/things/create"
+                || path == "/invites/create"
+                || path == "/invites/revoke"
+                || path == "/roles/set"
+                || path == "/inbox/create"
+                || path == "/inbox/respond"
+                || path == "/canvas/op"
+                || path == "/roam/plugins/toggle"
+                || path == "/roam/plugins/apply"
+                || path == "/roam/onboarding/step"
+                || path == "/roam/handoff"
+                || (path.starts_with("/r/") && path.ends_with("/redeem")) => {
             let authed_op = bearer_token(&req.headers)
                 .and_then(|tok| {
                     auth.lock()
@@ -3781,7 +3791,7 @@ fn dispatch(
                 );
             };
             let form = parse_form(&req.body);
-            let redirect_to: Result<&str, WebError> = match req.path.as_str() {
+            let redirect_to: Result<String, WebError> = match req.path.as_str() {
                 "/places/create" => {
                     let title = form.get("title").map(String::as_str).unwrap_or("").trim();
                     if title.is_empty() {
@@ -3805,7 +3815,7 @@ fn dispatch(
                                 updated_ns: now_ns,
                             }),
                         )
-                        .map(|_| "/places")
+                        .map(|_| "/places".to_owned())
                     }
                 }
                 "/places/move" => match (form.get("place_id"), form.get("target_parent_id")) {
@@ -3822,7 +3832,7 @@ fn dispatch(
                                 is_tv_kiosk: false,
                             }),
                         )
-                        .map(|_| "/places")
+                        .map(|_| "/places".to_owned())
                     }
                     _ => Err(WebError::BadRequest(
                         "place_id and target_parent_id are required.".to_owned(),
@@ -3840,7 +3850,7 @@ fn dispatch(
                                 is_tv_kiosk: false,
                             }),
                         )
-                        .map(|_| "/places")
+                        .map(|_| "/places".to_owned())
                     }
                     _ => Err(WebError::BadRequest("place_id is required.".to_owned())),
                 },
@@ -3882,7 +3892,7 @@ fn dispatch(
                                 updated_ns: now_ns,
                             }),
                         )
-                        .map(|_| "/places?all=1")
+                        .map(|_| "/places?all=1".to_owned())
                     }
                 }
                 "/roam/plugins/toggle" => match form.get("name") {
@@ -3897,7 +3907,7 @@ fn dispatch(
                                 is_tv_kiosk: false,
                             }),
                         )
-                        .map(|_| "/roam/plugins")
+                        .map(|_| "/roam/plugins".to_owned())
                     }
                     _ => Err(WebError::BadRequest("Plugin name is required.".to_owned())),
                 },
@@ -3907,7 +3917,7 @@ fn dispatch(
                 >(
                     sd, srx_proto::CMD_ROAM_PLUGIN_APPLY, None
                 )
-                .map(|_| "/roam/plugins"),
+                .map(|_| "/roam/plugins".to_owned()),
                 "/roam/onboarding/step" => {
                     let is_reset = form.get("reset").is_some_and(|v| v == "1" || v == "true");
                     if is_reset {
@@ -3921,7 +3931,7 @@ fn dispatch(
                                 ..srx_proto::RoamOnboardingDto::default()
                             }),
                         )
-                        .map(|_| "/roam")
+                        .map(|_| "/roam".to_owned())
                     } else {
                         match form.get("step").and_then(|v| v.parse::<u8>().ok()) {
                             Some(step) => crate::daemon::call_daemon_roam_json::<
@@ -3953,7 +3963,7 @@ fn dispatch(
                                     }),
                                 )
                             })
-                            .map(|_| "/roam"),
+                            .map(|_| "/roam".to_owned()),
                             None => Err(WebError::BadRequest(
                                 "Onboarding step index is required.".to_owned(),
                             )),
@@ -3981,7 +3991,7 @@ fn dispatch(
                                 is_tv_kiosk: false,
                             }),
                         )
-                        .map(|_| "/roam")
+                        .map(|_| "/roam".to_owned())
                     }
                 }
                 "/roles/set" => {
@@ -4021,9 +4031,43 @@ fn dispatch(
                                 role,
                                 approval_receipt_id: receipt,
                                 is_tv_kiosk: false,
+                                ..srx_proto::RoamRoleSetReq::default()
                             }),
                         )
-                        .map(|_| "/invites")
+                        .map(|_| "/invites".to_owned())
+                    }
+                }
+                "/inbox/create" => {
+                    let title = form.get("title").map(String::as_str).unwrap_or("").trim();
+                    if title.is_empty() {
+                        Err(WebError::BadRequest(
+                            "Inbox request title must not be empty.".to_owned(),
+                        ))
+                    } else {
+                        let kind = match form.get("kind").map(String::as_str) {
+                            Some("elevation") => srx_proto::RoamRequestKind::Elevation,
+                            Some("make_thing") => srx_proto::RoamRequestKind::MakeThing,
+                            Some("sign_in") => srx_proto::RoamRequestKind::SignIn,
+                            _ => srx_proto::RoamRequestKind::Question,
+                        };
+                        let place_id = form
+                            .get("place_id")
+                            .map(|s| s.trim())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("global")
+                            .to_owned();
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamInboxItemDto>(
+                            sd,
+                            srx_proto::CMD_ROAM_INBOX_RESPOND,
+                            Some(&srx_proto::RoamInboxRespondReq {
+                                decision: "create".to_owned(),
+                                place_id: Some(place_id),
+                                kind: Some(kind),
+                                title: Some(title.to_owned()),
+                                ..srx_proto::RoamInboxRespondReq::default()
+                            }),
+                        )
+                        .map(|_| "/inbox".to_owned())
                     }
                 }
                 "/inbox/respond" => match form.get("request_id") {
@@ -4042,12 +4086,48 @@ fn dispatch(
                                 granted_role: None,
                                 approval_receipt_id: None,
                                 is_tv_kiosk: false,
+                                ..srx_proto::RoamInboxRespondReq::default()
                             }),
                         )
-                        .map(|_| "/inbox")
+                        .map(|_| "/inbox".to_owned())
                     }
                     _ => Err(WebError::BadRequest("request_id is required.".to_owned())),
                 },
+                path if path.starts_with("/r/") && path.ends_with("/redeem") => {
+                    let slug = path
+                        .trim_start_matches("/r/")
+                        .trim_end_matches("/redeem");
+                    let principal_id = form
+                        .get("principal_id")
+                        .map(String::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    if slug.is_empty()
+                        || slug.len() > 64
+                        || slug.contains('/')
+                        || slug.chars().any(|c| c.is_control() || is_bidi_override(c))
+                    {
+                        Err(WebError::PairingTicketRejected(
+                            "Malformed pairing slug.".to_owned(),
+                        ))
+                    } else if principal_id.is_empty() {
+                        Err(WebError::BadRequest(
+                            "principal_id is required to redeem an invite.".to_owned(),
+                        ))
+                    } else {
+                        crate::daemon::call_daemon_roam_json::<_, srx_proto::RoamRoleSetResp>(
+                            sd,
+                            srx_proto::CMD_ROAM_ROLE_SET,
+                            Some(&srx_proto::RoamRoleSetReq {
+                                principal_id: principal_id.to_owned(),
+                                principal_kind: "User".to_owned(),
+                                invite_slug: Some(slug.to_owned()),
+                                ..srx_proto::RoamRoleSetReq::default()
+                            }),
+                        )
+                        .map(|_| format!("/r/{slug}"))
+                    }
+                }
                 "/invites/revoke" => match form.get("invite_id") {
                     Some(invite_id) if !invite_id.trim().is_empty() => {
                         crate::daemon::call_daemon_roam_json::<_, serde_json::Value>(
@@ -4058,7 +4138,7 @@ fn dispatch(
                                 is_tv_kiosk: false,
                             }),
                         )
-                        .map(|_| "/invites")
+                        .map(|_| "/invites".to_owned())
                     }
                     _ => Err(WebError::BadRequest("invite_id is required.".to_owned())),
                 },
@@ -4096,7 +4176,7 @@ fn dispatch(
                                 is_tv_kiosk: false,
                             }),
                         )
-                        .map(|_| "/canvas"),
+                        .map(|_| "/canvas".to_owned()),
                         Err(e) => Err(e),
                     }
                 }
@@ -4132,14 +4212,14 @@ fn dispatch(
                             is_tv_kiosk: false,
                         }),
                     )
-                    .map(|_| "/invites")
+                    .map(|_| "/invites".to_owned())
                 }
                 _ => Err(WebError::BadRequest(
                     "Unknown Roam mutation route.".to_owned(),
                 )),
             };
             match redirect_to {
-                Ok(dest) => HttpResponse::see_other(dest),
+                Ok(dest) => HttpResponse::see_other(&dest),
                 Err(err) => HttpResponse::err_html(cfg.egress, &err),
             }
         }

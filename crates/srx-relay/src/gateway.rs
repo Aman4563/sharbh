@@ -2207,6 +2207,9 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/roam/invites/revoke") => {
             Some((rpc_kind::CMD_ROAM_INVITE_REVOKE, req.body.clone()))
         }
+        ("POST", "/api/v1/roam/invites/redeem") => {
+            Some((rpc_kind::CMD_ROAM_ROLE_SET, req.body.clone()))
+        }
         ("POST", "/api/v1/roam/presence") => {
             Some((rpc_kind::CMD_ROAM_PRESENCE_SYNC, req.body.clone()))
         }
@@ -4783,6 +4786,11 @@ mod opencode_tests {
                 "POST",
                 "/api/v1/roam/invites/revoke",
                 rpc_kind::CMD_ROAM_INVITE_REVOKE,
+            ),
+            (
+                "POST",
+                "/api/v1/roam/invites/redeem",
+                rpc_kind::CMD_ROAM_ROLE_SET,
             ),
             (
                 "POST",

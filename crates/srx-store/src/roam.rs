@@ -6,7 +6,7 @@ use srx_kernel::KernelError;
 use srx_proto::{
     RoamCanvasOpDto, RoamCanvasTool, RoamInboxItemDto, RoamInheritMode, RoamInviteDto,
     RoamMessageHitDto, RoamOnboardingDto, RoamPlaceDto, RoamPlaceKind, RoamPlaceMoveResp,
-    RoamRequestKind, RoamRole, RoamThingDto, RoamThingKind,
+    RoamRequestKind, RoamRole, RoamRoleSetResp, RoamThingDto, RoamThingKind,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -326,6 +326,86 @@ impl KernelStore {
             .map_err(|e| KernelError::Storage(format!("list_roam_invites query: {e}")))?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| KernelError::Storage(format!("list_roam_invites row: {e}")))
+    }
+
+    /// Atomically validates and redeems a scoped Invite link, incrementing `used_count`
+    /// and assigning the invite's scoped Place role inside one SQLite transaction.
+    pub fn redeem_roam_invite(
+        &self,
+        slug: &str,
+        principal_id: &str,
+        principal_kind: &str,
+        now_ns: i64,
+    ) -> Result<RoamRoleSetResp, KernelError> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| KernelError::Storage(format!("redeem_roam_invite tx: {e}")))?;
+        let row: Option<(String, String, u8, u32, u32, i64, Option<i64>)> = tx
+            .query_row(
+                "SELECT invite_id, scope_place_id, role_u8, max_uses, used_count, expires_ns, revoked_ns
+                 FROM roam_invites WHERE slug = ?1",
+                params![slug],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("redeem_roam_invite select: {e}")))?;
+        let Some((invite_id, scope_place_id, role_u8, max_uses, used_count, expires_ns, revoked_ns)) =
+            row
+        else {
+            return Err(KernelError::Storage(format!("Unknown invite slug: {slug}")));
+        };
+        if revoked_ns.is_some() {
+            return Err(KernelError::Storage("Invite has been revoked".to_owned()));
+        }
+        if expires_ns <= now_ns {
+            return Err(KernelError::Storage("Invite has expired".to_owned()));
+        }
+        if max_uses > 0 && used_count >= max_uses {
+            return Err(KernelError::Storage("Invite max uses reached".to_owned()));
+        }
+        let role = role_from_u8(role_u8);
+        if role == RoamRole::Admin {
+            return Err(KernelError::Storage(
+                "Invite links cannot grant Admin directly".to_owned(),
+            ));
+        }
+        tx.execute(
+            "UPDATE roam_invites SET used_count = used_count + 1 WHERE invite_id = ?1",
+            params![invite_id],
+        )
+        .map_err(|e| KernelError::Storage(format!("redeem_roam_invite update: {e}")))?;
+        tx.execute(
+            "INSERT INTO roam_place_roles (place_id, principal_id, principal_kind, role_u8, updated_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(place_id, principal_id) DO UPDATE SET
+               principal_kind = excluded.principal_kind,
+               role_u8 = excluded.role_u8,
+               updated_ns = excluded.updated_ns",
+            params![scope_place_id, principal_id, principal_kind, role as u8, now_ns],
+        )
+        .map_err(|e| KernelError::Storage(format!("redeem_roam_invite role: {e}")))?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("redeem_roam_invite commit: {e}")))?;
+        Ok(RoamRoleSetResp {
+            place_id: scope_place_id,
+            principal_id: principal_id.to_owned(),
+            role,
+            accepted: true,
+        })
     }
 
     pub fn set_roam_read_mark(

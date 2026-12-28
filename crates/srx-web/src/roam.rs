@@ -179,6 +179,22 @@ pub fn render_roam_plugins(plugins: &[srx_proto::RoamPluginRowDto], is_operator:
     let mut rows = String::new();
     for p in plugins {
         let state = format!("{:?}", p.verdict);
+        let source = format!("{:?}", p.source);
+        let mut notes_parts: Vec<String> = Vec::new();
+        if let Some(reason) = p.reason.as_deref().filter(|r| !r.trim().is_empty()) {
+            notes_parts.push(esc(reason));
+        }
+        for w in &p.warnings {
+            if !w.trim().is_empty() {
+                notes_parts.push(esc(w));
+            }
+        }
+        let notes = if notes_parts.is_empty() {
+            "—".to_owned()
+        } else {
+            notes_parts.join("; ")
+        };
+        let docs_link = format!("<a href=\"/roam/docs?doc={}\">Docs</a>", esc(&p.name));
         let action = if is_operator
             && !p.required
             && p.verdict != srx_proto::RoamPluginVerdict::Refused
@@ -199,7 +215,7 @@ pub fn render_roam_plugins(plugins: &[srx_proto::RoamPluginRowDto], is_operator:
             String::new()
         };
         rows.push_str(&format!(
-            "<tr><td><code>{}</code></td><td>{}</td><td>{state}</td><td>{}</td><td>{action}</td></tr>",
+            "<tr><td><code>{}</code></td><td>{}</td><td>{source}</td><td>{state}</td><td>{}</td><td>{notes}</td><td>{docs_link}</td><td>{action}</td></tr>",
             esc(&p.name),
             esc(&p.title),
             esc(&p.description)
@@ -214,17 +230,18 @@ pub fn render_roam_plugins(plugins: &[srx_proto::RoamPluginRowDto], is_operator:
         "Plugins",
         &format!(
             "<h1>Roam Plugins ({})</h1><p>Manifests are validated without executing plugin code.</p>{apply_form}\
-<table><thead><tr><th>Name</th><th>Title</th><th>State</th><th>Description</th><th>Action</th></tr></thead>\
+<table><thead><tr><th>Name</th><th>Title</th><th>Source</th><th>State</th><th>Description</th><th>Notes</th><th>Docs</th><th>Action</th></tr></thead>\
 <tbody>{rows}</tbody></table>",
             plugins.len()
         ),
     )
 }
 
-/// Renders `GET /places` with live `srxd` places/things data.
+/// Renders `GET /places` with live `srxd` places/things data and inherited Thing resolution.
 pub fn render_roam_places_live(
     show_all_things: bool,
     include_archived: bool,
+    selected_place: &str,
     places: &[srx_proto::RoamPlaceDto],
     things: &[srx_proto::RoamThingDto],
 ) -> String {
@@ -271,24 +288,30 @@ pub fn render_roam_places_live(
             )
         };
         place_list.push_str(&format!(
-            "<li><code>{}</code> — {} {}{controls}</li>",
-            esc(&p.place_id),
+            "<li><a href=\"/places?place={id}&amp;all=1\"><code>{id}</code></a> — {} {}{controls}</li>",
             esc(&p.title),
-            if p.archived { "[archived]" } else { "" }
+            if p.archived { "[archived]" } else { "" },
+            id = esc(&p.place_id)
         ));
     }
     if place_list.is_empty() {
-        place_list.push_str("<li><code>global</code> — Global (inherited defaults)</li>");
+        place_list.push_str("<li><a href=\"/places?place=global&amp;all=1\"><code>global</code></a> — Global (inherited defaults)</li>");
     }
+    let resolved = srx_kit::roam::resolve_inherited_things(places, things, selected_place);
     let mut thing_list = String::new();
-    for t in things {
+    for rt in &resolved {
+        let inherited = rt
+            .inherited_from
+            .as_deref()
+            .map(|pid| format!(" [inherited from {}]", esc(pid)))
+            .unwrap_or_default();
         thing_list.push_str(&format!(
-            "<li><code>{}</code> [<code>{}</code>] — {} ({:?}, {:?})</li>",
-            esc(&t.thing_id),
-            esc(&t.place_id),
-            esc(&t.title),
-            t.kind,
-            t.inherit_mode
+            "<li><code>{}</code> [<code>{}</code>] — {} ({:?}, {:?}){inherited}</li>",
+            esc(&rt.thing.thing_id),
+            esc(&rt.thing.place_id),
+            esc(&rt.thing.title),
+            rt.thing.kind,
+            rt.thing.inherit_mode
         ));
     }
     if thing_list.is_empty() {
@@ -297,7 +320,7 @@ pub fn render_roam_places_live(
     page_shell(
         "Places",
         &format!(
-            "<h1>Places &amp; Things</h1><p>View: <strong>{mode_lbl}</strong> · {} thing(s)</p>\
+            "<h1>Places &amp; Things</h1><p>View: <strong>{mode_lbl}</strong> · Place: <code>{}</code> · {} effective thing(s)</p>\
 <p><a href=\"/places?all=1\">Show all things</a> | <a href=\"/places\">Content only</a> | {archive_nav}</p>\
 <section><h2>Create Place</h2>\
 <form method=\"post\" action=\"/places/create\"><label>New Place <input name=\"title\" required></label>\
@@ -320,9 +343,10 @@ pub fn render_roam_places_live(
 <option value=\"a2a_policy\">A2aPolicy</option>\
 </select></label>\
 <button type=\"submit\">Create Thing</button></form></section>\
-<section><h2>Things ({})</h2><ul>{thing_list}</ul></section>",
-            things.len(),
-            things.len()
+<section><h2>Effective Things ({})</h2><ul>{thing_list}</ul></section>",
+            esc(selected_place),
+            resolved.len(),
+            resolved.len()
         ),
     )
 }
@@ -397,7 +421,19 @@ pub fn render_roam_inbox_live(items: &[srx_proto::RoamInboxItemDto]) -> String {
         "Inbox",
         &format!(
             "<h1>Unified Request Inbox</h1><p>Pending requests: <strong>{pending}</strong></p>\
-<p>Agent Admin elevations require explicit human ApprovalReceipt.</p><ul>{html}</ul>"
+<p>Agent Admin elevations require explicit human ApprovalReceipt.</p>\
+<section><h2>New Inbox Request</h2>\
+<form method=\"post\" action=\"/inbox/create\">\
+<label>Title <input name=\"title\" required></label>\
+<label>Kind <select name=\"kind\">\
+<option value=\"question\" selected>Question</option>\
+<option value=\"elevation\">Elevation</option>\
+<option value=\"make_thing\">MakeThing</option>\
+<option value=\"sign_in\">SignIn</option>\
+</select></label>\
+<label>Place <input name=\"place_id\" value=\"global\"></label>\
+<button type=\"submit\">Create Request</button></form></section>\
+<ul>{html}</ul>"
         ),
     )
 }
@@ -540,10 +576,14 @@ pub fn render_roam_docs_live(resp: &srx_proto::RoamDocsResp, selected: &str) -> 
     } else {
         format!("<article><pre>{}</pre></article>", esc(&resp.body))
     };
+    let view_toggle = format!(
+        "<p><a href=\"/roam/docs?doc={id}&amp;outline=1\">Outline</a> | <a href=\"/roam/docs?doc={id}\">Full Doc</a></p>",
+        id = esc(selected)
+    );
     page_shell(
         "Docs",
         &format!(
-            "<h1>Roam Docs</h1><p>Active document: <code>{}</code></p>\
+            "<h1>Roam Docs</h1><p>Active document: <code>{}</code></p>{view_toggle}\
 <section><h2>Index ({})</h2><ul>{index}</ul></section>{heading_block}{body_block}",
             esc(selected),
             resp.docs.len()
@@ -555,14 +595,17 @@ pub fn render_roam_docs_live(resp: &srx_proto::RoamDocsResp, selected: &str) -> 
 pub fn render_roam_invite_landing(slug: &str, invite: Option<&srx_proto::RoamInviteDto>) -> String {
     let body = match invite {
         Some(inv) if inv.revoked_ns.is_none() => format!(
-            "<h1>Sharbh Invite</h1><p>Link: <code>/r/{}</code></p>\
+            "<h1>Sharbh Invite</h1><p>Link: <code>/r/{slug_e}</code></p>\
 <p>Place: <code>{}</code> · Role: <strong>{:?}</strong> · Uses: {}/{}</p>\
-<p>Invite links never grant Admin directly.</p>",
-            esc(slug),
+<p>Invite links never grant Admin directly.</p>\
+<form method=\"post\" action=\"/r/{slug_e}/redeem\">\
+<label>Principal <input name=\"principal_id\" required></label>\
+<button type=\"submit\">Accept Invite</button></form>",
             esc(&inv.scope_place_id),
             inv.role,
             inv.used_count,
-            inv.max_uses
+            inv.max_uses,
+            slug_e = esc(slug)
         ),
         Some(_) => format!(
             "<h1>Invite Revoked</h1><p>Link <code>/r/{}</code> is revoked.</p>",
@@ -624,6 +667,7 @@ mod roam_web_tests {
             render_roam_places_live(
                 true,
                 true,
+                "p-1",
                 &[srx_proto::RoamPlaceDto {
                     place_id: "p-1".to_owned(),
                     parent_id: Some("global".to_owned()),

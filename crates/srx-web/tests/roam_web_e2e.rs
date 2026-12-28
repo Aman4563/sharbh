@@ -257,6 +257,9 @@ mod unix_roam_web_e2e {
             p_page.body.contains("WebPlace"),
             "missing WebPlace in /places"
         );
+        let new_place_id = extract_first_between(&p_page.body, "/places?place=place-", "&amp;all=1")
+            .map(|s| format!("place-{s}"))
+            .unwrap_or_else(|| panic!("missing created place_id link in /places: {}", p_page.body));
 
         let t_post = call(
             &server,
@@ -277,6 +280,20 @@ mod unix_roam_web_e2e {
         assert!(
             t_page.body.contains("WebThing"),
             "missing WebThing in /places?all=1"
+        );
+        let inh_page = call(
+            &server,
+            addr,
+            "GET",
+            &format!("/places?place={new_place_id}&all=1"),
+            &auth_hdr,
+            "",
+        );
+        assert_zero_js(&inh_page, "/places inherited");
+        assert!(
+            inh_page.body.contains("[inherited from global]"),
+            "missing inherited Thing marker on {new_place_id}: {}",
+            inh_page.body
         );
 
         // 4. Canvas append -> visible, undo -> gone.
@@ -331,6 +348,27 @@ mod unix_roam_web_e2e {
         let landing = call(&server, addr, "GET", &format!("/r/{slug}"), &auth_hdr, "");
         assert_zero_js(&landing, "/r/<slug>");
 
+        let redeem = call(
+            &server,
+            addr,
+            "POST",
+            &format!("/r/{slug}/redeem"),
+            &form_hdr,
+            "principal_id=alice",
+        );
+        assert_eq!(redeem.status, 303, "redeem: {} {}", redeem.head, redeem.body);
+        assert_eq!(
+            location_header(&redeem.head),
+            Some(format!("/r/{slug}").as_str())
+        );
+        let landing_after = call(&server, addr, "GET", &format!("/r/{slug}"), &auth_hdr, "");
+        assert_zero_js(&landing_after, "/r/<slug> after redeem");
+        assert!(
+            landing_after.body.contains("Uses: 1/2"),
+            "expected Uses: 1/2 after redeem: {}",
+            landing_after.body
+        );
+
         let rev = call(
             &server,
             addr,
@@ -341,6 +379,37 @@ mod unix_roam_web_e2e {
         );
         assert_eq!(rev.status, 303);
         assert_eq!(location_header(&rev.head), Some("/invites"));
+
+        // 5b. Inbox create -> pending -> approve (submitted).
+        let in_create = call(
+            &server,
+            addr,
+            "POST",
+            "/inbox/create",
+            &form_hdr,
+            "title=Need+Web+Approval&kind=question&place_id=global",
+        );
+        assert_eq!(in_create.status, 303, "inbox/create: {} {}", in_create.head, in_create.body);
+        assert_eq!(location_header(&in_create.head), Some("/inbox"));
+        let in_page = call(&server, addr, "GET", "/inbox", &auth_hdr, "");
+        assert_zero_js(&in_page, "/inbox after create");
+        assert!(in_page.body.contains("Need Web Approval"));
+        let req_id = extract_first_between(&in_page.body, "name=\"request_id\" value=\"", "\"")
+            .unwrap_or_else(|| panic!("missing request_id in /inbox: {}", in_page.body))
+            .to_owned();
+        let in_ok = call(
+            &server,
+            addr,
+            "POST",
+            "/inbox/respond",
+            &form_hdr,
+            &format!("request_id={req_id}&decision=submitted"),
+        );
+        assert_eq!(in_ok.status, 303);
+        assert_eq!(location_header(&in_ok.head), Some("/inbox"));
+        let in_done = call(&server, addr, "GET", "/inbox", &auth_hdr, "");
+        assert_zero_js(&in_done, "/inbox after respond");
+        assert!(in_done.body.contains("(submitted)"));
 
         // 6. Onboarding step 0 + step 2 -> [done], reset=1 -> all [todo].
         for body in ["step=0", "step=2"] {
@@ -410,6 +479,12 @@ mod unix_roam_web_e2e {
         let apply = call(&server, addr, "POST", "/roam/plugins/apply", &form_hdr, "");
         assert_eq!(apply.status, 303);
         assert_eq!(location_header(&apply.head), Some("/roam/plugins"));
+        let plugins_page = call(&server, addr, "GET", "/roam/plugins", &auth_hdr, "");
+        assert_zero_js(&plugins_page, "/roam/plugins diagnostics");
+        assert!(
+            plugins_page.body.contains("/roam/docs?doc="),
+            "missing /roam/docs?doc= links in /roam/plugins"
+        );
 
         // 8. Handoff scrubs fake secret and /search finds marker without the secret.
         let ho = call(
