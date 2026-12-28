@@ -936,6 +936,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: aws-efs-csi-driver
+    name: AWS EFS CSI Driver
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/aws-efs-csi-driver/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/aws-efs-csi-driver
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: aws-load-balancer-controller
     name: AWS Load Balancer Controller
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -4920,6 +4932,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: helm-controller
+    name: Flux Helm Controller
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/helm-controller/README.md
+    local_checkout: null
+    upstream_repo: fluxcd/helm-controller
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: helm-diff
     name: helm-diff
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -6516,6 +6540,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: kustomize-controller
+    name: Flux Kustomize Controller
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/kustomize-controller/README.md
+    local_checkout: null
+    upstream_repo: fluxcd/kustomize-controller
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: kwok
     name: KWOK
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -7656,6 +7692,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: mongodb-exporter
+    name: MongoDB Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/mongodb-exporter/README.md
+    local_checkout: null
+    upstream_repo: percona/mongodb_exporter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: moonbit
     name: MoonBit
     track: Section 8D. AI-Specific & LLM-Native Programming Languages
@@ -8073,6 +8121,18 @@ sources:
     local_checkout: null
     upstream_repo: hashicorp/nomad
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: notification-controller
+    name: Flux Notification Controller
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/notification-controller/README.md
+    local_checkout: null
+    upstream_repo: fluxcd/notification-controller
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -9128,6 +9188,18 @@ sources:
     dossier_path: dossiers/perses/README.md
     local_checkout: null
     upstream_repo: perses/perses
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: pgbouncer-exporter
+    name: PgBouncer Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE verified)"
+    dossier_path: dossiers/pgbouncer-exporter/README.md
+    local_checkout: null
+    upstream_repo: prometheus-community/pgbouncer_exporter
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -10692,6 +10764,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: source-controller
+    name: Flux Source Controller
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/source-controller/README.md
+    local_checkout: null
+    upstream_repo: fluxcd/source-controller
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: spark
     name: Apache Spark
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -11076,6 +11160,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v1.58.0
     last_polled_at: 2026-12-20
+  - slug: systemd-exporter
+    name: systemd Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/systemd-exporter/README.md
+    local_checkout: null
+    upstream_repo: prometheus-community/systemd_exporter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: t3code
     name: T3 Code
     track: Section 2. Multi-Agent Orchestrators & Worktree Control Planes
@@ -37397,6 +37493,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 0c94b6761b19e6ab
+  - id: FEAT-AWS-EFS-CSI-DRIVER-001
+    kind: feature
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "EFS CSI controller & node DaemonSet (cmd/, pkg/)"
+    summary: "Manages Amazon EFS access points, NFSv4 mounts, TLS encryption-in-transit via efs-utils/stunnel, and dynamic ReadWriteMany provisioning."
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fa5b4c6c26364939
+  - id: FEAT-AWS-EFS-CSI-DRIVER-002
+    kind: feature
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Independent Helm chart packaging (charts/, deploy/)"
+    summary: Releases driver v4.0.1 alongside chart helm-chart-aws-efs-csi-driver-5.0.1.
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 94ef08f54ceb50fb
+  - id: FEAT-AWS-EFS-CSI-DRIVER-003
+    kind: feature
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Changelog history (CHANGELOG-4.x.md, CHANGELOG-3.x.md, DEVELOPMENT.md)"
+    summary: Tracks major driver changes across four major series.
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aff80607ef0f59f9
+  - id: FEAT-AWS-EFS-CSI-DRIVER-004
+    kind: feature
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Operational runbooks (troubleshooting/, examples/, docs/)"
+    summary: "Documents mount-target, IAM, access-point, and NFS debugging workflows."
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 63964b2f6fc0de5b
+  - id: FEAT-AWS-EFS-CSI-DRIVER-005
+    kind: feature
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Integration test suite (test/, hack/)"
+    summary: "Covers dynamic provisioning, encryption-in-transit, and multi-pod mount scenarios."
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fcb18fce50faee01
+  - id: FEAT-AWS-EFS-CSI-DRIVER-006
+    kind: feature
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Third-party notice tracking (THIRD-PARTY, OWNERS, SECURITY_CONTACTS)"
+    summary: Records dependency attributions and Kubernetes SIG Storage contacts.
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 16736433f4e28972
+  - id: FEAT-AWS-EFS-CSI-DRIVER-007
+    kind: feature
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: 2026 security hardening wave
+    summary: "Three published advisories in 2026 targeted mount-option injection (CVE-2026-103505, CVE-2026-6437) and access-point ownership validation (CVE-2026-85781)."
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 071a45db612fed05
+  - id: FEAT-AWS-EFS-CSI-DRIVER-008
+    kind: feature
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Very low open backlog (8 open issues across 807 stars)
+    summary: Rapid triage on active v4.x releases.
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 90993b3efd9bf61c
+  - id: FEAT-AWS-EFS-CSI-DRIVER-009
+    kind: feature
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security contact layout
+    summary: "Ships SECURITY_CONTACTS and GitHub securityPolicyUrl, without a root SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6b4f560a363d5ae6
+  - id: FEAT-AWS-EFS-CSI-DRIVER-010
+    kind: feature
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements aws-ebs-csi-driver, external-provisioner, & node-driver-registrar"
+    summary: Adds ReadWriteMany shared storage beside AWS EBS block volumes.
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fcb9989e4a982997
+  - id: FEAT-AWS-EFS-CSI-DRIVER-011
+    kind: feature
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 AWS EFS CSI Driver strictly as an optional external AWS storage Interop target pinned to patched v4.0.1+ (ADR-0...
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5e4aba26ca55a090
+  - id: FEAT-AWS-EFS-CSI-DRIVER-012
+    kind: feature
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the official Apache-2.0 Amazon EFS CSI driver (v4.0.1, 807 stars, 622 forks, 8..."
+    summary: "Provides the official Apache-2.0 Amazon EFS CSI driver (v4.0.1, 807 stars, 622 forks, 8 issues) with SECURITY_CONTACTS, paired Helm chart 5.0.1, and active patching of three 202..."
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L200
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 980de8b4d62db701
   - id: FEAT-AWS-LOAD-BALANCER-CONTROLLER-001
     kind: feature
     source_slug: aws-load-balancer-controller
@@ -138637,6 +138973,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 9aaaf90ab24c38de
+  - id: FEAT-HELM-CONTROLLER-001
+    kind: feature
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "HelmRelease CRD reconciliation (api/, internal/)"
+    summary: "Converts declarative HelmRelease specs into automated Helm installs, upgrades, rollbacks, and drift correction."
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eae2af72692f5676
+  - id: FEAT-HELM-CONTROLLER-002
+    kind: feature
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Source integration
+    summary: Consumes chart artifacts fetched and verified by source-controller (v1.10.3).
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3c4fc2379f143a49
+  - id: FEAT-HELM-CONTROLLER-003
+    kind: feature
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Drift detection & remediation
+    summary: Detects live cluster drift against desired Helm state and triggers configured retry or rollback strategies.
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 79286d02cbb68bcb
+  - id: FEAT-HELM-CONTROLLER-004
+    kind: feature
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-tenancy impersonation (config/)
+    summary: Reconciles releases under specified serviceAccountName identities instead of universal cluster-admin.
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0aeacaed94af7fb3
+  - id: FEAT-HELM-CONTROLLER-005
+    kind: feature
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Test & build harness (tests/, hack/, Makefile, PROJECT)"
+    summary: Kubebuilder-layout operator with controller integration tests.
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 96596d6c82deccb5
+  - id: FEAT-HELM-CONTROLLER-006
+    kind: feature
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Release automation (.goreleaser.yaml, Dockerfile)"
+    summary: Builds multi-arch static Go binaries and container images.
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 65ded8d858fa703e
+  - id: FEAT-HELM-CONTROLLER-007
+    kind: feature
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Flux governance (DCO, MAINTAINERS, DEVELOPMENT.md, AGENTS.md)"
+    summary: Follows CNCF Graduated Flux DCO sign-off practices.
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 195ba0438641386f
+  - id: FEAT-HELM-CONTROLLER-008
+    kind: feature
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Rapid GA cadence (v1.7.3, v1.7.2, v1.7.1, v1.7.0, v1.6.5)"
+    summary: Five releases shipped across ten weeks through December 2026.
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 55de19605adfd54d
+  - id: FEAT-HELM-CONTROLLER-009
+    kind: feature
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security contact layout
+    summary: "Uses fluxcd org securityPolicyUrl, without a root SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 94effdc60c522ac2
+  - id: FEAT-HELM-CONTROLLER-010
+    kind: feature
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements flux, helm, source-controller, & kustomize-controller"
+    summary: Core Helm delivery engine in Flux GitOps stacks.
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0e53efe4c3cc3c8e
+  - id: FEAT-HELM-CONTROLLER-011
+    kind: feature
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Flux Helm Controller strictly as an optional external GitOps Interop controller (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c422faebe5333c44
+  - id: FEAT-HELM-CONTROLLER-012
+    kind: feature
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the core Apache-2.0 Flux Helm reconciliation engine (v1.7.3, 517 stars, 226 fo..."
+    summary: "Provides the core Apache-2.0 Flux Helm reconciliation engine (v1.7.3, 517 stars, 226 forks, 70 issues) with DCO, automated drift remediation, rapid GA releases, and zero publish..."
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f3417380f0871f8e
   - id: FEAT-HELM-DIFF-001
     kind: feature
     source_slug: helm-diff
@@ -173917,6 +174493,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3127ef465e24f753
+  - id: FEAT-KUSTOMIZE-CONTROLLER-001
+    kind: feature
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kustomization CRD reconciliation (api/, internal/)"
+    summary: "Builds, validates, health-checks, applies, and prunes Kubernetes manifests fetched from source-controller."
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31da490c239a13bd
+  - id: FEAT-KUSTOMIZE-CONTROLLER-002
+    kind: feature
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "SOPS/age secret decryption (internal/, config/)"
+    summary: Decrypts encrypted manifest secrets in memory before server-side apply using scoped keys.
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2ad1da85737df507
+  - id: FEAT-KUSTOMIZE-CONTROLLER-003
+    kind: feature
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Server-side apply & pruning
+    summary: "Uses Kubernetes SSA to detect drift, resolve field ownership, and garbage-collect deleted resources."
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 951ac5c9e72351fc
+  - id: FEAT-KUSTOMIZE-CONTROLLER-004
+    kind: feature
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-tenancy impersonation
+    summary: Executes applies under explicit serviceAccountName identities to isolate tenant namespaces.
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f0996dec9a6ee7e8
+  - id: FEAT-KUSTOMIZE-CONTROLLER-005
+    kind: feature
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Test & build harness (tests/, hack/, Makefile, PROJECT)"
+    summary: Kubebuilder-layout operator with integration tests.
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fa884fe3e3ac58bc
+  - id: FEAT-KUSTOMIZE-CONTROLLER-006
+    kind: feature
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Release automation (.goreleaser.yaml, Dockerfile)"
+    summary: Builds multi-arch static Go binaries and container images.
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bb7b90c1acb40b11
+  - id: FEAT-KUSTOMIZE-CONTROLLER-007
+    kind: feature
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Flux governance (DCO, MAINTAINERS, DEVELOPMENT.md, AGENTS.md)"
+    summary: Follows CNCF Graduated Flux DCO practices.
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2b3da657a1f1299e
+  - id: FEAT-KUSTOMIZE-CONTROLLER-008
+    kind: feature
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Lockstep GA cadence (v1.10.3, v1.10.2, v1.10.1, v1.10.0, v1.9.6)"
+    summary: Five releases shipped across ten weeks matching source-controller.
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0587e7e6e9d06407
+  - id: FEAT-KUSTOMIZE-CONTROLLER-009
+    kind: feature
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security contact layout
+    summary: "Uses fluxcd org securityPolicyUrl, without a root SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c75d3cc1499dc2b5
+  - id: FEAT-KUSTOMIZE-CONTROLLER-010
+    kind: feature
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements flux, kustomize, source-controller, & helm-controller"
+    summary: Core YAML delivery engine inside Flux GitOps platforms.
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a7d95d4dfe5e8eb3
+  - id: FEAT-KUSTOMIZE-CONTROLLER-011
+    kind: feature
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Flux Kustomize Controller strictly as an optional external GitOps Interop engine (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9cdae1dae6693bd7
+  - id: FEAT-KUSTOMIZE-CONTROLLER-012
+    kind: feature
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers the core Apache-2.0 Flux YAML reconciliation engine (v1.10.3, 291 stars, 262 f..."
+    summary: "Delivers the core Apache-2.0 Flux YAML reconciliation engine (v1.10.3, 291 stars, 262 forks, 68 issues) with server-side apply, SOPS/age decryption, DCO, and active December 202..."
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fb006357a60a65c2
   - id: FEAT-KWOK-001
     kind: feature
     source_slug: kwok
@@ -202117,6 +202933,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: acaa19c8dc5823e2
+  - id: FEAT-MONGODB-EXPORTER-001
+    kind: feature
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Collector framework (exporter/, internal/)"
+    summary: "Scrapes MongoDB diagnostic commands (serverStatus, replica-set state, sharding, WiredTiger, and index/collection stats) into Prometheus metrics."
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5c9c785ca212ef02
+  - id: FEAT-MONGODB-EXPORTER-002
+    kind: feature
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Entrypoint & tests (main.go, main_test.go, test-setup/)"
+    summary: "Handles URI flags, TLS, authentication options, and reproducible MongoDB test harnesses."
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1a9ad72fca62fdaf
+  - id: FEAT-MONGODB-EXPORTER-003
+    kind: feature
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Flag & metric catalog (REFERENCE.md, docs/)"
+    summary: "Documents supported CLI flags, collector switches, and exported metric definitions."
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e871821f65dac0cb
+  - id: FEAT-MONGODB-EXPORTER-004
+    kind: feature
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Local compose & build tooling (docker-compose.yml, Dockerfile, Makefile, tools/)"
+    summary: Supports multi-version MongoDB verification and container image builds.
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a979c6b70c62fa89
+  - id: FEAT-MONGODB-EXPORTER-005
+    kind: feature
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Release automation (.goreleaser.yml, CHANGELOG, VERSION)"
+    summary: Publishes cross-platform static Go binaries and tracked release notes.
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c3e5ed66f50f0350
+  - id: FEAT-MONGODB-EXPORTER-006
+    kind: feature
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Static analysis (.golangci.yml)
+    summary: Enforces Go linting standards across collector packages.
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 729a688c71e96ab1
+  - id: FEAT-MONGODB-EXPORTER-007
+    kind: feature
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Monthly 2026 cadence (v0.56.0, v0.55.0, v0.54.0, v0.53.0, v0.52.0)"
+    summary: "Five releases shipped inside five months through December 2026, with commits pushed 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4f14c17e650dd8de
+  - id: FEAT-MONGODB-EXPORTER-008
+    kind: feature
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Healthy issue ratio (34 open issues across 1,367 stars)"
+    summary: Active maintenance backed by Percona engineering.
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 51115d3d58c3a7b6
+  - id: FEAT-MONGODB-EXPORTER-009
+    kind: feature
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing repo-local security pointer
+    summary: "No root SECURITY.md observed and securityPolicyUrl: null."
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 574465c205dce35d
+  - id: FEAT-MONGODB-EXPORTER-010
+    kind: feature
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements mongodb, prometheus, postgres-exporter, mysqld-exporter, & redis-exporter"
+    summary: Completes database exporter coverage inside Prometheus platforms.
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 38dbcd3e10bbe8b5
+  - id: FEAT-MONGODB-EXPORTER-011
+    kind: feature
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 MongoDB Exporter strictly as an optional external database telemetry Interop daemon (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 94b6281eabdf4281
+  - id: FEAT-MONGODB-EXPORTER-012
+    kind: feature
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Delivers the widely adopted Apache-2.0 Percona MongoDB Prometheus exporter (v0.56.0, 1,..."
+    summary: "Delivers the widely adopted Apache-2.0 Percona MongoDB Prometheus exporter (v0.56.0, 1,367 stars, 474 forks, 34 issues) with REFERENCE.md, monthly 2026 releases, and zero publis..."
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c996af80200b3994
   - id: FEAT-MOONBIT-001
     kind: feature
     source_slug: moonbit
@@ -212277,6 +213333,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 4846620f61fac4c9
+  - id: FEAT-NOTIFICATION-CONTROLLER-001
+    kind: feature
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Alert & Provider CRDs (api/, internal/)"
+    summary: "Routes Flux reconciliation events to Slack, Teams, GitHub commit statuses, generic webhooks, and observability sinks."
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2c0afad63e9380fb
+  - id: FEAT-NOTIFICATION-CONTROLLER-002
+    kind: feature
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Inbound webhook Receiver CRD
+    summary: "Accepts signed external webhook calls (GitHub, GitLab, GCR, Docker Hub) to trigger immediate Flux reconciliation without waiting for poll intervals."
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d70efca0b2f5c23f
+  - id: FEAT-NOTIFICATION-CONTROLLER-003
+    kind: feature
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Event aggregation (internal/, config/)"
+    summary: "Deduplicates and forwards Kubernetes events emitted by source-controller, kustomize-controller, and helm-controller."
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ba13fd70c69c9af8
+  - id: FEAT-NOTIFICATION-CONTROLLER-004
+    kind: feature
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Test & build harness (tests/, hack/, Makefile, PROJECT)"
+    summary: Kubebuilder-layout operator with webhook and provider test suites.
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e875fbd4968dccbe
+  - id: FEAT-NOTIFICATION-CONTROLLER-005
+    kind: feature
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Release automation (.goreleaser.yaml, Dockerfile)"
+    summary: Publishes multi-arch static Go binaries and container images.
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4762147d49ec9f3b
+  - id: FEAT-NOTIFICATION-CONTROLLER-006
+    kind: feature
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Flux governance (DCO, MAINTAINERS, DEVELOPMENT.md, AGENTS.md)"
+    summary: Follows CNCF Graduated Flux DCO sign-off practices.
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fa4d3b8f7edad098
+  - id: FEAT-NOTIFICATION-CONTROLLER-007
+    kind: feature
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Lockstep GA cadence (v1.10.2, v1.10.1, v1.10.0, v1.9.4, v1.9.3)"
+    summary: Five releases across four months synchronized with core Flux controllers.
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 62e80536f502847d
+  - id: FEAT-NOTIFICATION-CONTROLLER-008
+    kind: feature
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Recent advisory (CVE-2026-40109, low, 2026-04-09)"
+    summary: Missing email validation on GCR Receiver allowed unauthorized reconciliation triggers.
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 03ef9c4e3ba63294
+  - id: FEAT-NOTIFICATION-CONTROLLER-009
+    kind: feature
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security contact layout
+    summary: "Uses fluxcd org securityPolicyUrl, without a root SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e27178247ad39743
+  - id: FEAT-NOTIFICATION-CONTROLLER-010
+    kind: feature
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements flux, flagger, source-controller, & kustomize-controller"
+    summary: Completes event-driven feedback loops in Flux GitOps platforms.
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 59697faebcb0fe0f
+  - id: FEAT-NOTIFICATION-CONTROLLER-011
+    kind: feature
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Flux Notification Controller strictly as an optional external webhook/alert Interop controller (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 08dc569c747db8cd
+  - id: FEAT-NOTIFICATION-CONTROLLER-012
+    kind: feature
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the core Apache-2.0 Flux event/webhook controller (v1.10.2, 182 stars, 191 forks..."
+    summary: "Offers the core Apache-2.0 Flux event/webhook controller (v1.10.2, 182 stars, 191 forks, 53 issues) with broad provider sinks, DCO, and active patching of CVE-2026-40109."
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9b725bb70234ac52
   - id: FEAT-NOVA-001
     kind: feature
     source_slug: nova
@@ -241277,6 +242573,226 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 869b6c468c77e9cd
+  - id: FEAT-PGBOUNCER-EXPORTER-001
+    kind: feature
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "PgBouncer admin collector (collector.go, struct.go)"
+    summary: "Executes read-only SHOW commands (POOLS, STATS, DATABASES, LISTS, VERSION) against the virtual pgbouncer database."
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9a66f66405c1600f
+  - id: FEAT-PGBOUNCER-EXPORTER-002
+    kind: feature
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exporter entrypoint (pgbouncer_exporter.go)
+    summary: "Parses connection string, scrape timeout, and HTTP flags while registering Prometheus collectors."
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bb8bde8333d225bb
+  - id: FEAT-PGBOUNCER-EXPORTER-003
+    kind: feature
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Unit tests & fixtures (collector_test.go, pgbouncer.ini, docker-compose.yml)"
+    summary: Validates response parsing across PgBouncer configurations in reproducible local tests.
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9146b9dc909eca93
+  - id: FEAT-PGBOUNCER-EXPORTER-004
+    kind: feature
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Standard Prometheus pipeline (.promu.yml, Makefile, Makefile.common, VERSION, Dockerfile)"
+    summary: Builds static Go binaries and containers under prometheus-community.
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b227c056b732c907
+  - id: FEAT-PGBOUNCER-EXPORTER-005
+    kind: feature
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Quality gates (.golangci.yml, .yamllint)"
+    summary: Enforces Go linting and YAML checks across commits.
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 026165142e02f6f1
+  - id: FEAT-PGBOUNCER-EXPORTER-006
+    kind: feature
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Governance & security (MAINTAINERS.md, SECURITY.md)"
+    summary: Publishes official Prometheus community ownership and vulnerability disclosure policy.
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cf5ea1140c5a28ff
+  - id: FEAT-PGBOUNCER-EXPORTER-007
+    kind: feature
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active 2026 release pace (v0.12.1, v0.12.0, v0.11.1)"
+    summary: "Three releases shipped across the first half of 2026, with commits pushed 2026-12-17."
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3b4dfcd2cb0ff6be
+  - id: FEAT-PGBOUNCER-EXPORTER-008
+    kind: feature
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Low open backlog (12 open issues across 212 stars)
+    summary: Compact single-purpose exporter with clean scope.
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bccbd944c9eeabe7
+  - id: FEAT-PGBOUNCER-EXPORTER-009
+    kind: feature
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements postgres-exporter, prometheus, mysqld-exporter, & redis-exporter"
+    summary: Completes PostgreSQL pooling visibility alongside database exporters.
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 26f0d97b603c6046
+  - id: FEAT-PGBOUNCER-EXPORTER-010
+    kind: feature
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies MIT PgBouncer Exporter strictly as an optional external database-pool telemetry Interop daemon (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 061b61b56203c104
+  - id: FEAT-PGBOUNCER-EXPORTER-011
+    kind: feature
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the clean MIT Prometheus community PgBouncer exporter (v0.12.1, 212 stars, 76 ..."
+    summary: "Provides the clean MIT Prometheus community PgBouncer exporter (v0.12.1, 212 stars, 76 forks, 12 issues) with SECURITY.md, collector_test.go, and zero published advisories."
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7d89ea63410ee1e4
   - id: FEAT-PGLITE-001
     kind: feature
     source_slug: pglite
@@ -280637,6 +282153,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 59e101171db16f93
+  - id: FEAT-SOURCE-CONTROLLER-001
+    kind: feature
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Unified source CRDs (api/, internal/)"
+    summary: "Reconciles GitRepository, OCIRepository, HelmRepository, HelmChart, and Bucket objects into immutable checksum-verified tarballs."
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ef68876cfb98520d
+  - id: FEAT-SOURCE-CONTROLLER-002
+    kind: feature
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Artifact verification
+    summary: Checks OpenPGP Git signatures and Cosign/OCI signatures before publishing artifacts to downstream controllers.
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d66810ffd5801be8
+  - id: FEAT-SOURCE-CONTROLLER-003
+    kind: feature
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Central upstream hub
+    summary: Feeds verified artifacts to kustomize-controller (v1.10.3) and helm-controller (v1.7.3) and emits events to notification-controller.
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ff7205ed3da552b6
+  - id: FEAT-SOURCE-CONTROLLER-004
+    kind: feature
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Storage server & caching
+    summary: Buffers fetched tarballs on controller disk/PVC and exposes signed internal HTTP artifact URLs.
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 17dc10f114cc944a
+  - id: FEAT-SOURCE-CONTROLLER-005
+    kind: feature
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Test & build harness (tests/, hack/, Makefile, PROJECT)"
+    summary: Kubebuilder-layout operator with extensive source-adapter tests.
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 22ae371cdc5954e8
+  - id: FEAT-SOURCE-CONTROLLER-006
+    kind: feature
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Release automation (.goreleaser.yaml, Dockerfile)"
+    summary: Builds multi-arch static Go binaries and container images.
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a270311acfb9e355
+  - id: FEAT-SOURCE-CONTROLLER-007
+    kind: feature
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Flux governance (DCO, MAINTAINERS, DEVELOPMENT.md, AGENTS.md)"
+    summary: Follows CNCF Graduated Flux DCO sign-off practices.
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3e5ab21bd0bffcba
+  - id: FEAT-SOURCE-CONTROLLER-008
+    kind: feature
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Lockstep GA cadence (v1.10.3, v1.10.2, v1.10.1, v1.10.0, v1.9.6)"
+    summary: Five releases across ten weeks matching kustomize-controller.
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e77217c371768963
+  - id: FEAT-SOURCE-CONTROLLER-009
+    kind: feature
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active advisory history (CVE-2026-47680, CVE-2024-31216)"
+    summary: Path-traversal and Azure SAS log-leak advisories underscore strict artifact-handling scrutiny.
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d430a587204f1c14
+  - id: FEAT-SOURCE-CONTROLLER-010
+    kind: feature
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security contact layout
+    summary: "Uses fluxcd org securityPolicyUrl, without a root SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 73a61e7b743391c9
+  - id: FEAT-SOURCE-CONTROLLER-011
+    kind: feature
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Flux Source Controller strictly as an optional external GitOps artifact Interop controller (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 537a17d14dc42f43
+  - id: FEAT-SOURCE-CONTROLLER-012
+    kind: feature
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides the core Apache-2.0 Flux artifact-fetching hub (v1.10.3, 286 stars, 274 forks,..."
+    summary: "Provides the core Apache-2.0 Flux artifact-fetching hub (v1.10.3, 286 stars, 274 forks, 90 issues) with PGP/Cosign verification, DCO, and active patching of CVE-2026-47680 and C..."
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f9328b2d5a42ea45
   - id: FEAT-SPARK-001
     kind: feature
     source_slug: spark
@@ -290817,6 +292573,226 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3b4cd37102a80c84
+  - id: FEAT-SYSTEMD-EXPORTER-001
+    kind: feature
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: D-Bus systemd collector (systemd/)
+    summary: "Connects to the host systemd D-Bus socket to export unit state, restart counts, memory, and file-descriptor metrics."
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ff784b0f3007a091
+  - id: FEAT-SYSTEMD-EXPORTER-002
+    kind: feature
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Entrypoint & flag filtering (main.go)
+    summary: "Configures unit include/exclude regexes, optional collectors, and HTTP scrape listeners."
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c7a01d59f5010b23
+  - id: FEAT-SYSTEMD-EXPORTER-003
+    kind: feature
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container & unit examples (examples/, Dockerfile, test_image.sh)"
+    summary: Provides sample deployment manifests and container smoke checks.
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6b7f48c9c3d19b99
+  - id: FEAT-SYSTEMD-EXPORTER-004
+    kind: feature
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Standard Prometheus pipeline (.promu.yml, Makefile, Makefile.common, VERSION)"
+    summary: Matches upstream prometheus-community build tooling.
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 74a65a22ce6628bd
+  - id: FEAT-SYSTEMD-EXPORTER-005
+    kind: feature
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Quality gates (.golangci.yml, .yamllint)"
+    summary: Enforces Go linting and YAML checks across commits.
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9c743c61a01748db
+  - id: FEAT-SYSTEMD-EXPORTER-006
+    kind: feature
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Governance & security (MAINTAINERS.md, SECURITY.md)"
+    summary: Official Prometheus community ownership and vulnerability disclosure policy.
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c73e0ba2e1a54a11
+  - id: FEAT-SYSTEMD-EXPORTER-007
+    kind: feature
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Renamed legacy alias (povilasv/systemd_exporter)
+    summary: Redirects cleanly to prometheus-community/systemd_exporter.
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dfc39e593e8795c3
+  - id: FEAT-SYSTEMD-EXPORTER-008
+    kind: feature
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Slow release tag cadence (v0.7.0 on 2025-03-14)
+    summary: ~21 months since the latest release tag despite commits on 2026-12-17.
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 93c916b64e393ba4
+  - id: FEAT-SYSTEMD-EXPORTER-009
+    kind: feature
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Complements prometheus, node-exporter, & smartctl-exporter"
+    summary: Extends Linux host monitoring alongside node-exporter (which also offers a built-in basic systemd collector).
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eddcdead37960fe5
+  - id: FEAT-SYSTEMD-EXPORTER-010
+    kind: feature
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 systemd Exporter strictly as an optional Linux host observability Interop daemon (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fd385a4cbc9288c6
+  - id: FEAT-SYSTEMD-EXPORTER-011
+    kind: feature
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a focused Apache-2.0 Prometheus systemd exporter (v0.7.0, 422 stars, 59 forks, 2..."
+    summary: "Offers a focused Apache-2.0 Prometheus systemd exporter (v0.7.0, 422 stars, 59 forks, 29 issues) with SECURITY.md, active December 2026 pushes, and zero published advisories."
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31217024fe005cb8
   - id: FEAT-T3CODE-001
     kind: feature
     source_slug: t3code
@@ -341577,6 +343553,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: af652dd371006561
+  - id: PAIN-AWS-EFS-CSI-DRIVER-001
+    kind: pain-point
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: EFS ReadWriteMany vs. EBS block storage
+    summary: "Enables multi-pod shared POSIX storage across AZs, trading higher NFS latency, throughput tuning, and mount-option attack surface (v4.0.1)."
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fae20d2b0fd677ea
+  - id: PAIN-AWS-EFS-CSI-DRIVER-002
+    kind: pain-point
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go driver vs. pure Rust
+    summary: "Official AWS/Kubernetes SIG driver, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bc263da45415dac6
+  - id: PAIN-AWS-EFS-CSI-DRIVER-003
+    kind: pain-point
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cloud storage drivers out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L109
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 58cc7aac348c4fa8
+  - id: PAIN-AWS-EFS-CSI-DRIVER-004
+    kind: pain-point
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Passing unsanitized user-controlled fields directly into privileged host mount invocati...
+    summary: Passing unsanitized user-controlled fields directly into privileged host mount invocations.
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 81ccdbdeceb8511f
+  - id: PAIN-AWS-EFS-CSI-DRIVER-005
+    kind: pain-point
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing multi-tenant pods to attach unverified external storage access points.
+    summary: Allowing multi-tenant pods to attach unverified external storage access points.
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31ca3bebabc38f27
+  - id: PAIN-AWS-EFS-CSI-DRIVER-006
+    kind: pain-point
+    source_slug: aws-efs-csi-driver
+    source_name: AWS EFS CSI Driver
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding cloud CSI drivers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding cloud CSI drivers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/aws-efs-csi-driver/README.md#L212
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1352eba30f318555
   - id: PAIN-AWS-LOAD-BALANCER-CONTROLLER-001
     kind: pain-point
     source_slug: aws-load-balancer-controller
@@ -396717,6 +398813,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a1e42be4be96737b
+  - id: PAIN-HELM-CONTROLLER-001
+    kind: pain-point
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Declarative helm-controller vs. imperative helm CLI
+    summary: "Adds continuous drift healing, automated retries, and GitOps auditability, adding an in-cluster controller holding Helm release secrets (v1.7.3)."
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a90081a2dd0fdf60
+  - id: PAIN-HELM-CONTROLLER-002
+    kind: pain-point
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go controller vs. pure Rust
+    summary: "Official CNCF Flux component, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e102de12623d328e
+  - id: PAIN-HELM-CONTROLLER-003
+    kind: pain-point
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps GitOps controllers out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 430132268697964a
+  - id: PAIN-HELM-CONTROLLER-004
+    kind: pain-point
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Running multi-tenant release controllers without enforced serviceAccountName impersonat...
+    summary: Running multi-tenant release controllers without enforced serviceAccountName impersonation.
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a911e7541d0a012c
+  - id: PAIN-HELM-CONTROLLER-005
+    kind: pain-point
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing cross-namespace Secret/source references silently by default.
+    summary: Allowing cross-namespace Secret/source references silently by default.
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b08d67979bdab082
+  - id: PAIN-HELM-CONTROLLER-006
+    kind: pain-point
+    source_slug: helm-controller
+    source_name: Flux Helm Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go GitOps controllers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go GitOps controllers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/helm-controller/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b7d992bdbfcf3133
   - id: PAIN-HELM-DIFF-001
     kind: pain-point
     source_slug: helm-diff
@@ -415537,6 +417753,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ca1540f3e95cdf75
+  - id: PAIN-KUSTOMIZE-CONTROLLER-001
+    kind: pain-point
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: kustomize-controller vs. imperative kubectl apply -k
+    summary: "Gains continuous server-side drift reconciliation and pruning, adding standing cluster privileges and decryption key management (v1.10.3)."
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 45700e9778e8bfe1
+  - id: PAIN-KUSTOMIZE-CONTROLLER-002
+    kind: pain-point
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go controller vs. pure Rust
+    summary: "Official CNCF Flux component, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 40a8e83d3fce1275
+  - id: PAIN-KUSTOMIZE-CONTROLLER-003
+    kind: pain-point
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps GitOps controllers out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1cc64d8db7f6a335
+  - id: PAIN-KUSTOMIZE-CONTROLLER-004
+    kind: pain-point
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing multi-tenant reconcilers to execute with default cluster-admin permissions.
+    summary: Allowing multi-tenant reconcilers to execute with default cluster-admin permissions.
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1643e0e0ed3fd2f3
+  - id: PAIN-KUSTOMIZE-CONTROLLER-005
+    kind: pain-point
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Sharing decryption keys across isolated tenant namespaces.
+    summary: Sharing decryption keys across isolated tenant namespaces.
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eb375bdea689a8e3
+  - id: PAIN-KUSTOMIZE-CONTROLLER-006
+    kind: pain-point
+    source_slug: kustomize-controller
+    source_name: Flux Kustomize Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go GitOps controllers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go GitOps controllers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/kustomize-controller/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5d2f39a17e292450
   - id: PAIN-KWOK-001
     kind: pain-point
     source_slug: kwok
@@ -430177,6 +432513,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c62a77d6e534fbf1
+  - id: PAIN-MONGODB-EXPORTER-001
+    kind: pain-point
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Percona mongodb_exporter vs. vendor cloud metrics
+    summary: "Keeps Prometheus monitoring open and portable across self-hosted MongoDB and Percona Server, adding credential rotation and cardinality tuning (v0.56.0)."
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ffcbaac8889ce26
+  - id: PAIN-MONGODB-EXPORTER-002
+    kind: pain-point
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go daemon vs. pure Rust
+    summary: "De facto open-source MongoDB exporter, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 95016304df4aefa7
+  - id: PAIN-MONGODB-EXPORTER-003
+    kind: pain-point
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps database exporters out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 57809e05387c0ebf
+  - id: PAIN-MONGODB-EXPORTER-004
+    kind: pain-point
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Passing database connection credentials directly on command-line arguments.
+    summary: Passing database connection credentials directly on command-line arguments.
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c5f9f8b685de439c
+  - id: PAIN-MONGODB-EXPORTER-005
+    kind: pain-point
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Omitting a root SECURITY.md or securityPolicyUrl.
+    summary: Omitting a root SECURITY.md or securityPolicyUrl.
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 68011f140aa0235d
+  - id: PAIN-MONGODB-EXPORTER-006
+    kind: pain-point
+    source_slug: mongodb-exporter
+    source_name: MongoDB Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go telemetry daemons inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go telemetry daemons inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/mongodb-exporter/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ed39504c4c3c9e39
   - id: PAIN-MOONBIT-001
     kind: pain-point
     source_slug: moonbit
@@ -435217,6 +437673,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 978af6add7571688
+  - id: PAIN-NOTIFICATION-CONTROLLER-001
+    kind: pain-point
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Token Optimization
+    title: Event-driven notification-controller vs. pure polling
+    summary: "Cuts deployment lag and centralizes GitOps alerting, introducing an internet-facing webhook endpoint and outbound chat tokens (v1.10.2)."
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9380293892bf03ff
+  - id: PAIN-NOTIFICATION-CONTROLLER-002
+    kind: pain-point
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go controller vs. pure Rust
+    summary: "Official CNCF Flux component, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cbeeec28fd6f1035
+  - id: PAIN-NOTIFICATION-CONTROLLER-003
+    kind: pain-point
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps GitOps webhook controllers out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0d38910ae1f760f5
+  - id: PAIN-NOTIFICATION-CONTROLLER-004
+    kind: pain-point
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing unverified public webhook receivers without strict sender validation and rate ...
+    summary: Exposing unverified public webhook receivers without strict sender validation and rate limits.
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 572931554a3c4116
+  - id: PAIN-NOTIFICATION-CONTROLLER-005
+    kind: pain-point
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Token Optimization
+    title: Issuing over-broad outbound tokens to notification-routing controllers.
+    summary: Issuing over-broad outbound tokens to notification-routing controllers.
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 513f62e5bbc78edf
+  - id: PAIN-NOTIFICATION-CONTROLLER-006
+    kind: pain-point
+    source_slug: notification-controller
+    source_name: Flux Notification Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go GitOps controllers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go GitOps controllers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/notification-controller/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a907e96318823410
   - id: PAIN-NOVA-001
     kind: pain-point
     source_slug: nova
@@ -451777,6 +454353,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 9fa1093a79d41681
+  - id: PAIN-PGBOUNCER-EXPORTER-001
+    kind: pain-point
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dedicated pgbouncer_exporter vs. SQL scripts
+    summary: "Keeps PgBouncer pool monitoring decoupled cleanly from PostgreSQL backend scrapes, adding a lightweight sidecar daemon (v0.12.1)."
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 851b4a2ffcf551b7
+  - id: PAIN-PGBOUNCER-EXPORTER-002
+    kind: pain-point
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go daemon (MIT) vs. pure Rust (Apache-2.0)
+    summary: "Permissive community utility, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bd5ce34f861edf1a
+  - id: PAIN-PGBOUNCER-EXPORTER-003
+    kind: pain-point
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps pooling exporters out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3419a7d0197a3b78
+  - id: PAIN-PGBOUNCER-EXPORTER-004
+    kind: pain-point
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Reusing admin_users credentials inside read-only monitoring sidecars.
+    summary: Reusing admin_users credentials inside read-only monitoring sidecars.
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 00491ae0327902b7
+  - id: PAIN-PGBOUNCER-EXPORTER-005
+    kind: pain-point
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Passing database DSN passwords on process command lines.
+    summary: Passing database DSN passwords on process command lines.
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 00d389099e7a6800
+  - id: PAIN-PGBOUNCER-EXPORTER-006
+    kind: pain-point
+    source_slug: pgbouncer-exporter
+    source_name: PgBouncer Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go telemetry daemons inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go telemetry daemons inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/pgbouncer-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e66313469ff3a388
   - id: PAIN-PGLITE-001
     kind: pain-point
     source_slug: pglite
@@ -472117,6 +474813,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 31e631d68f5c12cb
+  - id: PAIN-SOURCE-CONTROLLER-001
+    kind: pain-point
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dedicated source-controller vs. per-controller fetching
+    summary: "Centralizes caching, retries, and signature verification cleanly, creating a single high-value artifact hub holding all source credentials (v1.10.3)."
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d9de95668b9baf94
+  - id: PAIN-SOURCE-CONTROLLER-002
+    kind: pain-point
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go controller vs. pure Rust
+    summary: "Official CNCF Flux component, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce50a31ae09b018f
+  - id: PAIN-SOURCE-CONTROLLER-003
+    kind: pain-point
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps GitOps artifact fetchers out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1ee6cf1fba3c60db
+  - id: PAIN-SOURCE-CONTROLLER-004
+    kind: pain-point
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Logging raw cloud SAS/authentication URLs on transport failures.
+    summary: Logging raw cloud SAS/authentication URLs on transport failures.
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a861bf4966f97a38
+  - id: PAIN-SOURCE-CONTROLLER-005
+    kind: pain-point
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Unpacking untrusted archives without strict path-traversal containment.
+    summary: Unpacking untrusted archives without strict path-traversal containment.
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 57ee23ff2df24803
+  - id: PAIN-SOURCE-CONTROLLER-006
+    kind: pain-point
+    source_slug: source-controller
+    source_name: Flux Source Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go GitOps controllers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go GitOps controllers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/source-controller/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72e595b5f8d0341a
   - id: PAIN-SPARK-001
     kind: pain-point
     source_slug: spark
@@ -477897,6 +480713,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 6d473da7c7bae026
+  - id: PAIN-SYSTEMD-EXPORTER-001
+    kind: pain-point
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Standalone systemd_exporter vs. node-exporter collector
+    summary: "Offers richer per-unit restart/task/FD metrics, adding a second Linux host daemon with a 21-month tag gap (v0.7.0)."
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d89f02ce4010f6a1
+  - id: PAIN-SYSTEMD-EXPORTER-002
+    kind: pain-point
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go daemon vs. pure Rust
+    summary: "Standard Prometheus community tool, kept external to Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cb8ee267ed3f0166
+  - id: PAIN-SYSTEMD-EXPORTER-003
+    kind: pain-point
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps host exporters out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 99d2e41b56e2cf86
+  - id: PAIN-SYSTEMD-EXPORTER-004
+    kind: pain-point
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on release tags lagging ~21 months behind active dependency commits.
+    summary: Relying on release tags lagging ~21 months behind active dependency commits.
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 57aa67a0e598f266
+  - id: PAIN-SYSTEMD-EXPORTER-005
+    kind: pain-point
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Mounting writable host D-Bus sockets inside unisolated containers.
+    summary: Mounting writable host D-Bus sockets inside unisolated containers.
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72417ead1f6365f6
+  - id: PAIN-SYSTEMD-EXPORTER-006
+    kind: pain-point
+    source_slug: systemd-exporter
+    source_name: systemd Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go host daemons inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go host daemons inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/systemd-exporter/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-28
+    last_seen: 2026-12-28
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd8903335f521d2d
   - id: PAIN-T3CODE-001
     kind: pain-point
     source_slug: t3code

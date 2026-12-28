@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1053 (7 manual source-level audits + 1046 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 593 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1061 (7 manual source-level audits + 1054 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 601 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1264,3 +1264,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Flux Image Automation Controller | [image-automation-controller](./image-automation-controller/README.md) | Open-source, **Apache-2.0** *(Flux GitOps image tag write-back controller)* | **Interop** |
 | CSI External Resizer | [external-resizer](./external-resizer/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI volume expansion sidecar)* | **Interop** |
 | Flux Image Reflector Controller | [image-reflector-controller](./image-reflector-controller/README.md) | Open-source, **Apache-2.0** *(Flux GitOps OCI registry scanning controller)* | **Interop** |
+| MongoDB Exporter | [mongodb-exporter](./mongodb-exporter/README.md) | Open-source, **Apache-2.0** *(Percona Prometheus exporter for MongoDB)* | **Interop** |
+| AWS EFS CSI Driver | [aws-efs-csi-driver](./aws-efs-csi-driver/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI driver for Amazon EFS)* | **Interop** |
+| Flux Helm Controller | [helm-controller](./helm-controller/README.md) | Open-source, **Apache-2.0** *(Flux GitOps HelmRelease reconciliation controller)* | **Interop** |
+| systemd Exporter | [systemd-exporter](./systemd-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus exporter for systemd unit metrics)* | **Interop** |
+| Flux Kustomize Controller | [kustomize-controller](./kustomize-controller/README.md) | Open-source, **Apache-2.0** *(Flux GitOps Kustomization reconciliation controller)* | **Interop** |
+| Flux Source Controller | [source-controller](./source-controller/README.md) | Open-source, **Apache-2.0** *(Flux GitOps artifact source controller)* | **Interop** |
+| PgBouncer Exporter | [pgbouncer-exporter](./pgbouncer-exporter/README.md) | Open-source, **MIT** *(Prometheus exporter for PgBouncer connection pools)* | **Interop** |
+| Flux Notification Controller | [notification-controller](./notification-controller/README.md) | Open-source, **Apache-2.0** *(Flux GitOps event alert and webhook controller)* | **Interop** |
