@@ -4436,6 +4436,15 @@ fn identity_popover_toggles_closes_on_escape_filters_tv_kiosk_and_preempts_for_a
         view.revoke_identity_federation_from_popover("srx-rk1-secret"),
         Err(srx_kit::SurfaceError::Platform(_))
     ));
+    let zero_hex = "00".repeat(32);
+    assert!(matches!(
+        view.revoke_identity_device_from_popover(&zero_hex),
+        Err(srx_kit::SurfaceError::Platform(ref msg)) if msg.contains("all-zero")
+    ));
+    assert!(matches!(
+        view.revoke_identity_federation_from_popover(&zero_hex),
+        Err(srx_kit::SurfaceError::Platform(ref msg)) if msg.contains("all-zero")
+    ));
     // Valid 64-hex passes validation and hits daemon-not-attached guard.
     assert!(matches!(
         view.revoke_identity_device_from_popover(&valid_dev),

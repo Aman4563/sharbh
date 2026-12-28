@@ -956,6 +956,11 @@ impl SharbhDesktopView {
                 "Identity identifier must be 64 ASCII hex characters.".to_owned(),
             ));
         }
+        if trimmed.bytes().all(|b| b == b'0') {
+            return Err(SurfaceError::Platform(
+                "Identity identifier must not be all-zero.".to_owned(),
+            ));
+        }
         Ok(trimmed.to_ascii_lowercase())
     }
 

@@ -95,6 +95,7 @@ fn sanitize_hex_id(raw: &str) -> String {
     if trimmed.is_empty()
         || trimmed.len() > MAX_HEX_ID_CHARS
         || !trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+        || trimmed.bytes().all(|b| b == b'0')
     {
         return String::new();
     }
@@ -876,6 +877,29 @@ mod tests {
         assert_eq!(sanitize_hex_id("not-hex!"), "");
         assert_eq!(sanitize_hex_id(&"a".repeat(65)), "");
         assert_eq!(sanitize_hex_id(&"A".repeat(64)), "a".repeat(64));
+        assert_eq!(sanitize_hex_id(&"0".repeat(64)), "");
+        let zero_dev = IdentityDeviceItemView::from_record(&IdDeviceRecord {
+            node_id_hex: "00".repeat(32),
+            device_label: "Zero".to_owned(),
+            surface_kind: SurfaceKind::DesktopGui,
+            vault_mask: 1,
+            role: SignerRole::Operational,
+            revoked: false,
+        });
+        assert_eq!(zero_dev.node_id_hex, "");
+        let zero_fed = IdentityFederationItemView::from_record(&FederatedAttestationRecord {
+            attestation_id_hex: "00".repeat(32),
+            kind: FederationKind::OidcJwks,
+            issuer: "https://idp.example.com".to_owned(),
+            subject: "bob".to_owned(),
+            audience: "sharbh".to_owned(),
+            jwks_kid: "kid-z".to_owned(),
+            did_web: None,
+            issued_ns: 1,
+            expires_ns: 2,
+            revoked: false,
+        });
+        assert_eq!(zero_fed.attestation_id_hex, "");
         assert_eq!(detail.devices[0].node_id_hex, "aabbccddeeff0011");
         assert_eq!(detail.federation[0].attestation_id_hex, "fed1234567890000");
     }

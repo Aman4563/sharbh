@@ -6196,6 +6196,9 @@ fn validate_tui_hex_64(raw: &str) -> Result<String, &'static str> {
     if trimmed.len() != 64 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("identifier must be 64 ASCII hex characters");
     }
+    if trimmed.bytes().all(|b| b == b'0') {
+        return Err("identifier must not be all-zero");
+    }
     Ok(trimmed.to_ascii_lowercase())
 }
 
@@ -6207,17 +6210,7 @@ fn validate_tui_identity_label(raw: &str) -> Result<String, &'static str> {
     if trimmed.to_ascii_uppercase().contains("SRX-RK1-") {
         return Err("refusing recovery-kit text in label");
     }
-    if trimmed.chars().any(|c| {
-        c.is_control()
-            || matches!(
-                c,
-                '\u{061C}'
-                    | '\u{200B}'..='\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2066}'..='\u{2069}'
-                    | '\u{FEFF}'
-            )
-    }) {
+    if trimmed.chars().any(srx_proto::is_invisible_or_control) {
         return Err("label contains disallowed control or bidi characters");
     }
     Ok(trimmed.to_owned())
@@ -6571,7 +6564,7 @@ pub(crate) fn handle_identity_slash_cmd(
             if pairing_code.is_empty()
                 || pairing_code.len() > 64
                 || pairing_code.to_ascii_uppercase().contains("SRX-RK1-")
-                || pairing_code.chars().any(char::is_control)
+                || pairing_code.chars().any(srx_proto::is_invisible_or_control)
             {
                 app.push_chat_line("[id] invalid TV pairing code.");
                 return;
@@ -7215,6 +7208,36 @@ mod sublime_runtime_tests {
             app.chat_lines
                 .last()
                 .is_some_and(|l| l.contains("recovery-kit"))
+        );
+
+        let zero_hex = "00".repeat(32);
+        for cmd in [
+            format!("revoke {zero_hex}"),
+            format!("add {zero_hex} desk desktop"),
+            format!("fed revoke {zero_hex}"),
+        ] {
+            handle_identity_slash_cmd(&mut app, &cmd, None);
+            assert!(
+                app.chat_lines
+                    .last()
+                    .is_some_and(|l| l.contains("all-zero")),
+                "expected all-zero rejection for `{cmd}`"
+            );
+        }
+        for bad_label in ["Bad\u{E0001}Label", "Bad\u{00AD}Label"] {
+            handle_identity_slash_cmd(&mut app, &format!("add {hex} {bad_label}"), None);
+            assert!(
+                app.chat_lines
+                    .last()
+                    .is_some_and(|l| l.contains("disallowed control or bidi")),
+                "expected unicode rejection for `{bad_label:?}`"
+            );
+        }
+        handle_identity_slash_cmd(&mut app, "link-tv PAIR\u{E0001}1234 tv-label", None);
+        assert!(
+            app.chat_lines
+                .last()
+                .is_some_and(|l| l.contains("invalid TV pairing code"))
         );
 
         app.set_airgap_posture(
