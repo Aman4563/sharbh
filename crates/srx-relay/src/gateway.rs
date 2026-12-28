@@ -73,13 +73,8 @@ const MAX_FILE_DIR_ENTRIES: usize = 256;
 const MAX_MEDIA_FILE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_MEDIA_CHUNK_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_PATCH_BODY_BYTES: usize = 256 * 1024;
-#[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(all(
-    unix,
-    not(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0o400000;
+#[cfg(unix)]
+use srx_sys::UNIX_O_NOFOLLOW;
 const MAX_IDENTITY_BODY_BYTES: usize = 64 * 1024;
 const MAX_MAILBOX_HTTP_BODY_BYTES: usize = 160 * 1024;
 const MAX_MAILBOX_TTL_SECS: u64 = 86_400;

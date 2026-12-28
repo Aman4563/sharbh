@@ -18,7 +18,6 @@ use srx_kernel::collab::{
     parse_magnet_v2_uri, sanitize_url_for_audit, sign_blob_pointer_manifest,
     verify_blob_pointer_manifest,
 };
-use srx_store::collab::{BlobManifestFileRow, CollabDb};
 use srx_kernel::{
     AuditCategory, AuditLedger, AuditOutboxEntry, BlobConfig, OutboxSeq, ResourceLeaseBroker,
     ResourcePriority, ResourceRequest, WorkerId, to_jcs,
@@ -45,6 +44,7 @@ use srx_sandbox_sys::{
     ChildProcessHandle, JailPlan, apply_nocache_hint, flush_and_drop_page_cache,
     spawn_confined_process, terminate_process_group,
 };
+use srx_store::collab::{BlobManifestFileRow, CollabDb};
 use srx_store::{AuditStore, KernelStore};
 use srx_sys::{OsClock, SystemClock};
 use std::collections::{BTreeMap, BTreeSet};
@@ -652,81 +652,9 @@ fn build_webseed_file_plan(
     None
 }
 
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-const UNIX_O_NONBLOCK: i32 = 0x0004;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const UNIX_O_NOFOLLOW: i32 = 0o100000;
-#[cfg(all(
-    target_os = "linux",
-    not(any(target_arch = "aarch64", target_arch = "arm"))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0x20000;
-#[cfg(target_os = "linux")]
-const UNIX_O_NONBLOCK: i32 = 0x0800;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NOFOLLOW: i32 = 0;
-#[cfg(all(
-    unix,
-    not(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "freebsd",
-        target_os = "openbsd",
-        target_os = "netbsd",
-        target_os = "dragonfly",
-        target_os = "linux"
-    ))
-))]
-const UNIX_O_NONBLOCK: i32 = 0;
-
-fn is_invisible_format(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{17B4}'
-                | '\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF9}'..='\u{FFFB}'
-        )
-}
+use srx_proto::unicode::is_invisible_or_control as is_invisible_format;
+#[cfg(unix)]
+use srx_sys::{UNIX_O_NOFOLLOW, UNIX_O_NONBLOCK};
 
 fn validate_clean_path(path: &Path, label: &str) -> Result<(), BlobError> {
     if path.as_os_str().is_empty() {

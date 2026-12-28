@@ -572,75 +572,6 @@ impl DaemonRuntime {
         }
     }
 
-    #[cfg(unix)]
-    const fn roam_unix_o_nofollow() -> i32 {
-        #[cfg(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "freebsd",
-            target_os = "openbsd",
-            target_os = "netbsd",
-            target_os = "dragonfly"
-        ))]
-        {
-            0x0100
-        }
-        #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-        {
-            0o100000
-        }
-        #[cfg(all(
-            target_os = "linux",
-            not(any(target_arch = "aarch64", target_arch = "arm"))
-        ))]
-        {
-            0o400000
-        }
-        #[cfg(not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "freebsd",
-            target_os = "openbsd",
-            target_os = "netbsd",
-            target_os = "dragonfly",
-            target_os = "linux"
-        )))]
-        {
-            0
-        }
-    }
-
-    #[cfg(unix)]
-    const fn roam_unix_o_nonblock() -> i32 {
-        #[cfg(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "freebsd",
-            target_os = "openbsd",
-            target_os = "netbsd",
-            target_os = "dragonfly"
-        ))]
-        {
-            0x0004
-        }
-        #[cfg(target_os = "linux")]
-        {
-            0x0800
-        }
-        #[cfg(not(any(
-            target_os = "macos",
-            target_os = "ios",
-            target_os = "freebsd",
-            target_os = "openbsd",
-            target_os = "netbsd",
-            target_os = "dragonfly",
-            target_os = "linux"
-        )))]
-        {
-            0
-        }
-    }
-
     fn read_roam_regular_file_bounded(
         path: &std::path::Path,
         max_bytes: usize,
@@ -659,7 +590,7 @@ impl DaemonRuntime {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt as _;
-            opts.custom_flags(Self::roam_unix_o_nofollow() | Self::roam_unix_o_nonblock());
+            opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
         }
         let file = opts.open(path).map_err(|e| e.to_string())?;
         let opened_meta = file.metadata().map_err(|e| e.to_string())?;

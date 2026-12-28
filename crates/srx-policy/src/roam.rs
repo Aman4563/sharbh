@@ -432,7 +432,8 @@ mod roam_policy_tests {
         assert!(check_roam_a2a_dispatch(true, RoamRole::Editor, true).is_ok());
 
         assert_eq!(
-            validate_public_host_entry("Roam.Example.COM:8443").unwrap(),
+            validate_public_host_entry("Roam.Example.COM:8443")
+                .unwrap_or_else(|e| panic!("valid host entry: {e}")),
             "roam.example.com:8443"
         );
         assert!(validate_public_host_entry("*.example.com").is_err());
@@ -460,7 +461,8 @@ mod roam_policy_tests {
         assert!(validate_roam_plugin_name("srx.auth", true).is_ok());
 
         let valid = br#"{"name":"acme.polls","version":"1.0.0","title":"Polls","description":"Run polls in chat.","extra":1}"#;
-        let (m, warns) = validate_roam_plugin_manifest(valid, false, &policy).unwrap();
+        let (m, warns) = validate_roam_plugin_manifest(valid, false, &policy)
+            .unwrap_or_else(|e| panic!("valid plugin manifest: {e}"));
         assert_eq!(m.name, "acme.polls");
         assert_eq!(warns.len(), 1);
 
