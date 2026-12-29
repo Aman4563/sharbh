@@ -359,31 +359,20 @@ impl EphemeralTierAProfileDir {
 
 impl Drop for EphemeralTierAProfileDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+        let _ = srx_sys::remove_dir_all_nofollow(&self.path, "tier-a-profile");
     }
 }
 
 fn ensure_dir_0700_nosymlink(path: &Path, label: &str) -> Result<(), WebviewError> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.is_dir() {
-                return Err(WebviewError::Storage(format!(
-                    "{label} must be a real non-symlink directory"
-                )));
-            }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            fs::create_dir_all(path)
-                .map_err(|err| WebviewError::Storage(format!("create {label}: {err}")))?;
-        }
-        Err(e) => return Err(WebviewError::Storage(format!("stat {label}: {e}"))),
-    }
-    #[cfg(unix)]
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.is_dir())
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-            .map_err(|e| WebviewError::Storage(format!("chmod 0700 {label}: {e}")))?;
+        return Err(WebviewError::Storage(format!(
+            "{label} must be a real non-symlink directory"
+        )));
     }
+    srx_sys::ensure_private_dir(path, label)
+        .map_err(|err| WebviewError::Storage(format!("prepare {label}: {err}")))?;
     Ok(())
 }
 
@@ -418,7 +407,7 @@ pub fn sweep_orphaned_tier_a_profiles(
             && !emeta.file_type().is_symlink()
             && emeta.is_dir()
         {
-            fs::remove_dir_all(&path)
+            srx_sys::remove_dir_all_nofollow(&path, "tier-a-profile")
                 .map_err(|e| WebviewError::Storage(format!("remove orphan dir: {e}")))?;
             removed += 1;
         }

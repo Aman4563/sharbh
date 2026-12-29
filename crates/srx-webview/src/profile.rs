@@ -64,7 +64,7 @@ impl ProfileStorageLayout {
             ));
         }
         reject_symlink_or_non_dir(base_dir)?;
-        fs::create_dir_all(base_dir).map_err(|e| {
+        srx_sys::ensure_clean_dir(base_dir, "profile-base").map_err(|e| {
             WebviewError::Storage(format!(
                 "create profile base dir {} failed: {e}",
                 base_dir.display()
@@ -83,8 +83,8 @@ impl ProfileStorageLayout {
         let storage_dir = root_dir.join("storage");
         for dir in [&root_dir, &cookies_dir, &cache_dir, &storage_dir] {
             reject_symlink_or_non_dir(dir)?;
-            fs::create_dir_all(dir).map_err(|e| {
-                WebviewError::Storage(format!("create profile dir {} failed: {e}", dir.display()))
+            srx_sys::ensure_private_dir(dir, "profile-dir").map_err(|e| {
+                WebviewError::Storage(format!("prepare profile dir {} failed: {e}", dir.display()))
             })?;
             reject_symlink_or_non_dir(dir)?;
             let canon_dir = fs::canonicalize(dir).map_err(|e| {
@@ -98,14 +98,6 @@ impl ProfileStorageLayout {
                     "profile directory escaped base dir: {}",
                     dir.display()
                 )));
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let perms = fs::Permissions::from_mode(0o700);
-                fs::set_permissions(dir, perms).map_err(|e| {
-                    WebviewError::Storage(format!("chmod 0700 {} failed: {e}", dir.display()))
-                })?;
             }
         }
         Ok(Self {
@@ -268,15 +260,7 @@ fn load_nonce_ledger_0600(path: &Path) -> Result<Vec<([u8; 16], i64)>, WebviewEr
         }
         Ok(_) => {}
     }
-    let mut opts = fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW);
-    }
-    let file = opts
-        .open(path)
+    let file = srx_sys::open_regular_read_nofollow(path)
         .map_err(|e| WebviewError::Storage(format!("open nonce ledger: {e}")))?;
     let max_bytes = (MAX_WEBVIEW_APPROVAL_NONCES as u64) * 24;
     let mut buf = Vec::new();
@@ -303,7 +287,6 @@ fn save_nonce_ledger_0600(
     path: &Path,
     nonces: &BTreeMap<[u8; 16], i64>,
 ) -> Result<(), WebviewError> {
-    use std::io::Write;
     if let Ok(meta) = fs::symlink_metadata(path)
         && (meta.file_type().is_symlink() || !meta.file_type().is_file())
     {
@@ -311,31 +294,25 @@ fn save_nonce_ledger_0600(
             "nonce ledger must be a regular non-symlink file".to_owned(),
         ));
     }
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)
-            .map_err(|e| WebviewError::Storage(format!("mkdir nonce ledger parent: {e}")))?;
-    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| WebviewError::Storage("invalid nonce ledger file name".to_owned()))?;
+    let root = srx_sys::ensure_private_dir(parent, "nonce-ledger-dir")
+        .map_err(|e| WebviewError::Storage(format!("mkdir nonce ledger parent: {e}")))?;
     let mut buf = Vec::with_capacity(nonces.len().min(MAX_WEBVIEW_APPROVAL_NONCES) * 24);
     for (nonce, exp) in nonces.iter().take(MAX_WEBVIEW_APPROVAL_NONCES) {
         buf.extend_from_slice(nonce);
         buf.extend_from_slice(&exp.to_le_bytes());
     }
-    let mut opts = fs::OpenOptions::new();
-    opts.create(true).write(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600).custom_flags(srx_sys::UNIX_O_NOFOLLOW);
-    }
-    let mut file = opts
-        .open(path)
+    use srx_sys::OsFs;
+    srx_sys::NativeFs
+        .write_atomic_under(&root, file_name, &buf)
         .map_err(|e| WebviewError::Storage(format!("write nonce ledger: {e}")))?;
-    file.write_all(&buf)
-        .map_err(|e| WebviewError::Storage(format!("flush nonce ledger: {e}")))?;
-    file.sync_all()
-        .map_err(|e| WebviewError::Storage(format!("sync nonce ledger: {e}")))?;
     Ok(())
 }
 

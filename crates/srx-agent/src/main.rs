@@ -489,14 +489,14 @@ fn append_stream_chunk(path: &std::path::Path, chunk: &str) -> Result<(), String
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        use std::os::unix::fs::MetadataExt;
         if fmeta.nlink() > 1 {
             return Err(format!(
                 "refusing hardlinked stream file {}",
                 path.display()
             ));
         }
-        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+        let _ = srx_sys::harden_regular_file_mode_0600(path, "agent-stream");
     }
     if fmeta.len().saturating_add(chunk.len() as u64) > MAX_STREAM_FILE_BYTES {
         return Err(format!(

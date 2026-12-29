@@ -368,7 +368,7 @@ fn run_idle_worker_for_receipt() -> Result<[u8; 16], String> {
             .ok_or_else(|| "idle dream run admitted without receipt_id".to_owned())
     })();
 
-    let _ = fs::remove_dir_all(&dir);
+    let _ = srx_sys::remove_dir_all_nofollow(&dir, "dream-self-test");
     result
 }
 
@@ -614,7 +614,7 @@ fn run_self_test() -> Result<(), String> {
         Ok(())
     })();
 
-    let _ = fs::remove_dir_all(&dir);
+    let _ = srx_sys::remove_dir_all_nofollow(&dir, "dream-self-test");
     result
 }
 

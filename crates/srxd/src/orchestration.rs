@@ -360,7 +360,8 @@ impl OrchestrationStore {
         let worktrees_dir = state_dir.join("worktrees");
 
         reject_if_symlink_or_nondir(&worktrees_dir)?;
-        std::fs::create_dir_all(&worktrees_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        srx_sys::ensure_clean_dir(&worktrees_dir, "worktrees-dir")
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
         reject_if_symlink_or_nondir(&worktrees_dir)?;
 
         let custody_lock = srx_store::DbCustodyLock::acquire(&db_path)
@@ -577,7 +578,7 @@ impl OrchestrationStore {
                 );
             }
             if target_path.exists() {
-                let _ = std::fs::remove_dir_all(&target_path);
+                let _ = srx_sys::remove_dir_all_nofollow(&target_path, "worktree-cleanup");
             }
             return Err(err);
         }
@@ -944,7 +945,8 @@ impl OrchestrationStore {
                 }
             }
             if path.exists() {
-                std::fs::remove_dir_all(path).map_err(|e| DaemonError::Io(e.to_string()))?;
+                srx_sys::remove_dir_all_nofollow(path, "worktree-delete")
+                    .map_err(|e| DaemonError::Io(e.to_string()))?;
                 if is_git_wt {
                     let mut prune_cmd = hardened_git_command(&self.workspace_root);
                     prune_cmd.arg("worktree").arg("prune");
@@ -971,7 +973,10 @@ impl OrchestrationStore {
             &self.state_root().join("worktree-env").join(&rec.id),
             "worktree-env",
         );
-        let _ = std::fs::remove_dir_all(self.worktree_target_dir(&rec.id));
+        let _ = srx_sys::remove_dir_all_nofollow(
+            &self.worktree_target_dir(&rec.id),
+            "worktree-target-dir",
+        );
         Ok(())
     }
 
