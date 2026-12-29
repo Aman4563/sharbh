@@ -2241,6 +2241,15 @@ fn contains_sensitive_identity_marker(raw: &str) -> bool {
     check(&stripped)
 }
 
+fn contains_forbidden_federation_uri_encoding(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    [
+        "%00", "%0a", "%0d", "%23", "%25", "%2e", "%2f", "%3f", "%40", "%5c",
+    ]
+    .iter()
+    .any(|pat| lower.contains(pat))
+}
+
 fn validate_identity_hex_64(raw: &str, field: &str) -> Result<(), SurfaceError> {
     let trimmed = raw.trim();
     if contains_sensitive_identity_marker(trimmed) {
@@ -2286,6 +2295,15 @@ fn validate_desktop_identity_action(action: &DesktopLiveAction) -> Result<(), Su
         DesktopLiveAction::IdDeviceAdd(req) => {
             validate_identity_hex_64(&req.node_id_hex, "node_id_hex")?;
             validate_identity_label(&req.device_label, "device_label", 64)?;
+            if req.surface_kind == srx_proto::SurfaceKind::TvKiosk
+                && req
+                    .vault_mask
+                    .is_some_and(|m| m != srx_proto::VAULT_MASK_DISPLAY)
+            {
+                return Err(SurfaceError::Platform(
+                    "TvKiosk devices may only request Vault 0 display mask.".to_owned(),
+                ));
+            }
         }
         DesktopLiveAction::IdDeviceRevoke(req) => {
             validate_identity_hex_64(&req.node_id_hex, "node_id_hex")?;
@@ -2301,10 +2319,29 @@ fn validate_desktop_identity_action(action: &DesktopLiveAction) -> Result<(), Su
             }
         }
         DesktopLiveAction::IdFederationBind(req) => {
+            if req.actor_surface == Some(srx_proto::SurfaceKind::TvKiosk) {
+                return Err(SurfaceError::TvKioskReadOnly);
+            }
             validate_identity_label(&req.expected_issuer, "expected_issuer", 256)?;
+            if !req.expected_issuer.trim().starts_with("https://")
+                || contains_forbidden_federation_uri_encoding(&req.expected_issuer)
+            {
+                return Err(SurfaceError::Platform(
+                    "expected_issuer must use https:// without forbidden percent-encoding."
+                        .to_owned(),
+                ));
+            }
             validate_identity_label(&req.expected_audience, "expected_audience", 256)?;
             if let Some(ref did) = req.expected_did_web {
                 validate_identity_label(did, "expected_did_web", 256)?;
+                if !did.trim().starts_with("did:web:")
+                    || contains_forbidden_federation_uri_encoding(did)
+                {
+                    return Err(SurfaceError::Platform(
+                        "expected_did_web must use did:web: without forbidden percent-encoding."
+                            .to_owned(),
+                    ));
+                }
             }
             if req.jwt.trim().is_empty() || req.jwt.len() > 16_384 {
                 return Err(SurfaceError::Platform(
@@ -2612,6 +2649,48 @@ mod mesh_tests {
                 actor_surface: Some(srx_proto::SurfaceKind::DesktopGui),
                 source_trust_rank: 4,
             }),
+            DesktopLiveAction::IdDeviceAdd(srx_proto::IdDeviceAddReq {
+                node_id_hex: valid_hex.clone(),
+                device_label: "tv-bad-mask".to_owned(),
+                surface_kind: srx_proto::SurfaceKind::TvKiosk,
+                vault_mask: Some(0b11),
+            }),
+            DesktopLiveAction::IdFederationBind(srx_proto::IdFederationBindReq {
+                jwt: "a.b.c".to_owned(),
+                jwks_json: "{}".to_owned(),
+                expected_issuer: "http://idp.example.com".to_owned(),
+                expected_audience: "sharbh".to_owned(),
+                expected_did_web: None,
+                actor_surface: Some(srx_proto::SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            }),
+            DesktopLiveAction::IdFederationBind(srx_proto::IdFederationBindReq {
+                jwt: "a.b.c".to_owned(),
+                jwks_json: "{}".to_owned(),
+                expected_issuer: "https://idp.example.com/%2e%2e".to_owned(),
+                expected_audience: "sharbh".to_owned(),
+                expected_did_web: None,
+                actor_surface: Some(srx_proto::SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            }),
+            DesktopLiveAction::IdFederationBind(srx_proto::IdFederationBindReq {
+                jwt: "a.b.c".to_owned(),
+                jwks_json: "{}".to_owned(),
+                expected_issuer: "https://idp.example.com".to_owned(),
+                expected_audience: "sharbh".to_owned(),
+                expected_did_web: Some("did:key:z6Mk".to_owned()),
+                actor_surface: Some(srx_proto::SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            }),
+            DesktopLiveAction::IdFederationBind(srx_proto::IdFederationBindReq {
+                jwt: "a.b.c".to_owned(),
+                jwks_json: "{}".to_owned(),
+                expected_issuer: "https://idp.example.com".to_owned(),
+                expected_audience: "sharbh".to_owned(),
+                expected_did_web: Some("did:web:idp.example.com%2fadmin".to_owned()),
+                actor_surface: Some(srx_proto::SurfaceKind::DesktopGui),
+                source_trust_rank: 4,
+            }),
             DesktopLiveAction::IdFederationRevoke(srx_proto::IdFederationRevokeReq {
                 attestation_id_hex: zero_hex,
             }),
@@ -2623,6 +2702,20 @@ mod mesh_tests {
                 "expected validation error, got {err:?}"
             );
         }
+        assert!(matches!(
+            shell.dispatch_live_action(DesktopLiveAction::IdFederationBind(
+                srx_proto::IdFederationBindReq {
+                    jwt: "a.b.c".to_owned(),
+                    jwks_json: "{}".to_owned(),
+                    expected_issuer: "https://idp.example.com".to_owned(),
+                    expected_audience: "sharbh".to_owned(),
+                    expected_did_web: None,
+                    actor_surface: Some(srx_proto::SurfaceKind::TvKiosk),
+                    source_trust_rank: 4,
+                },
+            )),
+            Err(SurfaceError::TvKioskReadOnly)
+        ));
     }
 
     #[test]

@@ -482,6 +482,15 @@ fn contains_sensitive_identity_marker(raw: &str) -> bool {
     check(&stripped)
 }
 
+fn contains_forbidden_federation_uri_encoding(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    [
+        "%00", "%0a", "%0d", "%23", "%25", "%2e", "%2f", "%3f", "%40", "%5c",
+    ]
+    .iter()
+    .any(|pat| lower.contains(pat))
+}
+
 fn strip_escaped_and_raw_invisible(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();
@@ -16699,6 +16708,15 @@ fn dispatch(
                     body.node_id_hex = validate_identity_hex_64(&body.node_id_hex, "node_id_hex")?;
                     body.device_label =
                         validate_identity_label(&body.device_label, "device_label", 64)?;
+                    if body.surface_kind == srx_proto::SurfaceKind::TvKiosk
+                        && body
+                            .vault_mask
+                            .is_some_and(|m| m != srx_proto::VAULT_MASK_DISPLAY)
+                    {
+                        return Err(WebError::BadRequest(
+                            "TvKiosk devices may only request Vault 0 display mask.".to_owned(),
+                        ));
+                    }
                     let sd = cfg.state_dir.as_deref().ok_or_else(|| {
                         WebError::BadRequest("No --state-dir configured.".to_owned())
                     })?;
@@ -16907,13 +16925,34 @@ fn dispatch(
             let res = serde_json::from_slice::<srx_proto::IdFederationBindReq>(&req.body)
                 .map_err(|e| WebError::BadRequest(format!("Invalid federation bind JSON: {e}")))
                 .and_then(|mut body| {
+                    if body.actor_surface == Some(srx_proto::SurfaceKind::TvKiosk) {
+                        return Err(WebError::Forbidden(
+                            "TvKiosk surfaces cannot bind identity federation.".to_owned(),
+                        ));
+                    }
                     body.expected_issuer =
                         validate_identity_label(&body.expected_issuer, "expected_issuer", 256)?;
+                    if !body.expected_issuer.starts_with("https://")
+                        || contains_forbidden_federation_uri_encoding(&body.expected_issuer)
+                    {
+                        return Err(WebError::BadRequest(
+                            "expected_issuer must use https:// without forbidden percent-encoding."
+                                .to_owned(),
+                        ));
+                    }
                     body.expected_audience =
                         validate_identity_label(&body.expected_audience, "expected_audience", 256)?;
                     if let Some(ref did) = body.expected_did_web {
-                        body.expected_did_web =
-                            Some(validate_identity_label(did, "expected_did_web", 256)?);
+                        let validated = validate_identity_label(did, "expected_did_web", 256)?;
+                        if !validated.starts_with("did:web:")
+                            || contains_forbidden_federation_uri_encoding(&validated)
+                        {
+                            return Err(WebError::BadRequest(
+                                "expected_did_web must use did:web: without forbidden percent-encoding."
+                                    .to_owned(),
+                            ));
+                        }
+                        body.expected_did_web = Some(validated);
                     }
                     if body.jwt.trim().is_empty() || body.jwt.len() > 16_384 {
                         return Err(WebError::BadRequest(

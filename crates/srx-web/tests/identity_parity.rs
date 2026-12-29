@@ -502,6 +502,52 @@ fn identity_web_redacts_recovery_kit_errors_and_validates_federation_blobs()
             .to_string(),
             None,
         ),
+        (
+            serde_json::json!({
+                "jwt": "a.b.c",
+                "jwks_json": "{}",
+                "expected_issuer": "http://idp.example.com",
+                "expected_audience": "sharbh",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+            None,
+        ),
+        (
+            serde_json::json!({
+                "jwt": "a.b.c",
+                "jwks_json": "{}",
+                "expected_issuer": "https://idp.example.com/%2e%2e",
+                "expected_audience": "sharbh",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+            None,
+        ),
+        (
+            serde_json::json!({
+                "jwt": "a.b.c",
+                "jwks_json": "{}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "expected_did_web": "did:key:z6Mk",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+            None,
+        ),
+        (
+            serde_json::json!({
+                "jwt": "a.b.c",
+                "jwks_json": "{}",
+                "expected_issuer": "https://idp.example.com",
+                "expected_audience": "sharbh",
+                "expected_did_web": "did:web:idp.example.com%2fadmin",
+                "source_trust_rank": 4
+            })
+            .to_string(),
+            None,
+        ),
     ] {
         let (s, body) = call_once(
             &srv,
@@ -518,6 +564,42 @@ fn identity_web_redacts_recovery_kit_errors_and_validates_federation_blobs()
             );
         }
     }
+
+    let (s, body) = call_once(
+        &srv,
+        "POST",
+        "/api/v1/daemon/identity/device/add",
+        &serde_json::json!({
+            "node_id_hex": "11".repeat(32),
+            "device_label": "tv-bad-mask",
+            "surface_kind": srx_proto::SurfaceKind::TvKiosk as u8,
+            "vault_mask": 3
+        })
+        .to_string(),
+        Some(&op_tok),
+    )?;
+    assert_eq!(s, 400, "expected 400 for TvKiosk vault_mask > 1: {body}");
+    assert!(
+        body.contains("Vault 0"),
+        "expected Vault 0 guard error for TvKiosk vault_mask > 1: {body}"
+    );
+
+    let (s, body) = call_once(
+        &srv,
+        "POST",
+        "/api/v1/daemon/identity/federation/bind",
+        &serde_json::json!({
+            "jwt": "a.b.c",
+            "jwks_json": "{}",
+            "expected_issuer": "https://idp.example.com",
+            "expected_audience": "sharbh",
+            "actor_surface": srx_proto::SurfaceKind::TvKiosk as u8,
+            "source_trust_rank": 4
+        })
+        .to_string(),
+        Some(&op_tok),
+    )?;
+    assert_eq!(s, 403, "expected 403 for TvKiosk federation bind: {body}");
 
     Ok(())
 }
