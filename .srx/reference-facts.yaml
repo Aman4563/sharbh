@@ -313,6 +313,7 @@ cmd: srx|notes pdf list|srx-notes-pdf-list|shipped|--json,--state-dir,--vault|Li
 cmd: srx|notes query|srx-notes-query|shipped|--json,--limit,--state-dir,--vault|Run a bounded flat `{{query ...}}` expression on the vault graph
 cmd: srx|notes read|srx-notes-read|shipped|--json,--state-dir,--vault|Resolve a `[[page]]` or `((block-uuid))` reference
 cmd: srx|notes reindex|srx-notes-reindex|shipped|--json,--state-dir,--vault|Force reindexing of one vault-relative Markdown or Org file (`0x0811`)
+cmd: srx|notes rename|srx-notes-rename|shipped|--json,--state-dir,--vault|Atomically rename a vault page and rewrite matching wikilinks (`0x0820`)
 cmd: srx|notes srs|srx-notes-srs|shipped||Spaced-repetition `#card` queue and review commands (`0x0819..=0x081A`)
 cmd: srx|notes srs due|srx-notes-srs-due|shipped|--json,--limit,--state-dir,--vault|List due `#card` items for the vault
 cmd: srx|notes srs review|srx-notes-srs-review|shipped|--json,--state-dir,--vault|Record an `SM-2` review rating (`again/hard/good/easy`) for a card block ID
