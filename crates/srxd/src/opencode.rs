@@ -2202,34 +2202,33 @@ impl DaemonRuntime {
     }
 
     /// Selects the active account across all providers: healthy non-draining with remaining quota
-    /// first, then healthy (draining/empty), then faulted; tie-broken by newest `updated_ns`.
+    /// and no future cooldown first, then healthy non-cooldown (draining/empty), then faulted or
+    /// cooling down; tie-broken by newest `updated_ns`.
     fn select_active_pool_account<'a>(
         accounts: &'a [srx_proto::LlmPoolHydrateAccountDto],
         quotas: &[srx_proto::QuotaWindowStatusDto],
+        now_ns: i64,
     ) -> Option<&'a srx_proto::LlmPoolHydrateAccountDto> {
         fn rank<'r>(
             acct: &'r srx_proto::LlmPoolHydrateAccountDto,
             quotas: &[srx_proto::QuotaWindowStatusDto],
+            now_ns: i64,
         ) -> (u8, i64, std::cmp::Reverse<(&'r str, &'r str)>) {
             let is_healthy = matches!(acct.status.as_str(), "healthy" | "active");
+            let in_future_cooldown = acct.cooldown_until_ns.is_some_and(|cd| cd > now_ns);
             let any_window_empty = quotas.iter().any(|w| {
                 w.account_fp == acct.account_fp
                     && w.provider == acct.provider
-                    && (matches!(
-                        (w.remaining_requests, w.limit_requests),
-                        (Some(0), Some(lim)) if lim > 0
-                    ) || matches!(
-                        (w.remaining_tokens, w.limit_tokens),
-                        (Some(0), Some(lim)) if lim > 0
-                    ))
+                    && srx_proto::is_quota_window_actively_exhausted(w, now_ns)
             });
-            let tier: u8 = if is_healthy && !acct.draining && !any_window_empty {
-                2
-            } else if is_healthy {
-                1
-            } else {
-                0
-            };
+            let tier: u8 =
+                if is_healthy && !acct.draining && !any_window_empty && !in_future_cooldown {
+                    2
+                } else if is_healthy && !in_future_cooldown {
+                    1
+                } else {
+                    0
+                };
             (
                 tier,
                 acct.updated_ns,
@@ -2238,11 +2237,12 @@ impl DaemonRuntime {
         }
         accounts
             .iter()
-            .max_by(|a, b| rank(a, quotas).cmp(&rank(b, quotas)))
+            .max_by(|a, b| rank(a, quotas, now_ns).cmp(&rank(b, quotas, now_ns)))
     }
 
     /// Returns scrubbed rolling-window quota summary (`CMD_QUOTA_SUMMARY`, `0x032C`).
     pub fn handle_quota_summary(&self) -> Result<srx_proto::QuotaSummaryResp, DaemonError> {
+        let now_ns = SystemClock.now_ns();
         let hydrated = self.handle_llm_pool_hydrate()?;
         let quarantined_accounts = u32::try_from(
             hydrated
@@ -2255,7 +2255,8 @@ impl DaemonRuntime {
         let draining_accounts =
             u32::try_from(hydrated.accounts.iter().filter(|a| a.draining).count())
                 .unwrap_or(u32::MAX);
-        let active = Self::select_active_pool_account(&hydrated.accounts, &hydrated.quotas);
+        let active =
+            Self::select_active_pool_account(&hydrated.accounts, &hydrated.quotas, now_ns);
         Ok(srx_proto::QuotaSummaryResp {
             quota_revision: hydrated.pool_epoch,
             active_provider: active.map(|a| a.provider.clone()),
@@ -4035,23 +4036,27 @@ mod tests {
             updated_ns: 300,
         };
 
+        let now_ns = 1_000_000_000i64;
         // 1. Cross-provider switch: newer openai/work beats alphabetically earlier anthropic/work.
         let anth = mk_acct("anthropic", "work", "healthy", false, 100);
         let oai = mk_acct("openai", "work", "healthy", false, 200);
         let pair1 = [anth.clone(), oai.clone()];
-        let picked = DaemonRuntime::select_active_pool_account(&pair1, &[])
+        let picked = DaemonRuntime::select_active_pool_account(&pair1, &[], now_ns)
             .unwrap_or_else(|| panic!("expected active account"));
         assert_eq!(picked.provider, "openai");
         assert_eq!(picked.account_fp, oai.account_fp);
 
-        // 2. Failover on fault/drain/empty window even with newer updated_ns.
+        // 2. Failover on fault/drain/empty window/future cooldown even with newer updated_ns.
+        let mut oai_future_cd = mk_acct("openai", "work", "healthy", false, 300);
+        oai_future_cd.cooldown_until_ns = Some(now_ns + 60_000_000_000);
         for bad in [
             mk_acct("openai", "work", "cooldown", false, 300),
             mk_acct("openai", "work", "quarantined", false, 300),
             mk_acct("openai", "work", "healthy", true, 300),
+            oai_future_cd,
         ] {
             let pair = [anth.clone(), bad];
-            let picked = DaemonRuntime::select_active_pool_account(&pair, &[])
+            let picked = DaemonRuntime::select_active_pool_account(&pair, &[], now_ns)
                 .unwrap_or_else(|| panic!("expected failover account"));
             assert_eq!(picked.provider, "anthropic");
         }
@@ -4060,15 +4065,24 @@ mod tests {
             anth.clone(),
             mk_acct("openai", "work", "healthy", false, 300),
         ];
-        let picked_empty = DaemonRuntime::select_active_pool_account(&pair_empty, &[empty_win])
-            .unwrap_or_else(|| panic!("expected failover on empty window"));
+        let picked_empty =
+            DaemonRuntime::select_active_pool_account(&pair_empty, &[empty_win], now_ns)
+                .unwrap_or_else(|| panic!("expected failover on empty window"));
         assert_eq!(picked_empty.provider, "anthropic");
+
+        // Expired zero-remaining window (reset_at_ns <= now_ns) does not trigger failover.
+        let mut expired_win = mk_empty_win("openai", &oai.account_fp);
+        expired_win.reset_at_ns = Some(now_ns);
+        let picked_expired =
+            DaemonRuntime::select_active_pool_account(&pair_empty, &[expired_win], now_ns)
+                .unwrap_or_else(|| panic!("expected expired window to stay eligible"));
+        assert_eq!(picked_expired.provider, "openai");
 
         // 3. All-exhausted fallback returns newest updated account deterministically.
         let anth_bad = mk_acct("anthropic", "work", "quarantined", false, 150);
         let oai_bad = mk_acct("openai", "work", "cooldown", false, 250);
         let pair_bad = [anth_bad, oai_bad];
-        let fallback = DaemonRuntime::select_active_pool_account(&pair_bad, &[])
+        let fallback = DaemonRuntime::select_active_pool_account(&pair_bad, &[], now_ns)
             .unwrap_or_else(|| panic!("expected deterministic fallback"));
         assert_eq!(fallback.provider, "openai");
     }

@@ -2773,25 +2773,15 @@ pub(crate) fn format_tui_quota_header_badge(app: &TuiApp) -> Option<(String, boo
         return None;
     }
     let q = app.quota_summary.as_ref()?;
+    let now_ns = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    )
+    .unwrap_or(i64::MAX);
     if let Some(pool) = app.pool_status.as_ref()
-        && !pool.accounts.is_empty()
-        && pool.accounts.iter().all(|a| {
-            let any_window_empty = q.windows.iter().any(|w| {
-                if w.account_fp != a.account_fp || w.provider != a.provider {
-                    return false;
-                }
-                let req_empty = matches!(
-                    (w.remaining_requests, w.limit_requests),
-                    (Some(0), Some(lim)) if lim > 0
-                );
-                let tok_empty = matches!(
-                    (w.remaining_tokens, w.limit_tokens),
-                    (Some(0), Some(lim)) if lim > 0
-                );
-                req_empty || tok_empty
-            });
-            !matches!(a.status.as_str(), "active" | "healthy") || a.draining || any_window_empty
-        })
+        && srx_proto::format_pool_exhaustion_summary(pool, Some(q), now_ns).is_some()
     {
         return Some(("[QUOTA:EXHAUSTED]".to_owned(), true));
     }
@@ -3701,6 +3691,18 @@ mod plugin_render_tests {
             format_tui_quota_header_badge(&app),
             Some(("[QUOTA:EXHAUSTED]".to_owned(), true))
         );
+
+        // Expired reset timestamp clears exhaustion even when remaining requests are zero.
+        if let Some(q) = app.quota_summary.as_mut() {
+            q.windows[0].reset_at_ns = Some(1_000);
+        }
+        assert_eq!(
+            format_tui_quota_header_badge(&app),
+            Some(("Quota: openai/work 0%".to_owned(), true))
+        );
+        if let Some(q) = app.quota_summary.as_mut() {
+            q.windows[0].reset_at_ns = None;
+        }
 
         // Adding a second healthy account with remaining capacity clears exhaustion.
         if let Some(q) = app.quota_summary.as_mut() {

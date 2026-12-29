@@ -7003,24 +7003,7 @@ pub(crate) fn print_or_json(
 }
 
 fn format_pool_eta(target_ns: i64, now_ns: i64) -> Option<String> {
-    let delta_ns = target_ns.checked_sub(now_ns)?;
-    if delta_ns <= 0 {
-        return None;
-    }
-    let total_secs = (delta_ns / 1_000_000_000).max(1);
-    let days = total_secs / 86_400;
-    let hours = (total_secs % 86_400) / 3_600;
-    let mins = (total_secs % 3_600) / 60;
-    let secs = total_secs % 60;
-    if days > 0 {
-        Some(format!("{days}d {hours}h"))
-    } else if hours > 0 {
-        Some(format!("{hours}h {mins}m"))
-    } else if mins > 0 {
-        Some(format!("{mins}m {secs}s"))
-    } else {
-        Some(format!("{secs}s"))
-    }
+    srx_proto::format_quota_duration_remaining(target_ns, now_ns)
 }
 
 fn format_pool_exhaustion_summary(
@@ -7028,89 +7011,7 @@ fn format_pool_exhaustion_summary(
     summary: Option<&srx_proto::QuotaSummaryResp>,
     now_ns: i64,
 ) -> Option<String> {
-    if pool.accounts.is_empty() {
-        return None;
-    }
-    let mut quarantined = 0usize;
-    let mut cooldown = 0usize;
-    let mut reauth = 0usize;
-    let mut draining = 0usize;
-    let mut exhausted = 0usize;
-    let mut earliest_ns: Option<i64> = None;
-
-    for acct in &pool.accounts {
-        let acct_windows: Vec<_> = summary
-            .map(|s| {
-                s.windows
-                    .iter()
-                    .filter(|w| w.account_fp == acct.account_fp)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let any_window_empty = acct_windows.iter().any(|w| {
-            let req_empty =
-                matches!((w.remaining_requests, w.limit_requests), (Some(0), Some(lim)) if lim > 0);
-            let tok_empty =
-                matches!((w.remaining_tokens, w.limit_tokens), (Some(0), Some(lim)) if lim > 0);
-            req_empty || tok_empty
-        });
-
-        if matches!(acct.status.as_str(), "active" | "healthy")
-            && !acct.draining
-            && !any_window_empty
-        {
-            return None;
-        }
-        match acct.status.as_str() {
-            "quarantined" => quarantined += 1,
-            "cooldown" => cooldown += 1,
-            "reauth_required" | "auth_expired" => reauth += 1,
-            _ if acct.draining => draining += 1,
-            _ => exhausted += 1,
-        }
-        if let Some(cd) = acct.cooldown_until_ns
-            && cd > now_ns
-        {
-            earliest_ns = Some(earliest_ns.map_or(cd, |cur| cur.min(cd)));
-        }
-        for w in acct_windows {
-            if let Some(reset) = w.reset_at_ns
-                && reset > now_ns
-            {
-                earliest_ns = Some(earliest_ns.map_or(reset, |cur| cur.min(reset)));
-            }
-        }
-    }
-
-    let mut parts = Vec::new();
-    if cooldown > 0 {
-        parts.push(format!("{cooldown} cooldown"));
-    }
-    if quarantined > 0 {
-        parts.push(format!("{quarantined} quarantined"));
-    }
-    if reauth > 0 {
-        parts.push(format!("{reauth} re-auth"));
-    }
-    if draining > 0 {
-        parts.push(format!("{draining} draining"));
-    }
-    if exhausted > 0 {
-        parts.push(format!("{exhausted} exhausted"));
-    }
-    let breakdown = if parts.is_empty() {
-        String::new()
-    } else {
-        format!(" ({})", parts.join(", "))
-    };
-    let eta_suffix = earliest_ns
-        .and_then(|t| format_pool_eta(t, now_ns))
-        .map(|eta| format!(" · earliest reset in {eta}"))
-        .unwrap_or_default();
-    Some(format!(
-        "All {} accounts unavailable{breakdown}{eta_suffix}",
-        pool.accounts.len()
-    ))
+    srx_proto::format_pool_exhaustion_summary(pool, summary, now_ns)
 }
 
 fn format_pool_account_line(a: &srx_proto::PoolAccountStatusDto, now_ns: i64) -> String {
@@ -8218,7 +8119,8 @@ mod llm_pool_cli_tests {
             .unwrap_or_else(|| panic!("expected exhaustion summary"));
         assert!(exhausted.contains("All 1 accounts unavailable"));
         assert!(exhausted.contains("1 cooldown"));
-        assert!(exhausted.contains("14m 0s"));
+        // Account has both a 14m cooldown and an exhausted window resetting in 15m; per-account max is 15m 0s.
+        assert!(exhausted.contains("15m 0s"));
     }
 
     #[test]
