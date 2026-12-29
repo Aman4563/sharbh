@@ -320,6 +320,11 @@ impl MobileOutlinerStore {
     ) -> Result<&MobileOutlinerSettings, MobileError> {
         let mut next = self.settings.clone();
         if let Some(fmt) = preferred_format {
+            if fmt.chars().any(srx_proto::is_invisible_or_control) {
+                return Err(MobileError::Codec(
+                    "preferred_format contains forbidden characters".to_owned(),
+                ));
+            }
             let lower = fmt.trim().to_ascii_lowercase();
             if !matches!(lower.as_str(), "markdown" | "org") {
                 return Err(MobileError::Codec(
@@ -329,6 +334,11 @@ impl MobileOutlinerStore {
             next.preferred_format = lower;
         }
         if let Some(wf) = preferred_workflow {
+            if wf.chars().any(srx_proto::is_invisible_or_control) {
+                return Err(MobileError::Codec(
+                    "preferred_workflow contains forbidden characters".to_owned(),
+                ));
+            }
             let lower = wf.trim().to_ascii_lowercase();
             next.preferred_workflow_later = match lower.as_str() {
                 "todo" => false,
@@ -344,14 +354,23 @@ impl MobileOutlinerStore {
             match home_opt {
                 None => next.default_home = None,
                 Some(raw) => {
+                    if raw.chars().any(srx_proto::is_invisible_or_control) {
+                        return Err(MobileError::Codec("invalid default_home".to_owned()));
+                    }
                     let t = raw.trim();
                     if t.is_empty()
                         || t.chars().count() > 128
+                        || t.starts_with('-')
                         || t.contains("..")
                         || t.contains('\\')
                         || t.starts_with('/')
                         || t.ends_with('/')
-                        || t.chars().any(char::is_control)
+                        || t.contains('"')
+                        || t.contains('#')
+                        || t.contains("[[")
+                        || t.contains("]]")
+                        || t.contains("][")
+                        || t.contains('`')
                     {
                         return Err(MobileError::Codec("invalid default_home".to_owned()));
                     }
@@ -375,8 +394,12 @@ impl MobileOutlinerStore {
                 && b[1..]
                     .iter()
                     .all(|c| c.is_ascii_alphanumeric() || *c == b'-' || *c == b'_')
+                && !is_windows_reserved_dir_name(raw)
         };
         if let Some(pd) = pages_dir {
+            if pd.chars().any(srx_proto::is_invisible_or_control) {
+                return Err(MobileError::Codec("invalid pages_dir segment".to_owned()));
+            }
             let t = pd.trim();
             if !is_valid_dir(t) {
                 return Err(MobileError::Codec("invalid pages_dir segment".to_owned()));
@@ -384,6 +407,11 @@ impl MobileOutlinerStore {
             next.pages_dir = t.to_owned();
         }
         if let Some(jd) = journals_dir {
+            if jd.chars().any(srx_proto::is_invisible_or_control) {
+                return Err(MobileError::Codec(
+                    "invalid journals_dir segment".to_owned(),
+                ));
+            }
             let t = jd.trim();
             if !is_valid_dir(t) {
                 return Err(MobileError::Codec(
@@ -391,6 +419,11 @@ impl MobileOutlinerStore {
                 ));
             }
             next.journals_dir = t.to_owned();
+        }
+        if next.pages_dir.eq_ignore_ascii_case(&next.journals_dir) {
+            return Err(MobileError::Codec(
+                "pages_dir and journals_dir must differ".to_owned(),
+            ));
         }
         self.settings = next;
         self.graph_rev = self.graph_rev.saturating_add(1);
@@ -1171,6 +1204,34 @@ impl MobileOutlinerStore {
     }
 }
 
+fn is_windows_reserved_dir_name(raw: &str) -> bool {
+    matches!(
+        raw.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1518,13 +1579,54 @@ mod tests {
         );
         assert!(
             store
-                .update_settings(
-                    None,
-                    None,
-                    Some(Some("ghp_123456789012345678901234567890123456")),
-                    None,
-                    None
-                )
+                .update_settings(Some("\norg"), None, None, None, None)
+                .is_err()
+        );
+        assert!(
+            store
+                .update_settings(None, Some("now\t"), None, None, None)
+                .is_err()
+        );
+        let split_secret = format!(
+            "{}{}\u{200b}{}",
+            "ghp", "_", "123456789012345678901234567890123456"
+        );
+        for bad_home in [
+            "ghp_123456789012345678901234567890123456",
+            split_secret.as_str(),
+            "Home\"",
+            "Home#c",
+            "[[a]]",
+            "-flag",
+            "Home\u{202e}",
+        ] {
+            assert!(
+                store
+                    .update_settings(None, None, Some(Some(bad_home)), None, None)
+                    .is_err(),
+                "expected rejection for default_home={bad_home:?}"
+            );
+        }
+        for bad_dir in ["CON", "nul", "\npages", "pages\u{200b}"] {
+            assert!(
+                store
+                    .update_settings(None, None, None, Some(bad_dir), None)
+                    .is_err()
+            );
+            assert!(
+                store
+                    .update_settings(None, None, None, None, Some(bad_dir))
+                    .is_err()
+            );
+        }
+        assert!(
+            store
+                .update_settings(None, None, None, Some("notes"), Some("Notes"))
+                .is_err()
+        );
+        assert!(
+            store
+                .update_settings(None, None, None, Some("journals"), None)
                 .is_err()
         );
         let updated = store.update_settings(
