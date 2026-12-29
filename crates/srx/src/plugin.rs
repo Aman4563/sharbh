@@ -1161,6 +1161,7 @@ fn stage_dev_bundle_via_daemon(
         source_uri: format!("file://{}", bundle_path.display()),
         tap_id: None,
         activate: false,
+        signer_key_pin: None,
     };
     crate::client::rpc_call(
         state_dir,
@@ -2007,6 +2008,7 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     source_uri: effective_source_uri,
                     tap_id: effective_tap_id,
                     activate,
+                    signer_key_pin: effective_signer_pin,
                 };
                 let resp: PluginActionResp = crate::client::rpc_call(
                     &target_state_dir,

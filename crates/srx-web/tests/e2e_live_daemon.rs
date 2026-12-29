@@ -2256,6 +2256,7 @@ done\n",
             source_uri: "file:///tmp/demo-web-e2e".to_owned(),
             tap_id: None,
             activate: true,
+            signer_key_pin: None,
         })
         .unwrap_or_default();
         rpc.call_raw(rpc_kind::PLUGIN_INSTALL, install_body)
@@ -2677,6 +2678,7 @@ done\n",
             source_uri: "file:///tmp/ssr-e2e".to_owned(),
             tap_id: None,
             activate: false,
+            signer_key_pin: None,
         })
         .unwrap_or_default();
         rpc.call_raw(rpc_kind::PLUGIN_INSTALL, install_body)

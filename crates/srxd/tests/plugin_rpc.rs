@@ -50,6 +50,7 @@ fn plugin_rpc_lifecycle_safe_mode_cedar_and_cancel_token() -> Result<(), Box<dyn
         source_uri: "file:///tmp/acme-lint".to_owned(),
         tap_id: None,
         activate: true,
+        signer_key_pin: None,
     };
     let install_env = make_env(rpc_kind::PLUGIN_INSTALL, &install_req)?;
     assert!(rt.handle_rpc(SocketPlane::Worker, &install_env).is_err());
@@ -244,6 +245,7 @@ fn plugin_rpc_rejects_malformed_ids_scopes_digests_and_bidi()
         source_uri: "file:///tmp/acme-lint".to_owned(),
         tap_id: None,
         activate: false,
+        signer_key_pin: None,
     };
 
     for bad_id in [
@@ -333,6 +335,7 @@ fn plugin_rpc_ui_slot_patch_list_and_five_fault_quarantine_eviction()
         source_uri: "file:///tmp/acme-slot-demo".to_owned(),
         tap_id: None,
         activate: true,
+        signer_key_pin: None,
     };
     rt.handle_rpc(
         SocketPlane::Client,
@@ -476,6 +479,7 @@ fn plugin_crl_gossip_ingest_enforces_tofu_pin_preserves_tuf_root_and_rejects_bad
         source_uri: "file:///tmp/acme-gossip-demo".to_owned(),
         tap_id: None,
         activate: true,
+        signer_key_pin: None,
     };
     rt.handle_rpc(
         SocketPlane::Client,
@@ -695,6 +699,228 @@ fn plugin_crl_gossip_ingest_enforces_tofu_pin_preserves_tuf_root_and_rejects_bad
         assert_eq!(updated_tuf.trust_root_sha256, tuf_root);
     }
 
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&workspace);
+    Ok(())
+}
+
+#[test]
+fn plugin_install_persists_signer_key_pin_blocks_revoked_signer_and_rejects_bad_revoke_expiry()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ed25519_dalek::SigningKey;
+    use srx_kernel::collab::{PluginCrlGossipEnvelope, sign_plugin_crl_gossip};
+    use srx_proto::{
+        PluginCrlGossipIngestReq, PluginCrlGossipIngestResp, PluginUiSlotListResp,
+        PluginUiSlotPatchReq, UiSlotNode, UiSlotTree,
+    };
+
+    let state_dir = temp_dir("signer-pin-state");
+    let workspace = temp_dir("signer-pin-ws");
+    let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+
+    let bare_a = "1a".repeat(32);
+    let pin_a = format!("sigstore:{bare_a}");
+    let bare_b = "2b".repeat(32);
+    let pin_b = format!("sigstore:{bare_b}");
+
+    // 1. Reject BiDi signer_key_pin on PLUGIN_INSTALL.
+    let bidi_install = PluginInstallReq {
+        plugin_id: "acme/bidi-pin".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "aa".repeat(32)),
+        manifest_jcs_sha256: format!("sha256:{}", "bb".repeat(32)),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::VerifiedArtifact,
+        license_spdx: "MIT".to_owned(),
+        source_uri: "file:///tmp/acme-bidi-pin".to_owned(),
+        tap_id: None,
+        activate: true,
+        signer_key_pin: Some("sigstore:bad\u{202E}pin".to_owned()),
+    };
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &make_env(rpc_kind::PLUGIN_INSTALL, &bidi_install)?
+        )
+        .is_err()
+    );
+
+    // 2. Reject non-positive expires_ns on PLUGIN_REVOKE.
+    for bad_exp in [0i64, -1i64] {
+        let bad_revoke = PluginRevokeReq {
+            target_kind: PluginRevocationTargetKind::SignerKeyPin,
+            target_value: pin_a.clone(),
+            epoch: 1,
+            reason: "bad_exp".to_owned(),
+            tap_id: "local".to_owned(),
+            expires_ns: Some(bad_exp),
+        };
+        assert!(
+            rt.handle_rpc(
+                SocketPlane::Client,
+                &make_env(rpc_kind::PLUGIN_REVOKE, &bad_revoke)?
+            )
+            .is_err(),
+            "expected expires_ns={bad_exp} to fail"
+        );
+    }
+
+    // 3. Install & activate acme/signed-one with pin_a and attach a UI slot.
+    let install_one = PluginInstallReq {
+        plugin_id: "acme/signed-one".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "11".repeat(32)),
+        manifest_jcs_sha256: format!("sha256:{}", "22".repeat(32)),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::VerifiedArtifact,
+        license_spdx: "MIT".to_owned(),
+        source_uri: "file:///tmp/acme-signed-one".to_owned(),
+        tap_id: None,
+        activate: true,
+        signer_key_pin: Some(pin_a.clone()),
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_INSTALL, &install_one)?,
+    )?;
+    let slot_one = UiSlotTree {
+        schema_version: 1,
+        plugin_id: "acme/signed-one".to_owned(),
+        slot_id: "status".to_owned(),
+        title: "Signed One".to_owned(),
+        nodes: vec![UiSlotNode::Text("OK".to_owned())],
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(
+            rpc_kind::PLUGIN_UI_SLOT_PATCH,
+            &PluginUiSlotPatchReq {
+                plugin_id: "acme/signed-one".to_owned(),
+                slot: slot_one,
+            },
+        )?,
+    )?;
+
+    // 4. CRL gossip revoking pin_a revokes, cancels, and evicts acme/signed-one's UI slot.
+    let key = SigningKey::from_bytes(&[0x44; 32]);
+    let pub_hex: String = key
+        .verifying_key()
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let now_ns = 1_800_000_000_000_000_000i64;
+    let mut env = PluginCrlGossipEnvelope {
+        tap_id: "hub-signer".to_owned(),
+        epoch: 1,
+        issued_ns: now_ns,
+        expires_ns: now_ns + 3_600 * 1_000_000_000,
+        revoked_plugin_ids: Vec::new(),
+        revoked_bundle_digests: Vec::new(),
+        revoked_signer_pins: vec![pin_a.clone()],
+        signer_pubkey: [0u8; 32],
+        sshsig_armor: String::new(),
+    };
+    sign_plugin_crl_gossip(&mut env, &key)?;
+    let gossip_req = PluginCrlGossipIngestReq {
+        tap_id: "hub-signer".to_owned(),
+        trusted_pubkey_hex: pub_hex,
+        envelope_json: serde_json::to_string(&env)?,
+        now_ns: Some(now_ns + 10),
+    };
+    let (g_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_CRL_GOSSIP_INGEST, &gossip_req)?,
+    )?;
+    let g_resp: PluginCrlGossipIngestResp = serde_json::from_slice(&g_bytes)?;
+    assert_eq!(g_resp.plugins_revoked, 1);
+    assert!(rt.is_plugin_cancelled("acme/signed-one"));
+    let (after_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &RpcEnvelope {
+            proto_version: ProtoVersion { major: 1, minor: 0 },
+            kind: rpc_kind::PLUGIN_UI_SLOT_LIST,
+            ext_bytes: Vec::new(),
+            body_bytes: Vec::new(),
+        },
+    )?;
+    let after: PluginUiSlotListResp = serde_json::from_slice(&after_bytes)?;
+    assert!(after.slots.is_empty());
+
+    // 5. Installing acme/signed-two with revoked pin_a fails closed.
+    let install_two = PluginInstallReq {
+        plugin_id: "acme/signed-two".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "33".repeat(32)),
+        manifest_jcs_sha256: format!("sha256:{}", "44".repeat(32)),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::VerifiedArtifact,
+        license_spdx: "MIT".to_owned(),
+        source_uri: "file:///tmp/acme-signed-two".to_owned(),
+        tap_id: None,
+        activate: true,
+        signer_key_pin: Some(pin_a),
+    };
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &make_env(rpc_kind::PLUGIN_INSTALL, &install_two)?
+        )
+        .is_err()
+    );
+
+    // 6. Bare-hex SignerKeyPin revocation cancels sigstore:<hex>-pinned plugin and blocks reinstall.
+    let install_bare = PluginInstallReq {
+        plugin_id: "acme/signed-bare".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "55".repeat(32)),
+        manifest_jcs_sha256: format!("sha256:{}", "66".repeat(32)),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::VerifiedArtifact,
+        license_spdx: "MIT".to_owned(),
+        source_uri: "file:///tmp/acme-signed-bare".to_owned(),
+        tap_id: None,
+        activate: true,
+        signer_key_pin: Some(pin_b.clone()),
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_INSTALL, &install_bare)?,
+    )?;
+    let revoke_bare = PluginRevokeReq {
+        target_kind: PluginRevocationTargetKind::SignerKeyPin,
+        target_value: bare_b.to_ascii_uppercase(),
+        epoch: 1,
+        reason: "compromised_key".to_owned(),
+        tap_id: "local".to_owned(),
+        expires_ns: None,
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_REVOKE, &revoke_bare)?,
+    )?;
+    assert!(rt.is_plugin_cancelled("acme/signed-bare"));
+
+    let install_bare_2 = PluginInstallReq {
+        plugin_id: "acme/signed-bare-2".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "77".repeat(32)),
+        manifest_jcs_sha256: format!("sha256:{}", "88".repeat(32)),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::VerifiedArtifact,
+        license_spdx: "MIT".to_owned(),
+        source_uri: "file:///tmp/acme-signed-bare-2".to_owned(),
+        tap_id: None,
+        activate: true,
+        signer_key_pin: Some(pin_b),
+    };
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &make_env(rpc_kind::PLUGIN_INSTALL, &install_bare_2)?
+        )
+        .is_err()
+    );
+
+    drop(rt);
     let _ = std::fs::remove_dir_all(&state_dir);
     let _ = std::fs::remove_dir_all(&workspace);
     Ok(())

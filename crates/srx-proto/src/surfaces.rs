@@ -1093,6 +1093,8 @@ pub struct PluginInstallReq {
     pub source_uri: String,
     pub tap_id: Option<String>,
     pub activate: bool,
+    #[serde(default)]
+    pub signer_key_pin: Option<String>,
 }
 
 /// Request payload for `PLUGIN_ENABLE`, `PLUGIN_DISABLE`, `PLUGIN_REMOVE`, and `PLUGIN_EXPLAIN`.

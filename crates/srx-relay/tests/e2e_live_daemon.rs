@@ -1819,6 +1819,7 @@ done\n",
             source_uri: "file:///tmp/relay-plug".to_owned(),
             tap_id: None,
             activate: false,
+            signer_key_pin: None,
         })
         .unwrap_or_else(|e| panic!("serialize install: {e}"));
         let (inst_head, inst_body) =

@@ -9772,6 +9772,9 @@ impl DaemonRuntime {
         if let Some(tap_id) = req.tap_id.as_deref() {
             Self::validate_rpc_plugin_text("tap_id", tap_id, 128)?;
         }
+        if let Some(pin) = req.signer_key_pin.as_deref() {
+            Self::validate_rpc_plugin_text("signer_key_pin", pin, 256)?;
+        }
         if req.activate && self.plugins_disabled() {
             return Err(DaemonError::Policy(
                 "cannot activate plugin while --safe-mode or --no-plugins is set".to_owned(),
@@ -9787,10 +9790,27 @@ impl DaemonRuntime {
             .kernel_db
             .lock()
             .map_err(|_| DaemonError::Store("kernel lock poisoned".to_owned()))?;
-        if kernel
-            .is_plugin_revoked(&req.plugin_id, &req.bundle_cas_digest, None, now_ns)
+        let normalized_pin = req.signer_key_pin.as_deref().map(Self::normalize_signer_key_pin);
+        let signer_pin = normalized_pin.as_deref();
+        let revoked_hit = kernel
+            .is_plugin_revoked(&req.plugin_id, &req.bundle_cas_digest, signer_pin, now_ns)
             .map_err(|e| DaemonError::Store(e.to_string()))?
-        {
+            || signer_pin
+                .and_then(|pin| pin.strip_prefix("sigstore:"))
+                .filter(|bare| !bare.is_empty())
+                .map(|bare| {
+                    kernel
+                        .is_plugin_revoked(
+                            &req.plugin_id,
+                            &req.bundle_cas_digest,
+                            Some(bare),
+                            now_ns,
+                        )
+                        .map_err(|e| DaemonError::Store(e.to_string()))
+                })
+                .transpose()?
+                .unwrap_or(false);
+        if revoked_hit {
             return Err(DaemonError::Policy(format!(
                 "plugin `{}` or digest is revoked",
                 req.plugin_id
@@ -9808,7 +9828,7 @@ impl DaemonRuntime {
                     license_spdx: req.license_spdx.clone(),
                     source_uri: req.source_uri.clone(),
                     tap_id: req.tap_id.clone(),
-                    signer_key_pin: None,
+                    signer_key_pin: normalized_pin,
                     transpiler_meta_jcs: None,
                     installed_ns: now_ns,
                     updated_ns: now_ns,
@@ -10182,6 +10202,15 @@ impl DaemonRuntime {
         })
     }
 
+    fn normalize_signer_key_pin(raw: &str) -> String {
+        let bare = raw.strip_prefix("sigstore:").unwrap_or(raw);
+        if !bare.is_empty() && bare.bytes().all(|b| b.is_ascii_hexdigit()) {
+            raw.to_ascii_lowercase()
+        } else {
+            raw.to_owned()
+        }
+    }
+
     fn handle_plugin_revoke(
         &self,
         req: &srx_proto::PluginRevokeReq,
@@ -10193,6 +10222,11 @@ impl DaemonRuntime {
         }
         Self::validate_rpc_plugin_text("reason", &req.reason, 1024)?;
         Self::validate_rpc_plugin_text("tap_id", &req.tap_id, 128)?;
+        if req.expires_ns.is_some_and(|ts| ts <= 0) {
+            return Err(DaemonError::BadRequest(
+                "expires_ns must be positive".to_owned(),
+            ));
+        }
         let now_ns = SystemClock.now_ns();
         if req.target_kind == srx_proto::PluginRevocationTargetKind::PluginId {
             self.signal_plugin_cancel(&req.target_value);
@@ -10212,7 +10246,12 @@ impl DaemonRuntime {
                             r.bundle_cas_digest == req.target_value
                         }
                         srx_proto::PluginRevocationTargetKind::SignerKeyPin => {
-                            r.signer_key_pin.as_deref() == Some(req.target_value.as_str())
+                            r.signer_key_pin.as_deref().is_some_and(|pin| {
+                                Self::ct_eq_ascii_lower(pin, &req.target_value)
+                                    || pin.strip_prefix("sigstore:").is_some_and(|bare| {
+                                        Self::ct_eq_ascii_lower(bare, &req.target_value)
+                                    })
+                            })
                         }
                         srx_proto::PluginRevocationTargetKind::PluginId => false,
                     })
@@ -10228,11 +10267,17 @@ impl DaemonRuntime {
             .kernel_db
             .lock()
             .map_err(|_| DaemonError::Store("kernel lock poisoned".to_owned()))?;
+        let revocation_target_value =
+            if req.target_kind == srx_proto::PluginRevocationTargetKind::SignerKeyPin {
+                Self::normalize_signer_key_pin(&req.target_value)
+            } else {
+                req.target_value.clone()
+            };
         let revoked_count = kernel
             .upsert_plugin_revocation(
                 &srx_store::PluginRevocationRecord {
                     target_kind: req.target_kind,
-                    target_value: req.target_value.clone(),
+                    target_value: revocation_target_value.clone(),
                     epoch: req.epoch,
                     reason: req.reason.clone(),
                     tap_id: req.tap_id.clone(),
@@ -10244,7 +10289,7 @@ impl DaemonRuntime {
             )
             .map_err(|e| DaemonError::Policy(e.to_string()))?;
         Ok(srx_proto::PluginActionResp {
-            plugin_id: req.target_value.clone(),
+            plugin_id: revocation_target_value,
             state: srx_proto::PluginLifecycleState::Revoked,
             revoked_count,
         })
