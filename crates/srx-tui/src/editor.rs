@@ -1203,6 +1203,81 @@ impl TuiEditorState {
         Ok(stats)
     }
 
+    /// Cycles enclosing quotes (`"` -> `'` -> `` ` `` -> `"`) for each cursor/selection.
+    pub fn cycle_quotes(&mut self) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Cycle quotes blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_cycle_quotes_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_line_op_edits("editor.cycle_quotes", edits, after)?;
+        Ok(true)
+    }
+
+    /// Collapses runs of horizontal whitespace into single spaces.
+    pub fn collapse_whitespace(&mut self) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Collapse whitespace blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_collapse_whitespace_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_line_op_edits("editor.collapse_whitespace", edits, after)?;
+        Ok(true)
+    }
+
+    /// Deletes every bookmarked line and clears the deleted bookmark anchors.
+    pub fn delete_bookmarked_lines(&mut self) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Delete bookmarked lines blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, deleted) = srx_editor::build_delete_bookmarked_lines_edits(
+            &self.session.buffer,
+            &self.session.bookmarks,
+        )
+        .map_err(|e| TuiError::EditorError {
+            detail: e.to_string(),
+        })?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let after = self.session.cursors.clone();
+        self.apply_line_op_edits("editor.delete_bookmarked_lines", edits, after)?;
+        self.session.bookmarks.clear();
+        Ok(deleted)
+    }
+
+    /// Replaces bookmarks with one anchor on each previously unbookmarked line.
+    pub fn invert_bookmarks(&mut self) -> usize {
+        let count = srx_editor::invert_bookmarks_in_buffer(
+            &self.session.buffer,
+            &mut self.session.bookmarks,
+        );
+        self.status_message = format!("Inverted bookmarks ({count} active).");
+        count
+    }
+
     /// Expands each selection progressively across enclosing HTML/XML/JSX tags.
     pub fn expand_selection_to_tag(&mut self) -> bool {
         self.session
@@ -2743,6 +2818,36 @@ impl TuiEditorState {
             "editor.word_count" => {
                 let _ = self.word_count()?;
             }
+            "editor.rot13" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Rot13)?;
+            }
+            "editor.hex_encode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HexEncode)?;
+            }
+            "editor.hex_decode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HexDecode)?;
+            }
+            "editor.reverse_chars" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::ReverseChars)?;
+            }
+            "editor.unique_lines_case_insensitive" => {
+                self.sort_lines(srx_editor::LinePermuteOp::UniqueIgnoreCase)?;
+            }
+            "editor.keep_duplicate_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::KeepDuplicates)?;
+            }
+            "editor.cycle_quotes" => {
+                let _ = self.cycle_quotes()?;
+            }
+            "editor.collapse_whitespace" => {
+                let _ = self.collapse_whitespace()?;
+            }
+            "editor.delete_bookmarked_lines" => {
+                let _ = self.delete_bookmarked_lines()?;
+            }
+            "editor.invert_bookmarks" => {
+                let _ = self.invert_bookmarks();
+            }
             "file.copy_filename" => {
                 let name = self
                     .rel_path
@@ -3847,6 +3952,53 @@ ensure_newline_at_eof_on_save = true
             Some("editor.json_unescape".to_owned())
         );
         assert_eq!(je.text(), "a\"b\n");
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5w_rot13_hex_reverse_dups_quotes_whitespace_and_bookmarks()
+    -> Result<(), TuiError> {
+        let mut ed = TuiEditorState::open_text("r.txt", "Hello");
+        let km = r#"[
+            {"keys":["alt+r"],"command":"rot13"},
+            {"keys":["alt+s"],"command":"select_all"}
+        ]"#;
+        let _ = ed.import_sublime_keymap(km)?;
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("alt+s")?,
+            Some("editor.select_all".to_owned())
+        );
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("alt+r")?,
+            Some("editor.rot13".to_owned())
+        );
+        assert_eq!(ed.text(), "Uryyb");
+
+        let mut u = TuiEditorState::open_text("u.txt", "Foo\nbar\nfoo\nbaz\n");
+        u.sort_lines(srx_editor::LinePermuteOp::UniqueIgnoreCase)?;
+        assert_eq!(u.text(), "Foo\nbar\nbaz\n");
+
+        let mut q = TuiEditorState::open_text("q.txt", "let s = \"hi\";");
+        q.session.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_editor::CharOffset(10),
+        ));
+        assert!(q.cycle_quotes()?);
+        assert_eq!(q.text(), "let s = 'hi';");
+
+        let mut w = TuiEditorState::open_text("w.txt", "  a   \tb\n");
+        assert!(w.collapse_whitespace()?);
+        assert_eq!(w.text(), "  a b\n");
+
+        let mut bm = TuiEditorState::open_text("b.txt", "l0\nl1\nl2\nl3");
+        if let Some(r) = bm.session.buffer.line_byte_range(1) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        if let Some(r) = bm.session.buffer.line_byte_range(3) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        assert_eq!(bm.invert_bookmarks(), 2);
+        assert_eq!(bm.delete_bookmarked_lines()?, 2);
+        assert_eq!(bm.text(), "l1\nl3");
         Ok(())
     }
 }

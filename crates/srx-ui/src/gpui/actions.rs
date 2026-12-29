@@ -392,6 +392,16 @@ impl SharbhDesktopView {
             ("Editor: JSON Escape", "Sublime", "code"),
             ("Editor: JSON Unescape", "Sublime", "code"),
             ("Editor: Word Count", "Sublime", "file"),
+            ("Editor: ROT13", "Sublime", "code"),
+            ("Editor: Encode Hex", "Sublime", "code"),
+            ("Editor: Decode Hex", "Sublime", "code"),
+            ("Editor: Reverse Selection Characters", "Sublime", "code"),
+            ("Editor: Unique Lines (Case Insensitive)", "Sublime", "list"),
+            ("Editor: Keep Duplicate Lines", "Sublime", "list"),
+            ("Editor: Cycle Quotes (\" / ' / `)", "Sublime", "code"),
+            ("Editor: Collapse Whitespace", "Sublime", "trash"),
+            ("Editor: Delete Bookmarked Lines", "Sublime", "trash"),
+            ("Editor: Invert Bookmarks", "Sublime", "list"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1534,6 +1544,46 @@ impl SharbhDesktopView {
             }
             "Editor: Word Count" => {
                 let res = self.execute_palette_action("editor: word count");
+                self.apply_action_status(res);
+            }
+            "Editor: ROT13" => {
+                let res = self.execute_palette_action("editor: rot13");
+                self.apply_action_status(res);
+            }
+            "Editor: Encode Hex" => {
+                let res = self.execute_palette_action("editor: hex encode");
+                self.apply_action_status(res);
+            }
+            "Editor: Decode Hex" => {
+                let res = self.execute_palette_action("editor: hex decode");
+                self.apply_action_status(res);
+            }
+            "Editor: Reverse Selection Characters" => {
+                let res = self.execute_palette_action("editor: reverse chars");
+                self.apply_action_status(res);
+            }
+            "Editor: Unique Lines (Case Insensitive)" => {
+                let res = self.execute_palette_action("editor: unique lines case insensitive");
+                self.apply_action_status(res);
+            }
+            "Editor: Keep Duplicate Lines" => {
+                let res = self.execute_palette_action("editor: keep duplicate lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Cycle Quotes (\" / ' / `)" => {
+                let res = self.execute_palette_action("editor: cycle quotes");
+                self.apply_action_status(res);
+            }
+            "Editor: Collapse Whitespace" => {
+                let res = self.execute_palette_action("editor: collapse whitespace");
+                self.apply_action_status(res);
+            }
+            "Editor: Delete Bookmarked Lines" => {
+                let res = self.execute_palette_action("editor: delete bookmarked lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Invert Bookmarks" => {
+                let res = self.execute_palette_action("editor: invert bookmarks");
                 self.apply_action_status(res);
             }
             "Editor: Convert to snake_case" => {
@@ -3041,6 +3091,36 @@ impl SharbhDesktopView {
             }
             "editor: word count" => {
                 let _ = self.word_count_active_doc()?;
+            }
+            "editor: rot13" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Rot13)?;
+            }
+            "editor: hex encode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HexEncode)?;
+            }
+            "editor: hex decode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HexDecode)?;
+            }
+            "editor: reverse chars" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::ReverseChars)?;
+            }
+            "editor: unique lines case insensitive" => {
+                self.sort_lines(srx_editor::LinePermuteOp::UniqueIgnoreCase)?;
+            }
+            "editor: keep duplicate lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::KeepDuplicates)?;
+            }
+            "editor: cycle quotes" => {
+                let _ = self.cycle_quotes()?;
+            }
+            "editor: collapse whitespace" => {
+                let _ = self.collapse_whitespace()?;
+            }
+            "editor: delete bookmarked lines" => {
+                let _ = self.delete_bookmarked_lines()?;
+            }
+            "editor: invert bookmarks" => {
+                let _ = self.invert_bookmarks()?;
             }
             "editor: snake case" => {
                 self.transform_case(srx_editor::CaseTransform::Snake)?;

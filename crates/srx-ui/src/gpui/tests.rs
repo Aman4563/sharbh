@@ -12394,3 +12394,117 @@ fn minimal_phase2_canvas_default_postures_zone0_pierce_and_dormant() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn gpui_sublime_wave5w_rot13_hex_reverse_dups_quotes_whitespace_and_bookmarks()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5w-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/codec.txt"), "Hello")?;
+    std::fs::write(dir.join("src/lines.txt"), "Foo\nbar\nfoo\nbar\nbaz\n")?;
+    std::fs::write(dir.join("src/q.txt"), "let s = \"hi\";")?;
+    std::fs::write(dir.join("src/ws.txt"), "  a   \tb\n")?;
+    std::fs::write(dir.join("src/bm.txt"), "l0\nl1\nl2\nl3")?;
+
+    let active_text = |v: &SharbhDesktopView| -> String {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .ok()
+            })
+            .unwrap_or_default()
+    };
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+
+    view.open_workspace_file("src/codec.txt")?;
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(view.execute_palette_action("editor: rot13").is_ok());
+    assert_eq!(active_text(&view), "Uryyb");
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(view.execute_palette_action("editor: hex encode").is_ok());
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(view.execute_palette_action("editor: hex decode").is_ok());
+    assert_eq!(active_text(&view), "Uryyb");
+    assert!(view.execute_palette_action("editor: select all").is_ok());
+    assert!(view.execute_palette_action("editor: reverse chars").is_ok());
+    assert_eq!(active_text(&view), "byyrU");
+
+    view.open_workspace_file("src/lines.txt")?;
+    assert!(
+        view.execute_palette_action("editor: unique lines case insensitive")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "Foo\nbar\nbaz\n");
+    view.open_workspace_file("src/lines.txt")?;
+    assert!(
+        view.execute_palette_action("editor: keep duplicate lines")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "bar\n");
+
+    view.open_workspace_file("src/q.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(10),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.execute_palette_action("editor: cycle quotes").is_ok());
+    assert_eq!(active_text(&view), "let s = 'hi';");
+
+    view.open_workspace_file("src/ws.txt")?;
+    assert!(
+        view.execute_palette_action("editor: collapse whitespace")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "  a b\n");
+
+    view.open_workspace_file("src/bm.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        let b1 = doc.buffer.line_byte_range(1).ok_or("line 1 missing")?.start;
+        let b3 = doc.buffer.line_byte_range(3).ok_or("line 3 missing")?.start;
+        let _ = doc.session.bookmarks.toggle(b1);
+        let _ = doc.session.bookmarks.toggle(b3);
+    }
+    assert!(
+        view.execute_palette_action("editor: invert bookmarks")
+            .is_ok()
+    );
+    assert!(
+        view.execute_palette_action("editor: delete bookmarked lines")
+            .is_ok()
+    );
+    assert_eq!(active_text(&view), "l1\nl3");
+
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/q.txt")?;
+    assert_eq!(kiosk.cycle_quotes(), Err(SurfaceError::TvKioskReadOnly));
+    assert_eq!(
+        kiosk.collapse_whitespace(),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.delete_bookmarked_lines(),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

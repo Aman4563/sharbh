@@ -116,6 +116,10 @@ pub const CMD_EXPAND_SELECTION_TO_WORD: u32 = 64;
 pub const CMD_EXPAND_SELECTION_TO_BRACKETS: u32 = 65;
 pub const CMD_CLEAR_BOOKMARKS: u32 = 66;
 pub const CMD_WORD_COUNT: u32 = 67;
+pub const CMD_CYCLE_QUOTES: u32 = 68;
+pub const CMD_COLLAPSE_WHITESPACE: u32 = 69;
+pub const CMD_DELETE_BOOKMARKED_LINES: u32 = 70;
+pub const CMD_INVERT_BOOKMARKS: u32 = 71;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1401,6 +1405,8 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     7 => LinePermuteOp::CollapseBlank,
                     8 => LinePermuteOp::SortLength,
                     9 => LinePermuteOp::Shuffle,
+                    10 => LinePermuteOp::UniqueIgnoreCase,
+                    11 => LinePermuteOp::KeepDuplicates,
                     _ => LinePermuteOp::SortAscIgnoreCase,
                 };
                 island
@@ -1667,6 +1673,10 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     5 => TextCodecOp::HtmlDecode,
                     6 => TextCodecOp::JsonEscape,
                     7 => TextCodecOp::JsonUnescape,
+                    8 => TextCodecOp::Rot13,
+                    9 => TextCodecOp::HexEncode,
+                    10 => TextCodecOp::HexDecode,
+                    11 => TextCodecOp::ReverseChars,
                     _ => return RC_OUT_OF_RANGE,
                 };
                 island
@@ -1699,6 +1709,31 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                 .word_count()
                 .map(|s| Some(s.format_summary()))
                 .map_err(|e| e.to_string()),
+            CMD_CYCLE_QUOTES => island
+                .cycle_quotes()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_COLLAPSE_WHITESPACE => island
+                .collapse_whitespace()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_DELETE_BOOKMARKED_LINES => island
+                .delete_bookmarked_lines()
+                .map(|n| {
+                    host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_INVERT_BOOKMARKS => {
+                host.last_count = u32::try_from(island.invert_bookmarks()).unwrap_or(u32::MAX);
+                Ok(None)
+            }
             _ => return RC_OUT_OF_RANGE,
         };
         match res {
@@ -2444,6 +2479,32 @@ mod tests {
         assert_eq!(srx_web_editor_exec_command(CMD_CLEAR_BOOKMARKS, 0), RC_OK);
         assert_eq!(srx_web_editor_exec_command(CMD_WORD_COUNT, 0), RC_OK);
         assert!(srx_web_editor_last_count() > 0);
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave5w_wasm_abi_rot13_hex_reverse_dups_quotes_whitespace_and_bookmarks() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let init = b"w.txtFoo   \"hi\"\nfoo\nbar\nbar\n";
+        assert_eq!(wasm_abi_write_input(init), RC_OK);
+        assert_eq!(srx_web_editor_open(5, (init.len() - 5) as u32), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, 10), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, 11), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SELECT_ALL, 0), RC_OK);
+        for op in 8..=11 {
+            assert_eq!(srx_web_editor_exec_command(CMD_TEXT_CODEC, op), RC_OK);
+        }
+        assert_eq!(srx_web_editor_exec_command(CMD_CYCLE_QUOTES, 0), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_COLLAPSE_WHITESPACE, 0),
+            RC_OK
+        );
+        assert_eq!(srx_web_editor_exec_command(CMD_INVERT_BOOKMARKS, 0), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_DELETE_BOOKMARKED_LINES, 0),
+            RC_OK
+        );
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

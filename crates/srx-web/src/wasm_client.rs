@@ -1149,6 +1149,55 @@ impl WebEditorIsland {
             .map_err(|e| WebError::BadRequest(e.to_string()))
     }
 
+    /// Cycles enclosing quotes (`"` -> `'` -> `` ` `` -> `"`) for each cursor/selection.
+    pub fn cycle_quotes(&mut self) -> Result<bool, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_cycle_quotes_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_cursor_edits("editor.cycle_quotes", edits, after, false)?;
+        Ok(true)
+    }
+
+    /// Collapses runs of horizontal whitespace into single spaces.
+    pub fn collapse_whitespace(&mut self) -> Result<bool, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_collapse_whitespace_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_cursor_edits("editor.collapse_whitespace", edits, after, false)?;
+        Ok(true)
+    }
+
+    /// Deletes every bookmarked line and clears the deleted bookmark anchors.
+    pub fn delete_bookmarked_lines(&mut self) -> Result<usize, WebError> {
+        let (edits, deleted) = srx_editor::build_delete_bookmarked_lines_edits(
+            &self.session.buffer,
+            &self.session.bookmarks,
+        )
+        .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        let after = map_cursors_through_edits(&self.session.buffer, &self.session.cursors, &edits);
+        self.apply_cursor_edits("editor.delete_bookmarked_lines", edits, after, false)?;
+        self.session.bookmarks.clear();
+        Ok(deleted)
+    }
+
+    /// Replaces bookmarks with one anchor on each previously unbookmarked line.
+    pub fn invert_bookmarks(&mut self) -> usize {
+        srx_editor::invert_bookmarks_in_buffer(&self.session.buffer, &mut self.session.bookmarks)
+    }
+
     /// Creates rectangular column-box multi-cursor selections across lines and columns.
     pub fn column_box_select(
         &mut self,
@@ -2483,6 +2532,48 @@ mod issue_1291_tests {
         j.select_all();
         assert!(j.transform_text_codec(TextCodecOp::JsonUnescape)?);
         assert_eq!(j.text(), "a\"b\n");
+        Ok(())
+    }
+
+    #[test]
+    fn wave5w_web_editor_island_rot13_hex_reverse_dups_quotes_whitespace_and_bookmarks()
+    -> Result<(), WebError> {
+        let mut ed = WebEditorIsland::open_text("r.txt", "Hello");
+        ed.select_all();
+        assert!(ed.transform_text_codec(TextCodecOp::Rot13)?);
+        assert_eq!(ed.text(), "Uryyb");
+        ed.select_all();
+        assert!(ed.transform_text_codec(TextCodecOp::HexEncode)?);
+        ed.select_all();
+        assert!(ed.transform_text_codec(TextCodecOp::HexDecode)?);
+        assert_eq!(ed.text(), "Uryyb");
+        ed.select_all();
+        assert!(ed.transform_text_codec(TextCodecOp::ReverseChars)?);
+        assert_eq!(ed.text(), "byyrU");
+
+        let mut u = WebEditorIsland::open_text("u.txt", "Foo\nbar\nfoo\nbaz\n");
+        u.sort_lines(LinePermuteOp::UniqueIgnoreCase)?;
+        assert_eq!(u.text(), "Foo\nbar\nbaz\n");
+
+        let mut q = WebEditorIsland::open_text("q.txt", "let s = \"hi\";");
+        q.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(10)));
+        assert!(q.cycle_quotes()?);
+        assert_eq!(q.text(), "let s = 'hi';");
+
+        let mut w = WebEditorIsland::open_text("w.txt", "  a   \tb\n");
+        assert!(w.collapse_whitespace()?);
+        assert_eq!(w.text(), "  a b\n");
+
+        let mut bm = WebEditorIsland::open_text("b.txt", "l0\nl1\nl2\nl3");
+        if let Some(r) = bm.session.buffer.line_byte_range(1) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        if let Some(r) = bm.session.buffer.line_byte_range(3) {
+            let _ = bm.session.bookmarks.toggle(r.start);
+        }
+        assert_eq!(bm.invert_bookmarks(), 2);
+        assert_eq!(bm.delete_bookmarked_lines()?, 2);
+        assert_eq!(bm.text(), "l1\nl3");
         Ok(())
     }
 }

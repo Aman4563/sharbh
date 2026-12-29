@@ -697,6 +697,10 @@ impl SharbhDesktopView {
             srx_editor::LinePermuteOp::CollapseBlank => "Collapsed blank lines.".to_owned(),
             srx_editor::LinePermuteOp::SortLength => "Sorted lines by length.".to_owned(),
             srx_editor::LinePermuteOp::Shuffle => "Shuffled lines.".to_owned(),
+            srx_editor::LinePermuteOp::UniqueIgnoreCase => {
+                "Removed duplicate lines (case insensitive).".to_owned()
+            }
+            srx_editor::LinePermuteOp::KeepDuplicates => "Kept duplicate lines.".to_owned(),
         };
         Ok(())
     }
@@ -1494,6 +1498,46 @@ impl SharbhDesktopView {
             }
             "editor.word_count" => {
                 let _ = self.word_count_active_doc()?;
+                Ok(true)
+            }
+            "editor.rot13" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Rot13)?;
+                Ok(true)
+            }
+            "editor.hex_encode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HexEncode)?;
+                Ok(true)
+            }
+            "editor.hex_decode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HexDecode)?;
+                Ok(true)
+            }
+            "editor.reverse_chars" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::ReverseChars)?;
+                Ok(true)
+            }
+            "editor.unique_lines_case_insensitive" => {
+                self.sort_lines(srx_editor::LinePermuteOp::UniqueIgnoreCase)?;
+                Ok(true)
+            }
+            "editor.keep_duplicate_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::KeepDuplicates)?;
+                Ok(true)
+            }
+            "editor.cycle_quotes" => {
+                let _ = self.cycle_quotes()?;
+                Ok(true)
+            }
+            "editor.collapse_whitespace" => {
+                let _ = self.collapse_whitespace()?;
+                Ok(true)
+            }
+            "editor.delete_bookmarked_lines" => {
+                let _ = self.delete_bookmarked_lines()?;
+                Ok(true)
+            }
+            "editor.invert_bookmarks" => {
+                let _ = self.invert_bookmarks()?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -4217,6 +4261,10 @@ impl SharbhDesktopView {
                 srx_editor::TextCodecOp::HtmlDecode => "HTML decoded selection.",
                 srx_editor::TextCodecOp::JsonEscape => "JSON escaped selection.",
                 srx_editor::TextCodecOp::JsonUnescape => "JSON unescaped selection.",
+                srx_editor::TextCodecOp::Rot13 => "Applied ROT13.",
+                srx_editor::TextCodecOp::HexEncode => "Encoded hex.",
+                srx_editor::TextCodecOp::HexDecode => "Decoded hex.",
+                srx_editor::TextCodecOp::ReverseChars => "Reversed selection characters.",
             }
             .to_owned()
         } else {
@@ -4239,6 +4287,90 @@ impl SharbhDesktopView {
             "Selection unchanged.".to_owned()
         };
         Ok(changed)
+    }
+
+    /// Cycles enclosing quotes (`"` -> `'` -> `` ` `` -> `"`) for each cursor/selection.
+    pub fn cycle_quotes(&mut self) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let c = doc.cycle_quotes(kiosk)?;
+            if c {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            c
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if changed {
+            "Cycled quotes.".to_owned()
+        } else {
+            "No enclosing quote pair found.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Collapses runs of horizontal whitespace into single spaces.
+    pub fn collapse_whitespace(&mut self) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let c = doc.collapse_whitespace(kiosk)?;
+            if c {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            c
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if changed {
+            "Collapsed whitespace.".to_owned()
+        } else {
+            "Whitespace already collapsed.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Deletes every bookmarked line in the active document.
+    pub fn delete_bookmarked_lines(&mut self) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let n = doc.delete_bookmarked_lines(kiosk)?;
+            if n > 0 {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            n
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Deleted {count} bookmarked line(s).");
+        Ok(count)
+    }
+
+    /// Inverts bookmarks across the active document.
+    pub fn invert_bookmarks(&mut self) -> Result<usize, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let count = doc.invert_bookmarks();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = format!("Inverted bookmarks ({count} active).");
+        Ok(count)
     }
 
     /// Strips leading spaces and tabs from every line in the active document.

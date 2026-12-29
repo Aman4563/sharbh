@@ -2251,6 +2251,66 @@ impl EditorDocument {
             .map_err(|e| SurfaceError::Platform(e.to_string()))
     }
 
+    /// Cycles enclosing quotes (`"` -> `'` -> `` ` `` -> `"`) for each cursor/selection.
+    pub fn cycle_quotes(&mut self, kiosk_tv: bool) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, after) = self
+            .cursors
+            .build_cycle_quotes_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.push_soft_undo();
+        self.apply_cursor_edit_batch("editor.cycle_quotes", edits, after)?;
+        Ok(true)
+    }
+
+    /// Collapses runs of horizontal whitespace into single spaces.
+    pub fn collapse_whitespace(&mut self, kiosk_tv: bool) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, after) = self
+            .cursors
+            .build_collapse_whitespace_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.push_soft_undo();
+        self.apply_cursor_edit_batch("editor.collapse_whitespace", edits, after)?;
+        Ok(true)
+    }
+
+    /// Deletes every line containing a bookmark and clears the deleted bookmark anchors.
+    pub fn delete_bookmarked_lines(&mut self, kiosk_tv: bool) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, deleted) =
+            srx_editor::build_delete_bookmarked_lines_edits(&self.buffer, &self.session.bookmarks)
+                .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(0);
+        }
+        self.push_soft_undo();
+        let after = map_cursors_after_edits(&self.buffer, &self.cursors, &edits);
+        self.apply_cursor_edit_batch("editor.delete_bookmarked_lines", edits, after)?;
+        self.session.bookmarks.clear();
+        Ok(deleted)
+    }
+
+    /// Replaces bookmarks with one anchor on each previously unbookmarked line.
+    pub fn invert_bookmarks(&mut self) -> usize {
+        srx_editor::invert_bookmarks_in_buffer(&self.buffer, &mut self.session.bookmarks)
+    }
+
     /// Transforms case across all selections (or word under each empty caret).
     pub fn transform_case(
         &mut self,
