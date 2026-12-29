@@ -10625,9 +10625,11 @@ name = "srx-store"
 version = "0.0.1"
 dependencies = [
  "ed25519-dalek 2.2.0",
+ "getrandom 0.4.4",
  "libc",
  "postcard",
  "proptest",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",
@@ -10638,6 +10640,7 @@ dependencies = [
  "subtle",
  "thiserror 2.0.21",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

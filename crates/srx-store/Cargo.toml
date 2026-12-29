@@ -23,6 +23,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 ed25519-dalek.workspace = true
 uuid.workspace = true
+ring.workspace = true
+zeroize.workspace = true
+getrandom.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

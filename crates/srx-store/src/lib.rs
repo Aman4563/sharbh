@@ -10,7 +10,9 @@ mod identity_db;
 mod kernel_db;
 mod outbox;
 mod roam;
+mod seal;
 mod spaces_db;
+mod turn_checkpoints;
 
 pub use audit_db::{
     AUDIT_EXPORT_SCHEMA_VERSION, AuditExportQuery, AuditExportReport, AuditExportRow, AuditStore,
@@ -60,8 +62,13 @@ pub use kernel_db::{
     format_taste_markdown_entry, migration_backup_path, migration_backup_path_for,
 };
 pub use outbox::{MAX_OUTBOX_DRAIN_BATCH, SqliteOutboxRelay};
+pub use seal::{CheckpointKey, CheckpointKeyStore};
 pub use spaces_db::{SPACES_V1_DDL, SPACES_V1_USER_VERSION, SpacesStore};
 pub use srx_kernel::{SyncQueueEnqueueOutcome, SyncQueueEntry, SyncQueueState, SyncQueueStore};
 pub use srx_proto::{
     ComputeReceiptDto as ComputeReceiptRow, RouteDecisionDto as RouteDecisionEvent,
+};
+pub use turn_checkpoints::{
+    LoadedTurn, MAX_TURN_CHECKPOINT_BYTES, MAX_TURN_CHECKPOINT_ROWS, TURN_CHECKPOINT_DDL,
+    TurnCheckpointStore, TurnFileChange, TurnSummary,
 };
