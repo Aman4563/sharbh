@@ -1,6 +1,7 @@
 //! Zero-JS, zero-inline-style HTML presenters backed by `srx-kit` Prangri widget models.
 
 pub use crate::widgets_batch3::*;
+pub use crate::widgets_batch4::*;
 
 use srx_kit::{
     AccordionGroupModel, ActionListModel, CrumbTrailModel, DataTableModel, DialogSheetModel,

@@ -2158,9 +2158,33 @@ pub fn render_eval_gate_card_html(egress: EgressTier, view: &srx_kit::EvalGateVi
     let meter = srx_kit::ProgressMeterModel::new(1, "Eval Pass Rate", pass_bps)
         .with_status_tag(format!("{passed}/{total}"));
     let progress_html = crate::widgets::render_progress_meter_html("eval-gate-progress", &meter);
+    let eval_alert = srx_kit::AlertBannerModel::new(
+        1,
+        if view.can_promote() {
+            srx_kit::ToastSeverity::Pass
+        } else {
+            srx_kit::ToastSeverity::Warn
+        },
+        verdict,
+        view.summary_badge(),
+    );
+    let eval_alert_html = crate::widgets::render_alert_banner_html("eval-gate-alert", &eval_alert);
+    let eval_inspector = srx_kit::PropertyInspectorModel::new(
+        1,
+        "Eval Gate Properties",
+        vec![
+            srx_kit::PropertyEntry::new(1, "Gate", "egress", egress_label).with_read_only(true),
+            srx_kit::PropertyEntry::new(2, "Gate", "verdict", verdict).with_read_only(true),
+            srx_kit::PropertyEntry::new(3, "Gate", "grammar", &view.grammar_id)
+                .with_read_only(true),
+        ],
+    );
+    let eval_inspector_html =
+        crate::widgets::render_property_inspector_html("eval-gate-inspector", &eval_inspector, 6);
     format!(
         "<div class=\"card card-spacer\" id=\"eval-gate-card\">\
 <h2>Structured Output &amp; Eval Gate</h2>\
+{eval_alert_html}\
 <dl class=\"kv\">\
 <dt>grammar</dt><dd><code>{grammar}</code></dd>\
 <dt>digest</dt><dd><code>{digest}</code></dd>\
@@ -2169,6 +2193,7 @@ pub fn render_eval_gate_card_html(egress: EgressTier, view: &srx_kit::EvalGateVi
 <dt>egress</dt><dd>{egress_label}</dd>\
 </dl>\
 {progress_html}\
+{eval_inspector_html}\
 <ul>{rows}</ul>\
 </div>\n",
         grammar = html_escape(&view.grammar_id),
@@ -6091,6 +6116,31 @@ pub fn render_antigravity_workbench_html(
         ),
         !is_operator,
     );
+    let ade_work_mode_radio = crate::widgets::render_radio_group_html(
+        "ade-work-mode-radio",
+        &srx_kit::RadioGroupModel::new(
+            1,
+            "Work Mode",
+            vec![
+                srx_kit::RadioOption::new(1, "software_engineering"),
+                srx_kit::RadioOption::new(2, "knowledge_work"),
+            ],
+            srx_kit::RadioOrientation::Horizontal,
+        )
+        .with_selected(usize::from(work_mode == "knowledge_work")),
+    );
+    let ade_subagent_slider = crate::widgets::render_range_slider_html(
+        "ade-subagent-cap-slider",
+        &srx_kit::RangeSliderModel::single(
+            1,
+            "Subagents",
+            0,
+            16,
+            1,
+            i64::try_from(daemon.subagent_count).unwrap_or(16),
+        )
+        .with_read_only(true),
+    );
 
     format!(
         "<section class=\"card card-spacer\" aria-label=\"Antigravity ADE Workbench\">\
@@ -6098,6 +6148,7 @@ pub fn render_antigravity_workbench_html(
 <div class=\"audit-list\">\
 <div class=\"audit-row\">{ade_status_bar}</div>\
 <div class=\"audit-row\">{ade_toggles_html}{ade_selects_html}</div>\
+<div class=\"audit-row\">{ade_work_mode_radio}{ade_subagent_slider}</div>\
 {ade_quick_menu}\
 <div class=\"audit-row\">\
 <span class=\"badge\">Model: {}</span>\
@@ -6949,6 +7000,13 @@ pub fn render_marketplace_page_for_tap(
         );
         return page_shell("Marketplace", egress, &body);
     };
+    let total_pages = u32::try_from(cat.shards.len().max(1)).unwrap_or(1);
+    let pager = srx_kit::PaginationBarModel::new(1, "Catalog Pages", 1, total_pages);
+    body.push_str(&crate::widgets::render_pagination_bar_html(
+        "marketplace-pagination",
+        &pager,
+        40,
+    ));
 
     if cat.rows.is_empty() {
         body.push_str(
@@ -10430,5 +10488,47 @@ mod issue_1291_ui_tests {
         assert!(!ade_obs.contains("data-widget-id=\"ade-quick-menu\""));
         assert!(!ade_op.contains("<script"));
         assert!(!ade_op.contains("style="));
+    }
+
+    #[test]
+    fn web_views_wire_m3b_batch4_presenters_zero_js() {
+        let mut eval = srx_kit::EvalGateView::new("g-1", "deadbeef", 10);
+        eval.record_case("c1", "Output", true, "ok");
+        let eval_html = render_eval_gate_card_html(EgressTier::AirgapLocal, &eval);
+        assert!(eval_html.contains("data-widget-id=\"eval-gate-alert\""));
+        assert!(eval_html.contains("data-widget-id=\"eval-gate-inspector\""));
+        assert!(!eval_html.contains("<script"));
+        assert!(!eval_html.contains("style="));
+
+        let cat = MarketCatalogPage {
+            tap: "hub".to_owned(),
+            snapshot_version: 1,
+            revocation_epoch: 1,
+            total_matched: 0,
+            rows: Vec::new(),
+            shards: Vec::new(),
+            source: "cache".to_owned(),
+        };
+        let mkt_html = render_marketplace_page_for_tap(
+            EgressTier::AirgapLocal,
+            Some(&cat),
+            "hub",
+            "",
+            "",
+            None,
+            None,
+        );
+        assert!(mkt_html.contains("data-widget-id=\"marketplace-pagination\""));
+        assert!(!mkt_html.contains("<script"));
+        assert!(!mkt_html.contains("style="));
+
+        let daemon = DaemonSnapshot::default();
+        let ade = render_antigravity_workbench_html(
+            &daemon, "tok", "", true, "claude", "closed", "strict",
+        );
+        assert!(ade.contains("data-widget-id=\"ade-work-mode-radio\""));
+        assert!(ade.contains("data-widget-id=\"ade-subagent-cap-slider\""));
+        assert!(!ade.contains("<script"));
+        assert!(!ade.contains("style="));
     }
 }
