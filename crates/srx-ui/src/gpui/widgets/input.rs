@@ -98,12 +98,14 @@ impl SrxTextField<'_> {
         };
         let border_color = if invalid_msg.is_some() {
             self.danger
-        } else if model.is_focused() && show_ring {
+        } else if model.is_focused() && !model.is_disabled() && show_ring {
             self.accent
         } else {
             self.border
         };
-        let is_empty = model.text().is_empty() && model.preedit().is_empty();
+        let display_text = model.display_text();
+        let display_preedit = model.display_preedit();
+        let is_empty = display_text.is_empty() && display_preedit.is_empty();
         let selector = format!("text-field:{}", model.widget_id());
         let mut row = div()
             .debug_selector(move || selector.clone())
@@ -118,21 +120,24 @@ impl SrxTextField<'_> {
             .border_1()
             .border_color(border_color)
             .rounded(px(self.radius_px))
-            .text_color(if is_empty { self.muted } else { self.fg });
+            .text_color(if model.is_disabled() || is_empty {
+                self.muted
+            } else {
+                self.fg
+            });
 
         if is_empty {
             row = row.child(model.placeholder().to_owned());
         } else {
-            if !model.text().is_empty() {
-                row = row.child(model.text().to_owned());
+            if !display_text.is_empty() {
+                row = row.child(display_text);
             }
-            if !model.preedit().is_empty() {
-                let preedit_text = model.preedit().text().to_owned();
+            if !display_preedit.is_empty() {
                 row = row.child(
                     div()
                         .border_b_1()
                         .border_color(self.accent)
-                        .child(preedit_text),
+                        .child(display_preedit),
                 );
             }
         }

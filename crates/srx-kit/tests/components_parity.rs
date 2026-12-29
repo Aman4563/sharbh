@@ -1549,3 +1549,30 @@ fn button_bar_activate_index_skips_disabled_and_updates_focus_640a8d17() {
     assert!(bar.selection().contains(2));
     assert_eq!(bar.selection().len(), 1);
 }
+
+#[test]
+fn text_field_scrubs_live_and_preedit_secrets_and_blocks_disabled_focus_5caf398b() {
+    let mut field = TextFieldModel::new(103, "Token", "Enter token", 256);
+    field.set_focused(true);
+    assert!(field.is_focused());
+
+    let secret = "ghp_1234567890abcdefghij1234567890abcd";
+    let preedit_secret = "ghp_0987654321jihgfedcba0987654321dcba";
+    assert!(field.insert_str(secret));
+    assert!(field.set_preedit(preedit_secret, &[]));
+    let shown = field.display_text();
+    let shown_preedit = field.display_preedit();
+    assert!(
+        !shown.contains("ghp_"),
+        "expected scrubbed text, got {shown:?}"
+    );
+    assert!(
+        !shown_preedit.contains("ghp_"),
+        "expected scrubbed preedit, got {shown_preedit:?}"
+    );
+
+    field.set_disabled(true);
+    assert!(!field.is_focused());
+    field.set_focused(true);
+    assert!(!field.is_focused());
+}

@@ -5891,3 +5891,141 @@ fn prangri_interactive_settings_widgets_respond_to_clicks() {
         assert_eq!(v.settings_desk.prangri.shuttle_next_capability(true), None);
     });
 }
+
+#[test]
+fn prangri_interactive_settings_wave2_widgets_respond_to_clicks() {
+    use gpui::{ScrollDelta, ScrollEvent};
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    let scroll_and_click = |vcx: &mut VisualTestContext, selector: &'static str| {
+        let mut target = must_some(vcx.debug_bounds(selector), selector);
+        for _ in 0..20 {
+            let card = must_some(vcx.debug_bounds("settings-card"), "settings-card");
+            let center = bounds_center(target);
+            let card_top = card.origin.y + px(96.0);
+            let card_bottom = card.origin.y + card.size.height - px(8.0);
+            if center.y >= card_top && center.y <= card_bottom {
+                break;
+            }
+            let dy = if center.y > card_bottom {
+                px(-240.0)
+            } else {
+                px(240.0)
+            };
+            vcx.simulate_event(ScrollEvent {
+                position: point(
+                    card.origin.x + card.size.width * 0.75,
+                    card.origin.y + card.size.height * 0.5,
+                ),
+                delta: ScrollDelta::Pixels(point(px(0.0), dy)),
+                ..Default::default()
+            });
+            vcx.run_until_parked();
+            let _ = vcx.refresh();
+            target = must_some(vcx.debug_bounds(selector), selector);
+        }
+        vcx.simulate_click(bounds_center(target), Modifiers::none());
+        vcx.run_until_parked();
+        let _ = vcx.refresh();
+    };
+
+    // Editor: NumericStepper + SegmentedControl
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Editor);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "numeric-stepper:editor-font-size");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.settings_desk.prangri.editor_font_stepper.value(), 15);
+    });
+    scroll_and_click(vcx, "segmented-control:editor-eol-mode");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk.prangri.editor_eol_mode.selected_index(),
+            Some(1)
+        );
+    });
+
+    // Appearance: ColorSwatchPicker
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Appearance);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "color-swatch:appearance-accent-swatches");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk.prangri.accent_swatches.selected_index(),
+            Some(1)
+        );
+    });
+
+    // Pairing: TimeInput
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Pairing);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "time-input:pairing-window-cutoff");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.settings_desk.prangri.pairing_cutoff_time.value().hour, 15);
+    });
+
+    // Plugins: RatingControl
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Plugins);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "rating-control:plugins-trust-score");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.settings_desk.prangri.publisher_trust_rating.value(), 5);
+    });
+
+    // ProfilesTrust: RadioGroup + TabPanelContainer
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ProfilesTrust);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "radio-group:trust-mode-radio");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk.prangri.trust_posture_radio.selected_index(),
+            Some(2)
+        );
+    });
+    scroll_and_click(vcx, "tab-panel:trust-policies");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.settings_desk.prangri.trust_policy_tabs.active_index(), 1);
+    });
+
+    // Diagnostics: PaginationBar
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "pagination-bar:diagnostics-pages");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.settings_desk.prangri.diagnostics_pages.current_page(), 2);
+    });
+
+    // Kiosk fail-closed guards.
+    view.update(vcx, |v, _| {
+        assert!(!v.settings_desk.prangri.step_pairing_cutoff_time(true));
+        assert!(!v.settings_desk.prangri.cycle_publisher_trust_rating(true));
+        assert_eq!(v.settings_desk.prangri.cycle_trust_posture(true), None);
+    });
+}

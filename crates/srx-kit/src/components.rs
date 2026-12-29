@@ -638,6 +638,18 @@ impl TextFieldModel {
         &self.text
     }
 
+    /// Returns live field text scrubbed for K-INV-12 secrets and unsafe UI characters.
+    #[must_use]
+    pub fn display_text(&self) -> String {
+        crate::controls::sanitize_scrubbed_bounded(&self.text, self.max_bytes)
+    }
+
+    /// Returns live IME preedit text scrubbed for K-INV-12 secrets and unsafe UI characters.
+    #[must_use]
+    pub fn display_preedit(&self) -> String {
+        crate::controls::sanitize_scrubbed_bounded(self.preedit.text(), self.max_bytes)
+    }
+
     #[must_use]
     pub const fn cursor_byte(&self) -> usize {
         self.cursor_byte
@@ -674,11 +686,14 @@ impl TextFieldModel {
     }
 
     pub fn set_focused(&mut self, focused: bool) {
-        self.focused = focused;
+        self.focused = focused && !self.disabled;
     }
 
     pub fn set_disabled(&mut self, disabled: bool) {
         self.disabled = disabled;
+        if disabled {
+            self.focused = false;
+        }
     }
 
     pub fn set_read_only(&mut self, read_only: bool) {

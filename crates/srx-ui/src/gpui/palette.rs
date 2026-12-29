@@ -653,39 +653,40 @@ pub fn render_settings(
                                 view.shell.font_profile().effective.as_str()
                             )),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let font_stepper = srx_kit::NumericStepperModel::new(
-                            14,
-                            "Editor Font Size",
-                            10,
-                            28,
-                            1,
-                            14,
-                        )
-                        .with_unit("px");
-                        crate::gpui::widgets::render_numeric_stepper_div(
-                            "editor-font-size",
-                            &font_stepper,
-                            &ctrl_style,
-                        )
-                    }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let eol_seg = srx_kit::SegmentedControlModel::new(
-                            24,
-                            "Line Endings",
-                            vec![
-                                srx_kit::SegmentItem::new(1, "LF"),
-                                srx_kit::SegmentItem::new(2, "CRLF"),
-                                srx_kit::SegmentItem::new(3, "Auto"),
-                            ],
-                        )
-                        .with_selected(0);
-                        crate::gpui::widgets::render_segmented_control_div(
-                            "editor-eol-mode",
-                            &eol_seg,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-editor-font-size")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.step_editor_font_size();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_numeric_stepper_div(
+                                "editor-font-size",
+                                &view.settings_desk.prangri.editor_font_stepper,
+                                &ctrl_style,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("set-prangri-editor-eol-mode")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.cycle_editor_eol_mode();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_segmented_control_div(
+                                "editor-eol-mode",
+                                &view.settings_desk.prangri.editor_eol_mode,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let divider = srx_kit::SplitDividerModel::new(
                             28,
@@ -1262,18 +1263,17 @@ pub fn render_settings(
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if !this.shell.is_kiosk_tv() {
-                                        this.settings_desk.model.roam_backup_target =
-                                            match this
-                                                .settings_desk
-                                                .model
-                                                .roam_backup_target
-                                                .as_str()
-                                            {
-                                                "disabled" => "local_dir",
-                                                "local_dir" => "relay_encrypted",
-                                                _ => "disabled",
-                                            }
-                                            .to_owned();
+                                        this.settings_desk.model.roam_backup_target = match this
+                                            .settings_desk
+                                            .model
+                                            .roam_backup_target
+                                            .as_str()
+                                        {
+                                            "disabled" => "local_dir",
+                                            "local_dir" => "relay_encrypted",
+                                            _ => "disabled",
+                                        }
+                                        .to_owned();
                                         this.persist_settings_to_daemon();
                                         cx.notify();
                                     }
@@ -2173,25 +2173,23 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let swatches = srx_kit::ColorSwatchPickerModel::new(
-                            33,
-                            "Accent Swatches",
-                            vec![
-                                srx_kit::ColorSwatch::new(1, "Amber", 0xFFD4_A017),
-                                srx_kit::ColorSwatch::new(2, "Saffron", 0xFFE6_7E22),
-                                srx_kit::ColorSwatch::new(3, "Teal", 0xFF1F_A6A0),
-                                srx_kit::ColorSwatch::new(4, "Slate", 0xFF64_748B),
-                            ],
-                            4,
-                        )
-                        .with_selected(0);
-                        crate::gpui::widgets::render_color_swatch_picker_div(
-                            "appearance-accent-swatches",
-                            &swatches,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-accent-swatches")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.cycle_accent_swatch();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_color_swatch_picker_div(
+                                "appearance-accent-swatches",
+                                &view.settings_desk.prangri.accent_swatches,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(
                         div()
                             .id("set-prangri-token-notes")
@@ -2489,19 +2487,33 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let cutoff = srx_kit::TimeInputModel::new(
-                            40,
-                            "Pairing Window Cutoff",
-                            srx_kit::TimeValue::new(14, 30, 0),
-                        )
-                        .with_disabled(kiosk);
-                        crate::gpui::widgets::render_time_input_div(
-                            "pairing-window-cutoff",
-                            &cutoff,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-pairing-cutoff")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let kiosk = this.shell.is_kiosk_tv();
+                                if this.settings_desk.prangri.step_pairing_cutoff_time(kiosk) {
+                                    cx.notify();
+                                }
+                            }))
+                            .child({
+                                let cutoff = view
+                                    .settings_desk
+                                    .prangri
+                                    .pairing_cutoff_time
+                                    .clone()
+                                    .with_disabled(kiosk);
+                                crate::gpui::widgets::render_time_input_div(
+                                    "pairing-window-cutoff",
+                                    &cutoff,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let pin = srx_kit::PinCodeInputModel::new(44, "Pairing Verify Code", 6)
                             .with_masked(true)
@@ -2658,16 +2670,37 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let trust_rating =
-                            srx_kit::RatingControlModel::new(39, "Publisher Trust Score", 5, 4)
-                                .with_read_only(kiosk);
-                        crate::gpui::widgets::render_rating_control_div(
-                            "plugins-trust-score",
-                            &trust_rating,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-trust-rating")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let kiosk = this.shell.is_kiosk_tv();
+                                if this
+                                    .settings_desk
+                                    .prangri
+                                    .cycle_publisher_trust_rating(kiosk)
+                                {
+                                    cx.notify();
+                                }
+                            }))
+                            .child({
+                                let trust_rating = view
+                                    .settings_desk
+                                    .prangri
+                                    .publisher_trust_rating
+                                    .clone()
+                                    .with_read_only(kiosk);
+                                crate::gpui::widgets::render_rating_control_div(
+                                    "plugins-trust-score",
+                                    &trust_rating,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let tags = srx_kit::TagInputModel::new(
                             50,
@@ -3083,24 +3116,30 @@ pub fn render_settings(
                             &ctrl_style,
                         ),
                     ))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let trust_radio = srx_kit::RadioGroupModel::new(
-                            20,
-                            "Trust Posture",
-                            vec![
-                                srx_kit::RadioOption::new(1, "Strict"),
-                                srx_kit::RadioOption::new(2, "Balanced"),
-                                srx_kit::RadioOption::new(3, "Permissive"),
-                            ],
-                            srx_kit::RadioOrientation::Horizontal,
-                        )
-                        .with_selected(1);
-                        crate::gpui::widgets::render_radio_group_div(
-                            "trust-mode-radio",
-                            &trust_radio,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-trust-radio")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let kiosk = this.shell.is_kiosk_tv();
+                                if this
+                                    .settings_desk
+                                    .prangri
+                                    .cycle_trust_posture(kiosk)
+                                    .is_some()
+                                {
+                                    cx.notify();
+                                }
+                            }))
+                            .child(crate::gpui::widgets::render_radio_group_div(
+                                "trust-mode-radio",
+                                &view.settings_desk.prangri.trust_posture_radio,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let trust_banner = srx_kit::AlertBannerModel::new(
                             21,
@@ -3116,37 +3155,35 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let trust_tabs = srx_kit::TabPanelContainerModel::new(
-                            31,
-                            "Trust & Policy Views",
-                            vec![
-                                srx_kit::TabPanelPage::new(
-                                    1,
-                                    "Trust Posture",
+                    .child(
+                        div()
+                            .id("set-prangri-trust-tabs")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.settings_desk.prangri.cycle_trust_policy_tab() {
+                                    cx.notify();
+                                }
+                            }))
+                            .child({
+                                let mut trust_tabs =
+                                    view.settings_desk.prangri.trust_policy_tabs.clone();
+                                trust_tabs.set_page_lines(
+                                    0,
                                     vec![format!(
                                         "Active locale: {active_locale} · Workspace trust enforced."
                                     )],
-                                ),
-                                srx_kit::TabPanelPage::new(
-                                    2,
-                                    "Policy Rules",
-                                    vec!["Untrusted repos deny destructive tool calls.".to_owned()],
-                                ),
-                                srx_kit::TabPanelPage::new(
-                                    3,
-                                    "Audit Trail",
-                                    vec!["Decision receipts remain local and signed.".to_owned()],
-                                ),
-                            ],
-                        );
-                        crate::gpui::widgets::render_tab_panel_container_div(
-                            "trust-policies",
-                            &trust_tabs,
-                            4,
-                            &ctrl_style,
-                        )
-                    }))
+                                );
+                                crate::gpui::widgets::render_tab_panel_container_div(
+                                    "trust-policies",
+                                    &trust_tabs,
+                                    4,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let badge = srx_kit::AvatarBadgeModel::new(
                             43,
@@ -3509,15 +3546,24 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let pages = srx_kit::PaginationBarModel::new(23, "Diagnostics Pages", 1, 5);
-                        crate::gpui::widgets::render_pagination_bar_div(
-                            "diagnostics-pages",
-                            &pages,
-                            36,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-diagnostics-pages")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.advance_diagnostics_page();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_pagination_bar_div(
+                                "diagnostics-pages",
+                                &view.settings_desk.prangri.diagnostics_pages,
+                                36,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let mut kpi = srx_kit::KpiStatCardModel::new(
                             27,
