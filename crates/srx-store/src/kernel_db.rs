@@ -8123,8 +8123,22 @@ fn map_plugin_installed_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PluginIns
     })
 }
 
+fn strip_sigstore_prefix_ci(raw: &str) -> (&str, bool) {
+    const PREFIX: &str = "sigstore:";
+    if raw.len() >= PREFIX.len()
+        && raw
+            .as_bytes()
+            .get(..PREFIX.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(PREFIX.as_bytes()))
+    {
+        (&raw[PREFIX.len()..], true)
+    } else {
+        (raw, false)
+    }
+}
+
 fn is_hex_signer_key_pin(raw: &str) -> bool {
-    let bare = raw.strip_prefix("sigstore:").unwrap_or(raw);
+    let (bare, _) = strip_sigstore_prefix_ci(raw);
     !bare.is_empty() && bare.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -8132,7 +8146,12 @@ fn normalize_signer_key_pin(raw: &str) -> String {
     if is_hex_signer_key_pin(raw) {
         raw.to_ascii_lowercase()
     } else {
-        raw.to_owned()
+        let (bare, has_prefix) = strip_sigstore_prefix_ci(raw);
+        if has_prefix {
+            format!("sigstore:{bare}")
+        } else {
+            raw.to_owned()
+        }
     }
 }
 
@@ -8140,7 +8159,8 @@ fn normalize_signer_key_pin(raw: &str) -> String {
 fn signer_key_pin_match_forms(raw: &str) -> (String, Option<String>, bool) {
     let is_hex = is_hex_signer_key_pin(raw);
     let norm = normalize_signer_key_pin(raw);
-    if let Some(bare) = norm.strip_prefix("sigstore:") {
+    let (bare, has_prefix) = strip_sigstore_prefix_ci(&norm);
+    if has_prefix {
         let alt = (!bare.is_empty()).then(|| bare.to_owned());
         return (norm, alt, is_hex);
     }
@@ -9068,7 +9088,9 @@ impl KernelStore {
             return Ok(PluginCrlState::UnboundLocal);
         };
         match self.get_plugin_tap(id)? {
-            Some(tap) if now_ns <= tap.crl_expires_ns => Ok(PluginCrlState::Fresh),
+            Some(tap) if now_ns > 0 && tap.crl_expires_ns > 0 && now_ns <= tap.crl_expires_ns => {
+                Ok(PluginCrlState::Fresh)
+            }
             Some(_) | None => Ok(PluginCrlState::Stale),
         }
     }

@@ -1061,6 +1061,12 @@ fn verified_hub_wasi_plugin_burst_enforces_offline_sigstore_bundle()
         tlog_id.to_owned(),
         root.tlog_public_key_hex.clone(),
         root.signer_identities[0].public_key_hex.clone(),
+        format!(
+            "SIGSTORE:{}",
+            root.signer_identities[0]
+                .public_key_hex
+                .to_ascii_uppercase()
+        ),
     ] {
         let rev_crl = srx_proto::TufRevocationMetadata {
             epoch: 11,

@@ -1279,7 +1279,8 @@ impl SandboxedWasmHost {
                     .ok()
                     .map(|d| hex_encode_32(&d));
                 let digest_revoked = revocation.revoked_manifest_sha256s.iter().any(|rev| {
-                    let rb = rev.trim().to_ascii_lowercase();
+                    let rb_owned = rev.trim().to_ascii_lowercase();
+                    let rb = rb_owned.strip_prefix("sha256:").unwrap_or(&rb_owned);
                     rb.len() == 64
                         && (ct_eq_slice(hex_bytes, rb.as_bytes())
                             || manifest_digest_hex
@@ -1308,7 +1309,8 @@ impl SandboxedWasmHost {
                     .trim()
                     .to_ascii_lowercase();
                 let key_revoked = revocation.revoked_key_ids.iter().any(|rev| {
-                    let rb = rev.trim().to_ascii_lowercase();
+                    let rb_owned = rev.trim().to_ascii_lowercase();
+                    let rb = rb_owned.strip_prefix("sigstore:").unwrap_or(&rb_owned);
                     if rb.is_empty() {
                         return false;
                     }
@@ -2547,6 +2549,7 @@ mod tests {
             (1, pk_hex.to_ascii_uppercase()),
             (2, pk_sha256),
             (3, subject.to_ascii_uppercase()),
+            (6, format!("SIGSTORE:{}", pk_hex.to_ascii_uppercase())),
         ] {
             let host = SandboxedWasmHost::new(vec![pk]);
             let _ = host.verify_and_load_manifest_and_wasm(&manifest, &wasm)?;
@@ -2572,7 +2575,10 @@ mod tests {
             epoch: 4,
             expires_utc_secs: 4_000_000_000,
             revoked_key_ids: Vec::new(),
-            revoked_manifest_sha256s: vec![manifest_digest_hex],
+            revoked_manifest_sha256s: vec![format!(
+                "SHA256:{}",
+                manifest_digest_hex.to_ascii_uppercase()
+            )],
         };
         assert_eq!(
             host.apply_tuf_revocations(&rev_md)?,

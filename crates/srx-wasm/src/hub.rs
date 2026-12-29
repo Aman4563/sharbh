@@ -186,13 +186,26 @@ fn hex_decode_32(raw: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
+fn strip_prefix_ci<'a>(raw: &'a str, prefix: &str) -> &'a str {
+    if raw.len() >= prefix.len()
+        && raw
+            .as_bytes()
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+    {
+        &raw[prefix.len()..]
+    } else {
+        raw
+    }
+}
+
 fn is_key_id_revoked(revocation: &TufRevocationMetadata, candidate: &str) -> bool {
-    let trimmed_candidate = candidate.trim();
+    let trimmed_candidate = strip_prefix_ci(candidate.trim(), "sigstore:");
     if trimmed_candidate.is_empty() {
         return false;
     }
     revocation.revoked_key_ids.iter().any(|rev| {
-        let trimmed_rev = rev.trim();
+        let trimmed_rev = strip_prefix_ci(rev.trim(), "sigstore:");
         !trimmed_rev.is_empty() && ct_eq_ascii_lower(trimmed_rev, trimmed_candidate)
     })
 }
@@ -374,9 +387,9 @@ pub fn activate_hub_wasi_plugin(
 
     if let Some(revocation) = req.revocation {
         let is_revoked = revocation.revoked_manifest_sha256s.iter().any(|rev| {
-            let trimmed = rev.trim();
-            ct_eq_ascii_lower(&actual_sha256_hex, trimmed)
-                || ct_eq_ascii_lower(&manifest_digest_hex, trimmed)
+            let norm = strip_prefix_ci(rev.trim(), "sha256:");
+            ct_eq_ascii_lower(&actual_sha256_hex, norm)
+                || ct_eq_ascii_lower(&manifest_digest_hex, norm)
         });
         if is_revoked {
             let _ = host.revoke_plugin(&req.plugin_manifest.plugin_id);
@@ -1408,8 +1421,9 @@ mod tests {
         for revoked_id in [
             pm.sigstore_pin.oidc_issuer.clone(),
             pm.sigstore_pin.repo_uri.clone(),
-            signer_pk_fp,
+            signer_pk_fp.clone(),
             tlog_pk_fp,
+            format!("SIGSTORE:{}", signer_pk_fp.to_ascii_uppercase()),
         ] {
             let rev = TufRevocationMetadata {
                 epoch: 8,
@@ -1462,6 +1476,36 @@ mod tests {
         };
         let act = activate_hub_wasi_plugin(&host, &clock_req)?;
         assert_eq!(act.policy_gate.crl_state(), PluginCrlState::Stale);
+
+        // Prefixed uppercase SHA256: digest in revoked_manifest_sha256s fails closed.
+        let prefixed_digest_crl = TufRevocationMetadata {
+            epoch: 10,
+            expires_utc_secs: 4_000_000_000,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: vec![format!(
+                "SHA256:{}",
+                sha256_hex_lower(&wasm).to_ascii_uppercase()
+            )],
+        };
+        let prefixed_req = HubWasiActivationRequest {
+            hub_manifest: &hub,
+            plugin_manifest: &pm,
+            wasm_bytes: &wasm,
+            cedar_policy_src: FORBID_OVERLAY,
+            allowed_capabilities: &allow,
+            allow_wasi_plugins: true,
+            revocation: Some(&prefixed_digest_crl),
+            crl_state: PluginCrlState::Fresh,
+            receipt_verifying_key: pk,
+            session_id: SessionId([3u8; 16]),
+            now_ns: 1_750_000_000_000_000_000,
+            repo_id: "Tantrh/plugins",
+            sigstore: Some((&bundle, &root)),
+        };
+        assert!(matches!(
+            activate_hub_wasi_plugin(&host, &prefixed_req),
+            Err(WasmError::PolicyDenied(_))
+        ));
         Ok(())
     }
 }

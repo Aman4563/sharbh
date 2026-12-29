@@ -4413,7 +4413,12 @@ fn stage_hub_coordinate_bundle(
         .revocation
         .revoked_manifest_sha256s
         .iter()
-        .any(|h| h == &manifest.sha256)
+        .any(|h| {
+            ct_eq_ascii_lower(
+                strip_prefix_ci(h.trim(), "sha256:"),
+                strip_prefix_ci(manifest.sha256.trim(), "sha256:"),
+            )
+        })
     {
         return cleanup(format!(
             "manifest '{}' (sha256:{}) is revoked by Hub CRL epoch {}",
@@ -4546,13 +4551,26 @@ fn ct_eq_ascii_lower(a: &str, b: &str) -> bool {
     core::hint::black_box(diff) == 0
 }
 
+fn strip_prefix_ci<'a>(raw: &'a str, prefix: &str) -> &'a str {
+    if raw.len() >= prefix.len()
+        && raw
+            .as_bytes()
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+    {
+        &raw[prefix.len()..]
+    } else {
+        raw
+    }
+}
+
 fn is_tuf_key_revoked(crl: &srx_proto::TufRevocationMetadata, candidate: &str) -> bool {
-    let trimmed_candidate = candidate.trim();
+    let trimmed_candidate = strip_prefix_ci(candidate.trim(), "sigstore:");
     if trimmed_candidate.is_empty() {
         return false;
     }
     crl.revoked_key_ids.iter().any(|rev| {
-        let trimmed_rev = rev.trim();
+        let trimmed_rev = strip_prefix_ci(rev.trim(), "sigstore:");
         !trimmed_rev.is_empty() && ct_eq_ascii_lower(trimmed_rev, trimmed_candidate)
     })
 }
@@ -4790,5 +4808,25 @@ mod tests {
         assert!(validate_plugin_parent_not_symlink(&real_dir.join("nested/sub"), "test").is_ok());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn tuf_crl_prefix_normalization_handles_sha256_and_sigstore_ci() {
+        use super::{is_tuf_key_revoked, strip_prefix_ci};
+
+        assert_eq!(strip_prefix_ci("SHA256:abcd", "sha256:"), "abcd");
+        assert_eq!(strip_prefix_ci("Sigstore:abcd", "sigstore:"), "abcd");
+        assert_eq!(strip_prefix_ci("abcd", "sha256:"), "abcd");
+
+        let bare = "ab".repeat(32);
+        let crl = srx_proto::TufRevocationMetadata {
+            epoch: 1,
+            expires_utc_secs: 4_000_000_000,
+            revoked_key_ids: vec![format!("SIGSTORE:{}", bare.to_ascii_uppercase())],
+            revoked_manifest_sha256s: Vec::new(),
+        };
+        assert!(is_tuf_key_revoked(&crl, &bare));
+        assert!(is_tuf_key_revoked(&crl, &format!("sigstore:{bare}")));
+        assert!(!is_tuf_key_revoked(&crl, "sigstore:"));
     }
 }

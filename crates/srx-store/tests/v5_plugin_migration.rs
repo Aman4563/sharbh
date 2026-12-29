@@ -939,6 +939,52 @@ fn manifest_jcs_sha256_revocation_blocks_activation_unquarantine_and_reconciliat
         Some(PluginLifecycleState::Revoked)
     );
 
+    // 4. Non-positive wall clock or crl_expires_ns fails closed to Stale.
+    assert_eq!(
+        store.evaluate_plugin_crl_state(Some("sharbh-hub"), 0)?,
+        PluginCrlState::Stale
+    );
+    assert_eq!(
+        store.evaluate_plugin_crl_state(Some("sharbh-hub"), -1)?,
+        PluginCrlState::Stale
+    );
+    store.upsert_plugin_tap(&PluginTapRecord {
+        tap_id: "bad-exp-tap".to_owned(),
+        root_version: 1,
+        snapshot_version: 1,
+        timestamp_version: 1,
+        crl_epoch: 1,
+        last_verified_ns: t0,
+        crl_expires_ns: 0,
+        trust_root_sha256: "sha256:zero".to_owned(),
+    })?;
+    assert_eq!(
+        store.evaluate_plugin_crl_state(Some("bad-exp-tap"), t0)?,
+        PluginCrlState::Stale
+    );
+
+    // 5. Case-insensitive SIGSTORE:<UPPER> matches bare lowercase hex in upsert_plugin_revocation and is_plugin_revoked.
+    let bare_ci = "6f".repeat(32);
+    store.upsert_plugin_revocation(
+        &PluginRevocationRecord {
+            target_kind: PluginRevocationTargetKind::SignerKeyPin,
+            target_value: format!("SIGSTORE:{}", bare_ci.to_ascii_uppercase()),
+            epoch: 1,
+            reason: "ci_prefix".to_owned(),
+            tap_id: "sharbh-hub".to_owned(),
+            revoked_at_ns: t0,
+            expires_ns: None,
+        },
+        "operator",
+        t0,
+    )?;
+    assert!(store.is_plugin_revoked(
+        "acme/ci-test",
+        &format!("blake3:{}", "77".repeat(32)),
+        Some(&bare_ci),
+        t0,
+    )?);
+
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

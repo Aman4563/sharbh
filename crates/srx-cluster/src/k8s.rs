@@ -81,13 +81,26 @@ fn ct_eq_ascii_lower(a: &str, b: &str) -> bool {
     bool::from(la.as_slice().ct_eq(lb.as_slice()))
 }
 
+fn strip_prefix_ci<'a>(raw: &'a str, prefix: &str) -> &'a str {
+    if raw.len() >= prefix.len()
+        && raw
+            .as_bytes()
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+    {
+        &raw[prefix.len()..]
+    } else {
+        raw
+    }
+}
+
 fn is_key_id_revoked(crl: &TufRevocationMetadata, candidate: &str) -> bool {
-    let trimmed_candidate = candidate.trim();
+    let trimmed_candidate = strip_prefix_ci(candidate.trim(), "sigstore:");
     if trimmed_candidate.is_empty() {
         return false;
     }
     crl.revoked_key_ids.iter().any(|rev| {
-        let trimmed_rev = rev.trim();
+        let trimmed_rev = strip_prefix_ci(rev.trim(), "sigstore:");
         !trimmed_rev.is_empty() && ct_eq_ascii_lower(trimmed_rev, trimmed_candidate)
     })
 }
@@ -699,10 +712,12 @@ impl K8sJobTarget {
                     )),
                 ));
             }
-            let revoked = crl
-                .revoked_manifest_sha256s
-                .iter()
-                .any(|rev| ct_eq_ascii_lower(rev.trim(), &req.hub_manifest.sha256));
+            let revoked = crl.revoked_manifest_sha256s.iter().any(|rev| {
+                ct_eq_ascii_lower(
+                    strip_prefix_ci(rev.trim(), "sha256:"),
+                    strip_prefix_ci(req.hub_manifest.sha256.trim(), "sha256:"),
+                )
+            });
             if revoked {
                 return Err((
                     HOLD_EXIT_CODE,
