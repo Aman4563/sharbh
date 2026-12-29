@@ -1011,6 +1011,23 @@ private fun BoardScreen(
                     Text("Status: ${run.status}", style = MaterialTheme.typography.bodySmall)
                     if (!client.tvKiosk && (run.status != "stopped" || run.status != "completed")) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (run.status == "stopped") {
+                                Button(
+                                    onClick = {
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            val res = runCatching { client.updateRun(run.id, "active") }
+                                            mainHandler.post {
+                                                res
+                                                    .onSuccess {
+                                                        boardError = null
+                                                        onRefresh()
+                                                    }
+                                                    .onFailure { boardError = it.message ?: "Resume run failed" }
+                                            }
+                                        }
+                                    },
+                                ) { Text("Resume") }
+                            }
                             if (run.status != "stopped") {
                                 OutlinedButton(
                                     onClick = {

@@ -132,6 +132,21 @@ struct BoardScreen: View {
                                     }
                                 }
                                 .buttonStyle(.borderedProminent)
+                            } else if !store.client.tvKiosk && run.status == "stopped" {
+                                Button("Resume") {
+                                    Task {
+                                        _ = try? await store.client.updateRun(runId: run.id, status: "active")
+                                        await store.refresh()
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                Button("Complete") {
+                                    Task {
+                                        _ = try? await store.client.updateRun(runId: run.id, status: "completed")
+                                        await store.refresh()
+                                    }
+                                }
+                                .buttonStyle(.bordered)
                             }
                         }
                     }

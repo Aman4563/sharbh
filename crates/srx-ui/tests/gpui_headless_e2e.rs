@@ -2610,14 +2610,24 @@ fn orca_wave18_agents_drawer_renders_live_tasks_and_gates_with_kiosk_guard_headl
 #[test]
 fn orca_wave20_task_run_and_worker_settle_chips_with_kiosk_guard_headless_e2e() {
     let make_live = || srx_ui::daemon::DesktopLiveState {
-        runs: vec![srx_proto::RunRecord {
-            id: "run-1".to_owned(),
-            name: "orca-w20".to_owned(),
-            worktree_id: None,
-            max_depth: 1,
-            status: "active".to_owned(),
-            created_ns: 1,
-        }],
+        runs: vec![
+            srx_proto::RunRecord {
+                id: "run-1".to_owned(),
+                name: "orca-w20".to_owned(),
+                worktree_id: None,
+                max_depth: 1,
+                status: "active".to_owned(),
+                created_ns: 1,
+            },
+            srx_proto::RunRecord {
+                id: "run-2".to_owned(),
+                name: "orca-stopped".to_owned(),
+                worktree_id: None,
+                max_depth: 1,
+                status: "stopped".to_owned(),
+                created_ns: 2,
+            },
+        ],
         tasks: vec![
             srx_proto::TaskRecord {
                 id: "t-1".to_owned(),
@@ -2684,6 +2694,9 @@ fn orca_wave20_task_run_and_worker_settle_chips_with_kiosk_guard_headless_e2e() 
     let _ = vcx.refresh();
 
     for sel in [
+        "insp-stop-run-1",
+        "insp-complete-run-1",
+        "insp-resume-run-2",
         "insp-task-run-t-1",
         "insp-orca-workers",
         "insp-worker-d-1",
@@ -2692,6 +2705,8 @@ fn orca_wave20_task_run_and_worker_settle_chips_with_kiosk_guard_headless_e2e() 
     ] {
         assert_non_zero_bounds(must_some(vcx.debug_bounds(sel), sel), sel);
     }
+    assert!(vcx.debug_bounds("insp-resume-run-1").is_none());
+    assert!(vcx.debug_bounds("insp-stop-run-2").is_none());
     assert!(vcx.debug_bounds("insp-task-run-t-2").is_none());
     assert!(vcx.debug_bounds("insp-task-t-3").is_some());
     assert!(vcx.debug_bounds("insp-task-run-t-3").is_none());
@@ -2712,6 +2727,9 @@ fn orca_wave20_task_run_and_worker_settle_chips_with_kiosk_guard_headless_e2e() 
     let _ = kvcx.refresh();
     assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
     for sel in [
+        "insp-stop-run-1",
+        "insp-complete-run-1",
+        "insp-resume-run-2",
         "insp-task-run-t-1",
         "insp-worker-done-d-1",
         "insp-worker-fail-d-1",

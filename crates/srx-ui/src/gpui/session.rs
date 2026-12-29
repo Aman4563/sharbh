@@ -110,22 +110,46 @@ impl SharbhDesktopView {
         Ok(record)
     }
 
-    /// Stops one orchestration run via `srxd` (blocked in TV kiosk mode).
-    pub fn stop_run(&mut self, run_id: String) -> Result<RunRecord, SurfaceError> {
+    /// Updates one orchestration run status via `srxd` (blocked in TV kiosk mode).
+    pub fn update_run_status(
+        &mut self,
+        run_id: String,
+        status: &str,
+    ) -> Result<RunRecord, SurfaceError> {
         let result = self
             .shell
             .dispatch_live_action(DesktopLiveAction::UpdateRun(RunUpdateReq {
                 run_id,
-                status: "stopped".to_owned(),
+                status: status.to_owned(),
             }))?;
         let DesktopLiveResult::Run(record) = result else {
             return Err(SurfaceError::Platform(
                 "unexpected srxd response for UpdateRun".to_owned(),
             ));
         };
-        self.status_message = format!("Stopped run {}.", record.name);
+        let verb = match status {
+            "active" => "Resumed",
+            "completed" => "Completed",
+            _ => "Stopped",
+        };
+        self.status_message = format!("{verb} run {}.", record.name);
         self.refresh_daemon();
         Ok(record)
+    }
+
+    /// Stops one orchestration run via `srxd` (blocked in TV kiosk mode).
+    pub fn stop_run(&mut self, run_id: String) -> Result<RunRecord, SurfaceError> {
+        self.update_run_status(run_id, "stopped")
+    }
+
+    /// Resumes one stopped orchestration run via `srxd` (blocked in TV kiosk mode).
+    pub fn resume_run(&mut self, run_id: String) -> Result<RunRecord, SurfaceError> {
+        self.update_run_status(run_id, "active")
+    }
+
+    /// Marks one orchestration run completed via `srxd` (blocked in TV kiosk mode).
+    pub fn complete_run(&mut self, run_id: String) -> Result<RunRecord, SurfaceError> {
+        self.update_run_status(run_id, "completed")
     }
 
     /// Stops the currently selected orchestration run (blocked in TV kiosk mode).

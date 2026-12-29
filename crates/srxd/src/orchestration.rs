@@ -27,6 +27,8 @@ use std::time::{Duration, Instant};
 
 /// Maximum mailbox message body size in bytes (`256 KiB`).
 pub const MAX_MAILBOX_BODY_BYTES: usize = 256 * 1024;
+const MAX_MAILBOX_ADDR_BYTES: usize = 128;
+const MAX_GATE_OPTIONS: usize = 32;
 /// Maximum unified Git diff payload returned by `worktree_diff` (`256 KiB`).
 pub const MAX_WORKTREE_DIFF_BYTES: usize = 256 * 1024;
 /// Maximum unified patch payload accepted by `worktree_apply_patch` (`2 MiB`).
@@ -997,6 +999,21 @@ impl OrchestrationStore {
             created_ns: SystemClock.now_ns(),
         };
         let conn = self.conn.lock().map_err(|_| lock_err())?;
+        if let Some(wt_id) = req.worktree_id.as_deref() {
+            let wt_exists: Option<i64> = conn
+                .query_row(
+                    "SELECT 1 FROM worktrees WHERE id = ?1",
+                    params![wt_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(store_err)?;
+            if wt_exists.is_none() {
+                return Err(DaemonError::BadRequest(format!(
+                    "worktree not found: {wt_id}"
+                )));
+            }
+        }
         conn.execute(
             "INSERT INTO runs (id, name, worktree_id, max_depth, status, created_ns)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -1305,6 +1322,21 @@ impl OrchestrationStore {
                 req.task_id
             )));
         }
+        if let Some(wt_id) = req.worktree_id.as_deref() {
+            let wt_exists: Option<i64> = tx
+                .query_row(
+                    "SELECT 1 FROM worktrees WHERE id = ?1",
+                    params![wt_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(store_err)?;
+            if wt_exists.is_none() {
+                return Err(DaemonError::BadRequest(format!(
+                    "worktree not found: {wt_id}"
+                )));
+            }
+        }
         let rec = DispatchRecord {
             dispatch_id: uuid::Uuid::now_v7().to_string(),
             run_id: req.run_id.clone(),
@@ -1460,6 +1492,21 @@ impl OrchestrationStore {
                 "mailbox sender, recipient, and body cannot be empty".to_owned(),
             ));
         }
+        if req.sender.len() > MAX_MAILBOX_ADDR_BYTES
+            || req.recipient.len() > MAX_MAILBOX_ADDR_BYTES
+            || req
+                .sender
+                .chars()
+                .any(|c| c.is_control() || is_bidi_or_invisible(c))
+            || req
+                .recipient
+                .chars()
+                .any(|c| c.is_control() || is_bidi_or_invisible(c))
+        {
+            return Err(DaemonError::BadRequest(format!(
+                "mailbox sender and recipient must be 1..={MAX_MAILBOX_ADDR_BYTES} bytes without control or invisible characters"
+            )));
+        }
         if req.body.len() > MAX_MAILBOX_BODY_BYTES {
             return Err(DaemonError::BadRequest(format!(
                 "mailbox body exceeds {MAX_MAILBOX_BODY_BYTES} bytes"
@@ -1550,6 +1597,11 @@ impl OrchestrationStore {
             return Err(DaemonError::BadRequest(
                 "gate question cannot be empty".to_owned(),
             ));
+        }
+        if req.options.len() > MAX_GATE_OPTIONS {
+            return Err(DaemonError::BadRequest(format!(
+                "gate options exceed maximum of {MAX_GATE_OPTIONS}"
+            )));
         }
         let matcher = LinearSecretMatcher::new();
         let (clean_question, _) = matcher.redact(&req.question);
@@ -5066,6 +5118,102 @@ mod tests {
             )
             .unwrap_or_else(|e| panic!("worker_start t2 after reactivate: {e}"));
         assert_eq!(d2.status, "dispatched");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn orchestration_validates_worktree_refs_mailbox_addrs_and_gate_option_cap() {
+        let dir = std::env::temp_dir().join(format!("srxd-orch-bounds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let store = OrchestrationStore::open(&dir, dir.clone())
+            .unwrap_or_else(|e| panic!("open store: {e}"));
+
+        assert!(matches!(
+            store.run_create(&RunCreateReq {
+                name: "bad-wt-run".to_owned(),
+                worktree_id: Some("missing-wt".to_owned()),
+                max_depth: Some(2),
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        let run = store
+            .run_create(&RunCreateReq {
+                name: "bounds-run".to_owned(),
+                worktree_id: None,
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("run_create: {e}"));
+        let task = store
+            .task_create(&TaskCreateReq {
+                run_id: run.id.clone(),
+                title: "bounds-task".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+            })
+            .unwrap_or_else(|e| panic!("task_create: {e}"));
+
+        assert!(matches!(
+            store.worker_start(
+                &WorkerStartReq {
+                    run_id: run.id.clone(),
+                    task_id: task.id,
+                    worktree_id: Some("missing-wt".to_owned()),
+                    agent: "claude".to_owned(),
+                    command: Vec::new(),
+                    parent_depth: 0,
+                    target_server: None,
+                    inject_prompt: None,
+                },
+                None,
+            ),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        let too_long = "a".repeat(MAX_MAILBOX_ADDR_BYTES + 1);
+        for (sender, recipient) in [
+            (too_long.as_str(), "@all"),
+            ("op", too_long.as_str()),
+            ("op\nbad", "@all"),
+            ("op", "@all\u{202e}"),
+        ] {
+            assert!(
+                matches!(
+                    store.mailbox_send(&MailboxSendReq {
+                        run_id: run.id.clone(),
+                        sender: sender.to_owned(),
+                        recipient: recipient.to_owned(),
+                        body: "hello".to_owned(),
+                    }),
+                    Err(DaemonError::BadRequest(_))
+                ),
+                "expected BadRequest for sender={sender:?} recipient={recipient:?}"
+            );
+        }
+
+        let too_many_opts: Vec<String> = (0..=MAX_GATE_OPTIONS).map(|i| format!("o{i}")).collect();
+        assert!(matches!(
+            store.gate_create(&GateCreateReq {
+                run_id: run.id.clone(),
+                task_id: None,
+                question: "too many?".to_owned(),
+                options: too_many_opts,
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        let max_opts: Vec<String> = (0..MAX_GATE_OPTIONS).map(|i| format!("o{i}")).collect();
+        assert!(
+            store
+                .gate_create(&GateCreateReq {
+                    run_id: run.id,
+                    task_id: None,
+                    question: "exact cap?".to_owned(),
+                    options: max_opts,
+                })
+                .is_ok()
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

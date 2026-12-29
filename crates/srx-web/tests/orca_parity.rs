@@ -220,6 +220,24 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     let board = WorkspacePlanBoard::default();
     let daemon = DaemonSnapshot {
         connected: true,
+        runs: vec![
+            srx_proto::RunRecord {
+                id: "run-1".to_owned(),
+                name: "active-run".to_owned(),
+                worktree_id: None,
+                max_depth: 2,
+                status: "active".to_owned(),
+                created_ns: 1,
+            },
+            srx_proto::RunRecord {
+                id: "run-2".to_owned(),
+                name: "stopped-run".to_owned(),
+                worktree_id: None,
+                max_depth: 2,
+                status: "stopped".to_owned(),
+                created_ns: 2,
+            },
+        ],
         tasks: vec![
             srx_proto::TaskRecord {
                 id: "t-ready-1".to_owned(),
@@ -295,6 +313,12 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(html.contains("Workers:"));
     assert!(html.contains("Orca Workers"));
     assert!(html.contains("disp-parity-1"));
+    assert!(html.contains(
+        "<input type=\"hidden\" name=\"run_id\" value=\"run-2\"><input type=\"hidden\" name=\"status\" value=\"active\">"
+    ));
+    assert!(html.contains(
+        "<input type=\"hidden\" name=\"run_id\" value=\"run-1\"><input type=\"hidden\" name=\"status\" value=\"stopped\">"
+    ));
     assert!(html.contains("t-ready-1"));
     assert!(html.contains("t-pending-1"));
     assert!(html.contains(
@@ -347,6 +371,9 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(kiosk_html.contains("disp-parity-1"));
     assert!(kiosk_html.contains("t-ready-1"));
     assert!(kiosk_html.contains("t-pending-1"));
+    assert!(kiosk_html.contains("run-1"));
+    assert!(kiosk_html.contains("run-2"));
+    assert!(!kiosk_html.contains("action=\"/workspace/daemon/run\""));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/task/update\""));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/inbox/send\""));
     assert!(kiosk_html.contains("action=\"/workspace/daemon/inbox/check\""));

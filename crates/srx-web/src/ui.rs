@@ -3660,6 +3660,25 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
                 html_escape(&run.id),
                 html_escape(&run.id),
             )
+        } else if is_operator && run.status == "stopped" {
+            format!(
+                "<div class=\"pills\">\
+<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/run\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"run_id\" value=\"{}\">\
+<input type=\"hidden\" name=\"status\" value=\"active\">\
+<button class=\"btn btn-primary\" type=\"submit\">Resume</button></form>\
+<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/run\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"run_id\" value=\"{}\">\
+<input type=\"hidden\" name=\"status\" value=\"completed\">\
+<button class=\"btn\" type=\"submit\">Complete</button></form>\
+</div>",
+                html_escape(&run.id),
+                html_escape(&run.id),
+            )
         } else {
             format!("<span class=\"badge\">{}</span>", html_escape(&run.status))
         };

@@ -1744,6 +1744,14 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     let board = srx_web::WorkspacePlanBoard::default();
     let daemon = srx_web::DaemonSnapshot {
         connected: true,
+        runs: vec![srx_proto::RunRecord {
+            id: "run-stopped-1".to_owned(),
+            name: "paused-run".to_owned(),
+            worktree_id: None,
+            max_depth: 2,
+            status: "stopped".to_owned(),
+            created_ns: 1,
+        }],
         tasks: vec![
             srx_proto::TaskRecord {
                 id: "t-ready".to_owned(),
@@ -1828,6 +1836,9 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert!(html.contains("Tasks:"));
     assert!(html.contains("Workers:"));
     assert!(html.contains("Orca Workers"));
+    assert!(html.contains(
+        "<input type=\"hidden\" name=\"run_id\" value=\"run-stopped-1\"><input type=\"hidden\" name=\"status\" value=\"active\">"
+    ));
     assert!(html.contains("disp-1"));
     assert!(html.contains(
         "<input type=\"hidden\" name=\"task_id\" value=\"t-ready\"><input type=\"hidden\" name=\"agent\" value=\"claude\">"
@@ -1884,6 +1895,8 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert!(kiosk_html.contains("Workers:"));
     assert!(kiosk_html.contains("Orca Workers"));
     assert!(kiosk_html.contains("disp-1"));
+    assert!(kiosk_html.contains("run-stopped-1"));
+    assert!(!kiosk_html.contains("action=\"/workspace/daemon/run\""));
     assert!(kiosk_html.contains("t-ready"));
     assert!(kiosk_html.contains("t-pending"));
     assert!(!kiosk_html.to_ascii_lowercase().contains("<script"));

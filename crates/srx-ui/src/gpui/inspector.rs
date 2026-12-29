@@ -1986,7 +1986,9 @@ fn render_agents_body(
         );
     }
     for run in &live.runs {
-        let rid = run.id.clone();
+        let rid_stop = run.id.clone();
+        let rid_complete = run.id.clone();
+        let rid_resume = run.id.clone();
         let rid_inbox = run.id.clone();
         let inbox_sel = format!("insp-run-inbox-{}", run.id);
         col = col.child(
@@ -2034,17 +2036,53 @@ fn render_agents_body(
                                 .child("Inbox"),
                         )
                         .when(!kiosk && run.status == "active", |el| {
+                            let stop_sel = format!("insp-stop-{}", run.id);
+                            let complete_sel = format!("insp-complete-{}", run.id);
                             el.child(
                                 div()
-                                    .id(SharedString::from(format!("insp-stop-{}", run.id)))
+                                    .id(SharedString::from(stop_sel.clone()))
+                                    .debug_selector(move || stop_sel.clone())
                                     .text_color(rgba8(chrome.status_fail))
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        let res = this.stop_run(rid.clone()).map(|_| ());
+                                        let res = this.stop_run(rid_stop.clone()).map(|_| ());
                                         this.apply_action_status(res);
                                         cx.notify();
                                     }))
                                     .child("Stop"),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(complete_sel.clone()))
+                                    .debug_selector(move || complete_sel.clone())
+                                    .text_color(rgba8(chrome.status_pass))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let res = this
+                                            .complete_run(rid_complete.clone())
+                                            .map(|_| ());
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Complete"),
+                            )
+                        })
+                        .when(!kiosk && run.status == "stopped", |el| {
+                            let resume_sel = format!("insp-resume-{}", run.id);
+                            el.child(
+                                div()
+                                    .id(SharedString::from(resume_sel.clone()))
+                                    .debug_selector(move || resume_sel.clone())
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let res = this
+                                            .resume_run(rid_resume.clone())
+                                            .map(|_| ());
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Resume"),
                             )
                         }),
                 ),
