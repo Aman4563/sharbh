@@ -271,6 +271,24 @@ fn srx_machine_forward_check_and_env_sync_roundtrip() -> Result<(), Box<dyn std:
             "srx relay preview-check rejected FQDN issued by srx-remote: {}",
             String::from_utf8_lossy(&relay_ok.stderr)
         );
+        let relay_state_ok = run_srx(&[
+            "relay",
+            "preview-check",
+            "--zone",
+            "preview.example.com",
+            "--state-dir",
+            &fwd_state_str,
+        ])?;
+        assert!(
+            relay_state_ok.status.success(),
+            "srx relay preview-check --state-dir failed: {}",
+            String::from_utf8_lossy(&relay_state_ok.stderr)
+        );
+        let relay_state_out = String::from_utf8_lossy(&relay_state_ok.stdout);
+        assert!(
+            relay_state_out.contains("preview_routes=1"),
+            "expected preview_routes=1 from --state-dir, got: {relay_state_out}"
+        );
     }
 
     let list1 = run_srx(&[
@@ -313,7 +331,6 @@ fn srx_machine_forward_check_and_env_sync_roundtrip() -> Result<(), Box<dyn std:
         &fwd_state_str,
         "--json",
     ])?;
-    let _ = std::fs::remove_dir_all(&fwd_state);
     assert!(
         list2.status.success(),
         "forward-list 2 failed: {}",
@@ -321,6 +338,28 @@ fn srx_machine_forward_check_and_env_sync_roundtrip() -> Result<(), Box<dyn std:
     );
     let lj2: Value = serde_json::from_slice(&list2.stdout)?;
     assert_eq!(lj2["active_count"].as_u64(), Some(0));
+
+    if find_sibling_bin("srx-relay").is_some() {
+        let relay_empty = run_srx(&[
+            "relay",
+            "preview-check",
+            "--zone",
+            "preview.example.com",
+            "--state-dir",
+            &fwd_state_str,
+        ])?;
+        assert!(
+            relay_empty.status.success(),
+            "srx relay preview-check after revoke failed: {}",
+            String::from_utf8_lossy(&relay_empty.stderr)
+        );
+        let relay_empty_out = String::from_utf8_lossy(&relay_empty.stdout);
+        assert!(
+            relay_empty_out.contains("preview_routes=0"),
+            "expected preview_routes=0 after revoke, got: {relay_empty_out}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&fwd_state);
 
     let env_ok = run_srx(&[
         "machine",

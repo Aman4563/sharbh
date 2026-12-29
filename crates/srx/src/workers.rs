@@ -160,6 +160,12 @@ pub enum RelayAction {
         zone: String,
         #[arg(long = "route")]
         routes: Vec<String>,
+        /// Optional state directory containing `ff003-forwards.json` active preview leases.
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Optional backend IP used for leases loaded from `--state-dir` (defaults to loopback).
+        #[arg(long)]
+        backend_ip: Option<String>,
     },
 }
 
@@ -473,7 +479,12 @@ fn build_oracle_experiment_args(
     Ok(out)
 }
 
-fn build_relay_preview_check_args(zone: &str, routes: &[String]) -> Result<Vec<String>, String> {
+fn build_relay_preview_check_args(
+    zone: &str,
+    routes: &[String],
+    state_dir: Option<&Path>,
+    backend_ip: Option<&str>,
+) -> Result<Vec<String>, String> {
     if zone.is_empty()
         || zone.len() > MAX_RELAY_ZONE_BYTES
         || zone != zone.trim()
@@ -515,6 +526,33 @@ fn build_relay_preview_check_args(zone: &str, routes: &[String]) -> Result<Vec<S
         }
         out.push("--preview-route".to_owned());
         out.push(r.clone());
+    }
+    if let Some(dir) = state_dir {
+        if dir
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+        {
+            return Err("invalid --state-dir: parent traversal '..' is forbidden".to_owned());
+        }
+        let dir_str = dir
+            .to_str()
+            .ok_or_else(|| "invalid --state-dir: path must be valid UTF-8".to_owned())?;
+        if dir_str.is_empty()
+            || dir_str != dir_str.trim()
+            || dir_str.starts_with('-')
+            || dir_str.chars().any(srx_proto::is_invisible_or_control)
+        {
+            return Err("invalid --state-dir path".to_owned());
+        }
+        out.push("--preview-state-dir".to_owned());
+        out.push(dir_str.to_owned());
+    }
+    if let Some(ip_raw) = backend_ip {
+        if ip_raw.is_empty() || ip_raw.parse::<std::net::IpAddr>().is_err() {
+            return Err("invalid --backend-ip address".to_owned());
+        }
+        out.push("--preview-backend-ip".to_owned());
+        out.push(ip_raw.to_owned());
     }
     out.push("--dry-run".to_owned());
     Ok(out)
@@ -637,8 +675,18 @@ pub fn cmd_relay(action: RelayAction) -> Result<ExitCode, String> {
             }
             exec_sibling_helper("srx-relay", &args)
         }
-        RelayAction::PreviewCheck { zone, routes } => {
-            let args = build_relay_preview_check_args(&zone, &routes)?;
+        RelayAction::PreviewCheck {
+            zone,
+            routes,
+            state_dir,
+            backend_ip,
+        } => {
+            let args = build_relay_preview_check_args(
+                &zone,
+                &routes,
+                state_dir.as_deref(),
+                backend_ip.as_deref(),
+            )?;
             exec_sibling_helper("srx-relay", &args)
         }
     }
@@ -1445,15 +1493,22 @@ mod tests {
         let prev = build_relay_preview_check_args(
             "preview.example.com",
             &["f-0123456789abcdef01234567.preview.example.com=127.0.0.1:4443".to_owned()],
+            Some(Path::new("/tmp/srx-preview-state")),
+            Some("127.0.0.1"),
         )
         .unwrap_or_else(|e| panic!("prev args: {e}"));
         assert_eq!(prev[0], "serve");
+        assert!(prev.contains(&"--preview-state-dir".to_owned()));
+        assert!(prev.contains(&"--preview-backend-ip".to_owned()));
         assert_eq!(prev.last().map(String::as_str), Some("--dry-run"));
 
         let too_many_routes: Vec<String> = (0..65)
             .map(|i| format!("f-{i:024x}.preview.example.com=127.0.0.1:4443"))
             .collect();
-        assert!(build_relay_preview_check_args("preview.example.com", &too_many_routes).is_err());
+        assert!(
+            build_relay_preview_check_args("preview.example.com", &too_many_routes, None, None)
+                .is_err()
+        );
 
         assert_eq!(
             build_computer_args(&ComputerAction::SelfTest),
@@ -1551,15 +1606,20 @@ mod tests {
         );
 
         // Tightened relay preview-check validation with static errors.
-        let bad_zone = build_relay_preview_check_args("localhost\u{202e}", &[])
+        let bad_zone = build_relay_preview_check_args("localhost\u{202e}", &[], None, None)
             .err()
             .unwrap_or_default();
         assert!(!bad_zone.is_empty() && !bad_zone.contains("localhost"));
-        assert!(build_relay_preview_check_args("localhost", &[]).is_err());
-        assert!(build_relay_preview_check_args("-preview.example.com", &[]).is_err());
+        assert!(build_relay_preview_check_args("localhost", &[], None, None).is_err());
+        assert!(build_relay_preview_check_args("-preview.example.com", &[], None, None).is_err());
         assert!(
-            build_relay_preview_check_args("preview.example.com", &["no-equals".to_owned()])
-                .is_err()
+            build_relay_preview_check_args(
+                "preview.example.com",
+                &["no-equals".to_owned()],
+                None,
+                None,
+            )
+            .is_err()
         );
         assert!(
             build_relay_preview_check_args(
@@ -1568,6 +1628,26 @@ mod tests {
                     "f-0123456789abcdef01234567.preview.example.com=127.0.0.1:4443".to_owned(),
                     "F-0123456789ABCDEF01234567.preview.example.com=127.0.0.1:4444".to_owned(),
                 ],
+                None,
+                None,
+            )
+            .is_err()
+        );
+        assert!(
+            build_relay_preview_check_args(
+                "preview.example.com",
+                &[],
+                Some(Path::new("/tmp/bad/../dir")),
+                None,
+            )
+            .is_err()
+        );
+        assert!(
+            build_relay_preview_check_args(
+                "preview.example.com",
+                &[],
+                None,
+                Some("not-an-ip"),
             )
             .is_err()
         );
