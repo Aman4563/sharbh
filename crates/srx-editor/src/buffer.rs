@@ -1601,44 +1601,12 @@ impl MultiCursorState {
         let before_sels = self.selections.clone();
         let before_primary = self.primary;
         for sel in &mut self.selections {
-            let mut idx = (sel.head.0 as usize).min(total);
-            if forward {
-                let mut skipped_space = false;
-                while idx < total && char_class(buf.rope.char(idx)) == CharClass::Space {
-                    idx += 1;
-                    skipped_space = true;
-                }
-                if idx < total {
-                    let cls = char_class(buf.rope.char(idx));
-                    if cls == CharClass::Newline {
-                        if !skipped_space {
-                            idx += 1;
-                        }
-                    } else if matches!(cls, CharClass::Word | CharClass::Punct) {
-                        while idx < total && char_class(buf.rope.char(idx)) == cls {
-                            idx += 1;
-                        }
-                    }
-                }
+            let idx = (sel.head.0 as usize).min(total);
+            let idx = if forward {
+                step_word_forward(&buf.rope, idx, total)
             } else {
-                let mut skipped_space = false;
-                while idx > 0 && char_class(buf.rope.char(idx - 1)) == CharClass::Space {
-                    idx -= 1;
-                    skipped_space = true;
-                }
-                if idx > 0 {
-                    let cls = char_class(buf.rope.char(idx - 1));
-                    if cls == CharClass::Newline {
-                        if !skipped_space {
-                            idx -= 1;
-                        }
-                    } else if matches!(cls, CharClass::Word | CharClass::Punct) {
-                        while idx > 0 && char_class(buf.rope.char(idx - 1)) == cls {
-                            idx -= 1;
-                        }
-                    }
-                }
-            }
+                step_word_backward(&buf.rope, idx)
+            };
             let new_head = CharOffset(idx as u64);
             sel.head = new_head;
             if !extend {
@@ -1648,6 +1616,109 @@ impl MultiCursorState {
         }
         self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
         Ok(self.selections != before_sels || self.primary != before_primary)
+    }
+
+    /// Deletes one word (or subword) left or right at each empty caret, or deletes each
+    /// non-empty selection directly. Merges overlapping or touching ranges safely.
+    pub fn build_delete_word_edits(
+        &self,
+        buf: &RopeBuffer,
+        forward: bool,
+        subword: bool,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let total = buf.len_chars().0 as usize;
+        let mut normalized = self.clone();
+        normalized.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+
+        let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(normalized.selections.len());
+        for sel in &normalized.selections {
+            let (sc, ec) = sel.ordered();
+            let s_idx = (sc.0 as usize).min(total);
+            let e_idx = (ec.0 as usize).min(total);
+            let (rs, re) = if s_idx < e_idx {
+                (s_idx, e_idx)
+            } else if forward {
+                let next = if subword {
+                    step_subword_forward(&buf.rope, s_idx, total)
+                } else {
+                    step_word_forward(&buf.rope, s_idx, total)
+                };
+                (s_idx, next)
+            } else {
+                let prev = if subword {
+                    step_subword_backward(&buf.rope, s_idx)
+                } else {
+                    step_word_backward(&buf.rope, s_idx)
+                };
+                (prev, s_idx)
+            };
+            if rs < re {
+                ranges.push((rs, re));
+            }
+        }
+        if ranges.is_empty() {
+            return Ok((Vec::new(), normalized));
+        }
+        ranges.sort_unstable_by_key(|r| r.0);
+        let mut merged: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+        for (rs, re) in ranges {
+            if let Some(last) = merged.last_mut()
+                && rs <= last.1
+            {
+                last.1 = last.1.max(re);
+            } else {
+                merged.push((rs, re));
+            }
+        }
+
+        let mut edits = Vec::with_capacity(merged.len());
+        let mut next_sels = Vec::with_capacity(merged.len());
+        let mut delta: i128 = 0;
+        for (rs, re) in merged {
+            let sb = buf.char_to_byte(CharOffset(rs as u64))?;
+            let eb = buf.char_to_byte(CharOffset(re as u64))?;
+            edits.push(TextEdit {
+                range: sb..eb,
+                replacement: String::new(),
+            });
+            let caret = CharOffset((rs as i128 + delta).max(0) as u64);
+            next_sels.push(CursorSelection::caret(caret));
+            delta = delta.saturating_sub((re - rs) as i128);
+        }
+        edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.0));
+        let mut after = Self {
+            selections: next_sels,
+            primary: normalized
+                .primary
+                .min(normalized.selections.len().saturating_sub(1)),
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
+    /// Extracts the primary selection text, or the word under the primary caret (`[A-Za-z0-9_]`).
+    pub fn extract_find_target(&self, buf: &RopeBuffer) -> Result<Option<String>, BufferError> {
+        let Some(sel) = self.selections.get(self.primary) else {
+            return Ok(None);
+        };
+        let total = buf.len_chars().0 as usize;
+        let (sc, ec) = sel.ordered();
+        let mut s_idx = (sc.0 as usize).min(total);
+        let mut e_idx = (ec.0 as usize).min(total);
+        if s_idx == e_idx {
+            while s_idx > 0 && is_word_char(buf.rope.char(s_idx - 1)) {
+                s_idx -= 1;
+            }
+            while e_idx < total && is_word_char(buf.rope.char(e_idx)) {
+                e_idx += 1;
+            }
+        }
+        if s_idx == e_idx {
+            return Ok(None);
+        }
+        let sb = buf.char_to_byte(CharOffset(s_idx as u64))?;
+        let eb = buf.char_to_byte(CharOffset(e_idx as u64))?;
+        Ok(Some(buf.slice_utf8(sb..eb)?))
     }
 
     /// Moves every cursor by one subword boundary (`camelCase`, `HTTPServer`, `snake_case`),
@@ -4092,6 +4163,48 @@ pub fn find_companion_file(rel_path: &str, candidates: &[String]) -> Option<Stri
     None
 }
 
+fn step_word_forward(rope: &Rope, mut idx: usize, total: usize) -> usize {
+    let mut skipped_space = false;
+    while idx < total && char_class(rope.char(idx)) == CharClass::Space {
+        idx += 1;
+        skipped_space = true;
+    }
+    if idx < total {
+        let cls = char_class(rope.char(idx));
+        if cls == CharClass::Newline {
+            if !skipped_space {
+                idx += 1;
+            }
+        } else if matches!(cls, CharClass::Word | CharClass::Punct) {
+            while idx < total && char_class(rope.char(idx)) == cls {
+                idx += 1;
+            }
+        }
+    }
+    idx
+}
+
+fn step_word_backward(rope: &Rope, mut idx: usize) -> usize {
+    let mut skipped_space = false;
+    while idx > 0 && char_class(rope.char(idx - 1)) == CharClass::Space {
+        idx -= 1;
+        skipped_space = true;
+    }
+    if idx > 0 {
+        let cls = char_class(rope.char(idx - 1));
+        if cls == CharClass::Newline {
+            if !skipped_space {
+                idx -= 1;
+            }
+        } else if matches!(cls, CharClass::Word | CharClass::Punct) {
+            while idx > 0 && char_class(rope.char(idx - 1)) == cls {
+                idx -= 1;
+            }
+        }
+    }
+    idx
+}
+
 fn step_subword_forward(rope: &Rope, mut idx: usize, total: usize) -> usize {
     if idx >= total {
         return total;
@@ -4978,6 +5091,68 @@ mod wave5h_tests {
         let qsb2 = qbuf.char_to_byte(qs2)?;
         let qeb2 = qbuf.char_to_byte(qe2)?;
         assert_eq!(qbuf.slice_utf8(qsb2..qeb2)?, "\"hello \\\"world\\\"\"");
+        Ok(())
+    }
+
+    #[test]
+    fn wave5p_delete_word_subword_and_extract_find_target() -> Result<(), Box<dyn std::error::Error>>
+    {
+        // Delete word left / right.
+        let mut buf = RopeBuffer::from_str("alpha beta gamma");
+        let cur = MultiCursorState::new(CursorSelection::caret(CharOffset(10)));
+        let (edits, next) = cur.build_delete_word_edits(&buf, false, false)?;
+        let rev = buf.apply_batch(buf.rev(), &edits)?;
+        assert_eq!(buf.line_utf8(0).as_deref(), Some("alpha  gamma"));
+        assert_eq!(next.selections[0].head, CharOffset(6));
+        let (redits, rnext) = next.build_delete_word_edits(&buf, true, false)?;
+        buf.apply_batch(rev, &redits)?;
+        assert_eq!(buf.line_utf8(0).as_deref(), Some("alpha "));
+        assert_eq!(rnext.selections[0].head, CharOffset(6));
+
+        // Delete subword left / right.
+        let mut sbuf = RopeBuffer::from_str("HTTPServer_fooBar");
+        let scur = MultiCursorState::new(CursorSelection::caret(CharOffset(10)));
+        let (sedits, snext) = scur.build_delete_word_edits(&sbuf, false, true)?;
+        let srev = sbuf.apply_batch(sbuf.rev(), &sedits)?;
+        assert_eq!(sbuf.line_utf8(0).as_deref(), Some("HTTP_fooBar"));
+        assert_eq!(snext.selections[0].head, CharOffset(4));
+        let (sredits, _) = snext.build_delete_word_edits(&sbuf, true, true)?;
+        sbuf.apply_batch(srev, &sredits)?;
+        assert_eq!(sbuf.line_utf8(0).as_deref(), Some("HTTPBar"));
+
+        // Multi-cursor overlap merge.
+        let mut mbuf = RopeBuffer::from_str("abcdef");
+        let mut mcur = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(1),
+            head: CharOffset(4),
+            preferred_col: None,
+        });
+        mcur.add_cursor(CursorSelection {
+            anchor: CharOffset(3),
+            head: CharOffset(5),
+            preferred_col: None,
+        });
+        let (medits, mnext) = mcur.build_delete_word_edits(&mbuf, false, false)?;
+        mbuf.apply_batch(mbuf.rev(), &medits)?;
+        assert_eq!(mbuf.line_utf8(0).as_deref(), Some("af"));
+        assert_eq!(mnext.selections.len(), 1);
+        assert_eq!(mnext.selections[0].head, CharOffset(1));
+
+        // extract_find_target: word under caret, explicit selection, and punctuation/empty.
+        let fbuf = RopeBuffer::from_str("let foo_bar = 42;");
+        let c_word = MultiCursorState::new(CursorSelection::caret(CharOffset(6)));
+        assert_eq!(
+            c_word.extract_find_target(&fbuf)?.as_deref(),
+            Some("foo_bar")
+        );
+        let c_sel = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(4),
+            head: CharOffset(7),
+            preferred_col: None,
+        });
+        assert_eq!(c_sel.extract_find_target(&fbuf)?.as_deref(), Some("foo"));
+        let c_ws = MultiCursorState::new(CursorSelection::caret(CharOffset(12)));
+        assert_eq!(c_ws.extract_find_target(&fbuf)?, None);
         Ok(())
     }
 }

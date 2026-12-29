@@ -151,6 +151,14 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "copy_path" => Some("file.copy_path"),
         "show_at_center" => Some("view.center_cursor"),
         "scroll_lines" => Some("view.scroll_line_down"),
+        "delete_word" => Some("editor.delete_word_left"),
+        "delete_word_forward" => Some("editor.delete_word_right"),
+        "delete_subword_left" => Some("editor.delete_subword_left"),
+        "delete_subword_right" => Some("editor.delete_subword_right"),
+        "slurp_find_string" => Some("editor.use_selection_for_find"),
+        "slurp_replace_string" => Some("editor.use_selection_for_replace"),
+        "find_under" => Some("editor.quick_find"),
+        "select_all_bookmarks" => Some("editor.select_all_bookmarks"),
         _ => None,
     }
 }
@@ -241,6 +249,14 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "file.copy_path"
             | "view.center_cursor"
             | "view.scroll_line_down"
+            | "editor.delete_word_left"
+            | "editor.delete_word_right"
+            | "editor.delete_subword_left"
+            | "editor.delete_subword_right"
+            | "editor.use_selection_for_find"
+            | "editor.use_selection_for_replace"
+            | "editor.quick_find"
+            | "editor.select_all_bookmarks"
     )
 }
 
@@ -2371,6 +2387,24 @@ command = "editor.add_next_match"
             ("copy_path", "file.copy_path"),
             ("show_at_center", "view.center_cursor"),
             ("scroll_lines", "view.scroll_line_down"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+    }
+
+    #[test]
+    fn wave5p_delete_word_slurp_find_and_select_bookmarks_mappings() {
+        let cases = [
+            ("delete_word", "editor.delete_word_left"),
+            ("delete_word_forward", "editor.delete_word_right"),
+            ("delete_subword_left", "editor.delete_subword_left"),
+            ("delete_subword_right", "editor.delete_subword_right"),
+            ("slurp_find_string", "editor.use_selection_for_find"),
+            ("slurp_replace_string", "editor.use_selection_for_replace"),
+            ("find_under", "editor.quick_find"),
+            ("select_all_bookmarks", "editor.select_all_bookmarks"),
         ];
         for (sub_cmd, srx_cmd) in cases {
             assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
