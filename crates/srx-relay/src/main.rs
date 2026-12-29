@@ -410,6 +410,12 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
                         sanitize_cli_err_token(&raw)
                     ))
                 })?;
+                if srx_relay::sni::is_forbidden_route_ip(ip) {
+                    return Err(CliParseError::new(format!(
+                        "forbidden --preview-backend-ip '{}'",
+                        sanitize_cli_err_token(&raw)
+                    )));
+                }
                 preview_backend_ip = Some(ip);
             }
             "--preview-reload-ms" => {
@@ -717,11 +723,18 @@ async fn main() -> ExitCode {
                     }
                 }
                 if let Some(ref dir) = preview_state_dir {
-                    let now_ns = SystemTime::now()
+                    let now_ns = match SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .ok()
                         .and_then(|d| i64::try_from(d.as_nanos()).ok())
-                        .unwrap_or(0);
+                        .filter(|&ns| ns > 0)
+                    {
+                        Some(ns) => ns,
+                        None => {
+                            eprintln!("error: system clock unavailable or invalid for preview leases");
+                            return ExitCode::FAILURE;
+                        }
+                    };
                     if let Err(e) = server
                         .reconcile_wildcard_preview_routes_from_state_dir(
                             dir,

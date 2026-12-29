@@ -38,7 +38,6 @@ pub struct PreviewSyncStats {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-#[allow(dead_code)]
 struct LoadedPreviewLease {
     forward_uuid_hex: String,
     host_id: String,
@@ -90,6 +89,11 @@ pub fn load_preview_routes_from_state_dir(
     now_ns: i64,
 ) -> Result<Vec<(String, SocketAddr)>, RelayError> {
     validate_preview_base_domain(base_domain)?;
+    if now_ns <= 0 {
+        return Err(RelayError::ConfigInvalid {
+            detail: "preview clock now_ns must be positive".to_owned(),
+        });
+    }
     if is_forbidden_route_ip(backend_ip) {
         return Err(RelayError::ConfigInvalid {
             detail: "preview backend IP address is forbidden".to_owned(),
@@ -102,6 +106,16 @@ pub fn load_preview_routes_from_state_dir(
                 detail: "preview state_dir must be a regular non-symlink directory".to_owned(),
             });
         }
+        #[cfg(unix)]
+        Ok(meta) => {
+            use std::os::unix::fs::MetadataExt;
+            if meta.mode() & 0o022 != 0 {
+                return Err(RelayError::ConfigInvalid {
+                    detail: "preview state_dir must not be group- or world-writable".to_owned(),
+                });
+            }
+        }
+        #[cfg(not(unix))]
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => {
@@ -118,6 +132,17 @@ pub fn load_preview_routes_from_state_dir(
                 detail: "ff003-forwards.json must be a regular non-symlink file".to_owned(),
             });
         }
+        #[cfg(unix)]
+        Ok(meta) => {
+            use std::os::unix::fs::MetadataExt;
+            if meta.mode() & 0o022 != 0 || meta.nlink() > 1 {
+                return Err(RelayError::ConfigInvalid {
+                    detail: "ff003-forwards.json must not be group/world-writable or hardlinked"
+                        .to_owned(),
+                });
+            }
+        }
+        #[cfg(not(unix))]
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => {
@@ -155,22 +180,47 @@ pub fn load_preview_routes_from_state_dir(
 
     let zone_suffix = format!(".{}", base_domain.to_ascii_lowercase());
     let mut routes = Vec::new();
+    let mut seen_fqdns = BTreeSet::new();
     for (key, rec) in parsed.leases {
+        let uuid_ok = rec.forward_uuid_hex.len() == 32
+            && rec
+                .forward_uuid_hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        let token_hash_ok = rec.cookie_token_sha256_hex.len() == 64
+            && rec
+                .cookie_token_sha256_hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        let host_id_ok = !rec.host_id.trim().is_empty()
+            && rec.host_id.len() <= 128
+            && !rec.host_id.chars().any(srx_proto::is_invisible_or_control);
+        let fqdn_lower = rec.fqdn.to_ascii_lowercase();
+        let label_ok = !rec.opaque_label.is_empty()
+            && fqdn_lower.starts_with(&format!("{}.", rec.opaque_label.to_ascii_lowercase()));
         if key != rec.fqdn
             || rec.local_port < MIN_PREVIEW_FORWARD_PORT
             || rec.created_ns <= 0
             || rec.expires_ns <= rec.created_ns
             || rec.https_origin != format!("https://{}", rec.fqdn)
+            || !uuid_ok
+            || !token_hash_ok
+            || !host_id_ok
+            || !label_ok
         {
             return Err(RelayError::ConfigInvalid {
                 detail: "invalid lease record inside ff003-forwards.json".to_owned(),
             });
         }
         validate_sni_hostname(&rec.fqdn)?;
+        if !seen_fqdns.insert(fqdn_lower.clone()) {
+            return Err(RelayError::ConfigInvalid {
+                detail: "duplicate case-folded FQDN inside ff003-forwards.json".to_owned(),
+            });
+        }
         if rec.expires_ns <= now_ns {
             continue;
         }
-        let fqdn_lower = rec.fqdn.to_ascii_lowercase();
         if fqdn_lower.ends_with(&zone_suffix) {
             is_valid_opaque_preview_sni(&fqdn_lower, base_domain)?;
             routes.push((fqdn_lower, SocketAddr::new(backend_ip, rec.local_port)));
@@ -670,7 +720,8 @@ impl BlindTlsRelayServer {
         backend_ip: IpAddr,
         now_ns: i64,
     ) -> Result<usize, RelayError> {
-        let routes = load_preview_routes_from_state_dir(state_dir, base_domain, backend_ip, now_ns)?;
+        let routes =
+            load_preview_routes_from_state_dir(state_dir, base_domain, backend_ip, now_ns)?;
         for (sni, target) in &routes {
             self.register_wildcard_preview_route(sni, base_domain, *target)
                 .await?;
@@ -923,7 +974,8 @@ fn read_u16(buf: &[u8], pos: &mut usize) -> Result<u16, RelayError> {
     Ok(val)
 }
 
-fn is_forbidden_route_ip(ip: std::net::IpAddr) -> bool {
+/// Returns `true` when `ip` is unspecified, multicast, broadcast, or link-local.
+pub fn is_forbidden_route_ip(ip: std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(v4) => {
             v4.is_unspecified() || v4.is_multicast() || v4.is_broadcast() || v4.is_link_local()
@@ -986,6 +1038,115 @@ mod tests {
             if let Ok(ip) = ok.parse::<IpAddr>() {
                 assert!(!is_forbidden_route_ip(ip), "expected allowed for {ok}");
             }
+        }
+    }
+
+    fn write_preview_state_dir(tag: &str, json_body: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-relay-preview-sec-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+                .unwrap_or_else(|e| panic!("chmod dir: {e}"));
+        }
+        let state_path = dir.join(PREVIEW_LEASES_STATE_FILE);
+        fs::write(&state_path, json_body).unwrap_or_else(|e| panic!("write state: {e}"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&state_path, fs::Permissions::from_mode(0o600))
+                .unwrap_or_else(|e| panic!("chmod file: {e}"));
+        }
+        dir
+    }
+
+    fn sample_lease_json(
+        key: &str,
+        fqdn: &str,
+        label: &str,
+        uuid_hex: &str,
+        sha_hex: &str,
+    ) -> String {
+        format!(
+            r#"{{"schema_version":1,"leases":{{"{key}":{{"forward_uuid_hex":"{uuid_hex}","host_id":"host-1","local_port":8443,"opaque_label":"{label}","fqdn":"{fqdn}","https_origin":"https://{fqdn}","cookie_token_sha256_hex":"{sha_hex}","created_ns":1000,"expires_ns":5000}}}}}}"#
+        )
+    }
+
+    #[test]
+    fn preview_loader_rejects_bad_clock_metadata_duplicates_and_unsafe_perms() {
+        let localhost = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+        let zone = "preview.sharbh.dev";
+        let label = "f-0123456789abcdef01234567";
+        let fqdn = format!("{label}.{zone}");
+        let uuid_hex = "a".repeat(32);
+        let sha_hex = "b".repeat(64);
+
+        let dir = write_preview_state_dir(
+            "valid",
+            &sample_lease_json(&fqdn, &fqdn, label, &uuid_hex, &sha_hex),
+        );
+        // now_ns <= 0 fails closed.
+        assert!(load_preview_routes_from_state_dir(&dir, zone, localhost, 0).is_err());
+        assert!(load_preview_routes_from_state_dir(&dir, zone, localhost, -1).is_err());
+        // Valid positive clock succeeds.
+        let ok = load_preview_routes_from_state_dir(&dir, zone, localhost, 2000)
+            .unwrap_or_else(|e| panic!("expected valid load: {e}"));
+        assert_eq!(ok.len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+
+        // Bad forward_uuid_hex, cookie_token_sha256_hex, and opaque_label mismatch rejected.
+        for (tag, bad_label, bad_uuid, bad_sha) in [
+            ("bad-uuid", label, "ZZZZ", sha_hex.as_str()),
+            ("bad-sha", label, uuid_hex.as_str(), "1234"),
+            (
+                "bad-label",
+                "f-deadbeef00000000deadbeef",
+                uuid_hex.as_str(),
+                sha_hex.as_str(),
+            ),
+        ] {
+            let d = write_preview_state_dir(
+                tag,
+                &sample_lease_json(&fqdn, &fqdn, bad_label, bad_uuid, bad_sha),
+            );
+            assert!(
+                load_preview_routes_from_state_dir(&d, zone, localhost, 2000).is_err(),
+                "expected rejection for {tag}"
+            );
+            let _ = fs::remove_dir_all(&d);
+        }
+
+        // Duplicate case-folded FQDNs rejected.
+        let fqdn_upper = format!("F-0123456789ABCDEF01234567.{zone}");
+        let dup_json = format!(
+            r#"{{"schema_version":1,"leases":{{"{fqdn}":{{"forward_uuid_hex":"{uuid_hex}","host_id":"host-1","local_port":8443,"opaque_label":"{label}","fqdn":"{fqdn}","https_origin":"https://{fqdn}","cookie_token_sha256_hex":"{sha_hex}","created_ns":1000,"expires_ns":5000}},"{fqdn_upper}":{{"forward_uuid_hex":"{uuid_hex}","host_id":"host-1","local_port":8444,"opaque_label":"F-0123456789ABCDEF01234567","fqdn":"{fqdn_upper}","https_origin":"https://{fqdn_upper}","cookie_token_sha256_hex":"{sha_hex}","created_ns":1000,"expires_ns":5000}}}}}}"#
+        );
+        let d_dup = write_preview_state_dir("dup", &dup_json);
+        assert!(load_preview_routes_from_state_dir(&d_dup, zone, localhost, 2000).is_err());
+        let _ = fs::remove_dir_all(&d_dup);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let d_mode = write_preview_state_dir(
+                "mode",
+                &sample_lease_json(&fqdn, &fqdn, label, &uuid_hex, &sha_hex),
+            );
+            let p_mode = d_mode.join(PREVIEW_LEASES_STATE_FILE);
+            fs::set_permissions(&p_mode, fs::Permissions::from_mode(0o666))
+                .unwrap_or_else(|e| panic!("chmod 0666: {e}"));
+            assert!(load_preview_routes_from_state_dir(&d_mode, zone, localhost, 2000).is_err());
+            fs::set_permissions(&p_mode, fs::Permissions::from_mode(0o600))
+                .unwrap_or_else(|e| panic!("chmod 0600: {e}"));
+            let link_path = d_mode.join("hardlink.json");
+            fs::hard_link(&p_mode, &link_path).unwrap_or_else(|e| panic!("hard_link: {e}"));
+            assert!(load_preview_routes_from_state_dir(&d_mode, zone, localhost, 2000).is_err());
+            let _ = fs::remove_dir_all(&d_mode);
         }
     }
 }
