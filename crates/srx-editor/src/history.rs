@@ -17,6 +17,26 @@ pub const MAX_LOCAL_HISTORY_SNAPSHOTS: usize = 64;
 /// Maximum aggregate snapshot bytes retained inside [`LocalHistoryRing`] (`4 MiB`).
 pub const MAX_SNAPSHOT_BYTES: usize = 4 * 1024 * 1024;
 
+/// Maximum UTF-8 byte length kept for a snapshot label.
+pub const MAX_SNAPSHOT_LABEL_BYTES: usize = 256;
+
+fn sanitize_snapshot_label(raw: &str) -> String {
+    let stripped = crate::markdown::strip_ansi_escapes(raw);
+    let filtered: String = stripped
+        .chars()
+        .filter(|&c| !c.is_control() && !crate::markdown::is_unsafe_invisible_or_bidi(c))
+        .collect();
+    let trimmed = filtered.trim();
+    if trimmed.len() <= MAX_SNAPSHOT_LABEL_BYTES {
+        return trimmed.to_owned();
+    }
+    let mut end = MAX_SNAPSHOT_LABEL_BYTES;
+    while end > 0 && !trimmed.is_char_boundary(end) {
+        end -= 1;
+    }
+    trimmed[..end].to_owned()
+}
+
 /// Auto-save scheduling mode (`FF-145`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum AutoSavePolicy {
@@ -100,7 +120,7 @@ pub struct LocalHistorySnapshot {
 #[derive(Debug, Clone)]
 pub struct LocalHistoryRing {
     snapshots: VecDeque<LocalHistorySnapshot>,
-    next_id: u64,
+    next_id: Option<u64>,
     total_bytes: usize,
     max_snapshots: usize,
     max_bytes: usize,
@@ -117,7 +137,7 @@ impl LocalHistoryRing {
     pub fn new() -> Self {
         Self {
             snapshots: VecDeque::new(),
-            next_id: 1,
+            next_id: Some(1),
             total_bytes: 0,
             max_snapshots: MAX_LOCAL_HISTORY_SNAPSHOTS,
             max_bytes: MAX_SNAPSHOT_BYTES,
@@ -128,7 +148,7 @@ impl LocalHistoryRing {
     pub fn with_limits(max_snapshots: usize, max_bytes: usize) -> Self {
         Self {
             snapshots: VecDeque::new(),
-            next_id: 1,
+            next_id: Some(1),
             total_bytes: 0,
             max_snapshots: max_snapshots.clamp(1, MAX_LOCAL_HISTORY_SNAPSHOTS),
             max_bytes: max_bytes.min(MAX_SNAPSHOT_BYTES),
@@ -155,14 +175,15 @@ impl LocalHistoryRing {
             return None;
         }
 
-        let id = self.next_id;
-        self.next_id = self.next_id.saturating_add(1);
+        let id = self.next_id?;
+        self.next_id = id.checked_add(1);
         let len = text.len();
+        let clean_label = sanitize_snapshot_label(&label.into());
         self.snapshots.push_back(LocalHistorySnapshot {
             id,
             rev,
             content_blake3: digest,
-            label: label.into(),
+            label: clean_label,
             text,
         });
         self.total_bytes = self.total_bytes.saturating_add(len);
@@ -206,5 +227,45 @@ impl LocalHistoryRing {
     /// Returns total text bytes currently retained.
     pub const fn total_bytes(&self) -> usize {
         self.total_bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_label_sanitizes_ansi_bidi_and_bounds_utf8() {
+        let mut ring = LocalHistoryRing::new();
+        let raw_label = format!(
+            "  \x1b[31mpre\x1b[0m\u{202E}\u{E0061}\n{}  ",
+            "é".repeat(200)
+        );
+        let id = match ring.record_snapshot(BufferRev(1), raw_label, "hello") {
+            Some(v) => v,
+            None => panic!("expected snapshot id"),
+        };
+        let snap = match ring.get(id) {
+            Some(s) => s,
+            None => panic!("expected snapshot"),
+        };
+        assert!(snap.label.starts_with("pre"));
+        assert!(snap.label.len() <= MAX_SNAPSHOT_LABEL_BYTES);
+        assert!(!snap.label.contains('\x1b'));
+        assert!(!snap.label.contains('\u{202E}'));
+        assert!(!snap.label.contains('\u{E0061}'));
+        assert!(!snap.label.contains('\n'));
+    }
+
+    #[test]
+    fn snapshot_id_does_not_saturate_or_duplicate_at_u64_max() {
+        let mut ring = LocalHistoryRing::new();
+        ring.next_id = Some(u64::MAX);
+        assert_eq!(
+            ring.record_snapshot(BufferRev(1), "last", "one"),
+            Some(u64::MAX)
+        );
+        assert_eq!(ring.record_snapshot(BufferRev(2), "overflow", "two"), None);
+        assert_eq!(ring.len(), 1);
     }
 }

@@ -432,3 +432,136 @@ fn editor_pass2_invisibles_fs_git_reserved_formatter_and_modeline_hardening() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn tabular_formatter_and_test_explorer_batch_n_hardening() {
+    use srx_editor::{
+        FormatterError, FormatterSandboxPolicy, MAX_TABULAR_COLS, MAX_TEST_ID_BYTES,
+        TabularDelimiter, TabularError, TestCaseNode, TestCaseStatus, TestExplorerModel,
+        build_formatter_sandbox_plan, formatter_for_extension, parse_lcov,
+        parse_llvm_json_coverage, parse_tabular_window,
+    };
+
+    // Tabular ANSI/C1/OSC/ESC/Tag/filler formula-injection prefixes are neutralized.
+    let csv = concat!(
+        "h\n",
+        "\"\x1b[31m=CMD\"\n",
+        "\"\u{009B}31m+1\"\n",
+        "\"\x1b]0;title\x07-1\"\n",
+        "\"\x1bM@SUM\"\n",
+        "\"\u{E0061}=1\"\n",
+        "\"\u{3164}=1\"\n",
+    );
+    let win = parse_tabular_window(csv, TabularDelimiter::Csv, 0, 10)
+        .unwrap_or_else(|e| panic!("tabular parse: {e}"));
+    assert_eq!(win.rows.len(), 6);
+    for row in &win.rows {
+        assert!(
+            row[0].formula_neutralized && row[0].display.starts_with('\''),
+            "expected formula neutralization for {:?}",
+            row[0].raw
+        );
+    }
+
+    // Trailing delimiter at EOF cannot exceed MAX_TABULAR_COLS.
+    let trailing_overflow = "a,".repeat(MAX_TABULAR_COLS);
+    assert!(matches!(
+        parse_tabular_window(&trailing_overflow, TabularDelimiter::Csv, 0, 10),
+        Err(TabularError::TooManyColumns)
+    ));
+
+    // FormatterSandboxPolicy validates on both construction and serde deserialization.
+    assert!(FormatterSandboxPolicy::new(2, true, true, 1024, 1000).is_ok());
+    assert!(FormatterSandboxPolicy::new(1, true, true, 1024, 1000).is_err());
+    for bad_json in [
+        r#"{"sandbox_tier":1,"zero_network":true,"read_only_repo":true,"max_stdin_bytes":1024,"timeout_ms":1000}"#,
+        r#"{"sandbox_tier":2,"zero_network":false,"read_only_repo":true,"max_stdin_bytes":1024,"timeout_ms":1000}"#,
+        r#"{"sandbox_tier":2,"zero_network":true,"read_only_repo":false,"max_stdin_bytes":1024,"timeout_ms":1000}"#,
+        r#"{"sandbox_tier":2,"zero_network":true,"read_only_repo":true,"max_stdin_bytes":0,"timeout_ms":1000}"#,
+        r#"{"sandbox_tier":2,"zero_network":true,"read_only_repo":true,"max_stdin_bytes":1024,"timeout_ms":0}"#,
+        r#"{"sandbox_tier":2,"zero_network":true,"read_only_repo":true,"max_stdin_bytes":1024,"timeout_ms":100000}"#,
+        r#"{"sandbox_tier":2,"zero_network":true,"read_only_repo":true,"max_stdin_bytes":1024,"timeout_ms":1000,"extra":1}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<FormatterSandboxPolicy>(bad_json).is_err(),
+            "expected policy rejection for {bad_json}"
+        );
+    }
+    let valid_json = r#"{"sandbox_tier":2,"zero_network":true,"read_only_repo":true,"max_stdin_bytes":1024,"timeout_ms":1000}"#;
+    assert!(serde_json::from_str::<FormatterSandboxPolicy>(valid_json).is_ok());
+
+    let err = build_formatter_sandbox_plan("\x1b[31mbad\x1b[0m\u{E0061}", 10, false, false);
+    if let Err(FormatterError::UnknownPreset { preset_id }) = err {
+        assert_eq!(preset_id, "bad");
+    } else {
+        panic!("expected UnknownPreset, got {err:?}");
+    }
+    for bad_ext in [
+        "..rs",
+        "rs.",
+        "foo.bar.rs",
+        ".d.ts",
+        "../rs",
+        "\x1b[31mrs",
+        "rs\u{E0061}",
+    ] {
+        assert!(
+            formatter_for_extension(bad_ext).is_none(),
+            "expected extension rejection for {bad_ext:?}"
+        );
+    }
+
+    // Test Explorer strips ANSI/C1/OSC/Tag/filler and Windows drive prefixes, and skips empty paths.
+    let lcov = concat!(
+        "SF:../..\nLF:2\nLH:1\nend_of_record\n",
+        "SF:C:\nLF:2\nLH:1\nend_of_record\n",
+        "SF:\\\\?\\D:\\src\\\x1b[31ma\x1b[0m\u{E0061}\u{3164}.rs\nLF:4\nLH:2\nend_of_record\n",
+        "SF:\x1b]0;evil\x07\u{009B}31msrc/b.rs\nLF:2\nLH:2\nend_of_record\n",
+    );
+    let parsed_lcov = parse_lcov(lcov).unwrap_or_else(|e| panic!("lcov parse: {e}"));
+    assert_eq!(parsed_lcov.len(), 2);
+    assert_eq!(parsed_lcov[0].file_path, "src/a.rs");
+    assert_eq!(parsed_lcov[1].file_path, "src/b.rs");
+
+    let llvm = r#"{"data":[{"files":[
+        {"filename":"C:/../..","summary":{"lines":{"count":5,"covered":1}}},
+        {"filename":"C:\\src\\lib.rs","summary":{"lines":{"count":10,"covered":8}}}
+    ]}]}"#;
+    let parsed_llvm = parse_llvm_json_coverage(llvm).unwrap_or_else(|e| panic!("llvm parse: {e}"));
+    assert_eq!(parsed_llvm.len(), 1);
+    assert_eq!(parsed_llvm[0].file_path, "src/lib.rs");
+
+    let mut explorer = TestExplorerModel::new();
+    for bad_id in [
+        "".to_owned(),
+        "\u{200B}\x1b[31m".to_owned(),
+        "x".repeat(MAX_TEST_ID_BYTES + 1),
+    ] {
+        explorer.upsert_case(TestCaseNode {
+            id: bad_id,
+            suite: "s".to_owned(),
+            name: "n".to_owned(),
+            file_path: "src/a.rs".to_owned(),
+            line: 1,
+            status: TestCaseStatus::Failed,
+            duration_ms: 1,
+        });
+    }
+    assert!(explorer.filter(None, "").is_empty());
+
+    explorer.upsert_case(TestCaseNode {
+        id: "\x1b[31mcase-1\x1b[0m\u{202E}".to_owned(),
+        suite: "suite\x1b]0;x\x07".to_owned(),
+        name: "test\u{E0061}1".to_owned(),
+        file_path: "C:\\src\\\x1b[32mmain.rs\x1b[0m".to_owned(),
+        line: 3,
+        status: TestCaseStatus::Failed,
+        duration_ms: 5,
+    });
+    let cases = explorer.filter(Some(TestCaseStatus::Failed), "case-1");
+    assert_eq!(cases.len(), 1);
+    assert_eq!(cases[0].id, "case-1");
+    assert_eq!(cases[0].suite, "suite");
+    assert_eq!(cases[0].name, "test1");
+    assert_eq!(cases[0].file_path, "src/main.rs");
+}

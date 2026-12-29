@@ -12,6 +12,10 @@ pub const MAX_COVERAGE_INPUT_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_COVERAGE_FILES: usize = 65_536;
 /// Maximum number of test cases retained inside [`TestExplorerModel`].
 pub const MAX_TEST_CASES: usize = 65_536;
+/// Maximum UTF-8 byte length accepted for a test case ID.
+pub const MAX_TEST_ID_BYTES: usize = 256;
+/// Maximum UTF-8 byte length retained for sanitized test case metadata fields.
+pub const MAX_TEST_FIELD_BYTES: usize = 512;
 const MAX_COVERAGE_PATH_SEGMENTS: usize = 64;
 
 /// Execution status for a single discovered test case.
@@ -72,13 +76,45 @@ pub enum TestExplorerError {
     InvalidLlvmJson { detail: String },
 }
 
-fn normalize_posix_path(raw: &str) -> String {
-    let cleaned: String = raw
+fn sanitize_test_field(raw: &str, max_bytes: usize) -> String {
+    let stripped = crate::markdown::strip_ansi_escapes(raw);
+    let cleaned: String = stripped
         .chars()
         .filter(|&c| !c.is_control() && !is_unsafe_invisible_or_bidi(c))
         .collect();
-    cleaned
-        .replace('\\', "/")
+    let trimmed = cleaned.trim();
+    if trimmed.len() <= max_bytes {
+        return trimmed.to_owned();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !trimmed.is_char_boundary(end) {
+        end -= 1;
+    }
+    trimmed[..end].to_owned()
+}
+
+fn normalize_posix_path(raw: &str) -> String {
+    let stripped = crate::markdown::strip_ansi_escapes(raw);
+    let cleaned: String = stripped
+        .chars()
+        .filter(|&c| !c.is_control() && !is_unsafe_invisible_or_bidi(c))
+        .collect();
+    let slashed = cleaned.replace('\\', "/");
+    let without_ext = slashed
+        .strip_prefix("//?/")
+        .or_else(|| slashed.strip_prefix("//./"))
+        .unwrap_or(slashed.as_str());
+    let without_leading_slash = match without_ext.as_bytes() {
+        [b'/', drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => &without_ext[1..],
+        [b'/', drive, b':'] if drive.is_ascii_alphabetic() => &without_ext[1..],
+        _ => without_ext,
+    };
+    let without_drive = match without_leading_slash.as_bytes() {
+        [drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => &without_leading_slash[3..],
+        [drive, b':'] if drive.is_ascii_alphabetic() => "",
+        _ => without_leading_slash,
+    };
+    without_drive
         .split('/')
         .filter(|seg| !seg.is_empty() && *seg != "." && *seg != "..")
         .take(MAX_COVERAGE_PATH_SEGMENTS)
@@ -133,6 +169,9 @@ pub fn parse_lcov(raw: &str) -> Result<Vec<FileCoverageSummary>, TestExplorerErr
         } else if trimmed == "end_of_record"
             && let Some(file_path) = current_file.take()
         {
+            if file_path.is_empty() {
+                continue;
+            }
             if out.len() >= MAX_COVERAGE_FILES {
                 break;
             }
@@ -163,7 +202,7 @@ pub fn parse_llvm_json_coverage(raw: &str) -> Result<Vec<FileCoverageSummary>, T
         }
     })?;
     let mut out = Vec::new();
-    for entry in data {
+    'outer: for entry in data {
         let Some(files) = entry.get("files").and_then(Value::as_array) else {
             continue;
         };
@@ -174,13 +213,17 @@ pub fn parse_llvm_json_coverage(raw: &str) -> Result<Vec<FileCoverageSummary>, T
             let Some(lines) = file.get("summary").and_then(|s| s.get("lines")) else {
                 continue;
             };
+            let file_path = normalize_posix_path(raw_name);
+            if file_path.is_empty() {
+                continue;
+            }
             let count = lines.get("count").and_then(Value::as_u64).unwrap_or(0);
             let covered = lines.get("covered").and_then(Value::as_u64).unwrap_or(0);
             if out.len() >= MAX_COVERAGE_FILES {
-                break;
+                break 'outer;
             }
             out.push(FileCoverageSummary {
-                file_path: normalize_posix_path(raw_name),
+                file_path,
                 lines_total: count,
                 lines_covered: covered.min(count),
             });
@@ -257,12 +300,28 @@ impl TestExplorerModel {
         Self::default()
     }
 
-    /// Inserts or updates a single test case keyed by `case.id`.
+    /// Inserts or updates a single test case keyed by sanitized `case.id`.
     pub fn upsert_case(&mut self, case: TestCaseNode) {
-        if !self.cases.contains_key(&case.id) && self.cases.len() >= MAX_TEST_CASES {
+        if case.id.len() > MAX_TEST_ID_BYTES {
             return;
         }
-        self.cases.insert(case.id.clone(), case);
+        let id = sanitize_test_field(&case.id, MAX_TEST_ID_BYTES);
+        if id.is_empty() {
+            return;
+        }
+        if !self.cases.contains_key(&id) && self.cases.len() >= MAX_TEST_CASES {
+            return;
+        }
+        let sanitized = TestCaseNode {
+            id: id.clone(),
+            suite: sanitize_test_field(&case.suite, MAX_TEST_FIELD_BYTES),
+            name: sanitize_test_field(&case.name, MAX_TEST_FIELD_BYTES),
+            file_path: normalize_posix_path(&case.file_path),
+            line: case.line,
+            status: case.status,
+            duration_ms: case.duration_ms,
+        };
+        self.cases.insert(id, sanitized);
     }
 
     /// Replaces the coverage prefix tree from parsed summaries.

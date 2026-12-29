@@ -79,7 +79,8 @@ pub use fs_source::{
 pub use height::{FenwickHeightIndex, HeightIndex};
 pub use history::{
     AutoSavePolicy, LocalHistoryRing, LocalHistorySnapshot, MAX_LOCAL_HISTORY_SNAPSHOTS,
-    MAX_SNAPSHOT_BYTES, MAX_UNDO_BYTES, ReadOnlyGuard, SaveConflictStatus, detect_save_conflict,
+    MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_LABEL_BYTES, MAX_UNDO_BYTES, ReadOnlyGuard,
+    SaveConflictStatus, detect_save_conflict,
 };
 pub use ide::{
     AutoImportEdit, CodeLensAction, CodeLensItem, DiagnosticAutoFixPlan, DiagnosticSeverity,
@@ -159,8 +160,9 @@ pub use tabular::{
 };
 pub use test_explorer::{
     CoveragePrefixNode, CoveragePrefixTree, FileCoverageSummary, MAX_COVERAGE_FILES,
-    MAX_COVERAGE_INPUT_BYTES, MAX_TEST_CASES, TestCaseNode, TestCaseStatus, TestExplorerError,
-    TestExplorerModel, parse_lcov, parse_llvm_json_coverage,
+    MAX_COVERAGE_INPUT_BYTES, MAX_TEST_CASES, MAX_TEST_FIELD_BYTES, MAX_TEST_ID_BYTES,
+    TestCaseNode, TestCaseStatus, TestExplorerError, TestExplorerModel, parse_lcov,
+    parse_llvm_json_coverage,
 };
 pub use tokens::{
     BoundedFallbackHighlighter, DEFAULT_SYNTECT_MAX_LINE_BYTES, DEFAULT_TOKENIZE_BUDGET,

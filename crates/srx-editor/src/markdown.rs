@@ -14,6 +14,88 @@ pub const MAX_LATEX_NESTING_DEPTH: usize = 32;
 /// Returns `true` for Unicode BiDi overrides and invisible spoofing controls.
 pub(crate) use srx_proto::is_invisible_format as is_unsafe_invisible_or_bidi;
 
+/// Strips 7-bit and 8-bit ANSI/C1 escape sequences (`CSI`, `OSC`, `DCS`/`SOS`/`PM`/`APC`, and `ESC`).
+pub(crate) fn strip_ansi_escapes(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for next in chars.by_ref() {
+                        if ('\x40'..='\x7e').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(next) = chars.next() {
+                        if next == '\x07' || next == '\u{009C}' {
+                            break;
+                        }
+                        if next == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some('P' | 'X' | '^' | '_') => {
+                    let _ = chars.next();
+                    while let Some(next) = chars.next() {
+                        if next == '\x07' || next == '\u{009C}' {
+                            break;
+                        }
+                        if next == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(next) if ('\x20'..='\x2f').contains(&next) => {
+                    let _ = chars.next();
+                    for follow in chars.by_ref() {
+                        if ('\x30'..='\x7e').contains(&follow) {
+                            break;
+                        }
+                    }
+                }
+                Some(next) if ('\x30'..='\x7e').contains(&next) => {
+                    let _ = chars.next();
+                }
+                Some(_) | None => {}
+            }
+            continue;
+        }
+        if ch == '\u{009B}' {
+            for next in chars.by_ref() {
+                if ('\x40'..='\x7e').contains(&next) {
+                    break;
+                }
+            }
+            continue;
+        }
+        if matches!(
+            ch,
+            '\u{009D}' | '\u{0090}' | '\u{0098}' | '\u{009E}' | '\u{009F}'
+        ) {
+            while let Some(next) = chars.next() {
+                if next == '\x07' || next == '\u{009C}' {
+                    break;
+                }
+                if next == '\x1b' && chars.peek() == Some(&'\\') {
+                    let _ = chars.next();
+                    break;
+                }
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 const BLOCKED_TEX_COMMANDS: &[&str] = &[
     "\\write18",
     "\\write",

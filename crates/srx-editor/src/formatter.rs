@@ -211,13 +211,37 @@ pub const FORMATTER_PRESETS: [FormatterPreset; FORMATTER_PRESET_COUNT] = [
 
 /// Fail-closed `SandboxTier 2` policy attached to every formatter invocation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "RawFormatterSandboxPolicy")]
 pub struct FormatterSandboxPolicy {
     pub sandbox_tier: u8,
     pub zero_network: bool,
     pub read_only_repo: bool,
     pub max_stdin_bytes: usize,
     pub timeout_ms: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFormatterSandboxPolicy {
+    sandbox_tier: u8,
+    zero_network: bool,
+    read_only_repo: bool,
+    max_stdin_bytes: usize,
+    timeout_ms: u64,
+}
+
+impl TryFrom<RawFormatterSandboxPolicy> for FormatterSandboxPolicy {
+    type Error = FormatterError;
+
+    fn try_from(raw: RawFormatterSandboxPolicy) -> Result<Self, Self::Error> {
+        Self::new(
+            raw.sandbox_tier,
+            raw.zero_network,
+            raw.read_only_repo,
+            raw.max_stdin_bytes,
+            raw.timeout_ms,
+        )
+    }
 }
 
 impl Default for FormatterSandboxPolicy {
@@ -233,6 +257,25 @@ impl Default for FormatterSandboxPolicy {
 }
 
 impl FormatterSandboxPolicy {
+    /// Constructs and validates a fail-closed `SandboxTier 2` formatter policy.
+    pub fn new(
+        sandbox_tier: u8,
+        zero_network: bool,
+        read_only_repo: bool,
+        max_stdin_bytes: usize,
+        timeout_ms: u64,
+    ) -> Result<Self, FormatterError> {
+        let policy = Self {
+            sandbox_tier,
+            zero_network,
+            read_only_repo,
+            max_stdin_bytes,
+            timeout_ms,
+        };
+        policy.validate()?;
+        Ok(policy)
+    }
+
     /// Verifies that the sandbox policy remains fail-closed and bounded.
     pub fn validate(&self) -> Result<(), FormatterError> {
         if self.sandbox_tier < 2 {
@@ -289,7 +332,8 @@ pub enum FormatterError {
 }
 
 fn sanitize_preset_id(raw: &str) -> String {
-    raw.chars()
+    crate::markdown::strip_ansi_escapes(raw)
+        .chars()
         .filter(|&c| !c.is_control() && !crate::markdown::is_unsafe_invisible_or_bidi(c))
         .take(64)
         .collect()
@@ -311,7 +355,10 @@ pub fn formatter_for_extension(ext: &str) -> Option<&'static FormatterPreset> {
         return None;
     }
     let stripped = ext.strip_prefix('.').unwrap_or(ext);
-    if stripped.is_empty() || stripped.contains('.') {
+    if stripped.is_empty()
+        || stripped.contains('.')
+        || !stripped.chars().all(|c| c.is_ascii_alphanumeric())
+    {
         return None;
     }
     let lower = stripped.to_ascii_lowercase();

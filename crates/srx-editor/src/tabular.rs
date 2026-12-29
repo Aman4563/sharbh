@@ -61,11 +61,16 @@ pub enum TabularError {
 }
 
 fn sanitize_cell(raw: String, truncated: bool) -> TabularCell {
+    let stripped = crate::markdown::strip_ansi_escapes(&raw);
     let starts_ctrl = raw
         .chars()
         .next()
-        .is_some_and(|ch| matches!(ch, '\t' | '\r' | '\n'));
-    let trimmed = raw.trim_start_matches(|c: char| {
+        .is_some_and(|ch| matches!(ch, '\t' | '\r' | '\n'))
+        || stripped
+            .chars()
+            .next()
+            .is_some_and(|ch| matches!(ch, '\t' | '\r' | '\n'));
+    let trimmed = stripped.trim_start_matches(|c: char| {
         c.is_whitespace() || c.is_control() || is_unsafe_invisible_or_bidi(c)
     });
     let dangerous = starts_ctrl
@@ -167,6 +172,9 @@ pub fn parse_tabular_window(
             if i < bytes.len() && bytes[i] == delim {
                 i += 1;
                 if i == bytes.len() {
+                    if current_row.len() >= MAX_TABULAR_COLS {
+                        return Err(TabularError::TooManyColumns);
+                    }
                     current_row.push(sanitize_cell(String::new(), false));
                     break;
                 }
