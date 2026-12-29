@@ -12,9 +12,10 @@ use srx_proto::{
     DeltaRecordOpReq, DeltaRecordOpResp, DeltaRewindReq, DeltaShareReq, DeltaShareResp,
     DeltaSnapshotResp, DeltaSwitchReq, DeltaWorktreeDto,
 };
+use srx_sys::{NativeFs, OsFs};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, Read};
 use std::path::Path;
 
 /// Filename for persisted Zed Delta state under `srxd`'s `state_dir`.
@@ -421,36 +422,11 @@ impl DeltaDaemonState {
                 "delta_state.json exceeds 4 MiB cap".to_owned(),
             ));
         }
-        let target = state_dir.join(DELTA_STATE_FILENAME);
-        let tmp = state_dir.join(format!(
-            ".{DELTA_STATE_FILENAME}.tmp.{}",
-            uuid::Uuid::now_v7().simple()
-        ));
-        let mut opts = fs::OpenOptions::new();
-        opts.create_new(true).write(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600)
-                .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
-        }
-        let mut file = opts
-            .open(&tmp)
+        let root = srx_sys::ensure_private_dir(state_dir, "delta-state")
             .map_err(|e| DaemonError::Io(e.to_string()))?;
-        if let Err(err) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
-            let _ = fs::remove_file(&tmp);
-            return Err(DaemonError::Io(err.to_string()));
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
-        }
-        drop(file);
-        if let Err(err) = fs::rename(&tmp, &target) {
-            let _ = fs::remove_file(&tmp);
-            return Err(DaemonError::Io(err.to_string()));
-        }
+        NativeFs
+            .write_atomic_under(&root, DELTA_STATE_FILENAME, &bytes)
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
         Ok(())
     }
 

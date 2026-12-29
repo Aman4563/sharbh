@@ -19,9 +19,9 @@ use srx_proto::{
     ApprovalReceipt, ContextIrPacket, InvariantHeader, KvPrefixLeaseSpec, LocalAstRuleRecord,
     LocalRuleState, ReplayTurnRecordV2, ShadowOutboxEntry, ShadowOutboxState, TrustRank,
 };
-use srx_sys::{ConfinedDir, NativeFs};
+use srx_sys::{ConfinedDir, NativeFs, OsFs};
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
@@ -41,11 +41,8 @@ pub const FRONTIER_CONTEXT_IR_DEFAULT_MAX_TOKENS: u32 = CONTEXT_IR_DEFAULT_MAX_T
 pub const FRONTIER_CONTEXT_IR_HARD_MAX_TOKENS: u32 = CONTEXT_IR_HARD_MAX_TOKENS;
 const LOCAL_RULES_SCHEMA_VER: u32 = 1;
 const FRONTIER_AUDIT_ACTOR: &str = "srxd.frontier";
-const FRONTIER_COMMIT_ORDER: [&str; 3] = [
-    "scrubbed_cas_blob",
-    "kernel_sqlite",
-    "audit_sqlite_ext_jcs",
-];
+const FRONTIER_COMMIT_ORDER: [&str; 3] =
+    ["scrubbed_cas_blob", "kernel_sqlite", "audit_sqlite_ext_jcs"];
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -66,20 +63,19 @@ fn ensure_safe_subdir(parent: &Path, name: &str) -> Result<std::path::PathBuf, D
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => return Err(DaemonError::Io(err.to_string())),
     }
-    std::fs::create_dir_all(&dir).map_err(|e| DaemonError::Io(e.to_string()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| DaemonError::Io(e.to_string()))?;
-    }
-    Ok(dir)
+    let confined =
+        srx_sys::ensure_private_dir(&dir, name).map_err(|e| DaemonError::Io(e.to_string()))?;
+    Ok(confined.as_path().to_path_buf())
 }
 
 fn atomic_write_private(dest: &Path, payload: &[u8]) -> Result<(), DaemonError> {
     let parent = dest
         .parent()
         .ok_or_else(|| DaemonError::Io("destination path has no parent directory".to_owned()))?;
+    let file_name = dest
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| DaemonError::Io("destination path has invalid file name".to_owned()))?;
     match std::fs::symlink_metadata(dest) {
         Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
             return Err(DaemonError::Io(
@@ -90,31 +86,10 @@ fn atomic_write_private(dest: &Path, payload: &[u8]) -> Result<(), DaemonError> 
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => return Err(DaemonError::Io(err.to_string())),
     }
-    let tmp_path = parent.join(format!(".frontier.{}.tmp", uuid::Uuid::now_v7()));
-    let res = (|| -> Result<(), DaemonError> {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp_path)
-            .map_err(|e| DaemonError::Io(e.to_string()))?;
-        file.write_all(payload)
-            .map_err(|e| DaemonError::Io(e.to_string()))?;
-        file.sync_all()
-            .map_err(|e| DaemonError::Io(e.to_string()))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(0o600))
-                .map_err(|e| DaemonError::Io(e.to_string()))?;
-        }
-        drop(file);
-        std::fs::rename(&tmp_path, dest).map_err(|e| DaemonError::Io(e.to_string()))?;
-        Ok(())
-    })();
-    if res.is_err() {
-        let _ = std::fs::remove_file(&tmp_path);
-    }
-    res
+    let root = ConfinedDir::open(parent).map_err(|e| DaemonError::Io(e.to_string()))?;
+    NativeFs
+        .write_atomic_under(&root, file_name, payload)
+        .map_err(|e| DaemonError::Io(e.to_string()))
 }
 
 fn load_local_rules(
@@ -754,7 +729,9 @@ impl DaemonRuntime {
                 .map_err(|e| DaemonError::Io(e.to_string()))?;
             rows.into_iter()
                 .find(|row| row.outbox_id == req.outbox_id)
-                .ok_or_else(|| DaemonError::BadRequest("shadow_outbox entry not found".to_owned()))?
+                .ok_or_else(|| {
+                    DaemonError::BadRequest("shadow_outbox entry not found".to_owned())
+                })?
         };
         let promoting =
             begin_outbox_promotion(&entry, &req.receipt, req.approved_at_ns, req.now_ns)
@@ -973,7 +950,11 @@ impl DaemonRuntime {
             .map_err(|e| DaemonError::Policy(e.to_string()))?;
         let mut next_rules = state.local_rules.clone();
         next_rules.insert(promoted.rule_id.clone(), promoted.clone());
-        persist_local_rules(&self.config.state_dir, &self.config.workspace_root, &next_rules)?;
+        persist_local_rules(
+            &self.config.state_dir,
+            &self.config.workspace_root,
+            &next_rules,
+        )?;
         state.local_rules = next_rules;
         drop(state);
         let payload_jcs = to_jcs(&serde_json::json!({
@@ -1013,7 +994,11 @@ impl DaemonRuntime {
         let quarantined = quarantine_local_rule(&current, ts);
         let mut next_rules = state.local_rules.clone();
         next_rules.insert(quarantined.rule_id.clone(), quarantined.clone());
-        persist_local_rules(&self.config.state_dir, &self.config.workspace_root, &next_rules)?;
+        persist_local_rules(
+            &self.config.state_dir,
+            &self.config.workspace_root,
+            &next_rules,
+        )?;
         state.local_rules = next_rules;
         drop(state);
         let payload_jcs = to_jcs(&serde_json::json!({
@@ -1044,8 +1029,13 @@ impl DaemonRuntime {
             .frontier_state
             .lock()
             .map_err(|_| DaemonError::Io("frontier_state mutex poisoned".to_owned()))?;
-        let next_rules = state.candidate_insert_draft(workspace_trusted, source_trust_ranks, &rule)?;
-        persist_local_rules(&self.config.state_dir, &self.config.workspace_root, &next_rules)?;
+        let next_rules =
+            state.candidate_insert_draft(workspace_trusted, source_trust_ranks, &rule)?;
+        persist_local_rules(
+            &self.config.state_dir,
+            &self.config.workspace_root,
+            &next_rules,
+        )?;
         state.local_rules = next_rules;
         Ok(rule)
     }

@@ -20,10 +20,10 @@ use srx_proto::{
     VoiceSessionReq, VoiceSessionResp,
 };
 use srx_store::{DiffAnnotationRow, SessionNodeRow, SessionRow};
-use srx_sys::{OsClock, SystemClock};
+use srx_sys::{NativeFs, OsClock, OsFs, SystemClock};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
@@ -231,14 +231,7 @@ fn ensure_non_symlink_dir(dir: &Path) -> Result<(), DaemonError> {
             dir.display()
         )));
     }
-    fs::create_dir_all(dir).map_err(|e| DaemonError::Io(e.to_string()))?;
-    let meta = fs::symlink_metadata(dir).map_err(|e| DaemonError::Io(e.to_string()))?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-        return Err(DaemonError::Io(format!(
-            "refusing symlink or non-directory path: {}",
-            dir.display()
-        )));
-    }
+    srx_sys::ensure_private_dir(dir, "opencode-dir").map_err(|e| DaemonError::Io(e.to_string()))?;
     Ok(())
 }
 
@@ -260,33 +253,11 @@ fn write_atomic_0600_nofollow(path: &Path, bytes: &[u8]) -> Result<(), DaemonErr
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("opencode-state");
-    let tmp = parent.join(format!(".{name}.tmp.{}", uuid::Uuid::now_v7().simple()));
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600)
-            .custom_flags(UNIX_O_NOFOLLOW | UNIX_O_NONBLOCK);
-    }
-    let mut file = opts
-        .open(&tmp)
+    let root = srx_sys::ensure_private_dir(parent, "opencode-state-dir")
         .map_err(|e| DaemonError::Io(e.to_string()))?;
-    if let Err(err) = file
-        .write_all(bytes)
-        .and_then(|()| file.sync_all())
+    NativeFs
+        .write_atomic_under(&root, name, bytes)
         .map_err(|e| DaemonError::Io(e.to_string()))
-    {
-        drop(file);
-        let _ = fs::remove_file(&tmp);
-        return Err(err);
-    }
-    drop(file);
-    if let Err(err) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(DaemonError::Io(err.to_string()));
-    }
-    Ok(())
 }
 
 fn read_regular_nofollow_capped(
@@ -428,11 +399,6 @@ impl DaemonRuntime {
         let digest = sha256_bytes(&raw);
         let dir = self.chat_cas_dir();
         ensure_non_symlink_dir(&dir)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
-        }
         let path = dir.join(format!("{}.json", hex_encode(&digest)));
         match fs::symlink_metadata(&path) {
             Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file() => {

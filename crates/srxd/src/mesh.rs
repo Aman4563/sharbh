@@ -245,29 +245,13 @@ pub fn verify_staged_blob_atomic(
         }
     }
 
-    match fs::symlink_metadata(verified_dir) {
-        Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                return Err("verified_dir must be a non-symlink directory".to_owned());
-            }
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            fs::create_dir_all(verified_dir)
-                .map_err(|err| format!("create verified_dir {}: {err}", verified_dir.display()))?;
-            let meta = fs::symlink_metadata(verified_dir)
-                .map_err(|err| format!("stat verified_dir {}: {err}", verified_dir.display()))?;
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                return Err("verified_dir must be a non-symlink directory".to_owned());
-            }
-        }
-        Err(e) => return Err(format!("stat verified_dir {}: {e}", verified_dir.display())),
-    }
-    #[cfg(unix)]
+    if let Ok(meta) = fs::symlink_metadata(verified_dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(verified_dir, fs::Permissions::from_mode(0o700))
-            .map_err(|e| format!("chmod 0700 verified_dir: {e}"))?;
+        return Err("verified_dir must be a non-symlink directory".to_owned());
     }
+    srx_sys::ensure_private_dir(verified_dir, "verified_dir")
+        .map_err(|err| format!("prepare verified_dir {}: {err}", verified_dir.display()))?;
 
     let dest_name = format!("{expected_blake3_hex}.blob");
     let dest = verified_dir.join(&dest_name);
@@ -298,11 +282,11 @@ pub fn verify_staged_blob_atomic(
         }
         #[cfg(unix)]
         {
-            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            use std::os::unix::fs::MetadataExt;
             if fmeta.nlink() != 1 {
                 return Err("renamed blob must not have multiple hardlinks".to_owned());
             }
-            let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
+            let _ = srx_sys::harden_regular_file_mode_0600(&dest, "verified-blob");
         }
 
         let mut hasher = blake3::Hasher::new();
@@ -335,7 +319,7 @@ pub fn verify_staged_blob_atomic(
     })();
 
     if let Err(err) = verify_res {
-        let _ = fs::remove_file(&dest);
+        let _ = srx_sys::remove_regular_file_nofollow(&dest, "verified-blob");
         return Err(err);
     }
     Ok(dest)

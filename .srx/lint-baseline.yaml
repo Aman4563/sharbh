@@ -155,13 +155,12 @@ crates:
     std::os::unix::fs::symlink: 2
   srxd:
     std::fs::File::open: 1
-    std::fs::OpenOptions::open: 27
+    std::fs::OpenOptions::open: 23
     std::fs::create_dir_all: 18
     std::fs::hard_link: 1
     std::fs::read: 1
-    std::fs::read_to_string: 1
     std::fs::remove_dir_all: 23
-    std::fs::remove_file: 80
-    std::fs::rename: 16
-    std::fs::set_permissions: 12
-    std::os::unix::fs::PermissionsExt::from_mode: 18
+    std::fs::remove_file: 72
+    std::fs::rename: 12
+    std::fs::set_permissions: 9
+    std::os::unix::fs::PermissionsExt::from_mode: 12

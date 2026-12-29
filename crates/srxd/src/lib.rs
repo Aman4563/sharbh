@@ -1114,7 +1114,10 @@ pub fn compute_liveness_digest_hex(
 fn sha256_file_bytes(path: &Path) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
-    if let Ok(mut f) = std::fs::File::open(path) {
+    if let Some(mut f) = std::fs::canonicalize(path)
+        .ok()
+        .and_then(|resolved| srx_sys::open_regular_read_nofollow(&resolved).ok())
+    {
         let mut buf = [0u8; 16 * 1024];
         while let Ok(n) = std::io::Read::read(&mut f, &mut buf) {
             if n == 0 {

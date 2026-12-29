@@ -592,11 +592,16 @@ impl OrchestrationStore {
 
     fn isolate_worktree_target(&self, rec: &WorktreeRecord) -> Result<(), DaemonError> {
         let target_dir = self.state_root().join("worktree-targets").join(&rec.id);
-        std::fs::create_dir_all(&target_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        srx_sys::ensure_private_dir(&target_dir, "worktree-target")
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
         let env_dir = self.state_root().join("worktree-env");
-        std::fs::create_dir_all(&env_dir).map_err(|e| DaemonError::Io(e.to_string()))?;
+        let env_root = srx_sys::ensure_private_dir(&env_dir, "worktree-env")
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
         let body = format!("CARGO_TARGET_DIR={}\n", target_dir.display());
-        std::fs::write(env_dir.join(&rec.id), body).map_err(|e| DaemonError::Io(e.to_string()))?;
+        use srx_sys::OsFs;
+        srx_sys::NativeFs
+            .write_atomic_under(&env_root, &rec.id, body.as_bytes())
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
         Ok(())
     }
 
@@ -607,8 +612,11 @@ impl OrchestrationStore {
         session_id: &str,
     ) -> Result<(), DaemonError> {
         let dir = self.state_root().join("worktree-owners");
-        std::fs::create_dir_all(&dir).map_err(|e| DaemonError::Io(e.to_string()))?;
-        std::fs::write(dir.join(worktree_id), session_id.as_bytes())
+        let root = srx_sys::ensure_private_dir(&dir, "worktree-owners")
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        use srx_sys::OsFs;
+        srx_sys::NativeFs
+            .write_atomic_under(&root, worktree_id, session_id.as_bytes())
             .map_err(|e| DaemonError::Io(e.to_string()))?;
         Ok(())
     }
@@ -619,8 +627,9 @@ impl OrchestrationStore {
         if meta.file_type().is_symlink() || !meta.file_type().is_file() {
             return None;
         }
-        std::fs::read_to_string(path)
+        srx_sys::read_regular_file_capped(&path, 4096, "worktree-owner")
             .ok()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty())
     }
@@ -953,8 +962,14 @@ impl OrchestrationStore {
         conn.execute("DELETE FROM worktrees WHERE id = ?1", params![rec.id])
             .map_err(store_err)?;
         drop(conn);
-        let _ = std::fs::remove_file(self.state_root().join("worktree-owners").join(&rec.id));
-        let _ = std::fs::remove_file(self.state_root().join("worktree-env").join(&rec.id));
+        let _ = srx_sys::remove_regular_file_nofollow(
+            &self.state_root().join("worktree-owners").join(&rec.id),
+            "worktree-owner",
+        );
+        let _ = srx_sys::remove_regular_file_nofollow(
+            &self.state_root().join("worktree-env").join(&rec.id),
+            "worktree-env",
+        );
         let _ = std::fs::remove_dir_all(self.worktree_target_dir(&rec.id));
         Ok(())
     }
@@ -2878,8 +2893,6 @@ fn is_bidi_or_invisible(c: char) -> bool {
     srx_proto::is_invisible_format(c)
 }
 
-static PILL_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 fn sanitize_pill_utf8_stream(raw_payload: &[u8], max_bytes: usize) -> (String, bool) {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum EscState {
@@ -2980,15 +2993,11 @@ pub fn build_inline_pill_summary(
     let cas_blake3_hex = hash.to_hex().to_string();
     if let Some(dir) = cas_dir {
         reject_if_symlink_or_nondir(dir)?;
-        std::fs::create_dir_all(dir).map_err(|e| DaemonError::Io(e.to_string()))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-                .map_err(|e| DaemonError::Io(e.to_string()))?;
-        }
+        let root = srx_sys::ensure_private_dir(dir, "pill-cas")
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
         reject_if_symlink_or_nondir(dir)?;
-        let blob_path = dir.join(format!("{cas_blake3_hex}.blob"));
+        let blob_name = format!("{cas_blake3_hex}.blob");
+        let blob_path = dir.join(&blob_name);
         if let Ok(meta) = std::fs::symlink_metadata(&blob_path) {
             if meta.file_type().is_symlink() || !meta.file_type().is_file() {
                 return Err(DaemonError::BadRequest(
@@ -3017,34 +3026,10 @@ pub fn build_inline_pill_summary(
                 }
             }
         } else {
-            let seq = PILL_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let tmp_path = dir.join(format!(
-                ".{cas_blake3_hex}.{}.{seq}.tmp",
-                std::process::id()
-            ));
-            {
-                use std::io::Write;
-                let mut file = srx_sys::open_new_private_file(&tmp_path, "pill-cas-tmp")
-                    .map_err(|e| DaemonError::Io(e.to_string()))?;
-                if let Err(e) = file.write_all(raw_payload).and_then(|()| file.sync_all()) {
-                    drop(file);
-                    let _ = std::fs::remove_file(&tmp_path);
-                    return Err(DaemonError::Io(e.to_string()));
-                }
-            }
-            reject_if_symlink_or_nondir(dir)?;
-            if let Ok(existing) = std::fs::symlink_metadata(&blob_path)
-                && (existing.file_type().is_symlink() || !existing.file_type().is_file())
-            {
-                let _ = std::fs::remove_file(&tmp_path);
-                return Err(DaemonError::BadRequest(
-                    "refusing symlink or non-regular CAS blob target".to_owned(),
-                ));
-            }
-            if let Err(e) = std::fs::rename(&tmp_path, &blob_path) {
-                let _ = std::fs::remove_file(&tmp_path);
-                return Err(DaemonError::Io(e.to_string()));
-            }
+            use srx_sys::OsFs;
+            srx_sys::NativeFs
+                .write_atomic_under(&root, &blob_name, raw_payload)
+                .map_err(|e| DaemonError::Io(e.to_string()))?;
         }
     }
 
@@ -3189,7 +3174,7 @@ struct TempIndexGuard(PathBuf);
 
 impl Drop for TempIndexGuard {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = srx_sys::remove_regular_file_nofollow(&self.0, "temp-git-index");
     }
 }
 

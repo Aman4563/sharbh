@@ -5,9 +5,8 @@ use srx_proto::{
     EvalCompareReq, EvalRunIdReq, EvalRunReport, EvalRunSpec, EvalRunStatusResp, EvalStatus,
 };
 use srx_store::EvalRunRow;
-use srx_sys::{OsClock, SystemClock};
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use srx_sys::{OsClock, OsFs, SystemClock};
+use std::fs;
 use std::path::Path;
 use uuid::Uuid;
 
@@ -25,22 +24,15 @@ fn hex_lower_32(bytes: &[u8; 32]) -> String {
 
 fn write_eval_report_blob(state_dir: &Path, report: &EvalRunRow) -> Result<[u8; 32], DaemonError> {
     let dir = state_dir.join("eval-cas");
-    if let Ok(meta) = fs::symlink_metadata(&dir) {
-        if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-            return Err(DaemonError::Policy(
-                "eval-cas directory is symlink or non-directory".to_owned(),
-            ));
-        }
-    } else {
-        fs::create_dir_all(&dir)
-            .map_err(|e| DaemonError::Io(format!("create eval-cas dir failed: {e}")))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
-                .map_err(|e| DaemonError::Io(format!("chmod 0700 eval-cas failed: {e}")))?;
-        }
+    if let Ok(meta) = fs::symlink_metadata(&dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err(DaemonError::Policy(
+            "eval-cas directory is symlink or non-directory".to_owned(),
+        ));
     }
+    let root = srx_sys::ensure_private_dir(&dir, "eval-cas")
+        .map_err(|e| DaemonError::Io(format!("create eval-cas dir failed: {e}")))?;
     let payload = serde_json::to_vec(&serde_json::json!({
         "eval_run_id": report.eval_run_id,
         "suite_name": report.suite_name,
@@ -53,32 +45,14 @@ fn write_eval_report_blob(state_dir: &Path, report: &EvalRunRow) -> Result<[u8; 
     }))
     .map_err(|e| DaemonError::Io(format!("serialize eval report failed: {e}")))?;
     let digest = *blake3::hash(&payload).as_bytes();
-    let dst = dir.join(format!("{}.json", hex_lower_32(&digest)));
+    let filename = format!("{}.json", hex_lower_32(&digest));
+    let dst = dir.join(&filename);
     if fs::symlink_metadata(&dst).is_ok() {
         return Ok(digest);
     }
-    let tmp = dir.join(format!(".tmp-{}.json", Uuid::now_v7()));
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts
-        .open(&tmp)
-        .map_err(|e| DaemonError::Io(format!("create temp eval report failed: {e}")))?;
-    file.write_all(&payload)
-        .and_then(|()| file.sync_all())
-        .map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            DaemonError::Io(format!("write temp eval report failed: {e}"))
-        })?;
-    drop(file);
-    fs::rename(&tmp, &dst).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        DaemonError::Io(format!("rename eval report failed: {e}"))
-    })?;
+    srx_sys::NativeFs
+        .write_atomic_under(&root, &filename, &payload)
+        .map_err(|e| DaemonError::Io(format!("write eval report failed: {e}")))?;
     Ok(digest)
 }
 
