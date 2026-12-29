@@ -47,10 +47,10 @@ flowchart LR
 | `cargo xtask release dist` | Dual-mode release orchestrator | All buildable archives, native installers, manifests, `SHA256SUMS`; optional `--publish` | `cargo`, optional `zig`/`cargo-zigbuild`, `cargo-xwin`, `zstd`, `gzip`, `wix`, `gh` |
 | `cargo xtask release doctor` | Local toolchain audit | Ready or missing status for all 6 triples, packagers, and `gh` | `cargo`, `srx-xtask` (zero external crates) |
 | `cargo xtask release readiness` | Usable-ADE and working-code gate | Checks usable-ADE crates and tasks for `0.1.0-alpha.N+`; checks backlog and smoke tests for stable `0.1.0+` | `cargo`, `srx-xtask` (zero external crates) |
-| `cargo xtask release publish-taps` | Homebrew and Scoop sync | SSH-signed updates to `Tantrh/homebrew-tap` and `Tantrh/scoop-bucket` | `gh`, `git`, `ssh-keygen`, `srx-xtask` |
+| `cargo xtask release publish-taps` | Signed tap and bucket sync | Downloads and verifies `SHA256SUMS.sig`, renders manifests, and pushes SSH-signed commits to `Tantrh/homebrew-tap` and `Tantrh/scoop-bucket` for one repo or `--repo all` | `cargo`, `gh`, `git`, `ssh-keygen`, `srx-xtask` (zero external crates) |
 | `cargo xtask release publish-manifests` | Nix, WinGet, AUR, Choco sync | Unified `flake.nix`, WinGet, AUR, Chocolatey, and installers in `Tantrh/packages` | `gh`, `git`, `ssh-keygen`, `srx-xtask` |
+| `cargo xtask release publish-all` | Multi-registry sync | Verifies `SHA256SUMS.sig` once per repo, updates `Tantrh/homebrew-tap`, `Tantrh/scoop-bucket`, and `Tantrh/packages`, and optionally dispatches `oci.yml` | `cargo`, `gh`, `git`, `ssh-keygen`, `srx-xtask` (zero external crates) |
 | `cargo xtask release render-installers` | Pure-Rust installer emit | `install.sh` and `install.ps1` with embedded `allowed_signers` | `cargo`, `srx-xtask` (zero external crates) |
-| `cargo xtask release publish-taps` | Signed tap and bucket sync | Downloads and verifies `SHA256SUMS.sig`, renders manifests, and pushes SSH-signed commits to `Tantrh/homebrew-tap` and `Tantrh/scoop-bucket` for all 7 repos | `cargo`, `gh`, `git`, `ssh-keygen`, `srx-xtask` (zero external crates) |
 | `cargo xtask release assemble` | Manifest and checksum assembly | Homebrew, Scoop, WinGet, AUR, Chocolatey, Nix, `SHA256SUMS`; `--bundle` stages archive and top-level copies | `cargo`, `srx-xtask` (zero external crates) |
 | `cargo xtask release verify` | Pure-Rust release verification | Verifies `SHA256SUMS`, archive magic bytes, optional `--strict-all`, and optional `SSHSIG` | `cargo`, `srx-xtask` (zero external crates), optional `ssh-keygen` |
 | `cargo xtask release notes` | Release notes extraction | Markdown release notes from `CHANGELOG.md` | `cargo`, `srx-xtask` (zero external crates) |
@@ -143,10 +143,10 @@ Upload an assembled directory to GitHub Releases with free `gh`:
 cargo xtask release publish --out dist/v<VERSION>
 ```
 
-Sync signed Homebrew tap and Scoop bucket manifests for `sharbh`, `shulni`, `prangri`, `mandrh`, `gateway`, `hub`, or `cagebench`:
+Sync signed Homebrew tap and Scoop bucket manifests for one repository or `--repo all` (omit `--tag` to resolve the latest published release):
 
 ```bash
-cargo xtask release publish-taps --repo sharbh --tag v<VERSION>-r<N> --dry-run
+cargo xtask release publish-taps --repo all --dry-run
 cargo xtask release publish-taps --repo sharbh --tag v<VERSION>-r<N>
 ```
 
@@ -155,6 +155,13 @@ Sync unified Nix flake, WinGet, AUR, Chocolatey manifests, and signed installers
 ```bash
 cargo xtask release publish-manifests --repo all --dry-run
 cargo xtask release publish-manifests --repo all
+```
+
+Sync Homebrew, Scoop, and `Tantrh/packages` in one command (pass `--dispatch-oci` to trigger `oci.yml`):
+
+```bash
+cargo xtask release publish-all --repo all --dry-run
+cargo xtask release publish-all --repo all
 ```
 
 Render pure-Rust `install.sh` and `install.ps1` scripts into a local directory:
@@ -218,5 +225,5 @@ git push origin v<VERSION>
 * **Windows packaging:** Pass numeric `MAJOR.MINOR.PATCH.REV` versions to WiX v4. Stage CLI-only `.wxs` manifests outside `scripts/`.
 * **Web payload cap:** Assert zero `wgpu`, `naga`, or `vello` dependencies and enforce `<= 2.0 MiB` gzip cap on `*.wasm`, `*.js`, and `*.html`.
 * **Signed website handoff:** `release.yml` and `release publish` stamp `SHARBH_PUBLISHED_AT`, verify `SHA256SUMS.sig` against `.srx/allowed_signers`, and feed `website.yml`.
-* **Registry publishing:** Run `cargo xtask release publish-taps` to push SSH-signed updates to `Tantrh/homebrew-tap` and `Tantrh/scoop-bucket`. Run `cargo xtask release publish-manifests` to update `Tantrh/packages` (`flake.nix`, WinGet, AUR, Chocolatey, `install.sh`, `install.ps1`).
+* **Registry publishing:** Run `cargo xtask release publish-all --repo all` to sync `Tantrh/homebrew-tap`, `Tantrh/scoop-bucket`, and `Tantrh/packages` in one pass. Use `publish-taps` or `publish-manifests` for single-registry runs.
 * **Multi-arch OCI images:** `.github/workflows/oci.yml` builds `linux/amd64` and `linux/arm64` images on `debian:trixie-slim` from SSHSIG-verified release tarballs and attests SLSA v1 provenance on `ghcr.io/tantrh/*`.

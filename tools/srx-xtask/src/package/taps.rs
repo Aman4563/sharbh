@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const DEFAULT_TAP_REPO: &str = "Tantrh/homebrew-tap";
-const DEFAULT_BUCKET_REPO: &str = "Tantrh/scoop-bucket";
+pub(crate) const DEFAULT_TAP_REPO: &str = "Tantrh/homebrew-tap";
+pub(crate) const DEFAULT_BUCKET_REPO: &str = "Tantrh/scoop-bucket";
 const PENDING: &str = "<SHA256_PENDING>";
 pub(crate) const MAX_SUMS_BYTES: u64 = 1024 * 1024;
 
@@ -114,8 +114,8 @@ impl Drop for TempDirGuard {
 }
 
 struct PublishOpts {
-    repo: TrinityRepo,
-    tag: String,
+    repos: Vec<TrinityRepo>,
+    tag: Option<String>,
     dry_run: bool,
     skip_sig_verify: bool,
     tap_repo: String,
@@ -1126,7 +1126,7 @@ pub(crate) fn next_val<'a>(
 
 fn print_usage() {
     println!(
-        "Usage: cargo xtask release publish-taps --repo <sharbh|shulni|prangri|mandrh|gateway|hub|cagebench> --tag <v...> [options]"
+        "Usage: cargo xtask release publish-taps --repo <sharbh|shulni|prangri|mandrh|gateway|hub|cagebench|all> [--tag <v...>] [options]"
     );
     println!("Options:");
     println!("  --dry-run                  Download, verify, and print rendered manifest digests");
@@ -1142,7 +1142,7 @@ fn print_usage() {
 }
 
 fn parse_opts(repo_root: &Path, args: &[String]) -> Result<Option<PublishOpts>, String> {
-    let mut repo: Option<TrinityRepo> = None;
+    let mut repo_arg: Option<String> = None;
     let mut tag: Option<String> = None;
     let mut dry_run = false;
     let mut skip_sig_verify = false;
@@ -1160,7 +1160,7 @@ fn parse_opts(repo_root: &Path, args: &[String]) -> Result<Option<PublishOpts>, 
                 print_usage();
                 return Ok(None);
             }
-            "--repo" => repo = Some(TrinityRepo::parse(next_val(args, &mut i, "--repo")?)?),
+            "--repo" => repo_arg = Some(next_val(args, &mut i, "--repo")?.to_owned()),
             "--tag" => tag = Some(next_val(args, &mut i, "--tag")?.to_owned()),
             "--dry-run" => dry_run = true,
             "--skip-sig-verify" => skip_sig_verify = true,
@@ -1181,11 +1181,21 @@ fn parse_opts(repo_root: &Path, args: &[String]) -> Result<Option<PublishOpts>, 
         i += 1;
     }
 
-    let repo =
-        repo.ok_or_else(|| "Missing required flag --repo <sharbh|shulni|prangri>.".to_owned())?;
-    let tag = tag.ok_or_else(|| "Missing required flag --tag <v...>.".to_owned())?;
+    let raw_repo = repo_arg.ok_or_else(|| {
+        "Missing required flag --repo <sharbh|shulni|prangri|mandrh|gateway|hub|cagebench|all>."
+            .to_owned()
+    })?;
+    let repos = if raw_repo.trim() == "all" {
+        if tag.is_some() {
+            return Err("--tag cannot be combined with --repo all.".to_owned());
+        }
+        super::distros::ALL_REPOS.to_vec()
+    } else {
+        vec![TrinityRepo::parse(&raw_repo)?]
+    };
+
     Ok(Some(PublishOpts {
-        repo,
+        repos,
         tag,
         dry_run,
         skip_sig_verify,
@@ -1386,24 +1396,10 @@ pub(crate) fn publish_repo_files(
     Ok(())
 }
 
-fn publish_single_registry(
-    target_repo: &str,
-    clone_dir: &Path,
-    files: &BTreeMap<String, String>,
-    source_repo: TrinityRepo,
-    tag: &str,
-    user_name: Option<&str>,
-    user_email: Option<&str>,
-) -> Result<(), String> {
-    let msg = format!("{} {tag}", source_repo.slug());
-    publish_repo_files(target_repo, clone_dir, files, &msg, user_name, user_email)
-}
-
 pub fn run_publish_taps(repo_root: &Path, args: &[String]) -> Result<(), String> {
     let Some(opts) = parse_opts(repo_root, args)? else {
         return Ok(());
     };
-    let parsed = parse_trinity_tag(&opts.tag)?;
 
     fs::create_dir_all(&opts.worktree_root).map_err(|e| {
         format!(
@@ -1412,78 +1408,41 @@ pub fn run_publish_taps(repo_root: &Path, args: &[String]) -> Result<(), String>
         )
     })?;
     let seq = NEXT_STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let stage = opts.worktree_root.join(format!(
-        "srx-publish-taps-{}-{}-{seq}",
-        opts.repo.slug(),
-        std::process::id()
-    ));
+    let stage = opts
+        .worktree_root
+        .join(format!("srx-publish-taps-{}-{seq}", std::process::id()));
     fs::create_dir_all(&stage)
         .map_err(|e| format!("Cannot create staging dir {}: {e}", stage.display()))?;
     let _guard = TempDirGuard {
         path: stage.clone(),
     };
 
-    let rel_dir = stage.join("release");
-    fs::create_dir_all(&rel_dir)
-        .map_err(|e| format!("Cannot create {}: {e}", rel_dir.display()))?;
+    let mut homebrew_files = BTreeMap::new();
+    let mut scoop_files = BTreeMap::new();
+    let mut tags_summary = Vec::new();
 
-    let mut dl = Command::new("gh");
-    dl.args([
-        "release",
-        "download",
-        &parsed.tag,
-        "--repo",
-        opts.repo.github_repo(),
-    ])
-    .arg("-D")
-    .arg(&rel_dir)
-    .args(["--clobber", "-p", "SHA256SUMS", "-p", "SHA256SUMS.sig"]);
-    run_checked(
-        &mut dl,
-        &format!(
-            "gh release download {} {}",
-            opts.repo.github_repo(),
-            parsed.tag
-        ),
-    )?;
-
-    let sums_path = rel_dir.join("SHA256SUMS");
-    let sig_path = rel_dir.join("SHA256SUMS.sig");
-    let meta = fs::symlink_metadata(&sums_path)
-        .map_err(|e| format!("Cannot stat {}: {e}", sums_path.display()))?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > MAX_SUMS_BYTES {
-        return Err("SHA256SUMS must be a regular file under 1 MiB.".to_owned());
-    }
-
-    if !opts.skip_sig_verify {
-        verify_sha256sums_sig(
+    for repo in &opts.repos {
+        let tag = match &opts.tag {
+            Some(t) => t.clone(),
+            None => super::distros::resolve_latest_release_tag(*repo)?,
+        };
+        let parsed = parse_trinity_tag(&tag)?;
+        let sums = download_and_verify_release_sums(
+            *repo,
+            &parsed,
+            &stage.join(repo.slug()),
             &opts.allowed_signers,
-            opts.repo.principal(),
-            &sums_path,
-            &sig_path,
+            opts.skip_sig_verify,
         )?;
-        println!(
-            "VERIFIED: SSHSIG valid for {} ({} {})",
-            opts.repo.principal(),
-            opts.repo.github_repo(),
-            parsed.tag
-        );
+        let rendered = render_trinity_manifests(*repo, &parsed, &sums)?;
+        homebrew_files.extend(rendered.homebrew);
+        scoop_files.extend(rendered.scoop);
+        tags_summary.push(format!("{}@{}", repo.slug(), parsed.tag));
     }
-
-    let sums_text = fs::read_to_string(&sums_path)
-        .map_err(|e| format!("Cannot read {}: {e}", sums_path.display()))?;
-    let sums = parse_sha256sums(&sums_text)?;
-    let rendered = render_trinity_manifests(opts.repo, &parsed, &sums)?;
 
     if opts.dry_run {
-        println!(
-            "DRY-RUN: {} tag={} version={} channel={}",
-            opts.repo.github_repo(),
-            parsed.tag,
-            parsed.version,
-            parsed.channel
-        );
-        for (path, content) in &rendered.homebrew {
+        println!("DRY-RUN: {}", tags_summary.join(", "));
+        for (path, content) in &homebrew_files {
             println!(
                 "  {} {} ({} B, sha256:{})",
                 opts.tap_repo,
@@ -1492,7 +1451,7 @@ pub fn run_publish_taps(repo_root: &Path, args: &[String]) -> Result<(), String>
                 &sha256_hex(content.as_bytes())[..16]
             );
         }
-        for (path, content) in &rendered.scoop {
+        for (path, content) in &scoop_files {
             println!(
                 "  {} {} ({} B, sha256:{})",
                 opts.bucket_repo,
@@ -1504,21 +1463,30 @@ pub fn run_publish_taps(repo_root: &Path, args: &[String]) -> Result<(), String>
         return Ok(());
     }
 
-    publish_single_registry(
+    let (tap_msg, bucket_msg) = if opts.repos.len() == 1 {
+        (
+            format!("chore(tap): sync {}", tags_summary[0]),
+            format!("chore(bucket): sync {}", tags_summary[0]),
+        )
+    } else {
+        (
+            "chore(tap): sync all 7 Tantrh releases".to_owned(),
+            "chore(bucket): sync all 7 Tantrh releases".to_owned(),
+        )
+    };
+    publish_repo_files(
         &opts.tap_repo,
         &stage.join("homebrew-tap"),
-        &rendered.homebrew,
-        opts.repo,
-        &parsed.tag,
+        &homebrew_files,
+        &tap_msg,
         opts.user_name.as_deref(),
         opts.user_email.as_deref(),
     )?;
-    publish_single_registry(
+    publish_repo_files(
         &opts.bucket_repo,
         &stage.join("scoop-bucket"),
-        &rendered.scoop,
-        opts.repo,
-        &parsed.tag,
+        &scoop_files,
+        &bucket_msg,
         opts.user_name.as_deref(),
         opts.user_email.as_deref(),
     )?;
@@ -1699,5 +1667,36 @@ mod tests {
         assert!(
             render_trinity_manifests(TrinityRepo::Shulni, &stable_tag, &BTreeMap::new()).is_err()
         );
+    }
+
+    #[test]
+    fn parse_opts_supports_repo_all_and_optional_tag() {
+        let root = Path::new("/tmp/sharbh-test");
+        let args_all: Vec<String> = vec!["--repo", "all", "--dry-run"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let opts_all = parse_opts(root, &args_all)
+            .unwrap_or_else(|e| panic!("repo all: {e}"))
+            .unwrap_or_else(|| panic!("expected Some opts"));
+        assert_eq!(opts_all.repos.len(), 7);
+        assert!(opts_all.tag.is_none());
+        assert!(opts_all.dry_run);
+
+        let args_single: Vec<String> = vec!["--repo", "sharbh"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let opts_single = parse_opts(root, &args_single)
+            .unwrap_or_else(|e| panic!("single without tag: {e}"))
+            .unwrap_or_else(|| panic!("expected Some opts"));
+        assert_eq!(opts_single.repos, vec![TrinityRepo::Sharbh]);
+        assert!(opts_single.tag.is_none());
+
+        let args_bad: Vec<String> = vec!["--repo", "all", "--tag", "v0.0.1"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        assert!(parse_opts(root, &args_bad).is_err());
     }
 }

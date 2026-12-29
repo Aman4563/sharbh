@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::Ordering;
 
-const DEFAULT_PACKAGES_REPO: &str = "Tantrh/packages";
+pub(crate) const DEFAULT_PACKAGES_REPO: &str = "Tantrh/packages";
 const PENDING: &str = "<SHA256_PENDING>";
 
 pub const ALL_REPOS: &[TrinityRepo] = &[
@@ -573,7 +573,7 @@ pub fn render_tool_manifests(
     Ok(files)
 }
 
-fn resolve_latest_release_tag(repo: TrinityRepo) -> Result<String, String> {
+pub(crate) fn resolve_latest_release_tag(repo: TrinityRepo) -> Result<String, String> {
     let mut cmd = Command::new("gh");
     cmd.args([
         "api",

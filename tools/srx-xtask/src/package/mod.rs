@@ -11,6 +11,7 @@ pub mod manifests;
 pub mod mobile;
 pub mod relay;
 pub mod rpm;
+pub mod sync;
 pub mod taps;
 pub mod tv;
 pub mod web;

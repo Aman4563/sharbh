@@ -1452,10 +1452,13 @@ fn print_usage() {
     println!("  smoke --archive <path> [--desktop]");
     println!("  publish [--out <dir>] [--draft] [--dry-run]");
     println!(
-        "  publish-taps --repo <sharbh|shulni|prangri|mandrh|gateway|hub|cagebench> --tag <v...> [--dry-run]"
+        "  publish-taps --repo <sharbh|shulni|prangri|mandrh|gateway|hub|cagebench|all> [--tag <v...>] [--dry-run]"
     );
     println!(
         "  publish-manifests --repo <sharbh|shulni|prangri|mandrh|gateway|hub|cagebench|all> [--tag <v...>] [--dry-run]"
+    );
+    println!(
+        "  publish-all --repo <sharbh|shulni|prangri|mandrh|gateway|hub|cagebench|all> [--tag <v...>] [--dispatch-oci] [--dry-run]"
     );
     println!("  render-installers --out <dir> [--allowed-signers <path>]");
     println!("  readiness [--version <semver>] [--skip-tests]");
@@ -1486,6 +1489,7 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
         "publish" => cmd_publish(repo_root, rest),
         "publish-taps" => package::taps::run_publish_taps(repo_root, rest),
         "publish-manifests" => package::distros::run_publish_manifests(repo_root, rest),
+        "publish-all" => package::sync::run_publish_all(repo_root, rest),
         "render-installers" => package::installers::run_render_installers(repo_root, rest),
         "readiness" => cmd_readiness(repo_root, rest),
         "notes" => cmd_notes(repo_root, rest),
