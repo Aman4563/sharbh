@@ -71,20 +71,8 @@ const UNIX_O_NONBLOCK: i32 = 0x0800;
 ))]
 const UNIX_O_NONBLOCK: i32 = 0;
 
-fn is_bidi_control(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
-
 fn has_control_or_bidi(s: &str) -> bool {
-    s.chars().any(|c| c.is_control() || is_bidi_control(c))
+    s.chars().any(crate::is_invisible_or_control)
 }
 
 fn read_regular_bytes_capped(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
@@ -1562,8 +1550,7 @@ fn sanitize_mermaid_label(raw: &str) -> String {
                 | '\\'
                 | '\r'
                 | '\n'
-        ) || ch.is_control()
-            || is_bidi_control(ch)
+        ) || crate::is_invisible_or_control(ch)
         {
             cleaned.push(' ');
         } else {
@@ -2030,5 +2017,18 @@ mod backlog_hardening_tests {
         let _ = fs::write(&file, raw);
         assert!(update_status_in_file(&file, "done").is_err());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn adr0034_backlog_guards_reject_canonical_invisible_scalars() {
+        for ch in ['\u{00AD}', '\u{180E}', '\u{3164}', '\u{FFA0}', '\u{FFF9}'] {
+            let s = format!("ab{ch}cd");
+            assert!(has_control_or_bidi(&s), "missing U+{:04X}", ch as u32);
+            assert!(
+                !sanitize_mermaid_label(&s).contains(ch),
+                "mermaid label kept U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }

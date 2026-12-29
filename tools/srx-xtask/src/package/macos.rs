@@ -11,13 +11,6 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-fn is_bidi_control(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
-
 fn validate_apple_env_arg(name: &str, value: &str) -> Result<(), String> {
     if value.trim().is_empty() {
         return Err(format!("{name} must not be blank."));
@@ -25,7 +18,7 @@ fn validate_apple_env_arg(name: &str, value: &str) -> Result<(), String> {
     if value.starts_with('-') {
         return Err(format!("{name} must not start with '-'."));
     }
-    if value.chars().any(|c| c.is_control() || is_bidi_control(c)) {
+    if value.chars().any(crate::is_invisible_or_control) {
         return Err(format!(
             "{name} contains forbidden control or Bidi characters."
         ));
@@ -659,4 +652,20 @@ fn extract_tar_gz(archive: &Path, dst_dir: &Path) -> Result<(), String> {
     let mut cmd = Command::new("tar");
     cmd.arg("-xzf").arg(archive).arg("-C").arg(dst_dir);
     run_cmd(cmd, "tar")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn adr0034_macos_env_arg_rejects_invisible_format_scalars() {
+        for ch in ['\u{00AD}', '\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            let val = format!("team{ch}id");
+            assert!(
+                super::validate_apple_env_arg("APPLE_TEAM_ID", &val).is_err(),
+                "expected rejection for U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(super::validate_apple_env_arg("APPLE_TEAM_ID", "ABCDE12345").is_ok());
+    }
 }

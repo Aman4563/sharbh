@@ -1147,11 +1147,7 @@ fn validate_git_base_ref(base_ref: &str) -> Result<(), String> {
         ));
     }
     for ch in base_ref.chars() {
-        let is_bidi = matches!(
-            ch,
-            '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        );
-        if is_bidi
+        if crate::is_invisible_format(ch)
             || ch.is_whitespace()
             || ch.is_ascii_control()
             || !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '/' | '~' | '^' | '-'))

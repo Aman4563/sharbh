@@ -160,19 +160,7 @@ fn sanitize_terminal_text(raw: &str) -> String {
                     }
                 }
             }
-            '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}' => {}
+            c if srx_xtask::is_invisible_format(c) => {}
             _ => {
                 if c.is_control() && !matches!(c, '\n' | '\t') {
                     continue;
@@ -826,5 +814,11 @@ mod tests {
 
         let dirty = "fail\x1b[31m\x1b]0;title\x07\u{202E}\u{2028}\u{E0001}ok";
         assert_eq!(sanitize_terminal_text(dirty), "failok");
+    }
+
+    #[test]
+    fn adr0034_main_sanitizer_strips_interlinear_and_invisible_scalars() {
+        let dirty = "a\u{FFF9}b\u{FFFB}c\u{3164}\n\tok";
+        assert_eq!(sanitize_terminal_text(dirty), "abc\n\tok");
     }
 }

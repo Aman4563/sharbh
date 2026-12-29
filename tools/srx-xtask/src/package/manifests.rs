@@ -357,10 +357,7 @@ pub fn assemble_dir_with_published_at(
                 .map(str::to_owned)
         })
         .unwrap_or_else(|| "unreleased".to_owned());
-    if published_at
-        .chars()
-        .any(|c| c.is_control() || is_bidi_control(c))
-    {
+    if published_at.chars().any(crate::is_invisible_or_control) {
         return Err("published_at contains forbidden control or Bidi characters.".to_owned());
     }
     let release_json = render_release_manifest_json(version, &artifacts, &published_at);
@@ -1147,13 +1144,6 @@ pub fn render_release_manifest_yaml(
         out.push_str(&format!("  - \"{}\"\n", yaml_escape(rel)));
     }
     out
-}
-
-fn is_bidi_control(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
 }
 
 fn yaml_escape(input: &str) -> String {

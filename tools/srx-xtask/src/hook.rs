@@ -245,34 +245,11 @@ pub fn install_hooks(repo_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn is_invisible_or_bidi(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{17B4}'
-            | '\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
-
 fn is_safe_staged_rel_path(rel: &str) -> bool {
     !rel.is_empty()
         && !rel.starts_with('-')
         && !rel.contains('\\')
-        && !rel
-            .chars()
-            .any(|c| c.is_control() || is_invisible_or_bidi(c))
+        && !rel.chars().any(crate::is_invisible_or_control)
         && !rel
             .split('/')
             .any(|seg| seg.is_empty() || seg.ends_with('.') || seg.ends_with(' '))
@@ -501,10 +478,7 @@ fn validate_dco_message(text: &str) -> Result<(), String> {
         }
         if let Some(rest) = line.strip_prefix("Signed-off-by:") {
             let value = rest.trim();
-            if value
-                .chars()
-                .any(|c| c.is_control() || is_invisible_or_bidi(c))
-            {
+            if value.chars().any(crate::is_invisible_or_control) {
                 return Err(
                     "Signed-off-by trailer contains control or invisible Unicode characters."
                         .to_owned(),
@@ -558,11 +532,7 @@ fn commit_msg(repo_root: &Path, args: &[String]) -> Result<(), String> {
     let Some(msg_path) = args.first() else {
         return Err("Missing commit message file path for commit-msg hook.".to_owned());
     };
-    if msg_path.is_empty()
-        || msg_path
-            .chars()
-            .any(|c| c == '\0' || c.is_control() || is_invisible_or_bidi(c))
-    {
+    if msg_path.is_empty() || msg_path.chars().any(crate::is_invisible_or_control) {
         return Err("Invalid commit message file path.".to_owned());
     }
     let path = if Path::new(msg_path).is_absolute() {
@@ -806,6 +776,21 @@ mod tests {
             "docs/README\u{E0001}.md",
         ] {
             assert!(!super::is_safe_staged_rel_path(bad_rel));
+        }
+    }
+
+    #[test]
+    fn adr0034_hook_rejects_interlinear_annotation_anchors() {
+        for ch in ['\u{FFF9}', '\u{FFFB}'] {
+            assert!(!super::is_safe_staged_rel_path(&format!(
+                "docs/README{ch}.md"
+            )));
+            assert!(
+                validate_dco_message(&format!(
+                    "feat: x\n\nSigned-off-by: Dev{ch} <dev@example.com>\n"
+                ))
+                .is_err()
+            );
         }
     }
 }

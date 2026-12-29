@@ -145,9 +145,46 @@ pub fn tree_contains_crate(tree: &str, name: &str) -> bool {
     })
 }
 
+/// Returns `true` for Unicode bidirectional override and isolate controls (ADR-0034).
+pub const fn is_bidi_override(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// Returns `true` for the canonical superset of bidi-override and invisible format scalars (ADR-0034).
+pub const fn is_invisible_format(ch: char) -> bool {
+    is_bidi_override(ch)
+        || matches!(
+            ch,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200D}'
+                | '\u{2028}'..='\u{2029}'
+                | '\u{2060}'..='\u{2065}'
+                | '\u{206A}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+/// Returns `true` for Unicode control characters or any scalar matched by [`is_invisible_format`].
+pub fn is_invisible_or_control(ch: char) -> bool {
+    ch.is_control() || is_invisible_format(ch)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::drain_bounded_stream;
+    use super::{
+        drain_bounded_stream, is_bidi_override, is_invisible_format, is_invisible_or_control,
+    };
 
     #[test]
     fn drain_bounded_stream_caps_output_and_flags_truncation() {
@@ -158,5 +195,53 @@ mod tests {
         let (capped, trunc_over) = drain_bounded_stream(std::io::Cursor::new(b"tree-overflow"), 4);
         assert_eq!(capped, b"tree");
         assert!(trunc_over);
+    }
+
+    #[test]
+    fn adr0034_canonical_invisible_format_and_control_predicates() {
+        for ch in [
+            '\u{061C}', '\u{200E}', '\u{200F}', '\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}',
+        ] {
+            assert!(is_bidi_override(ch));
+            assert!(is_invisible_format(ch));
+            assert!(is_invisible_or_control(ch));
+        }
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{115F}',
+            '\u{1160}',
+            '\u{17B4}',
+            '\u{17B5}',
+            '\u{180E}',
+            '\u{200B}',
+            '\u{200C}',
+            '\u{200D}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{2060}',
+            '\u{2065}',
+            '\u{206A}',
+            '\u{206F}',
+            '\u{3164}',
+            '\u{FEFF}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{FFFA}',
+            '\u{FFFB}',
+            '\u{E0000}',
+            '\u{E007F}',
+        ] {
+            assert!(is_invisible_format(ch), "missing U+{:04X}", ch as u32);
+            assert!(is_invisible_or_control(ch), "missing U+{:04X}", ch as u32);
+        }
+        for ch in ['\0', '\n', '\r', '\t', '\x1b', '\u{0085}'] {
+            assert!(is_invisible_or_control(ch));
+        }
+        for ch in ['a', ' ', 'é', '0', '/'] {
+            assert!(!is_bidi_override(ch));
+            assert!(!is_invisible_format(ch));
+            assert!(!is_invisible_or_control(ch));
+        }
     }
 }

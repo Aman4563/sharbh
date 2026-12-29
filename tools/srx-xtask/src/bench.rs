@@ -3754,13 +3754,7 @@ fn is_regular_non_symlink(path: &Path) -> bool {
 }
 
 fn has_bad_ctl_or_bidi(s: &str) -> bool {
-    s.chars().any(|c| {
-        c.is_control()
-            || matches!(
-                c,
-                '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
-            )
-    })
+    s.chars().any(crate::is_invisible_or_control)
 }
 
 fn verify_ssh_sig(
@@ -4093,5 +4087,17 @@ mod clean_host_tests {
             "expected baseline contention warning, got {:?}",
             p.warnings
         );
+    }
+
+    #[test]
+    fn adr0034_bench_has_bad_ctl_or_bidi_rejects_invisible_scalars() {
+        for ch in ['\u{00AD}', '\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            assert!(
+                has_bad_ctl_or_bidi(&format!("x{ch}y")),
+                "missing U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!has_bad_ctl_or_bidi("normal-bench-id"));
     }
 }

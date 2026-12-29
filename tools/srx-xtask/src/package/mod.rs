@@ -813,16 +813,9 @@ pub fn run(repo_root: &Path, args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn is_bidi_control(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
-}
-
 fn validate_cli_path(path: &Path, label: &str) -> Result<(), String> {
     let text = path.to_string_lossy();
-    if text.chars().any(|c| c.is_control() || is_bidi_control(c)) {
+    if text.chars().any(crate::is_invisible_or_control) {
         return Err(format!(
             "Invalid {label} path: contains control or Unicode BiDi characters."
         ));
@@ -847,7 +840,7 @@ pub fn sign_sha256sums_if_configured(out_dir: &Path) -> Result<(), String> {
     if let Ok(key) = env::var("SHARBH_SIGNING_KEY")
         && !key.is_empty()
     {
-        if key.starts_with('-') || key.chars().any(|c| c.is_control() || is_bidi_control(c)) {
+        if key.starts_with('-') || key.chars().any(crate::is_invisible_or_control) {
             return Err("Invalid SHARBH_SIGNING_KEY path.".to_owned());
         }
         let key_path = Path::new(&key);
@@ -885,7 +878,7 @@ pub fn verify_sha256sums_sig(
         || principal.starts_with('-')
         || principal
             .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || is_bidi_control(c))
+            .any(|c| c.is_whitespace() || crate::is_invisible_or_control(c))
     {
         return Err(format!("Invalid SSH signing principal '{principal}'."));
     }
@@ -942,7 +935,7 @@ pub fn write_sha256sums(out_dir: &Path) -> Result<(), String> {
         if matches!(name, "SHA256SUMS" | "SHA256SUMS.sig") {
             continue;
         }
-        if name.chars().any(|c| c.is_control() || is_bidi_control(c)) {
+        if name.chars().any(crate::is_invisible_or_control) {
             return Err(format!(
                 "Refusing to hash filename with control or Unicode BiDi characters in {}.",
                 out_dir.display()
@@ -1481,5 +1474,17 @@ mod bounded_cmd_tests {
         assert!(dir_err.contains("symlink"));
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn adr0034_package_cli_path_rejects_invisible_format_scalars() {
+        for ch in ['\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            let p = format!("dist/out{ch}bin");
+            assert!(
+                super::validate_cli_path(std::path::Path::new(&p), "out").is_err(),
+                "expected rejection for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }

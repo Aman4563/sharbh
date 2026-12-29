@@ -1225,15 +1225,7 @@ fn strip_toml_comment(line: &str) -> &str {
 }
 
 fn is_bidi_control(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
+    crate::is_invisible_format(c)
 }
 
 const MAX_SVG_FILE_BYTES: u64 = 4 * 1024 * 1024;
@@ -5544,6 +5536,18 @@ mod validate_hardening_tests {
         assert!(errs.iter().any(|e| e.contains("invisible")));
         let _ = fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn adr0034_validate_is_bidi_control_covers_full_canonical_superset() {
+        for ch in [
+            '\u{00AD}', '\u{034F}', '\u{115F}', '\u{17B4}', '\u{180E}', '\u{2028}', '\u{206A}',
+            '\u{3164}', '\u{FFA0}', '\u{FFF9}', '\u{FFFB}',
+        ] {
+            assert!(is_bidi_control(ch), "missing U+{:04X}", ch as u32);
+        }
+        assert!(!is_bidi_control('\n'));
+        assert!(!is_bidi_control('\t'));
     }
 
     #[cfg(unix)]

@@ -126,16 +126,7 @@ impl Value {
 }
 
 pub fn is_bidi_control(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FE00}'..='\u{FE0F}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
+    crate::is_invisible_format(c) || matches!(c, '\u{FE00}'..='\u{FE0F}')
 }
 
 pub fn read_regular_utf8_capped(path: &Path, max_bytes: u64) -> Result<String, String> {
@@ -1007,5 +998,13 @@ mod tests {
                 Value::String("x\u{08}y\u{0C}z".to_owned()),
             )]))
         );
+    }
+
+    #[test]
+    fn adr0034_yaml_rejects_canonical_invisible_and_variation_selectors() {
+        for ch in ['\u{00AD}', '\u{3164}', '\u{FFF9}', '\u{FE0F}'] {
+            assert!(is_bidi_control(ch), "missing U+{:04X}", ch as u32);
+            assert!(parse_yaml("test.yaml", &format!("a: ok{ch}")).is_err());
+        }
     }
 }

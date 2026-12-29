@@ -262,13 +262,7 @@ fn parse_out_dir(repo_root: &Path, args: &[String]) -> Result<PathBuf, String> {
                 let val = args
                     .get(i)
                     .ok_or_else(|| "Missing value for '--out-dir'.".to_owned())?;
-                if val.trim().is_empty()
-                    || val.chars().any(|c| {
-                        c == '\0'
-                            || c.is_control()
-                            || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
-                    })
-                {
+                if val.trim().is_empty() || val.chars().any(crate::is_invisible_or_control) {
                     return Err("Invalid '--out-dir' value.".to_owned());
                 }
                 let p = PathBuf::from(val);
@@ -693,5 +687,18 @@ pub fn prod_after_test() -> u32 {
             super::parse_out_dir(root, &["--out-dir".to_owned(), "out\u{202E}dir".to_owned()])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn adr0034_parse_out_dir_rejects_invisible_format_scalars() {
+        let root = std::path::Path::new("/tmp/repo");
+        for ch in ['\u{200B}', '\u{2060}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            let val = format!("out{ch}dir");
+            assert!(
+                super::parse_out_dir(root, &["--out-dir".to_owned(), val]).is_err(),
+                "expected rejection for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }
