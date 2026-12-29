@@ -246,23 +246,23 @@ impl WorldPack for SharbhWorld {
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
-        [0.09, 0.05, 0.06]
+        [0.015, 0.024, 0.046]
     }
 
     fn runner_light(self) -> [f32; 3] {
-        [1.0, 0.94, 0.84]
+        [0.78, 0.90, 1.0]
     }
 
     fn runner_rail_color(self) -> [f32; 3] {
-        [0.72, 0.78, 0.86]
+        [0.16, 0.22, 0.32]
     }
 
     fn runner_train_color(self) -> [f32; 3] {
-        [0.24, 0.34, 0.48]
+        [0.035, 0.048, 0.075]
     }
 
     fn runner_courier_armor(self) -> [f32; 3] {
-        [0.84, 0.88, 0.94]
+        [0.045, 0.055, 0.080]
     }
 
     fn runner_courier_visor(self) -> [f32; 3] {
