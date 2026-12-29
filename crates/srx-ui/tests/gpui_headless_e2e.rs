@@ -6780,3 +6780,196 @@ fn prangri_interactive_settings_wave5_widgets_respond_to_clicks() {
         assert!(!v.settings_desk.prangri.extra.toggle_report_note_stamp(true));
     });
 }
+
+#[test]
+fn prangri_interactive_settings_wave6_widgets_respond_to_clicks() {
+    use gpui::{ScrollDelta, ScrollEvent};
+    use srx_kit::PresenceStatus;
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    let scroll_and_click = |vcx: &mut VisualTestContext, selector: &'static str| {
+        let mut target = must_some(vcx.debug_bounds(selector), selector);
+        for _ in 0..20 {
+            let card = must_some(vcx.debug_bounds("settings-card"), "settings-card");
+            let center = bounds_center(target);
+            let card_top = card.origin.y + px(96.0);
+            let card_bottom = card.origin.y + card.size.height - px(8.0);
+            if center.y >= card_top && center.y <= card_bottom {
+                break;
+            }
+            let dy = if center.y > card_bottom {
+                px(-240.0)
+            } else {
+                px(240.0)
+            };
+            vcx.simulate_event(ScrollEvent {
+                position: point(
+                    card.origin.x + card.size.width * 0.75,
+                    card.origin.y + card.size.height * 0.5,
+                ),
+                delta: ScrollDelta::Pixels(point(px(0.0), dy)),
+                ..Default::default()
+            });
+            vcx.run_until_parked();
+            let _ = vcx.refresh();
+            target = must_some(vcx.debug_bounds(selector), selector);
+        }
+        vcx.simulate_click(bounds_center(target), Modifiers::none());
+        vcx.run_until_parked();
+        let _ = vcx.refresh();
+    };
+
+    // Editor: SplitDivider
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Editor);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "split-divider:editor-pane-ratio");
+    view.read_with(vcx, |v, _| {
+        assert!(
+            v.settings_desk
+                .prangri
+                .extra
+                .editor_split_divider
+                .ratio_bp()
+                > 5_000
+        );
+    });
+
+    // Appearance: TooltipPopover
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Appearance);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "tooltip-popover:appearance-hint");
+    view.read_with(vcx, |v, _| {
+        assert!(!v.settings_desk.prangri.extra.appearance_hint_tip.is_open());
+    });
+
+    // Plugins: EmptyStateCard
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Plugins);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "empty-state:plugins-catalog");
+    view.read_with(vcx, |v, _| {
+        assert!(
+            v.settings_desk
+                .prangri
+                .extra
+                .plugins_empty_card
+                .is_focused()
+        );
+    });
+
+    // Keybindings: ShortcutHelpSheet
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Keybindings);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "shortcut-help-sheet:keybindings-sheet");
+    view.read_with(vcx, |v, _| {
+        assert!(
+            !v.settings_desk
+                .prangri
+                .extra
+                .keybindings_shortcut_sheet
+                .is_open()
+        );
+    });
+
+    // ProfilesTrust: AvatarBadge + LinkButton
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ProfilesTrust);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "avatar-badge:trust-operator-badge");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk.prangri.extra.trust_operator_badge.status(),
+            PresenceStatus::Busy
+        );
+    });
+    scroll_and_click(vcx, "link-button:trust-docs-link");
+    view.read_with(vcx, |v, _| {
+        assert!(v.settings_desk.prangri.extra.trust_docs_link.is_visited());
+    });
+
+    // Diagnostics: KpiStatCard + MetricBarChart + SkeletonPlaceholder + MeterGauge
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "kpi-stat-card:diagnostics-frame-kpi");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk
+                .prangri
+                .extra
+                .diagnostics_frame_kpi
+                .samples()
+                .len(),
+            7
+        );
+    });
+    scroll_and_click(vcx, "metric-bar-chart:diagnostics-latency-bars");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk
+                .prangri
+                .extra
+                .diagnostics_latency_bars
+                .active_index(),
+            1
+        );
+    });
+    scroll_and_click(vcx, "skeleton-placeholder:diagnostics-probe-loading");
+    view.read_with(vcx, |v, _| {
+        assert!(
+            !v.settings_desk
+                .prangri
+                .extra
+                .diagnostics_probe_loading
+                .is_active()
+        );
+    });
+    scroll_and_click(vcx, "meter-gauge:diagnostics-vram-gauge");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk.prangri.extra.diagnostics_vram_gauge.value(),
+            72
+        );
+    });
+
+    // Kiosk fail-closed guards.
+    view.update(vcx, |v, _| {
+        assert!(
+            !v.settings_desk
+                .prangri
+                .extra
+                .nudge_editor_split_divider(true)
+        );
+        assert!(
+            !v.settings_desk
+                .prangri
+                .extra
+                .toggle_plugins_empty_focus(true)
+        );
+    });
+}

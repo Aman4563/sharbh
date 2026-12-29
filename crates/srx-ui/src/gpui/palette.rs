@@ -688,21 +688,39 @@ pub fn render_settings(
                                 &ctrl_style,
                             )),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let divider = srx_kit::SplitDividerModel::new(
-                            28,
-                            "Editor Split Ratio",
-                            srx_kit::SplitTabOrientation::Row,
-                            (view.split_ratio * 10_000.0).round() as u16,
-                            4,
-                        )
-                        .with_disabled(kiosk);
-                        crate::gpui::widgets::render_split_divider_div(
-                            "editor-pane-ratio",
-                            &divider,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-editor-split")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let kiosk = this.shell.is_kiosk_tv();
+                                if this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .nudge_editor_split_divider(kiosk)
+                                {
+                                    cx.notify();
+                                }
+                            }))
+                            .child({
+                                let divider = view
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .editor_split_divider
+                                    .clone()
+                                    .with_disabled(kiosk);
+                                crate::gpui::widgets::render_split_divider_div(
+                                    "editor-pane-ratio",
+                                    &divider,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
                     .child(
                         div()
                             .id("set-prangri-editor-cmd")
@@ -2123,22 +2141,24 @@ pub fn render_settings(
                                 &ctrl_style,
                             )),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let hint_tip = srx_kit::TooltipPopoverModel::new(
-                            26,
-                            "Adaptive Scrim",
-                            "High-contrast mode locks solid surfaces.",
-                            0,
-                            0,
-                            true,
-                        );
-                        crate::gpui::widgets::render_tooltip_popover_div(
-                            "appearance-hint",
-                            &hint_tip,
-                            view.approval_capsule_open,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-appearance-hint")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.extra.toggle_appearance_hint();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_tooltip_popover_div(
+                                "appearance-hint",
+                                &view.settings_desk.prangri.extra.appearance_hint_tip,
+                                view.approval_capsule_open,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(
                         div()
                             .id("set-prangri-accent-swatches")
@@ -2668,21 +2688,39 @@ pub fn render_settings(
                                 &ctrl_style,
                             )),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let empty_plugins = srx_kit::EmptyStateCardModel::new(
-                            29,
-                            srx_kit::ToastSeverity::Info,
-                            "No Custom Plugins Installed",
-                            "Signed WASM plugins appear here once enabled.",
-                        )
-                        .with_action("Install Signed Plugin")
-                        .with_action_disabled(kiosk);
-                        crate::gpui::widgets::render_empty_state_card_div(
-                            "plugins-catalog",
-                            &empty_plugins,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-plugins-empty")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let kiosk = this.shell.is_kiosk_tv();
+                                if this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .toggle_plugins_empty_focus(kiosk)
+                                {
+                                    cx.notify();
+                                }
+                            }))
+                            .child({
+                                let empty_plugins = view
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .plugins_empty_card
+                                    .clone()
+                                    .with_action_disabled(kiosk);
+                                crate::gpui::widgets::render_empty_state_card_div(
+                                    "plugins-catalog",
+                                    &empty_plugins,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
                     .child(
                         div()
                             .id("set-prangri-trust-rating")
@@ -2959,38 +2997,54 @@ pub fn render_settings(
                                 &ctrl_style,
                             )),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let entries: Vec<srx_kit::ShortcutEntry> = kb
-                            .rows()
-                            .iter()
-                            .take(12)
-                            .enumerate()
-                            .map(|(i, row)| {
-                                srx_kit::ShortcutEntry::new(
-                                    (i + 1) as u64,
-                                    row.source.as_str(),
-                                    row.key_chord.as_str(),
-                                    row.command_id.as_str(),
+                    .child(
+                        div()
+                            .id("set-prangri-kb-sheet")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.extra.toggle_keybindings_sheet();
+                                cx.notify();
+                            }))
+                            .child({
+                                let entries: Vec<srx_kit::ShortcutEntry> = kb
+                                    .rows()
+                                    .iter()
+                                    .take(12)
+                                    .enumerate()
+                                    .map(|(i, row)| {
+                                        srx_kit::ShortcutEntry::new(
+                                            (i + 1) as u64,
+                                            row.source.as_str(),
+                                            row.key_chord.as_str(),
+                                            row.command_id.as_str(),
+                                        )
+                                    })
+                                    .collect();
+                                let mut sheet = srx_kit::ShortcutHelpSheetModel::new(
+                                    18,
+                                    "Shortcut Reference",
+                                    entries,
+                                    view.settings_desk
+                                        .prangri
+                                        .extra
+                                        .keybindings_shortcut_sheet
+                                        .is_open(),
+                                );
+                                if !view.settings_desk.search.is_empty() {
+                                    sheet.set_filter_query(&view.settings_desk.search);
+                                }
+                                crate::gpui::widgets::render_shortcut_help_sheet_div(
+                                    "keybindings-sheet",
+                                    &sheet,
+                                    8,
+                                    view.approval_capsule_open,
+                                    &ctrl_style,
                                 )
-                            })
-                            .collect();
-                        let mut sheet = srx_kit::ShortcutHelpSheetModel::new(
-                            18,
-                            "Shortcut Reference",
-                            entries,
-                            true,
-                        );
-                        if !view.settings_desk.search.is_empty() {
-                            sheet.set_filter_query(&view.settings_desk.search);
-                        }
-                        crate::gpui::widgets::render_shortcut_help_sheet_div(
-                            "keybindings-sheet",
-                            &sheet,
-                            8,
-                            view.approval_capsule_open,
-                            &ctrl_style,
-                        )
-                    }));
+                            }),
+                    );
                 for (idx, row) in kb.rows().iter().enumerate().take(18) {
                     let conflicts = kb.detect_conflicts(&row.key_chord, row.when_clause.as_deref());
                     let has_conflict = conflicts.len() > 1;
@@ -3243,32 +3297,45 @@ pub fn render_settings(
                                 )
                             }),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let badge = srx_kit::AvatarBadgeModel::new(
-                            43,
-                            "Local Operator",
-                            srx_kit::PresenceStatus::Online,
-                        )
-                        .with_subtitle("Verified SSH Identity");
-                        crate::gpui::widgets::render_avatar_badge_div(
-                            "trust-operator-badge",
-                            &badge,
-                            &ctrl_style,
-                        )
-                    }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let link = srx_kit::LinkButtonModel::new(
-                            55,
-                            "Trust Policy Docs",
-                            "https://sharbh.dev/docs/trust",
-                            srx_kit::LinkTargetKind::Docs,
-                        );
-                        crate::gpui::widgets::render_link_button_div(
-                            "trust-docs-link",
-                            &link,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-trust-badge")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .cycle_trust_operator_status();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_avatar_badge_div(
+                                "trust-operator-badge",
+                                &view.settings_desk.prangri.extra.trust_operator_badge,
+                                &ctrl_style,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("set-prangri-trust-link")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.settings_desk.prangri.extra.activate_trust_docs_link() {
+                                    cx.notify();
+                                }
+                            }))
+                            .child(crate::gpui::widgets::render_link_button_div(
+                                "trust-docs-link",
+                                &view.settings_desk.prangri.extra.trust_docs_link,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(locales)
                     .into_any_element()
             }
@@ -3643,24 +3710,23 @@ pub fn render_settings(
                                 &ctrl_style,
                             )),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let mut kpi = srx_kit::KpiStatCardModel::new(
-                            27,
-                            "Frame p95",
-                            "1.8",
-                            srx_kit::ToastSeverity::Pass,
-                        )
-                        .with_unit("ms")
-                        .with_delta_bps(-120);
-                        for sample in [2_400u16, 2_100, 1_950, 1_850, 1_800, 1_780] {
-                            kpi.push_sample(sample);
-                        }
-                        crate::gpui::widgets::render_kpi_stat_card_div(
-                            "diagnostics-frame-kpi",
-                            &kpi,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-diag-kpi")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.extra.record_frame_kpi_sample();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_kpi_stat_card_div(
+                                "diagnostics-frame-kpi",
+                                &view.settings_desk.prangri.extra.diagnostics_frame_kpi,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(
                         div()
                             .id("set-prangri-diag-term")
@@ -3683,62 +3749,62 @@ pub fn render_settings(
                                 &ctrl_style,
                             )),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let chart = srx_kit::MetricBarChartModel::new(
-                            41,
-                            "Subsystem Latency",
-                            vec![
-                                srx_kit::ChartBar::new(
-                                    1,
-                                    "Layout",
-                                    420,
-                                    srx_kit::ToastSeverity::Pass,
-                                ),
-                                srx_kit::ChartBar::new(
-                                    2,
-                                    "Shaping",
-                                    780,
-                                    srx_kit::ToastSeverity::Info,
-                                ),
-                                srx_kit::ChartBar::new(
-                                    3,
-                                    "Submit",
-                                    1_120,
-                                    srx_kit::ToastSeverity::Warn,
-                                ),
-                            ],
-                        )
-                        .with_unit("us");
-                        crate::gpui::widgets::render_metric_bar_chart_div(
-                            "diagnostics-latency-bars",
-                            &chart,
-                            4,
-                            &ctrl_style,
-                        )
-                    }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let skel = srx_kit::SkeletonPlaceholderModel::new(
-                            45,
-                            "Probing GPU telemetry",
-                            srx_kit::SkeletonVariant::Lines,
-                            3,
-                        );
-                        crate::gpui::widgets::render_skeleton_placeholder_div(
-                            "diagnostics-probe-loading",
-                            &skel,
-                            &ctrl_style,
-                        )
-                    }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let gauge = srx_kit::MeterGaugeModel::new(51, "VRAM Headroom", 0, 100, 62)
-                            .with_unit("%")
-                            .with_thresholds(50, 85, 25);
-                        crate::gpui::widgets::render_meter_gauge_div(
-                            "diagnostics-vram-gauge",
-                            &gauge,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-diag-bars")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .step_diagnostics_latency_bar();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_metric_bar_chart_div(
+                                "diagnostics-latency-bars",
+                                &view.settings_desk.prangri.extra.diagnostics_latency_bars,
+                                4,
+                                &ctrl_style,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("set-prangri-diag-skel")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.extra.toggle_probe_loading();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_skeleton_placeholder_div(
+                                "diagnostics-probe-loading",
+                                &view.settings_desk.prangri.extra.diagnostics_probe_loading,
+                                &ctrl_style,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("set-prangri-diag-vram")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.extra.step_vram_gauge();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_meter_gauge_div(
+                                "diagnostics-vram-gauge",
+                                &view.settings_desk.prangri.extra.diagnostics_vram_gauge,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let strip = srx_kit::RadialGaugeStripModel::new(
                             58,
