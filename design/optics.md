@@ -78,7 +78,7 @@ flowchart LR
 
 * **Halve HDR bandwidth:** Switch render targets from `RGBA16F` (`8 B/px`) to **`R11F_G11F_B10F` (`4 B/px`)** when `EXT_color_buffer_float` is present. Core WebGL2 supports linear filtering natively on `R11F_G11F_B10F` and `HALF_FLOAT`; fix `boot.rs` so it stops gating them on `OES_texture_float_linear`.
 * **Fix broken `RGBM` blending:** Blending translucent glass or additive rain onto an `RGBM`-encoded `RGBA8` buffer corrupts the exponent channel into color artifacts. Keep `RGBM` strictly for static baked `texE`. On non-float devices, use **Linear Pre-Scale Fallback** (`rgb * 0.25` in `RGBA8`, range `[0..4]`, multiplied by `4.0` before tonemap).
-* **Fix resize shader-recompile leak:** In `encoder.rs`, `resize()` currently sets `self.dirty_gpu = true`, which triggers full GLSL recompilation, texture re-baking, and mesh re-upload on every resize or DPR step-down while `boot.rs` leaks prior GL handles. Decouple `resize()` from `dirty_gpu` and trigger rebuild strictly on `webglcontextrestored` after deleting/clearing old handles.
+* **Note on `resize()` decoupling:** `encoder.rs::resize()` on `origin/main` already decoupled `dirty_gpu` from viewport resize, so Wave 0 focuses on `R11F_G11F_B10F` (`4 B/px`), linear pre-scale fallback, `mkProg()`/`RC_OVERFLOW` error latching, and `webglcontextrestored` handle cleanup.
 * **Eliminate per-draw JS overhead:** Replace per-draw `mem.buffer.slice`, `gl.bufferData`, and `gl.getUniformLocation` calls in `boot.rs` with one `bufferSubData` upload per frame and link-time cached uniform locations.
 * **Add error visibility:** `mkProg()` and `boot.js` currently ignore `LINK_STATUS`/`COMPILE_STATUS` failures on canvas, `checkFramebufferStatus`, and `RC_OVERFLOW`. Latch structured error codes onto `#fs-status` and `root.dataset.glError`, and halt `raf` cleanly on fatal errors.
 * **Thermal Quality Ladder:** Replace the single `dprCap` step-down (`17.5 ms`) with a 4-rung hysteresis ladder communicated to WASM via `input_buf` option bits:
@@ -154,11 +154,11 @@ flowchart LR
 4. **Wave 3 — Sculpted Multi-Part Hero and Monolith Meshes:** Ship vertex-packed parametric hero/monolith silhouettes in two batches (`cycle`/`drift`/`metro`, then `vortex`/`cross`/`vanguard`) with genre-scoped mesh uploads.
 5. **Wave 4 — Full 28-Genre x 3-World Matrix Cutover:** Tune `WorldOptics` and `RenderProfile` across all 28 genres and sync `sharbh`, `shulni`, and `prangri` with verified SHA-256 parity and Protan+Deutan CVD gates.
 
-### Open Goldfish Tensions for Step 3 Alignment
+### Resolved Architecture Decisions
 
-1. **Budget Cap & Vertical-Slice Scope:** Keep the full `48 KB GLSL / 36,000 SLOC` envelope across 6 showcase genres upfront, or follow `egm-zoom-out`'s lean path (`<= 32 KB GLSL / <= 30,000 SLOC`, reusing Pass 3 glass walls + Under-Floor Mirror + 2D/GPU rain) and prove `cycle` + `metro` first?
-2. **Reflection & Floor Light-Cast Mechanism:** Choose **Under-Floor Mirror** (`0` extra FBOs, sharp mirror) vs. **Half-Res Emissive Reflection FBO** (`+1` Kawase roughness blur, `+1-2 MB` VRAM); and choose **`128x128` 2D Light Deposit Field** (`O(1)` for 100+ ribbons, `3` draws) vs. **Capped Analytic Ribbon Segments** (`K <= 8`, `0` extra FBOs).
-3. **Pillar 5 (*Ares* Real-World Contrast) & Crimson Readability:** Confirm replacing realistic street clutter with stylized wet volcanic basalt/glass monoliths, and pairing Shulni's Ares crimson with hot amber-white incandescent cores for Protanopia/Deuteranopia contrast.
+1. **Budget Cap & Rollout Scope:** Raise `FLAGSHIP_GLSL_MAX_BYTES` to `49,152 B` (`48 KB`) and `FLAGSHIP_MAX_SLOC` to `36,000` across Trinity repos, while keeping Wave 1 lean (~`25 KB` GLSL / ~`28k` SLOC) and proving the vertical slice on `cycle`, `metro`, `drift`, `cross`, `vortex`, and `dig` first.
+2. **Reflection & Glass Light-Wall Architecture:** Adopt **Under-Floor Mirrored Rendering** (`0` extra FBOs, major hero/wall buckets flipped across `y = fy`, Fresnel wet-floor alpha blend capped at `<= 0.42` reflectance) and **Pass 3 `FS_GEM` Refractive Glass Light-Walls** with bounded UV refraction and internal circuit scanlines.
+3. **Ares Contrast & Crimson Readability:** Replace realistic urban street clutter with **stylized wet volcanic basalt/glass monoliths**, and pair Shulni's Ares crimson with hot amber-white incandescent cores (`L >= 0.70`) verified against Protanopia and Deuteranopia contrast checks.
 
 ---
 
