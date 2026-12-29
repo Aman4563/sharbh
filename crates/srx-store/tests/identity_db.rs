@@ -654,6 +654,43 @@ fn identity_db_rejects_zero_keys_bad_parents_duplicate_wraps_and_non_positive_ti
         assert!(store.record_purge_tombstone([0x88; 32], 1, bad_ts).is_err());
     }
 
+    // Unsupported envelope_ver (> 2) and all-zero DEK wrap stanzas are rejected.
+    let bad_root_dir = temp_dir("bad-ver-root");
+    let bad_root_store = IdentityStore::open(&bad_root_dir.join("srx-identity.db"))
+        .unwrap_or_else(|e| panic!("open bad_root_store: {e}"));
+    assert!(
+        bad_root_store
+            .init_root(&IdentityRootRow {
+                srx_id: [0x12; 32],
+                genesis_pk: vec![0x34; 32],
+                pk_rec_x25519: [0x56; 32],
+                min_envelope_ver: 3,
+                created_ns: 100,
+            })
+            .is_err()
+    );
+    drop(bad_root_store);
+    let _ = fs::remove_dir_all(&bad_root_dir);
+
+    assert!(store.update_recovery_key([0x77; 32], 3).is_err());
+    assert!(
+        store
+            .rotate_vault_epoch(VaultId::AppearanceWallboard, 1, 3, [0x44; 32], 10, &[])
+            .is_err()
+    );
+    assert!(
+        store
+            .rotate_vault_epoch(
+                VaultId::AppearanceWallboard,
+                1,
+                1,
+                [0x44; 32],
+                10,
+                &[([0x77; 32], vec![0u8; 60])],
+            )
+            .is_err()
+    );
+
     drop(store);
     let _ = fs::remove_dir_all(&dir);
 }

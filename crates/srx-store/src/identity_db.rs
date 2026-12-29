@@ -7,7 +7,10 @@ use crate::ddl::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use srx_kernel::KernelError;
-use srx_proto::{FederationKind, IdLogEntry, IdLogKind, SignerRole, VaultId};
+use srx_proto::{
+    FederationKind, IDENTITY_ENVELOPE_VER_V1, IDENTITY_ENVELOPE_VER_V2_XWING, IdLogEntry,
+    IdLogKind, SignerRole, VaultId,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -543,10 +546,12 @@ impl IdentityStore {
                 "identity pk_rec_x25519 must not be all-zero".to_owned(),
             ));
         }
-        if row.min_envelope_ver == 0 {
-            return Err(KernelError::Storage(
-                "identity min_envelope_ver must be at least 1".to_owned(),
-            ));
+        if !(IDENTITY_ENVELOPE_VER_V1..=IDENTITY_ENVELOPE_VER_V2_XWING)
+            .contains(&row.min_envelope_ver)
+        {
+            return Err(KernelError::Storage(format!(
+                "identity min_envelope_ver must be between {IDENTITY_ENVELOPE_VER_V1} and {IDENTITY_ENVELOPE_VER_V2_XWING}"
+            )));
         }
         if row.genesis_pk.is_empty() || row.genesis_pk.len() > MAX_IDENTITY_KEY_BYTES {
             return Err(KernelError::Storage(
@@ -846,10 +851,10 @@ impl IdentityStore {
                 "vault new_epoch must be greater than zero".to_owned(),
             ));
         }
-        if envelope_ver == 0 {
-            return Err(KernelError::Storage(
-                "vault envelope_ver must be greater than zero".to_owned(),
-            ));
+        if !(IDENTITY_ENVELOPE_VER_V1..=IDENTITY_ENVELOPE_VER_V2_XWING).contains(&envelope_ver) {
+            return Err(KernelError::Storage(format!(
+                "vault envelope_ver must be between {IDENTITY_ENVELOPE_VER_V1} and {IDENTITY_ENVELOPE_VER_V2_XWING}"
+            )));
         }
         if last_head_hash == [0u8; 32] {
             return Err(KernelError::Storage(
@@ -881,6 +886,11 @@ impl IdentityStore {
             if stanza_bytes.is_empty() || stanza_bytes.len() > MAX_DEK_STANZA_BYTES {
                 return Err(KernelError::Storage(
                     "vault wrap stanza_bytes length out of bounds".to_owned(),
+                ));
+            }
+            if stanza_bytes.iter().all(|&b| b == 0) {
+                return Err(KernelError::Storage(
+                    "vault wrap stanza_bytes must not be all-zero".to_owned(),
                 ));
             }
         }
@@ -1031,10 +1041,11 @@ impl IdentityStore {
                 "pk_rec_x25519 must not be all-zero".to_owned(),
             ));
         }
-        if min_envelope_ver == 0 {
-            return Err(KernelError::Storage(
-                "min_envelope_ver must be at least 1".to_owned(),
-            ));
+        if !(IDENTITY_ENVELOPE_VER_V1..=IDENTITY_ENVELOPE_VER_V2_XWING).contains(&min_envelope_ver)
+        {
+            return Err(KernelError::Storage(format!(
+                "min_envelope_ver must be between {IDENTITY_ENVELOPE_VER_V1} and {IDENTITY_ENVELOPE_VER_V2_XWING}"
+            )));
         }
         let conn = self.lock()?;
         let current_ver: Option<i64> = conn
