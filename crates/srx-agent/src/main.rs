@@ -28,9 +28,89 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_HYPERPLAN_STDIN_BYTES: u64 = 256 * 1024;
 
+fn project_a2a_task_summary(resp: &serde_json::Value) -> Option<srx_proto::A2aTaskSummary> {
+    let result = resp.get("result")?.clone();
+    let task: srx_agent::A2aTask = serde_json::from_value(result).ok()?;
+    let status = match task.state {
+        srx_agent::A2aTaskState::Submitted => srx_proto::A2aTaskStatus::Submitted,
+        srx_agent::A2aTaskState::Working => srx_proto::A2aTaskStatus::Working,
+        srx_agent::A2aTaskState::InputRequired => srx_proto::A2aTaskStatus::InputRequired,
+        srx_agent::A2aTaskState::Completed => srx_proto::A2aTaskStatus::Completed,
+        srx_agent::A2aTaskState::Canceled => srx_proto::A2aTaskStatus::Canceled,
+        srx_agent::A2aTaskState::Failed => srx_proto::A2aTaskStatus::Failed,
+    };
+    let summary = task
+        .messages
+        .iter()
+        .rev()
+        .flat_map(|m| m.parts.iter().rev())
+        .find_map(|p| match p {
+            srx_agent::A2aPart::Text { text } => Some(text.clone()),
+            srx_agent::A2aPart::Data { .. } => None,
+        })
+        .unwrap_or_default();
+    Some(srx_proto::A2aTaskSummary {
+        id: task.id,
+        context_id: task.context_id,
+        status,
+        trust_rank: srx_proto::TrustRank::UntrustedExternal,
+        summary,
+    })
+}
+
+fn validate_daemon_state_dir(raw: &str) -> Result<PathBuf, String> {
+    let path = std::path::Path::new(raw);
+    if raw.trim().is_empty() || raw.trim() != raw {
+        return Err("--daemon-state-dir must be a non-empty trimmed path".to_owned());
+    }
+    if raw.chars().any(srx_proto::is_invisible_or_control) {
+        return Err("--daemon-state-dir contains control or invisible characters".to_owned());
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("--daemon-state-dir must not contain parent traversal".to_owned());
+    }
+    Ok(path.to_path_buf())
+}
+
+fn push_a2a_task_to_daemon(state_dir: &std::path::Path, task: srx_proto::A2aTaskSummary) {
+    #[cfg(unix)]
+    {
+        let sock = state_dir.join("client.sock");
+        let Ok(mut client) =
+            srx_proto::LocalRpcClient::connect(&sock, srx_proto::SocketPlane::Client)
+        else {
+            return;
+        };
+        let req = srx_proto::ProtocolSurfaceIngestReq {
+            a2a_task: Some(task),
+            ag_ui_event: None,
+            lsp_diag: None,
+        };
+        if let Ok(body) = serde_json::to_vec(&req) {
+            let _ = client.call_raw(srx_proto::CMD_PROTOCOL_SURFACE_INGEST, body);
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, task);
+    }
+}
+
+#[cfg(test)]
 fn run_a2a_ndjson_streams<R: std::io::BufRead, W: std::io::Write>(
     reader: &mut R,
     writer: &mut W,
+) -> Result<usize, String> {
+    run_a2a_ndjson_streams_with_daemon(reader, writer, None)
+}
+
+fn run_a2a_ndjson_streams_with_daemon<R: std::io::BufRead, W: std::io::Write>(
+    reader: &mut R,
+    writer: &mut W,
+    daemon_state_dir: Option<&std::path::Path>,
 ) -> Result<usize, String> {
     const MAX_A2A_LINES: usize = 1_024;
     let mut dispatcher = srx_agent::A2aTaskDispatcher::new();
@@ -54,6 +134,9 @@ fn run_a2a_ndjson_streams<R: std::io::BufRead, W: std::io::Write>(
         let resp = dispatcher
             .handle_jsonrpc(trimmed.as_bytes())
             .map_err(|e| e.to_string())?;
+        if let (Some(dir), Some(summary)) = (daemon_state_dir, project_a2a_task_summary(&resp)) {
+            push_a2a_task_to_daemon(dir, summary);
+        }
         let encoded = serde_json::to_string(&resp).map_err(|e| e.to_string())?;
         writeln!(writer, "{encoded}").map_err(|e| format!("write a2a line: {e}"))?;
         writer
@@ -121,7 +204,7 @@ fn print_help() {
     println!("  srx-agent soak --serve");
     println!("  srx-agent acp probe [--json]");
     println!("  srx-agent acp serve --dry-run");
-    println!("  srx-agent a2a-serve");
+    println!("  srx-agent a2a-serve [--daemon-state-dir <path>]");
     println!("  srx-agent ag-ui-check [--json]");
     println!("  srx-agent --help");
     println!("  srx-agent --version");
@@ -1070,13 +1153,44 @@ async fn main() -> ExitCode {
             }
         }
         "a2a-serve" => {
-            if !rest.is_empty() {
-                eprintln!("error: a2a-serve accepts no extra arguments");
-                return ExitCode::FAILURE;
+            let mut daemon_state_dir: Option<PathBuf> = None;
+            let mut i = 0usize;
+            while i < rest.len() {
+                let arg = rest[i].as_str();
+                if arg == "--daemon-state-dir" {
+                    let Some(val) = rest.get(i + 1) else {
+                        eprintln!("error: missing value for --daemon-state-dir");
+                        return ExitCode::FAILURE;
+                    };
+                    match validate_daemon_state_dir(val) {
+                        Ok(p) => daemon_state_dir = Some(p),
+                        Err(e) => {
+                            eprintln!("error: {e}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                    i += 2;
+                } else if let Some(val) = arg.strip_prefix("--daemon-state-dir=") {
+                    match validate_daemon_state_dir(val) {
+                        Ok(p) => daemon_state_dir = Some(p),
+                        Err(e) => {
+                            eprintln!("error: {e}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                    i += 1;
+                } else {
+                    eprintln!("error: unknown a2a-serve argument '{arg}'");
+                    return ExitCode::FAILURE;
+                }
             }
             let stdin = std::io::stdin();
             let stdout = std::io::stdout();
-            match run_a2a_ndjson_streams(&mut stdin.lock(), &mut stdout.lock()) {
+            match run_a2a_ndjson_streams_with_daemon(
+                &mut stdin.lock(),
+                &mut stdout.lock(),
+                daemon_state_dir.as_deref(),
+            ) {
                 Ok(_) => ExitCode::SUCCESS,
                 Err(err) => {
                     eprintln!("error: {err}");
@@ -1128,6 +1242,17 @@ mod protocol_cli_tests {
         assert_eq!(count, 1);
         let resp: serde_json::Value = serde_json::from_slice(&out).map_err(|e| e.to_string())?;
         assert_eq!(resp["result"]["state"], "submitted");
+        let projected = project_a2a_task_summary(&resp)
+            .ok_or_else(|| "expected A2aTaskSummary projection".to_owned())?;
+        assert_eq!(projected.context_id, "ctx-cli");
+        assert_eq!(projected.status, srx_proto::A2aTaskStatus::Submitted);
+        assert_eq!(
+            projected.trust_rank,
+            srx_proto::TrustRank::UntrustedExternal
+        );
+        assert_eq!(projected.summary, "ping");
+        assert!(validate_daemon_state_dir("../bad").is_err());
+        assert!(validate_daemon_state_dir("bad\u{202e}dir").is_err());
 
         let ag_ui = verify_ag_ui_roundtrip()?;
         assert_eq!(ag_ui["status"], "ok");

@@ -13,6 +13,18 @@ use std::io::{BufRead, Write};
 /// Maximum open documents retained in memory by [`SharbhLspServer`].
 pub const MAX_LSP_SERVER_DOCS: usize = 256;
 
+/// Live diagnostic projection event emitted by [`SharbhLspServer`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LspSurfaceEvent {
+    DiagnosticsUpdated {
+        uri: String,
+        diags: Vec<srx_proto::LspDiagSummary>,
+    },
+    DocumentClosed {
+        uri: String,
+    },
+}
+
 struct OpenLspDoc {
     text: String,
     scip: ScipDocument,
@@ -42,6 +54,16 @@ impl SharbhLspServer {
         &mut self,
         reader: &mut R,
         writer: &mut W,
+    ) -> Result<(), IndexError> {
+        self.serve_stdio_with_observer(reader, writer, |_| {})
+    }
+
+    /// Serves Content-Length framed JSON-RPC 2.0 messages and emits [`LspSurfaceEvent`] updates.
+    pub fn serve_stdio_with_observer<R: BufRead, W: Write, F: FnMut(LspSurfaceEvent)>(
+        &mut self,
+        reader: &mut R,
+        writer: &mut W,
+        mut on_event: F,
     ) -> Result<(), IndexError> {
         while let Some(msg) = decode_lsp_frame(reader)? {
             let Some(method) = msg.get("method").and_then(Value::as_str) else {
@@ -82,6 +104,11 @@ impl SharbhLspServer {
                         )
                     {
                         self.upsert_doc(uri, text)?;
+                        let diags = self.collect_bidi_diagnostics(uri);
+                        on_event(LspSurfaceEvent::DiagnosticsUpdated {
+                            uri: uri.to_owned(),
+                            diags,
+                        });
                     }
                 }
                 "textDocument/didChange" => {
@@ -97,6 +124,11 @@ impl SharbhLspServer {
                             .and_then(Value::as_str)
                     {
                         self.upsert_doc(uri, text)?;
+                        let diags = self.collect_bidi_diagnostics(uri);
+                        on_event(LspSurfaceEvent::DiagnosticsUpdated {
+                            uri: uri.to_owned(),
+                            diags,
+                        });
                     }
                 }
                 "textDocument/didClose" => {
@@ -106,6 +138,9 @@ impl SharbhLspServer {
                         .and_then(Value::as_str)
                     {
                         self.docs.remove(uri);
+                        on_event(LspSurfaceEvent::DocumentClosed {
+                            uri: uri.to_owned(),
+                        });
                     }
                 }
                 "textDocument/documentSymbol" => {
@@ -229,6 +264,31 @@ impl SharbhLspServer {
             }
         }
         Ok(())
+    }
+
+    fn collect_bidi_diagnostics(&self, uri: &str) -> Vec<srx_proto::LspDiagSummary> {
+        let encoding = self.position_encoding;
+        let mut out = Vec::new();
+        if let Some(doc) = self.docs.get(uri) {
+            for (line_idx, line) in doc.text.lines().enumerate() {
+                let mut start = 0usize;
+                for ch in line.chars() {
+                    let end = start + char_units(ch, encoding);
+                    if is_bidi_override(ch) {
+                        out.push(srx_proto::LspDiagSummary {
+                            uri: uri.to_owned(),
+                            line: u32::try_from(line_idx).unwrap_or(u32::MAX),
+                            character: u32::try_from(start).unwrap_or(u32::MAX),
+                            severity: 1,
+                            code: Some("BIDI".to_owned()),
+                            message: format!("Trojan-Source BiDi override U+{:04X}", ch as u32),
+                        });
+                    }
+                    start = end;
+                }
+            }
+        }
+        out
     }
 
     fn upsert_doc(&mut self, uri: &str, text: &str) -> Result<(), IndexError> {
@@ -778,6 +838,48 @@ mod tests {
         assert_eq!(items[0]["range"]["start"]["character"], 3);
         assert_eq!(items[0]["range"]["end"]["character"], 4);
         assert_eq!(items[1]["range"]["start"]["character"], 6);
+        Ok(())
+    }
+
+    #[test]
+    fn serve_stdio_with_observer_emits_bidi_and_close_events()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let msgs = [
+            init_request(json!(["utf-16"])),
+            did_open("file:///repo/obs.rs", "let x = 1; // \u{202E}bidi\n"),
+            json!({
+                "jsonrpc": "2.0",
+                "method": "textDocument/didClose",
+                "params": { "textDocument": { "uri": "file:///repo/obs.rs" } }
+            }),
+            json!({ "jsonrpc": "2.0", "method": "exit", "params": null }),
+        ];
+        let mut input = Vec::new();
+        for msg in &msgs {
+            input.extend_from_slice(&encode_lsp_frame(msg)?);
+        }
+        let mut output = Vec::new();
+        let mut events = Vec::new();
+        let mut server = SharbhLspServer::new();
+        server.serve_stdio_with_observer(&mut input.as_slice(), &mut output, |ev| {
+            events.push(ev);
+        })?;
+        assert_eq!(events.len(), 2);
+        match &events[0] {
+            LspSurfaceEvent::DiagnosticsUpdated { uri, diags } => {
+                assert_eq!(uri, "file:///repo/obs.rs");
+                assert_eq!(diags.len(), 1);
+                assert_eq!(diags[0].code.as_deref(), Some("BIDI"));
+                assert_eq!(diags[0].severity, 1);
+            }
+            other => return Err(format!("expected DiagnosticsUpdated, got {other:?}").into()),
+        }
+        assert_eq!(
+            events[1],
+            LspSurfaceEvent::DocumentClosed {
+                uri: "file:///repo/obs.rs".to_owned(),
+            }
+        );
         Ok(())
     }
 }

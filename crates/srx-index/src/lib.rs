@@ -53,7 +53,7 @@ pub use lsp_client::{
     MAX_LSP_HEADER_LINE_BYTES, MAX_LSP_HEADERS, MAX_LSP_SYMBOLS, SandboxedLspTransport,
     StdioLspTransport, classify_lsp_message, decode_lsp_frame, encode_lsp_frame,
 };
-pub use lsp_server::{MAX_LSP_SERVER_DOCS, SharbhLspServer};
+pub use lsp_server::{LspSurfaceEvent, MAX_LSP_SERVER_DOCS, SharbhLspServer};
 pub use overlay::{
     GitignoreMatcher, MAX_ACTIVE_WORKTREES, MAX_GITIGNORE_BYTES, MAX_GITIGNORE_RULES,
     MAX_OVERLAY_FILES_PER_WORKTREE, WorktreeOverlayManager, is_excluded_index_path,

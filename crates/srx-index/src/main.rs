@@ -141,7 +141,7 @@ fn print_help() {
         "  srx-index vault-search --db <path> --query <q> [--tool <cli>] [--limit <n>] [--json]"
     );
     println!("  srx-index serve --db <path> [--idle-secs <n>]");
-    println!("  srx-index lsp-serve");
+    println!("  srx-index lsp-serve [--daemon-state-dir <path>]");
     println!("  srx-index scip-inspect --file <path> [--json]");
     println!("  srx-index --version | --help");
 }
@@ -687,6 +687,96 @@ fn run_scip_inspect(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn validate_daemon_state_dir(raw: &str) -> Result<PathBuf, String> {
+    let path = Path::new(raw);
+    if raw.trim().is_empty() || raw.trim() != raw {
+        return Err("--daemon-state-dir must be a non-empty trimmed path".to_owned());
+    }
+    if raw.chars().any(srx_proto::is_invisible_or_control) {
+        return Err("--daemon-state-dir contains control or invisible characters".to_owned());
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("--daemon-state-dir must not contain parent traversal".to_owned());
+    }
+    Ok(path.to_path_buf())
+}
+
+fn push_lsp_event_to_daemon(state_dir: &Path, event: srx_index::LspSurfaceEvent) {
+    #[cfg(unix)]
+    {
+        let sock = state_dir.join("client.sock");
+        let clear = |uri: String| {
+            let Ok(mut client) =
+                srx_proto::LocalRpcClient::connect(&sock, srx_proto::SocketPlane::Client)
+            else {
+                return;
+            };
+            let req = srx_proto::ProtocolSurfaceClearLspReq { uri };
+            if let Ok(body) = serde_json::to_vec(&req) {
+                let _ = client.call_raw(srx_proto::CMD_PROTOCOL_SURFACE_CLEAR_LSP, body);
+            }
+        };
+        match event {
+            srx_index::LspSurfaceEvent::DiagnosticsUpdated { uri, diags } => {
+                clear(uri);
+                for diag in diags {
+                    let Ok(mut client) =
+                        srx_proto::LocalRpcClient::connect(&sock, srx_proto::SocketPlane::Client)
+                    else {
+                        return;
+                    };
+                    let req = srx_proto::ProtocolSurfaceIngestReq {
+                        a2a_task: None,
+                        ag_ui_event: None,
+                        lsp_diag: Some(diag),
+                    };
+                    if let Ok(body) = serde_json::to_vec(&req) {
+                        let _ = client.call_raw(srx_proto::CMD_PROTOCOL_SURFACE_INGEST, body);
+                    }
+                }
+            }
+            srx_index::LspSurfaceEvent::DocumentClosed { uri } => clear(uri),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, event);
+    }
+}
+
+fn run_lsp_serve(args: &[&str]) -> Result<(), String> {
+    let mut daemon_state_dir: Option<PathBuf> = None;
+    let mut i = 0usize;
+    while i < args.len() {
+        let arg = args[i];
+        if arg == "--daemon-state-dir" {
+            let Some(val) = args.get(i + 1) else {
+                return Err("missing value for --daemon-state-dir".to_owned());
+            };
+            daemon_state_dir = Some(validate_daemon_state_dir(val)?);
+            i += 2;
+        } else if let Some(val) = arg.strip_prefix("--daemon-state-dir=") {
+            daemon_state_dir = Some(validate_daemon_state_dir(val)?);
+            i += 1;
+        } else {
+            return Err(format!("unknown lsp-serve argument '{arg}'"));
+        }
+    }
+    let mut server = srx_index::SharbhLspServer::new();
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    server
+        .serve_stdio_with_observer(&mut stdin.lock(), &mut stdout.lock(), |ev| {
+            if let Some(ref dir) = daemon_state_dir {
+                push_lsp_event_to_daemon(dir, ev);
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -704,14 +794,7 @@ fn run() -> Result<(), String> {
         ["vault-import", ..] => run_vault_import(&args[1..]),
         ["vault-search", ..] => run_vault_search(&args[1..]),
         ["serve", ..] => run_serve(&args[1..]),
-        ["lsp-serve"] => {
-            let mut server = srx_index::SharbhLspServer::new();
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            server
-                .serve_stdio(&mut stdin.lock(), &mut stdout.lock())
-                .map_err(|e| e.to_string())
-        }
+        ["lsp-serve", rest @ ..] => run_lsp_serve(rest),
         ["scip-inspect", ..] => run_scip_inspect(&args[1..]),
         ["status", "--db", db_path] => {
             let path = validate_cli_db_path(db_path)?;

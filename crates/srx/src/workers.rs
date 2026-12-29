@@ -24,7 +24,10 @@ pub enum IndexAction {
         json: bool,
     },
     /// Serve the pure-Rust LSP 3.18 server over stdin/stdout via srx-index.
-    LspServe,
+    LspServe {
+        #[arg(long)]
+        daemon_state_dir: Option<PathBuf>,
+    },
     /// Inspect a binary .scip index file via srx-index.
     ScipInspect {
         #[arg(long)]
@@ -187,7 +190,10 @@ pub enum ProtocolsAction {
         require_all: bool,
     },
     /// Serve A2A v1.0 JSON-RPC tasks over stdin/stdout via srx-agent.
-    A2aServe,
+    A2aServe {
+        #[arg(long)]
+        daemon_state_dir: Option<PathBuf>,
+    },
     /// Verify AG-UI SSE framing and secret scrubbing via srx-agent.
     AgUiCheck {
         #[arg(long)]
@@ -320,7 +326,14 @@ pub fn cmd_index(action: IndexAction) -> Result<ExitCode, String> {
             emit_worker_output(&resp, json, &human)?;
             Ok(ExitCode::SUCCESS)
         }
-        IndexAction::LspServe => exec_sibling_helper("srx-index", &["lsp-serve".to_owned()]),
+        IndexAction::LspServe { daemon_state_dir } => {
+            let mut args = vec!["lsp-serve".to_owned()];
+            if let Some(dir) = daemon_state_dir {
+                args.push("--daemon-state-dir".to_owned());
+                args.push(validate_cli_path_arg(&dir, "--daemon-state-dir")?);
+            }
+            exec_sibling_helper("srx-index", &args)
+        }
         IndexAction::ScipInspect { file, json } => {
             let safe_path = validate_cli_path_arg(&file, "--file")?;
             let mut args = vec!["scip-inspect".to_owned(), "--file".to_owned(), safe_path];
@@ -730,7 +743,14 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         ProtocolsAction::Check { json, require_all } => run_protocols_check(json, require_all),
-        ProtocolsAction::A2aServe => exec_sibling_helper("srx-agent", &["a2a-serve".to_owned()]),
+        ProtocolsAction::A2aServe { daemon_state_dir } => {
+            let mut args = vec!["a2a-serve".to_owned()];
+            if let Some(dir) = daemon_state_dir {
+                args.push("--daemon-state-dir".to_owned());
+                args.push(validate_cli_path_arg(&dir, "--daemon-state-dir")?);
+            }
+            exec_sibling_helper("srx-agent", &args)
+        }
         ProtocolsAction::AgUiCheck { json } => {
             let mut args = vec!["ag-ui-check".to_owned()];
             if json {
