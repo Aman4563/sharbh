@@ -2349,17 +2349,30 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
             let mut revoked = Vec::new();
             for pin in &cfg.plugins {
                 lock_digests.insert(pin.id.clone(), pin.digest.clone());
+                let installed = store
+                    .get_plugin_installed(&pin.id)
+                    .map_err(|e| e.to_string())?;
+                let approval = store
+                    .get_plugin_repo_approval(repo_hash, &pin.id)
+                    .map_err(|e| e.to_string())?;
+                let effective_pin = installed
+                    .as_ref()
+                    .and_then(|r| r.signer_key_pin.as_deref())
+                    .or_else(|| approval.as_ref().and_then(|a| a.signer_key_pin.as_deref()));
                 if store
-                    .is_plugin_revoked(&pin.id, &pin.digest, None, now_ns)
+                    .is_plugin_revoked_with_manifest(
+                        &pin.id,
+                        &pin.digest,
+                        installed.as_ref().map(|r| r.manifest_jcs_sha256.as_str()),
+                        effective_pin,
+                        now_ns,
+                    )
                     .map_err(|e| e.to_string())?
                 {
                     revoked.push(pin.id.clone());
                     continue;
                 }
-                let ok = store
-                    .get_plugin_repo_approval(repo_hash, &pin.id)
-                    .map_err(|e| e.to_string())?
-                    .is_some_and(|a| a.bundle_cas_digest == pin.digest);
+                let ok = approval.is_some_and(|a| a.bundle_cas_digest == pin.digest);
                 if !ok {
                     unapproved.push(pin.id.clone());
                 }

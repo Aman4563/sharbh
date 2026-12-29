@@ -10995,9 +10995,13 @@ impl DaemonRuntime {
         if let Some(pin) = req.signer_key_pin.as_deref() {
             Self::validate_signer_key_pin(pin)?;
         }
+        let normalized_pin = req
+            .signer_key_pin
+            .as_deref()
+            .map(Self::normalize_signer_key_pin);
         let now_ns = SystemClock.now_ns();
         let repo_hash = decode_hex_32(&req.repo_root_hash_hex)?;
-        let (tap_id, trust_origin, revoked, quarantined, crl_state) = {
+        let (tap_id, trust_origin, effective_signed, revoked, quarantined, crl_state) = {
             let kernel = self
                 .kernel_db
                 .lock()
@@ -11005,6 +11009,9 @@ impl DaemonRuntime {
             let rec = kernel
                 .get_plugin_installed(&req.plugin_id)
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
+            let effective_pin = normalized_pin
+                .as_deref()
+                .or_else(|| rec.as_ref().and_then(|r| r.signer_key_pin.as_deref()));
             let tap = rec.as_ref().and_then(|r| r.tap_id.clone());
             let crl = kernel
                 .evaluate_plugin_crl_state(tap.as_deref(), now_ns)
@@ -11014,7 +11021,7 @@ impl DaemonRuntime {
                     &req.plugin_id,
                     &req.bundle_cas_digest,
                     rec.as_ref().map(|r| r.manifest_jcs_sha256.as_str()),
-                    req.signer_key_pin.as_deref(),
+                    effective_pin,
                     now_ns,
                 )
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
@@ -11025,12 +11032,12 @@ impl DaemonRuntime {
                 .as_ref()
                 .map(|r| r.scope.clone())
                 .unwrap_or_else(|| "TrustedRepoHead".to_owned());
-            (tap, origin, rev, quar, crl)
+            (tap, origin, effective_pin.is_some(), rev, quar, crl)
         };
         let plugin_attrs = srx_policy::PluginEntityAttrs {
             plugin_id: req.plugin_id.clone(),
             cas_digest: req.bundle_cas_digest.clone(),
-            signed: req.signer_key_pin.is_some(),
+            signed: effective_signed,
             revoked,
             quarantined,
             trust_origin,
@@ -11101,7 +11108,7 @@ impl DaemonRuntime {
                     plugin_id: req.plugin_id.clone(),
                     bundle_cas_digest: req.bundle_cas_digest.clone(),
                     capability_set_sha256: req.capability_set_sha256.clone(),
-                    signer_key_pin: req.signer_key_pin.clone(),
+                    signer_key_pin: normalized_pin,
                     approval_surface: format!("{:?}", req.approval_surface),
                     approved_by: req.approved_by.clone(),
                     approved_ns: now_ns,
@@ -11122,12 +11129,28 @@ impl DaemonRuntime {
         })
     }
 
-    fn strip_sigstore_prefix_ci(raw: &str) -> (&str, bool) {
-        if raw.len() >= 9 && raw[..9].eq_ignore_ascii_case("sigstore:") {
-            (&raw[9..], true)
+    fn strip_prefix_ci<'a>(raw: &'a str, prefix: &str) -> (&'a str, bool) {
+        if raw.len() >= prefix.len()
+            && raw
+                .as_bytes()
+                .get(..prefix.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+        {
+            (&raw[prefix.len()..], true)
         } else {
             (raw, false)
         }
+    }
+
+    fn strip_signer_pin_prefixes_ci(raw: &str) -> (&str, bool, bool) {
+        let (after_sig, has_sig) = Self::strip_prefix_ci(raw, "sigstore:");
+        let (bare, has_sha) = Self::strip_prefix_ci(after_sig, "sha256:");
+        (bare, has_sig, has_sha)
+    }
+
+    fn is_hex_signer_key_pin(raw: &str) -> bool {
+        let (bare, _, _) = Self::strip_signer_pin_prefixes_ci(raw);
+        !bare.is_empty() && bare.bytes().all(|b| b.is_ascii_hexdigit())
     }
 
     fn validate_signer_key_pin(raw: &str) -> Result<(), DaemonError> {
@@ -11137,7 +11160,7 @@ impl DaemonRuntime {
                 "signer_key_pin must not contain whitespace".to_owned(),
             ));
         }
-        let (bare, _) = Self::strip_sigstore_prefix_ci(raw);
+        let (bare, _, _) = Self::strip_signer_pin_prefixes_ci(raw);
         if bare.is_empty() {
             return Err(DaemonError::BadRequest(
                 "signer_key_pin must not be empty".to_owned(),
@@ -11147,24 +11170,40 @@ impl DaemonRuntime {
     }
 
     fn normalize_signer_key_pin(raw: &str) -> String {
-        let (bare, has_prefix) = Self::strip_sigstore_prefix_ci(raw);
-        if !bare.is_empty() && bare.bytes().all(|b| b.is_ascii_hexdigit()) {
-            if has_prefix {
-                format!("sigstore:{}", bare.to_ascii_lowercase())
-            } else {
-                bare.to_ascii_lowercase()
-            }
-        } else if has_prefix {
-            format!("sigstore:{bare}")
+        if Self::is_hex_signer_key_pin(raw) {
+            raw.to_ascii_lowercase()
         } else {
-            raw.to_owned()
+            let (bare, has_prefix) = Self::strip_prefix_ci(raw, "sigstore:");
+            if has_prefix {
+                format!("sigstore:{bare}")
+            } else {
+                raw.to_owned()
+            }
         }
     }
 
     fn signer_key_pin_matches(a: &str, b: &str) -> bool {
-        let (bare_a, _) = Self::strip_sigstore_prefix_ci(a);
-        let (bare_b, _) = Self::strip_sigstore_prefix_ci(b);
-        !bare_a.is_empty() && !bare_b.is_empty() && Self::ct_eq_ascii_lower(bare_a, bare_b)
+        if Self::is_hex_signer_key_pin(a) && Self::is_hex_signer_key_pin(b) {
+            let (bare_a, _, _) = Self::strip_signer_pin_prefixes_ci(a);
+            let (bare_b, _, _) = Self::strip_signer_pin_prefixes_ci(b);
+            if Self::ct_eq_ascii_lower(bare_a, bare_b) {
+                return true;
+            }
+            if let Ok(pk) = Self::decode_hex_32(bare_a)
+                && Self::ct_eq_ascii_lower(&sha256_hex_lower(&pk), bare_b)
+            {
+                return true;
+            }
+            if let Ok(pk) = Self::decode_hex_32(bare_b)
+                && Self::ct_eq_ascii_lower(&sha256_hex_lower(&pk), bare_a)
+            {
+                return true;
+            }
+            return false;
+        }
+        let (subj_a, _) = Self::strip_prefix_ci(a, "sigstore:");
+        let (subj_b, _) = Self::strip_prefix_ci(b, "sigstore:");
+        !subj_a.is_empty() && subj_a == subj_b
     }
 
     fn handle_plugin_revoke(
@@ -11202,14 +11241,12 @@ impl DaemonRuntime {
                     .filter(|r| match req.target_kind {
                         srx_proto::PluginRevocationTargetKind::BundleDigest => {
                             let matches_digest = |d: &str| {
+                                let (d_bare, _) = Self::strip_prefix_ci(d, "sha256:");
+                                let (t_bare, _) =
+                                    Self::strip_prefix_ci(&req.target_value, "sha256:");
                                 Self::ct_eq_ascii_lower(d, &req.target_value)
-                                    || d.strip_prefix("sha256:").is_some_and(|bare| {
-                                        Self::ct_eq_ascii_lower(bare, &req.target_value)
-                                    })
-                                    || req
-                                        .target_value
-                                        .strip_prefix("sha256:")
-                                        .is_some_and(|bare| Self::ct_eq_ascii_lower(d, bare))
+                                    || (!d_bare.is_empty()
+                                        && Self::ct_eq_ascii_lower(d_bare, t_bare))
                             };
                             matches_digest(&r.bundle_cas_digest)
                                 || matches_digest(&r.manifest_jcs_sha256)
@@ -11238,13 +11275,12 @@ impl DaemonRuntime {
                 Self::normalize_signer_key_pin(&req.target_value)
             }
             srx_proto::PluginRevocationTargetKind::BundleDigest => {
-                let bare = req
-                    .target_value
-                    .strip_prefix("sha256:")
-                    .or_else(|| req.target_value.strip_prefix("SHA256:"))
-                    .or_else(|| req.target_value.strip_prefix("blake3:"))
-                    .or_else(|| req.target_value.strip_prefix("BLAKE3:"))
-                    .unwrap_or(&req.target_value);
+                let (after_sha, has_sha) = Self::strip_prefix_ci(&req.target_value, "sha256:");
+                let bare = if has_sha {
+                    after_sha
+                } else {
+                    Self::strip_prefix_ci(&req.target_value, "blake3:").0
+                };
                 if !bare.is_empty() && bare.bytes().all(|b| b.is_ascii_hexdigit()) {
                     req.target_value.to_ascii_lowercase()
                 } else {

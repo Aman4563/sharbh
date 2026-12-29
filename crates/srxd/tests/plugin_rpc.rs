@@ -1020,8 +1020,14 @@ fn plugin_rpc_signer_key_pin_revocation_is_symmetric_and_case_insensitive()
     let sigstore_upper = format!("SIGSTORE:{}", bare_hex.to_ascii_uppercase());
     let sigstore_lower = format!("sigstore:{bare_hex}");
 
-    // Empty "sigstore:" / "SIGSTORE:" rejected on install and revoke.
-    for empty_pin in ["sigstore:", "SIGSTORE:"] {
+    // Empty "sigstore:" / "sha256:" / "sigstore:sha256:" rejected on install and revoke.
+    for empty_pin in [
+        "sigstore:",
+        "SIGSTORE:",
+        "sha256:",
+        "SHA256:",
+        "sigstore:sha256:",
+    ] {
         let bad_install = PluginInstallReq {
             plugin_id: "acme/empty-pin".to_owned(),
             bundle_cas_digest: format!("blake3:{}", "11".repeat(32)),
@@ -1112,6 +1118,138 @@ fn plugin_rpc_signer_key_pin_revocation_is_symmetric_and_case_insensitive()
             .is_err()
         );
     }
+
+    drop(rt);
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&workspace);
+    Ok(())
+}
+
+#[test]
+fn plugin_rpc_revoke_fingerprint_mixed_case_digest_and_approve_stored_pin()
+-> Result<(), Box<dyn std::error::Error>> {
+    let state_dir = temp_dir("fp-rpc-state");
+    let workspace = temp_dir("fp-rpc-ws");
+    let rt = DaemonRuntime::open(DaemonConfig::zero_config(
+        state_dir.clone(),
+        workspace.clone(),
+    ))?;
+
+    let pk = [0x93u8; 32];
+    let pk_hex: String = pk.iter().map(|b| format!("{b:02x}")).collect();
+    let pk_fp = srx_policy::sha256_hex_lower(&pk);
+    let man_hex = "c4".repeat(32);
+
+    // 1. Live revoke via sha256:<pk_fp> cancels sigstore:<pk_hex> plugin and blocks approve(pin=None).
+    let install_fp = PluginInstallReq {
+        plugin_id: "acme/fp-rpc".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "71".repeat(32)),
+        manifest_jcs_sha256: format!("sha256:{}", "72".repeat(32)),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::VerifiedArtifact,
+        license_spdx: "MIT".to_owned(),
+        source_uri: "file:///tmp/acme-fp-rpc".to_owned(),
+        tap_id: None,
+        activate: true,
+        signer_key_pin: Some(format!("sigstore:{pk_hex}")),
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_INSTALL, &install_fp)?,
+    )?;
+    let revoke_fp = PluginRevokeReq {
+        target_kind: PluginRevocationTargetKind::SignerKeyPin,
+        target_value: format!("sha256:{pk_fp}"),
+        epoch: 1,
+        reason: "fp_compromised".to_owned(),
+        tap_id: "local".to_owned(),
+        expires_ns: None,
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_REVOKE, &revoke_fp)?,
+    )?;
+    assert!(rt.is_plugin_cancelled("acme/fp-rpc"));
+
+    let approve_without_pin = PluginApproveReq {
+        repo_root_hash_hex: "11".repeat(32),
+        plugin_id: "acme/fp-rpc".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "71".repeat(32)),
+        capability_set_sha256: format!("sha256:{}", "73".repeat(32)),
+        signer_key_pin: None,
+        approval_surface: SurfaceKind::Cli,
+        approved_by: "sarvex".to_owned(),
+        principal_kind: "User".to_owned(),
+    };
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &make_env(rpc_kind::PLUGIN_APPROVE, &approve_without_pin)?
+        )
+        .is_err()
+    );
+
+    // 2. Live revoke via mixed-case Sha256:<UPPER> cancels matching manifest_jcs_sha256 plugin.
+    let install_mixed = PluginInstallReq {
+        plugin_id: "acme/mixed-dig".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "81".repeat(32)),
+        manifest_jcs_sha256: format!("sha256:{man_hex}"),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::VerifiedArtifact,
+        license_spdx: "MIT".to_owned(),
+        source_uri: "file:///tmp/acme-mixed-dig".to_owned(),
+        tap_id: None,
+        activate: true,
+        signer_key_pin: None,
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_INSTALL, &install_mixed)?,
+    )?;
+    let revoke_mixed = PluginRevokeReq {
+        target_kind: PluginRevocationTargetKind::BundleDigest,
+        target_value: format!("Sha256:{}", man_hex.to_ascii_uppercase()),
+        epoch: 1,
+        reason: "mixed_digest".to_owned(),
+        tap_id: "local".to_owned(),
+        expires_ns: None,
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_REVOKE, &revoke_mixed)?,
+    )?;
+    assert!(rt.is_plugin_cancelled("acme/mixed-dig"));
+
+    // 3. Non-hex OIDC subject matching stays exact-case on live revoke.
+    let install_subj = PluginInstallReq {
+        plugin_id: "acme/subj-case".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "91".repeat(32)),
+        manifest_jcs_sha256: format!("sha256:{}", "92".repeat(32)),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::VerifiedArtifact,
+        license_spdx: "MIT".to_owned(),
+        source_uri: "file:///tmp/acme-subj-case".to_owned(),
+        tap_id: None,
+        activate: true,
+        signer_key_pin: Some("release@sharbh.test".to_owned()),
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_INSTALL, &install_subj)?,
+    )?;
+    let revoke_wrong_case = PluginRevokeReq {
+        target_kind: PluginRevocationTargetKind::SignerKeyPin,
+        target_value: "Release@sharbh.test".to_owned(),
+        epoch: 1,
+        reason: "wrong_case".to_owned(),
+        tap_id: "local".to_owned(),
+        expires_ns: None,
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_REVOKE, &revoke_wrong_case)?,
+    )?;
+    assert!(!rt.is_plugin_cancelled("acme/subj-case"));
 
     drop(rt);
     let _ = std::fs::remove_dir_all(&state_dir);

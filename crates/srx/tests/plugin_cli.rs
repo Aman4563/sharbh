@@ -567,6 +567,54 @@ fn plugin_cli_tap_sync_age_gate_and_verify_repo() -> Result<(), Box<dyn std::err
         .output()?;
     assert!(!rollback.status.success());
 
+    // Revoking acme/check by its manifest_jcs_sha256 makes verify-repo fail closed.
+    let val_check = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "validate",
+            plugin_dir.to_str().unwrap_or(""),
+            "--json",
+        ])
+        .output()?;
+    assert!(val_check.status.success());
+    let val_json: serde_json::Value = serde_json::from_slice(&val_check.stdout)?;
+    let man_sha = val_json["manifest_jcs_sha256"]
+        .as_str()
+        .ok_or("missing manifest_jcs_sha256")?;
+    let rev_man = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "revoke",
+            "--kind",
+            "bundle-digest",
+            "--value",
+            man_sha,
+            "--reason",
+            "manifest-revoked",
+            "--state-dir",
+            state_dir.to_str().unwrap_or(""),
+        ])
+        .output()?;
+    assert!(
+        rev_man.status.success(),
+        "revoke manifest failed: {}",
+        String::from_utf8_lossy(&rev_man.stderr)
+    );
+    let rev_repo = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "verify-repo",
+            repo_dir.to_str().unwrap_or(""),
+            "--state-dir",
+            state_dir.to_str().unwrap_or(""),
+            "--json",
+        ])
+        .output()?;
+    assert!(!rev_repo.status.success());
+    let rev_repo_json: serde_json::Value = serde_json::from_slice(&rev_repo.stdout)?;
+    assert_eq!(rev_repo_json["ok"].as_bool(), Some(false));
+    assert_eq!(rev_repo_json["revoked"], serde_json::json!(["acme/check"]));
+
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
