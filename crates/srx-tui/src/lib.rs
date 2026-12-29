@@ -20,6 +20,7 @@ pub mod widgets_batch5;
 pub mod widgets_batch6;
 pub mod widgets_batch7;
 pub mod widgets_batch8;
+pub mod widgets_batch9;
 pub mod workspace;
 pub mod zed;
 

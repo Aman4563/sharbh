@@ -1956,13 +1956,23 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             ))
             .collect::<Vec<_>>(),
         ),
-        crate::app::TuiOverlay::Plugins => (
-            "Plugins & Customizations (Esc to close)",
-            vec![
+        crate::app::TuiOverlay::Plugins => {
+            let mut lines = vec![
                 Line::from("Workspace root: .agents/{rules,skills,plugins,hooks}"),
                 Line::from("Use `srx plugin list` or `srx plugin search <q>` for details."),
-            ],
-        ),
+            ];
+            let skel = srx_kit::SkeletonPlaceholderModel::new(
+                1,
+                "Plugin Catalog",
+                srx_kit::SkeletonVariant::Lines,
+                2,
+            );
+            lines.extend(crate::widgets::render_skeleton_placeholder_lines(
+                &skel,
+                &widget_theme,
+            ));
+            ("Plugins & Customizations (Esc to close)", lines)
+        }
         crate::app::TuiOverlay::BtwDrawer => {
             let safety_sealed = app.has_open_approval();
             let drawer_lines: Vec<String> = if app.btw_lines.is_empty() {
@@ -2072,6 +2082,14 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             lines.extend(crate::widgets::render_terminal_pane_lines(
                 &aux_term,
                 2,
+                &widget_theme,
+            ));
+            let mut drop_zone = srx_kit::FileDropZoneModel::new(1, "Attachments");
+            for (idx, name) in app.attachments.iter().enumerate() {
+                let _ = drop_zone.try_add_file((idx + 1) as u64, &app.scrub_text(name), 0);
+            }
+            lines.extend(crate::widgets::render_file_drop_zone_lines(
+                &drop_zone,
                 &widget_theme,
             ));
             lines.push(Line::from(
@@ -2478,6 +2496,13 @@ fn render_report_modal(
         4,
         &widget_theme,
     ));
+    let md_preview =
+        srx_kit::MarkdownViewerModel::new(1, "Report Preview", &app.scrub_text(&modal.body));
+    lines.extend(crate::widgets::render_markdown_viewer_lines(
+        &md_preview,
+        3,
+        &widget_theme,
+    ));
     lines.extend([
         Line::from(format!("body_sha256: {digest_line} ({confirm_label})")),
         Line::from(format!(
@@ -2807,11 +2832,44 @@ pub fn render_plugin_approval_lines(
 /// Renders bounded, scrubbed read-only Sharbh Identity detail lines for TUI overlays.
 #[must_use]
 pub fn render_identity_detail_lines(app: &TuiApp) -> Vec<Line<'static>> {
-    app.identity_detail
-        .plain_lines()
-        .into_iter()
-        .map(|line| Line::from(app.scrub_single_line(&line)))
-        .collect()
+    let spec = app.active_palette();
+    let widget_theme = crate::widgets::TuiWidgetTheme::from_palette(
+        &spec,
+        app.output_cap,
+        app.morph_slider.active_profile,
+    );
+    let presence = if !app.identity_detail.status.active {
+        srx_kit::PresenceStatus::Offline
+    } else if app.identity_detail.status.is_airgap_paused() {
+        srx_kit::PresenceStatus::Away
+    } else {
+        srx_kit::PresenceStatus::Online
+    };
+    let display_name = app
+        .identity_detail
+        .status
+        .srx_id_short
+        .as_deref()
+        .unwrap_or("Local Identity");
+    let badge_label = app
+        .identity_detail
+        .status
+        .badge_label()
+        .unwrap_or_else(|| "ID".to_owned());
+    let avatar = srx_kit::AvatarBadgeModel::new(1, app.scrub_single_line(display_name), presence)
+        .with_subtitle(app.scrub_single_line(&badge_label));
+    let pin = srx_kit::PinCodeInputModel::new(1, "Pairing PIN", 6).with_masked(true);
+    let mut lines = vec![
+        crate::widgets::render_avatar_badge_line(&avatar, &widget_theme),
+        crate::widgets::render_pin_code_input_line(&pin, &widget_theme),
+    ];
+    lines.extend(
+        app.identity_detail
+            .plain_lines()
+            .into_iter()
+            .map(|line| Line::from(app.scrub_single_line(&line))),
+    );
+    lines
 }
 
 /// Renders compact PTC step tree, keyboard approval banner, and `UndoToast` lines.
@@ -4488,5 +4546,49 @@ mod plugin_render_tests {
         let gate_text = buf_text(&terminal);
         assert!(gate_text.contains("Gate Quality:"));
         assert!(gate_text.contains("Gate Metrics:"));
+    }
+
+    #[test]
+    fn tui_views_wire_m3b_batch9_presenters() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.output_cap = OutputCapability::NoColor;
+        app.attachments.push("report.md".to_owned());
+
+        let backend = TestBackend::new(96, 36);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let buf_text = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        app.overlay = crate::app::TuiOverlay::Plugins;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Plugin Catalog [loading]"));
+
+        app.overlay = crate::app::TuiOverlay::AuxPane;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        assert!(buf_text(&terminal).contains("Attachments (1 files)"));
+
+        app.overlay = crate::app::TuiOverlay::Identity;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let id_text = buf_text(&terminal);
+        assert!(id_text.contains("Local Identity"));
+        assert!(id_text.contains("Pairing PIN:"));
+
+        let mut modal = crate::report::ReportComposerModal::open(
+            srx_proto::ReportKind::Bug,
+            srx_kernel::PathRedactionContext::default(),
+        );
+        modal.body = "# Heading\n- detail".to_owned();
+        let _ = terminal.draw(|f| render_report_modal(f, f.area(), &app, &modal));
+        assert!(buf_text(&terminal).contains("Report Preview"));
     }
 }
