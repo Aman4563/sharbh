@@ -2681,26 +2681,52 @@ fn render_agents_body(
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(
-                        div()
-                            .text_color(rgba8(chrome.fg_secondary))
-                            .child(format!("Agent Profile: {}", view.oc.agent_profile.label())),
-                    )
+                    .child(div().text_color(rgba8(chrome.fg_secondary)).child(format!(
+                        "Agent Profile: {} ({} notes)",
+                        view.oc.agent_profile.label(),
+                        view.zed_agent.transcript().len()
+                    )))
                     .when(!kiosk, |el| {
+                        let pred_label =
+                            format!("Edit Pred: {}", view.zed_prediction.mode.label());
                         el.child(
                             div()
-                                .id("insp-zed-agent-cycle")
-                                .px_1()
-                                .rounded(px(chip_r))
-                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                                .text_color(rgba8(chrome.accent_primary))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let res = this.execute_palette_action("agent: cycle profile");
-                                    this.apply_action_status(res);
-                                    cx.notify();
-                                }))
-                                .child("Cycle"),
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .id("insp-zed-pred-mode")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this
+                                                .execute_palette_action("prediction: toggle mode");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child(pred_label),
+                                )
+                                .child(
+                                    div()
+                                        .id("insp-zed-agent-cycle")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res =
+                                                this.execute_palette_action("agent: cycle profile");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Cycle"),
+                                ),
                         )
                     }),
             )

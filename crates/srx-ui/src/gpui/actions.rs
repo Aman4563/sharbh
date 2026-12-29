@@ -492,6 +492,9 @@ impl SharbhDesktopView {
             ("Editor: Inline Assistant Reject", "AI", "x"),
             ("Edit Prediction: Accept Next Word", "Tab", "check"),
             ("Edit Prediction: Accept Next Line", "Alt+Down", "check"),
+            ("Edit Prediction: Toggle Mode (Subtle / Eager)", "AI", "refresh"),
+            ("Agent: Check Tool Policy", "Agent", "shield"),
+            ("Agent: Append Transcript Note", "Agent", "chat"),
             ("Delta: Fork Virtual Worktree", "Delta", "fork"),
             ("Delta: Switch Virtual Worktree", "Delta", "git-branch"),
             ("Delta: Rewind Virtual Worktree", "Delta", "history"),
@@ -1925,6 +1928,18 @@ impl SharbhDesktopView {
                 let res = self.execute_palette_action("prediction: accept next line");
                 self.apply_action_status(res);
             }
+            "Edit Prediction: Toggle Mode (Subtle / Eager)" => {
+                let res = self.execute_palette_action("prediction: toggle mode");
+                self.apply_action_status(res);
+            }
+            "Agent: Check Tool Policy" => {
+                let res = self.execute_palette_action("agent: check tool policy");
+                self.apply_action_status(res);
+            }
+            "Agent: Append Transcript Note" => {
+                let res = self.execute_palette_action("agent: append note");
+                self.apply_action_status(res);
+            }
             "Delta: Fork Virtual Worktree" => {
                 let res = self.execute_palette_action("delta: fork worktree");
                 self.apply_action_status(res);
@@ -2568,7 +2583,65 @@ impl SharbhDesktopView {
             }
             "agent: cycle profile" => {
                 let next = self.oc.cycle_agent_profile(kiosk)?;
+                self.zed_agent.profile = next;
                 self.status_message = format!("Agent Panel profile: {}.", next.label());
+            }
+            "prediction: toggle mode" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                self.zed_prediction.mode = self.zed_prediction.mode.toggle();
+                self.status_message = format!(
+                    "Edit Prediction mode: {}.",
+                    self.zed_prediction.mode.label()
+                );
+            }
+            "agent: check tool policy" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let raw = self.editor_line_buf.trim();
+                let tool = if raw.is_empty() { "edit_file" } else { raw };
+                let verdict = self.authorize_zed_agent_tool(tool, true)?;
+                self.status_message = match verdict {
+                    srx_policy::PolicyVerdict::Permit => {
+                        format!("Agent policy permitted tool '{tool}'.")
+                    }
+                    srx_policy::PolicyVerdict::RequireApproval { advice_reason, .. } => {
+                        format!("Agent policy requires approval for '{tool}': {advice_reason}.")
+                    }
+                    srx_policy::PolicyVerdict::RequireDeclassification { .. } => {
+                        format!("Agent policy requires declassification for '{tool}'.")
+                    }
+                    srx_policy::PolicyVerdict::Forbid { rule_id } => {
+                        format!("Agent policy blocked tool '{tool}' ({rule_id}).")
+                    }
+                };
+            }
+            "agent: append note" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let custom = self.editor_line_buf.trim().to_owned();
+                let note = if custom.is_empty() {
+                    "Check active document".to_owned()
+                } else {
+                    custom.clone()
+                };
+                let mentions = self
+                    .workspace
+                    .active_doc
+                    .as_ref()
+                    .map(|d| vec![crate::zed_ai::ContextMention::File(d.rel_path.clone())])
+                    .unwrap_or_default();
+                self.zed_agent.push_message("user", note, mentions, kiosk)?;
+                if !custom.is_empty() {
+                    self.editor_line_buf.clear();
+                }
+                self.status_message = format!(
+                    "Agent transcript entries: {}.",
+                    self.zed_agent.transcript().len()
+                );
             }
             "prediction: accept full" => {
                 if kiosk {
@@ -6720,6 +6793,16 @@ impl SharbhDesktopView {
         }
         self.status_message = format!("Resolved review comment #{comment_id}.");
         Ok(())
+    }
+
+    /// Evaluates whether the active Zed Agent Panel profile permits calling `tool_name`.
+    pub fn authorize_zed_agent_tool(
+        &self,
+        tool_name: &str,
+        mutating: bool,
+    ) -> Result<srx_policy::PolicyVerdict, SurfaceError> {
+        self.zed_agent
+            .authorize_tool_call(tool_name, mutating, self.shell.is_kiosk_tv())
     }
 
     /// Jumps to the next or previous Git Quick Diff hunk in the active document (read-only).

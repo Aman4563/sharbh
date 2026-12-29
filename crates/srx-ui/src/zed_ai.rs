@@ -124,6 +124,22 @@ pub enum EditPredictionMode {
     Eager,
 }
 
+impl EditPredictionMode {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Subtle => "Subtle",
+            Self::Eager => "Eager",
+        }
+    }
+
+    pub const fn toggle(self) -> Self {
+        match self {
+            Self::Subtle => Self::Eager,
+            Self::Eager => Self::Subtle,
+        }
+    }
+}
+
 /// One pending edit prediction proposal anchored to a `BufferRev`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EditPredictionProposal {
@@ -136,12 +152,18 @@ pub struct EditPredictionProposal {
 }
 
 /// Controller for live edit predictions with stale-revision rejection and partial accepts.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct EditPredictionController {
     pub mode: EditPredictionMode,
     active: Option<EditPredictionProposal>,
     next_id: u64,
     history: VecDeque<u64>,
+}
+
+impl Default for EditPredictionController {
+    fn default() -> Self {
+        Self::new(EditPredictionMode::default())
+    }
 }
 
 impl EditPredictionController {

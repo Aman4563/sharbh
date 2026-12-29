@@ -23,7 +23,9 @@ use crate::state::{
 };
 use crate::terminal::TerminalScreen;
 use crate::workspace::WorkspaceWorkbenchState;
-use crate::zed_ai::{EditPredictionController, InlineAssistantController};
+use crate::zed_ai::{
+    AgentPanelController, EditPredictionController, InlineAssistantController,
+};
 use crate::zed_collab::CollabWorkbenchModel;
 use crate::zed_delta::ZedDeltaWorkbench;
 #[cfg(test)]
@@ -216,6 +218,7 @@ pub struct SharbhDesktopView {
     pub eval_gate: srx_kit::EvalGateView,
     pub zed_prediction: EditPredictionController,
     pub zed_inline: InlineAssistantController,
+    pub zed_agent: AgentPanelController,
     pub zed_dap: DapWorkbenchModel,
     pub zed_repl: ReplWorkbenchModel,
     pub zed_remote: RemoteWorkbenchModel,
@@ -726,6 +729,7 @@ impl SharbhDesktopView {
             eval_gate: srx_kit::EvalGateView::default(),
             zed_prediction: EditPredictionController::default(),
             zed_inline: InlineAssistantController::default(),
+            zed_agent: AgentPanelController::default(),
             zed_dap: DapWorkbenchModel::default(),
             zed_repl: ReplWorkbenchModel::default(),
             zed_remote: RemoteWorkbenchModel::default(),

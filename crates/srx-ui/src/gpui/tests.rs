@@ -10161,3 +10161,143 @@ fn zed_phase31_git_quick_diff_hunk_navigation_and_revert() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase31_prediction_default_id_mode_toggle_and_agent_panel_policy() {
+    // 1. EditPredictionController::default() starts next_id at 1 (never sentinel 0).
+    let mut default_pred = crate::zed_ai::EditPredictionController::default();
+    let buf = srx_editor::RopeBuffer::from_str("fn main() {}\n");
+    assert_eq!(
+        default_pred.propose(buf.rev(), "main.rs", 0, "// doc\n", "test"),
+        1
+    );
+
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p31b-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("main.rs"), "fn main() {}\n");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+
+    // 2. Toggle EditPredictionMode Subtle <-> Eager.
+    assert_eq!(
+        view.zed_prediction.mode,
+        crate::zed_ai::EditPredictionMode::Subtle
+    );
+    assert!(view.execute_palette_action("prediction: toggle mode").is_ok());
+    assert_eq!(
+        view.zed_prediction.mode,
+        crate::zed_ai::EditPredictionMode::Eager
+    );
+    assert!(view.execute_palette_action("prediction: toggle mode").is_ok());
+    assert_eq!(
+        view.zed_prediction.mode,
+        crate::zed_ai::EditPredictionMode::Subtle
+    );
+
+    // 3. Cycling profile keeps oc.agent_profile and zed_agent.profile synced across Write/Ask/Minimal.
+    assert_eq!(
+        view.zed_agent.profile,
+        crate::zed_ai::AgentProfileKind::Write
+    );
+    assert_eq!(
+        view.authorize_zed_agent_tool("edit_file", true).ok(),
+        Some(srx_policy::PolicyVerdict::Permit)
+    );
+
+    assert!(view.execute_palette_action("agent: cycle profile").is_ok());
+    assert_eq!(view.oc.agent_profile, crate::zed_ai::AgentProfileKind::Ask);
+    assert_eq!(view.zed_agent.profile, crate::zed_ai::AgentProfileKind::Ask);
+    assert_eq!(
+        view.authorize_zed_agent_tool("edit_file", true).ok(),
+        Some(srx_policy::PolicyVerdict::Forbid {
+            rule_id: "profile-ask-read-only".to_owned(),
+        })
+    );
+    assert_eq!(
+        view.authorize_zed_agent_tool("read_file", false).ok(),
+        Some(srx_policy::PolicyVerdict::Permit)
+    );
+
+    assert!(view.execute_palette_action("agent: cycle profile").is_ok());
+    assert_eq!(
+        view.oc.agent_profile,
+        crate::zed_ai::AgentProfileKind::Minimal
+    );
+    assert_eq!(
+        view.zed_agent.profile,
+        crate::zed_ai::AgentProfileKind::Minimal
+    );
+    assert_eq!(
+        view.authorize_zed_agent_tool("read_file", false).ok(),
+        Some(srx_policy::PolicyVerdict::Forbid {
+            rule_id: "profile-minimal-no-tools".to_owned(),
+        })
+    );
+
+    // Cycle back to Write.
+    assert!(view.execute_palette_action("agent: cycle profile").is_ok());
+    assert_eq!(
+        view.zed_agent.profile,
+        crate::zed_ai::AgentProfileKind::Write
+    );
+
+    // 4. Append transcript note attaches ContextMention::File and clears editor_line_buf.
+    view.editor_line_buf = "Audit error handling".to_owned();
+    assert!(view.execute_palette_action("agent: append note").is_ok());
+    assert!(view.editor_line_buf.is_empty());
+    assert_eq!(view.zed_agent.transcript().len(), 1);
+    assert!(
+        view.zed_agent.transcript()[0]
+            .mentions
+            .contains(&crate::zed_ai::ContextMention::File("main.rs".to_owned()))
+    );
+
+    // Unscrubbed secret in transcript forbids tool calls.
+    let secret = format!("ghp_{}{}", "1234567890abcdef", "1234567890abcdef1234");
+    view.editor_line_buf = secret;
+    assert!(view.execute_palette_action("agent: append note").is_ok());
+    assert_eq!(
+        view.authorize_zed_agent_tool("edit_file", true).ok(),
+        Some(srx_policy::PolicyVerdict::Forbid {
+            rule_id: "agent-unscrubbed-secret".to_owned(),
+        })
+    );
+    assert!(view.execute_palette_action("agent: check tool policy").is_ok());
+    assert!(view.status_message.contains("agent-unscrubbed-secret"));
+
+    // 5. TV kiosk blocks toggle mode, append note, and check tool policy.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(matches!(
+        kiosk.execute_palette_action("prediction: toggle mode"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.execute_palette_action("agent: append note"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.execute_palette_action("agent: check tool policy"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
