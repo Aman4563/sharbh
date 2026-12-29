@@ -1417,6 +1417,141 @@ pub(crate) fn resolve_status_quota_and_alert(
     (quota_chip, alert_slot_label)
 }
 
+/// Renders the minimal `28 px` pure-canvas drag strip (`design/minimal.md`).
+///
+/// Keeps macOS traffic-light clearance, optional `1 px` high-contrast hairline (`auto_hc` /
+/// `AccessKit`), and a width-isolated `Zone-0` beacon whenever `policy.zone0_pierced` is `true`.
+pub fn render_canvas_drag_strip(
+    view: &SharbhDesktopView,
+    is_fullscreen: bool,
+    _viewport_w: f32,
+    policy: &srx_kit::ResolvedChromePolicy,
+    cx: &mut Context<'_, SharbhDesktopView>,
+) -> impl IntoElement {
+    let theme_id = view.shell.theme_ref();
+    let spec = view.shell.active_palette();
+    let chrome = spec.chrome();
+    let border = chrome_border_ref(theme_id, chrome);
+    let left_pad = if cfg!(target_os = "macos") && !is_fullscreen {
+        MACOS_TRAFFIC_LIGHT_INSET
+    } else {
+        12.0
+    };
+    let live = view.shell.live_state();
+    let pending = live
+        .pending_approval_count
+        .saturating_add(live.open_gate_count);
+    let raw_lock = (policy.pin_reasons & srx_kit::Zone0PinReason::PtyRawLockActive.bit()) != 0;
+    let cloud_egress = (policy.pin_reasons & srx_kit::Zone0PinReason::CloudEgressActive.bit()) != 0;
+    let offline_err = (policy.pin_reasons & srx_kit::Zone0PinReason::OfflineError.bit()) != 0;
+
+    let mut beacon_slot = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_end()
+        .gap_2()
+        .flex_shrink_0()
+        .min_w(px(220.0));
+
+    if policy.zone0_pierced {
+        let cap = if theme_id.is_high_contrast() {
+            cedar_capsule_palette(&spec)
+        } else {
+            tv_capsule_palette(&spec)
+        };
+        if pending > 0 || view.approval_capsule_open {
+            beacon_slot = beacon_slot.child(
+                div()
+                    .id("canvas-zone0-approval-beacon")
+                    .px_2()
+                    .py(px(2.0))
+                    .rounded(px(4.0))
+                    .bg(rgba8(cap.bg()))
+                    .border_1()
+                    .border_color(rgba8(cap.border()))
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba8(cap.fg()))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.approval_beacon_popover_open = !this.approval_beacon_popover_open;
+                        if this.approval_beacon_popover_open && this.approval_capsule_open {
+                            this.approval_beacon_popover_open = false;
+                            this.open_approval_capsule();
+                        }
+                        cx.notify();
+                    }))
+                    .child(format!(
+                        "{} approval{} (Alt+A)",
+                        pending.max(1),
+                        if pending == 1 { "" } else { "s" }
+                    )),
+            );
+        } else if raw_lock {
+            beacon_slot = beacon_slot.child(
+                div()
+                    .px_2()
+                    .py(px(2.0))
+                    .rounded(px(4.0))
+                    .bg(rgba8(cap.bg()))
+                    .border_1()
+                    .border_color(rgba8(cap.border()))
+                    .text_xs()
+                    .text_color(rgba8(cap.fg()))
+                    .child("PTY RAW · Shift+Esc"),
+            );
+        } else if offline_err {
+            beacon_slot = beacon_slot.child(
+                div()
+                    .px_2()
+                    .py(px(2.0))
+                    .rounded(px(4.0))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8(chrome.status_fail))
+                    .text_xs()
+                    .text_color(rgba8(chrome.status_fail))
+                    .child("Offline error"),
+            );
+        } else if cloud_egress {
+            beacon_slot = beacon_slot.child(
+                div()
+                    .px_2()
+                    .py(px(2.0))
+                    .rounded(px(4.0))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8(chrome.status_warn))
+                    .text_xs()
+                    .text_color(rgba8(chrome.status_warn))
+                    .child("Cloud egress"),
+            );
+        }
+    }
+
+    div()
+        .id("canvas-drag-strip")
+        .w_full()
+        .h(px(28.0))
+        .pl(px(left_pad))
+        .pr_3()
+        .flex()
+        .flex_row()
+        .items_center()
+        .bg(rgba8(chrome.bg_canvas))
+        .when(policy.restore_hc_hairlines, |el| {
+            el.border_b_1().border_color(rgba8(border))
+        })
+        .child(
+            div()
+                .flex_1()
+                .h_full()
+                .window_control_area(WindowControlArea::Drag),
+        )
+        .child(beacon_slot)
+}
+
 #[cfg(test)]
 mod multiplayer_pill_tests {
     use super::{multiplayer_pill_label, resolve_status_quota_and_alert};

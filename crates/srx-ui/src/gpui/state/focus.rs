@@ -1928,7 +1928,7 @@ impl SharbhDesktopView {
         Ok(active)
     }
 
-    /// Toggles Sublime Distraction-Free Mode while preserving `SafetyCapsuleLock` overlays.
+    /// Toggles Sublime Distraction-Free Mode via `zen_mode` canvas override while preserving `SafetyCapsuleLock`.
     pub fn toggle_distraction_free(&mut self) -> Result<bool, SurfaceError> {
         if self.shell.is_kiosk_tv() {
             return Err(SurfaceError::TvKioskReadOnly);
@@ -1939,21 +1939,38 @@ impl SharbhDesktopView {
                 self.inspector_open,
                 self.terminal_drawer_open,
             ));
+            let current_posture = self.workbench_surface_cfg.chrome_posture;
+            let frame = srx_kit::FocusFrame {
+                region: srx_kit::PartRegion::MainStage,
+                drawer_tool: self.inspector_open.then_some(self.active_drawer_tool),
+                focus_token: 0,
+            };
+            let next_posture = self.shell.ide_mut().zen_mode.enter_canvas(
+                current_posture,
+                &mut self.focus_restore_stack,
+                frame,
+            );
+            self.minimal_shell.set_posture(next_posture);
             self.distraction_free = true;
             self.sidebar_collapsed = true;
             self.inspector_open = false;
             self.terminal_drawer_open = false;
-            self.shell.distraction_free = true;
-            self.shell.ide_mut().distraction_free = true;
+            self.status_bar_peek_open = false;
             self.status_message = "Entered Distraction-Free Mode.".to_owned();
         } else {
             self.distraction_free = false;
             let (sb, insp, term) = self.df_saved_chrome.take().unwrap_or((false, false, false));
+            if let Some((restored_posture, _frame)) = self
+                .shell
+                .ide_mut()
+                .zen_mode
+                .exit_canvas(&mut self.focus_restore_stack)
+            {
+                self.minimal_shell.set_posture(restored_posture);
+            }
             self.sidebar_collapsed = sb;
             self.inspector_open = insp;
             self.terminal_drawer_open = term;
-            self.shell.distraction_free = false;
-            self.shell.ide_mut().distraction_free = false;
             self.status_message = "Exited Distraction-Free Mode.".to_owned();
         }
         Ok(self.distraction_free)

@@ -85,7 +85,103 @@ impl SharbhDesktopView {
                 }
                 None => {}
             }
+            if let Some(posture) = cfg.chrome_posture {
+                self.workbench_surface_cfg.chrome_posture = posture;
+                self.minimal_shell.set_posture(posture);
+            }
+            if let Some(auto_hide) = cfg.tabs_auto_hide {
+                self.workbench_surface_cfg.tabs_auto_hide = auto_hide;
+                self.tab_strip.set_visibility(if auto_hide {
+                    srx_kit::TabStripVisibility::AutoHide
+                } else {
+                    srx_kit::TabStripVisibility::Pinned
+                });
+            }
+            if let Some(status_auto_hide) = cfg.status_bar_auto_hide {
+                self.workbench_surface_cfg.status_bar_auto_hide = status_auto_hide;
+            }
         }
+    }
+
+    /// Computes active `Zone-0` pin reason flags that pierce `Canvas` unconditionally (`design/minimal.md`).
+    #[must_use]
+    pub fn active_zone0_pin_reasons(&self) -> u8 {
+        let mut bits = 0u8;
+        let live = self.shell.live_state();
+        let pending = live
+            .pending_approval_count
+            .saturating_add(live.open_gate_count);
+        if self.approval_capsule_open || pending > 0 {
+            bits |= srx_kit::Zone0PinReason::SafetyCapsulePending.bit();
+        }
+        if self.active_input == crate::gpui_app::InputTarget::TerminalLive {
+            bits |= srx_kit::Zone0PinReason::PtyRawLockActive.bit();
+        }
+        if self.chat_egress_tier != srx_proto::EgressTier::AirgapLocal {
+            bits |= srx_kit::Zone0PinReason::CloudEgressActive.bit();
+        }
+        if self.last_chat_error.is_some() {
+            bits |= srx_kit::Zone0PinReason::OfflineError.bit();
+        }
+        bits
+    }
+
+    /// Resolves the effective pure-canvas chrome policy for this desktop view.
+    #[must_use]
+    pub fn resolved_chrome_policy(&self) -> srx_kit::ResolvedChromePolicy {
+        let surface = if self.shell.is_kiosk_tv() {
+            srx_kit::ChromePolicySurface::TvKiosk
+        } else {
+            srx_kit::ChromePolicySurface::Desktop
+        };
+        srx_kit::resolve_chrome_policy(srx_kit::ChromePolicyInput {
+            surface,
+            requested_posture: Some(self.workbench_surface_cfg.chrome_posture),
+            from_repo_config: false,
+            pin_reasons: self.active_zone0_pin_reasons(),
+            auto_hc: self.shell.theme_ref().is_high_contrast(),
+            reduced_motion: self.shell.host_snapshot.os_reduced_motion,
+            accesskit_active: false,
+            tabs_auto_hide: Some(self.workbench_surface_cfg.tabs_auto_hide),
+            status_bar_auto_hide: Some(self.workbench_surface_cfg.status_bar_auto_hide),
+        })
+    }
+
+    /// Updates the user-global `ChromePosture`, syncs chrome flags, and persists `config.toml`.
+    pub fn set_chrome_posture(
+        &mut self,
+        posture: srx_kit::ChromePosture,
+    ) -> Result<srx_kit::ChromePosture, srx_kit::SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(srx_kit::SurfaceError::TvKioskReadOnly);
+        }
+        let auto_hide = matches!(posture, srx_kit::ChromePosture::Canvas);
+        self.workbench_surface_cfg.chrome_posture = posture;
+        self.workbench_surface_cfg.tabs_auto_hide = auto_hide;
+        self.workbench_surface_cfg.status_bar_auto_hide = auto_hide;
+        self.minimal_shell.set_posture(posture);
+        self.sync_tab_strip_guards();
+        self.tab_strip.set_visibility(if auto_hide {
+            srx_kit::TabStripVisibility::AutoHide
+        } else {
+            srx_kit::TabStripVisibility::Pinned
+        });
+        if auto_hide {
+            self.status_bar_peek_open = false;
+        }
+        if let Some(path) = self.user_surface_config_path.as_deref() {
+            let _ = crate::state::save_user_surface_config(path, &self.workbench_surface_cfg);
+        }
+        self.persist_surface_preferences();
+        Ok(posture)
+    }
+
+    /// Toggles the zero-reflow ephemeral status bar peek overlay (`Alt+S`).
+    pub fn toggle_status_bar_peek(&mut self) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        self.status_bar_peek_open = !self.status_bar_peek_open;
     }
 
     /// Returns `(added_lines, removed_lines)` across all loaded review diff hunks.
@@ -378,7 +474,11 @@ impl SharbhDesktopView {
             level_pct: Some(self.shell.morph_slider.level_pct),
             backdrop_mode: Some(self.shell.host_snapshot.backdrop_mode),
             density: Some(self.ui_density),
-            ..Default::default()
+            chrome_posture: Some(self.workbench_surface_cfg.chrome_posture),
+            tabs_auto_hide: Some(self.workbench_surface_cfg.tabs_auto_hide),
+            status_bar_auto_hide: Some(self.workbench_surface_cfg.status_bar_auto_hide),
+            send_on_enter: Some(self.workbench_surface_cfg.send_on_enter),
+            gestures_enabled: Some(self.workbench_surface_cfg.gestures_enabled),
         };
         let _ = srx_kit::write_user_surface_config(path, cfg);
     }

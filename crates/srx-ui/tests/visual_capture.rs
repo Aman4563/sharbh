@@ -11,7 +11,8 @@
 use gpui::{AppContext, HeadlessAppContext, px, size};
 use srx_icons::theme::ThemeId;
 use srx_kit::{
-    TabStripOrientation, TabStripRevealTrigger, TabStripVisibility, ToolId, WorkspaceMode,
+    ChromePosture, TabStripOrientation, TabStripRevealTrigger, TabStripVisibility, ToolId,
+    WorkspaceMode,
 };
 use srx_proto::{
     BackendTrustTier, ChatBackendEntry, ChatSessionRecord, EgressTier, WorktreeCardState,
@@ -577,7 +578,122 @@ fn main() -> Result<(), String> {
         },
     )?;
 
+    let canvas_default = capture_frame(
+        &mut cx,
+        "minimal-canvas-default",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            let _ = view.set_chrome_posture(ChromePosture::Canvas);
+            view.sidebar_collapsed = true;
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+            seed_rich_timeline(view);
+        },
+    )?;
+
+    let _ = capture_frame(
+        &mut cx,
+        "minimal-quiet",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            let _ = view.set_chrome_posture(ChromePosture::Quiet);
+            view.sidebar_collapsed = true;
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+            seed_rich_timeline(view);
+        },
+    )?;
+
+    let _ = capture_frame(
+        &mut cx,
+        "minimal-pinned",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            let _ = view.set_chrome_posture(ChromePosture::Pinned);
+            view.sidebar_collapsed = false;
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+            seed_rich_timeline(view);
+        },
+    )?;
+
+    let zone0_pierce = capture_frame(
+        &mut cx,
+        "minimal-canvas-zone0-pierce",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            let _ = view.set_chrome_posture(ChromePosture::Canvas);
+            view.sidebar_collapsed = true;
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+            seed_rich_timeline(view);
+            let mut live = view.shell.live_state().clone();
+            live.pending_approval_count = 1;
+            view.apply_daemon_snapshot(live);
+        },
+    )?;
+
+    let status_peek = capture_frame(
+        &mut cx,
+        "minimal-canvas-status-peek-zero-reflow",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            let _ = view.set_chrome_posture(ChromePosture::Canvas);
+            view.sidebar_collapsed = true;
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+            seed_rich_timeline(view);
+            view.status_bar_peek_open = true;
+        },
+    )?;
+
+    let scale = canvas_default.width() / CAPTURE_W as u32;
+    let img_h = canvas_default.height();
+    let img_w = canvas_default.width();
+    let diff_count = |a: &image::RgbaImage, b: &image::RgbaImage, y0: u32, y1: u32| -> u64 {
+        let mut diffs = 0u64;
+        for y in y0..y1 {
+            for x in 0..img_w {
+                if a.get_pixel(x, y) != b.get_pixel(x, y) {
+                    diffs += 1;
+                }
+            }
+        }
+        diffs
+    };
+
+    let top_diffs = diff_count(&canvas_default, &zone0_pierce, 0, (32 * scale).min(img_h));
+    assert!(
+        top_diffs > 0,
+        "expected Zone-0 approval beacon to pierce Canvas top drag strip"
+    );
+
+    let mid_y0 = (60 * scale).min(img_h);
+    let mid_y1 = img_h.saturating_sub(60 * scale).max(mid_y0);
+    let mid_diffs = diff_count(&canvas_default, &status_peek, mid_y0, mid_y1);
+    assert_eq!(
+        mid_diffs, 0,
+        "expected 0 px reflow inside reading column when status bar peeks ({mid_diffs} diffs)"
+    );
+
+    let bot_y0 = img_h.saturating_sub(24 * scale);
+    let bot_diffs = diff_count(&canvas_default, &status_peek, bot_y0, img_h);
+    assert!(
+        bot_diffs > 0,
+        "expected ephemeral status bar peek to render in bottom 24 px band"
+    );
+
     let _ = std::fs::remove_dir_all(&workspace);
-    println!("visual_capture: 14/14 Metal screenshots verified.");
+    println!("visual_capture: 19/19 Metal screenshots verified.");
     Ok(())
 }

@@ -268,6 +268,8 @@ pub struct SharbhDesktopView {
     pub media_pdf_page: usize,
     pub last_webview_health: Option<srx_proto::WebviewHealthResp>,
     pub workbench_surface_cfg: crate::state::UserSurfaceConfig,
+    pub minimal_shell: srx_kit::MinimalShellState,
+    pub status_bar_peek_open: bool,
     pub tab_strip: srx_kit::TabStripState,
     pub swipe_tracker: crate::gpui::tabs::TwoFingerSwipeTracker,
     pub edge_hot_zone: crate::gpui::tabs::EdgeHotZoneState,
@@ -553,6 +555,8 @@ impl SharbhDesktopView {
         #[cfg(test)]
         let (user_surface_config_path, workbench_surface_cfg) =
             (None, crate::state::UserSurfaceConfig::default());
+        let mut minimal_shell = srx_kit::MinimalShellState::new();
+        minimal_shell.set_posture(workbench_surface_cfg.chrome_posture);
         let tab_strip = srx_kit::TabStripState {
             orientation: workbench_surface_cfg.tabs_orientation,
             visibility: if workbench_surface_cfg.tabs_auto_hide {
@@ -787,6 +791,8 @@ impl SharbhDesktopView {
             media_pdf_page: 0,
             last_webview_health: None,
             workbench_surface_cfg,
+            minimal_shell,
+            status_bar_peek_open: false,
             tab_strip,
             swipe_tracker: crate::gpui::tabs::TwoFingerSwipeTracker::default(),
             edge_hot_zone: crate::gpui::tabs::EdgeHotZoneState::default(),
@@ -1659,8 +1665,24 @@ impl Render for SharbhDesktopView {
         }
 
         self.sync_tab_strip_guards();
-        if !self.distraction_free {
-            if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
+        let chrome_policy = self.resolved_chrome_policy();
+        let raw_lock_active =
+            (chrome_policy.pin_reasons & srx_kit::Zone0PinReason::PtyRawLockActive.bit()) != 0;
+        let show_top_chrome = !self.distraction_free;
+        if show_top_chrome {
+            if chrome_policy.mask.hide_top_bar
+                && self.tab_strip.visibility == srx_kit::TabStripVisibility::AutoHide
+                && !self.tab_strip.revealed
+                && !self.approval_beacon_popover_open
+            {
+                root = root.child(crate::gpui::chrome::render_canvas_drag_strip(
+                    self,
+                    window.is_fullscreen(),
+                    viewport_w_f32,
+                    &chrome_policy,
+                    cx,
+                ));
+            } else if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
                 let (tabs, active_idx) = crate::gpui::tabs::build_top_bar_tabs(&self.oc);
                 root = root.child(crate::gpui::tabs::render_integrated_top_bar(
                     self,
@@ -1682,11 +1704,17 @@ impl Render for SharbhDesktopView {
         }
         root = root.child(middle);
         if !self.distraction_free {
-            root = root.child(crate::gpui::chrome::render_status_bar(
-                self,
-                viewport_w_u32,
-                cx,
-            ));
+            if !chrome_policy.mask.hide_status_bar {
+                root = root.child(crate::gpui::chrome::render_status_bar(
+                    self,
+                    viewport_w_u32,
+                    cx,
+                ));
+            } else if self.status_bar_peek_open || raw_lock_active {
+                root = root.child(div().absolute().bottom_0().left_0().right_0().child(
+                    crate::gpui::chrome::render_status_bar(self, viewport_w_u32, cx),
+                ));
+            }
         }
 
         for el in self.ime_and_overlay_elements(viewport_w_u32, viewport_h_u32, cx) {

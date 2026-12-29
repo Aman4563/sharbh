@@ -917,6 +917,16 @@ impl SharbhDesktopView {
             self.apply_action_status(res);
             return true;
         }
+        if !mod_primary
+            && alt
+            && !shift
+            && lower_key == "s"
+            && self.active_stage_overlay.is_none()
+            && self.active_input != InputTarget::TerminalLive
+        {
+            self.toggle_status_bar_peek();
+            return true;
+        }
         if mod_primary && !alt && lower_key == "s" && self.active_stage_overlay.is_none() {
             let res = self.save_active_document().map(|_| ());
             self.apply_action_status(res);
@@ -1809,6 +1819,9 @@ impl SharbhDesktopView {
             "escape" => {
                 self.tab_overflow_open = false;
                 self.approval_beacon_popover_open = false;
+                if !self.approval_capsule_open {
+                    self.status_bar_peek_open = false;
+                }
                 match self.active_input {
                     InputTarget::OrcaTaskTitle => self.orca_close_task_composer(),
                     InputTarget::OrcaGateQuestion => self.orca_close_gate_composer(),

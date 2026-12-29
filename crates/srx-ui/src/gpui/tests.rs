@@ -7876,6 +7876,9 @@ fn workbench_tab_strip_gestures_hot_zone_and_dormant_chat_stream_pipeline() {
         view.workbench_surface_cfg.tabs_orientation,
         srx_kit::TabStripOrientation::Horizontal
     );
+    assert!(view.workbench_surface_cfg.tabs_auto_hide);
+    view.toggle_tab_strip_auto_hide();
+    assert!(!view.workbench_surface_cfg.tabs_auto_hide);
     view.toggle_tab_strip_auto_hide();
     assert!(view.workbench_surface_cfg.tabs_auto_hide);
 
@@ -8577,6 +8580,7 @@ fn workbench_wave3_surface_config_persistence_streaming_cancel_and_live_drain() 
         view.tab_strip.orientation,
         srx_kit::TabStripOrientation::Vertical
     );
+    assert!(view.workbench_surface_cfg.tabs_auto_hide);
     view.toggle_tab_strip_orientation();
     view.toggle_tab_strip_auto_hide();
 
@@ -8588,7 +8592,7 @@ fn workbench_wave3_surface_config_persistence_streaming_cancel_and_live_drain() 
     );
     assert_eq!(
         restored.tab_strip.visibility,
-        srx_kit::TabStripVisibility::AutoHide
+        srx_kit::TabStripVisibility::Pinned
     );
 
     // 2. drain_daemon_worker_responses drains chat_events_rx even with no DaemonWorker attached.
@@ -12285,6 +12289,108 @@ fn zed_phase36_test_explorer_discover_filter_jump_and_run() {
         kiosk.execute_palette_action("tests: run all"),
         Err(SurfaceError::TvKioskReadOnly)
     );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn minimal_phase2_canvas_default_postures_zone0_pierce_and_dormant() {
+    let dir = std::env::temp_dir().join(format!("srx-minimal-p2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+    let cfg_path = dir.join("config.toml");
+
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    view.attach_user_surface_config_path(cfg_path.clone());
+
+    // Default posture is pure-canvas at Dormant0Hz with hidden bars.
+    assert_eq!(
+        view.workbench_surface_cfg.chrome_posture,
+        srx_kit::ChromePosture::Canvas
+    );
+    assert!(view.workbench_surface_cfg.tabs_auto_hide);
+    assert!(view.workbench_surface_cfg.status_bar_auto_hide);
+    assert_eq!(
+        view.tab_strip.visibility,
+        srx_kit::TabStripVisibility::AutoHide
+    );
+    let policy = view.resolved_chrome_policy();
+    assert_eq!(policy.effective_posture, srx_kit::ChromePosture::Canvas);
+    assert!(policy.mask.hide_top_bar);
+    assert!(policy.mask.hide_status_bar);
+    assert!(!policy.zone0_pierced);
+    assert_eq!(view.active_pacing_tier(), PacingTier::Dormant0Hz);
+
+    // Status-bar peek toggles without mutating persisted surface config.
+    assert!(!view.status_bar_peek_open);
+    view.toggle_status_bar_peek();
+    assert!(view.status_bar_peek_open);
+    assert!(view.workbench_surface_cfg.status_bar_auto_hide);
+    view.toggle_status_bar_peek();
+    assert!(!view.status_bar_peek_open);
+
+    // Posture changes round-trip cleanly through config.toml.
+    assert_eq!(
+        view.set_chrome_posture(srx_kit::ChromePosture::Quiet),
+        Ok(srx_kit::ChromePosture::Quiet)
+    );
+    assert_eq!(
+        view.resolved_chrome_policy().effective_posture,
+        srx_kit::ChromePosture::Quiet
+    );
+    assert!(!view.workbench_surface_cfg.tabs_auto_hide);
+    assert!(!view.workbench_surface_cfg.status_bar_auto_hide);
+
+    assert_eq!(
+        view.set_chrome_posture(srx_kit::ChromePosture::Pinned),
+        Ok(srx_kit::ChromePosture::Pinned)
+    );
+    let mut reloaded = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+    reloaded.attach_user_surface_config_path(cfg_path.clone());
+    assert_eq!(
+        reloaded.workbench_surface_cfg.chrome_posture,
+        srx_kit::ChromePosture::Pinned
+    );
+    assert!(!reloaded.workbench_surface_cfg.status_bar_auto_hide);
+
+    // Switch back to Canvas and verify Zone-0 conditions pierce unconditionally.
+    assert_eq!(
+        view.set_chrome_posture(srx_kit::ChromePosture::Canvas),
+        Ok(srx_kit::ChromePosture::Canvas)
+    );
+    let mut live = view.shell.live_state().clone();
+    live.pending_approval_count = 1;
+    view.apply_daemon_snapshot(live.clone());
+    assert!(view.resolved_chrome_policy().zone0_pierced);
+
+    live.pending_approval_count = 0;
+    view.apply_daemon_snapshot(live);
+    view.approval_capsule_open = true;
+    assert!(view.resolved_chrome_policy().zone0_pierced);
+    view.approval_capsule_open = false;
+
+    view.chat_egress_tier = srx_proto::EgressTier::InternetRelay;
+    assert!(view.resolved_chrome_policy().zone0_pierced);
+    assert_ne!(
+        view.resolved_chrome_policy().pin_reasons
+            & srx_kit::Zone0PinReason::CloudEgressActive.bit(),
+        0
+    );
+
+    // Distraction-Free toggles via ZenModeState canvas override.
+    assert!(view.toggle_distraction_free().unwrap_or(false));
+    assert!(view.distraction_free);
+    assert!(!view.toggle_distraction_free().unwrap_or(true));
+    assert!(!view.distraction_free);
+
+    // TV kiosk locks out ChromePosture mutations and status-bar peek.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert_eq!(
+        kiosk.set_chrome_posture(srx_kit::ChromePosture::Pinned),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    kiosk.toggle_status_bar_peek();
+    assert!(!kiosk.status_bar_peek_open);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

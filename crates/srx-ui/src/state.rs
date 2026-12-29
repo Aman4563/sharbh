@@ -1506,6 +1506,8 @@ pub const MAX_USER_SURFACE_CONFIG_BYTES: usize = 64 * 1024;
 pub struct UserSurfaceConfig {
     pub tabs_orientation: srx_kit::TabStripOrientation,
     pub tabs_auto_hide: bool,
+    pub status_bar_auto_hide: bool,
+    pub chrome_posture: srx_kit::ChromePosture,
     pub send_on_enter: bool,
     pub gestures_enabled: bool,
 }
@@ -1514,7 +1516,9 @@ impl Default for UserSurfaceConfig {
     fn default() -> Self {
         Self {
             tabs_orientation: srx_kit::TabStripOrientation::Vertical,
-            tabs_auto_hide: false,
+            tabs_auto_hide: true,
+            status_bar_auto_hide: true,
+            chrome_posture: srx_kit::CANONICAL_SURFACE_DEFAULTS.chrome_posture,
             send_on_enter: true,
             gestures_enabled: true,
         }
@@ -1596,6 +1600,16 @@ fn parse_user_surface_config_toml(toml_text: &str) -> UserSurfaceConfig {
                     cfg.tabs_auto_hide = b;
                 }
             }
+            "status_bar_auto_hide" => {
+                if let Some(b) = parse_toml_bool_strict(val) {
+                    cfg.status_bar_auto_hide = b;
+                }
+            }
+            "chrome_posture" => {
+                if let Some(posture) = srx_kit::ChromePosture::parse_str(val) {
+                    cfg.chrome_posture = posture;
+                }
+            }
             "send_on_enter" => {
                 if let Some(b) = parse_toml_bool_strict(val) {
                     cfg.send_on_enter = b;
@@ -1623,6 +1637,14 @@ fn update_user_surface_config_toml(existing: &str, cfg: &UserSurfaceConfig) -> S
             format!("tabs_auto_hide = {}", cfg.tabs_auto_hide),
         ),
         (
+            "status_bar_auto_hide",
+            format!("status_bar_auto_hide = {}", cfg.status_bar_auto_hide),
+        ),
+        (
+            "chrome_posture",
+            format!("chrome_posture = \"{}\"", cfg.chrome_posture.as_str()),
+        ),
+        (
             "send_on_enter",
             format!("send_on_enter = {}", cfg.send_on_enter),
         ),
@@ -1631,12 +1653,12 @@ fn update_user_surface_config_toml(existing: &str, cfg: &UserSurfaceConfig) -> S
             format!("gestures_enabled = {}", cfg.gestures_enabled),
         ),
     ];
-    let mut written = [false; 4];
-    let mut out = String::with_capacity(existing.len().saturating_add(160));
+    let mut written = [false; 6];
+    let mut out = String::with_capacity(existing.len().saturating_add(220));
     let mut saw_surface = false;
     let mut in_surface = false;
 
-    let flush_missing = |out: &mut String, written: &mut [bool; 4]| {
+    let flush_missing = |out: &mut String, written: &mut [bool; 6]| {
         for (idx, (_, rendered)) in managed_lines.iter().enumerate() {
             if !written[idx] {
                 out.push_str(rendered);
@@ -1896,6 +1918,8 @@ enabled = false
         let want = UserSurfaceConfig {
             tabs_orientation: srx_kit::TabStripOrientation::Horizontal,
             tabs_auto_hide: true,
+            status_bar_auto_hide: false,
+            chrome_posture: srx_kit::ChromePosture::Quiet,
             send_on_enter: false,
             gestures_enabled: false,
         };
@@ -1907,6 +1931,8 @@ enabled = false
         assert!(text.contains("[general]\neditor = \"srx\""));
         assert!(text.contains("density = \"compact\""));
         assert!(text.contains("profile = \"balanced\""));
+        assert!(text.contains("chrome_posture = \"quiet\""));
+        assert!(text.contains("status_bar_auto_hide = false"));
         assert!(text.contains("[telemetry]\nenabled = false"));
 
         #[cfg(unix)]
