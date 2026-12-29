@@ -865,6 +865,20 @@ impl IdeBufferSession {
         self.local_history.record_snapshot(rev, label, text)
     }
 
+    /// Records a local history snapshot using explicit `text` content.
+    pub fn record_snapshot_text(&mut self, label: impl Into<String>, text: &str) -> Option<u64> {
+        self.local_history
+            .record_snapshot(self.buffer.rev(), label, text.to_owned())
+    }
+
+    /// Restores the buffer from a local history snapshot ID and returns the restored text.
+    pub fn restore_snapshot(&mut self, id: u64) -> Option<String> {
+        let text = self.local_history.get(id)?.text.clone();
+        self.buffer = RopeBuffer::from_str(&text);
+        self.after_buffer_change();
+        Some(text)
+    }
+
     fn after_buffer_change(&mut self) {
         if self.session.is_large_file_fallback() {
             return;

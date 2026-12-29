@@ -171,6 +171,8 @@ impl SharbhDesktopView {
             ("Git: Next Hunk", "F7", "git-branch"),
             ("Git: Previous Hunk", "Shift+F7", "git-branch"),
             ("Git: Revert Hunk at Cursor", "Git", "history"),
+            ("History: Record Local Snapshot", "History", "history"),
+            ("History: Restore Previous Snapshot", "History", "history"),
             ("LSP: Start Language Server", "LSP", "cpu"),
             ("LSP: Hover", "K", "eye"),
             ("LSP: Go to Definition", "F12", "arrow-right"),
@@ -750,6 +752,14 @@ impl SharbhDesktopView {
             }
             "Git: Revert Hunk at Cursor" => {
                 let res = self.execute_palette_action("editor: revert git hunk");
+                self.apply_action_status(res);
+            }
+            "History: Record Local Snapshot" => {
+                let res = self.execute_palette_action("history: record snapshot");
+                self.apply_action_status(res);
+            }
+            "History: Restore Previous Snapshot" => {
+                let res = self.execute_palette_action("history: restore latest");
                 self.apply_action_status(res);
             }
             "LSP: Start Language Server" => {
@@ -4460,6 +4470,42 @@ impl SharbhDesktopView {
             "editor: revert git hunk" => {
                 self.revert_git_hunk_at_cursor()?;
             }
+            "history: record snapshot" => {
+                let _ = self.record_local_history_snapshot(None)?;
+            }
+            "history: restore latest" => {
+                if kiosk {
+                    return Err(SurfaceError::TvKioskReadOnly);
+                }
+                let Some((rel_path, current_text)) = self.workspace.active_doc.as_ref().map(|d| {
+                    let text = d
+                        .buffer
+                        .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                        .unwrap_or_default();
+                    (d.rel_path.clone(), text)
+                }) else {
+                    return Err(SurfaceError::Platform(
+                        "no active editor document".to_owned(),
+                    ));
+                };
+                let target_id = self
+                    .shell
+                    .ide()
+                    .buffers
+                    .get(&rel_path)
+                    .and_then(|b| {
+                        let list = b.local_history.list();
+                        list.iter()
+                            .rev()
+                            .find(|s| s.text != current_text)
+                            .or_else(|| list.last())
+                            .map(|s| s.id)
+                    })
+                    .ok_or_else(|| {
+                        SurfaceError::Platform("no local history snapshots available".to_owned())
+                    })?;
+                self.restore_local_history_snapshot(target_id)?;
+            }
             "lsp: start server" => {
                 if kiosk {
                     return Err(SurfaceError::TvKioskReadOnly);
@@ -6803,6 +6849,121 @@ impl SharbhDesktopView {
     ) -> Result<srx_policy::PolicyVerdict, SurfaceError> {
         self.zed_agent
             .authorize_tool_call(tool_name, mutating, self.shell.is_kiosk_tv())
+    }
+
+    /// Records a local history snapshot for the active document.
+    pub fn record_local_history_snapshot(
+        &mut self,
+        label: Option<&str>,
+    ) -> Result<Option<u64>, SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some((rel_path, current_text)) = self.workspace.active_doc.as_ref().map(|d| {
+            let text = d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .unwrap_or_default();
+            (d.rel_path.clone(), text)
+        }) else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let mut used_editor_buf = false;
+        let effective_label = match label.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(l) => l.to_owned(),
+            None => {
+                let raw = self.editor_line_buf.trim();
+                if raw.is_empty() {
+                    "manual snapshot".to_owned()
+                } else {
+                    used_editor_buf = true;
+                    raw.to_owned()
+                }
+            }
+        };
+        let snap_id = self
+            .shell
+            .ide_mut()
+            .buffers
+            .entry(rel_path.clone())
+            .or_insert_with(|| crate::ide::IdeBufferSession::new(rel_path.clone(), &current_text))
+            .record_snapshot_text(effective_label, &current_text);
+        if used_editor_buf {
+            self.editor_line_buf.clear();
+        }
+        self.status_message = match snap_id {
+            Some(id) => format!("Recorded local snapshot #{id} for {rel_path}."),
+            None => "Snapshot skipped: buffer unchanged since last snapshot.".to_owned(),
+        };
+        Ok(snap_id)
+    }
+
+    /// Restores the active document from a local history snapshot ID.
+    pub fn restore_local_history_snapshot(&mut self, snapshot_id: u64) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(rel_path) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone())
+        else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let Some(restored) = self
+            .shell
+            .ide_mut()
+            .buffers
+            .get_mut(&rel_path)
+            .and_then(|b| b.restore_snapshot(snapshot_id))
+        else {
+            return Err(SurfaceError::Platform(format!(
+                "local history snapshot #{snapshot_id} not found"
+            )));
+        };
+        let ln = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.buffer = srx_editor::RopeBuffer::from_str(&restored);
+            doc.dirty = true;
+            doc.refresh_derived();
+            doc.cursor_line = doc.cursor_line.min(doc.line_count().saturating_sub(1));
+            doc.cursor_line.saturating_add(1)
+        } else {
+            1
+        };
+        let _ = self.zed_collab.on_local_edit();
+        let author = UiDeltaAuthor::Human("local-peer".to_owned());
+        let summary = format!("Restored local snapshot #{snapshot_id}");
+        let _ = self
+            .zed_delta
+            .record_edit_op(author.clone(), &rel_path, ln, ln, 0, &summary, false);
+        self.sync_delta_record_op(&author, &rel_path, ln, ln, 0, &summary);
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Restored local snapshot #{snapshot_id} for {rel_path}.");
+        Ok(())
+    }
+
+    /// Spawns a specific Zed workspace task by exact label (trust-gated).
+    pub fn run_zed_task_by_label(&mut self, label: &str) -> Result<(), SurfaceError> {
+        let spawned = self
+            .zed_delta
+            .spawn_task(Some(label), self.shell.is_kiosk_tv())?;
+        self.launch_zed_task_in_terminal(&spawned);
+        Ok(())
+    }
+
+    /// Starts a specific Zed debug configuration by exact label (trust-gated).
+    pub fn start_zed_debug_by_label(&mut self, label: &str) -> Result<(), SurfaceError> {
+        let started = self
+            .zed_delta
+            .start_debug_config(Some(label), self.shell.is_kiosk_tv())?;
+        self.launch_zed_debugger_in_terminal(&started);
+        Ok(())
     }
 
     /// Jumps to the next or previous Git Quick Diff hunk in the active document (read-only).

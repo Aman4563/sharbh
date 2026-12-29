@@ -10301,3 +10301,123 @@ fn zed_phase31_prediction_default_id_mode_toggle_and_agent_panel_policy() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn zed_phase32_local_history_snapshot_restore_and_task_debug_launchers() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p32a-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("note.rs"), "fn v1() {}\n");
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("note.rs").is_ok());
+
+    // 1. Initial snapshot via New buffer is deduplicated on unchanged content.
+    assert!(view.execute_palette_action("history: record snapshot").is_ok());
+    assert!(view.status_message.contains("unchanged"));
+
+    // Edit buffer and record custom-labeled snapshot.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.buffer = srx_editor::RopeBuffer::from_str("fn v2() {}\n");
+        doc.dirty = true;
+    }
+    view.editor_line_buf = "after-v2".to_owned();
+    assert!(view.execute_palette_action("history: record snapshot").is_ok());
+    assert!(view.editor_line_buf.is_empty());
+    assert_eq!(
+        view.shell
+            .ide()
+            .buffers
+            .get("note.rs")
+            .map(|b| b.local_history.len()),
+        Some(2)
+    );
+
+    // Restore latest different snapshot brings back v1, records Delta op, unfollows peer.
+    view.zed_collab.following_peer = Some("peer-x".to_owned());
+    let ops_before = view.zed_delta.ops().len();
+    assert!(view.execute_palette_action("history: restore latest").is_ok());
+    let restored_text = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| {
+            d.buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok()
+        })
+        .unwrap_or_default();
+    assert_eq!(restored_text, "fn v1() {}\n");
+    assert!(view.zed_collab.following_peer.is_none());
+    assert!(view.zed_delta.ops().len() > ops_before);
+    assert!(view.restore_local_history_snapshot(9999).is_err());
+
+    // 2. Per-task and per-debug config launchers enforce trust and exact label.
+    view.zed_delta.tasks.push(crate::zed_delta::UiZedTaskRecord {
+        label: "build-fast".to_owned(),
+        command: "cargo".to_owned(),
+        args: vec!["check".to_owned()],
+        requires_trust: true,
+    });
+    view.zed_delta.debug_configs.push(srx_kit::ZedDebugConfig {
+        label: "debug-bin".to_owned(),
+        adapter: "lldb".to_owned(),
+        request: srx_kit::ZedDebugRequest::Launch,
+        program: Some("target/debug/app".to_owned()),
+        args: Vec::new(),
+        cwd: None,
+        env: std::collections::BTreeMap::new(),
+        build_task: None,
+        stop_on_entry: false,
+        requires_workspace_trust: true,
+    });
+    assert!(view.run_zed_task_by_label("build-fast").is_err());
+    assert!(view.start_zed_debug_by_label("debug-bin").is_err());
+
+    assert!(view.zed_delta.grant_workspace_trust(false).is_ok());
+    assert!(view.run_zed_task_by_label("build-fast").is_ok());
+    assert_eq!(view.zed_delta.last_task_label.as_deref(), Some("build-fast"));
+    assert!(view.start_zed_debug_by_label("debug-bin").is_ok());
+    assert_eq!(view.zed_delta.last_debug_label.as_deref(), Some("debug-bin"));
+    assert!(view.run_zed_task_by_label("missing-task").is_err());
+    assert!(view.start_zed_debug_by_label("missing-debug").is_err());
+
+    // 3. TV kiosk blocks snapshot record/restore and task/debug launchers.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(kiosk.open_workspace_file("note.rs").is_ok());
+    assert!(matches!(
+        kiosk.execute_palette_action("history: record snapshot"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.execute_palette_action("history: restore latest"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.run_zed_task_by_label("build-fast"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.start_zed_debug_by_label("debug-bin"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

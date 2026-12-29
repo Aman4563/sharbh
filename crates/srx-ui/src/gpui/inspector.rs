@@ -3212,6 +3212,132 @@ fn render_agents_body(
                         )
                     }),
             )
+            .when(
+                !kiosk
+                    && (!view.zed_delta.tasks.is_empty()
+                        || !view.zed_delta.debug_configs.is_empty()),
+                |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1()
+                            .children(view.zed_delta.tasks.iter().take(4).enumerate().map(
+                                |(idx, task)| {
+                                    let lbl = task.label.clone();
+                                    let chip_lbl = format!("T: {}", task.label);
+                                    div()
+                                        .id(SharedString::from(format!("insp-zed-task-item-{idx}")))
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_canvas))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.fg_secondary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this.run_zed_task_by_label(&lbl);
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child(chip_lbl)
+                                },
+                            ))
+                            .children(view.zed_delta.debug_configs.iter().take(4).enumerate().map(
+                                |(idx, cfg)| {
+                                    let lbl = cfg.label.clone();
+                                    let chip_lbl = format!("D: {}", cfg.label);
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "insp-zed-debug-item-{idx}"
+                                        )))
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_canvas))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.fg_secondary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this.start_zed_debug_by_label(&lbl);
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child(chip_lbl)
+                                },
+                            )),
+                    )
+                },
+            )
+            .child({
+                let active_rel = view.workspace.active_doc.as_ref().map(|d| d.rel_path.as_str());
+                let (snap_count, recent_snaps): (usize, Vec<(u64, String)>) = active_rel
+                    .and_then(|rel| view.shell.ide().buffers.get(rel))
+                    .map(|b| {
+                        let all = b.local_history.list();
+                        let count = all.len();
+                        let recent = all
+                            .into_iter()
+                            .rev()
+                            .take(3)
+                            .map(|s| (s.id, s.label.clone()))
+                            .collect();
+                        (count, recent)
+                    })
+                    .unwrap_or((0, Vec::new()));
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_color(rgba8(chrome.fg_secondary))
+                                    .child(format!("History: {snap_count} snap(s)")),
+                            )
+                            .when(!kiosk, |el| {
+                                el.child(
+                                    div()
+                                        .id("insp-history-snapshot")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.accent_primary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this
+                                                .execute_palette_action("history: record snapshot");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Snapshot"),
+                                )
+                            }),
+                    )
+                    .children(recent_snaps.into_iter().enumerate().map(|(idx, (sid, lbl))| {
+                        div()
+                            .id(SharedString::from(format!("insp-history-snap-{idx}")))
+                            .px_1()
+                            .rounded(px(chip_r))
+                            .text_color(rgba8(chrome.fg_muted))
+                            .when(!kiosk, |el| {
+                                el.hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let res = this.restore_local_history_snapshot(sid);
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                            })
+                            .child(format!("#{sid} {lbl}"))
+                    }))
+            })
             .child(
                 div()
                     .flex()
