@@ -1,8 +1,8 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
 use crate::core::sim::{
-    BomberMutator, BowlMutator, BreakerMutator, CrossMutator, CycleMutator, DigMutator,
-    DriftMutator, GolfMutator, HockeyMutator, HopMutator, InvadeMutator, LanderMutator,
+    BomberMutator, BowlMutator, BreakerMutator, CrossMutator, CycleMutator, DefendMutator,
+    DigMutator, DriftMutator, GolfMutator, HockeyMutator, HopMutator, InvadeMutator, LanderMutator,
     Match3Mutator, MazeMutator, MeteorMutator, MissileMutator, PinballMutator, PoolMutator,
     RollMutator, RunnerMutator, StackMutator, StarMutator, TankMutator, TowerMutator, ViperMutator,
     VortexMutator, WorldPack,
@@ -117,6 +117,10 @@ impl WorldPack for SharbhWorld {
         "CYBER DIG"
     }
 
+    fn defend_title(self) -> &'static str {
+        "CYBER DEFEND"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -219,6 +223,10 @@ impl WorldPack for SharbhWorld {
 
     fn dig_mutator(self) -> DigMutator {
         DigMutator::CedarSeismic
+    }
+
+    fn defend_mutator(self) -> DefendMutator {
+        DefendMutator::CedarSmart
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -394,6 +402,10 @@ impl WorldPack for SharbhWorld {
 
     fn dig_caption_start(self) -> &'static str {
         "WASD/Arrows tunnel, Space/click pumps harpoon, B triggers Cedar Seismic."
+    }
+
+    fn defend_caption_start(self) -> &'static str {
+        "A/D thrust, W/S altitude, Space/click fires plasma, B triggers Cedar Smart Bomb."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {
