@@ -4752,6 +4752,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v8.30.1
     last_polled_at: 2026-12-20
+  - slug: gitsign
+    name: Sigstore Gitsign
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE file verified directly; GitHub reported NOASSERTION)"
+    dossier_path: dossiers/gitsign/README.md
+    local_checkout: null
+    upstream_repo: sigstore/gitsign
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: gitui
     name: gitui
     track: "Section 16A. Collaboration, Native VCS/Git 3.0, Indexing & Open Protocols"
@@ -6432,6 +6444,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: knative-eventing
+    name: Knative Eventing
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/knative-eventing/README.md
+    local_checkout: null
+    upstream_repo: knative/eventing
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: ko
     name: ko
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -7368,6 +7392,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: 2026-12-20
+  - slug: llm-d
+    name: llm-d
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/llm-d/README.md
+    local_checkout: null
+    upstream_repo: llm-d/llm-d
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: llmfit
     name: llmfit
     track: Section 8A. Local LLM Inference Engines
@@ -9288,6 +9324,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: opentelemetry-ebpf-instrumentation
+    name: OpenTelemetry eBPF Instrumentation (OBI)
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and bpf/common/common.h SPDX-License-Identifier: Apache-2.0 verified)"
+    dossier_path: dossiers/opentelemetry-ebpf-instrumentation/README.md
+    local_checkout: null
+    upstream_repo: open-telemetry/opentelemetry-ebpf-instrumentation
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: opentelemetry-genai
     name: OpenTelemetry GenAI
     track: "Section 9. Observability, Tracing, Evals & MCP/LLM Gateways (Domain A)"
@@ -9956,6 +10004,18 @@ sources:
     dossier_path: dossiers/polars/README.md
     local_checkout: null
     upstream_repo: pola-rs/polars
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: policy-controller
+    name: Sigstore Policy Controller
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE file verified directly; GitHub reported NOASSERTION)"
+    dossier_path: dossiers/policy-controller/README.md
+    local_checkout: null
+    upstream_repo: sigstore/policy-controller
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -10884,6 +10944,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v0.22.0
     last_polled_at: 2026-12-20
+  - slug: scheduler-plugins
+    name: Kubernetes Scheduler Plugins
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/scheduler-plugins/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/scheduler-plugins
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: scion
     name: Scion
     track: "Section 5. Cloud ADEs, Sandboxes & Local OS Isolation Primitives"
@@ -11084,6 +11156,18 @@ sources:
     dossier_path: dossiers/security-benchmarks/README.md
     local_checkout: null
     upstream_repo: meta-llama/purplellama
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: security-profiles-operator
+    name: Security Profiles Operator
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified; note recorder.bpf.c / .o artifacts stay strictly out-of-process)"
+    dossier_path: dossiers/security-profiles-operator/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-sigs/security-profiles-operator
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -11604,6 +11688,18 @@ sources:
     last_checked_ref: null
     last_release_tag: "@browserbasehq/stagehand@3.7.5"
     last_polled_at: 2026-12-20
+  - slug: stargz-snapshotter
+    name: Stargz Snapshotter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/stargz-snapshotter/README.md
+    local_checkout: null
+    upstream_repo: containerd/stargz-snapshotter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: starrocks
     name: StarRocks
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -132581,6 +132677,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a0187093c0846b49
+  - id: FEAT-GITSIGN-001
+    kind: feature
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Keyless Git commit signing (main.go, cmd/)"
+    summary: Replaces long-lived GPG/SSH keys with ephemeral OIDC-bound X.509 certificates issued by Fulcio for Git commit and tag signatures.
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L39
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f3269fbd866bb35
+  - id: FEAT-GITSIGN-002
+    kind: feature
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Fulcio CA integration (github.com/sigstore/fulcio v1.10.2)
+    summary: Requests short-lived signing certificates tying developer OIDC identity to commit timestamps.
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L40
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3c3cba19621e599a
+  - id: FEAT-GITSIGN-003
+    kind: feature
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Rekor transparency logging (github.com/sigstore/rekor v1.6.5)
+    summary: Records signed commit artifacts inside Rekor transparency logs for auditable non-repudiation.
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L41
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c90750a5bd7ee27f
+  - id: FEAT-GITSIGN-004
+    kind: feature
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Sigstore Go verifier (github.com/sigstore/sigstore-go v1.4.1, cosign/v3 v3.1.6)"
+    summary: Uses current sigstore-go and cosign/v3 cryptographic verification libraries with local TUF trust roots.
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L42
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bfa8ef6262973418
+  - id: FEAT-GITSIGN-005
+    kind: feature
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Git object handling (github.com/go-git/go-git/v5 v5.19.4)
+    summary: Parses commit objects and verification bytes cleanly in pure Go (go 1.27.4).
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L43
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 54f4e369d8ba58ae
+  - id: FEAT-GITSIGN-006
+    kind: feature
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "System keyring credential caching (#865, v0.18.0)"
+    summary: "Caches ephemeral private keys and Fulcio cert chains inside the OS keyring via gitsign.credentialCacheMode=system or GITSIGN_CREDENTIAL_CACHE_MODE=system, eliminating the socket..."
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L44
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5775fb113babf656
+  - id: FEAT-GITSIGN-007
+    kind: feature
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Commit-byte normalization fix (GHSA-7rmh-48mx-2vwc, CVE-2026-44309, v0.16.0)"
+    summary: Stopped gitsign verify from accepting signatures over go-git-normalized bytes that enabled trust confusion on malformed commits.
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L45
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31e286e7b5832914
+  - id: FEAT-GITSIGN-008
+    kind: feature
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Terminal and Multiplexer
+    title: "Empty-PKCS7 panic fix (GHSA-7c37-gx6w-8vc5, CVE-2026-44310, v0.15.0)"
+    summary: Fixed gitsign --verify panicking on empty-certificate PKCS7 inputs and exiting 0 to bypass exit-code callers.
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L46
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 38a7f3646f98e134
+  - id: FEAT-GITSIGN-009
+    kind: feature
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Historical Rekor/TUF fixes (CVE-2024-51746, CVE-2023-47122)"
+    summary: Fixed incorrect Rekor entry matching (0.11.0) and API-fetched public keys replacing local TUF clients (v0.8.0).
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L47
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 12ad915b70fed0d9
+  - id: FEAT-GITSIGN-010
+    kind: feature
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Library & docs layout (internal/, pkg/, docs/)"
+    summary: Separates reusable verification packages (pkg/) and internal helpers (internal/) from CLI entrypoints.
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L48
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d05d7189478c698e
+  - id: FEAT-GITSIGN-011
+    kind: feature
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps direct SSH commit signing natively and classifies Apache-2.0 Gitsign strictly as an optional external keyless-signing Interop CLI gated at >= v0.16.0 (prefer v0.18....
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L49
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6c8df106d13b9436
+  - id: FEAT-GITSIGN-012
+    kind: feature
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active Apache-2.0 keyless Git signing CLI (1,145 stars, 96 forks, v0.18.0) tracking go ..."
+    summary: "Active Apache-2.0 keyless Git signing CLI (1,145 stars, 96 forks, v0.18.0) tracking go 1.27.4, sigstore-go v1.4.1, cosign/v3 v3.1.6, fulcio v1.10.2, rekor v1.6.5, and daemonless..."
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L200
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c16550b179055849
   - id: FEAT-GITUI-001
     kind: feature
     source_slug: gitui
@@ -171281,6 +171617,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f5a134edb4afb09f
+  - id: FEAT-KNATIVE-EVENTING-001
+    kind: feature
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: CloudEvents native routing (github.com/cloudevents/sdk-go/v2 v2.16.1)
+    summary: "Standardizes event ingestion, broker dispatch, and trigger delivery across Kubernetes workloads using CloudEvents v2 envelopes."
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 19bbdec06bebf5f1
+  - id: FEAT-KNATIVE-EVENTING-002
+    kind: feature
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "OpenTelemetry tracing (sdk-go/observability/opentelemetry/v2 v2.16.1, go.opentelemetry...."
+    summary: "Propagates distributed trace context across asynchronous event hops, brokers, and sinks."
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fc0fb901f22eebd8
+  - id: FEAT-KNATIVE-EVENTING-003
+    kind: feature
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Event filtering expressions (sdk-go/sql/v2)
+    summary: Evaluates CESQL filter predicates to route matching CloudEvents to subscribed consumers.
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a1a6c8e70f09f8d9
+  - id: FEAT-KNATIVE-EVENTING-004
+    kind: feature
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Protocol adapters (sdk-go/protocol/mqtt_paho/v2)
+    summary: Supports alternative messaging protocol bindings alongside HTTP event delivery.
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3ce9cdae21c7af70
+  - id: FEAT-KNATIVE-EVENTING-005
+    kind: feature
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shared Knative foundation (knative.dev/pkg)
+    summary: "Reuses controller scaffolding, webhook helpers, and leader-election utilities aligned with knative/serving."
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9aeeb7d1d8a4151d
+  - id: FEAT-KNATIVE-EVENTING-006
+    kind: feature
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes API alignment (k8s.io/api v0.36.8, k8s.io/client-go v0.36.8)"
+    summary: "Reconciles Brokers, Triggers, Channels, and Subscriptions on current Kubernetes v0.36.8 client libraries."
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d7310c169421e426
+  - id: FEAT-KNATIVE-EVENTING-007
+    kind: feature
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Control-plane binaries (cmd/, pkg/)"
+    summary: Separates executable controllers and dispatchers (cmd/) from reusable API/reconciliation packages (pkg/).
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d53530a0d96406c0
+  - id: FEAT-KNATIVE-EVENTING-008
+    kind: feature
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Declarative manifests (config/)
+    summary: "Bundles CRD definitions, RBAC policies, and broker/channel installation YAML."
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cd691fdc907956fa
+  - id: FEAT-KNATIVE-EVENTING-009
+    kind: feature
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dual-branch patch cadence (knative-v1.24.1, knative-v1.23.2)"
+    summary: Ships coordinated dependency updates (#9626) simultaneously across active minor release trains.
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2942540ed7642d1
+  - id: FEAT-KNATIVE-EVENTING-010
+    kind: feature
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Security governance (SECURITY.md)
+    summary: Maintains CNCF Knative vulnerability disclosure instructions with 0 active advisories on go 1.26.0.
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9a93165f39b38443
+  - id: FEAT-KNATIVE-EVENTING-011
+    kind: feature
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and treats Apache-2.0 knative/eventing strictly as an optional external Kubernetes event-mesh Interop platform (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aefee263c1c381b8
+  - id: FEAT-KNATIVE-EVENTING-012
+    kind: feature
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Mature Apache-2.0 CNCF event-routing runtime (1,565 stars, 645 forks, knative-v1.24.1) ..."
+    summary: "Mature Apache-2.0 CNCF event-routing runtime (1,565 stars, 645 forks, knative-v1.24.1) built on cloudevents/sdk-go/v2 v2.16.1, go.opentelemetry.io/otel v1.47.0, k8s.io v0.36.8, ..."
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d2c12aaf628844e4
   - id: FEAT-KO-001
     kind: feature
     source_slug: ko
@@ -192101,6 +192677,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 178b0608e7d0915a
+  - id: FEAT-LLM-D-001
+    kind: feature
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Distributed LLM inference umbrella (COMPONENTS.md, proposals/)"
+    summary: "Coordinates router, batch gateway, scheduler, and serving components for multi-accelerator Kubernetes inference fleets."
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L39
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 48bf6a72f9bfb400
+  - id: FEAT-LLM-D-002
+    kind: feature
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Endpoint Picker & router flow control (github.com/llm-d/llm-d-router)
+    summary: Routes inference requests with fairer per-flow queue bounds tracked by count and bytes (v1.1.0).
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L40
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8b8014eaa1e47487
+  - id: FEAT-LLM-D-003
+    kind: feature
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Explicit backpressure signaling (Retry-After)
+    summary: Returns Retry-After headers on capacity rejections so saturated fleets behave predictably under load (v1.1.0).
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L41
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8504e3d61008139b
+  - id: FEAT-LLM-D-004
+    kind: feature
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Active-active routing progression (v1.1.0)
+    summary: Adds initial building blocks toward active-active inference routing across clusters and replicas.
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L42
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 402ebc7cb6b47f80
+  - id: FEAT-LLM-D-005
+    kind: feature
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Batch gateway API (github.com/llm-d/llm-d-batch-gateway)
+    summary: Handles asynchronous file and batch inference jobs; legacy github.com/llm-d-incubation/batch-gateway (<= 0.2.0) remains unpatched.
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L43
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4e3a4743e3ad74ef
+  - id: FEAT-LLM-D-006
+    kind: feature
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Critical batch auth fix (GHSA-7g8c-7633-fqhp, 1.1.0)"
+    summary: "Closed unauthenticated file and batch operations affecting llm-d-batch-gateway >= 0.3.0, < 1.1.0."
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L44
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7aa9110a19952a83
+  - id: FEAT-LLM-D-007
+    kind: feature
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "EPP DoS and crash fixes (GHSA-q67q-rhch-qvhc, GHSA-5xfj-g3gh-h2jh)"
+    summary: "Patched request-header crashes, unbounded model-name metric labels, and request-body OOM kills inside llm-d-router (1.1.0-rc.1)."
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L45
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9158845dd86aa773
+  - id: FEAT-LLM-D-008
+    kind: feature
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "EPP SSRF scrape fix (GHSA-7gm2-g83j-3h8h, 1.1.0-rc.1)"
+    summary: Stopped EPP metrics scrapes from following pod-chosen redirects without response-size limits.
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L46
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d855b5509daae608
+  - id: FEAT-LLM-D-009
+    kind: feature
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CI workflow hardening (GHSA-4g59-xc5f-pgj2, GHSA-c65p-fmgq-678h)"
+    summary: Fixed .github/workflows build-approval gate bypasses and PR-head authorization checks for /test-nightly (1.1.0).
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L47
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: caf41ecbd2e90b64
+  - id: FEAT-LLM-D-010
+    kind: feature
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Operational packaging (docker/, guides/, release/, helpers/, hooks/, scripts/)"
+    summary: "Bundles deployment guides for clusters, accelerators, and agentic workloads plus formal THREAT-MODEL.md documentation."
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L48
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4e72d6ceba530c8d
+  - id: FEAT-LLM-D-011
+    kind: feature
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 llm-d strictly as an optional external cluster-inference Interop target gated at >= v1.1.0 (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L49
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eec0d9771be33919
+  - id: FEAT-LLM-D-012
+    kind: feature
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "High-velocity Apache-2.0 distributed LLM inference project (5,562 stars, 1,028 forks, v..."
+    summary: "High-velocity Apache-2.0 distributed LLM inference project (5,562 stars, 1,028 forks, v1.1.0 with 192 PRs and 44 new contributors) shipping per-flow queue bounds, Retry-After ba..."
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L202
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3cb098077989cc7b
   - id: FEAT-LLMFIT-001
     kind: feature
     source_slug: llmfit
@@ -240381,6 +241197,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 9b5e0276a71645ce
+  - id: FEAT-OPENTELEMETRY-EBPF-INSTRUMENTATION-001
+    kind: feature
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Zero-code eBPF auto-instrumentation (bpf/, bpfcore/, generictracer/)"
+    summary: Attaches CO-RE eBPF probes to Linux processes to capture OpenTelemetry traces and metrics without modifying application source code.
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1ec0aaea787bba1d
+  - id: FEAT-OPENTELEMETRY-EBPF-INSTRUMENTATION-002
+    kind: feature
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Pure Apache-2.0 BPF header verification (bpf/common/common.h)
+    summary: "Explicitly declares SPDX-License-Identifier: Apache-2.0, matching the permissive root LICENSE."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a750181a3cb3ef37
+  - id: FEAT-OPENTELEMETRY-EBPF-INSTRUMENTATION-003
+    kind: feature
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go eBPF loader (github.com/cilium/ebpf v0.22.0)
+    summary: "Manages probe attachment, ring buffers, and BPF maps from Go (go 1.26.0, toolchain go1.27.4)."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 32e18bcc83ad843f
+  - id: FEAT-OPENTELEMETRY-EBPF-INSTRUMENTATION-004
+    kind: feature
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "OpenTelemetry SDK & receiver (go.opentelemetry.io/otel v1.48.0, receiver v0.15.3)"
+    summary: Emits OTLP signals aligned with otel v1.48.0 and synchronized receiver v0.15.3 (#4553).
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f4995029077962dd
+  - id: FEAT-OPENTELEMETRY-EBPF-INSTRUMENTATION-005
+    kind: feature
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes metadata enrichment (k8s.io/api v0.37.2, controller-runtime v0.25.3)"
+    summary: Correlates captured network spans with Pods and Services using current k8s.io/client-go v0.37.2.
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ecaf62d50683d3eb
+  - id: FEAT-OPENTELEMETRY-EBPF-INSTRUMENTATION-006
+    kind: feature
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Legacy glob isolation (v1.0.1, #4548)"
+    summary: Isolated legacy glob matching paths cleanly in the v1.0.1 GA patch release.
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31f7b937fa612525
+  - id: FEAT-OPENTELEMETRY-EBPF-INSTRUMENTATION-007
+    kind: feature
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Privileged Java injection fix (GHSA-8gmg-3w2q-65f4, CVE-2026-41433, v0.8.0)"
+    summary: "Remediated arbitrary host file overwrite via untrusted TMPDIR during privileged Java agent injection (>= v0.4.0, < v0.8.0)."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3c2f2dfc0ebc64c5
+  - id: FEAT-OPENTELEMETRY-EBPF-INSTRUMENTATION-008
+    kind: feature
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Database parser crash fixes (CVE-2026-45678, CVE-2026-45685, CVE-2026-45686, v0.9.0)"
+    summary: "Patched three [high] crashes in Postgres BIND parsing, MongoDB wire parsing, and Memcached payload length handling."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a3e2c479bac3a8bf
+  - id: FEAT-OPENTELEMETRY-EBPF-INSTRUMENTATION-009
+    kind: feature
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "ELF, buffer, and map fixes (CVE-2026-45676, 45680, 45681, 45682, 45684, v0.9.0)"
+    summary: "Patched fastelf crash, unbounded BPF metrics replay CPU DoS, 256-byte vs 8KB CPU-mismatch buffer, CappedConcurrentHashMap leak, and log enricher writev overread/overwrite."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98e802bb7595be82
+  - id: FEAT-OPENTELEMETRY-EBPF-INSTRUMENTATION-010
+    kind: feature
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Span & kernel disclosure fixes (CVE-2026-45679, CVE-2026-45683, v0.9.0)"
+    summary: "Patched Redis error text leakage into span status ([medium]) and Java TLS ioctl kprobe kernel memory disclosure ([low])."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f88071ef7679ec10
+  - id: FEAT-OPENTELEMETRY-EBPF-INSTRUMENTATION-011
+    kind: feature
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 OBI strictly as an optional external Linux eBPF telemetry Interop agent hard-gated at >= v0.9.0 (prefer GA v1.0...
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ddec39a389390fc5
+  - id: FEAT-OPENTELEMETRY-EBPF-INSTRUMENTATION-012
+    kind: feature
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active Apache-2.0 CNCF OpenTelemetry GA agent (659 stars, 266 forks, v1.0.1, pushed 202..."
+    summary: "Active Apache-2.0 CNCF OpenTelemetry GA agent (659 stars, 266 forks, v1.0.1, pushed 2026-12-29) shipping Apache-2.0 eBPF headers (bpf/common/common.h), cilium/ebpf v0.22.0, otel..."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dcb6604a421fb878
   - id: FEAT-OPENTELEMETRY-GENAI-001
     kind: feature
     source_slug: opentelemetry-genai
@@ -257301,6 +258357,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 9aa922a67db9ae06
+  - id: FEAT-POLICY-CONTROLLER-001
+    kind: feature
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes admission webhook (cmd/, config/)"
+    summary: "Intercepts Pod, Deployment, and workload creation requests to verify container image signatures and attestations before scheduling."
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 32301e8e1aa9f252
+  - id: FEAT-POLICY-CONTROLLER-002
+    kind: feature
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Declarative policy CRDs (pkg/, internal/)"
+    summary: "Evaluates ClusterImagePolicy rules specifying allowed keyless OIDC issuers, KMS keys, and attestation predicates."
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4d1af774a33dfc05
+  - id: FEAT-POLICY-CONTROLLER-003
+    kind: feature
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Cosign verification engine (github.com/sigstore/cosign/v3 v3.1.3)
+    summary: "Verifies OCI image signatures, SBOMs, and provenance attestations using cosign/v3."
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: acb5024db8760d07
+  - id: FEAT-POLICY-CONTROLLER-004
+    kind: feature
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Sigstore Go & delegation-aware TUF (github.com/sigstore/sigstore-go v1.2.2, #1947)"
+    summary: Updated v0.15.1 to use the sigstore-go TUF client for delegation-aware target retrieval.
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bbc81c6445b11577
+  - id: FEAT-POLICY-CONTROLLER-005
+    kind: feature
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Rekor transparency verification (github.com/sigstore/rekor v1.5.3)
+    summary: Checks inclusion proofs against configured Rekor transparency logs during admission.
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 06f0418f175568f8
+  - id: FEAT-POLICY-CONTROLLER-006
+    kind: feature
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Knative controller scaffolding (knative.dev/pkg)
+    summary: "Reuses webhook lifecycle, certificate rotation, and reconciliation helpers from knative.dev/pkg."
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5161592b36a59537
+  - id: FEAT-POLICY-CONTROLLER-007
+    kind: feature
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes API alignment (k8s.io/api v0.36.5, k8s.io/client-go v0.36.5)"
+    summary: Targets current Kubernetes admission API contracts alongside go 1.27.3.
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c8c5f62c3a411e7e
+  - id: FEAT-POLICY-CONTROLLER-008
+    kind: feature
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Historical attestation bypass fix (GHSA-739f-hw6h-7wq8, CVE-2022-35930, 0.2.1)"
+    summary: Closed attestation-verification bypass vulnerability affecting <= 0.2.0.
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0739a2f1c839e696
+  - id: FEAT-POLICY-CONTROLLER-009
+    kind: feature
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: CI dependency hygiene (#1953)
+    summary: Tracks ongoing action/dependency bumps across v0.15.1 and main (pushed 2026-12-28).
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0fe2e22d916970f0
+  - id: FEAT-POLICY-CONTROLLER-010
+    kind: feature
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Documentation layout (docs/)
+    summary: Publishes admission policy configuration examples and deployment notes.
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7367dfd22236b1c3
+  - id: FEAT-POLICY-CONTROLLER-011
+    kind: feature
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and treats Apache-2.0 policy-controller strictly as an optional external Kubernetes admission Interop webhook pinned at >= v0.15.1 (ADR-0...
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7e9194baafaed9c6
+  - id: FEAT-POLICY-CONTROLLER-012
+    kind: feature
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Focused Apache-2.0 Sigstore admission controller (186 stars, 87 forks, v0.15.1, active ..."
+    summary: "Focused Apache-2.0 Sigstore admission controller (186 stars, 87 forks, v0.15.1, active main pushed 2026-12-28) integrating cosign/v3 v3.1.3, sigstore-go v1.2.2 delegation-aware ..."
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L200
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 823be3e5a64d555d
   - id: FEAT-POPEYE-001
     kind: feature
     source_slug: popeye
@@ -279901,6 +281197,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: bcb644ef492c41af
+  - id: FEAT-SCHEDULER-PLUGINS-001
+    kind: feature
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Out-of-tree Scheduling Framework plugins (pkg/)
+    summary: "Extends kube-scheduler with coscheduling, capacity scheduling, load-aware, and NodeResourceTopology (nrt) plugins without forking Kubernetes core."
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8f3529ec8b477b2e
+  - id: FEAT-SCHEDULER-PLUGINS-002
+    kind: feature
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Custom scheduling APIs (apis/)
+    summary: Defines Kubernetes CRDs backing plugin policies such as PodGroup and topology constraints.
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 343778ecfbd076ec
+  - id: FEAT-SCHEDULER-PLUGINS-003
+    kind: feature
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Scheduler & controller entrypoints (cmd/)
+    summary: Packages the extended scheduler binary alongside companion reconciliation controllers.
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 766811c7757f7627
+  - id: FEAT-SCHEDULER-PLUGINS-004
+    kind: feature
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Deployment manifests & Helm configs (config/)
+    summary: "Supplies installable manifests, RBAC, and Helm chart defaults (#1009, #1010)."
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 819526cf20a621f5
+  - id: FEAT-SCHEDULER-PLUGINS-005
+    kind: feature
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes API alignment (k8s.io/api v0.37.4, k8s.io/client-go v0.37.4)"
+    summary: Tracks fresh Kubernetes client and API libraries on master alongside go 1.26.0.
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: db14dd1349b099d9
+  - id: FEAT-SCHEDULER-PLUGINS-006
+    kind: feature
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Controller runtime foundation (sigs.k8s.io/controller-runtime v0.25.3)
+    summary: Reconciles scheduling CRDs using standard controller-runtime v0.25.3 loops.
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8e2ce2a17a96a7a4
+  - id: FEAT-SCHEDULER-PLUGINS-007
+    kind: feature
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes v1.36 release alignment (v0.36.8, #1011)"
+    summary: Upgraded v0.36.8 dependencies to Kubernetes v1.36 so scheduler extensions match target control planes.
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aba39df2ac191fe5
+  - id: FEAT-SCHEDULER-PLUGINS-008
+    kind: feature
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Stale chart default fix (#1010, #1009)"
+    summary: Fixed stale controller image defaults in the chart config table (#1010) and updated the Helm chart index (#1009).
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 227a984f6828d97c
+  - id: FEAT-SCHEDULER-PLUGINS-009
+    kind: feature
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "NodeResourceTopology init-container preemption (nrt, v0.36.8)"
+    summary: Updated nrt preemption logic to account accurately for init-container resource requests.
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 82bf6e6888fbef65
+  - id: FEAT-SCHEDULER-PLUGINS-010
+    kind: feature
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: SIG governance (SECURITY_CONTACTS)
+    summary: Maintains official kubernetes-sigs ownership with 10 open issues and 625 forks.
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6978be643e9bd933
+  - id: FEAT-SCHEDULER-PLUGINS-011
+    kind: feature
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and treats Apache-2.0 scheduler-plugins strictly as an optional external Kubernetes scheduling Interop extension (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d2b117b6d8d54673
+  - id: FEAT-SCHEDULER-PLUGINS-012
+    kind: feature
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active Apache-2.0 SIG Scheduling suite (1,334 stars, 625 forks, 10 open issues, v0.36.8..."
+    summary: "Active Apache-2.0 SIG Scheduling suite (1,334 stars, 625 forks, 10 open issues, v0.36.8) aligned with Kubernetes v1.36 (#1011), k8s.io v0.37.4 on master, controller-runtime v0.2..."
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: edd8b061de412158
   - id: FEAT-SCION-001
     kind: feature
     source_slug: scion
@@ -284421,6 +285957,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: da0ec37ad63f1b1c
+  - id: FEAT-SECURITY-PROFILES-OPERATOR-001
+    kind: feature
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-LSM Kubernetes operator (api/, cmd/, deploy/)"
+    summary: "Distributes and reconciles SeccompProfile, SELinux, and AppArmor policies consistently across cluster worker nodes."
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 385014ac0f2d93a3
+  - id: FEAT-SECURITY-PROFILES-OPERATOR-002
+    kind: feature
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: eBPF syscall recorder (internal/pkg/daemon/bpfrecorder/bpf/recorder.bpf.c)
+    summary: "Captures workload syscall activity inside node daemons using prebuilt CO-RE artifacts (recorder.bpf.o.amd64, recorder.bpf.o.arm64, bpf_d_path_tetragon.h)."
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6eac392c3af667b3
+  - id: FEAT-SECURITY-PROFILES-OPERATOR-003
+    kind: feature
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Local recording helper (spoc)
+    summary: Provides CLI profile recording and inspection utilities patched alongside the Helm chart in v1.1.3.
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3004316b254d00ac
+  - id: FEAT-SECURITY-PROFILES-OPERATOR-004
+    kind: feature
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Log and JSON enrichers (internal/)
+    summary: "Enriches audit logs into structured policy recordings; status reporting fixed in v1.1.3 across recordings, bindings, and SPOD."
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2af4d0f38fbad100
+  - id: FEAT-SECURITY-PROFILES-OPERATOR-005
+    kind: feature
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "OCI profile distribution (github.com/opencontainers/image-spec v1.1.1, runc v1.6.0)"
+    summary: Packages security profiles as OCI artifacts and records seccomp base profiles against runc v1.6.0 and runtime-spec v1.3.0.
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3d76dd787703c3f7
+  - id: FEAT-SECURITY-PROFILES-OPERATOR-006
+    kind: feature
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Sigstore profile signing (github.com/sigstore/sigstore-go v1.4.1, rekor v1.6.5)"
+    summary: Supports cryptographically verifying signed security profile artifacts fetched from registries.
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e7b4417ee67cff9c
+  - id: FEAT-SECURITY-PROFILES-OPERATOR-007
+    kind: feature
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Current Go & Kubernetes baseline (go 1.27.0, toolchain go1.27.5, k8s.io/api v0.37.4)"
+    summary: Tracks fresh k8s.io/client-go v0.37.4 and Go security releases.
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c6baf070be5f55bb
+  - id: FEAT-SECURITY-PROFILES-OPERATOR-008
+    kind: feature
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Image scan remediation (v1.1.3, #3683)"
+    summary: Rebuilt with Go 1.27.4 and OpenTelemetry v1.47.0 to fix CVE-2026-97054 and CVE-2026-128085 flagged in v1.1.2 image scans.
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a3508da7a7e39f5d
+  - id: FEAT-SECURITY-PROFILES-OPERATOR-009
+    kind: feature
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Enterprise container builds (Dockerfile.ubi)
+    summary: Ships UBI-based container definitions supporting regulated Linux distributions.
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9109e944749fb758
+  - id: FEAT-SECURITY-PROFILES-OPERATOR-010
+    kind: feature
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Governance & alias continuity (SECURITY.md, SECURITY_CONTACTS, kubernetes-sigs/seccomp-..."
+    summary: Maintains strong Kubernetes SIG security hygiene with only 6 open issues after evolving from seccomp-operator.
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d559384b2b1c8ebb
+  - id: FEAT-SECURITY-PROFILES-OPERATOR-011
+    kind: feature
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh uses pure-Rust landlock/seccompiler natively for local sandboxing and treats Apache-2.0 security-profiles-operator strictly as an optional external Kubernetes LSM Interop...
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3736806b5a2a464b
+  - id: FEAT-SECURITY-PROFILES-OPERATOR-012
+    kind: feature
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active Apache-2.0 SIG Security operator (890 stars, 145 forks, 6 open issues, v1.1.3) a..."
+    summary: "Active Apache-2.0 SIG Security operator (890 stars, 145 forks, 6 open issues, v1.1.3) aligning k8s.io v0.37.4, go 1.27.5, runc v1.6.0, sigstore-go v1.4.1, spoc, Dockerfile.ubi, ..."
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 047e728d067a77f9
   - id: FEAT-SEMGREP-001
     kind: feature
     source_slug: semgrep
@@ -296901,6 +298677,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: b138091ba93fe7a1
+  - id: FEAT-STARGZ-SNAPSHOTTER-001
+    kind: feature
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Lazy-pulling snapshotter (github.com/containerd/containerd/v2 v2.4.2)
+    summary: Mounts remote estargz container image layers over FUSE on demand so containers start before downloading entire image tarballs.
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 709aeb53b4d4621a
+  - id: FEAT-STARGZ-SNAPSHOTTER-002
+    kind: feature
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "OCI image alignment (github.com/opencontainers/image-spec v1.1.1, go-digest v1.0.0)"
+    summary: Preserves standard OCI digest verification and image-spec compatibility while indexing seekable tar entries.
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f198c785ace5c231
+  - id: FEAT-STARGZ-SNAPSHOTTER-003
+    kind: feature
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Kubernetes CRI integration (k8s.io/api v0.37.3, k8s.io/client-go v0.37.3)"
+    summary: Integrates node-level CRI image pulling and secret resolution with current Kubernetes API libraries.
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4235d5e22bb9e15f
+  - id: FEAT-STARGZ-SNAPSHOTTER-004
+    kind: feature
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Decoupled fusemanager (#2411)
+    summary: Removed direct logrus imports inside fusemanager in v0.19.1 to slim down logging coupling.
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 485b8dc2dd1b9c4f
+  - id: FEAT-STARGZ-SNAPSHOTTER-005
+    kind: feature
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Hardened verifier separation (#2418, #2422)"
+    summary: Separated verifier packages to cut import dependencies and fixed hang issues inside v0.19.1.
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d2071d7bda309c52
+  - id: FEAT-STARGZ-SNAPSHOTTER-006
+    kind: feature
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Moved analyzer module (cmd/, #2410, #2409)"
+    summary: Relocated analyzer into the cmd module and replaced ctr signal helpers with local implementations.
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ce4e67b359b3cee1
+  - id: FEAT-STARGZ-SNAPSHOTTER-007
+    kind: feature
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Windows IPC dependency bump (github.com/Microsoft/go-winio v0.6.3, #2412)"
+    summary: Updated go-winio to v0.6.3 in v0.19.1 alongside go 1.26.6.
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b199829d48ac3014
+  - id: FEAT-STARGZ-SNAPSHOTTER-008
+    kind: feature
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "High cache-poisoning fix (GHSA-6j84-h5gg-w3gr, CVE-2026-77395, 0.19.0)"
+    summary: Remediated snapshot cache poisoning enabling cross-container command execution on shared containerd CRI nodes.
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 63b658e66781b16f
+  - id: FEAT-STARGZ-SNAPSHOTTER-009
+    kind: feature
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Decoder stack-overflow fix (GHSA-6q59-3mx3-jpgq, CVE-2026-71482, 0.19.0)"
+    summary: Fixed cyclic hardlink recursion that caused stack overflows inside the estargz decoder.
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2b94265cbf26f8e0
+  - id: FEAT-STARGZ-SNAPSHOTTER-010
+    kind: feature
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Documentation and packaging (docs/, Dockerfile, MAINTAINERS)"
+    summary: "Publishes container deployment guidance, build Dockerfile, and CNCF containerd maintainer list."
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 060fb3b2a7d7cf10
+  - id: FEAT-STARGZ-SNAPSHOTTER-011
+    kind: feature
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and treats Apache-2.0 stargz-snapshotter strictly as an optional external containerd snapshotter Interop target gated at >= v0.19.0 (pref...
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 34c010d667078002
+  - id: FEAT-STARGZ-SNAPSHOTTER-012
+    kind: feature
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Proven Apache-2.0 CNCF containerd lazy-pull snapshotter (1,610 stars, 169 forks, v0.19...."
+    summary: "Proven Apache-2.0 CNCF containerd lazy-pull snapshotter (1,610 stars, 169 forks, v0.19.1) aligned with containerd/v2 v2.4.2, k8s.io v0.37.3, image-spec v1.1.1, verifier hang fix..."
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L200
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bfd5fc302435bd6d
   - id: FEAT-STARROCKS-001
     kind: feature
     source_slug: starrocks
@@ -407901,6 +409917,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked upstream Foundation or Interop failure mode to guard in Sharbh wrapper.
     fingerprint: 50e401b554f70959
+  - id: PAIN-GITSIGN-001
+    kind: pain-point
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Keyless convenience vs. online dependency
+    summary: "Removes static GPG key management, yet requires reachable OIDC/Fulcio/Rekor endpoints during signing and online/offline transparency bundles during verification."
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L107
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 330079f406db36bd
+  - id: PAIN-GITSIGN-002
+    kind: pain-point
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: History of subtle verification bugs
+    summary: Four distinct verification advisories underscore the need to pin >= v0.16.0 and prefer simpler native SSH signing for local maintainer workflows.
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L108
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e851419ce1abc12b
+  - id: PAIN-GITSIGN-003
+    kind: pain-point
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust workspace (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L109
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a9379184e9fe2e08
+  - id: PAIN-GITSIGN-004
+    kind: pain-point
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Accepting exit code 0 after a verifier panic (CVE-2026-44310).
+    summary: Accepting exit code 0 after a verifier panic (CVE-2026-44310).
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L210
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7bc403dbf3b9c53a
+  - id: PAIN-GITSIGN-005
+    kind: pain-point
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Verifying normalized parser bytes instead of raw canonical Git commit bytes (CVE-2026-4...
+    summary: Verifying normalized parser bytes instead of raw canonical Git commit bytes (CVE-2026-44309).
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L211
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9de65a87b66cee8e
+  - id: PAIN-GITSIGN-006
+    kind: pain-point
+    source_slug: gitsign
+    source_name: Sigstore Gitsign
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Fetching Rekor verification keys directly from API endpoints instead of local TUF roots...
+    summary: Fetching Rekor verification keys directly from API endpoints instead of local TUF roots (CVE-2023-47122).
+    origin: dossier
+    origin_ref: dossiers/gitsign/README.md#L212
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 34731ebe213cd75b
   - id: PAIN-GITUI-001
     kind: pain-point
     source_slug: gitui
@@ -409170,7 +411306,7 @@ items:
     title: Opaque dynamic quota pools with unpublished token limits and custom-agent multipliers.
     summary: Opaque dynamic quota pools with unpublished token limits and custom-agent multipliers.
     origin: dossier
-    origin_ref: dossiers/google-antigravity/README.md#L220
+    origin_ref: dossiers/google-antigravity/README.md#L221
     sharbh_owner: srx-sandbox
     sharbh_spec: specs/agent.md
     status: approved
@@ -409190,7 +411326,7 @@ items:
     title: Mandatory personal or Google Cloud account authentication for core local workflows.
     summary: Mandatory personal or Google Cloud account authentication for core local workflows.
     origin: dossier
-    origin_ref: dossiers/google-antigravity/README.md#L221
+    origin_ref: dossiers/google-antigravity/README.md#L222
     sharbh_owner: srx-sandbox
     sharbh_spec: specs/surfaces.md
     status: approved
@@ -409210,7 +411346,7 @@ items:
     title: Closed-source Electron IDE stack blocking independent security audits.
     summary: Closed-source Electron IDE stack blocking independent security audits.
     origin: dossier
-    origin_ref: dossiers/google-antigravity/README.md#L222
+    origin_ref: dossiers/google-antigravity/README.md#L223
     sharbh_owner: srx-sandbox
     sharbh_spec: specs/surfaces.md
     status: approved
@@ -428561,6 +430697,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c1603b1aefce3753
+  - id: PAIN-KNATIVE-EVENTING-001
+    kind: pain-point
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Event portability vs. broker ops
+    summary: "CloudEvents v2 standardizes event schemas across sources, yet production durability requires backing Channels (e.g., Kafka/RabbitMQ)."
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9fc4ac8aaa30faec
+  - id: PAIN-KNATIVE-EVENTING-002
+    kind: pain-point
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Heavy Kubernetes control plane
+    summary: "Ideal for multi-team event meshes, overkill for single-host local developer workflows."
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1a608f5c7cfc2da7
+  - id: PAIN-KNATIVE-EVENTING-003
+    kind: pain-point
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust workspace (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0cea53f85f329eb4
+  - id: PAIN-KNATIVE-EVENTING-004
+    kind: pain-point
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Operating event brokers without dead-letter sinks or retry caps.
+    summary: Operating event brokers without dead-letter sinks or retry caps.
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 44635e55cf505308
+  - id: PAIN-KNATIVE-EVENTING-005
+    kind: pain-point
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Mixing incompatible Knative minor branches across Serving and Eventing.
+    summary: Mixing incompatible Knative minor branches across Serving and Eventing.
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a71cdde4c9a73ee5
+  - id: PAIN-KNATIVE-EVENTING-006
+    kind: pain-point
+    source_slug: knative-eventing
+    source_name: Knative Eventing
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Embedding heavy Kubernetes messaging control planes inside a local-first Rust ADE.
+    summary: Embedding heavy Kubernetes messaging control planes inside a local-first Rust ADE.
+    origin: dossier
+    origin_ref: dossiers/knative-eventing/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 81cdae11e94e4ced
   - id: PAIN-KO-001
     kind: pain-point
     source_slug: ko
@@ -439861,6 +442117,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 9f2cd9bac7389e59
+  - id: PAIN-LLM-D-001
+    kind: pain-point
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-repo velocity vs. security surface
+    summary: "Splitting router, batch gateway, and umbrella guides accelerates development but widens version-skew and advisory-tracking burdens."
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L109
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7fe31d6e1f37beae
+  - id: PAIN-LLM-D-002
+    kind: pain-point
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Legacy incubation risk
+    summary: Unpatched llm-d-incubation/batch-gateway <= 0.2.0 requires explicit blocklisting during migrations.
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L110
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5e11c8a68fe1b2a8
+  - id: PAIN-LLM-D-003
+    kind: pain-point
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust local-first workspace (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L111
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 11dfb8f6960be08d
+  - id: PAIN-LLM-D-004
+    kind: pain-point
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing unauthenticated batch file APIs (GHSA-7g8c-7633-fqhp).
+    summary: Exposing unauthenticated batch file APIs (GHSA-7g8c-7633-fqhp).
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L212
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 38ed21c22830512c
+  - id: PAIN-LLM-D-005
+    kind: pain-point
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Trusting unbounded request headers or bodies inside request routers (GHSA-q67q-rhch-qvh...
+    summary: "Trusting unbounded request headers or bodies inside request routers (GHSA-q67q-rhch-qvhc, GHSA-5xfj-g3gh-h2jh)."
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L213
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 43c95b2eedf3553d
+  - id: PAIN-LLM-D-006
+    kind: pain-point
+    source_slug: llm-d
+    source_name: llm-d
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Reading PR-head authorization files inside privileged CI workflows (GHSA-c65p-fmgq-678h).
+    summary: Reading PR-head authorization files inside privileged CI workflows (GHSA-c65p-fmgq-678h).
+    origin: dossier
+    origin_ref: dossiers/llm-d/README.md#L214
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3169c0f2ca0631a6
   - id: PAIN-LLMFIT-001
     kind: pain-point
     source_slug: llmfit
@@ -465161,6 +467537,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 2b96028c58ce63b0
+  - id: PAIN-OPENTELEMETRY-EBPF-INSTRUMENTATION-001
+    kind: pain-point
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Zero-code visibility vs. privileged parser surface
+    summary: "Parsing untrusted wire protocols (Postgres, MongoDB, Memcached, Redis) inside a privileged eBPF agent creates high crash/disclosure blast radius, demonstrated by the 11 Apr–May ..."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ec4d9856f8193591
+  - id: PAIN-OPENTELEMETRY-EBPF-INSTRUMENTATION-002
+    kind: pain-point
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Linux-only runtime
+    summary: Requires modern Linux kernels with CO-RE eBPF support; does not instrument macOS or Windows processes natively.
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ff26bbaaf9bcf032
+  - id: PAIN-OPENTELEMETRY-EBPF-INSTRUMENTATION-003
+    kind: pain-point
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust workspace (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 81bd8477e81ced2f
+  - id: PAIN-OPENTELEMETRY-EBPF-INSTRUMENTATION-004
+    kind: pain-point
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Injecting privileged Java agents via untrusted TMPDIR paths (CVE-2026-41433).
+    summary: Injecting privileged Java agents via untrusted TMPDIR paths (CVE-2026-41433).
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d98201e45b35444f
+  - id: PAIN-OPENTELEMETRY-EBPF-INSTRUMENTATION-005
+    kind: pain-point
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Parsing untrusted database wire protocols without panic-free bounds checks (CVE-2026-45...
+    summary: "Parsing untrusted database wire protocols without panic-free bounds checks (CVE-2026-45678, 45685, 45686)."
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3fde2f0d2ab9b425
+  - id: PAIN-OPENTELEMETRY-EBPF-INSTRUMENTATION-006
+    kind: pain-point
+    source_slug: opentelemetry-ebpf-instrumentation
+    source_name: OpenTelemetry eBPF Instrumentation (OBI)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exporting raw database error strings inside distributed trace spans (CVE-2026-45679).
+    summary: Exporting raw database error strings inside distributed trace spans (CVE-2026-45679).
+    origin: dossier
+    origin_ref: dossiers/opentelemetry-ebpf-instrumentation/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d77814a83dbfe3fd
   - id: PAIN-OPENTELEMETRY-GENAI-001
     kind: pain-point
     source_slug: opentelemetry-genai
@@ -475061,6 +477557,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a89dba9003ec21e4
+  - id: PAIN-POLICY-CONTROLLER-001
+    kind: pain-point
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Fail-closed security vs. availability
+    summary: "Blocking image pulls when Rekor/TUF verification fails protects supply-chain integrity, yet misconfigured webhooks can halt cluster deployments."
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7a9349e87494b87d
+  - id: PAIN-POLICY-CONTROLLER-002
+    kind: pain-point
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Release tag lag
+    summary: Nine-month gap between v0.15.1 (2026-03-26) and active main commits (2026-12-28) forces operators to watch for stale Go/Sigstore pins in released images.
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 929088248e9f4b36
+  - id: PAIN-POLICY-CONTROLLER-003
+    kind: pain-point
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust workspace (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L109
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2a8eadaed5b32e30
+  - id: PAIN-POLICY-CONTROLLER-004
+    kind: pain-point
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Failing open or bypassing attestation verification (CVE-2022-35930).
+    summary: Failing open or bypassing attestation verification (CVE-2022-35930).
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 90a5c5fcdfe23edb
+  - id: PAIN-POLICY-CONTROLLER-005
+    kind: pain-point
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Letting container-image release tags drift nine months behind security bumps on main.
+    summary: Letting container-image release tags drift nine months behind security bumps on main.
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 806c092c5013becf
+  - id: PAIN-POLICY-CONTROLLER-006
+    kind: pain-point
+    source_slug: policy-controller
+    source_name: Sigstore Policy Controller
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing root SECURITY.md disclosure policies on security-enforcement controllers.
+    summary: Missing root SECURITY.md disclosure policies on security-enforcement controllers.
+    origin: dossier
+    origin_ref: dossiers/policy-controller/README.md#L212
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0a7d8f9651812161
   - id: PAIN-POPEYE-001
     kind: pain-point
     source_slug: popeye
@@ -486701,6 +489317,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 794c53a81771d65b
+  - id: PAIN-SCHEDULER-PLUGINS-001
+    kind: pain-point
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Out-of-tree plugin flexibility vs. upgrade coupling
+    summary: Avoids forking kube-scheduler yet requires upgrading plugins alongside every Kubernetes minor.
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c5568be2700e8f69
+  - id: PAIN-SCHEDULER-PLUGINS-002
+    kind: pain-point
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: High scheduling blast radius
+    summary: A buggy custom plugin or nrt preemption defect can stall cluster-wide pod placement.
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 280a9a1402068058
+  - id: PAIN-SCHEDULER-PLUGINS-003
+    kind: pain-point
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust workspace (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0096286e1da70a93
+  - id: PAIN-SCHEDULER-PLUGINS-004
+    kind: pain-point
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on stale Helm chart defaults instead of pinned digests (#1010).
+    summary: Relying on stale Helm chart defaults instead of pinned digests (#1010).
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 054143ec9dd0d838
+  - id: PAIN-SCHEDULER-PLUGINS-005
+    kind: pain-point
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Upgrading cluster control planes without matching scheduler-plugin minors.
+    summary: Upgrading cluster control planes without matching scheduler-plugin minors.
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e96fb38c5bcaa72e
+  - id: PAIN-SCHEDULER-PLUGINS-006
+    kind: pain-point
+    source_slug: scheduler-plugins
+    source_name: Kubernetes Scheduler Plugins
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Embedding Kubernetes scheduling loops inside a lightweight local-first ADE.
+    summary: Embedding Kubernetes scheduling loops inside a lightweight local-first ADE.
+    origin: dossier
+    origin_ref: dossiers/scheduler-plugins/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 093fcf98ee44d40c
   - id: PAIN-SCION-001
     kind: pain-point
     source_slug: scion
@@ -489181,6 +491917,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: f26662f1acbe68dd
+  - id: PAIN-SECURITY-PROFILES-OPERATOR-001
+    kind: pain-point
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Automated policy recording vs. host privilege
+    summary: "Recording syscalls via eBPF accelerates least-privilege profile authoring, yet requires privileged node daemons during capture."
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 056a927f67b8b723
+  - id: PAIN-SECURITY-PROFILES-OPERATOR-002
+    kind: pain-point
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Linux-only LSM scope
+    summary: "Seccomp, SELinux, and AppArmor policies apply strictly to Linux worker nodes, not macOS/Windows hosts."
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 574349a3bc80bee0
+  - id: PAIN-SECURITY-PROFILES-OPERATOR-003
+    kind: pain-point
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: Kept strictly out-of-process; Sharbh relies on native Rust landlock and seccompiler locally (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ba89f80d73d420c9
+  - id: PAIN-SECURITY-PROFILES-OPERATOR-004
+    kind: pain-point
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Leaving privileged syscall-recording daemons active permanently on production hosts.
+    summary: Leaving privileged syscall-recording daemons active permanently on production hosts.
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5261955c7a78d32e
+  - id: PAIN-SECURITY-PROFILES-OPERATOR-005
+    kind: pain-point
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping container images containing unresolved Go/OTel scan CVEs (#3683).
+    summary: Shipping container images containing unresolved Go/OTel scan CVEs (#3683).
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bfb288d5251c9754
+  - id: PAIN-SECURITY-PROFILES-OPERATOR-006
+    kind: pain-point
+    source_slug: security-profiles-operator
+    source_name: Security Profiles Operator
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Coupling local developer sandboxing to cluster-only Kubernetes CRDs.
+    summary: Coupling local developer sandboxing to cluster-only Kubernetes CRDs.
+    origin: dossier
+    origin_ref: dossiers/security-profiles-operator/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c8758a230eae2954
   - id: PAIN-SEMGREP-001
     kind: pain-point
     source_slug: semgrep
@@ -496101,6 +498957,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 32232b29d163cc47
+  - id: PAIN-STARGZ-SNAPSHOTTER-001
+    kind: pain-point
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Startup latency vs. registry dependency
+    summary: "Lazy HTTP range pulls cut cold-start waits on large images, yet runtime stalls occur if registries degrade before layers cache locally."
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c5d07cecfe68591d
+  - id: PAIN-STARGZ-SNAPSHOTTER-002
+    kind: pain-point
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: FUSE complexity
+    summary: "Adds a privileged node daemon, digest verifier, and shared cache directory requiring tight isolation (CVE-2026-77395)."
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 06ffea1eb036ed5e
+  - id: PAIN-STARGZ-SNAPSHOTTER-003
+    kind: pain-point
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust workspace (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L109
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 576ac7705958d8c2
+  - id: PAIN-STARGZ-SNAPSHOTTER-004
+    kind: pain-point
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Sharing unverified node-level caches across untrusted tenant containers (CVE-2026-77395).
+    summary: Sharing unverified node-level caches across untrusted tenant containers (CVE-2026-77395).
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 166b132b9d437223
+  - id: PAIN-STARGZ-SNAPSHOTTER-005
+    kind: pain-point
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Decoding recursive tar hardlinks without cycle guards (CVE-2026-71482).
+    summary: Decoding recursive tar hardlinks without cycle guards (CVE-2026-71482).
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 39de5650555e0cdb
+  - id: PAIN-STARGZ-SNAPSHOTTER-006
+    kind: pain-point
+    source_slug: stargz-snapshotter
+    source_name: Stargz Snapshotter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping infrastructure snapshotters without a root SECURITY.md.
+    summary: Shipping infrastructure snapshotters without a root SECURITY.md.
+    origin: dossier
+    origin_ref: dossiers/stargz-snapshotter/README.md#L212
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5a7410452eca9556
   - id: PAIN-STARROCKS-001
     kind: pain-point
     source_slug: starrocks

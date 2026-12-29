@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1125 (7 manual source-level audits + 1118 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 665 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1133 (7 manual source-level audits + 1126 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 673 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1336,3 +1336,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Kube-VIP Cloud Provider | [kube-vip-cloud-provider](./kube-vip-cloud-provider/README.md) | Open-source, **Apache-2.0** *(Out-of-tree loadBalancer-only bare-metal CCM)* | **Interop** |
 | FRR-K8s | [frr-k8s](./frr-k8s/README.md) | Open-source, **Apache-2.0** *(Shared FRRouting BGP DaemonSet wrapper; FRR GPL-2.0+ boundary)* | **Interop** |
 | External Snapshot Metadata | [external-snapshot-metadata](./external-snapshot-metadata/README.md) | Open-source, **Apache-2.0** *(CSI Beta SnapshotMetadataService sidecar and gRPC API)* | **Interop** |
+| llm-d | [llm-d](./llm-d/README.md) | Open-source, **Apache-2.0** *(Distributed Kubernetes LLM inference; pin >= v1.1.0)* | **Interop** |
+| Stargz Snapshotter | [stargz-snapshotter](./stargz-snapshotter/README.md) | Open-source, **Apache-2.0** *(Lazy-pulling estargz snapshotter for containerd; pin >= v0.19.0)* | **Interop** |
+| Knative Eventing | [knative-eventing](./knative-eventing/README.md) | Open-source, **Apache-2.0** *(CloudEvents v2 broker and trigger routing runtime)* | **Interop** |
+| Kubernetes Scheduler Plugins | [scheduler-plugins](./scheduler-plugins/README.md) | Open-source, **Apache-2.0** *(Out-of-tree Kubernetes Scheduling Framework plugins)* | **Interop** |
+| Sigstore Gitsign | [gitsign](./gitsign/README.md) | Open-source, **Apache-2.0** *(Keyless Sigstore Git commit signing CLI; pin >= v0.16.0)* | **Interop** |
+| Security Profiles Operator | [security-profiles-operator](./security-profiles-operator/README.md) | Open-source, **Apache-2.0** *(Kubernetes seccomp, SELinux, and AppArmor operator)* | **Interop** |
+| OpenTelemetry eBPF Instrumentation (OBI) | [opentelemetry-ebpf-instrumentation](./opentelemetry-ebpf-instrumentation/README.md) | Open-source, **Apache-2.0** *(Zero-code eBPF OTel auto-instrumentation; pin >= v0.9.0)* | **Interop** |
+| Sigstore Policy Controller | [policy-controller](./policy-controller/README.md) | Open-source, **Apache-2.0** *(Kubernetes Sigstore admission webhook; pin >= v0.15.1)* | **Interop** |

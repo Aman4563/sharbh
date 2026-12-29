@@ -331,6 +331,7 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `Azure/eraser` | [eraser](./eraser/README.md) | Transferred to `eraser-dev/eraser` (verified 2026-12-29) |
 | `kubernetes/cloud-provider-azure` | [cloud-provider-azure](./cloud-provider-azure/README.md) | Transferred to `kubernetes-sigs/cloud-provider-azure` (verified 2026-12-29) |
 | `heptio/sonobuoy` | [sonobuoy](./sonobuoy/README.md) | Transferred to `vmware-tanzu/sonobuoy` (verified 2026-12-29) |
+| `kubernetes-sigs/seccomp-operator` | [security-profiles-operator](./security-profiles-operator/README.md) | Transferred to `kubernetes-sigs/security-profiles-operator` (verified 2026-12-29) |
 
 ---
 
