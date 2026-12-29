@@ -1077,6 +1077,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Asserts SRX-ASSURE-07 rejects disallowed Wasm section 8 in self-test (6d0b72186), aligns optical SyncFrontier TOML Unicode guard with Trinity set (c8a0c8c71), rejects leading-dash peer_short_fingerprint in pair_daemon_proximity (54aebe373), hardens stale-socket CLOEXEC test (c2b5dd81e), and eliminates redundant ASCII scans in QuickOpenPathArena::rank_top_k (ed42d7fcb).",
         local_cmd: "cargo test -p srx-wasm --lib",
     },
+    Act1ProofAnchor {
+        title: "Cyber Defend (Wave 21, Kata 27), PBR v11.1, Foundry Webfonts, & Brand CI Parity",
+        commit_ref: "0b6e56423",
+        anchor_rel: "learn/katas/27-planet-wrap-delta/solution/main.rs",
+        boundary: "Ships Wave 21 Cyber Defend and Kata 27 (27-planet-wrap-delta, 0b6e56423), upgrades flagship rendering to PBR v11.1 grounded nocturnal skyline, Nyquist 3D AA, brushed titanium, and spinning drift tires (0e791d180), defaults web-subset/install fonts to Foundry with Go Mono GSUB ligatures, Sans box drawing, and 1.1x Devanagari (c5f5f580f), dispatches brand-sync to all 4 pillars (1b193fa0e), and syncs Mandrh submodule for K28 PCIe MSI-X GICv2M remap and CMD_SYNC SPI 108 (b6194b263).",
+        local_cmd: "cargo test -p srx-flagship --lib",
+    },
+    Act1ProofAnchor {
+        title: "Prangri Batch 11-12 (78/78) Live Settings + Batch 4 Parity, Wave 5S Editor, & Outliner Scheduling",
+        commit_ref: "e3d4db36c",
+        anchor_rel: "crates/srx-kit/src/catalog_batch12.rs",
+        boundary: "Adopts Prangri M3B Batch 11 (73/73, 94b80f1e8) and Batch 12 (78/78 catalog parity, e3d4db36c) in live Settings plus Batch 4 presenters across TUI, Web, and Mobile (7ebb3ba46, 52983bcd3, 71ad8da88), wires Wave 5S editor wrap-with-tag, flip-selection, align-cursors, natural sort, collapse-blank, inc/dec, and live rulers (a8289fac4, 086f1c728), adds outliner block scheduling, properties, and callouts across all surfaces (f5e050d79), and wires split-pane focus cycling, MultiDiffToggle, FileTimelineModel, and ScmGraphModel (baa811f51, 781f5204f).",
+        local_cmd: "cargo test -p srx-kit --lib",
+    },
+    Act1ProofAnchor {
+        title: "Pure-Rust exaone-moe/dots1 GGUF, OpenCode 16/16 Slash Routing, TUI Team Spaces/Browser RPCs, & Relay AG-UI",
+        commit_ref: "f3e3b98ae",
+        anchor_rel: "crates/srx-llm/src/gguf_engine.rs",
+        boundary: "Adds native pure-Rust exaone-moe and dots1 GGUF support (f3e3b98ae), OpenCode interactive model picker and 16/16 slash routing (13adb3dde), TUI ADR-0036 Team Spaces and ADR-0037 Browser Takeover RPCs (9cc5fd797) plus /run-create and /worker-list (8c9ce257f), relay protocol gateway routes and live AG-UI daemon push (fce40d66d), Roam elevation inbox receipts and mobile All Docs (df4471294), and persisted fail-closed SSH env-sync snapshots (d28925543, 6dbde97f1).",
+        local_cmd: "cargo test -p srx-llm --lib",
+    },
+    Act1ProofAnchor {
+        title: "M1 Immutable SHA-256 CSS / Manifest v2, 61/61 v1.0.0 GA Backlog, & Workspace Hardening",
+        commit_ref: "0354138f3",
+        anchor_rel: "tools/srx-site/src/manifest.rs",
+        boundary: "Ships M1 immutable SHA-256 CSS, dynamic scan, and manifest v2 (0354138f3), closes verified v1.0.0 GA graduation tasks completing 61/61 backlog (c3daa7ad6), and hardens srxd trust/IdLog/frame/ApprovalLedger, JSON/EBNF bounds, ADR-0034 Unicode across 7 crates, Web CSP/PNG IHDR, TUI hot-exit/ANSI, TUF CRL prefix/clock, SDLC receipt idempotency, and DTN spool zeroization/7-day TTL (8c9d1c32a..9ada35589).",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1123,7 +1151,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 152);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 156);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1297,6 +1325,14 @@ mod tests {
             "CMD_SDLC_",
             "SRX-ASSURE-07",
             "QuickOpenPathArena",
+            "Cyber Defend",
+            "PBR v11.1",
+            "78/78 catalog parity",
+            "Wave 5S",
+            "exaone-moe",
+            "dots1",
+            "61/61",
+            "manifest v2",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
