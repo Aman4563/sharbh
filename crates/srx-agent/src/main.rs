@@ -12,8 +12,8 @@ use srx_agent::{
 };
 use srx_policy::{
     AgentMode, AutonomyMode, CedarPolicyEngine, EgressTier, PolicyContext, PolicyEngine,
-    PolicyRequest, PolicyVerdict, SandboxTier, ScrubStatus, SecretMatcher,
-    StreamingTokenRedactor, SurfaceKind, TrustRank, classify_agent_tool,
+    PolicyRequest, PolicyVerdict, SandboxTier, ScrubStatus, SecretMatcher, StreamingTokenRedactor,
+    SurfaceKind, TrustRank, classify_agent_tool,
 };
 use srx_proto::{
     ContentDigest, HyperplanWorkerRequest, IdempotencyKey, LoopTickWorkerRequest, PlanOp,
@@ -327,9 +327,24 @@ fn run_mode_check(args: &[String], as_json: bool) -> Result<ExitCode, String> {
     })
 }
 
+const MAX_STREAM_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
 fn append_stream_chunk(path: &std::path::Path, chunk: &str) -> Result<(), String> {
     if chunk.is_empty() {
         return Ok(());
+    }
+    let raw = path
+        .to_str()
+        .ok_or_else(|| "stream file path must be valid UTF-8".to_owned())?;
+    if raw.is_empty()
+        || raw
+            .chars()
+            .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+        || path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("refusing unsafe stream file path".to_owned());
     }
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -343,8 +358,20 @@ fn append_stream_chunk(path: &std::path::Path, chunk: &str) -> Result<(), String
             }
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::create_dir_all(parent)
-                    .map_err(|ce| format!("create stream parent {}: {ce}", parent.display()))?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::DirBuilderExt;
+                    std::fs::DirBuilder::new()
+                        .recursive(true)
+                        .mode(0o700)
+                        .create(parent)
+                        .map_err(|ce| format!("create stream parent {}: {ce}", parent.display()))?;
+                }
+                #[cfg(not(unix))]
+                {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|ce| format!("create stream parent {}: {ce}", parent.display()))?;
+                }
             }
             Err(e) => return Err(format!("stat stream parent {}: {e}", parent.display())),
         }
@@ -362,11 +389,37 @@ fn append_stream_chunk(path: &std::path::Path, chunk: &str) -> Result<(), String
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW).mode(0o600);
+        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK)
+            .mode(0o600);
     }
     let mut file = opts
         .open(path)
         .map_err(|e| format!("open stream file {}: {e}", path.display()))?;
+    let fmeta = file
+        .metadata()
+        .map_err(|e| format!("fstat stream file {}: {e}", path.display()))?;
+    if !fmeta.file_type().is_file() {
+        return Err(format!(
+            "refusing non-regular stream file {}",
+            path.display()
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if fmeta.nlink() > 1 {
+            return Err(format!(
+                "refusing hardlinked stream file {}",
+                path.display()
+            ));
+        }
+        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+    }
+    if fmeta.len().saturating_add(chunk.len() as u64) > MAX_STREAM_FILE_BYTES {
+        return Err(format!(
+            "stream file exceeds {MAX_STREAM_FILE_BYTES} byte limit"
+        ));
+    }
     file.write_all(chunk.as_bytes())
         .map_err(|e| format!("write stream file {}: {e}", path.display()))
 }
@@ -1119,7 +1172,25 @@ mod protocol_cli_tests {
             let link_path = dir.join("link.txt");
             std::os::unix::fs::symlink(&log_path, &link_path).map_err(|e| e.to_string())?;
             assert!(append_stream_chunk(&link_path, "evil").is_err());
+
+            let hard_path = dir.join("hard.txt");
+            std::fs::hard_link(&log_path, &hard_path).map_err(|e| e.to_string())?;
+            assert!(append_stream_chunk(&hard_path, "evil").is_err());
+
+            let wide_path = dir.join("wide.txt");
+            std::fs::write(&wide_path, "init").map_err(|e| e.to_string())?;
+            std::fs::set_permissions(&wide_path, std::fs::Permissions::from_mode(0o644))
+                .map_err(|e| e.to_string())?;
+            append_stream_chunk(&wide_path, " more")?;
+            let wide_mode = std::fs::metadata(&wide_path)
+                .map_err(|e| e.to_string())?
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(wide_mode, 0o600);
         }
+        assert!(append_stream_chunk(std::path::Path::new("../escape.txt"), "x").is_err());
+        assert!(append_stream_chunk(&dir.join("bad\u{202E}.txt"), "x").is_err());
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }
