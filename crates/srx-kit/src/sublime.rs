@@ -221,6 +221,16 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "json_escape" => Some("editor.json_escape"),
         "json_unescape" => Some("editor.json_unescape"),
         "word_count" => Some("editor.word_count"),
+        "rot13" => Some("editor.rot13"),
+        "hex_encode" => Some("editor.hex_encode"),
+        "hex_decode" => Some("editor.hex_decode"),
+        "reverse_chars" => Some("editor.reverse_chars"),
+        "unique_lines_case_insensitive" => Some("editor.unique_lines_case_insensitive"),
+        "keep_duplicate_lines" => Some("editor.keep_duplicate_lines"),
+        "cycle_quotes" => Some("editor.cycle_quotes"),
+        "collapse_whitespace" => Some("editor.collapse_whitespace"),
+        "delete_bookmarked_lines" => Some("editor.delete_bookmarked_lines"),
+        "invert_bookmarks" => Some("editor.invert_bookmarks"),
         _ => None,
     }
 }
@@ -415,6 +425,16 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.json_escape"
             | "editor.json_unescape"
             | "editor.word_count"
+            | "editor.rot13"
+            | "editor.hex_encode"
+            | "editor.hex_decode"
+            | "editor.reverse_chars"
+            | "editor.unique_lines_case_insensitive"
+            | "editor.keep_duplicate_lines"
+            | "editor.cycle_quotes"
+            | "editor.collapse_whitespace"
+            | "editor.delete_bookmarked_lines"
+            | "editor.invert_bookmarks"
     )
 }
 
@@ -2859,5 +2879,37 @@ command = "editor.add_next_match"
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].command_id, "editor.undo");
         assert_eq!(report.blocked_safety_chords.len(), 2);
+    }
+
+    #[test]
+    fn wave5w_rot13_hex_reverse_dups_quotes_whitespace_and_bookmark_mappings() {
+        let cases = [
+            ("rot13", "editor.rot13"),
+            ("hex_encode", "editor.hex_encode"),
+            ("hex_decode", "editor.hex_decode"),
+            ("reverse_chars", "editor.reverse_chars"),
+            (
+                "unique_lines_case_insensitive",
+                "editor.unique_lines_case_insensitive",
+            ),
+            ("keep_duplicate_lines", "editor.keep_duplicate_lines"),
+            ("cycle_quotes", "editor.cycle_quotes"),
+            ("collapse_whitespace", "editor.collapse_whitespace"),
+            ("delete_bookmarked_lines", "editor.delete_bookmarked_lines"),
+            ("invert_bookmarks", "editor.invert_bookmarks"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+        let raw = r#"[
+            { "keys": ["alt+a"], "command": "rot13" },
+            { "keys": ["super+alt+r"], "command": "rot13" }
+        ]"#;
+        let (rules, report) =
+            import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].command_id, "editor.rot13");
+        assert_eq!(report.blocked_safety_chords.len(), 1);
     }
 }

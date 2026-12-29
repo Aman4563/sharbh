@@ -2775,6 +2775,152 @@ impl MultiCursorState {
         Ok((edits, after))
     }
 
+    /// Cycles enclosing delimiter quotes (`"` -> `'` -> `` ` `` -> `"`) for each cursor/selection,
+    /// unescaping the old quote and escaping the new quote inside the string body.
+    pub fn build_cycle_quotes_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        const MAX_QUOTE_WINDOW: usize = 4_096;
+        let total = buf.len_chars().0 as usize;
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let s = (sc.0 as usize).min(total);
+            let e = (ec.0 as usize).min(total);
+            let exact = if e.saturating_sub(s) >= 2 {
+                let first = buf.rope.char(s);
+                let last = buf.rope.char(e - 1);
+                (matches!(first, '"' | '\'' | '`') && first == last).then_some((s, e - 1))
+            } else {
+                None
+            };
+            let found = exact.or_else(|| find_enclosing_quote_pair(buf, s, e, MAX_QUOTE_WINDOW));
+            if let Some(pair) = found {
+                pairs.push(pair);
+            }
+        }
+        if pairs.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        pairs.sort_unstable();
+        let mut deduped: Vec<(usize, usize)> = Vec::with_capacity(pairs.len());
+        for (o, c) in pairs {
+            if let Some(&(_, prev_c)) = deduped.last()
+                && o <= prev_c
+            {
+                continue;
+            }
+            deduped.push((o, c));
+        }
+        let mut edits = Vec::with_capacity(deduped.len());
+        let mut shifts = Vec::new();
+        for (open_ch, close_ch) in deduped {
+            if open_ch >= close_ch {
+                continue;
+            }
+            let old_q = buf.rope.char(open_ch);
+            let new_q = match old_q {
+                '"' => '\'',
+                '\'' => '`',
+                _ => '"',
+            };
+            let sb = buf.char_to_byte(CharOffset(open_ch as u64))?;
+            let eb = buf.char_to_byte(CharOffset((close_ch + 1) as u64))?;
+            let inner_sb = buf.char_to_byte(CharOffset((open_ch + 1) as u64))?;
+            let inner_eb = buf.char_to_byte(CharOffset(close_ch as u64))?;
+            let inner = buf.slice_utf8(inner_sb..inner_eb)?;
+            let rewritten = rewrite_quoted_body(&inner, old_q, new_q);
+            let mut replacement = String::with_capacity(rewritten.len() + 2);
+            replacement.push(new_q);
+            replacement.push_str(&rewritten);
+            replacement.push(new_q);
+            let old_chars = (close_ch + 1 - open_ch) as i128;
+            let new_chars = replacement.chars().count() as i128;
+            edits.push(TextEdit {
+                range: sb..eb,
+                replacement,
+            });
+            if new_chars != old_chars {
+                shifts.push((open_ch as u64, (close_ch + 1) as u64, new_chars - old_chars));
+            }
+        }
+        let after = self.shift_selections(&shifts);
+        Ok((edits, after))
+    }
+
+    /// Collapses runs of two or more horizontal spaces/tabs to a single space.
+    ///
+    /// When all selections are empty, processes the full buffer while preserving leading line
+    /// indentation and line endings.
+    pub fn build_collapse_whitespace_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let mut ranges: Vec<(u64, u64)> = self
+            .selections
+            .iter()
+            .filter_map(|sel| {
+                let (sc, ec) = sel.ordered();
+                (sc != ec).then_some((sc.0, ec.0))
+            })
+            .collect();
+        if ranges.is_empty() {
+            let full = buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?;
+            let collapsed = collapse_horizontal_ws(&full, true);
+            if collapsed == full {
+                return Ok((Vec::new(), self.clone()));
+            }
+            let diff = collapsed.chars().count() as i128 - full.chars().count() as i128;
+            let edits = vec![TextEdit {
+                range: ByteOffset(0)..buf.len_bytes(),
+                replacement: collapsed,
+            }];
+            let max_ch = buf
+                .len_chars()
+                .0
+                .saturating_add_signed(diff.clamp(i64::MIN as i128, i64::MAX as i128) as i64);
+            let mut after = self.clone();
+            for sel in &mut after.selections {
+                sel.anchor = CharOffset(sel.anchor.0.min(max_ch));
+                sel.head = CharOffset(sel.head.0.min(max_ch));
+            }
+            after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+            return Ok((edits, after));
+        }
+        ranges.sort_unstable();
+        let mut merged: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
+        for (s, e) in ranges {
+            if let Some(prev) = merged.last_mut()
+                && s <= prev.1
+            {
+                prev.1 = prev.1.max(e);
+            } else {
+                merged.push((s, e));
+            }
+        }
+        let mut edits = Vec::new();
+        let mut shifts = Vec::new();
+        for (sc, ec) in merged {
+            let sb = buf.char_to_byte(CharOffset(sc))?;
+            let eb = buf.char_to_byte(CharOffset(ec))?;
+            let original = buf.slice_utf8(sb..eb)?;
+            let collapsed = collapse_horizontal_ws(&original, false);
+            if collapsed != original {
+                let diff = collapsed.chars().count() as i128 - ec.saturating_sub(sc) as i128;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement: collapsed,
+                });
+                if diff != 0 {
+                    shifts.push((sc, ec, diff));
+                }
+            }
+        }
+        let after = self.shift_selections(&shifts);
+        Ok((edits, after))
+    }
+
     /// Computes line, word, character, and byte counts across merged non-empty selections,
     /// or the full buffer when all selections are empty.
     pub fn compute_text_stats(&self, buf: &RopeBuffer) -> Result<TextStats, BufferError> {
@@ -5065,6 +5211,8 @@ pub enum LinePermuteOp {
     CollapseBlank,
     SortLength,
     Shuffle,
+    UniqueIgnoreCase,
+    KeepDuplicates,
 }
 
 /// Pure-Rust text encoding/decoding operations supported by [`apply_text_codec`].
@@ -5078,6 +5226,10 @@ pub enum TextCodecOp {
     HtmlDecode,
     JsonEscape,
     JsonUnescape,
+    Rot13,
+    HexEncode,
+    HexDecode,
+    ReverseChars,
 }
 
 const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -5358,9 +5510,292 @@ fn decode_json_string(input: &str) -> Option<String> {
     Some(out)
 }
 
-/// Applies a pure-Rust Base64, URL, HTML, or JSON string transformation.
+/// Maximum number of lines bookmarked by [`invert_bookmarks_in_buffer`].
+pub const MAX_INVERTED_BOOKMARKS: usize = 4_096;
+
+fn is_escaped_at(buf: &RopeBuffer, idx: usize) -> bool {
+    let mut bs = 0usize;
+    let mut cur = idx;
+    while cur > 0 && buf.rope.char(cur - 1) == '\\' {
+        bs += 1;
+        cur -= 1;
+    }
+    bs % 2 == 1
+}
+
+fn find_enclosing_quote_pair(
+    buf: &RopeBuffer,
+    sc: usize,
+    ec: usize,
+    max_window: usize,
+) -> Option<(usize, usize)> {
+    let total = buf.len_chars().0 as usize;
+    let left_floor = sc.saturating_sub(max_window);
+    let right_ceil = ec.saturating_add(max_window).min(total);
+    let mut best: Option<(usize, usize)> = None;
+    for q in ['"', '\'', '`'] {
+        let mut open = None;
+        let mut i = sc;
+        while i > left_floor {
+            i -= 1;
+            let ch = buf.rope.char(i);
+            if ch == '\n' {
+                break;
+            }
+            if ch == q && !is_escaped_at(buf, i) {
+                open = Some(i);
+                break;
+            }
+        }
+        let Some(open_idx) = open else {
+            continue;
+        };
+        let mut close = None;
+        let mut j = ec;
+        while j < right_ceil {
+            let ch = buf.rope.char(j);
+            if ch == '\n' {
+                break;
+            }
+            if ch == q && !is_escaped_at(buf, j) {
+                close = Some(j);
+                break;
+            }
+            j += 1;
+        }
+        if let Some(close_idx) = close
+            && open_idx < close_idx
+        {
+            match best {
+                Some((bo, bc)) if close_idx - open_idx >= bc - bo => {}
+                _ => best = Some((open_idx, close_idx)),
+            }
+        }
+    }
+    best
+}
+
+fn rewrite_quoted_body(inner: &str, old_q: char, new_q: char) -> String {
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.peek().copied() {
+                Some('\\') => {
+                    out.push('\\');
+                    if let Some(next) = chars.next() {
+                        out.push(next);
+                    }
+                }
+                Some(next) if next == old_q => {
+                    let _ = chars.next();
+                    out.push(old_q);
+                }
+                Some(next) => {
+                    out.push('\\');
+                    let _ = chars.next();
+                    out.push(next);
+                }
+                None => out.push('\\'),
+            }
+        } else if c == new_q {
+            out.push('\\');
+            out.push(new_q);
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn collapse_horizontal_ws(input: &str, preserve_leading_indent: bool) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut lines = input.split('\n').peekable();
+    while let Some(line) = lines.next() {
+        let mut chars = line.chars().peekable();
+        if preserve_leading_indent {
+            while let Some(&c) = chars.peek() {
+                if c == ' ' || c == '\t' {
+                    out.push(c);
+                    let _ = chars.next();
+                } else {
+                    break;
+                }
+            }
+        }
+        let mut ws_run = 0usize;
+        for c in chars {
+            if c == ' ' || c == '\t' {
+                ws_run += 1;
+            } else {
+                if ws_run > 0 {
+                    out.push(' ');
+                    ws_run = 0;
+                }
+                out.push(c);
+            }
+        }
+        if ws_run > 0 {
+            out.push(' ');
+        }
+        if lines.peek().is_some() {
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn apply_rot13(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for c in input.chars() {
+        let mapped = match c {
+            'a'..='z' => ((c as u8 - b'a' + 13) % 26 + b'a') as char,
+            'A'..='Z' => ((c as u8 - b'A' + 13) % 26 + b'A') as char,
+            other => other,
+        };
+        out.push(mapped);
+    }
+    out
+}
+
+fn encode_hex_utf8(input: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(input.len() * 2);
+    for b in input.bytes() {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0F) as usize] as char);
+    }
+    out
+}
+
+fn decode_hex_utf8(input: &str) -> Option<String> {
+    let filtered: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if filtered.is_empty() {
+        return Some(String::new());
+    }
+    if filtered.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(filtered.len() / 2);
+    for pair in filtered.as_chunks::<2>().0 {
+        let hi = hex_nibble(pair[0])?;
+        let lo = hex_nibble(pair[1])?;
+        out.push((hi << 4) | lo);
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Builds non-overlapping edits that remove every line containing at least one bookmark.
 ///
-/// Returns `None` for invalid Base64, URL, or JSON decode inputs (or non-UTF-8 output).
+/// Returns `(edits, deleted_line_count)`.
+pub fn build_delete_bookmarked_lines_edits(
+    buf: &RopeBuffer,
+    bookmarks: &crate::macros::BookmarkSet,
+) -> Result<(Vec<TextEdit>, usize), BufferError> {
+    let anchors = bookmarks.list();
+    if anchors.is_empty() {
+        return Ok((Vec::new(), 0));
+    }
+    let max_bytes = buf.len_bytes().0;
+    let total_lines = buf.len_lines();
+    let mut lines = std::collections::BTreeSet::new();
+    for anchor in anchors {
+        let clamped = ByteOffset(anchor.offset.0.min(max_bytes));
+        if let Ok(ln) = buf.byte_to_line(clamped)
+            && ln < total_lines
+        {
+            lines.insert(ln);
+        }
+    }
+    if lines.is_empty() {
+        return Ok((Vec::new(), 0));
+    }
+    let deleted_count = lines.len();
+    let sorted: Vec<u64> = lines.into_iter().collect();
+    let mut runs: Vec<(u64, u64)> = Vec::new();
+    for ln in sorted {
+        if let Some(last) = runs.last_mut()
+            && ln == last.1 + 1
+        {
+            last.1 = ln;
+        } else {
+            runs.push((ln, ln));
+        }
+    }
+    let mut edits = Vec::with_capacity(runs.len());
+    for (start_ln, end_ln) in runs.into_iter().rev() {
+        let start_b = buf
+            .line_byte_range(start_ln)
+            .ok_or(BufferError::OutOfBounds {
+                requested: start_ln,
+                len: total_lines,
+            })?
+            .start;
+        let end_b = if end_ln + 1 < total_lines {
+            buf.line_byte_range(end_ln + 1)
+                .ok_or(BufferError::OutOfBounds {
+                    requested: end_ln + 1,
+                    len: total_lines,
+                })?
+                .start
+        } else {
+            buf.len_bytes()
+        };
+        let adjusted_start = if end_ln + 1 == total_lines && start_ln > 0 {
+            let prev_end = buf
+                .line_byte_range(start_ln - 1)
+                .ok_or(BufferError::OutOfBounds {
+                    requested: start_ln - 1,
+                    len: total_lines,
+                })?
+                .end;
+            if prev_end.0 < start_b.0 {
+                prev_end
+            } else if start_b.0 > 0 {
+                ByteOffset(start_b.0 - 1)
+            } else {
+                start_b
+            }
+        } else {
+            start_b
+        };
+        edits.push(TextEdit {
+            range: adjusted_start..end_b,
+            replacement: String::new(),
+        });
+    }
+    Ok((edits, deleted_count))
+}
+
+/// Replaces `bookmarks` with one anchor at the start of every previously unbookmarked line
+/// (bounded by [`MAX_INVERTED_BOOKMARKS`]). Returns the new bookmark count.
+pub fn invert_bookmarks_in_buffer(
+    buf: &RopeBuffer,
+    bookmarks: &mut crate::macros::BookmarkSet,
+) -> usize {
+    let max_bytes = buf.len_bytes().0;
+    let mut marked_lines = std::collections::BTreeSet::new();
+    for anchor in bookmarks.list() {
+        let clamped = ByteOffset(anchor.offset.0.min(max_bytes));
+        if let Ok(ln) = buf.byte_to_line(clamped) {
+            marked_lines.insert(ln);
+        }
+    }
+    bookmarks.clear();
+    let limit = buf.len_lines().min(MAX_INVERTED_BOOKMARKS as u64);
+    for ln in 0..limit {
+        if !marked_lines.contains(&ln)
+            && let Some(r) = buf.line_byte_range(ln)
+        {
+            let _ = bookmarks.toggle(r.start);
+        }
+    }
+    bookmarks.list().len()
+}
+
+/// Applies a pure-Rust Base64, URL, HTML, JSON, ROT13, Hex, or character-reverse transformation.
+///
+/// Returns `None` for invalid Base64, URL, JSON, or Hex decode inputs (or non-UTF-8 output).
 pub fn apply_text_codec(input: &str, op: TextCodecOp) -> Option<String> {
     match op {
         TextCodecOp::Base64Encode => Some(encode_base64(input.as_bytes())),
@@ -5371,6 +5806,10 @@ pub fn apply_text_codec(input: &str, op: TextCodecOp) -> Option<String> {
         TextCodecOp::HtmlDecode => Some(decode_html(input)),
         TextCodecOp::JsonEscape => Some(encode_json_string(input)),
         TextCodecOp::JsonUnescape => decode_json_string(input),
+        TextCodecOp::Rot13 => Some(apply_rot13(input)),
+        TextCodecOp::HexEncode => Some(encode_hex_utf8(input)),
+        TextCodecOp::HexDecode => decode_hex_utf8(input),
+        TextCodecOp::ReverseChars => Some(input.chars().rev().collect()),
     }
 }
 
@@ -5875,6 +6314,19 @@ pub fn permute_lines_edits(
                     lines.rotate_left(1);
                 }
             }
+        }
+        LinePermuteOp::UniqueIgnoreCase => {
+            let mut seen = std::collections::BTreeSet::new();
+            lines.retain(|l| seen.insert(l.to_lowercase()));
+        }
+        LinePermuteOp::KeepDuplicates => {
+            let mut counts: std::collections::BTreeMap<&str, usize> =
+                std::collections::BTreeMap::new();
+            for &line in &lines {
+                *counts.entry(line).or_insert(0) += 1;
+            }
+            let mut emitted = std::collections::BTreeSet::new();
+            lines.retain(|l| counts.get(l).copied().unwrap_or(0) >= 2 && emitted.insert(*l));
         }
     }
     let mut out = lines.join("\n");
@@ -7864,6 +8316,104 @@ mod wave5h_tests {
             sel_stats.format_summary(),
             "Selection: 3 words, 11 chars, 2 lines, 11 bytes"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn wave5w_rot13_hex_reverse_unique_ci_dups_quotes_whitespace_and_bookmarks()
+    -> Result<(), BufferError> {
+        // 1. ROT13, Hex, ReverseChars.
+        assert_eq!(
+            apply_text_codec("Hello, World! é", TextCodecOp::Rot13).as_deref(),
+            Some("Uryyb, Jbeyq! é")
+        );
+        let hex = apply_text_codec("café", TextCodecOp::HexEncode)
+            .unwrap_or_else(|| panic!("hex encode"));
+        assert_eq!(hex, "636166c3a9");
+        assert_eq!(
+            apply_text_codec(&hex, TextCodecOp::HexDecode).as_deref(),
+            Some("café")
+        );
+        assert_eq!(apply_text_codec("abc", TextCodecOp::HexDecode), None);
+        assert_eq!(apply_text_codec("zz", TextCodecOp::HexDecode), None);
+        assert_eq!(
+            apply_text_codec("aé😀", TextCodecOp::ReverseChars).as_deref(),
+            Some("😀éa")
+        );
+
+        // 2. UniqueIgnoreCase and KeepDuplicates.
+        let mut ubuf = RopeBuffer::from_str("Foo\nbar\nfoo\nBAR\nbaz\n");
+        let uedits = permute_lines_edits(
+            &ubuf,
+            ByteOffset(0)..ubuf.len_bytes(),
+            LinePermuteOp::UniqueIgnoreCase,
+        )?;
+        ubuf.apply_batch(ubuf.rev(), &uedits)?;
+        assert_eq!(
+            ubuf.slice_utf8(ByteOffset(0)..ubuf.len_bytes())?,
+            "Foo\nbar\nbaz\n"
+        );
+
+        let mut dbuf = RopeBuffer::from_str("a\nb\na\nc\nb\nb\n");
+        let dedits = permute_lines_edits(
+            &dbuf,
+            ByteOffset(0)..dbuf.len_bytes(),
+            LinePermuteOp::KeepDuplicates,
+        )?;
+        dbuf.apply_batch(dbuf.rev(), &dedits)?;
+        assert_eq!(dbuf.slice_utf8(ByteOffset(0)..dbuf.len_bytes())?, "a\nb\n");
+
+        // 3. CycleQuotes: " -> ' -> ` -> " with inner escaping.
+        let mut qbuf = RopeBuffer::from_str("let s = \"it's \\\"ok\\\"\";");
+        let qcur = MultiCursorState::new(CursorSelection::caret(CharOffset(12)));
+        let (qe1, _) = qcur.build_cycle_quotes_edits(&qbuf)?;
+        qbuf.apply_batch(qbuf.rev(), &qe1)?;
+        assert_eq!(
+            qbuf.slice_utf8(ByteOffset(0)..qbuf.len_bytes())?,
+            "let s = 'it\\'s \"ok\"';"
+        );
+        let (qe2, _) = qcur.build_cycle_quotes_edits(&qbuf)?;
+        qbuf.apply_batch(qbuf.rev(), &qe2)?;
+        assert_eq!(
+            qbuf.slice_utf8(ByteOffset(0)..qbuf.len_bytes())?,
+            "let s = `it's \"ok\"`;"
+        );
+
+        // 4. CollapseWhitespace preserves leading indent on full buffer and collapses selections.
+        let mut wbuf = RopeBuffer::from_str("    a   \tb   c\n  d    e\n");
+        let wcur = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        let (wedits, _) = wcur.build_collapse_whitespace_edits(&wbuf)?;
+        wbuf.apply_batch(wbuf.rev(), &wedits)?;
+        assert_eq!(
+            wbuf.slice_utf8(ByteOffset(0)..wbuf.len_bytes())?,
+            "    a b c\n  d e\n"
+        );
+
+        // 5. Bookmark delete lines and invert.
+        let mut bbuf = RopeBuffer::from_str("l0\nl1\nl2\nl3");
+        let mut bm = crate::macros::BookmarkSet::new();
+        let total = bbuf.len_lines();
+        let _ = bm.toggle(
+            bbuf.line_byte_range(1)
+                .ok_or(BufferError::OutOfBounds {
+                    requested: 1,
+                    len: total,
+                })?
+                .start,
+        );
+        let _ = bm.toggle(
+            bbuf.line_byte_range(3)
+                .ok_or(BufferError::OutOfBounds {
+                    requested: 3,
+                    len: total,
+                })?
+                .start,
+        );
+        assert_eq!(invert_bookmarks_in_buffer(&bbuf, &mut bm), 2);
+        let (bedits, del_count) = build_delete_bookmarked_lines_edits(&bbuf, &bm)?;
+        assert_eq!(del_count, 2);
+        bbuf.apply_batch(bbuf.rev(), &bedits)?;
+        assert_eq!(bbuf.slice_utf8(ByteOffset(0)..bbuf.len_bytes())?, "l1\nl3");
         Ok(())
     }
 }
