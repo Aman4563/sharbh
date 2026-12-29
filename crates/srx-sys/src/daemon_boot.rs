@@ -10,6 +10,24 @@ use std::time::{Duration, Instant};
 pub const MAX_DAEMON_LOG_BYTES: u64 = 4 * 1024 * 1024;
 /// Number of rotated log backups retained alongside `srxd.log`.
 pub const MAX_DAEMON_LOG_ROTATIONS: usize = 3;
+/// Maximum byte length permitted for one sanitized daemon bootstrap log line (`16 KiB`).
+pub const MAX_DAEMON_LOG_LINE_BYTES: usize = 16 * 1024;
+
+fn sanitize_log_line(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(MAX_DAEMON_LOG_LINE_BYTES));
+    for ch in raw.chars() {
+        let mapped = match ch {
+            '\r' | '\n' => ' ',
+            c if c.is_control() || crate::is_invisible_format(c) => continue,
+            c => c,
+        };
+        if out.len().saturating_add(mapped.len_utf8()) > MAX_DAEMON_LOG_LINE_BYTES {
+            break;
+        }
+        out.push(mapped);
+    }
+    out
+}
 
 /// Options controlling [`ensure_daemon_ready`].
 #[derive(Clone, Debug)]
@@ -47,9 +65,18 @@ pub fn windows_named_pipe_path_stub(state_dir: &Path, plane: &str) -> String {
         hash ^= u64::from(b);
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
+    let safe_plane: String = plane
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect();
+    let plane_tag = if safe_plane.is_empty() {
+        "client"
+    } else {
+        safe_plane.as_str()
+    };
     let bytes = hash.to_be_bytes();
     format!(
-        r"\\.\pipe\srxd-{:02x}{:02x}{:02x}{:02x}-{plane}",
+        r"\\.\pipe\srxd-{:02x}{:02x}{:02x}{:02x}-{plane_tag}",
         bytes[0], bytes[1], bytes[2], bytes[3]
     )
 }
@@ -58,6 +85,19 @@ pub fn windows_named_pipe_path_stub(state_dir: &Path, plane: &str) -> String {
 ///
 /// Never removes a live listening socket, regular file, directory, or symlink.
 pub fn reap_stale_socket_if_refused(sock_path: &Path) -> Result<bool, SysError> {
+    let raw = sock_path
+        .to_str()
+        .ok_or_else(|| SysError::PathTraversal("socket path must be valid UTF-8".to_owned()))?;
+    if raw.is_empty()
+        || raw.chars().any(crate::is_invisible_format)
+        || sock_path
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(SysError::PathTraversal(
+            "socket path contains traversal or invisible characters".to_owned(),
+        ));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::FileTypeExt;
@@ -89,6 +129,22 @@ pub fn reap_stale_socket_if_refused(sock_path: &Path) -> Result<bool, SysError> 
                         | std::io::ErrorKind::BrokenPipe
                 ) || e.raw_os_error() == Some(61) =>
             {
+                let recheck = match fs::symlink_metadata(sock_path) {
+                    Ok(m) => m,
+                    Err(re) if re.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+                    Err(re) => {
+                        return Err(SysError::Io(format!(
+                            "re-stat socket {}: {re}",
+                            sock_path.display()
+                        )));
+                    }
+                };
+                if recheck.file_type().is_symlink() || !recheck.file_type().is_socket() {
+                    return Err(SysError::Io(format!(
+                        "refusing to reap non-socket path {}",
+                        sock_path.display()
+                    )));
+                }
                 match fs::remove_file(sock_path) {
                     Ok(()) => Ok(true),
                     Err(re) if re.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -109,12 +165,23 @@ pub fn reap_stale_socket_if_refused(sock_path: &Path) -> Result<bool, SysError> 
 }
 
 fn ensure_private_state_dir(dir: &Path) -> Result<(), SysError> {
+    crate::validate_clean_dir_path(dir, "state_dir")?;
     if let Ok(meta) = fs::symlink_metadata(dir) {
         if meta.file_type().is_symlink() || !meta.is_dir() {
             return Err(SysError::PathTraversal(format!(
                 "state_dir must be a regular non-symlink directory: {}",
                 dir.display()
             )));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if (meta.permissions().mode() & 0o002) != 0 {
+                return Err(SysError::PathTraversal(format!(
+                    "state_dir must not be world-writable: {}",
+                    dir.display()
+                )));
+            }
         }
         return Ok(());
     }
@@ -281,23 +348,33 @@ impl RotatingPrivateLog {
             }
         }
         let cleaned = match scrubber {
-            Some(f) => f(line),
-            None => line.to_owned(),
+            Some(f) => sanitize_log_line(&f(line)),
+            None => sanitize_log_line(line),
         };
         let mut opts = OpenOptions::new();
         opts.create(true).append(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
+            opts.custom_flags(crate::UNIX_O_NOFOLLOW | crate::UNIX_O_NONBLOCK)
+                .mode(0o600);
         }
         let mut file = opts
             .open(&self.path)
             .map_err(|e| SysError::Io(format!("open log {}: {e}", self.path.display())))?;
+        let fmeta = file
+            .metadata()
+            .map_err(|e| SysError::Io(format!("fstat log {}: {e}", self.path.display())))?;
+        if !fmeta.file_type().is_file() {
+            return Err(SysError::Io(format!(
+                "refusing non-regular log path {}",
+                self.path.display()
+            )));
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&self.path, fs::Permissions::from_mode(0o600));
+            let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
         }
         writeln!(file, "{cleaned}")
             .map_err(|e| SysError::Io(format!("write log {}: {e}", self.path.display())))?;
@@ -305,14 +382,49 @@ impl RotatingPrivateLog {
     }
 
     fn rotate(&self) -> Result<(), SysError> {
+        let cur_meta = fs::symlink_metadata(&self.path)
+            .map_err(|e| SysError::Io(format!("stat log {}: {e}", self.path.display())))?;
+        if cur_meta.file_type().is_symlink() || !cur_meta.file_type().is_file() {
+            return Err(SysError::Io(format!(
+                "refusing to rotate non-regular log path {}",
+                self.path.display()
+            )));
+        }
         for idx in (1..self.max_rotations).rev() {
             let src = rotated_path(&self.path, idx);
             let dst = rotated_path(&self.path, idx + 1);
-            if src.exists() {
-                let _ = fs::rename(&src, &dst);
+            match fs::symlink_metadata(&src) {
+                Ok(m) if !m.file_type().is_symlink() && m.file_type().is_file() => {}
+                Ok(_) => {
+                    return Err(SysError::Io(format!(
+                        "refusing to rotate non-regular backup {}",
+                        src.display()
+                    )));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    return Err(SysError::Io(format!("stat backup {}: {e}", src.display())));
+                }
             }
+            if let Ok(dm) = fs::symlink_metadata(&dst)
+                && (dm.file_type().is_symlink() || dm.file_type().is_dir())
+            {
+                return Err(SysError::Io(format!(
+                    "refusing to overwrite unsafe rotation target {}",
+                    dst.display()
+                )));
+            }
+            let _ = fs::rename(&src, &dst);
         }
         let first = rotated_path(&self.path, 1);
+        if let Ok(dm) = fs::symlink_metadata(&first)
+            && (dm.file_type().is_symlink() || dm.file_type().is_dir())
+        {
+            return Err(SysError::Io(format!(
+                "refusing to overwrite unsafe rotation target {}",
+                first.display()
+            )));
+        }
         fs::rename(&self.path, &first)
             .map_err(|e| SysError::Io(format!("rotate log {}: {e}", self.path.display())))?;
         Ok(())
@@ -404,6 +516,51 @@ mod tests {
                 .map(|m| m.permissions().mode() & 0o777)
                 .unwrap_or(0);
             assert_eq!(mode, 0o600);
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn daemon_boot_sanitizes_log_lines_pipe_plane_and_rejects_unsafe_paths() {
+        let dir = temp_dir("hardening");
+        let pipe = windows_named_pipe_path_stub(&dir, "../bad\\plane\n");
+        assert!(pipe.ends_with("-badplane"));
+        let empty_pipe = windows_named_pipe_path_stub(&dir, "../\\");
+        assert!(empty_pipe.ends_with("-client"));
+
+        let cleaned = sanitize_log_line(&format!(
+            "a\nb\rc\u{202E}{}",
+            "x".repeat(MAX_DAEMON_LOG_LINE_BYTES)
+        ));
+        assert!(!cleaned.contains('\n'));
+        assert!(!cleaned.contains('\r'));
+        assert!(!cleaned.contains('\u{202E}'));
+        assert!(cleaned.len() <= MAX_DAEMON_LOG_LINE_BYTES);
+
+        let log = RotatingPrivateLog::new(dir.join("srxd.log"), 4096, 2);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert!(fs::write(log.path(), "old\n").is_ok());
+            assert!(fs::set_permissions(log.path(), fs::Permissions::from_mode(0o644)).is_ok());
+            assert!(log.append_line("new\nline\u{202E}", None).is_ok());
+            let mode = fs::metadata(log.path())
+                .map(|m| m.permissions().mode() & 0o777)
+                .unwrap_or(0);
+            assert_eq!(mode, 0o600);
+            let body = fs::read_to_string(log.path()).unwrap_or_default();
+            assert!(body.contains("new line"));
+            assert!(!body.contains('\u{202E}'));
+
+            let link_path = dir.join("link.log");
+            assert!(std::os::unix::fs::symlink(log.path(), &link_path).is_ok());
+            let link_log = RotatingPrivateLog::new(link_path, 4096, 2);
+            assert!(link_log.append_line("evil", None).is_err());
+
+            let ww_dir = dir.join("ww");
+            assert!(fs::create_dir_all(&ww_dir).is_ok());
+            assert!(fs::set_permissions(&ww_dir, fs::Permissions::from_mode(0o777)).is_ok());
+            assert!(ensure_private_state_dir(&ww_dir).is_err());
         }
         let _ = fs::remove_dir_all(&dir);
     }
