@@ -1113,6 +1113,211 @@ fn sse_text_delta(val: &serde_json::Value) -> Option<&str> {
         .and_then(serde_json::Value::as_str)
 }
 
+const MAX_SSE_TOOL_CALLS: usize = 16;
+const MAX_SSE_TOOL_ARGS_BYTES: usize = 256 * 1024;
+
+#[derive(Default)]
+struct PendingSseToolCall {
+    id: String,
+    name: String,
+    arguments: String,
+}
+
+/// Accumulates streamed native tool-call deltas across OpenAI Chat, OpenAI Responses, and Anthropic SSE frames.
+#[derive(Default)]
+pub(crate) struct SseToolCallAccumulator {
+    calls: std::collections::BTreeMap<usize, PendingSseToolCall>,
+}
+
+impl SseToolCallAccumulator {
+    fn entry_for(&mut self, index: usize) -> Option<&mut PendingSseToolCall> {
+        if !self.calls.contains_key(&index) && self.calls.len() >= MAX_SSE_TOOL_CALLS {
+            return None;
+        }
+        Some(self.calls.entry(index).or_default())
+    }
+
+    fn append_capped(dst: &mut String, chunk: &str, cap: usize) {
+        if chunk.is_empty() || dst.len() >= cap {
+            return;
+        }
+        let remain = cap - dst.len();
+        let mut end = chunk.len().min(remain);
+        while end > 0 && !chunk.is_char_boundary(end) {
+            end -= 1;
+        }
+        dst.push_str(&chunk[..end]);
+    }
+
+    pub(crate) fn ingest_sse_value(&mut self, val: &serde_json::Value) -> bool {
+        let mut saw_tool_delta = false;
+
+        // OpenAI Chat Completions SSE: choices[0].delta.tool_calls[]
+        if let Some(arr) = val
+            .pointer("/choices/0/delta/tool_calls")
+            .and_then(serde_json::Value::as_array)
+        {
+            for item in arr {
+                let idx = item
+                    .get("index")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize;
+                let Some(entry) = self.entry_for(idx) else {
+                    continue;
+                };
+                if let Some(id) = item
+                    .get("id")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    entry.id = id.to_owned();
+                }
+                if let Some(name) = item
+                    .pointer("/function/name")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    Self::append_capped(&mut entry.name, name, 256);
+                }
+                if let Some(args) = item
+                    .pointer("/function/arguments")
+                    .and_then(serde_json::Value::as_str)
+                {
+                    Self::append_capped(&mut entry.arguments, args, MAX_SSE_TOOL_ARGS_BYTES);
+                }
+                saw_tool_delta = true;
+            }
+        }
+
+        // Anthropic Messages SSE: content_block_start (tool_use) + content_block_delta (input_json_delta)
+        match val.get("type").and_then(serde_json::Value::as_str) {
+            Some("content_block_start")
+                if val
+                    .pointer("/content_block/type")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("tool_use") =>
+            {
+                let idx = val
+                    .get("index")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize;
+                if let Some(entry) = self.entry_for(idx) {
+                    if let Some(id) = val
+                        .pointer("/content_block/id")
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|s| !s.is_empty())
+                    {
+                        entry.id = id.to_owned();
+                    }
+                    if let Some(name) = val
+                        .pointer("/content_block/name")
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|s| !s.is_empty())
+                    {
+                        entry.name = name.to_owned();
+                    }
+                    saw_tool_delta = true;
+                }
+            }
+            Some("content_block_delta")
+                if val
+                    .pointer("/delta/type")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("input_json_delta") =>
+            {
+                let idx = val
+                    .get("index")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize;
+                if let Some(partial) = val
+                    .pointer("/delta/partial_json")
+                    .and_then(serde_json::Value::as_str)
+                    && let Some(entry) = self.entry_for(idx)
+                {
+                    Self::append_capped(&mut entry.arguments, partial, MAX_SSE_TOOL_ARGS_BYTES);
+                    saw_tool_delta = true;
+                }
+            }
+            // OpenAI Responses SSE: response.output_item.added (function_call) + response.function_call_arguments.delta
+            Some("response.output_item.added")
+                if val
+                    .pointer("/item/type")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("function_call") =>
+            {
+                let idx = val
+                    .get("output_index")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize;
+                if let Some(entry) = self.entry_for(idx) {
+                    if let Some(id) = val
+                        .pointer("/item/call_id")
+                        .or_else(|| val.pointer("/item/id"))
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|s| !s.is_empty())
+                    {
+                        entry.id = id.to_owned();
+                    }
+                    if let Some(name) = val
+                        .pointer("/item/name")
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|s| !s.is_empty())
+                    {
+                        entry.name = name.to_owned();
+                    }
+                    saw_tool_delta = true;
+                }
+            }
+            Some("response.function_call_arguments.delta") => {
+                let idx = val
+                    .get("output_index")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize;
+                if let Some(delta) = val.get("delta").and_then(serde_json::Value::as_str)
+                    && let Some(entry) = self.entry_for(idx)
+                {
+                    Self::append_capped(&mut entry.arguments, delta, MAX_SSE_TOOL_ARGS_BYTES);
+                    saw_tool_delta = true;
+                }
+            }
+            _ => {}
+        }
+
+        saw_tool_delta
+    }
+
+    pub(crate) fn into_fenced_block(self) -> Option<String> {
+        let mut items = Vec::new();
+        for (idx, call) in self.calls {
+            if call.name.trim().is_empty() {
+                continue;
+            }
+            let id = if call.id.is_empty() {
+                format!("call-{idx}")
+            } else {
+                call.id
+            };
+            let args = if call.arguments.trim().is_empty() {
+                "{}"
+            } else {
+                call.arguments.as_str()
+            };
+            items.push(serde_json::json!({
+                "id": id,
+                "function": {
+                    "name": call.name,
+                    "arguments": args,
+                }
+            }));
+        }
+        if items.is_empty() {
+            return None;
+        }
+        let payload = serde_json::json!({ "tool_calls": items }).to_string();
+        Some(format!("\n```srx-tool\n{payload}\n```\n"))
+    }
+}
+
 impl LoopbackProxyTransport {
     /// Creates a strictly loopback HTTP/1.1 transport.
     pub fn new(host: &str, port: u16) -> Result<Self, LlmError> {
@@ -1454,6 +1659,7 @@ impl LlmTransport for LoopbackProxyTransport {
         };
         let mut chunks = Vec::new();
         let mut seq = 1u64;
+        let mut tool_acc = SseToolCallAccumulator::default();
         let mut usage = LlmUsage {
             input_tokens: 0,
             cached_input_tokens: 0,
@@ -1481,6 +1687,7 @@ impl LlmTransport for LoopbackProxyTransport {
                             detail: format!("loopback stream error: {code}"),
                         });
                     }
+                    let _ = tool_acc.ingest_sse_value(&val);
                     merge_loopback_usage(&mut usage, &val);
                     let delta = sse_text_delta(&val).unwrap_or("");
                     if !delta.is_empty() {
@@ -1494,6 +1701,15 @@ impl LlmTransport for LoopbackProxyTransport {
                     }
                 }
             }
+        }
+        if let Some(block) = tool_acc.into_fenced_block() {
+            chunks.push(StreamChunk {
+                seq,
+                text_delta: block,
+                done: false,
+                usage: None,
+            });
+            seq = seq.saturating_add(1);
         }
         chunks.push(StreamChunk {
             seq,
@@ -1644,6 +1860,7 @@ impl LlmTransport for LoopbackProxyTransport {
             let mut chunk_rem = 0usize;
             let mut pending = Vec::new();
             let mut saw_usage = false;
+            let mut tool_acc = SseToolCallAccumulator::default();
 
             loop {
                 if task_cancel.is_cancelled() {
@@ -1693,11 +1910,7 @@ impl LlmTransport for LoopbackProxyTransport {
                         .await;
                     return;
                 }
-                if val
-                    .pointer("/choices/0/delta/tool_calls")
-                    .and_then(serde_json::Value::as_array)
-                    .is_some_and(|a| !a.is_empty())
-                {
+                if tool_acc.ingest_sse_value(&val) {
                     finish_reason = FinishReason::ToolUse;
                 }
                 if let Some(fr) = val
@@ -1731,6 +1944,18 @@ impl LlmTransport for LoopbackProxyTransport {
                 }
                 if val.get("type").and_then(serde_json::Value::as_str) == Some("message_stop") {
                     break;
+                }
+            }
+
+            if let Some(block) = tool_acc.into_fenced_block() {
+                let chunk = StreamChunk {
+                    seq,
+                    text_delta: block,
+                    done: false,
+                    usage: None,
+                };
+                if tx.send(Ok(StreamEvent::Delta(chunk))).await.is_err() {
+                    return;
                 }
             }
 
@@ -2602,5 +2827,66 @@ mod tools_json_tests {
         assert!(http_req.contains("Host: api.openai.com\r\n"));
         assert!(http_req.contains("X-Srx-Declassification-Receipt: "));
         assert!(!http_req.to_ascii_lowercase().contains("authorization:"));
+    }
+
+    #[test]
+    fn sse_tool_call_accumulator_parses_openai_anthropic_and_responses() {
+        // OpenAI Chat Completions fragmented delta.tool_calls
+        let mut oai = SseToolCallAccumulator::default();
+        assert!(oai.ingest_sse_value(&serde_json::json!({
+            "choices": [{ "delta": { "tool_calls": [{
+                "index": 0, "id": "call_oai_1",
+                "function": { "name": "read_file", "arguments": "{\"path\":" }
+            }]}}]
+        })));
+        assert!(oai.ingest_sse_value(&serde_json::json!({
+            "choices": [{ "delta": { "tool_calls": [{
+                "index": 0, "function": { "arguments": "\"src/lib.rs\"}" }
+            }]}}]
+        })));
+        let oai_block = oai.into_fenced_block().unwrap_or_default();
+        let oai_calls = crate::extract_tool_calls(&format!("Reading file.\n{oai_block}"));
+        assert_eq!(oai_calls.len(), 1);
+        assert_eq!(oai_calls[0].id, "call_oai_1");
+        assert_eq!(oai_calls[0].name, "read_file");
+        assert_eq!(oai_calls[0].arguments["path"], "src/lib.rs");
+
+        // Anthropic Messages content_block_start + input_json_delta
+        let mut anth = SseToolCallAccumulator::default();
+        assert!(anth.ingest_sse_value(&serde_json::json!({
+            "type": "content_block_start",
+            "index": 1,
+            "content_block": { "type": "tool_use", "id": "toolu_1", "name": "grep_search" }
+        })));
+        assert!(anth.ingest_sse_value(&serde_json::json!({
+            "type": "content_block_delta",
+            "index": 1,
+            "delta": { "type": "input_json_delta", "partial_json": "{\"pattern\":\"foo\"}" }
+        })));
+        let anth_block = anth.into_fenced_block().unwrap_or_default();
+        let anth_calls = crate::extract_tool_calls(&anth_block);
+        assert_eq!(anth_calls.len(), 1);
+        assert_eq!(anth_calls[0].id, "toolu_1");
+        assert_eq!(anth_calls[0].name, "grep_search");
+        assert_eq!(anth_calls[0].arguments["pattern"], "foo");
+
+        // OpenAI Responses output_item.added + function_call_arguments.delta
+        let mut resp = SseToolCallAccumulator::default();
+        assert!(resp.ingest_sse_value(&serde_json::json!({
+            "type": "response.output_item.added",
+            "output_index": 0,
+            "item": { "type": "function_call", "call_id": "fc_1", "name": "list_dir" }
+        })));
+        assert!(resp.ingest_sse_value(&serde_json::json!({
+            "type": "response.function_call_arguments.delta",
+            "output_index": 0,
+            "delta": "{\"path\":\"crates\"}"
+        })));
+        let resp_block = resp.into_fenced_block().unwrap_or_default();
+        let resp_calls = crate::extract_tool_calls(&resp_block);
+        assert_eq!(resp_calls.len(), 1);
+        assert_eq!(resp_calls[0].id, "fc_1");
+        assert_eq!(resp_calls[0].name, "list_dir");
+        assert_eq!(resp_calls[0].arguments["path"], "crates");
     }
 }

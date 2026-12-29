@@ -750,6 +750,7 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     }
     let mut cfg = AgentLoopConfig::for_workspace(workspace, model);
     cfg.max_turns = max_turns;
+    cfg.max_output_tokens = 4096;
     let mut runner = AgentLoopRunner::new(transport, cfg)
         .map_err(|e| e.to_string())?
         .with_command_runner(std::sync::Arc::new(srx_agent::OsCommandRunner));

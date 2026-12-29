@@ -3451,7 +3451,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
             Err(e) => return Err(e),
         }
 
-        let (chunks, usage) = match self
+        let (assistant_text, usage) = match self
             .stream_with_overflow_retries(turn, cancel.clone(), events, on_event)
             .await
         {
@@ -3464,21 +3464,6 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
                 });
             }
         };
-
-        // Concatenate all stream deltas first so cross-chunk secrets cannot escape redaction (`K-INV-12`).
-        let mut raw_assistant = String::new();
-        for chunk in chunks {
-            raw_assistant.push_str(&chunk.text_delta);
-        }
-        let (assistant_text, _) = cached_secret_matcher().redact(&raw_assistant);
-        if !assistant_text.is_empty() {
-            let delta_ev = AgentTurnEvent::AssistantDelta {
-                turn,
-                text: assistant_text.clone(),
-            };
-            on_event(&delta_ev);
-            events.push(delta_ev);
-        }
 
         let calls = extract_tool_calls(&assistant_text);
         let assistant_lane = TaintLane::LaneB.max(self.taint.lane());
@@ -3935,7 +3920,7 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
         cancel: CancelToken,
         events: &mut Vec<AgentTurnEvent>,
         on_event: &mut F,
-    ) -> Result<(Vec<crate::StreamChunk>, crate::LlmUsage), GoalHaltReason>
+    ) -> Result<(String, crate::LlmUsage), GoalHaltReason>
     where
         F: FnMut(&AgentTurnEvent) + Send,
     {
@@ -3949,59 +3934,151 @@ impl<T: LlmTransport> AgentLoopRunner<T> {
                     detail: e.to_string(),
                 }
             })?;
-            match self
+            let mut handle = match self
                 .transport
-                .stream(&self.config.account, req, cancel.clone())
+                .stream_events(&self.config.account, req, cancel.clone())
                 .await
             {
-                Ok(res) => return Ok(res),
+                Ok(h) => h,
                 Err(err) if is_context_overflow_error(&err) => {
-                    if cancel.is_cancelled() {
-                        return Err(GoalHaltReason::Cancelled);
-                    }
-                    let current = transcript_tokens(&self.transcript);
-                    let Some(target) = self.compaction.overflow_target_tokens(current, attempt)
-                    else {
-                        return Err(GoalHaltReason::TransportError {
-                            detail: format!("overflow retries exhausted: {err}"),
-                        });
-                    };
-                    let report = self
-                        .compact_context(Some(target), Some(attempt as u8), cancel.clone())
-                        .await
-                        .map_err(|e| match e {
-                            AgentError::CompactionSpiral { count } => {
-                                GoalHaltReason::CompactionSpiral { count }
-                            }
-                            other => GoalHaltReason::TransportError {
-                                detail: other.to_string(),
-                            },
-                        })?;
-                    if let Some(rep) = report {
-                        let ev = AgentTurnEvent::CompactionTriggered {
-                            turn,
-                            tokens_before: rep.tokens_before,
-                            tokens_after: rep.tokens_after,
-                            overflow_attempt: Some(attempt as u8),
-                            snapshot_digest: rep.pre_compress_snapshot.snapshot_digest,
-                        };
-                        on_event(&ev);
-                        events.push(ev);
-                        if rep.tokens_after >= rep.tokens_before {
-                            return Err(GoalHaltReason::CompactionSpiral {
-                                count: attempt.saturating_add(1) as u8,
-                            });
-                        }
-                    }
+                    self.compact_after_overflow(
+                        turn,
+                        attempt,
+                        &err,
+                        cancel.clone(),
+                        events,
+                        on_event,
+                    )
+                    .await?;
                     attempt = attempt.saturating_add(1);
+                    continue;
                 }
+                Err(crate::LlmError::StreamCancelled) => return Err(GoalHaltReason::Cancelled),
                 Err(err) => {
                     return Err(GoalHaltReason::TransportError {
                         detail: err.to_string(),
                     });
                 }
+            };
+
+            let mut redactor = srx_policy::StreamingTokenRedactor::new();
+            let mut assistant_text = String::new();
+            let mut usage = crate::LlmUsage {
+                input_tokens: 0,
+                cached_input_tokens: 0,
+                cache_creation_input_tokens: 0,
+                output_tokens: 0,
+                cache_miss_reason: None,
+                estimated_usd_micros: 0,
+            };
+            let mut retry_overflow = false;
+            while let Some(item) = handle.recv().await {
+                match item {
+                    Ok(srx_proto::StreamEvent::Delta(chunk)) => {
+                        if !chunk.text_delta.is_empty() {
+                            let safe = redactor.push_str(&chunk.text_delta);
+                            if !safe.is_empty() {
+                                assistant_text.push_str(&safe);
+                                let delta_ev = AgentTurnEvent::AssistantDelta { turn, text: safe };
+                                on_event(&delta_ev);
+                                events.push(delta_ev);
+                            }
+                        }
+                    }
+                    Ok(srx_proto::StreamEvent::Usage(u, _)) => {
+                        usage = u;
+                    }
+                    Ok(srx_proto::StreamEvent::Done(srx_proto::FinishReason::Cancelled)) => {
+                        return Err(GoalHaltReason::Cancelled);
+                    }
+                    Ok(srx_proto::StreamEvent::Done(_)) => break,
+                    Err(err) if is_context_overflow_error(&err) && assistant_text.is_empty() => {
+                        self.compact_after_overflow(
+                            turn,
+                            attempt,
+                            &err,
+                            cancel.clone(),
+                            events,
+                            on_event,
+                        )
+                        .await?;
+                        attempt = attempt.saturating_add(1);
+                        retry_overflow = true;
+                        break;
+                    }
+                    Err(crate::LlmError::StreamCancelled) => {
+                        return Err(GoalHaltReason::Cancelled);
+                    }
+                    Err(err) => {
+                        return Err(GoalHaltReason::TransportError {
+                            detail: err.to_string(),
+                        });
+                    }
+                }
+            }
+            if retry_overflow {
+                continue;
+            }
+            let tail = redactor.finish();
+            if !tail.is_empty() {
+                assistant_text.push_str(&tail);
+                let delta_ev = AgentTurnEvent::AssistantDelta { turn, text: tail };
+                on_event(&delta_ev);
+                events.push(delta_ev);
+            }
+            return Ok((assistant_text, usage));
+        }
+    }
+
+    async fn compact_after_overflow<F>(
+        &mut self,
+        turn: u32,
+        attempt: usize,
+        err: &crate::LlmError,
+        cancel: CancelToken,
+        events: &mut Vec<AgentTurnEvent>,
+        on_event: &mut F,
+    ) -> Result<(), GoalHaltReason>
+    where
+        F: FnMut(&AgentTurnEvent) + Send,
+    {
+        if cancel.is_cancelled() {
+            return Err(GoalHaltReason::Cancelled);
+        }
+        let current = transcript_tokens(&self.transcript);
+        let Some(target) = self.compaction.overflow_target_tokens(current, attempt) else {
+            return Err(GoalHaltReason::TransportError {
+                detail: format!("overflow retries exhausted: {err}"),
+            });
+        };
+        let report = self
+            .compact_context(Some(target), Some(attempt as u8), cancel)
+            .await
+            .map_err(|e| match e {
+                AgentError::CompactionSpiral { count } => {
+                    GoalHaltReason::CompactionSpiral { count }
+                }
+                other => GoalHaltReason::TransportError {
+                    detail: other.to_string(),
+                },
+            })?;
+        if let Some(rep) = report {
+            let ev = AgentTurnEvent::CompactionTriggered {
+                turn,
+                tokens_before: rep.tokens_before,
+                tokens_after: rep.tokens_after,
+                overflow_attempt: Some(attempt as u8),
+                snapshot_digest: rep.pre_compress_snapshot.snapshot_digest,
+            };
+            on_event(&ev);
+            events.push(ev);
+            if rep.tokens_after >= rep.tokens_before {
+                return Err(GoalHaltReason::CompactionSpiral {
+                    count: attempt.saturating_add(1) as u8,
+                });
             }
         }
+        Ok(())
     }
 
     fn build_llm_request(&self, turn: u32, overflow_attempt: u8) -> Result<LlmRequest, AgentError> {
@@ -4626,6 +4703,98 @@ mod batch_ag_tests {
             Some(TrustRank::RepoUnverified)
         );
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn run_prompt_streams_deltas_incrementally_and_redacts_split_secret() {
+        struct ChunkedSecretTransport;
+
+        #[async_trait::async_trait]
+        impl LlmTransport for ChunkedSecretTransport {
+            async fn complete(
+                &self,
+                _account: &AccountHandle,
+                _req: LlmRequest,
+            ) -> Result<(String, crate::LlmUsage), crate::LlmError> {
+                Err(crate::LlmError::TransportFailed {
+                    detail: "unused".to_owned(),
+                })
+            }
+
+            async fn stream(
+                &self,
+                _account: &AccountHandle,
+                _req: LlmRequest,
+                _cancel: CancelToken,
+            ) -> Result<(Vec<crate::StreamChunk>, crate::LlmUsage), crate::LlmError> {
+                Err(crate::LlmError::TransportFailed {
+                    detail: "stream() should not be called".to_owned(),
+                })
+            }
+
+            async fn stream_events(
+                &self,
+                _account: &AccountHandle,
+                _req: LlmRequest,
+                cancel: CancelToken,
+            ) -> Result<crate::AgentStreamHandle, crate::LlmError> {
+                let (tx, rx) = tokio::sync::mpsc::channel(8);
+                tokio::spawn(async move {
+                    let parts = [
+                        "First line of output. ".repeat(4),
+                        "Second line with tok=gh".to_owned(),
+                        "p_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 done.".to_owned(),
+                    ];
+                    for (idx, part) in parts.into_iter().enumerate() {
+                        let _ = tx
+                            .send(Ok(srx_proto::StreamEvent::Delta(crate::StreamChunk {
+                                seq: idx as u64 + 1,
+                                text_delta: part,
+                                done: false,
+                                usage: None,
+                            })))
+                            .await;
+                    }
+                    let _ = tx
+                        .send(Ok(srx_proto::StreamEvent::Done(
+                            srx_proto::FinishReason::Stop,
+                        )))
+                        .await;
+                });
+                Ok(crate::AgentStreamHandle::new(rx, cancel))
+            }
+
+            async fn soft_unload(&self, _timeout_ms: u64) -> Result<(), crate::LlmError> {
+                Ok(())
+            }
+        }
+
+        let root = temp_dir("inc-stream");
+        let cfg = AgentLoopConfig::for_workspace(root.clone(), "test-model");
+        let mut runner = AgentLoopRunner::new(ChunkedSecretTransport, cfg)
+            .unwrap_or_else(|e| panic!("runner init: {e}"));
+        let mut deltas = Vec::new();
+        let outcome = runner
+            .run_prompt("hi", CancelToken::new(), |ev| {
+                if let AgentTurnEvent::AssistantDelta { text, .. } = ev {
+                    deltas.push(text.clone());
+                }
+            })
+            .await
+            .unwrap_or_else(|e| panic!("run_prompt: {e}"));
+        assert!(
+            deltas.len() >= 2,
+            "expected incremental deltas, got {deltas:?}"
+        );
+        let joined = deltas.join("");
+        assert!(!joined.contains("ghp_"), "split secret leaked: {joined}");
+        assert!(
+            joined.contains("[REDACTED:SRX]"),
+            "missing [REDACTED:SRX]: {joined}"
+        );
+        assert!(joined.contains("done."), "missing tail: {joined}");
+        assert_eq!(outcome.final_text, joined);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
