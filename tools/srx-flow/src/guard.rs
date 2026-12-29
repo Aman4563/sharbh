@@ -251,8 +251,51 @@ fn normalize_lexical_abs(path: &Path) -> PathBuf {
     out
 }
 
+const MAX_HOOK_PAYLOAD_DEPTH: usize = 16;
+
+fn is_invisible_or_control(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{115F}'
+                | '\u{1160}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{3164}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
+}
+
+fn canonicalize_with_ancestor_fallback(path: &Path) -> Option<PathBuf> {
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return Some(canon);
+    }
+    let mut cur = path;
+    let mut tail = Vec::new();
+    while let Some(name) = cur.file_name() {
+        tail.push(name.to_os_string());
+        let parent = cur.parent()?;
+        if let Ok(canon_parent) = std::fs::canonicalize(parent) {
+            let mut joined = canon_parent;
+            for seg in tail.into_iter().rev() {
+                joined.push(seg);
+            }
+            return Some(joined);
+        }
+        cur = parent;
+    }
+    None
+}
+
 fn expand_room_a_variants(room_a_dir: &Path) -> Vec<PathBuf> {
-    if !room_a_dir.is_absolute() || room_a_dir.as_os_str().is_empty() {
+    let raw = room_a_dir.to_string_lossy();
+    if !room_a_dir.is_absolute()
+        || room_a_dir.as_os_str().is_empty()
+        || raw.chars().any(is_invisible_or_control)
+    {
         return Vec::new();
     }
     let norm = normalize_lexical_abs(room_a_dir);
@@ -260,7 +303,7 @@ fn expand_room_a_variants(room_a_dir: &Path) -> Vec<PathBuf> {
         return Vec::new();
     }
     let mut variants = vec![norm.clone()];
-    if let Ok(canon) = std::fs::canonicalize(&norm)
+    if let Some(canon) = canonicalize_with_ancestor_fallback(&norm)
         && canon != norm
         && canon != Path::new("/")
     {
@@ -269,22 +312,58 @@ fn expand_room_a_variants(room_a_dir: &Path) -> Vec<PathBuf> {
     variants
 }
 
-fn resolve_target_for_room_a(target: &Path) -> Vec<PathBuf> {
-    let mut candidates = vec![normalize_lexical_abs(target)];
-    if let Ok(canon) = std::fs::canonicalize(target) {
-        if !candidates.contains(&canon) {
-            candidates.push(canon);
+fn resolve_target_for_room_a(repo: &Path, target: &Path) -> Vec<PathBuf> {
+    let mut bases = Vec::new();
+    if target.is_absolute() {
+        bases.push(target.to_path_buf());
+    } else {
+        let repo_joined = repo.join(target);
+        bases.push(repo_joined);
+        if let Ok(cwd) = std::env::current_dir() {
+            let cwd_joined = cwd.join(target);
+            if !bases.contains(&cwd_joined) {
+                bases.push(cwd_joined);
+            }
         }
-    } else if let Some(parent) = target.parent()
-        && let Some(name) = target.file_name()
-        && let Ok(canon_parent) = std::fs::canonicalize(parent)
-    {
-        let joined = canon_parent.join(name);
-        if !candidates.contains(&joined) {
-            candidates.push(joined);
+    }
+    let mut candidates = Vec::new();
+    for base in bases {
+        let norm = normalize_lexical_abs(&base);
+        if !candidates.contains(&norm) {
+            candidates.push(norm);
+        }
+        if let Some(canon) = canonicalize_with_ancestor_fallback(&base)
+            && !candidates.contains(&canon)
+        {
+            candidates.push(canon);
         }
     }
     candidates
+}
+
+fn path_has_room_a_prefix(candidate: &Path, variant: &Path) -> bool {
+    if candidate.starts_with(variant) {
+        return true;
+    }
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        let mut c_it = candidate.components();
+        for v in variant.components() {
+            let Some(c) = c_it.next() else {
+                return false;
+            };
+            let vs = v.as_os_str().to_string_lossy();
+            let cs = c.as_os_str().to_string_lossy();
+            if !vs.eq_ignore_ascii_case(&cs) {
+                return false;
+            }
+        }
+        true
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        false
+    }
 }
 
 /// Evaluate best-effort PreToolUse checkout and Room A isolation guard.
@@ -300,31 +379,48 @@ pub fn eval_hook_guard_with_room_a(
 ) -> GuardDecision {
     if let Some(ra_dir) = room_a_dir {
         let ra_variants = expand_room_a_variants(ra_dir);
-        if !ra_variants.is_empty() {
-            if let Some(target) = target_path {
-                for cand in resolve_target_for_room_a(target) {
-                    for variant in &ra_variants {
-                        if cand.starts_with(variant) {
-                            return GuardDecision::Deny {
-                                reason: format!(
-                                    "Room B session cannot access SRX_ROOM_A_DIR ({}).",
-                                    variant.display()
-                                ),
-                            };
-                        }
+        if ra_variants.is_empty() {
+            return GuardDecision::Deny {
+                reason: "Invalid SRX_ROOM_A_DIR configuration; Room B guard failed closed."
+                    .to_owned(),
+            };
+        }
+        if let Some(target) = target_path {
+            for cand in resolve_target_for_room_a(repo, target) {
+                for variant in &ra_variants {
+                    if path_has_room_a_prefix(&cand, variant) {
+                        return GuardDecision::Deny {
+                            reason: format!(
+                                "Room B session cannot access SRX_ROOM_A_DIR ({}).",
+                                variant.display()
+                            ),
+                        };
                     }
                 }
             }
-            if let Some(cmd) = command_text {
-                if cmd.contains("$SRX_ROOM_A_DIR") || cmd.contains("${SRX_ROOM_A_DIR}") {
-                    return GuardDecision::Deny {
-                        reason: "Room B shell command cannot reference SRX_ROOM_A_DIR."
-                            .to_owned(),
-                    };
-                }
-                for variant in &ra_variants {
-                    let vstr = variant.to_string_lossy();
-                    if !vstr.is_empty() && cmd.contains(vstr.as_ref()) {
+        }
+        if let Some(cmd) = command_text {
+            let clean_cmd: String = cmd
+                .chars()
+                .filter(|c| !is_invisible_or_control(*c))
+                .collect();
+            if clean_cmd.contains("SRX_ROOM_A_DIR") {
+                return GuardDecision::Deny {
+                    reason: "Room B shell command cannot reference SRX_ROOM_A_DIR.".to_owned(),
+                };
+            }
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            let clean_cmd_cmp = clean_cmd.to_ascii_lowercase();
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            let clean_cmd_cmp = clean_cmd;
+            for variant in &ra_variants {
+                let vstr = variant.to_string_lossy();
+                if !vstr.is_empty() {
+                    #[cfg(any(target_os = "macos", target_os = "windows"))]
+                    let hit = clean_cmd_cmp.contains(&vstr.to_ascii_lowercase());
+                    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                    let hit = clean_cmd_cmp.contains(vstr.as_ref());
+                    if hit {
                         return GuardDecision::Deny {
                             reason: format!(
                                 "Room B shell command cannot reference SRX_ROOM_A_DIR ({vstr})."
@@ -450,9 +546,14 @@ pub fn parse_hook_payload_full(raw: &str) -> HookPayload {
             "SearchPath",
             "DirectoryPath",
         ],
+        0,
     )
     .map(PathBuf::from);
-    let command = hook_payload_field(&value, &["command", "CommandLine", "cmd", "command_line"]);
+    let command = hook_payload_field(
+        &value,
+        &["command", "CommandLine", "cmd", "command_line"],
+        0,
+    );
     HookPayload {
         target,
         command,
@@ -466,7 +567,14 @@ pub fn parse_hook_payload(raw: &str) -> (Option<PathBuf>, Option<String>) {
     (parsed.target, parsed.session)
 }
 
-fn hook_payload_field(value: &crate::json::JsonValue, keys: &[&str]) -> Option<String> {
+fn hook_payload_field(
+    value: &crate::json::JsonValue,
+    keys: &[&str],
+    depth: usize,
+) -> Option<String> {
+    if depth > MAX_HOOK_PAYLOAD_DEPTH {
+        return None;
+    }
     for key in keys {
         if let Some(found) = value.get_opt_str(key) {
             return Some(found);
@@ -481,7 +589,7 @@ fn hook_payload_field(value: &crate::json::JsonValue, keys: &[&str]) -> Option<S
         "parameters",
     ] {
         if let Some(inner) = value.get(nest)
-            && let Some(found) = hook_payload_field(inner, keys)
+            && let Some(found) = hook_payload_field(inner, keys, depth + 1)
         {
             return Some(found);
         }
@@ -1453,9 +1561,8 @@ mod guard_walk_tests {
             Some("cat $SRX_ROOM_A_DIR/manifest.yaml")
         );
 
-        let codex = super::parse_hook_payload_full(
-            r#"{"arguments":{"cmd":"rg foo /Volumes/RoomA/zed"}}"#,
-        );
+        let codex =
+            super::parse_hook_payload_full(r#"{"arguments":{"cmd":"rg foo /Volumes/RoomA/zed"}}"#);
         assert_eq!(codex.command.as_deref(), Some("rg foo /Volumes/RoomA/zed"));
 
         let nanos = SystemTime::now()
@@ -1532,6 +1639,80 @@ mod guard_walk_tests {
             ),
             super::GuardDecision::Allow
         );
+
+        // Relative path traversal from Room B into Room A is denied.
+        assert!(matches!(
+            super::eval_hook_guard_with_room_a(
+                &room_b,
+                Some(std::path::Path::new("../room-a/secret.rs")),
+                None,
+                None,
+                false,
+                Some(&room_a)
+            ),
+            super::GuardDecision::Deny { .. }
+        ));
+        // Multi-level non-existent path through a symlink into Room A is denied.
+        #[cfg(unix)]
+        {
+            let dir_link = room_b.join("dir-link");
+            let _ = std::os::unix::fs::symlink(&room_a, &dir_link);
+            let deep = dir_link.join("deep").join("nested").join("new.rs");
+            assert!(matches!(
+                super::eval_hook_guard_with_room_a(
+                    &room_b,
+                    Some(&deep),
+                    None,
+                    None,
+                    false,
+                    Some(&room_a)
+                ),
+                super::GuardDecision::Deny { .. }
+            ));
+        }
+        // Shell expansion variants and BiDi-split env references are denied.
+        for bad_cmd in [
+            "echo ${SRX_ROOM_A_DIR:-fallback}",
+            "printenv SRX_ROOM_A_DIR",
+            "cat SRX_ROOM_\u{200B}A_DIR/secret.rs",
+        ] {
+            assert!(
+                matches!(
+                    super::eval_hook_guard_with_room_a(
+                        &room_b,
+                        None,
+                        Some(bad_cmd),
+                        None,
+                        false,
+                        Some(&room_a)
+                    ),
+                    super::GuardDecision::Deny { .. }
+                ),
+                "expected deny for cmd: {bad_cmd:?}"
+            );
+        }
+        // Invalid SRX_ROOM_A_DIR fails closed instead of allowing.
+        for bad_ra in ["relative/room-a", "/"] {
+            assert!(matches!(
+                super::eval_hook_guard_with_room_a(
+                    &room_b,
+                    Some(&room_b.join("main.rs")),
+                    Some("cargo test"),
+                    None,
+                    false,
+                    Some(std::path::Path::new(bad_ra))
+                ),
+                super::GuardDecision::Deny { .. }
+            ));
+        }
+        // Deeply nested hook JSON stops at MAX_HOOK_PAYLOAD_DEPTH without overflowing.
+        let nested_json = format!(
+            "{}{{\"path\":\"/tmp/deep\"}}{}",
+            "{\"input\":".repeat(super::MAX_HOOK_PAYLOAD_DEPTH + 4),
+            "}".repeat(super::MAX_HOOK_PAYLOAD_DEPTH + 4)
+        );
+        let parsed_deep = super::parse_hook_payload_full(&nested_json);
+        assert!(parsed_deep.target.is_none());
 
         let _ = fs::remove_dir_all(&base);
     }
