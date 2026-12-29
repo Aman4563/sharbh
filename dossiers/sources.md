@@ -335,6 +335,7 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `envoyproxy/ai-gateway` | [agent-router](./agent-router/README.md) | Transferred to `theagentrouter/agent-router` (verified 2026-12-29) |
 | `iggy-rs/iggy` | [iggy](./iggy/README.md) | Transferred to `apache/iggy` (verified 2026-12-29) |
 | `StyraInc/regal` | [regal](./regal/README.md) | Transferred to `open-policy-agent/regal` (verified 2026-12-29) |
+| `instrumenta/conftest` | [conftest](./conftest/README.md) | Transferred to `open-policy-agent/conftest` (verified 2026-12-29) |
 
 ---
 

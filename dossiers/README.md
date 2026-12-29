@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1149 (7 manual source-level audits + 1142 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 689 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1157 (7 manual source-level audits + 1150 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 697 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 464 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1360,3 +1360,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Poutine | [poutine](./poutine/README.md) | Open-source, **Apache-2.0** *(Static CI/CD workflow security scanner for GHA and GitLab)* | **Interop** |
 | OPA Regal | [regal](./regal/README.md) | Open-source, **Apache-2.0** *(Open Policy Agent Rego linter and LSP server)* | **Interop** |
 | Tekton Chains | [tekton-chains](./tekton-chains/README.md) | Open-source, **Apache-2.0** *(Out-of-band SLSA/in-toto signing controller for Tekton)* | **Interop** |
+| Quickwit | [quickwit](./quickwit/README.md) | Open-source, **Apache-2.0** *(Pure-Rust object-storage log/trace search engine; pin >= v0.9.3)* | **Interop** |
+| Conftest | [conftest](./conftest/README.md) | Open-source, **Apache-2.0** *(OPA/Rego structured config testing CLI; alias instrumenta/conftest)* | **Interop** |
+| cargo-deny | [cargo-deny](./cargo-deny/README.md) | Open-source, **Apache-2.0** and **MIT** *(Rust 2024 dependency license, advisory, ban, and source checker)* | **Interop** |
+| cargo-vet | [cargo-vet](./cargo-vet/README.md) | Open-source, **Apache-2.0** and **MIT** *(Rust third-party crate audit ledger; pin >= v0.10.5)* | **Interop** |
+| cargo-about | [cargo-about](./cargo-about/README.md) | Open-source, **Apache-2.0** and **MIT** *(Rust 2024 NOTICE and third-party license bundle generator)* | **Interop** |
+| go-tuf | [go-tuf](./go-tuf/README.md) | Open-source, **Apache-2.0** *(Go TUF v2 updater reference library; pin >= v2.6.0, block v0.x)* | **Interop** |
+| Anchore Grant | [grant](./grant/README.md) | Open-source, **Apache-2.0** *(Syft-backed SBOM and OCI image license compliance CLI)* | **Interop** |
+| Sigstore Timestamp Authority | [timestamp-authority](./timestamp-authority/README.md) | Open-source, **Apache-2.0** *(RFC 3161 timestamping server and CLI; pin >= v2.1.0)* | **Interop** |

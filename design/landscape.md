@@ -839,6 +839,9 @@
 | **Tekton Pipelines** (`tekton`) | Open-source, **Apache-2.0** | Go (`go 1.27.3`, `cel-go`, `CloudEvents`) | K8s CI/CD CRDs with Rekor attestations (`v1.19.0`, `9,133` stars). | **Interop** | Offline CRD and Rekor verification in `srx-sandbox`; audit Git/HTTP resolvers (see [tekton](../dossiers/tekton/README.md)). |
 | **Argo Workflows** (`argo-workflows`) | Open-source, **Apache-2.0** | Go (`go 1.27.5`) K8s DAG engine | CNCF-graduated batch/ML workflow engine (`v4.1.8`, `17,172` stars). | **Interop** | Offline `argo lint` in `srx-sandbox`; local agent DAGs stay in `srxd` (see [argo-workflows](../dossiers/argo-workflows/README.md)). |
 | **CI Agent Actions Cluster (15 repos)** (`ci-agent-runners`) | Mixed open-source *(grouped cluster)* | GitHub Actions / AWS Lambda | Covers `claude-code-action`, `codex-action`, `run-gemini-cli`, and `remote-swe-agents`. | **Interop** | Optional external CI targets; Sharbh runs local/cluster `srx-verify` lanes (see [ci-agent-runners](../dossiers/ci-agent-runners/README.md)). |
+| **cargo-deny** (`cargo-deny`) | Open-source, **Apache-2.0** and **MIT** | Rust (`edition = "2024"`, `1.95.0`) | Dependency `licenses`/`advisories`/`bans`/`sources` checker (`0.22.3`, `PR#942`, `2,547` stars). | **Interop** | External CI license/advisory gate only (see [cargo-deny](../dossiers/cargo-deny/README.md)). |
+| **cargo-vet** (`cargo-vet`) | Open-source, **Apache-2.0** and **MIT** | Rust (`edition = "2021"`, `1.86`) | Federated crate audit ledger (`v0.10.5`, fixes 2 Git cred log GHSAs, `1,028` stars). | **Interop** | External human-audit gate gated `>= v0.10.5` (see [cargo-vet](../dossiers/cargo-vet/README.md)). |
+| **cargo-about** (`cargo-about`) | Open-source, **Apache-2.0** and **MIT** | Rust (`edition = "2024"`, `1.88.0`) | `NOTICE` and license bundle generator (`0.9.3`, `.sha256` & `rustls` CA fixes, `820` stars). | **Interop** | External release-time `NOTICE` generator only (see [cargo-about](../dossiers/cargo-about/README.md)). |
 
 ---
 
@@ -1326,6 +1329,11 @@
 | **Poutine** (`poutine`) | Open-source, **Apache-2.0** | Go CLI | Static GHA/GitLab CI scanner (`v1.1.7`, regex hoist `#446`, `555` stars). | **Interop** | External CI workflow linter only (see [poutine](../dossiers/poutine/README.md)). |
 | **OPA Regal** (`regal`) | Open-source, **Apache-2.0** | Go CLI + LSP | Rego linter & LSP (`v0.45.0`, OPA `v1.23.3`, alias `StyraInc/regal`, `419` stars). | **Interop** | External Rego lint/LSP tool only (see [regal](../dossiers/regal/README.md)). |
 | **Tekton Chains** (`tekton-chains`) | Open-source, **Apache-2.0** | Go controller | Out-of-band SLSA signer for Tekton (`v0.30.4`, `go 1.27.4`, `279` stars). | **Interop** | External Tekton signing controller only (see [tekton-chains](../dossiers/tekton-chains/README.md)). |
+| **Quickwit** (`quickwit`) | Open-source, **Apache-2.0** | Rust (`resolver = "2"`, 35+ crates) | Object-storage log/trace search engine (`v0.9.3`, fixes RCE/DoS + `emSign` CA, `11,895` stars). | **Interop** | External observability backend gated `>= v0.9.3` (see [quickwit](../dossiers/quickwit/README.md)). |
+| **Conftest** (`conftest`) | Open-source, **Apache-2.0** | Go (`go 1.26.8`, OPA `v1.21.1`) | Rego config test CLI (`v0.71.1`, `CODEOWNERS`, alias `instrumenta/conftest`, `3,328` stars). | **Interop** | External Rego config policy CLI only (see [conftest](../dossiers/conftest/README.md)). |
+| **go-tuf** (`go-tuf`) | Open-source, **Apache-2.0** | Go (`go 1.27`, `sigstore v1.11.4`) | TUF v2 updater library (`v2.6.0`, fixes 9 GHSAs, deprecated `v0.x`, `734` stars). | **Interop** | External TUF ref gated `>= v2.6.0`, block `v0.x` (see [go-tuf](../dossiers/go-tuf/README.md)). |
+| **Anchore Grant** (`grant`) | Open-source, **Apache-2.0** | Go (`go 1.26.8`, `syft v1.58.0`) | SBOM/OCI license compliance CLI (`v0.8.1`, `#647` fix + 3 dep CVEs, `202` stars). | **Interop** | External container/SBOM license gate only (see [grant](../dossiers/grant/README.md)). |
+| **Sigstore Timestamp Authority** (`timestamp-authority`) | Open-source, **Apache-2.0** | Go (`go 1.27.0`, OpenAPI) | RFC 3161 TSA server/CLI (`v2.2.2`, 3 GHSAs fixed `<= v2.1.0`, `#1535` nonce, `152` stars). | **Interop** | External RFC 3161 TSA gated `>= v2.1.0` (see [timestamp-authority](../dossiers/timestamp-authority/README.md)). |
 
 ---
 
