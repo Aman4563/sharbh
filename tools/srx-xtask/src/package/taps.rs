@@ -10,9 +10,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const DEFAULT_TAP_REPO: &str = "Tantrh/homebrew-tap";
 const DEFAULT_BUCKET_REPO: &str = "Tantrh/scoop-bucket";
 const PENDING: &str = "<SHA256_PENDING>";
-const MAX_SUMS_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_SUMS_BYTES: u64 = 1024 * 1024;
 
-static NEXT_STAGE_SEQ: AtomicU64 = AtomicU64::new(1);
+pub(crate) static NEXT_STAGE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrinityRepo {
@@ -103,8 +103,8 @@ pub struct RenderedTaps {
     pub scoop: BTreeMap<String, String>,
 }
 
-struct TempDirGuard {
-    path: PathBuf,
+pub(crate) struct TempDirGuard {
+    pub(crate) path: PathBuf,
 }
 
 impl Drop for TempDirGuard {
@@ -234,7 +234,10 @@ pub fn parse_sha256sums(text: &str) -> Result<BTreeMap<String, String>, String> 
     Ok(map)
 }
 
-fn require_hash<'a>(sums: &'a BTreeMap<String, String>, filename: &str) -> Result<&'a str, String> {
+pub(crate) fn require_hash<'a>(
+    sums: &'a BTreeMap<String, String>,
+    filename: &str,
+) -> Result<&'a str, String> {
     sums.get(filename)
         .map(String::as_str)
         .ok_or_else(|| format!("Missing required artifact '{filename}' in SHA256SUMS."))
@@ -1080,7 +1083,7 @@ pub fn render_trinity_manifests(
     Ok(rendered)
 }
 
-fn default_worktree_root() -> PathBuf {
+pub(crate) fn default_worktree_root() -> PathBuf {
     if let Ok(home) = std::env::var("HOME") {
         let candidate = PathBuf::from(home).join("Knowledge").join("worktrees");
         if candidate.is_dir() {
@@ -1090,7 +1093,7 @@ fn default_worktree_root() -> PathBuf {
     std::env::temp_dir()
 }
 
-fn read_git_config_value(repo_root: &Path, key: &str) -> Option<String> {
+pub(crate) fn read_git_config_value(repo_root: &Path, key: &str) -> Option<String> {
     let out = Command::new("git")
         .arg("-C")
         .arg(repo_root)
@@ -1110,7 +1113,11 @@ fn read_git_config_value(repo_root: &Path, key: &str) -> Option<String> {
     }
 }
 
-fn next_val<'a>(args: &'a [String], idx: &mut usize, flag: &str) -> Result<&'a str, String> {
+pub(crate) fn next_val<'a>(
+    args: &'a [String],
+    idx: &mut usize,
+    flag: &str,
+) -> Result<&'a str, String> {
     *idx += 1;
     args.get(*idx)
         .map(String::as_str)
@@ -1191,7 +1198,7 @@ fn parse_opts(repo_root: &Path, args: &[String]) -> Result<Option<PublishOpts>, 
     }))
 }
 
-fn run_checked(cmd: &mut Command, label: &str) -> Result<String, String> {
+pub(crate) fn run_checked(cmd: &mut Command, label: &str) -> Result<String, String> {
     let out = cmd
         .output()
         .map_err(|e| format!("Failed to run {label}: {e}"))?;
@@ -1238,12 +1245,59 @@ fn verify_sha256sums_sig(
     Ok(())
 }
 
-fn publish_single_registry(
+pub(crate) fn download_and_verify_release_sums(
+    repo: TrinityRepo,
+    parsed: &ParsedTag,
+    rel_dir: &Path,
+    allowed_signers: &Path,
+    skip_sig_verify: bool,
+) -> Result<BTreeMap<String, String>, String> {
+    fs::create_dir_all(rel_dir).map_err(|e| format!("Cannot create {}: {e}", rel_dir.display()))?;
+
+    let mut dl = Command::new("gh");
+    dl.args([
+        "release",
+        "download",
+        &parsed.tag,
+        "--repo",
+        repo.github_repo(),
+    ])
+    .arg("-D")
+    .arg(rel_dir)
+    .args(["--clobber", "-p", "SHA256SUMS", "-p", "SHA256SUMS.sig"]);
+    run_checked(
+        &mut dl,
+        &format!("gh release download {} {}", repo.github_repo(), parsed.tag),
+    )?;
+
+    let sums_path = rel_dir.join("SHA256SUMS");
+    let sig_path = rel_dir.join("SHA256SUMS.sig");
+    let meta = fs::symlink_metadata(&sums_path)
+        .map_err(|e| format!("Cannot stat {}: {e}", sums_path.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > MAX_SUMS_BYTES {
+        return Err("SHA256SUMS must be a regular file under 1 MiB.".to_owned());
+    }
+
+    if !skip_sig_verify {
+        verify_sha256sums_sig(allowed_signers, repo.principal(), &sums_path, &sig_path)?;
+        println!(
+            "VERIFIED: SSHSIG valid for {} ({} {})",
+            repo.principal(),
+            repo.github_repo(),
+            parsed.tag
+        );
+    }
+
+    let sums_text = fs::read_to_string(&sums_path)
+        .map_err(|e| format!("Cannot read {}: {e}", sums_path.display()))?;
+    parse_sha256sums(&sums_text)
+}
+
+pub(crate) fn publish_repo_files(
     target_repo: &str,
     clone_dir: &Path,
     files: &BTreeMap<String, String>,
-    source_repo: TrinityRepo,
-    tag: &str,
+    commit_msg: &str,
     user_name: Option<&str>,
     user_email: Option<&str>,
 ) -> Result<(), String> {
@@ -1284,10 +1338,7 @@ fn publish_single_registry(
         .args(["status", "--porcelain"]);
     let status_out = run_checked(&mut status_cmd, "git status --porcelain")?;
     if status_out.trim().is_empty() {
-        println!(
-            "UNCHANGED: {target_repo} already matches {} {tag}",
-            source_repo.slug()
-        );
+        println!("UNCHANGED: {target_repo} ({commit_msg})");
         return Ok(());
     }
 
@@ -1298,12 +1349,11 @@ fn publish_single_registry(
     }
     run_checked(&mut add, "git add")?;
 
-    let msg = format!("{} {tag}", source_repo.slug());
     let mut commit = Command::new("git");
     commit
         .arg("-C")
         .arg(clone_dir)
-        .args(["commit", "-s", "-S", "-m", &msg]);
+        .args(["commit", "-s", "-S", "-m", commit_msg]);
     run_checked(&mut commit, "git commit -s -S")?;
 
     let mut push = Command::new("git");
@@ -1332,11 +1382,21 @@ fn publish_single_registry(
             verified.trim()
         ));
     }
-    println!(
-        "PUBLISHED: {target_repo} {sha} ({} {tag}, verified: true)",
-        source_repo.slug()
-    );
+    println!("PUBLISHED: {target_repo} {sha} ({commit_msg}, verified: true)");
     Ok(())
+}
+
+fn publish_single_registry(
+    target_repo: &str,
+    clone_dir: &Path,
+    files: &BTreeMap<String, String>,
+    source_repo: TrinityRepo,
+    tag: &str,
+    user_name: Option<&str>,
+    user_email: Option<&str>,
+) -> Result<(), String> {
+    let msg = format!("{} {tag}", source_repo.slug());
+    publish_repo_files(target_repo, clone_dir, files, &msg, user_name, user_email)
 }
 
 pub fn run_publish_taps(repo_root: &Path, args: &[String]) -> Result<(), String> {

@@ -10,6 +10,7 @@ pub(crate) mod file_icons;
 pub mod highlight;
 pub mod http;
 pub mod ingest;
+pub mod installers;
 #[allow(dead_code)]
 #[path = "../../../crates/srx-icons/src/ir.rs"]
 pub(crate) mod ir;

@@ -1,7 +1,10 @@
 pub mod cli;
 pub mod deb;
+pub mod distros;
 pub mod fonts;
 pub mod icons;
+pub mod installer_templates;
+pub mod installers;
 pub mod linux;
 pub mod macos;
 pub mod manifests;
