@@ -2242,6 +2242,86 @@ impl MultiCursorState {
         Ok(Some((edits, after)))
     }
 
+    /// Evaluates arithmetic expressions across selections or substitutes `x` and cursor index `i`.
+    pub fn build_arithmetic_edits(
+        &self,
+        buf: &RopeBuffer,
+        override_expr: Option<&str>,
+    ) -> Result<Option<(Vec<TextEdit>, Self)>, BufferError> {
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let mut edits = Vec::new();
+        let mut after_sels = Vec::with_capacity(norm.selections.len());
+        let mut delta: i128 = 0;
+        let mut changed_any = false;
+
+        for (idx, sel) in norm.selections.iter().enumerate() {
+            let (sc, ec) = sel.ordered();
+            let result = match override_expr {
+                Some(expr) => {
+                    let x_val = if sc < ec {
+                        let sb = buf.char_to_byte(sc)?;
+                        let eb = buf.char_to_byte(ec)?;
+                        let raw = buf.slice_utf8(sb..eb)?;
+                        raw.trim().parse::<f64>().ok()
+                    } else {
+                        None
+                    };
+                    eval_arithmetic_expr(expr, x_val, idx)
+                }
+                None => {
+                    if sc == ec {
+                        None
+                    } else {
+                        let sb = buf.char_to_byte(sc)?;
+                        let eb = buf.char_to_byte(ec)?;
+                        let raw = buf.slice_utf8(sb..eb)?;
+                        eval_arithmetic_expr(&raw, None, idx)
+                    }
+                }
+            };
+
+            if let Some(replacement) = result {
+                let rep_chars = replacement.chars().count() as i128;
+                let orig_chars = ec.0.saturating_sub(sc.0) as i128;
+                let sb = buf.char_to_byte(sc)?;
+                let eb = buf.char_to_byte(ec)?;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement,
+                });
+                let new_s = (sc.0 as i128 + delta).max(0) as u64;
+                let new_e = (new_s as i128 + rep_chars).max(0) as u64;
+                after_sels.push(CursorSelection {
+                    anchor: CharOffset(new_s),
+                    head: CharOffset(new_e),
+                    preferred_col: None,
+                });
+                delta = delta.saturating_add(rep_chars - orig_chars);
+                changed_any = true;
+            } else {
+                let a = (sel.anchor.0 as i128 + delta).max(0) as u64;
+                let h = (sel.head.0 as i128 + delta).max(0) as u64;
+                after_sels.push(CursorSelection {
+                    anchor: CharOffset(a),
+                    head: CharOffset(h),
+                    preferred_col: None,
+                });
+            }
+        }
+
+        if !changed_any {
+            return Ok(None);
+        }
+        edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.0));
+        let mut after = Self {
+            primary: norm.primary.min(after_sels.len().saturating_sub(1)),
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(Some((edits, after)))
+    }
+
     /// Adds a new caret directly above (`up == true`) or below (`up == false`) the extreme cursor.
     pub fn add_cursor_vertical(
         &mut self,
@@ -4713,6 +4793,257 @@ pub enum LinePermuteOp {
     RemoveEmpty,
     SortNatural,
     CollapseBlank,
+    SortLength,
+}
+
+const MAX_ARITH_DEPTH: usize = 32;
+const MAX_ARITH_TOKENS: usize = 256;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ArithToken {
+    Num(f64),
+    VarX,
+    VarI,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    LParen,
+    RParen,
+}
+
+fn tokenize_arith(expr: &str) -> Option<Vec<ArithToken>> {
+    let bytes = expr.as_bytes();
+    let mut tokens = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if tokens.len() >= MAX_ARITH_TOKENS {
+            return None;
+        }
+        let tok = match b {
+            b'+' => {
+                i += 1;
+                ArithToken::Plus
+            }
+            b'-' => {
+                i += 1;
+                ArithToken::Minus
+            }
+            b'*' => {
+                i += 1;
+                ArithToken::Star
+            }
+            b'/' => {
+                i += 1;
+                ArithToken::Slash
+            }
+            b'%' => {
+                i += 1;
+                ArithToken::Percent
+            }
+            b'(' => {
+                i += 1;
+                ArithToken::LParen
+            }
+            b')' => {
+                i += 1;
+                ArithToken::RParen
+            }
+            b'x' => {
+                i += 1;
+                ArithToken::VarX
+            }
+            b'i' => {
+                i += 1;
+                ArithToken::VarI
+            }
+            b'0'..=b'9' | b'.' => {
+                let start = i;
+                let mut seen_dot = false;
+                while i < bytes.len() {
+                    let c = bytes[i];
+                    if c.is_ascii_digit() {
+                        i += 1;
+                    } else if c == b'.' && !seen_dot {
+                        seen_dot = true;
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let raw = &expr[start..i];
+                let val = raw.parse::<f64>().ok()?;
+                if !val.is_finite() {
+                    return None;
+                }
+                ArithToken::Num(val)
+            }
+            _ => return None,
+        };
+        tokens.push(tok);
+    }
+    if tokens.is_empty() {
+        None
+    } else {
+        Some(tokens)
+    }
+}
+
+struct ArithParser<'a> {
+    tokens: &'a [ArithToken],
+    pos: usize,
+    x_val: Option<f64>,
+    cursor_index: usize,
+    depth: usize,
+}
+
+impl ArithParser<'_> {
+    fn peek(&self) -> Option<ArithToken> {
+        self.tokens.get(self.pos).copied()
+    }
+
+    fn parse_expr(&mut self) -> Option<f64> {
+        let mut lhs = self.parse_term()?;
+        while let Some(op) = self.peek() {
+            match op {
+                ArithToken::Plus => {
+                    self.pos += 1;
+                    lhs += self.parse_term()?;
+                }
+                ArithToken::Minus => {
+                    self.pos += 1;
+                    lhs -= self.parse_term()?;
+                }
+                _ => break,
+            }
+            if !lhs.is_finite() {
+                return None;
+            }
+        }
+        Some(lhs)
+    }
+
+    fn parse_term(&mut self) -> Option<f64> {
+        let mut lhs = self.parse_unary()?;
+        while let Some(op) = self.peek() {
+            match op {
+                ArithToken::Star => {
+                    self.pos += 1;
+                    lhs *= self.parse_unary()?;
+                }
+                ArithToken::Slash => {
+                    self.pos += 1;
+                    let rhs = self.parse_unary()?;
+                    if rhs == 0.0 {
+                        return None;
+                    }
+                    lhs /= rhs;
+                }
+                ArithToken::Percent => {
+                    self.pos += 1;
+                    let rhs = self.parse_unary()?;
+                    if rhs == 0.0 {
+                        return None;
+                    }
+                    lhs %= rhs;
+                }
+                _ => break,
+            }
+            if !lhs.is_finite() {
+                return None;
+            }
+        }
+        Some(lhs)
+    }
+
+    fn parse_unary(&mut self) -> Option<f64> {
+        self.depth += 1;
+        if self.depth > MAX_ARITH_DEPTH {
+            return None;
+        }
+        let res = match self.peek()? {
+            ArithToken::Plus => {
+                self.pos += 1;
+                self.parse_unary()
+            }
+            ArithToken::Minus => {
+                self.pos += 1;
+                self.parse_unary().map(|v| -v)
+            }
+            _ => self.parse_primary(),
+        };
+        self.depth -= 1;
+        res
+    }
+
+    fn parse_primary(&mut self) -> Option<f64> {
+        match self.peek()? {
+            ArithToken::Num(v) => {
+                self.pos += 1;
+                Some(v)
+            }
+            ArithToken::VarI => {
+                self.pos += 1;
+                Some(self.cursor_index as f64)
+            }
+            ArithToken::VarX => {
+                self.pos += 1;
+                self.x_val.filter(|v| v.is_finite())
+            }
+            ArithToken::LParen => {
+                self.pos += 1;
+                self.depth += 1;
+                if self.depth > MAX_ARITH_DEPTH {
+                    return None;
+                }
+                let val = self.parse_expr()?;
+                self.depth -= 1;
+                if self.peek() != Some(ArithToken::RParen) {
+                    return None;
+                }
+                self.pos += 1;
+                Some(val)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Evaluates a bounded pure-Rust arithmetic expression with optional `x` and cursor index `i`.
+pub fn eval_arithmetic_expr(expr: &str, x_val: Option<f64>, cursor_index: usize) -> Option<String> {
+    let tokens = tokenize_arith(expr)?;
+    let mut parser = ArithParser {
+        tokens: &tokens,
+        pos: 0,
+        x_val,
+        cursor_index,
+        depth: 0,
+    };
+    let val = parser.parse_expr()?;
+    if parser.pos != tokens.len() || !val.is_finite() {
+        return None;
+    }
+    if (val - val.round()).abs() < 1e-9 && val.abs() <= 9_007_199_254_740_991.0 {
+        let int_val = val.round() as i64;
+        return Some(if int_val == 0 {
+            "0".to_owned()
+        } else {
+            int_val.to_string()
+        });
+    }
+    let formatted = format!("{val:.6}");
+    let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
+    if trimmed == "-0" || trimmed.is_empty() {
+        Some("0".to_owned())
+    } else {
+        Some(trimmed.to_owned())
+    }
 }
 
 fn is_signed_int_token(raw: &str) -> bool {
@@ -4839,6 +5170,45 @@ pub fn wrap_paragraph_edits(
     }])
 }
 
+/// Builds a [`TextEdit`] that joins wrapped lines inside each paragraph while keeping blank lines.
+pub fn unwrap_paragraph_edits(
+    buf: &RopeBuffer,
+    range: Range<ByteOffset>,
+) -> Result<Vec<TextEdit>, BufferError> {
+    let raw = buf.slice_utf8(range.clone())?;
+    let trailing_nl = raw.ends_with('\n');
+    let body = raw.strip_suffix('\n').unwrap_or(&raw);
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut current_para: Vec<&str> = Vec::new();
+
+    for raw_line in body.split('\n') {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if line.trim().is_empty() {
+            if !current_para.is_empty() {
+                out_lines.push(current_para.join(" "));
+                current_para.clear();
+            }
+            out_lines.push(String::new());
+        } else {
+            for word in line.split_whitespace() {
+                current_para.push(word);
+            }
+        }
+    }
+    if !current_para.is_empty() {
+        out_lines.push(current_para.join(" "));
+    }
+
+    let mut out = out_lines.join("\n");
+    if trailing_nl && !out.is_empty() {
+        out.push('\n');
+    }
+    Ok(vec![TextEdit {
+        range,
+        replacement: out,
+    }])
+}
+
 /// Builds a [`TextEdit`] that reorders or deduplicates lines inside `range`.
 pub fn permute_lines_edits(
     buf: &RopeBuffer,
@@ -4888,6 +5258,14 @@ pub fn permute_lines_edits(
                 }
             }
             lines = kept;
+        }
+        LinePermuteOp::SortLength => {
+            lines.sort_by(|a, b| {
+                a.chars()
+                    .count()
+                    .cmp(&b.chars().count())
+                    .then_with(|| a.cmp(b))
+            });
         }
     }
     let mut out = lines.join("\n");
@@ -5159,6 +5537,31 @@ pub fn build_trim_trailing_whitespace_edits(
             edits.push(TextEdit {
                 range: ByteOffset(range.start.0.saturating_add(trimmed_len as u64))
                     ..ByteOffset(range.start.0.saturating_add(body_len as u64)),
+                replacement: String::new(),
+            });
+        }
+    }
+    Ok(edits)
+}
+
+/// Builds edits stripping leading ASCII spaces and tabs from every line.
+pub fn build_trim_leading_whitespace_edits(buf: &RopeBuffer) -> Result<Vec<TextEdit>, BufferError> {
+    if buf.is_read_only() {
+        return Err(BufferError::ReadOnlyBuffer);
+    }
+    let mut edits = Vec::new();
+    for line_idx in 0..buf.len_lines() {
+        let Some(range) = buf.line_byte_range(line_idx) else {
+            break;
+        };
+        let raw = buf.slice_utf8(range.clone())?;
+        let body = strip_eol(&raw);
+        let lead_len = body
+            .len()
+            .saturating_sub(body.trim_start_matches([' ', '\t']).len());
+        if lead_len > 0 {
+            edits.push(TextEdit {
+                range: range.start..ByteOffset(range.start.0.saturating_add(lead_len as u64)),
                 replacement: String::new(),
             });
         }
@@ -6546,6 +6949,86 @@ mod wave5h_tests {
         assert_eq!(
             ibuf.slice_utf8(ByteOffset(0)..ibuf.len_bytes())?,
             "x = 0, p = 010, d = a-6"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn wave5t_arithmetic_unwrap_sort_length_and_trim_leading() -> Result<(), BufferError> {
+        // 1. Bounded arithmetic evaluator.
+        assert_eq!(
+            eval_arithmetic_expr("(12 + 30) / 2", None, 0).as_deref(),
+            Some("21")
+        );
+        assert_eq!(
+            eval_arithmetic_expr("3.5 * 2", None, 0).as_deref(),
+            Some("7")
+        );
+        assert_eq!(
+            eval_arithmetic_expr("7 / 2", None, 0).as_deref(),
+            Some("3.5")
+        );
+        assert_eq!(eval_arithmetic_expr("10 / 0", None, 0), None);
+        assert_eq!(eval_arithmetic_expr("10 % 0", None, 0), None);
+        assert_eq!(eval_arithmetic_expr("foo + 1", None, 0), None);
+        let deep = format!("{}1{}", "(".repeat(40), ")".repeat(40));
+        assert_eq!(eval_arithmetic_expr(&deep, None, 0), None);
+
+        let mut abuf = RopeBuffer::from_str("10\n20\n30");
+        let mut acur = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(2),
+            preferred_col: None,
+        });
+        acur.add_cursor(CursorSelection {
+            anchor: CharOffset(3),
+            head: CharOffset(5),
+            preferred_col: None,
+        });
+        acur.add_cursor(CursorSelection {
+            anchor: CharOffset(6),
+            head: CharOffset(8),
+            preferred_col: None,
+        });
+        let (aedits, _) = acur
+            .build_arithmetic_edits(&abuf, Some("x * 2 + i"))?
+            .expect("arithmetic edits");
+        abuf.apply_batch(abuf.rev(), &aedits)?;
+        assert_eq!(
+            abuf.slice_utf8(ByteOffset(0)..abuf.len_bytes())?,
+            "20\n41\n62"
+        );
+
+        // 2. Unwrap paragraph preserves blank separator lines.
+        let mut ubuf = RopeBuffer::from_str("one two\nthree   four\n\nfive\nsix\n");
+        let uedits = unwrap_paragraph_edits(&ubuf, ByteOffset(0)..ubuf.len_bytes())?;
+        ubuf.apply_batch(ubuf.rev(), &uedits)?;
+        assert_eq!(
+            ubuf.slice_utf8(ByteOffset(0)..ubuf.len_bytes())?,
+            "one two three four\n\nfive six\n"
+        );
+
+        // 3. Sort by length.
+        let mut lbuf = RopeBuffer::from_str("bb\na\nccc\naa\n");
+        let ledits = permute_lines_edits(
+            &lbuf,
+            ByteOffset(0)..lbuf.len_bytes(),
+            LinePermuteOp::SortLength,
+        )?;
+        lbuf.apply_batch(lbuf.rev(), &ledits)?;
+        assert_eq!(
+            lbuf.slice_utf8(ByteOffset(0)..lbuf.len_bytes())?,
+            "a\naa\nbb\nccc\n"
+        );
+
+        // 4. Trim leading whitespace.
+        let mut tbuf = RopeBuffer::from_str("  alpha  \n\tbeta\ngamma\n");
+        let mut tedits = build_trim_leading_whitespace_edits(&tbuf)?;
+        tedits.sort_by_key(|e| std::cmp::Reverse(e.range.start.0));
+        tbuf.apply_batch(tbuf.rev(), &tedits)?;
+        assert_eq!(
+            tbuf.slice_utf8(ByteOffset(0)..tbuf.len_bytes())?,
+            "alpha  \nbeta\ngamma\n"
         );
         Ok(())
     }

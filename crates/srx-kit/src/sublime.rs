@@ -191,6 +191,13 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "set_ruler_100" => Some("view.ruler_100"),
         "set_ruler_120" => Some("view.ruler_120"),
         "clear_rulers" => Some("view.ruler_off"),
+        "arithmetic" => Some("editor.evaluate_arithmetic"),
+        "unwrap_lines" => Some("editor.unwrap_paragraph"),
+        "sort_lines_by_length" => Some("editor.sort_lines_by_length"),
+        "trim_leading_white_space" => Some("editor.trim_leading_whitespace"),
+        "pop_last_cursor" => Some("editor.pop_last_cursor"),
+        "copy_filename" => Some("file.copy_filename"),
+        "copy_relative_path" => Some("file.copy_relative_path"),
         _ => None,
     }
 }
@@ -321,6 +328,13 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "view.ruler_100"
             | "view.ruler_120"
             | "view.ruler_off"
+            | "editor.evaluate_arithmetic"
+            | "editor.unwrap_paragraph"
+            | "editor.sort_lines_by_length"
+            | "editor.trim_leading_whitespace"
+            | "editor.pop_last_cursor"
+            | "file.copy_filename"
+            | "file.copy_relative_path"
     )
 }
 
@@ -2552,6 +2566,23 @@ command = "editor.add_next_match"
             ("set_ruler_100", "view.ruler_100"),
             ("set_ruler_120", "view.ruler_120"),
             ("clear_rulers", "view.ruler_off"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+    }
+
+    #[test]
+    fn wave5t_arithmetic_unwrap_sort_length_trim_and_copy_mappings() {
+        let cases = [
+            ("arithmetic", "editor.evaluate_arithmetic"),
+            ("unwrap_lines", "editor.unwrap_paragraph"),
+            ("sort_lines_by_length", "editor.sort_lines_by_length"),
+            ("trim_leading_white_space", "editor.trim_leading_whitespace"),
+            ("pop_last_cursor", "editor.pop_last_cursor"),
+            ("copy_filename", "file.copy_filename"),
+            ("copy_relative_path", "file.copy_relative_path"),
         ];
         for (sub_cmd, srx_cmd) in cases {
             assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
