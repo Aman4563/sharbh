@@ -5750,3 +5750,144 @@ fn prangri_m3b_batch12_presenters_render_in_settings() {
         "pipeline-flow-diagram:keybindings-dispatch-flow",
     );
 }
+
+#[test]
+fn prangri_interactive_settings_widgets_respond_to_clicks() {
+    use gpui::{ScrollDelta, ScrollEvent};
+    use srx_kit::ComparisonMode;
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    let scroll_and_click = |vcx: &mut VisualTestContext, selector: &'static str| {
+        let mut target = must_some(vcx.debug_bounds(selector), selector);
+        for _ in 0..20 {
+            let card = must_some(vcx.debug_bounds("settings-card"), "settings-card");
+            let center = bounds_center(target);
+            let card_top = card.origin.y + px(96.0);
+            let card_bottom = card.origin.y + card.size.height - px(8.0);
+            if center.y >= card_top && center.y <= card_bottom {
+                break;
+            }
+            let dy = if center.y > card_bottom {
+                px(-240.0)
+            } else {
+                px(240.0)
+            };
+            vcx.simulate_event(ScrollEvent {
+                position: point(
+                    card.origin.x + card.size.width * 0.75,
+                    card.origin.y + card.size.height * 0.5,
+                ),
+                delta: ScrollDelta::Pixels(point(px(0.0), dy)),
+                ..Default::default()
+            });
+            vcx.run_until_parked();
+            let _ = vcx.refresh();
+            target = must_some(vcx.debug_bounds(selector), selector);
+        }
+        vcx.simulate_click(bounds_center(target), Modifiers::none());
+        vcx.run_until_parked();
+        let _ = vcx.refresh();
+    };
+
+    // Appearance: CollapsibleSection + DualRangeSlider
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Appearance);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "collapsible-section:appearance-token-notes");
+    view.read_with(vcx, |v, _| {
+        assert!(!v.settings_desk.prangri.token_notes.is_expanded());
+    });
+    scroll_and_click(vcx, "dual-range-slider:appearance-contrast-band");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.settings_desk.prangri.contrast_band.low(), 50);
+    });
+
+    // Pairing: CopyableCodeChip
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Pairing);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "copyable-code-chip:pairing-token-chip");
+    view.read_with(vcx, |v, _| {
+        assert!(v.settings_desk.prangri.pairing_token.is_revealed());
+        assert!(v.settings_desk.prangri.pairing_token.is_copied());
+    });
+
+    // Plugins: TransferList
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Plugins);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "transfer-list:plugins-capability-shuttle");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk.prangri.capability_shuttle.available().len(),
+            1
+        );
+        assert_eq!(
+            v.settings_desk.prangri.capability_shuttle.selected().len(),
+            2
+        );
+    });
+
+    // ImportVsCode: JsonTreeInspector
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ImportVsCode);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "json-tree-inspector:import-vscode-json-tree");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk
+                .prangri
+                .vscode_json_tree
+                .visible_indices()
+                .len(),
+            1
+        );
+    });
+
+    // Report: ComparisonMatrix
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Report);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "comparison-matrix:report-runtime-matrix");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk.prangri.runtime_matrix.mode(),
+            ComparisonMode::Baseline
+        );
+        assert!(v.settings_desk.prangri.runtime_matrix.is_evidence_open());
+    });
+
+    // Editor: CommandBar
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Editor);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "command-bar:editor-quick-actions");
+
+    // Kiosk fail-closed guards.
+    view.update(vcx, |v, _| {
+        assert!(!v.settings_desk.prangri.activate_pairing_token(true));
+        assert_eq!(v.settings_desk.prangri.shuttle_next_capability(true), None);
+    });
+}

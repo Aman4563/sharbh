@@ -2,7 +2,10 @@
 //! for [`SharbhDesktopView`] (`design/reliability.md` Phase 3).
 
 mod focus;
+mod prangri_widgets;
 mod preferences;
+
+pub use prangri_widgets::PrangriSettingsWidgets;
 
 use crate::gpui_app::SharbhDesktopView;
 use crate::state::{
@@ -505,6 +508,7 @@ pub struct DesktopSettingsDeskState {
     pub compact_width: bool,
     pub run_in_background: bool,
     pub auto_check_updates: bool,
+    pub prangri: PrangriSettingsWidgets,
 }
 
 impl Default for DesktopSettingsDeskState {
@@ -517,6 +521,7 @@ impl Default for DesktopSettingsDeskState {
             compact_width: false,
             run_in_background: false,
             auto_check_updates: false,
+            prangri: PrangriSettingsWidgets::default(),
         }
     }
 }

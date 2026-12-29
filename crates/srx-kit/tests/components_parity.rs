@@ -1526,3 +1526,26 @@ fn m3b_hardening_href_open_redirect_cta_fallback_and_live_textarea_scrub() {
         "expected scrubbed live secret, got {shown:?}"
     );
 }
+
+#[test]
+fn button_bar_activate_index_skips_disabled_and_updates_focus_640a8d17() {
+    use srx_kit::{ActionItemModel, ActionListOrientation, ButtonBarModel};
+
+    let mut bar = ButtonBarModel::new(
+        102,
+        "Actions",
+        vec![
+            ActionItemModel::new(1, "Off", "").with_disabled(true),
+            ActionItemModel::new(2, "Run", ""),
+            ActionItemModel::new(3, "Stop", ""),
+        ],
+        ActionListOrientation::Horizontal,
+    );
+    assert_eq!(bar.activate_index(0), None);
+    assert_eq!(bar.activate_index(99), None);
+    assert_eq!(bar.focused_index(), Some(1));
+    assert_eq!(bar.activate_index(2), Some(3));
+    assert_eq!(bar.focused_index(), Some(2));
+    assert!(bar.selection().contains(2));
+    assert_eq!(bar.selection().len(), 1);
+}

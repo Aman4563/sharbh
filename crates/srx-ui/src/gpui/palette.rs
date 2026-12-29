@@ -701,25 +701,24 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let bar = srx_kit::CommandBarModel::new(
-                            48,
-                            "Editor Quick Actions",
-                            vec![
-                                srx_kit::CommandBarItem::button(1, "Format").with_shortcut("Cmd+S"),
-                                srx_kit::CommandBarItem::toggle(2, "Wrap", true),
-                                srx_kit::CommandBarItem::separator(3),
-                                srx_kit::CommandBarItem::button(4, "Save"),
-                                srx_kit::CommandBarItem::button(5, "Publish").with_disabled(true),
-                            ],
-                        );
-                        crate::gpui::widgets::render_command_bar_div(
-                            "editor-quick-actions",
-                            &bar,
-                            4,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-editor-cmd")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_desk.prangri.activate_editor_command();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_command_bar_div(
+                                "editor-quick-actions",
+                                &view.settings_desk.prangri.editor_command_bar,
+                                4,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let bento = srx_kit::BentoGridModel::new(
                             59,
@@ -2193,39 +2192,40 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let notes = srx_kit::CollapsibleSectionModel::new(
-                            49,
-                            "Token Notes",
-                            vec![
-                                "Tokens stay synchronized with brand/tokens.toml.".to_owned(),
-                                "WCAG contrast floors remain enforced offline.".to_owned(),
-                            ],
-                            true,
-                        );
-                        crate::gpui::widgets::render_collapsible_section_div(
-                            "appearance-token-notes",
-                            &notes,
-                            &ctrl_style,
-                        )
-                    }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let band = srx_kit::DualRangeSliderModel::new(
-                            54,
-                            "Contrast Band",
-                            0,
-                            100,
-                            45,
-                            90,
-                            5,
-                        )
-                        .with_unit("Lc");
-                        crate::gpui::widgets::render_dual_range_slider_div(
-                            "appearance-contrast-band",
-                            &band,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-token-notes")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_desk.prangri.toggle_token_notes();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_collapsible_section_div(
+                                "appearance-token-notes",
+                                &view.settings_desk.prangri.token_notes,
+                                &ctrl_style,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("set-prangri-contrast-band")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_desk.prangri.step_contrast_band();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_dual_range_slider_div(
+                                "appearance-contrast-band",
+                                &view.settings_desk.prangri.contrast_band,
+                                &ctrl_style,
+                            )),
+                    )
                     .into_any_element()
             }
             SettingsSection::Pairing => {
@@ -2512,20 +2512,32 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let chip = srx_kit::CopyableCodeChipModel::new(
-                            53,
-                            "Pairing Token",
-                            "srx-pair-9f4a21",
-                        )
-                        .with_masked(true)
-                        .with_disabled(kiosk);
-                        crate::gpui::widgets::render_copyable_code_chip_div(
-                            "pairing-token-chip",
-                            &chip,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-pairing-token")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let k = this.shell.is_kiosk_tv();
+                                this.settings_desk.prangri.activate_pairing_token(k);
+                                cx.notify();
+                            }))
+                            .child({
+                                let chip = view
+                                    .settings_desk
+                                    .prangri
+                                    .pairing_token
+                                    .clone()
+                                    .with_disabled(kiosk);
+                                crate::gpui::widgets::render_copyable_code_chip_div(
+                                    "pairing-token-chip",
+                                    &chip,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
                     .when(!kiosk, |el| {
                         el.child(
                             div()
@@ -2669,24 +2681,33 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let shuttle = srx_kit::TransferListModel::new(
-                            57,
-                            "Capability Shuttle",
-                            vec![
-                                srx_kit::TransferItem::new(1, "fs.write"),
-                                srx_kit::TransferItem::new(2, "net.local"),
-                            ],
-                            vec![srx_kit::TransferItem::new(3, "fs.read")],
-                        )
-                        .with_disabled(kiosk);
-                        crate::gpui::widgets::render_transfer_list_div(
-                            "plugins-capability-shuttle",
-                            &shuttle,
-                            4,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-cap-shuttle")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let k = this.shell.is_kiosk_tv();
+                                this.settings_desk.prangri.shuttle_next_capability(k);
+                                cx.notify();
+                            }))
+                            .child({
+                                let shuttle = view
+                                    .settings_desk
+                                    .prangri
+                                    .capability_shuttle
+                                    .clone()
+                                    .with_disabled(kiosk);
+                                crate::gpui::widgets::render_transfer_list_div(
+                                    "plugins-capability-shuttle",
+                                    &shuttle,
+                                    4,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
                     .child(
                         div()
                             .id("set-open-plugins-inspector")
@@ -3277,44 +3298,24 @@ pub fn render_settings(
                         &ctrl_style,
                     )
                 }));
-                col = col.child(div().text_xs().min_w_0().w_full().child({
-                    let tree = srx_kit::JsonTreeInspectorModel::new(
-                        56,
-                        "Imported Settings Preview",
-                        vec![
-                            srx_kit::JsonTreeNode::container(
-                                1,
-                                None,
-                                0,
-                                "editor",
-                                srx_kit::JsonValueKind::Object,
-                                true,
-                            ),
-                            srx_kit::JsonTreeNode::leaf(
-                                2,
-                                Some(0),
-                                1,
-                                "tabSize",
-                                srx_kit::JsonValueKind::Number,
-                                "4",
-                            ),
-                            srx_kit::JsonTreeNode::leaf(
-                                3,
-                                Some(0),
-                                1,
-                                "wordWrap",
-                                srx_kit::JsonValueKind::String,
-                                "on",
-                            ),
-                        ],
-                    );
-                    crate::gpui::widgets::render_json_tree_inspector_div(
-                        "import-vscode-json-tree",
-                        &tree,
-                        4,
-                        &ctrl_style,
-                    )
-                }));
+                col = col.child(
+                    div()
+                        .id("set-prangri-json-tree")
+                        .text_xs()
+                        .min_w_0()
+                        .w_full()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.settings_desk.prangri.toggle_vscode_json_root();
+                            cx.notify();
+                        }))
+                        .child(crate::gpui::widgets::render_json_tree_inspector_div(
+                            "import-vscode-json-tree",
+                            &view.settings_desk.prangri.vscode_json_tree,
+                            4,
+                            &ctrl_style,
+                        )),
+                );
                 col.into_any_element()
             }
             SettingsSection::Diagnostics => {
@@ -3874,30 +3875,23 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let matrix = srx_kit::ComparisonMatrixModel::new(
-                            60,
-                            "Runtime Comparison",
-                            "WebView",
-                            "Prangri",
-                            vec![srx_kit::ComparisonRow::new(
-                                1,
-                                "Idle Rate",
-                                "60 Hz",
-                                25,
-                                "0 Hz",
-                                100,
-                                "-100%",
-                                srx_kit::GaugeTone::Ok,
-                            )],
-                        )
-                        .with_evidence("Evidence", "Dormant idle emits zero Band 2 ops.");
-                        crate::gpui::widgets::render_comparison_matrix_div(
-                            "report-runtime-matrix",
-                            &matrix,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-runtime-matrix")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_desk.prangri.cycle_runtime_matrix();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_comparison_matrix_div(
+                                "report-runtime-matrix",
+                                &view.settings_desk.prangri.runtime_matrix,
+                                &ctrl_style,
+                            )),
+                    )
                     .into_any_element()
             }
         }

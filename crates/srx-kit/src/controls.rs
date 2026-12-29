@@ -236,6 +236,17 @@ impl ActionListModel {
         self.selection.select_single(idx);
         Some(item.id)
     }
+
+    /// Focuses and activates item at `idx` when enabled, skipping disabled or out-of-range indices.
+    pub fn activate_index(&mut self, idx: usize) -> Option<u64> {
+        let item = self.items.get(idx)?;
+        if item.disabled {
+            return None;
+        }
+        self.focused_idx = Some(idx);
+        self.selection.select_single(idx);
+        Some(item.id)
+    }
 }
 
 /// One tab header entry inside [`SplitTabStripModel`].
