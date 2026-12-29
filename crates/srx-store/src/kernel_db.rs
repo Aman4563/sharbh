@@ -11,8 +11,8 @@ use crate::ddl::{
     KERNEL_V11_USER_VERSION, KERNEL_V12_DDL, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
     KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_USER_VERSION, KERNEL_V15_DDL,
     KERNEL_V15_USER_VERSION, KERNEL_V16_DDL, KERNEL_V16_USER_VERSION, apply_pragmas,
-    is_invisible_format, open_db_nofollow,
-    open_db_read_only_nofollow, prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
+    is_invisible_format, open_db_nofollow, open_db_read_only_nofollow,
+    prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
@@ -34,9 +34,9 @@ use srx_kernel::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
     AUTOCLEAR_GLOBAL_SCOPE_ID, ConflictSeverity, ConflictState, ConflictTier,
     DismissedFeedbackRecord, EvalStatus, GraphCompleteness, MAX_DISPOSITION_REASON_BYTES,
-    MAX_TRIGGER_SENTENCE_BYTES, ObligationKind, PlanItemId, PlanOverlayMismatch, PluginCrlState,
-    PluginLifecycleState, ReviewDisposition, ReviewTier,
-    PluginRevocationTargetKind, ReplayExecMode, ReplayTurnRecordV2, ReviewUnitSummary,
+    MAX_FREEZE_REASON_BYTES, MAX_TRIGGER_SENTENCE_BYTES, ObligationKind, PlanItemId,
+    PlanOverlayMismatch, PluginCrlState, PluginLifecycleState, PluginRevocationTargetKind,
+    ReplayExecMode, ReplayTurnRecordV2, ReviewDisposition, ReviewTier, ReviewUnitSummary,
     SemanticConflict, ShadowOutboxEntry, ShadowOutboxState, TrustRank,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -10762,6 +10762,12 @@ impl KernelStore {
         pin_cas_ns: Option<i64>,
     ) -> Result<(), KernelError> {
         require_clean_text("repo_id", &row.repo_id)?;
+        if row.repo_id.chars().any(char::is_whitespace) {
+            return Err(KernelError::Storage(
+                "repo_id must not contain whitespace".to_owned(),
+            ));
+        }
+        validate_autoclear_scope(&format!("autoclear:{}", row.repo_id))?;
         require_clean_text("trigger_sentence", &row.trigger_sentence)?;
         if row.trigger_sentence.len() > MAX_TRIGGER_SENTENCE_BYTES {
             return Err(KernelError::Storage(
@@ -10770,6 +10776,23 @@ impl KernelStore {
         }
         if row.policy_epoch < 1 {
             return Err(KernelError::Storage("policy_epoch must be >= 1".to_owned()));
+        }
+        if row.updated_ns <= 0 {
+            return Err(KernelError::Storage("updated_ns must be > 0".to_owned()));
+        }
+        if pin_cas_ns.is_some_and(|ns| ns <= 0) {
+            return Err(KernelError::Storage("pin_cas_ns must be > 0".to_owned()));
+        }
+        if let Some(ref reason) = row.disposition_reason {
+            require_clean_text("disposition_reason", reason)?;
+            if reason.len() > MAX_DISPOSITION_REASON_BYTES {
+                return Err(KernelError::Storage(
+                    "disposition_reason exceeds MAX_DISPOSITION_REASON_BYTES".to_owned(),
+                ));
+            }
+        }
+        if let Some(ref actor) = row.actor_id {
+            validate_id_128("actor_id", actor)?;
         }
         let mut conn = self.lock()?;
         let tx = conn
@@ -10848,8 +10871,9 @@ impl KernelStore {
                 .map_err(|e| KernelError::Storage(format!("pin walkthrough cas: {e}")))?;
             }
         }
-        tx.commit()
-            .map_err(|e| KernelError::Storage(format!("commit upsert_review_unit_proof tx: {e}")))?;
+        tx.commit().map_err(|e| {
+            KernelError::Storage(format!("commit upsert_review_unit_proof tx: {e}"))
+        })?;
         Ok(())
     }
 
@@ -10899,12 +10923,15 @@ impl KernelStore {
             )
             .map_err(|e| KernelError::Storage(format!("prepare list_recent_review_proofs: {e}")))?;
         let iter = stmt
-            .query_map(params![repo_id, since_ns, capped], map_review_unit_proof_row)
+            .query_map(
+                params![repo_id, since_ns, capped],
+                map_review_unit_proof_row,
+            )
             .map_err(|e| KernelError::Storage(format!("query list_recent_review_proofs: {e}")))?;
         let mut out = Vec::new();
         for item in iter {
-            let tuple =
-                item.map_err(|e| KernelError::Storage(format!("row list_recent_review_proofs: {e}")))?;
+            let tuple = item
+                .map_err(|e| KernelError::Storage(format!("row list_recent_review_proofs: {e}")))?;
             out.push(decode_review_unit_proof_row(tuple)?);
         }
         Ok(out)
@@ -10918,6 +10945,9 @@ impl KernelStore {
         now_ns: i64,
     ) -> Result<u32, KernelError> {
         require_clean_text("repo_id", repo_id)?;
+        if now_ns <= 0 {
+            return Err(KernelError::Storage("now_ns must be > 0".to_owned()));
+        }
         let conn = self.lock()?;
         let count: i64 = if include_shadow_auto_verified {
             conn.query_row(
@@ -10961,15 +10991,23 @@ impl KernelStore {
         reason: &str,
         now_ns: i64,
     ) -> Result<(AutoclearStateSnapshot, Uuid), KernelError> {
-        validate_id_128("scope_id", scope_id)?;
-        if !scope_id.starts_with("autoclear:") {
+        validate_autoclear_scope(scope_id)?;
+        if now_ns <= 0 {
+            return Err(KernelError::Storage("now_ns must be > 0".to_owned()));
+        }
+        validate_id_128("actor", actor)?;
+        require_clean_text("reason", reason)?;
+        if reason.len() > MAX_FREEZE_REASON_BYTES {
             return Err(KernelError::Storage(
-                "scope_id must start with 'autoclear:'".to_owned(),
+                "freeze reason exceeds MAX_FREEZE_REASON_BYTES".to_owned(),
             ));
         }
-        require_clean_text("actor", actor)?;
-        require_clean_text("reason", reason)?;
         let scrubbed_reason = LinearSecretMatcher::default().redact(reason).0;
+        if scrubbed_reason.len() > MAX_FREEZE_REASON_BYTES {
+            return Err(KernelError::Storage(
+                "freeze reason exceeds MAX_FREEZE_REASON_BYTES".to_owned(),
+            ));
+        }
         let mut conn = self.lock()?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -11057,7 +11095,10 @@ impl KernelStore {
         expected_proof_bundle_blake3: &[u8; 32],
         now_ns: i64,
     ) -> Result<Uuid, KernelError> {
-        require_clean_text("actor", actor)?;
+        if now_ns <= 0 {
+            return Err(KernelError::Storage("now_ns must be > 0".to_owned()));
+        }
+        validate_id_128("actor", actor)?;
         disposition
             .validate(Some(now_ns))
             .map_err(|msg| KernelError::Storage(msg.to_owned()))?;
@@ -11082,6 +11123,7 @@ impl KernelStore {
             .transpose()?
             .ok_or_else(|| KernelError::Storage("review_unit_proof not found".to_owned()))?;
         let repo_scope = format!("autoclear:{}", current.repo_id);
+        validate_autoclear_scope(&repo_scope)?;
         let snap = read_effective_autoclear_state(&tx, &repo_scope)?;
         if snap.global_epoch != expected_global_epoch || snap.repo_epoch != expected_repo_epoch {
             return Err(KernelError::Storage(
@@ -11174,7 +11216,10 @@ impl KernelStore {
     }
 
     /// Computes read-only shadow-soak counts grouped by `obligation_kind` (`RFC-A`).
-    pub fn query_cohort_shadow_soak(&self, repo_id: &str) -> Result<Vec<CohortSoakRow>, KernelError> {
+    pub fn query_cohort_shadow_soak(
+        &self,
+        repo_id: &str,
+    ) -> Result<Vec<CohortSoakRow>, KernelError> {
         require_clean_text("repo_id", repo_id)?;
         let conn = self.lock()?;
         let mut stmt = conn
@@ -11197,10 +11242,11 @@ impl KernelStore {
             .map_err(|e| KernelError::Storage(format!("query query_cohort_shadow_soak: {e}")))?;
         let mut out = Vec::new();
         for item in iter {
-            let (kind_s, count, days) =
-                item.map_err(|e| KernelError::Storage(format!("row query_cohort_shadow_soak: {e}")))?;
-            let obligation_kind = ObligationKind::parse_str(&kind_s)
-                .ok_or_else(|| KernelError::Storage(format!("invalid obligation_kind: {kind_s}")))?;
+            let (kind_s, count, days) = item
+                .map_err(|e| KernelError::Storage(format!("row query_cohort_shadow_soak: {e}")))?;
+            let obligation_kind = ObligationKind::parse_str(&kind_s).ok_or_else(|| {
+                KernelError::Storage(format!("invalid obligation_kind: {kind_s}"))
+            })?;
             out.push(CohortSoakRow {
                 obligation_kind,
                 merged_count: count.max(0) as u64,
@@ -11229,7 +11275,9 @@ impl KernelStore {
                    )",
                 params![REVIEW_UNIT_PROOF_CAS_OWNER_KIND, auto_cutoff, walk_cutoff],
             )
-            .map_err(|e| KernelError::Storage(format!("release_expired_review_proof_cas_pins: {e}")))?;
+            .map_err(|e| {
+                KernelError::Storage(format!("release_expired_review_proof_cas_pins: {e}"))
+            })?;
         Ok(deleted)
     }
 
@@ -11657,7 +11705,9 @@ fn map_review_unit_proof_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewUn
     ))
 }
 
-fn decode_review_unit_proof_row(t: ReviewUnitProofTuple) -> Result<ReviewUnitProofRow, KernelError> {
+fn decode_review_unit_proof_row(
+    t: ReviewUnitProofTuple,
+) -> Result<ReviewUnitProofRow, KernelError> {
     let (
         rev_v,
         repo_id,
@@ -11715,6 +11765,20 @@ fn decode_review_unit_proof_row(t: ReviewUnitProofTuple) -> Result<ReviewUnitPro
         audit_event_id,
         updated_ns,
     })
+}
+
+fn validate_autoclear_scope(scope_id: &str) -> Result<(), KernelError> {
+    validate_id_128("scope_id", scope_id)?;
+    let valid = scope_id == AUTOCLEAR_GLOBAL_SCOPE_ID
+        || scope_id
+            .strip_prefix("autoclear:")
+            .is_some_and(|rest| !rest.is_empty() && !rest.chars().any(char::is_whitespace));
+    if !valid {
+        return Err(KernelError::Storage(
+            "scope_id must be 'autoclear:global' or 'autoclear:<repo_id>'".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 fn read_effective_autoclear_state(

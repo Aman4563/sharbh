@@ -17,9 +17,8 @@ use srx_store::{
     KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL, KERNEL_V3_DDL, KERNEL_V4_DDL, KERNEL_V5_DDL,
     KERNEL_V6_DDL, KERNEL_V7_DDL, KERNEL_V8_DDL, KERNEL_V9_DDL, KERNEL_V10_DDL, KERNEL_V11_DDL,
     KERNEL_V12_DDL, KERNEL_V13_DDL, KERNEL_V14_DDL, KERNEL_V15_DDL, KERNEL_V15_USER_VERSION,
-    KERNEL_V16_TABLE_COUNT, KERNEL_V16_USER_VERSION, KernelStore,
-    REVIEW_UNIT_PROOF_CAS_OWNER_KIND, ReviewUnitProofRow, SqliteOutboxRelay,
-    migration_backup_path_for,
+    KERNEL_V16_TABLE_COUNT, KERNEL_V16_USER_VERSION, KernelStore, REVIEW_UNIT_PROOF_CAS_OWNER_KIND,
+    ReviewUnitProofRow, SqliteOutboxRelay, migration_backup_path_for,
 };
 use std::fs;
 use uuid::Uuid;
@@ -129,13 +128,21 @@ fn review_proof_check_constraints_and_monotonic_autoclear_trigger() -> TestResul
     assert_eq!(store.get_review_unit(&rid)?.map(|r| r.review_id), Some(rid));
     assert_eq!(store.get_review_unit_proof(&rid)?, Some(good));
 
-    let (snap1, _ev1) =
-        store.freeze_autoclear_and_enqueue_audit(AUTOCLEAR_GLOBAL_SCOPE_ID, "sarvex", "INC-42", 3_000)?;
+    let (snap1, _ev1) = store.freeze_autoclear_and_enqueue_audit(
+        AUTOCLEAR_GLOBAL_SCOPE_ID,
+        "sarvex",
+        "INC-42",
+        3_000,
+    )?;
     assert!(snap1.effective_frozen);
     assert_eq!(snap1.global_epoch, 1);
 
-    let (snap2, _ev2) =
-        store.freeze_autoclear_and_enqueue_audit(AUTOCLEAR_GLOBAL_SCOPE_ID, "sarvex", "INC-43", 3_100)?;
+    let (snap2, _ev2) = store.freeze_autoclear_and_enqueue_audit(
+        AUTOCLEAR_GLOBAL_SCOPE_ID,
+        "sarvex",
+        "INC-43",
+        3_100,
+    )?;
     assert_eq!(snap2.global_epoch, 2);
     assert_eq!(snap2.freeze_epoch, 2);
 
@@ -168,7 +175,10 @@ fn decide_cas_outbox_relay_cohort_soak_and_pin_ttl() -> TestResult {
     kernel.upsert_review_unit(&sample_review_unit(rid, tid), None)?;
     let row = sample_proof_row(rid, base_ns);
     kernel.upsert_review_unit_proof(&row, Some(base_ns))?;
-    assert_eq!(kernel.count_pending_human_reviews("sharbh", true, base_ns)?, 1);
+    assert_eq!(
+        kernel.count_pending_human_reviews("sharbh", true, base_ns)?,
+        1
+    );
 
     // CAS mismatch fails closed.
     let bad_cas = kernel.decide_review_unit_cas_and_enqueue_audit(
@@ -200,9 +210,15 @@ fn decide_cas_outbox_relay_cohort_soak_and_pin_ttl() -> TestResult {
         &row.proof_bundle_cas_blake3,
         base_ns + 1_000,
     )?;
-    assert_eq!(kernel.count_pending_human_reviews("sharbh", true, base_ns + 2_000)?, 0);
+    assert_eq!(
+        kernel.count_pending_human_reviews("sharbh", true, base_ns + 2_000)?,
+        0
+    );
     // Read-time expiry re-includes expired AcceptRisk item.
-    assert_eq!(kernel.count_pending_human_reviews("sharbh", true, base_ns + 60_000)?, 1);
+    assert_eq!(
+        kernel.count_pending_human_reviews("sharbh", true, base_ns + 60_000)?,
+        1
+    );
 
     // Relay drains outbox into audit_events.ext_jcs while keeping srx-audit.db v1 frozen.
     let relay = SqliteOutboxRelay::new(&kernel, &audit);
@@ -228,9 +244,11 @@ fn decide_cas_outbox_relay_cohort_soak_and_pin_ttl() -> TestResult {
     assert_eq!(cohorts[0].distinct_utc_days, 1);
 
     // WalkthroughRequired pins survive 30d and release past 90d.
-    let released_30d = kernel.release_expired_review_proof_cas_pins(base_ns + 31 * 86_400 * 1_000_000_000)?;
+    let released_30d =
+        kernel.release_expired_review_proof_cas_pins(base_ns + 31 * 86_400 * 1_000_000_000)?;
     assert_eq!(released_30d, 0);
-    let released_91d = kernel.release_expired_review_proof_cas_pins(base_ns + 91 * 86_400 * 1_000_000_000)?;
+    let released_91d =
+        kernel.release_expired_review_proof_cas_pins(base_ns + 91 * 86_400 * 1_000_000_000)?;
     assert_eq!(released_91d, 2);
 
     // Direct owner_kind sanity check on helper constant.
@@ -245,6 +263,83 @@ fn decide_cas_outbox_relay_cohort_soak_and_pin_ttl() -> TestResult {
     };
 
     drop(audit);
+    drop(kernel);
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn review_proof_and_autoclear_reject_bad_scope_reason_and_timestamps() -> TestResult {
+    let dir = std::env::temp_dir().join(format!("srx-store-v16-invariants-{}", Uuid::now_v7()));
+    fs::create_dir_all(&dir)?;
+    let kernel_path = dir.join("srx-kernel.db");
+    let kernel = KernelStore::open_at(&kernel_path, 1_000)?;
+    let rid = [0xC2; 16];
+    let tid = [0xD2; 16];
+    kernel.upsert_review_unit(&sample_review_unit(rid, tid), None)?;
+
+    // Bare and whitespace autoclear scopes must fail closed.
+    for bad_scope in ["autoclear:", "autoclear:repo name", "other:sharbh"] {
+        assert!(
+            kernel
+                .freeze_autoclear_and_enqueue_audit(bad_scope, "sarvex", "INC-1", 5_000)
+                .is_err(),
+            "expected scope rejection for {bad_scope:?}"
+        );
+    }
+
+    // Oversized freeze reason must fail closed.
+    let overlong_freeze = "x".repeat(srx_proto::MAX_FREEZE_REASON_BYTES + 1);
+    assert!(
+        kernel
+            .freeze_autoclear_and_enqueue_audit(
+                AUTOCLEAR_GLOBAL_SCOPE_ID,
+                "sarvex",
+                &overlong_freeze,
+                5_000
+            )
+            .is_err()
+    );
+
+    // Non-positive timestamps fail closed across review proof and autoclear APIs.
+    assert!(
+        kernel
+            .freeze_autoclear_and_enqueue_audit(AUTOCLEAR_GLOBAL_SCOPE_ID, "sarvex", "INC-2", 0)
+            .is_err()
+    );
+    assert!(
+        kernel
+            .count_pending_human_reviews("sharbh", true, 0)
+            .is_err()
+    );
+    let mut bad_ts = sample_proof_row(rid, 0);
+    assert!(kernel.upsert_review_unit_proof(&bad_ts, None).is_err());
+    bad_ts.updated_ns = 5_000;
+    assert!(kernel.upsert_review_unit_proof(&bad_ts, Some(0)).is_err());
+
+    // Overlong or control-char disposition_reason rejected on upsert.
+    let mut bad_reason = sample_proof_row(rid, 5_000);
+    bad_reason.disposition = Some("BreakGlass".to_owned());
+    bad_reason.disposition_reason = Some("y".repeat(srx_proto::MAX_DISPOSITION_REASON_BYTES + 1));
+    assert!(kernel.upsert_review_unit_proof(&bad_reason, None).is_err());
+    bad_reason.disposition_reason = Some("bad\x07reason".to_owned());
+    assert!(kernel.upsert_review_unit_proof(&bad_reason, None).is_err());
+
+    assert!(
+        kernel
+            .decide_review_unit_cas_and_enqueue_audit(
+                &rid,
+                &ReviewDisposition::FixCode,
+                "sarvex",
+                1,
+                1,
+                ReviewTier::WalkthroughRequired,
+                &bad_ts.proof_bundle_cas_blake3,
+                0,
+            )
+            .is_err()
+    );
+
     drop(kernel);
     let _ = fs::remove_dir_all(&dir);
     Ok(())
