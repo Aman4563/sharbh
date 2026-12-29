@@ -15,10 +15,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub(crate) const fn is_bidi_override(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
+    srx_proto::is_bidi_override(ch)
 }
 
 pub(crate) fn open_regular_nofollow(path: &Path) -> std::io::Result<fs::File> {
@@ -292,7 +289,7 @@ pub fn is_sensitive_path(rel: &str) -> bool {
 
 /// Resolves `rel` strictly inside canonical `root`, rejecting symlinks, traversal, and sensitive paths.
 pub fn resolve_confined_workspace_path(root: &Path, rel: &str) -> Result<PathBuf, WebError> {
-    if rel.chars().any(|c| c.is_control() || is_bidi_override(c))
+    if rel.chars().any(srx_proto::is_invisible_or_control)
         || rel.contains('\\')
         || rel.contains('%')
         || rel.starts_with('/')
@@ -566,7 +563,7 @@ fn sanitize_dag_label(raw: &str) -> String {
         }
         match ch {
             '"' | '[' | ']' | '{' | '}' | '<' | '>' | '\n' | '\r' | ';' => out.push(' '),
-            c if !c.is_control() && !is_bidi_override(c) => out.push(c),
+            c if !srx_proto::is_invisible_or_control(c) => out.push(c),
             _ => {}
         }
     }
@@ -1158,10 +1155,7 @@ pub fn read_workspace_media_blob(
     rel: &str,
     egress: EgressTier,
 ) -> Result<WorkspaceMediaBlob, WebError> {
-    if rel.is_empty()
-        || rel.len() > 1024
-        || rel.chars().any(|c| c.is_control() || is_bidi_override(c))
-    {
+    if rel.is_empty() || rel.len() > 1024 || rel.chars().any(srx_proto::is_invisible_or_control) {
         return Err(WebError::Forbidden("Invalid media path.".to_owned()));
     }
     let trimmed = rel.trim().trim_matches('/');
@@ -1397,5 +1391,12 @@ mod tests {
             );
         }
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn adr0034_web_workspace_guards_reject_fillers_and_tag_chars() {
+        let root = std::env::temp_dir();
+        assert!(super::resolve_confined_workspace_path(&root, "src/\u{3164}lib.rs").is_err());
+        assert!(super::resolve_confined_workspace_path(&root, "src/\u{E0001}lib.rs").is_err());
     }
 }

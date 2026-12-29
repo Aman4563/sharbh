@@ -5,7 +5,7 @@
 
 use crate::daemon::sanitize_terminal_output;
 use crate::error::WebError;
-use crate::workspace::{is_bidi_override, open_regular_nofollow};
+use crate::workspace::open_regular_nofollow;
 use serde::Serialize;
 use srx_policy::hub::{
     HubVerifyOptions, VerifiedHubSnapshot, default_trinity_tuf_root, validate_display_shard,
@@ -104,12 +104,12 @@ pub struct MarketCatalogPage {
 pub fn sanitize_catalog_text(raw: &str) -> String {
     sanitize_terminal_output(raw)
         .chars()
-        .filter(|&c| !c.is_control() && !is_bidi_override(c))
+        .filter(|&c| !srx_proto::is_invisible_or_control(c))
         .collect()
 }
 
 fn has_control_or_bidi(raw: &str) -> bool {
-    raw.chars().any(|c| c.is_control() || is_bidi_override(c))
+    raw.chars().any(srx_proto::is_invisible_or_control)
 }
 
 fn is_valid_tap_id(raw: &str) -> bool {
@@ -619,5 +619,21 @@ pub fn catalog_page_from_rpc(resp: MarketSearchResp) -> MarketCatalogPage {
             })
             .collect(),
         source: sanitize_catalog_text(&resp.source),
+    }
+}
+
+#[cfg(test)]
+mod adr0034_tests {
+    use super::{has_control_or_bidi, sanitize_catalog_text};
+
+    #[test]
+    fn adr0034_web_market_guards_cover_fillers_and_tag_chars() {
+        assert_eq!(
+            sanitize_catalog_text("ok\u{3164}\u{FFA0}\u{202E}\u{E0061}txt"),
+            "oktxt"
+        );
+        assert!(has_control_or_bidi("q\u{3164}x"));
+        assert!(has_control_or_bidi("q\u{E0001}x"));
+        assert!(!has_control_or_bidi("rust-lint"));
     }
 }

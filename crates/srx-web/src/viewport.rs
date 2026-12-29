@@ -5,14 +5,7 @@
 use srx_proto::{ViewportSessionDto, ViewportTakeoverStateDto};
 
 fn is_bidi_or_invisible(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{FEFF}'
-    )
+    srx_proto::is_invisible_format(ch)
 }
 
 fn esc(raw: &str) -> String {
@@ -210,5 +203,13 @@ mod tests {
         ] {
             assert!(html.contains(action), "missing form action {action}");
         }
+    }
+
+    #[test]
+    fn adr0034_viewport_esc_strips_fillers_and_tag_chars() {
+        assert_eq!(
+            esc("a\u{180E}\u{2028}\u{3164}\u{FFA0}\u{FFF9}\u{E0061}\nb"),
+            "a\nb"
+        );
     }
 }

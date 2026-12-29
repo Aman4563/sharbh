@@ -7074,22 +7074,7 @@ pub fn render_tv_plugin_approval_chip_html(prompt: &srx_kit::PluginApprovalPromp
 }
 
 fn is_unsafe_iframe_char(ch: char) -> bool {
-    ch.is_control()
-        || matches!(
-            ch,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    srx_proto::is_invisible_or_control(ch)
 }
 
 /// Renders a strictly sandboxed `MCP Apps` (`ui://`) iframe element (`v0.3.0`, `FF-106`).
@@ -10047,5 +10032,17 @@ mod issue_1291_ui_tests {
         assert!(err.contains("Denied &lt;b&gt;now&lt;/b&gt;"));
         assert!(!err.contains("<script"));
         assert!(!err.contains("style="));
+    }
+
+    #[test]
+    fn adr0034_ui_iframe_guard_rejects_hangul_filler_and_interlinear() {
+        for ch in ['\u{3164}', '\u{FFF9}', '\u{FFFB}', '\u{E0001}'] {
+            assert!(
+                is_unsafe_iframe_char(ch),
+                "iframe guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_unsafe_iframe_char('a'));
     }
 }

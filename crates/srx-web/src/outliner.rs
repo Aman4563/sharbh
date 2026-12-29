@@ -395,16 +395,7 @@ pub fn safe_read_vault_note(
 }
 
 fn is_bidi_or_tag(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{200E}'
-            | '\u{200F}'
-            | '\u{061C}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
+    srx_proto::is_invisible_format(ch)
 }
 
 /// Escapes HTML special characters and strips control/BiDi/Unicode-tag characters.
@@ -2291,5 +2282,13 @@ mod tests {
         assert!(!removed);
         assert!(read_web_vault_settings(&dir).favorites.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn adr0034_outliner_html_escape_strips_fillers_and_separators() {
+        assert_eq!(
+            html_escape("a\u{180E}\u{2028}\u{3164}\u{FFA0}\u{FFF9}\u{E0061}\n\tb"),
+            "a\n\tb"
+        );
     }
 }

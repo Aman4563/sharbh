@@ -4442,15 +4442,7 @@ const MAX_PROXIMITY_DISABLE_REASON_BYTES: usize = 256;
 const MAX_PROXIMITY_TRANSPORT_MODE_BYTES: usize = 64;
 
 fn is_unsafe_proximity_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 fn validate_proximity_disable_reason(reason: Option<&str>) -> Result<Option<&str>, WebError> {
@@ -8121,5 +8113,26 @@ mod tests {
         stop_v1.store(true, Ordering::Release);
         let _ = h_v1.join();
         let _ = std::fs::remove_dir_all(&dir_v1);
+    }
+
+    #[test]
+    fn adr0034_web_daemon_proximity_guard_rejects_fillers_and_tag_chars() {
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                super::is_unsafe_proximity_char(ch),
+                "web daemon guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!super::is_unsafe_proximity_char('a'));
     }
 }

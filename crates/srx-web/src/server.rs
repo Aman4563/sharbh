@@ -75,9 +75,8 @@ use crate::ui::{
 };
 use crate::workspace::{
     WorkspaceDiffView, WorkspaceEntry, WorkspacePlanBoard, WorkspaceSearchHit,
-    diff_workspace_files, is_bidi_override, list_workspace_dir, load_plan_board,
-    open_regular_nofollow, read_workspace_file, read_workspace_media_blob,
-    search_workspace_files_scoped,
+    diff_workspace_files, list_workspace_dir, load_plan_board, open_regular_nofollow,
+    read_workspace_file, read_workspace_media_blob, search_workspace_files_scoped,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -550,9 +549,9 @@ fn validate_space_json_payload(
         return Ok(None);
     }
     if trimmed.len() > 65_536
-        || trimmed.chars().any(|c| {
-            c == '\0' || srx_proto::is_invisible_format(c) || srx_proto::is_bidi_override(c)
-        })
+        || trimmed
+            .chars()
+            .any(|c| c == '\0' || srx_proto::is_invisible_format(c))
     {
         return Err(WebError::BadRequest(format!(
             "{field} exceeds 65536 bytes or contains forbidden control or invisible characters."
@@ -610,19 +609,7 @@ fn handle_connection(
 }
 
 fn is_unsafe_inbox_param_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFF9}'..='\u{FFFB}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 fn scrub_inbox_preview_text(matcher: &LinearSecretMatcher, raw: &str, max_bytes: usize) -> String {
@@ -7167,7 +7154,7 @@ fn dispatch(
             if slug.is_empty()
                 || slug.len() > 64
                 || slug.contains('/')
-                || slug.chars().any(|c| c.is_control() || is_bidi_override(c))
+                || slug.chars().any(srx_proto::is_invisible_or_control)
             {
                 return HttpResponse::err_html(
                     cfg.egress,
@@ -7797,7 +7784,7 @@ fn dispatch(
                     if slug.is_empty()
                         || slug.len() > 64
                         || slug.contains('/')
-                        || slug.chars().any(|c| c.is_control() || is_bidi_override(c))
+                        || slug.chars().any(srx_proto::is_invisible_or_control)
                     {
                         Err(WebError::PairingTicketRejected(
                             "Malformed pairing slug.".to_owned(),
@@ -8228,17 +8215,7 @@ fn dispatch(
             if let Some(raw_blame) = req.query.get("blame") {
                 let parsed_blame = raw_blame.trim().rsplit_once(':').and_then(|(fp, ln_s)| {
                     let ln = ln_s.parse::<usize>().ok()?;
-                    let bad_char = fp.chars().any(|c| {
-                        c.is_control()
-                            || matches!(
-                                c,
-                                '\u{061C}'
-                                    | '\u{200B}'..='\u{200F}'
-                                    | '\u{202A}'..='\u{202E}'
-                                    | '\u{2060}'..='\u{206F}'
-                                    | '\u{FEFF}'
-                            )
-                    });
+                    let bad_char = fp.chars().any(srx_proto::is_invisible_or_control);
                     if fp.is_empty()
                         || fp.len() > 1_024
                         || fp.starts_with('/')
@@ -18933,9 +18910,7 @@ fn dispatch(
                 || plugin_id.len() > 128
                 || !plugin_id.contains('/')
                 || plugin_id.contains("..")
-                || plugin_id
-                    .chars()
-                    .any(|c| c.is_control() || is_bidi_override(c))
+                || plugin_id.chars().any(srx_proto::is_invisible_or_control)
             {
                 return HttpResponse::err_json(&WebError::BadRequest(
                     "Invalid plugin id query parameter.".to_owned(),
@@ -19041,9 +19016,7 @@ fn dispatch(
                 || plugin_id.len() > 128
                 || !plugin_id.contains('/')
                 || plugin_id.contains("..")
-                || plugin_id
-                    .chars()
-                    .any(|c| c.is_control() || is_bidi_override(c))
+                || plugin_id.chars().any(srx_proto::is_invisible_or_control)
             {
                 return HttpResponse::err_json(&WebError::BadRequest(
                     "Invalid plugin id query parameter.".to_owned(),
@@ -19259,9 +19232,7 @@ fn dispatch(
                 let reason = body.reason.trim();
                 if reason.is_empty()
                     || reason.len() > 256
-                    || reason
-                        .chars()
-                        .any(|c| c.is_control() || is_bidi_override(c))
+                    || reason.chars().any(srx_proto::is_invisible_or_control)
                 {
                     return Err(WebError::BadRequest("Invalid revoke reason.".to_owned()));
                 }
@@ -24321,7 +24292,7 @@ fn dispatch_dynamic(
         if slug.is_empty()
             || slug.len() > 64
             || slug.contains('/')
-            || slug.chars().any(|c| c.is_control() || is_bidi_override(c))
+            || slug.chars().any(srx_proto::is_invisible_or_control)
         {
             return HttpResponse::err_html(
                 cfg.egress,
@@ -24457,7 +24428,7 @@ impl WithStatus for HttpResponse {
 }
 
 fn serve_confined_file(root: &Path, rel: &str) -> Result<Vec<u8>, WebError> {
-    if rel.chars().any(|c| c.is_control() || is_bidi_override(c))
+    if rel.chars().any(srx_proto::is_invisible_or_control)
         || rel.contains('\\')
         || rel.contains('%')
         || rel.starts_with('/')
@@ -24691,24 +24662,7 @@ fn is_lower_hex_64(s: &str) -> bool {
 const MAX_PLUGIN_SLOT_PAYLOAD_BYTES: usize = 16 * 1024;
 
 fn is_unsafe_drawer_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{FFF9}'..='\u{FFFB}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    srx_proto::is_invisible_or_control(c)
 }
 
 fn is_valid_drawer_ident(raw: &str, max_len: usize) -> bool {
@@ -25824,6 +25778,33 @@ mod editor_web_tests {
             encode_frontier_hex_16(&bytes),
             "00112233445566778899aabbccddeeff"
         );
+    }
+
+    #[test]
+    fn adr0034_web_server_guards_reject_fillers_separators_and_tag_chars() {
+        for ch in [
+            '\u{034F}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                is_unsafe_inbox_param_char(ch),
+                "inbox guard missed U+{:04X}",
+                ch as u32
+            );
+            assert!(
+                is_unsafe_drawer_char(ch),
+                "drawer guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_unsafe_inbox_param_char('a'));
+        assert!(!is_unsafe_drawer_char('a'));
+        assert!(serve_confined_file(&std::env::temp_dir(), "src/\u{3164}lib.rs").is_err());
     }
 }
 
