@@ -7085,7 +7085,10 @@ fn format_pool_exhaustion_summary(
             req_empty || tok_empty
         });
 
-        if matches!(acct.status.as_str(), "active" | "healthy") && !acct.draining && !any_window_empty {
+        if matches!(acct.status.as_str(), "active" | "healthy")
+            && !acct.draining
+            && !any_window_empty
+        {
             return None;
         }
         match acct.status.as_str() {
@@ -7917,13 +7920,7 @@ const MAX_HEADLESS_ID_BYTES: usize = 128;
 const MAX_HEADLESS_ADD_DIRS: usize = 64;
 
 fn contains_control_or_bidi(s: &str) -> bool {
-    s.chars().any(|c| {
-        c.is_control()
-            || matches!(
-                c,
-                '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-            )
-    })
+    s.chars().any(srx_proto::is_invisible_or_control)
 }
 
 fn normalize_headless_mode(
@@ -8270,5 +8267,26 @@ mod llm_pool_cli_tests {
             .unwrap_or_else(|| panic!("expected weak key error"));
         assert!(err.contains("weak"), "unexpected error: {err}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn adr0034_main_control_or_bidi_guard_rejects_fillers_and_tag_chars() {
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                contains_control_or_bidi(&format!("id-{ch}-1")),
+                "main guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!contains_control_or_bidi("session-123_ok"));
     }
 }

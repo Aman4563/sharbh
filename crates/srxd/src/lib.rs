@@ -564,20 +564,7 @@ fn validate_org_scope(scope: &str) -> Result<(), DaemonError> {
             "org_scope must be 1..={MAX_ORG_SCOPE_BYTES} bytes without outer whitespace"
         )));
     }
-    if scope.chars().any(|c| {
-        c.is_control()
-            || is_bidi_override(c)
-            || matches!(
-                c,
-                '\u{00AD}'
-                    | '\u{034F}'
-                    | '\u{200B}'..='\u{200D}'
-                    | '\u{2060}'..='\u{2065}'
-                    | '\u{206A}'..='\u{206F}'
-                    | '\u{FEFF}'
-                    | '\u{E0000}'..='\u{E007F}'
-            )
-    }) {
+    if scope.chars().any(srx_proto::is_invisible_or_control) {
         return Err(DaemonError::BadRequest(
             "org_scope contains control or invisible format characters".to_owned(),
         ));
@@ -1335,20 +1322,7 @@ impl WaitHandleBroker {
 }
 
 fn has_editor_forbidden_chars(s: &str) -> bool {
-    s.chars().any(|c| {
-        c == '\0'
-            || c.is_control()
-            || matches!(
-                c,
-                '\u{061C}'
-                    | '\u{200B}'..='\u{200F}'
-                    | '\u{2028}'..='\u{2029}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2060}'..='\u{2069}'
-                    | '\u{FEFF}'
-                    | '\u{E0000}'..='\u{E007F}'
-            )
-    })
+    s.chars().any(srx_proto::is_invisible_or_control)
 }
 
 impl Drop for DaemonRuntime {
@@ -1394,7 +1368,7 @@ impl DaemonRuntime {
             .state_dir
             .to_string_lossy()
             .chars()
-            .any(|c| c.is_control() || is_bidi_override(c))
+            .any(srx_proto::is_invisible_or_control)
         {
             return Err(DaemonError::BadRequest(
                 "state_dir contains control or Unicode BiDi characters".to_owned(),
@@ -1404,7 +1378,7 @@ impl DaemonRuntime {
             .workspace_root
             .to_string_lossy()
             .chars()
-            .any(|c| c.is_control() || is_bidi_override(c))
+            .any(srx_proto::is_invisible_or_control)
         {
             return Err(DaemonError::BadRequest(
                 "workspace_root contains control or Unicode BiDi characters".to_owned(),
@@ -1570,7 +1544,8 @@ impl DaemonRuntime {
         let org_quorum_roots = load_org_quorum_roots(&config.state_dir)?;
         let org_quorum_pending = load_org_quorum_pending(&config.state_dir)?;
         let delta_state = delta::DeltaDaemonState::load_or_init(&config.state_dir)?;
-        let frontier_state = frontier::FrontierState::load(&config.state_dir, &config.workspace_root)?;
+        let frontier_state =
+            frontier::FrontierState::load(&config.state_dir, &config.workspace_root)?;
         let index_db_path = config.state_dir.join("srx-index.db");
         let runtime = Self {
             config,
@@ -6016,7 +5991,7 @@ impl DaemonRuntime {
         let validate_clean_str = |val: &str, label: &str, max_bytes: usize| {
             if val.trim().is_empty()
                 || val.len() > max_bytes
-                || val.chars().any(|c| c.is_control() || is_bidi_override(c))
+                || val.chars().any(srx_proto::is_invisible_or_control)
             {
                 return Err(DaemonError::BadRequest(format!(
                     "Invalid {label}: must be 1..={max_bytes} bytes with no control/BiDi chars."
@@ -9654,18 +9629,7 @@ impl DaemonRuntime {
     }
 
     fn has_unsafe_plugin_chars(s: &str) -> bool {
-        s.chars().any(|ch| {
-            ch.is_control()
-                || matches!(
-                    ch,
-                    '\u{061C}'
-                        | '\u{200E}'
-                        | '\u{200F}'
-                        | '\u{202A}'..='\u{202E}'
-                        | '\u{2066}'..='\u{2069}'
-                        | '\u{FEFF}'
-                )
-        })
+        s.chars().any(srx_proto::is_invisible_or_control)
     }
 
     fn validate_rpc_plugin_id(id: &str) -> Result<(), DaemonError> {
@@ -10563,7 +10527,9 @@ impl DaemonRuntime {
             ));
         }
         if req.now_ns.is_some_and(|ts| ts <= 0) {
-            return Err(DaemonError::BadRequest("now_ns must be positive".to_owned()));
+            return Err(DaemonError::BadRequest(
+                "now_ns must be positive".to_owned(),
+            ));
         }
         let now_ns = req.now_ns.unwrap_or_else(|| SystemClock.now_ns());
         srx_kernel::collab::verify_plugin_crl_gossip(&env, &trusted_pubkey, now_ns)
@@ -11550,8 +11516,6 @@ fn encode_json<T: Serialize>(value: &T) -> Result<(Vec<u8>, bool), DaemonError> 
     let bytes = serde_json::to_vec(value).map_err(|e| DaemonError::Io(e.to_string()))?;
     Ok((bytes, false))
 }
-
-use srx_proto::unicode::is_bidi_override;
 
 fn reject_symlink_path(path: &Path) -> Result<(), DaemonError> {
     if let Ok(meta) = std::fs::symlink_metadata(path)
@@ -12917,13 +12881,7 @@ mod editor_broker_tests {
 }
 
 fn has_control_or_bidi(s: &str) -> bool {
-    s.chars().any(|c| {
-        c.is_control()
-            || matches!(
-                c,
-                '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-            )
-    })
+    s.chars().any(srx_proto::is_invisible_or_control)
 }
 
 fn is_blocked_vscode_ide_key(key: &str) -> bool {
@@ -12960,17 +12918,7 @@ fn is_blocked_vscode_ide_key(key: &str) -> bool {
 fn sanitize_ide_import_key(raw: &str, max_bytes: usize) -> String {
     let stripped: String = raw
         .chars()
-        .filter(|&c| {
-            !c.is_control()
-                && !matches!(
-                    c,
-                    '\u{061C}'
-                        | '\u{200E}'
-                        | '\u{200F}'
-                        | '\u{202A}'..='\u{202E}'
-                        | '\u{2066}'..='\u{2069}'
-                )
-        })
+        .filter(|&c| !srx_proto::is_invisible_or_control(c))
         .collect();
     let (redacted, _) = LinearSecretMatcher::new().redact(&stripped);
     let mut out = String::new();
@@ -13301,5 +13249,48 @@ mod inline_edit_tests {
         drop(rt);
         let _ = std::fs::remove_dir_all(&base);
         Ok(())
+    }
+
+    #[test]
+    fn adr0034_srxd_lib_unicode_guards_cover_fillers_separators_and_tag_chars() {
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                validate_org_scope(&format!("org-{ch}-a")).is_err(),
+                "validate_org_scope missed U+{:04X}",
+                ch as u32
+            );
+            assert!(
+                has_editor_forbidden_chars(&format!("doc{ch}x")),
+                "has_editor_forbidden_chars missed U+{:04X}",
+                ch as u32
+            );
+            assert!(
+                DaemonRuntime::has_unsafe_plugin_chars(&format!("plug{ch}x")),
+                "has_unsafe_plugin_chars missed U+{:04X}",
+                ch as u32
+            );
+            assert!(
+                has_control_or_bidi(&format!("val{ch}x")),
+                "has_control_or_bidi missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(validate_org_scope("org-clean").is_ok());
+        assert!(!has_editor_forbidden_chars("src/lib.rs"));
+        assert!(!DaemonRuntime::has_unsafe_plugin_chars("hub/plugin"));
+        assert!(!has_control_or_bidi("ok"));
+        assert_eq!(
+            sanitize_ide_import_key("editor.tab\u{3164}\u{FFA0}\u{202E}\u{E0061}Size", 64),
+            "editor.tabSize"
+        );
     }
 }

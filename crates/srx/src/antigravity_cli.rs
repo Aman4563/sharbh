@@ -412,16 +412,7 @@ const MAX_MEDIA_PREVIEW_DIM: u32 = 2048;
 const MAX_MEDIA_PREVIEW_PAGE: usize = 4096;
 
 fn is_unsafe_media_char(ch: char) -> bool {
-    ch.is_control()
-        || matches!(
-            ch,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    srx_proto::is_invisible_or_control(ch)
 }
 
 fn validate_media_rel_path(rel_path: &str) -> Result<(), String> {
@@ -2234,5 +2225,28 @@ mod tests {
             _ => return Err("expected SettingsAction::Set".to_owned()),
         }
         Ok(())
+    }
+
+    #[test]
+    fn adr0034_media_path_guard_rejects_fillers_separators_and_tag_chars() {
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                is_unsafe_media_char(ch),
+                "media guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_unsafe_media_char('a'));
+        assert!(validate_media_rel_path("assets/\u{3164}img.png").is_err());
+        assert!(validate_media_rel_path("assets/img.png").is_ok());
     }
 }
