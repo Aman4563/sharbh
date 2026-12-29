@@ -54,6 +54,29 @@
 | **Work with an AI agent** | Run `/start <slug>` in Claude Code, Codex, Cursor, Gemini CLI, OpenCode, or Antigravity | [.agents/doors/start.md](./.agents/doors/start.md) |
 | **Explore all tracks** | Browse role handbooks, 5 cookbooks, plain-English terms, and sibling Vyuha portals | [learn/README.md](./learn/README.md) · [sharbh.dev/learn/](https://sharbh.dev/learn/) |
 
+## Install (`0.0.1` Pre-GA)
+
+Pre-GA `0.0.1` binaries, fonts, icons, manifests, and multi-arch OCI images ship on every supported channel.
+
+| Channel | Command |
+| :--- | :--- |
+| **Homebrew (CLI, icons, app, font)** | `brew tap Tantrh/tap && brew install Tantrh/tap/sharbh Tantrh/tap/sharbh-icons && brew install --cask Tantrh/tap/sharbh Tantrh/tap/font-sharbh-nerd-font` |
+| **Scoop (Windows)** | `scoop bucket add sharbh https://github.com/Tantrh/scoop-bucket && scoop install sharbh/sharbh` |
+| **Verified POSIX Installer** | `curl -fsSL https://sharbh.dev/install.sh \| sh -s -- --tool sharbh` (mirror: `https://tantrh.github.io/sharbh/install.sh`) |
+| **Verified PowerShell Installer** | `iwr -useb https://sharbh.dev/install.ps1 \| iex` (mirror: `https://tantrh.github.io/sharbh/install.ps1`) |
+| **Nix Flake** | `nix run github:Tantrh/sharbh -- --version` (or `github:Tantrh/packages#sharbh`) |
+| **WinGet, AUR, Chocolatey** | Manifests live at [Tantrh/packages](https://github.com/Tantrh/packages) |
+| **`cargo-binstall`** | `[package.metadata.binstall]` in `crates/srx/Cargo.toml` |
+| **OCI Container (`linux/amd64`, `arm64`)** | `docker run --rm ghcr.io/tantrh/sharbh:0.0.1 --version` |
+
+Verify `SHA256SUMS.sig` with OpenSSH and `.srx/allowed_signers` (principal `sarvex@sharbh`), or verify SLSA v1 provenance:
+
+```sh
+ssh-keygen -Y verify -f .srx/allowed_signers -I sarvex@sharbh -n file -s SHA256SUMS.sig < SHA256SUMS
+gh attestation verify <archive-file> --repo Tantrh/sharbh
+gh attestation verify oci://ghcr.io/tantrh/sharbh:0.0.1 --owner Tantrh
+```
+
 > **In one line:** One local-first pure-Rust runtime to run, isolate, and verify code agents across six native surfaces with zero Docker and zero leaked secrets.
 
 **Sharbh** replaces heavy Electron shells and permissive agent wrappers with one resident Rust daemon (`srxd`), typed IPC, and fail-closed defaults. Zero accounts, zero cloud lock-in, zero bundled copyleft code.

@@ -181,7 +181,7 @@ git push origin v<VERSION>
 ## GitHub Free Tier Controls
 
 * **Consolidated cross-build:** One `ubuntu-22.04` job builds Linux (`x64`, `arm64`) and Windows (`x64`, `arm64`) zips at `1x` minutes.
-* **Single macOS job:** One cached `macos-15` job builds `arm64`, `x86_64`, and universal `.pkg`/`.dmg` bundles. Pass `skip_macos=true` to save minutes on private repos.
+* **Single macOS job:** One cached `macos-latest` job builds `arm64`, `x86_64`, and universal `.pkg`/`.dmg` bundles. Pass `skip_macos=true` to save minutes on private repos.
 * **Public-only extras:** Native WiX v4 `.msi` jobs and `actions/attest-build-provenance` run automatically on public repos. Pass `include_windows_msi=true` on private repos when needed.
 * **Storage cap safety:** Every artifact upload sets `retention-days: 7` to stay within the `500 MB` free-tier cap.
 * **Zero paid certificates:** Releases use `SHA256SUMS` and SSH signatures (`SHARBH_SIGNING_KEY` or `SHARBH_RELEASE_SSH_KEY`) checked against `.srx/allowed_signers`.
