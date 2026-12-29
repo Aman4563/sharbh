@@ -200,11 +200,9 @@ Default output across `CLI`, `TUI`, `Desktop GUI`, and `Web 0 B JS` uses Develop
 3. Negotiate capabilities strictly via `EXT_TAG_CAP_EXT_V2 = 0x0009` and free tails (`REVIEW_RANGE` `0x0DD9..=0x0DDD`, `SDLC_RANGE` `0x0DE5..=0x0DEA`, `FRONTIER_RANGE` `0x0DBC..=0x0DBF`).
 4. Keep `srx-audit.db` frozen at `user_version = 1`, `SRX_MOBILE_ABI_VERSION = 1`, and Track A at `44` crates.
 5. Fold **Pillar 4 (Counterfactual Shadow-Corpus Replay and Proof Decay)** into the roadmap once `RFC-A` and `RFC-C1` exist.
-
-### Open Questions for Step 3 Iteration
-1. **Auto-clear default posture:** Should `RFC-A` ship `Auto-Verified` as *collapsed-by-default* (human still clicks batch approve) during the `30`-day / `500`-unit shadow soak, or allow immediate auto-merge for formatting/docs/SCIP-mechanical edits?
-2. **`RFC-B` contract target priority:** For the first `RFC-B` proof, should Sharbh target `OpenAPI`/`Protobuf` + Rust `Cargo` workspace path overlays (covering `sharbh`/`mandrh`/`shulni`/`prangri`), or start strictly with generic consumer test commands?
-3. **Pillar 4 timing:** Include counterfactual historical replay metadata in `RFC-A`'s `L0` seam now as an optional `Option<ContentDigest>`, or defer the seam field entirely until `RFC-C1` lands?
+6. **Auto-clear default posture:** Ship `Auto-Verified` as *collapsed-by-default* (human batch-approve required) during the `30`-day / `>= 500` `ReviewUnit` shadow soak (`0` P0/P1 escapes). Allow opt-in immediate `Tier-0` auto-merge for formatting, docs, and SCIP-verified mechanical refactors only after passing the soak gate under an `OperatorSigned` `Cedar` policy.
+7. **`RFC-B` contract target priority:** Target `OpenAPI`/`Protobuf` schemas plus Rust `Cargo` workspace path overlays (`[patch]` / workspace override) first so Sharbh dogfoods cross-repo contracts across `sharbh`, `mandrh`, `shulni`, and `prangri`, with a generic `VerifierBackend` command hook for other consumer test suites.
+8. **Pillar 4 seam timing:** Reserve one optional `counterfactual_diff_digest: Option<ContentDigest>` (`#[serde(default)]`) slot inside `RFC-A`'s `L0` `ProofObligation` / `EvidenceRef` struct now so `RFC-C1` and Pillar 4 attach later with zero wire break.
 
 ### Handoff Readiness
-After resolving the three open questions above, run `egm-draft` targeting **`RFC-A` (`B3-Review`)** using this file as the primary intake source.
+All Step 3 decisions are locked. Run `egm-draft` targeting **`RFC-A` (`B3-Review`)** using this file as the primary intake source.
