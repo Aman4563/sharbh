@@ -251,13 +251,20 @@ const UNIX_O_NONBLOCK: i32 = 0;
 pub(crate) fn is_bidi_or_invisible(c: char) -> bool {
     matches!(
         c,
-        '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{200E}'
-            | '\u{200F}'
+        '\u{00AD}'
+            | '\u{034F}'
             | '\u{061C}'
-            | '\u{200B}'..='\u{200D}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
             | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E007F}'
     )
 }
 
@@ -1086,5 +1093,25 @@ mod tests {
             elapsed < Duration::from_secs(5),
             "bounded command timeout took too long: {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn adr0034_dossier_guards_reject_canonical_invisible_scalars() {
+        for ch in [
+            '\u{00AD}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{2060}',
+            '\u{3164}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            let val = format!("tok{ch}val");
+            assert!(
+                validate_http_header_value(&val, "Authorization").is_err(),
+                "expected rejection for U+{:04X}",
+                ch as u32
+            );
+        }
     }
 }

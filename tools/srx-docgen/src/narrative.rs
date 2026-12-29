@@ -920,23 +920,7 @@ pub fn parse_narrative_yaml(raw: &str) -> Result<NarrativeLedger, Vec<NarrativeE
 }
 
 fn is_forbidden_narrative_char(ch: char) -> bool {
-    (ch.is_control() && ch != '\r')
-        || matches!(
-            ch,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{2069}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    (ch.is_control() && ch != '\r') || crate::is_invisible_format(ch)
 }
 
 fn is_safe_cta_href(href: &str) -> bool {
@@ -1431,5 +1415,17 @@ lint_rules:
         };
         let errs2 = validate_narrative(&ledger2, "0.0.1");
         assert!(errs2.iter().any(|e| e.code == "NARRATIVE_URL"));
+    }
+
+    #[test]
+    fn adr0034_narrative_rejects_deprecated_format_and_interlinear_scalars() {
+        for ch in ['\u{206A}', '\u{206F}', '\u{FFF9}', '\u{FFFB}'] {
+            assert!(
+                super::is_forbidden_narrative_char(ch),
+                "missing U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!super::is_forbidden_narrative_char('\r'));
     }
 }

@@ -246,27 +246,24 @@ pub(crate) fn atomic_write_nofollow(
 }
 
 pub(crate) fn is_bidi_or_invisible_control(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{0000}'..='\u{001F}'
-            | '\u{007F}'
-            | '\u{0080}'..='\u{009F}'
-            | '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{17B4}'
-            | '\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
+    ch.is_control()
+        || matches!(
+            ch,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
 }
 
 pub fn has_unsafe_control(s: &str) -> bool {
@@ -536,5 +533,17 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn adr0034_track_safety_covers_deprecated_format_and_interlinear_scalars() {
+        for ch in ['\u{206A}', '\u{206F}', '\u{FFF9}', '\u{FFFB}'] {
+            assert!(
+                has_unsafe_control(&format!("a{ch}b")),
+                "missing U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!has_unsafe_control("safe-label"));
     }
 }

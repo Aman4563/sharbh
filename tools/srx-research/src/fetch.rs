@@ -199,24 +199,30 @@ pub(crate) const fn is_bidi_override(c: char) -> bool {
     )
 }
 
-pub(crate) const fn is_invisible_format(c: char) -> bool {
+pub const fn is_invisible_format(c: char) -> bool {
     is_bidi_override(c)
         || matches!(
             c,
             '\u{00AD}'
                 | '\u{034F}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{17B4}'
-                | '\u{17B5}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
                 | '\u{180E}'
                 | '\u{200B}'..='\u{200D}'
-                | '\u{2060}'..='\u{2064}'
+                | '\u{2028}'..='\u{2029}'
+                | '\u{2060}'..='\u{2065}'
+                | '\u{206A}'..='\u{206F}'
                 | '\u{3164}'
                 | '\u{FEFF}'
                 | '\u{FFA0}'
+                | '\u{FFF9}'..='\u{FFFB}'
                 | '\u{E0000}'..='\u{E007F}'
         )
+}
+
+/// Returns `true` for Unicode control characters or any scalar matched by [`is_invisible_format`].
+pub fn is_invisible_or_control(c: char) -> bool {
+    c.is_control() || is_invisible_format(c)
 }
 
 /// Strips ANSI/VT escapes, C1 controls, control characters, and invisible format characters.
@@ -982,5 +988,16 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn adr0034_fetch_invisible_format_covers_full_canonical_superset() {
+        for ch in [
+            '\u{2028}', '\u{2029}', '\u{2065}', '\u{206A}', '\u{206F}', '\u{FFF9}', '\u{FFFB}',
+        ] {
+            assert!(is_invisible_format(ch), "missing U+{:04X}", ch as u32);
+            assert!(is_invisible_or_control(ch), "missing U+{:04X}", ch as u32);
+        }
+        assert!(!is_invisible_or_control('a'));
     }
 }

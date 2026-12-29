@@ -46,14 +46,8 @@ struct FrontMatter {
 }
 
 fn has_bad_control_or_bidi(s: &str) -> bool {
-    s.chars().any(|c| {
-        let code = c as u32;
-        (c.is_control() && c != '\n' && c != '\t')
-            || matches!(
-                code,
-                0x200E | 0x200F | 0x202A..=0x202E | 0x2066..=0x2069 | 0x061C
-            )
-    })
+    s.chars()
+        .any(|c| (c.is_control() && c != '\n' && c != '\t') || crate::is_invisible_format(c))
 }
 
 fn validate_repo_path(repo_canon: &Path, rel: &str) -> Result<PathBuf, String> {
@@ -973,5 +967,17 @@ mod tests {
             "refcheck elapsed {elapsed_ms} ms unexpectedly slow"
         );
         Ok(())
+    }
+
+    #[test]
+    fn adr0034_refcheck_rejects_canonical_invisible_scalars_preserving_nl_tab() {
+        for ch in ['\u{00AD}', '\u{200B}', '\u{3164}', '\u{FFF9}', '\u{E0001}'] {
+            assert!(
+                super::has_bad_control_or_bidi(&format!("a{ch}b")),
+                "missing U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!super::has_bad_control_or_bidi("line1\n\tline2"));
     }
 }

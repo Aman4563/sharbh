@@ -191,7 +191,7 @@ pub fn parse_deferred_md(text: &str) -> (DeferredReport, Vec<DeferredIssue>) {
         total_rows += 1;
         let enforced_by_has_visible = cells[2]
             .chars()
-            .any(|c| !c.is_whitespace() && !c.is_control() && !is_invisible_format(c));
+            .any(|c| !c.is_whitespace() && !c.is_control() && !crate::is_invisible_format(c));
         if !enforced_by_has_visible {
             open_rows += 1;
             open_ids.push(id.to_owned());
@@ -208,27 +208,6 @@ pub fn parse_deferred_md(text: &str) -> (DeferredReport, Vec<DeferredIssue>) {
             open_ids,
         },
         issues,
-    )
-}
-
-fn is_invisible_format(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{17B4}'
-            | '\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
     )
 }
 
@@ -249,7 +228,7 @@ pub fn validate_git_ref(git_ref: &str) -> Result<(), String> {
             c == '\0'
                 || c.is_control()
                 || c.is_whitespace()
-                || is_invisible_format(c)
+                || crate::is_invisible_format(c)
                 || matches!(c, '*' | '?' | '[')
         })
     {
@@ -514,6 +493,13 @@ mod tests {
             "main\u{E0001}",
         ] {
             assert!(validate_git_ref(bad).is_err(), "expected err for {bad:?}");
+        }
+    }
+
+    #[test]
+    fn adr0034_validate_git_ref_rejects_interlinear_anchors() {
+        for ch in ['\u{FFF9}', '\u{FFFB}'] {
+            assert!(validate_git_ref(&format!("main{ch}")).is_err());
         }
     }
 }

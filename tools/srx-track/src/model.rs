@@ -10,21 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const LEDGER_SCHEMA_VERSION: u32 = 1;
 
-fn is_forbidden_ledger_char(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
-
 fn validate_ledger_field(field: &str, value: &str) -> Result<(), String> {
-    if contains_unsafe_control(value) || value.chars().any(is_forbidden_ledger_char) {
+    if contains_unsafe_control(value) {
         return Err(format!(
             "invalid {field}: contains forbidden control or invisible characters"
         ));
@@ -381,11 +368,7 @@ impl TrackedItem {
             .get_str("id")
             .ok_or_else(|| "item missing 'id'".to_owned())?
             .to_owned();
-        if id.trim().is_empty()
-            || id != id.trim()
-            || contains_unsafe_control(&id)
-            || id.chars().any(is_forbidden_ledger_char)
-        {
+        if id.trim().is_empty() || id != id.trim() || contains_unsafe_control(&id) {
             return Err(format!("invalid item id: {id}"));
         }
         let kind = ItemKind::parse(

@@ -24,31 +24,8 @@ fn print_help() {
     println!("  srx-docgen --version              Show tool version.");
 }
 
-const fn is_bidi_or_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
-
 fn validate_cli_path(val: &str, flag: &str) -> Result<PathBuf, String> {
-    if val.is_empty()
-        || val
-            .chars()
-            .any(|c| c.is_control() || is_bidi_or_invisible(c))
-    {
+    if val.is_empty() || val.chars().any(srx_docgen::is_invisible_or_control) {
         return Err(format!(
             "invalid {flag} path: empty or contains control/BiDi/invisible characters"
         ));
@@ -519,5 +496,11 @@ mod tests {
                 Some(0)
             ))
         );
+    }
+
+    #[test]
+    fn adr0034_parse_repo_arg_rejects_interlinear_anchors() {
+        assert!(parse_repo_arg(&args(&["--repo", "/tmp/a\u{FFF9}b"])).is_err());
+        assert!(parse_repo_arg(&args(&["--repo", "/tmp/a\u{FFFB}b"])).is_err());
     }
 }

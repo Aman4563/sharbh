@@ -102,31 +102,11 @@ fn main() -> ExitCode {
 
 const MAX_QUERY_RESULTS: usize = 500;
 
-fn is_forbidden_cli_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
-}
-
 fn parse_cli_path(raw: &str, flag: &str) -> Result<PathBuf, String> {
     if raw.is_empty()
         || raw.trim() != raw
         || raw.len() > 4_096
-        || raw.chars().any(is_forbidden_cli_char)
+        || raw.chars().any(srx_research::is_invisible_or_control)
     {
         return Err(format!(
             "invalid {flag}: path must be non-empty, unpadded, and free of control/invisible chars"
@@ -1181,5 +1161,11 @@ mod tests {
         assert!(cmd_audit_coverage(&bad_pct).is_err());
         let bad_dom_pct = vec!["--min-domain-cited-pct".to_owned(), "101".to_owned()];
         assert!(cmd_audit_coverage(&bad_dom_pct).is_err());
+    }
+
+    #[test]
+    fn adr0034_research_cli_path_rejects_interlinear_anchors() {
+        assert!(parse_cli_path("/tmp/a\u{FFF9}b", "--repo").is_err());
+        assert!(parse_cli_path("/tmp/a\u{FFFB}b", "--repo").is_err());
     }
 }
