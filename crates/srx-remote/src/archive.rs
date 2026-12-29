@@ -36,14 +36,14 @@ pub const MAX_PAX_RECORD_BYTES: usize = 16_384;
     target_os = "netbsd",
     target_os = "dragonfly"
 ))]
-const UNIX_O_NOFOLLOW: i32 = 0x0100;
+pub(crate) const UNIX_O_NOFOLLOW: i32 = 0x0100;
 #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
-const UNIX_O_NOFOLLOW: i32 = 0o100000;
+pub(crate) const UNIX_O_NOFOLLOW: i32 = 0o100000;
 #[cfg(all(
     target_os = "linux",
     not(any(target_arch = "aarch64", target_arch = "arm"))
 ))]
-const UNIX_O_NOFOLLOW: i32 = 0o400000;
+pub(crate) const UNIX_O_NOFOLLOW: i32 = 0o400000;
 #[cfg(all(
     unix,
     not(any(
@@ -56,7 +56,7 @@ const UNIX_O_NOFOLLOW: i32 = 0o400000;
         target_os = "linux"
     ))
 ))]
-const UNIX_O_NOFOLLOW: i32 = 0;
+pub(crate) const UNIX_O_NOFOLLOW: i32 = 0;
 
 #[cfg(any(
     target_os = "macos",
@@ -66,9 +66,9 @@ const UNIX_O_NOFOLLOW: i32 = 0;
     target_os = "netbsd",
     target_os = "dragonfly"
 ))]
-const UNIX_O_NONBLOCK: i32 = 0x0004;
+pub(crate) const UNIX_O_NONBLOCK: i32 = 0x0004;
 #[cfg(target_os = "linux")]
-const UNIX_O_NONBLOCK: i32 = 0x0800;
+pub(crate) const UNIX_O_NONBLOCK: i32 = 0x0800;
 #[cfg(all(
     unix,
     not(any(
@@ -81,7 +81,7 @@ const UNIX_O_NONBLOCK: i32 = 0x0800;
         target_os = "linux"
     ))
 ))]
-const UNIX_O_NONBLOCK: i32 = 0;
+pub(crate) const UNIX_O_NONBLOCK: i32 = 0;
 
 /// One regular file entry packed into or parsed from a [`DeterministicTarArchive`].
 #[derive(Debug, Clone, PartialEq, Eq)]

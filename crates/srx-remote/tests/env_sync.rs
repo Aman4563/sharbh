@@ -321,8 +321,8 @@ fn env_sync_state_dir_persists_0600_and_rejects_tampering_or_symlinks() {
     let mut entries = BTreeMap::new();
     entries.insert("APP_ENV".to_owned(), "staging".to_owned());
     entries.insert("LOG_FMT".to_owned(), "json".to_owned());
-    let desired = SshEnvSnapshot::from_entries(entries, &policy)
-        .unwrap_or_else(|e| panic!("desired: {e}"));
+    let desired =
+        SshEnvSnapshot::from_entries(entries, &policy).unwrap_or_else(|e| panic!("desired: {e}"));
     let plan = SshEnvSyncPlan::build("node-p", &SshEnvSnapshot::empty(), &desired, &policy, 100)
         .unwrap_or_else(|e| panic!("plan: {e}"));
 
@@ -346,8 +346,8 @@ fn env_sync_state_dir_persists_0600_and_rejects_tampering_or_symlinks() {
         assert_eq!(mode, 0o600, "expected 0600 state file permissions");
     }
 
-    let reloaded = TransactionalSshEnvSyncer::load_state_dir(&dir)
-        .unwrap_or_else(|e| panic!("reload: {e}"));
+    let reloaded =
+        TransactionalSshEnvSyncer::load_state_dir(&dir).unwrap_or_else(|e| panic!("reload: {e}"));
     let (snap, epoch) = reloaded
         .active_snapshot("node-p")
         .unwrap_or_else(|e| panic!("active: {e}"));
@@ -370,8 +370,7 @@ fn env_sync_state_dir_persists_0600_and_rejects_tampering_or_symlinks() {
     let mut json_val: serde_json::Value =
         serde_json::from_str(&raw).unwrap_or_else(|e| panic!("parse: {e}"));
     json_val["targets"]["node-p"]["snapshot"]["digest_sha256"][0] = serde_json::json!(255u8);
-    let tampered_digest =
-        serde_json::to_vec(&json_val).unwrap_or_else(|e| panic!("encode: {e}"));
+    let tampered_digest = serde_json::to_vec(&json_val).unwrap_or_else(|e| panic!("encode: {e}"));
     std::fs::write(&state_path, tampered_digest).unwrap_or_else(|e| panic!("write: {e}"));
     assert!(matches!(
         TransactionalSshEnvSyncer::load_state_dir(&dir),
@@ -418,6 +417,8 @@ fn env_sync_state_dir_persists_0600_and_rejects_tampering_or_symlinks() {
     // Symlinked state file rejected on Unix.
     #[cfg(unix)]
     {
+        use std::os::unix::fs::PermissionsExt;
+
         let target_file = dir.join("real.json");
         std::fs::write(&target_file, b"{}").unwrap_or_else(|e| panic!("write real: {e}"));
         let _ = std::fs::remove_file(&state_path);
@@ -431,6 +432,66 @@ fn env_sync_state_dir_persists_0600_and_rejects_tampering_or_symlinks() {
             reloaded.save_state_dir(&dir),
             Err(RemoteError::InvalidInput(_))
         ));
+
+        // Hardlinked state file rejected.
+        let _ = std::fs::remove_file(&state_path);
+        std::fs::hard_link(&target_file, &state_path).unwrap_or_else(|e| panic!("hard_link: {e}"));
+        assert!(matches!(
+            TransactionalSshEnvSyncer::load_state_dir(&dir),
+            Err(RemoteError::InvalidInput(_))
+        ));
+
+        // Group/world-writable state file rejected.
+        let _ = std::fs::remove_file(&state_path);
+        std::fs::write(&state_path, b"{\"schema_version\":1,\"targets\":{}}")
+            .unwrap_or_else(|e| panic!("write writable: {e}"));
+        std::fs::set_permissions(&state_path, std::fs::Permissions::from_mode(0o660))
+            .unwrap_or_else(|e| panic!("chmod 0660: {e}"));
+        assert!(matches!(
+            TransactionalSshEnvSyncer::load_state_dir(&dir),
+            Err(RemoteError::InvalidInput(_))
+        ));
+
+        // Subdirectory in place of state file rejected.
+        let _ = std::fs::remove_file(&state_path);
+        std::fs::create_dir(&state_path).unwrap_or_else(|e| panic!("mkdir state_path: {e}"));
+        assert!(matches!(
+            TransactionalSshEnvSyncer::load_state_dir(&dir),
+            Err(RemoteError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            reloaded.save_state_dir(&dir),
+            Err(RemoteError::InvalidInput(_))
+        ));
+        let _ = std::fs::remove_dir(&state_path);
+
+        // Group/world-writable state_dir rejected.
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777))
+            .unwrap_or_else(|e| panic!("chmod 0777: {e}"));
+        assert!(matches!(
+            TransactionalSshEnvSyncer::load_state_dir(&dir),
+            Err(RemoteError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            reloaded.save_state_dir(&dir),
+            Err(RemoteError::InvalidInput(_))
+        ));
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+            .unwrap_or_else(|e| panic!("restore 0700: {e}"));
+
+        // Symlinked state_dir rejected.
+        let link_dir = temp_state_dir("persist-link-dir");
+        let _ = std::fs::remove_dir_all(&link_dir);
+        std::os::unix::fs::symlink(&dir, &link_dir).unwrap_or_else(|e| panic!("symlink dir: {e}"));
+        assert!(matches!(
+            TransactionalSshEnvSyncer::load_state_dir(&link_dir),
+            Err(RemoteError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            reloaded.save_state_dir(&link_dir),
+            Err(RemoteError::InvalidInput(_))
+        ));
+        let _ = std::fs::remove_file(&link_dir);
     }
 
     let _ = std::fs::remove_dir_all(&dir);

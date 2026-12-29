@@ -223,9 +223,12 @@ pub(crate) fn validate_state_dir(state_dir: &std::path::Path) -> Result<(), Remo
             "state_dir must not contain '..' parent traversal".to_owned(),
         ));
     }
-    if let Some(s) = state_dir.to_str()
-        && s.chars().any(|c| c.is_control() || is_bidi_or_invisible(c))
-    {
+    let Some(s) = state_dir.to_str() else {
+        return Err(RemoteError::InvalidInput(
+            "state_dir must be valid UTF-8".to_owned(),
+        ));
+    };
+    if s.chars().any(srx_proto::is_invisible_or_control) {
         return Err(RemoteError::InvalidInput(
             "state_dir contains forbidden control or invisible characters".to_owned(),
         ));
@@ -236,7 +239,19 @@ pub(crate) fn validate_state_dir(state_dir: &std::path::Path) -> Result<(), Remo
                 "state_dir must be a regular non-symlink directory".to_owned(),
             ))
         }
-        Ok(_) => Ok(()),
+        Ok(meta) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if meta.mode() & 0o022 != 0 {
+                    return Err(RemoteError::InvalidInput(
+                        "state_dir must not be group- or world-writable".to_owned(),
+                    ));
+                }
+            }
+            let _ = meta;
+            Ok(())
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(RemoteError::Storage(format!(
             "cannot stat state_dir '{}': {e}",
@@ -254,37 +269,59 @@ pub(crate) fn read_bounded_state_file(
 
     validate_state_dir(state_dir)?;
     let state_path = state_dir.join(file_name);
-    match std::fs::symlink_metadata(&state_path) {
-        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
-            return Err(RemoteError::InvalidInput(format!(
-                "state file '{file_name}' must be a regular non-symlink file"
-            )));
-        }
-        Ok(_) => {}
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(crate::archive::UNIX_O_NOFOLLOW | crate::archive::UNIX_O_NONBLOCK);
+    }
+    let file = match opts.open(&state_path) {
+        Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => {
+            #[cfg(unix)]
+            {
+                let is_eloop = matches!(e.raw_os_error(), Some(62) | Some(40));
+                if is_eloop
+                    || std::fs::symlink_metadata(&state_path)
+                        .is_ok_and(|m| m.file_type().is_symlink())
+                {
+                    return Err(RemoteError::InvalidInput(format!(
+                        "state file '{file_name}' must be a regular non-symlink file"
+                    )));
+                }
+            }
             return Err(RemoteError::Storage(format!(
-                "cannot stat state file '{}': {e}",
+                "cannot open state file '{}': {e}",
                 state_path.display()
             )));
         }
-    }
-    let file = std::fs::File::open(&state_path).map_err(|e| {
-        RemoteError::Storage(format!(
-            "cannot open state file '{}': {e}",
-            state_path.display()
-        ))
-    })?;
+    };
     let meta = file.metadata().map_err(|e| {
         RemoteError::Storage(format!(
             "cannot inspect state file '{}': {e}",
             state_path.display()
         ))
     })?;
-    if !meta.is_file() {
+    if !meta.file_type().is_file() {
         return Err(RemoteError::InvalidInput(format!(
-            "state file '{file_name}' must be a regular file"
+            "state file '{file_name}' must be a regular non-symlink file"
         )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() > 1 {
+            return Err(RemoteError::InvalidInput(format!(
+                "state file '{file_name}' must not be hardlinked"
+            )));
+        }
+        if meta.mode() & 0o022 != 0 {
+            return Err(RemoteError::InvalidInput(format!(
+                "state file '{file_name}' must not be group- or world-writable"
+            )));
+        }
     }
     let limit = (max_bytes as u64).saturating_add(1);
     let mut buf = Vec::new();
@@ -317,31 +354,49 @@ pub(crate) fn write_atomic_state_file_0600(
             "state file '{file_name}' exceeds {max_bytes} bytes"
         )));
     }
-    if !state_dir.exists() {
-        let mut builder = std::fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
+    let dir_meta = match std::fs::symlink_metadata(state_dir) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let mut builder = std::fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            builder.create(state_dir).map_err(|e| {
+                RemoteError::Storage(format!(
+                    "cannot create state_dir '{}': {e}",
+                    state_dir.display()
+                ))
+            })?;
+            std::fs::symlink_metadata(state_dir).map_err(|e| {
+                RemoteError::Storage(format!(
+                    "cannot stat state_dir '{}': {e}",
+                    state_dir.display()
+                ))
+            })?
         }
-        builder.create(state_dir).map_err(|e| {
-            RemoteError::Storage(format!(
-                "cannot create state_dir '{}': {e}",
+        Err(e) => {
+            return Err(RemoteError::Storage(format!(
+                "cannot stat state_dir '{}': {e}",
                 state_dir.display()
-            ))
-        })?;
-    }
-    let dir_meta = std::fs::symlink_metadata(state_dir).map_err(|e| {
-        RemoteError::Storage(format!(
-            "cannot stat state_dir '{}': {e}",
-            state_dir.display()
-        ))
-    })?;
+            )));
+        }
+    };
     if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
         return Err(RemoteError::InvalidInput(
             "state_dir must be a regular non-symlink directory".to_owned(),
         ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if dir_meta.mode() & 0o022 != 0 {
+            return Err(RemoteError::InvalidInput(
+                "state_dir must not be group- or world-writable".to_owned(),
+            ));
+        }
     }
 
     let state_path = state_dir.join(file_name);
@@ -362,6 +417,7 @@ pub(crate) fn write_atomic_state_file_0600(
     {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
+        opts.custom_flags(crate::archive::UNIX_O_NOFOLLOW);
     }
     let mut file = opts.open(&tmp_path).map_err(|e| {
         RemoteError::Storage(format!(
