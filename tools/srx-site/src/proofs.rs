@@ -965,6 +965,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Ships Cyber Viper 3D centipede shooter and Kata 24 (2282233d4), eliminates RotatingPrivateLog TOCTOU and hardens daemon_boot (3ef8faa49), guards stream-file append with O_NONBLOCK and hardlink checks (8887517c6), hardens ACP media validation (004f73f62), and enforces Vault 4 mask and obfuscated-secret guards (e19d2cc4f).",
         local_cmd: "cargo test -p srx-flagship --lib",
     },
+    Act1ProofAnchor {
+        title: "Live srxd Protocol Surface IPC, quic_quinn Health & Roam Place Queries",
+        commit_ref: "69f891e56",
+        anchor_rel: "crates/srx-ui/src/gpui_app.rs",
+        boundary: "Wires live srxd protocol surface IPC, UI controllers, CLI, and quic_quinn health (69f891e56), adds Roam archived/config place queries and desktop restore/docs index (65c69c361), and balances digit 3, Devanagari bold, ampersand kerning, and math sizing in Sharbh Nerd Font (67e785984).",
+        local_cmd: "cargo test -p srx-ui --lib",
+    },
+    Act1ProofAnchor {
+        title: "Seatbelt SRX_ROOM_A_DIR Deny, srx-sys I/O Migration & DTN Overflow Guards",
+        commit_ref: "6330f14f5",
+        anchor_rel: "crates/srx-ui/src/gpui/composer.rs",
+        boundary: "Adds Seatbelt SRX_ROOM_A_DIR read-deny and multi-runtime hook exit-code propagation (6330f14f5), migrates srxd eval/frontier/delta/mesh/opencode/orchestration fs I/O onto srx-sys (263fcd195), hardens DtnHaveSummary duplicate prefixes and u32 telemetry overflow (dbf854a24, d5f410030), and extracts gpui_app helpers under 1500 LOC (01fee70db).",
+        local_cmd: "cargo test -p srx-sandbox --lib",
+    },
+    Act1ProofAnchor {
+        title: "Prangri DataTableModel, CrumbTrailModel & AccordionGroupModel in TUI/Web",
+        commit_ref: "768584de2",
+        anchor_rel: "crates/srx-tui/src/render.rs",
+        boundary: "Wires Prangri DataTableModel and CrumbTrailModel presenters into srx-tui sessions and editor panes (768584de2) and wires CrumbTrailModel and AccordionGroupModel into srx-web diff and PTC trace SSR (13ef1aea7).",
+        local_cmd: "cargo test -p srx-tui --lib",
+    },
+    Act1ProofAnchor {
+        title: "13/13 Prangri Mobile Widget Snapshot Wiring (Third Cross-Surface Batch)",
+        commit_ref: "b19fa68e7",
+        anchor_rel: "crates/srx-mobile/src/companion.rs",
+        boundary: "Completes 13/13 Prangri widget snapshot wiring across srx-mobile outliner and companion states (b19fa68e7) and records the third cross-surface Prangri widget batch in the toolkit ledger (659be3d54).",
+        local_cmd: "cargo test -p srx-mobile --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1011,7 +1039,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 136);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 140);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1161,6 +1189,10 @@ mod tests {
             "Wave 5P",
             "Cyber Viper",
             "RotatingPrivateLog",
+            "quic_quinn",
+            "SRX_ROOM_A_DIR",
+            "AccordionGroupModel",
+            "13/13 Prangri widget",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
