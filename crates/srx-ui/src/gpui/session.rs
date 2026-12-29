@@ -489,13 +489,19 @@ impl SharbhDesktopView {
         Ok(Some(rel_path))
     }
 
-    /// Closes every open editor tab except the currently active document.
+    /// Closes every open editor or preview tab except the currently active file.
     pub fn close_other_tabs(&mut self) -> usize {
         let Some(active) = self
             .workspace
             .active_doc
             .as_ref()
             .map(|d| d.rel_path.clone())
+            .or_else(|| {
+                self.workspace
+                    .active_preview
+                    .as_ref()
+                    .map(|p| p.rel_path.clone())
+            })
         else {
             return 0;
         };

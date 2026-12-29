@@ -5466,6 +5466,11 @@ fn open_workspace_file_resets_media_pdf_page_on_file_switch() {
         "media::diagram.svg"
     );
 
+    // Closing other tabs while viewing a media preview keeps only the active preview tab.
+    assert_eq!(view.close_other_tabs(), 2);
+    assert_eq!(view.open_tabs, vec!["diagram.svg".to_owned()]);
+    assert!(view.workspace.active_preview.is_some());
+
     // Closing all tabs clears active_preview and resets media_pdf_page.
     let _ = view.close_all_tabs();
     assert!(view.workspace.active_preview.is_none());

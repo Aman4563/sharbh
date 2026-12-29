@@ -3584,8 +3584,8 @@ impl MobileBrowserGuard {
             return Err("tv kiosk mode is read-only");
         }
         let profile = Self::validate_profile(profile)?;
-        if !(1..=7680).contains(&width) || !(1..=7680).contains(&height) {
-            return Err("viewport dimensions must be in 1..=7680");
+        if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
+            return Err("viewport dimensions must be in 1..=4096");
         }
         Ok(srx_proto::BrowserResizeReq {
             profile,
@@ -6107,6 +6107,8 @@ mod sse_and_escape_tests {
         assert!(MobileBrowserGuard::build_resize_req("default", 1280, 720, true).is_err());
         assert!(MobileBrowserGuard::build_resize_req("../bad", 1280, 720, false).is_err());
         assert!(MobileBrowserGuard::build_resize_req("default", 0, 720, false).is_err());
+        assert!(MobileBrowserGuard::build_resize_req("default", 4097, 720, false).is_err());
+        assert!(MobileBrowserGuard::build_resize_req("default", 4096, 4096, false).is_ok());
         assert!(MobileBrowserGuard::build_resize_req("default", 1280, 720, false).is_ok());
 
         assert!(MobileBrowserGuard::build_history_req("default", "back", true).is_err());
