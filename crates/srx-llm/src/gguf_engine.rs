@@ -82,6 +82,9 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "gemma"
             | "phi2"
             | "stablelm"
+            | "exaone"
+            | "ernie4_5"
+            | "ernie4_5-moe"
     )
 }
 
@@ -1595,6 +1598,9 @@ fn load_weights_on_device(
         "gemma" => Some("gemma"),
         "phi2" => Some("phi2"),
         "stablelm" => Some("stablelm"),
+        "exaone" => Some("exaone"),
+        "ernie4_5" => Some("ernie4_5"),
+        "ernie4_5-moe" => Some("ernie4_5-moe"),
         _ => None,
     };
     let n_expert = prefix
@@ -1633,6 +1639,9 @@ fn load_weights_on_device(
                     | "gemma"
                     | "phi2"
                     | "stablelm"
+                    | "exaone"
+                    | "ernie4_5"
+                    | "ernie4_5-moe"
             )
             || n_expert > 1)
     {

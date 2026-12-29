@@ -135,12 +135,15 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "gemma" => Some("gemma"),
         "phi2" => Some("phi2"),
         "stablelm" => Some("stablelm"),
+        "exaone" => Some("exaone"),
+        "ernie4_5" => Some("ernie4_5"),
+        "ernie4_5-moe" => Some("ernie4_5-moe"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -150,7 +153,7 @@ impl ArchSpec {
             meta_u32(ct, &format!("{prefix}.expert_count")).unwrap_or(0) as usize;
         if matches!(
             arch,
-            "olmoe" | "glm4moe" | "gpt-oss" | "phimoe" | "llama4" | "deepseek"
+            "olmoe" | "glm4moe" | "gpt-oss" | "phimoe" | "llama4" | "deepseek" | "ernie4_5-moe"
         ) && raw_expert_count <= 1
         {
             candle_core::bail!("{arch} requires expert_count > 1, got {raw_expert_count}");
@@ -177,6 +180,7 @@ impl ArchSpec {
                         | "granitemoe"
                         | "phimoe"
                         | "minicpm"
+                        | "ernie4_5-moe"
                 ));
             (raw_expert_count, used, norm)
         } else {
@@ -248,12 +252,19 @@ impl ArchSpec {
             arch,
             "starcoder2" | "command-r" | "cohere2" | "nemotron" | "phi2" | "stablelm"
         );
-        let norm_eps_key = if use_layer_norm {
-            format!("{prefix}.attention.layer_norm_epsilon")
+        let rms_norm_eps = if arch == "exaone" {
+            meta_f32(ct, "exaone.attention.layer_norm_rms_epsilon")
+                .or_else(|| meta_f32(ct, "exaone.attention.layer_norm_epsilon"))
+                .map(f64::from)
+                .unwrap_or(1e-5)
         } else {
-            format!("{prefix}.attention.layer_norm_rms_epsilon")
+            let norm_eps_key = if use_layer_norm {
+                format!("{prefix}.attention.layer_norm_epsilon")
+            } else {
+                format!("{prefix}.attention.layer_norm_rms_epsilon")
+            };
+            meta_f32(ct, &norm_eps_key).map(f64::from).unwrap_or(1e-5)
         };
-        let rms_norm_eps = meta_f32(ct, &norm_eps_key).map(f64::from).unwrap_or(1e-5);
         if !rms_norm_eps.is_finite() || rms_norm_eps <= 0.0 {
             candle_core::bail!("invalid rms_norm_eps={rms_norm_eps}");
         }
@@ -336,6 +347,7 @@ impl ArchSpec {
                 | "gemma"
                 | "phi2"
                 | "stablelm"
+                | "exaone"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
@@ -366,6 +378,12 @@ impl ArchSpec {
                 Some(step) => Some(step as usize),
                 None => Some(1),
             }
+        } else if arch == "ernie4_5-moe" {
+            let step = meta_u32_req(ct, "ernie4_5-moe.interleave_moe_layer_step")? as usize;
+            if step == 0 {
+                candle_core::bail!("invalid interleave_moe_layer_step=0");
+            }
+            Some(step)
         } else {
             None
         };
@@ -3114,7 +3132,9 @@ fn load_gqa_layers<R: Read + Seek>(
         };
 
         let is_moe_layer = if let Some(step) = spec.interleave_moe_layer_step {
-            spec.expert_count > 1 && (layer_idx + 1).is_multiple_of(step)
+            spec.expert_count > 1
+                && layer_idx >= spec.leading_dense_block_count
+                && (layer_idx + 1).is_multiple_of(step)
         } else {
             spec.expert_count > 1
                 && layer_idx >= spec.leading_dense_block_count
