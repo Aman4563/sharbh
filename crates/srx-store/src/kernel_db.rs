@@ -8148,10 +8148,65 @@ fn signer_key_pin_match_forms(raw: &str) -> (String, Option<String>, bool) {
     (norm, alt, is_hex)
 }
 
+fn is_hex_digest(raw: &str) -> bool {
+    let bare = raw
+        .strip_prefix("sha256:")
+        .or_else(|| raw.strip_prefix("SHA256:"))
+        .or_else(|| raw.strip_prefix("blake3:"))
+        .or_else(|| raw.strip_prefix("BLAKE3:"))
+        .unwrap_or(raw);
+    !bare.is_empty() && bare.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn normalize_digest_target(raw: &str) -> String {
+    if is_hex_digest(raw) {
+        raw.to_ascii_lowercase()
+    } else {
+        raw.to_owned()
+    }
+}
+
+/// Returns `(primary, alternate, is_hex)` for `BundleDigest` / `manifest_jcs_sha256` matching.
+/// Bridges `sha256:<hex>` and `<hex>` while keeping `blake3:<hex>` distinct.
+fn digest_match_forms(raw: &str) -> (String, Option<String>, bool) {
+    let is_hex = is_hex_digest(raw);
+    let norm = normalize_digest_target(raw);
+    if let Some(bare) = norm.strip_prefix("sha256:") {
+        let alt = (!bare.is_empty()).then(|| bare.to_owned());
+        return (norm, alt, is_hex);
+    }
+    if norm.starts_with("blake3:") {
+        return (norm, None, is_hex);
+    }
+    let alt = (is_hex && !norm.is_empty()).then(|| format!("sha256:{norm}"));
+    (norm, alt, is_hex)
+}
+
+fn is_digest_revoked_tx(conn: &Connection, digest: &str) -> Result<bool, KernelError> {
+    let (primary, alt, is_hex) = digest_match_forms(digest);
+    let hit: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM plugin_revocations
+             WHERE target_kind = 'BundleDigest'
+               AND (
+                   target_value = ?1
+                   OR (?2 IS NOT NULL AND target_value = ?2)
+                   OR (?3 = 1 AND (LOWER(target_value) = ?1 OR (?2 IS NOT NULL AND LOWER(target_value) = ?2)))
+               )
+             LIMIT 1",
+            params![primary, alt, i64::from(is_hex)],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| KernelError::Storage(format!("check revocation by digest: {e}")))?;
+    Ok(hit.is_some())
+}
+
 fn is_plugin_revoked_tx(
     conn: &Connection,
     plugin_id: &str,
     bundle_cas_digest: &str,
+    manifest_jcs_sha256: Option<&str>,
     signer_key_pin: Option<&str>,
     now_ns: i64,
 ) -> Result<bool, KernelError> {
@@ -8169,17 +8224,13 @@ fn is_plugin_revoked_tx(
     if hit_id.is_some() {
         return Ok(true);
     }
-    let hit_digest: Option<i64> = conn
-        .query_row(
-            "SELECT 1 FROM plugin_revocations
-             WHERE target_kind = 'BundleDigest' AND target_value = ?1
-             LIMIT 1",
-            params![bundle_cas_digest],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(|e| KernelError::Storage(format!("check revocation by digest: {e}")))?;
-    if hit_digest.is_some() {
+    if is_digest_revoked_tx(conn, bundle_cas_digest)? {
+        return Ok(true);
+    }
+    if let Some(manifest_sha) = manifest_jcs_sha256
+        && !manifest_sha.is_empty()
+        && is_digest_revoked_tx(conn, manifest_sha)?
+    {
         return Ok(true);
     }
     if let Some(pin) = signer_key_pin {
@@ -8227,6 +8278,8 @@ impl KernelStore {
         if let Some(pin) = rec.signer_key_pin.as_deref() {
             validate_clean_field("signer_key_pin", pin, 256)?;
         }
+        let normalized_bundle = normalize_digest_target(&rec.bundle_cas_digest);
+        let normalized_manifest = normalize_digest_target(&rec.manifest_jcs_sha256);
         let normalized_pin = rec.signer_key_pin.as_deref().map(normalize_signer_key_pin);
         validate_clean_field("actor", actor, 128)?;
         let mut conn = self.lock()?;
@@ -8253,8 +8306,8 @@ impl KernelStore {
                 updated_ns = excluded.updated_ns",
             params![
                 rec.plugin_id,
-                rec.bundle_cas_digest,
-                rec.manifest_jcs_sha256,
+                normalized_bundle,
+                normalized_manifest,
                 rec.scope,
                 rec.state.as_str(),
                 rec.trust_rank as i64,
@@ -8352,6 +8405,7 @@ impl KernelStore {
                 &tx,
                 &current.plugin_id,
                 &current.bundle_cas_digest,
+                Some(&current.manifest_jcs_sha256),
                 current.signer_key_pin.as_deref(),
                 now_ns,
             )?
@@ -8537,10 +8591,12 @@ impl KernelStore {
         validate_clean_field("reason", &rec.reason, 1024)?;
         validate_clean_field("tap_id", &rec.tap_id, 128)?;
         validate_clean_field("actor", actor, 128)?;
-        let target_value = if rec.target_kind == PluginRevocationTargetKind::SignerKeyPin {
-            normalize_signer_key_pin(&rec.target_value)
-        } else {
-            rec.target_value.clone()
+        let target_value = match rec.target_kind {
+            PluginRevocationTargetKind::SignerKeyPin => {
+                normalize_signer_key_pin(&rec.target_value)
+            }
+            PluginRevocationTargetKind::BundleDigest => normalize_digest_target(&rec.target_value),
+            PluginRevocationTargetKind::PluginId => rec.target_value.clone(),
         };
         if rec.target_kind == PluginRevocationTargetKind::BundleDigest && rec.expires_ns.is_some() {
             return Err(KernelError::Storage(
@@ -8596,11 +8652,24 @@ impl KernelStore {
                  WHERE plugin_id = ?2 AND state NOT IN ('Revoked', 'Uninstalling', 'Purged')",
                 params![now_ns, target_value],
             ),
-            PluginRevocationTargetKind::BundleDigest => tx.execute(
-                "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
-                 WHERE bundle_cas_digest = ?2 AND state NOT IN ('Revoked', 'Uninstalling', 'Purged')",
-                params![now_ns, target_value],
-            ),
+            PluginRevocationTargetKind::BundleDigest => {
+                let (primary, alt, is_hex) = digest_match_forms(&target_value);
+                tx.execute(
+                    "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
+                     WHERE state NOT IN ('Revoked', 'Uninstalling', 'Purged')
+                       AND (
+                           bundle_cas_digest = ?2
+                           OR manifest_jcs_sha256 = ?2
+                           OR (?3 IS NOT NULL AND (bundle_cas_digest = ?3 OR manifest_jcs_sha256 = ?3))
+                           OR (?4 = 1 AND (
+                               LOWER(bundle_cas_digest) = ?2
+                               OR LOWER(manifest_jcs_sha256) = ?2
+                               OR (?3 IS NOT NULL AND (LOWER(bundle_cas_digest) = ?3 OR LOWER(manifest_jcs_sha256) = ?3))
+                           ))
+                       )",
+                    params![now_ns, primary, alt, i64::from(is_hex)],
+                )
+            }
             PluginRevocationTargetKind::SignerKeyPin => {
                 let (primary, alt, is_hex) = signer_key_pin_match_forms(&target_value);
                 tx.execute(
@@ -8681,7 +8750,34 @@ impl KernelStore {
         now_ns: i64,
     ) -> Result<bool, KernelError> {
         let conn = self.lock()?;
-        is_plugin_revoked_tx(&conn, plugin_id, bundle_cas_digest, signer_key_pin, now_ns)
+        is_plugin_revoked_tx(
+            &conn,
+            plugin_id,
+            bundle_cas_digest,
+            None,
+            signer_key_pin,
+            now_ns,
+        )
+    }
+
+    /// Returns `true` when the plugin ID, bundle digest, manifest digest, or signer pin matches an active revocation.
+    pub fn is_plugin_revoked_with_manifest(
+        &self,
+        plugin_id: &str,
+        bundle_cas_digest: &str,
+        manifest_jcs_sha256: Option<&str>,
+        signer_key_pin: Option<&str>,
+        now_ns: i64,
+    ) -> Result<bool, KernelError> {
+        let conn = self.lock()?;
+        is_plugin_revoked_tx(
+            &conn,
+            plugin_id,
+            bundle_cas_digest,
+            manifest_jcs_sha256,
+            signer_key_pin,
+            now_ns,
+        )
     }
 
     /// Records a plugin fault in `plugin_health` and quarantines on the 5th fault in `60 s`.
@@ -8839,6 +8935,7 @@ impl KernelStore {
             &tx,
             &current.plugin_id,
             &current.bundle_cas_digest,
+            Some(&current.manifest_jcs_sha256),
             current.signer_key_pin.as_deref(),
             now_ns,
         )? {
@@ -9010,6 +9107,7 @@ impl KernelStore {
                 &tx,
                 &rec.plugin_id,
                 &rec.bundle_cas_digest,
+                Some(&rec.manifest_jcs_sha256),
                 rec.signer_key_pin.as_deref(),
                 now_ns,
             )? {
@@ -9111,6 +9209,11 @@ impl KernelStore {
                 root.version, snapshot.version, timestamp.version, revocation.epoch
             )));
         }
+        if revocation.expires_utc_secs <= 0 {
+            return Err(KernelError::Storage(
+                "revocation expires_utc_secs must be positive".to_owned(),
+            ));
+        }
         let crl_expires_ns = revocation.expires_utc_secs.saturating_mul(1_000_000_000);
         tx.execute(
             "INSERT INTO plugin_taps (
@@ -9192,16 +9295,19 @@ impl KernelStore {
 
         for raw_sha in &revocation.revoked_manifest_sha256s {
             validate_clean_field("revoked_manifest_sha256", raw_sha, 256)?;
-            let target = if raw_sha.starts_with("sha256:") || raw_sha.starts_with("blake3:") {
-                raw_sha.clone()
-            } else {
-                format!("sha256:{raw_sha}")
-            };
+            let normalized_sha = normalize_digest_target(raw_sha);
+            let target =
+                if normalized_sha.starts_with("sha256:") || normalized_sha.starts_with("blake3:") {
+                    normalized_sha
+                } else {
+                    format!("sha256:{normalized_sha}")
+                };
+            let (primary, alt, is_hex) = digest_match_forms(&target);
             let prev_epoch: Option<i64> = tx
                 .query_row(
                     "SELECT epoch FROM plugin_revocations
                      WHERE target_kind = 'BundleDigest' AND target_value = ?1",
-                    params![target],
+                    params![primary],
                     |r| r.get(0),
                 )
                 .optional()
@@ -9210,7 +9316,7 @@ impl KernelStore {
                 && epoch_i64 < prev
             {
                 return Err(KernelError::PolicyDenied(format!(
-                    "digest revocation epoch rollback denied for `{target}`"
+                    "digest revocation epoch rollback denied for `{primary}`"
                 )));
             }
             tx.execute(
@@ -9222,16 +9328,25 @@ impl KernelStore {
                     tap_id = excluded.tap_id,
                     revoked_at_ns = excluded.revoked_at_ns,
                     expires_ns = NULL",
-                params![target, epoch_i64, tap_id, now_ns],
+                params![primary, epoch_i64, tap_id, now_ns],
             )
             .map_err(|e| KernelError::Storage(format!("upsert digest revocation: {e}")))?;
             revocations_applied += 1;
             let n = tx
                 .execute(
                     "UPDATE plugins_installed SET state = 'Revoked', updated_ns = ?1
-                     WHERE (bundle_cas_digest = ?2 OR manifest_jcs_sha256 = ?2)
-                       AND state NOT IN ('Revoked', 'Uninstalling', 'Purged')",
-                    params![now_ns, target],
+                     WHERE state NOT IN ('Revoked', 'Uninstalling', 'Purged')
+                       AND (
+                           bundle_cas_digest = ?2
+                           OR manifest_jcs_sha256 = ?2
+                           OR (?3 IS NOT NULL AND (bundle_cas_digest = ?3 OR manifest_jcs_sha256 = ?3))
+                           OR (?4 = 1 AND (
+                               LOWER(bundle_cas_digest) = ?2
+                               OR LOWER(manifest_jcs_sha256) = ?2
+                               OR (?3 IS NOT NULL AND (LOWER(bundle_cas_digest) = ?3 OR LOWER(manifest_jcs_sha256) = ?3))
+                           ))
+                       )",
+                    params![now_ns, primary, alt, i64::from(is_hex)],
                 )
                 .map_err(|e| KernelError::Storage(format!("revoke plugins by digest: {e}")))?;
             plugins_revoked += n as u64;

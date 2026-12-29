@@ -920,6 +920,86 @@ fn plugin_install_persists_signer_key_pin_blocks_revoked_signer_and_rejects_bad_
         .is_err()
     );
 
+    // 7. Bare uppercase manifest_jcs_sha256 revocation cancels plugin, evicts UI slot, and blocks reinstall.
+    let man_hex = "9a".repeat(32);
+    let install_man = PluginInstallReq {
+        plugin_id: "acme/man-rev".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "91".repeat(32)),
+        manifest_jcs_sha256: format!("sha256:{man_hex}"),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::VerifiedArtifact,
+        license_spdx: "MIT".to_owned(),
+        source_uri: "file:///tmp/acme-man-rev".to_owned(),
+        tap_id: None,
+        activate: true,
+        signer_key_pin: None,
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_INSTALL, &install_man)?,
+    )?;
+    let slot_man = UiSlotTree {
+        schema_version: 1,
+        plugin_id: "acme/man-rev".to_owned(),
+        slot_id: "status".to_owned(),
+        title: "Manifest Rev".to_owned(),
+        nodes: vec![UiSlotNode::Text("OK".to_owned())],
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(
+            rpc_kind::PLUGIN_UI_SLOT_PATCH,
+            &PluginUiSlotPatchReq {
+                plugin_id: "acme/man-rev".to_owned(),
+                slot: slot_man,
+            },
+        )?,
+    )?;
+    let revoke_man = PluginRevokeReq {
+        target_kind: PluginRevocationTargetKind::BundleDigest,
+        target_value: man_hex.to_ascii_uppercase(),
+        epoch: 1,
+        reason: "bad_manifest".to_owned(),
+        tap_id: "local".to_owned(),
+        expires_ns: None,
+    };
+    rt.handle_rpc(
+        SocketPlane::Client,
+        &make_env(rpc_kind::PLUGIN_REVOKE, &revoke_man)?,
+    )?;
+    assert!(rt.is_plugin_cancelled("acme/man-rev"));
+    let (after_man_bytes, _) = rt.handle_rpc(
+        SocketPlane::Client,
+        &RpcEnvelope {
+            proto_version: ProtoVersion { major: 1, minor: 0 },
+            kind: rpc_kind::PLUGIN_UI_SLOT_LIST,
+            ext_bytes: Vec::new(),
+            body_bytes: Vec::new(),
+        },
+    )?;
+    let after_man: PluginUiSlotListResp = serde_json::from_slice(&after_man_bytes)?;
+    assert!(after_man.slots.is_empty());
+
+    let install_man_2 = PluginInstallReq {
+        plugin_id: "acme/man-rev-2".to_owned(),
+        bundle_cas_digest: format!("blake3:{}", "92".repeat(32)),
+        manifest_jcs_sha256: format!("sha256:{man_hex}"),
+        scope: "UserGlobal".to_owned(),
+        trust_rank: TrustRank::VerifiedArtifact,
+        license_spdx: "MIT".to_owned(),
+        source_uri: "file:///tmp/acme-man-rev-2".to_owned(),
+        tap_id: None,
+        activate: true,
+        signer_key_pin: None,
+    };
+    assert!(
+        rt.handle_rpc(
+            SocketPlane::Client,
+            &make_env(rpc_kind::PLUGIN_INSTALL, &install_man_2)?
+        )
+        .is_err()
+    );
+
     drop(rt);
     let _ = std::fs::remove_dir_all(&state_dir);
     let _ = std::fs::remove_dir_all(&workspace);

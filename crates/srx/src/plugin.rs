@@ -2102,9 +2102,10 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     .map_err(|e| e.to_string())?;
             }
             if store
-                .is_plugin_revoked(
+                .is_plugin_revoked_with_manifest(
                     &parsed.manifest.id,
                     &merkle,
+                    Some(&manifest_jcs_sha256),
                     effective_signer_pin.as_deref(),
                     now_ns,
                 )
@@ -2125,9 +2126,10 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                 ] {
                     if !candidate.is_empty()
                         && store
-                            .is_plugin_revoked(
+                            .is_plugin_revoked_with_manifest(
                                 &parsed.manifest.id,
                                 &merkle,
+                                Some(&manifest_jcs_sha256),
                                 Some(candidate),
                                 now_ns,
                             )
@@ -2858,9 +2860,10 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                 .evaluate_plugin_crl_state(rec.tap_id.as_deref(), now_ns)
                 .map_err(|e| e.to_string())?;
             let revoked = store
-                .is_plugin_revoked(
+                .is_plugin_revoked_with_manifest(
                     &rec.plugin_id,
                     &rec.bundle_cas_digest,
+                    Some(&rec.manifest_jcs_sha256),
                     rec.signer_key_pin.as_deref(),
                     now_ns,
                 )

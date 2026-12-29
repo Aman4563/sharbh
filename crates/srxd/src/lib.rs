@@ -10240,22 +10240,14 @@ impl DaemonRuntime {
             .map(Self::normalize_signer_key_pin);
         let signer_pin = normalized_pin.as_deref();
         let revoked_hit = kernel
-            .is_plugin_revoked(&req.plugin_id, &req.bundle_cas_digest, signer_pin, now_ns)
-            .map_err(|e| DaemonError::Store(e.to_string()))?
-            || signer_pin
-                .and_then(Self::signer_key_pin_alternate_form)
-                .map(|alt| {
-                    kernel
-                        .is_plugin_revoked(
-                            &req.plugin_id,
-                            &req.bundle_cas_digest,
-                            Some(&alt),
-                            now_ns,
-                        )
-                        .map_err(|e| DaemonError::Store(e.to_string()))
-                })
-                .transpose()?
-                .unwrap_or(false);
+            .is_plugin_revoked_with_manifest(
+                &req.plugin_id,
+                &req.bundle_cas_digest,
+                Some(&req.manifest_jcs_sha256),
+                signer_pin,
+                now_ns,
+            )
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
         if revoked_hit {
             return Err(DaemonError::Policy(format!(
                 "plugin `{}` or digest is revoked",
@@ -10537,9 +10529,10 @@ impl DaemonRuntime {
                 .evaluate_plugin_crl_state(tap.as_deref(), now_ns)
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
             let rev = kernel
-                .is_plugin_revoked(
+                .is_plugin_revoked_with_manifest(
                     &req.plugin_id,
                     &req.bundle_cas_digest,
+                    rec.as_ref().map(|r| r.manifest_jcs_sha256.as_str()),
                     req.signer_key_pin.as_deref(),
                     now_ns,
                 )
@@ -10687,18 +10680,6 @@ impl DaemonRuntime {
         }
     }
 
-    fn signer_key_pin_alternate_form(normalized: &str) -> Option<String> {
-        let (bare, has_prefix) = Self::strip_sigstore_prefix_ci(normalized);
-        if bare.is_empty() {
-            return None;
-        }
-        if has_prefix {
-            Some(bare.to_owned())
-        } else {
-            Some(format!("sigstore:{bare}"))
-        }
-    }
-
     fn signer_key_pin_matches(a: &str, b: &str) -> bool {
         let (bare_a, _) = Self::strip_sigstore_prefix_ci(a);
         let (bare_b, _) = Self::strip_sigstore_prefix_ci(b);
@@ -10739,7 +10720,17 @@ impl DaemonRuntime {
                     .into_iter()
                     .filter(|r| match req.target_kind {
                         srx_proto::PluginRevocationTargetKind::BundleDigest => {
-                            r.bundle_cas_digest == req.target_value
+                            let matches_digest = |d: &str| {
+                                Self::ct_eq_ascii_lower(d, &req.target_value)
+                                    || d.strip_prefix("sha256:").is_some_and(|bare| {
+                                        Self::ct_eq_ascii_lower(bare, &req.target_value)
+                                    })
+                                    || req.target_value.strip_prefix("sha256:").is_some_and(
+                                        |bare| Self::ct_eq_ascii_lower(d, bare),
+                                    )
+                            };
+                            matches_digest(&r.bundle_cas_digest)
+                                || matches_digest(&r.manifest_jcs_sha256)
                         }
                         srx_proto::PluginRevocationTargetKind::SignerKeyPin => {
                             r.signer_key_pin.as_deref().is_some_and(|pin| {
@@ -10760,12 +10751,26 @@ impl DaemonRuntime {
             .kernel_db
             .lock()
             .map_err(|_| DaemonError::Store("kernel lock poisoned".to_owned()))?;
-        let revocation_target_value =
-            if req.target_kind == srx_proto::PluginRevocationTargetKind::SignerKeyPin {
+        let revocation_target_value = match req.target_kind {
+            srx_proto::PluginRevocationTargetKind::SignerKeyPin => {
                 Self::normalize_signer_key_pin(&req.target_value)
-            } else {
-                req.target_value.clone()
-            };
+            }
+            srx_proto::PluginRevocationTargetKind::BundleDigest => {
+                let bare = req
+                    .target_value
+                    .strip_prefix("sha256:")
+                    .or_else(|| req.target_value.strip_prefix("SHA256:"))
+                    .or_else(|| req.target_value.strip_prefix("blake3:"))
+                    .or_else(|| req.target_value.strip_prefix("BLAKE3:"))
+                    .unwrap_or(&req.target_value);
+                if !bare.is_empty() && bare.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    req.target_value.to_ascii_lowercase()
+                } else {
+                    req.target_value.clone()
+                }
+            }
+            srx_proto::PluginRevocationTargetKind::PluginId => req.target_value.clone(),
+        };
         let revoked_count = kernel
             .upsert_plugin_revocation(
                 &srx_store::PluginRevocationRecord {
@@ -10812,9 +10817,10 @@ impl DaemonRuntime {
                 .get_plugin_health(&rec.plugin_id, &rec.bundle_cas_digest)
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
             let rev = kernel
-                .is_plugin_revoked(
+                .is_plugin_revoked_with_manifest(
                     &rec.plugin_id,
                     &rec.bundle_cas_digest,
+                    Some(&rec.manifest_jcs_sha256),
                     rec.signer_key_pin.as_deref(),
                     now_ns,
                 )
@@ -10979,9 +10985,10 @@ impl DaemonRuntime {
                 )));
             }
             if kernel
-                .is_plugin_revoked(
+                .is_plugin_revoked_with_manifest(
                     &rec.plugin_id,
                     &rec.bundle_cas_digest,
+                    Some(&rec.manifest_jcs_sha256),
                     rec.signer_key_pin.as_deref(),
                     now_ns,
                 )

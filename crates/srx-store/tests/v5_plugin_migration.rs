@@ -726,3 +726,219 @@ fn signer_key_pin_equivalence_revokes_and_blocks_reactivation_across_bare_and_si
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn manifest_jcs_sha256_revocation_blocks_activation_unquarantine_and_reconciliation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_proto::{
+        TufRevocationMetadata, TufRoleDelegation, TufRootMetadata, TufSnapshotMetadata,
+        TufTimestampMetadata,
+    };
+
+    let dir = temp_dir("manifest-rev")?;
+    let store = KernelStore::open(&dir.join("srx-kernel.db"))?;
+    let t0 = 1_800_000_000_000_000_000i64;
+
+    let man_a = "3c".repeat(32);
+    let man_b = "4d".repeat(32);
+    let man_c = "5e".repeat(32);
+
+    // 1. Dormant plugin revoked via bare uppercase manifest SHA256.
+    store.upsert_plugin_installed(
+        &PluginInstalledRecord {
+            plugin_id: "acme/man-dormant".to_owned(),
+            bundle_cas_digest: format!("blake3:{}", "11".repeat(32)),
+            manifest_jcs_sha256: format!("sha256:{man_a}"),
+            scope: "UserGlobal".to_owned(),
+            state: PluginLifecycleState::Dormant,
+            trust_rank: TrustRank::VerifiedArtifact,
+            license_spdx: "MIT".to_owned(),
+            source_uri: "https://hub.sharbh.dev/acme/man-dormant".to_owned(),
+            tap_id: Some("sharbh-hub".to_owned()),
+            signer_key_pin: None,
+            transpiler_meta_jcs: None,
+            installed_ns: t0,
+            updated_ns: t0,
+        },
+        "operator",
+        t0,
+    )?;
+    let rev_count = store.upsert_plugin_revocation(
+        &PluginRevocationRecord {
+            target_kind: PluginRevocationTargetKind::BundleDigest,
+            target_value: man_a.to_ascii_uppercase(),
+            epoch: 1,
+            reason: "bad_manifest".to_owned(),
+            tap_id: "sharbh-hub".to_owned(),
+            revoked_at_ns: t0,
+            expires_ns: None,
+        },
+        "operator",
+        t0,
+    )?;
+    assert_eq!(rev_count, 1);
+    assert_eq!(
+        store
+            .get_plugin_installed("acme/man-dormant")?
+            .map(|r| r.state),
+        Some(PluginLifecycleState::Revoked)
+    );
+    assert!(store.is_plugin_revoked_with_manifest(
+        "acme/other",
+        &format!("blake3:{}", "22".repeat(32)),
+        Some(&format!("sha256:{man_a}")),
+        None,
+        t0,
+    )?);
+    assert!(
+        store
+            .transition_plugin_state(
+                "acme/man-dormant",
+                PluginLifecycleState::Active,
+                "operator",
+                t0,
+            )
+            .is_err()
+    );
+
+    // 2. Quarantined plugin revoked via sync_verified_hub_tap revoked_manifest_sha256s; unquarantine blocked.
+    store.upsert_plugin_installed(
+        &PluginInstalledRecord {
+            plugin_id: "acme/man-quar".to_owned(),
+            bundle_cas_digest: format!("blake3:{}", "33".repeat(32)),
+            manifest_jcs_sha256: format!("sha256:{man_b}"),
+            scope: "UserGlobal".to_owned(),
+            state: PluginLifecycleState::Quarantined,
+            trust_rank: TrustRank::VerifiedArtifact,
+            license_spdx: "MIT".to_owned(),
+            source_uri: "https://hub.sharbh.dev/acme/man-quar".to_owned(),
+            tap_id: Some("sharbh-hub".to_owned()),
+            signer_key_pin: None,
+            transpiler_meta_jcs: None,
+            installed_ns: t0,
+            updated_ns: t0,
+        },
+        "operator",
+        t0,
+    )?;
+    let role = TufRoleDelegation {
+        threshold: 1,
+        key_ids: vec!["k1".to_owned()],
+    };
+    let root = TufRootMetadata {
+        schema_version: 1,
+        version: 1,
+        expires_utc_secs: 2_000_000_000,
+        keys: BTreeMap::new(),
+        root: role.clone(),
+        timestamp: role.clone(),
+        snapshot: role.clone(),
+        revocation: role,
+        targets: BTreeMap::new(),
+    };
+    let ts = TufTimestampMetadata {
+        version: 1,
+        expires_utc_secs: 2_000_000_000,
+        snapshot_version: 1,
+        snapshot_sha256: "cc".repeat(32),
+        revocation_epoch: 1,
+    };
+    let snap = TufSnapshotMetadata {
+        version: 1,
+        expires_utc_secs: 2_000_000_000,
+        targets_versions: BTreeMap::new(),
+        revocation_epoch: 1,
+        revocation_sha256: "dd".repeat(32),
+        display_shards: Vec::new(),
+    };
+    // Reject non-positive expires_utc_secs.
+    for bad_exp in [0i64, -1i64] {
+        let bad_rev = TufRevocationMetadata {
+            epoch: 1,
+            expires_utc_secs: bad_exp,
+            revoked_key_ids: Vec::new(),
+            revoked_manifest_sha256s: vec![man_b.to_ascii_uppercase()],
+        };
+        assert!(
+            store
+                .sync_verified_hub_tap(
+                    "sharbh-hub",
+                    "sha256:root",
+                    &root,
+                    &ts,
+                    &snap,
+                    &bad_rev,
+                    "operator",
+                    t0,
+                )
+                .is_err(),
+            "expected expires_utc_secs={bad_exp} to fail"
+        );
+    }
+    let rev = TufRevocationMetadata {
+        epoch: 1,
+        expires_utc_secs: 2_000_000_000,
+        revoked_key_ids: Vec::new(),
+        revoked_manifest_sha256s: vec![man_b.to_ascii_uppercase()],
+    };
+    let report = store.sync_verified_hub_tap(
+        "sharbh-hub",
+        "sha256:root",
+        &root,
+        &ts,
+        &snap,
+        &rev,
+        "operator",
+        t0,
+    )?;
+    assert_eq!(report.plugins_revoked, 1);
+    assert!(
+        store
+            .clear_plugin_quarantine("acme/man-quar", "operator", t0)
+            .is_err()
+    );
+
+    // 3. reconcile_plugins_after_checkpoint revokes Active plugin matching revoked manifest_jcs_sha256.
+    store.upsert_plugin_revocation(
+        &PluginRevocationRecord {
+            target_kind: PluginRevocationTargetKind::BundleDigest,
+            target_value: format!("sha256:{man_c}"),
+            epoch: 1,
+            reason: "pre_revoked".to_owned(),
+            tap_id: "sharbh-hub".to_owned(),
+            revoked_at_ns: t0,
+            expires_ns: None,
+        },
+        "operator",
+        t0,
+    )?;
+    store.upsert_plugin_installed(
+        &PluginInstalledRecord {
+            plugin_id: "acme/man-reconcile".to_owned(),
+            bundle_cas_digest: format!("blake3:{}", "55".repeat(32)),
+            manifest_jcs_sha256: format!("sha256:{man_c}"),
+            scope: "UserGlobal".to_owned(),
+            state: PluginLifecycleState::Active,
+            trust_rank: TrustRank::VerifiedArtifact,
+            license_spdx: "MIT".to_owned(),
+            source_uri: "https://hub.sharbh.dev/acme/man-reconcile".to_owned(),
+            tap_id: Some("sharbh-hub".to_owned()),
+            signer_key_pin: None,
+            transpiler_meta_jcs: None,
+            installed_ns: t0,
+            updated_ns: t0,
+        },
+        "operator",
+        t0,
+    )?;
+    let _ = store.reconcile_plugins_after_checkpoint_restore([0u8; 32], &BTreeMap::new(), t0)?;
+    assert_eq!(
+        store
+            .get_plugin_installed("acme/man-reconcile")?
+            .map(|r| r.state),
+        Some(PluginLifecycleState::Revoked)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
