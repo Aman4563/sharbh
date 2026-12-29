@@ -4774,6 +4774,71 @@ fn render_opencode_settings(
             );
         }
     } else if active_page == OpenCodeSettingsPage::Models && !view.shell.is_kiosk_tv() {
+        has_interactive_rows = true;
+        let model_focused = view.active_input == crate::gpui_app::InputTarget::OcModelAdd;
+        let model_text = if view.oc.model_add_draft.is_empty() {
+            "provider/model-id".to_owned()
+        } else {
+            view.oc.model_add_draft.clone()
+        };
+        interactive_rows = interactive_rows.child(
+            div()
+                .id("oc-set-model-add-bar")
+                .debug_selector(|| "oc-set-model-add-bar".to_owned())
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .child(
+                    div()
+                        .id("oc-set-model-add-input")
+                        .debug_selector(|| "oc-set-model-add-input".to_owned())
+                        .flex_1()
+                        .min_w_0()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_elevated))
+                        .border_1()
+                        .border_color(rgba8(if model_focused {
+                            chrome.accent_primary
+                        } else {
+                            border
+                        }))
+                        .text_xs()
+                        .text_color(rgba8(if view.oc.model_add_draft.is_empty() {
+                            chrome.fg_muted
+                        } else {
+                            chrome.fg_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.focus_input(crate::gpui_app::InputTarget::OcModelAdd);
+                            cx.notify();
+                        }))
+                        .child(model_text),
+                )
+                .child(
+                    div()
+                        .id("oc-set-model-add-save")
+                        .debug_selector(|| "oc-set-model-add-save".to_owned())
+                        .flex_shrink_0()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_selection))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.oc_submit_model_add();
+                            cx.notify();
+                        }))
+                        .child("Use Model"),
+                ),
+        );
         let mut models: Vec<String> = Vec::new();
         for m in view
             .oc

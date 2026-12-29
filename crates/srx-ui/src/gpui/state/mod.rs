@@ -58,6 +58,7 @@ pub enum InputTarget {
     OcSessionRename,
     OcMachineAdd,
     OcAuthAdd,
+    OcModelAdd,
     OrcaMailboxBody,
     OrcaTaskTitle,
     OrcaGateQuestion,

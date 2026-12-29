@@ -1960,6 +1960,7 @@ impl SharbhDesktopView {
                     | InputTarget::OcSessionRename
                     | InputTarget::OcMachineAdd
                     | InputTarget::OcAuthAdd
+                    | InputTarget::OcModelAdd
                     | InputTarget::OrcaMailboxBody
                     | InputTarget::OrcaTaskTitle
                     | InputTarget::OrcaGateQuestion
@@ -2314,6 +2315,7 @@ impl SharbhDesktopView {
             InputTarget::OcSessionRename => Some(&mut self.oc.rename_draft),
             InputTarget::OcMachineAdd => Some(&mut self.oc.machine_add_draft),
             InputTarget::OcAuthAdd => Some(&mut self.oc.auth_add_draft),
+            InputTarget::OcModelAdd => Some(&mut self.oc.model_add_draft),
             InputTarget::OrcaMailboxBody => Some(&mut self.orca_mailbox_draft),
             InputTarget::OrcaTaskTitle => Some(&mut self.orca_task_draft),
             InputTarget::OrcaGateQuestion => Some(&mut self.orca_gate_draft),

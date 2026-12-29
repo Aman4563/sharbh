@@ -1219,6 +1219,23 @@ impl SharbhDesktopView {
         true
     }
 
+    /// Submits the inline custom model draft (`provider/model-id`) with TV Kiosk guard.
+    pub fn oc_submit_model_add(&mut self) -> bool {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return false;
+        }
+        let draft = self.oc.model_add_draft.clone();
+        let ok = self.oc_select_model(draft);
+        if ok {
+            self.oc.model_add_draft.clear();
+            if self.active_input == crate::gpui_app::InputTarget::OcModelAdd {
+                self.active_input = crate::gpui_app::InputTarget::None;
+            }
+        }
+        ok
+    }
+
     /// Toggles favorite status for a validated OpenCode model identifier with TV Kiosk guard.
     pub fn oc_toggle_favorite_model(&mut self, model_id: String) -> Option<bool> {
         if self.shell.is_kiosk_tv() {

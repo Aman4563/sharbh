@@ -6501,3 +6501,79 @@ fn prangri_interactive_settings_wave4_widgets_respond_to_clicks() {
         assert!(!v.settings_desk.prangri.extra.toggle_hotkey_recording(true));
     });
 }
+
+#[test]
+fn wave23_settings_inline_custom_model_picker_and_kiosk_headless_e2e() {
+    use srx_ui::gpui_app::{InputTarget, SettingsSection};
+    use srx_ui::opencode_desk::OpenCodeSettingsPage;
+
+    let click_selector = |vcx: &mut VisualTestContext, selector: &'static str| {
+        let b = must_some(vcx.debug_bounds(selector), selector);
+        vcx.simulate_click(bounds_center(b), Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.refresh().is_ok());
+    };
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::OpenCode);
+        v.oc_select_settings_page(OpenCodeSettingsPage::Models);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    click_selector(vcx, "oc-set-model-add-input");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.active_input, InputTarget::OcModelAdd);
+    });
+    view.update(vcx, |v, cx| {
+        v.oc.model_add_draft = "../bad-model".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    click_selector(vcx, "oc-set-model-add-save");
+    view.read_with(vcx, |v, _| {
+        assert_ne!(v.oc.selected_model, "../bad-model");
+    });
+    view.update(vcx, |v, cx| {
+        v.oc.model_add_draft = "anthropic/claude-opus-4".to_owned();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    click_selector(vcx, "oc-set-model-add-save");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.selected_model, "anthropic/claude-opus-4");
+        assert_eq!(v.oc.chat_composer.selected_model, "anthropic/claude-opus-4");
+        assert!(v.oc.model_add_draft.is_empty());
+    });
+
+    // TV Kiosk blocks bar, focus target, and submit method.
+    let (kview, kvcx) = cx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace_deferred(
+            None,
+            None,
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        v.set_focus_handle(handle.clone());
+        v.open_settings_section(SettingsSection::OpenCode);
+        v.oc_select_settings_page(OpenCodeSettingsPage::Models);
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+    assert!(kvcx.debug_bounds("oc-set-model-add-bar").is_none());
+    kview.update(kvcx, |v, _| {
+        assert!(v.focus_input(InputTarget::OcModelAdd).is_err());
+        assert!(!v.oc_submit_model_add());
+    });
+}

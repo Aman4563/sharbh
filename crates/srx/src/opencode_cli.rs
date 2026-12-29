@@ -653,6 +653,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             target_dir,
             state_dir,
         } => {
+            let clean_target = validate_cli_session_move_target(&target_dir)?;
             let dir = default_state_dir(state_dir);
             let _: serde_json::Value = client::rpc_call(
                 &dir,
@@ -660,7 +661,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                 CMD_CHAT_SESSION_MOVE,
                 &ChatSessionMoveReq {
                     session_id,
-                    target_repo_id: target_dir,
+                    target_repo_id: clean_target,
                 },
             )?;
             println!("Session moved.");
@@ -831,9 +832,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
-            if title.trim().is_empty() {
-                return Err("Session title cannot be empty.".to_owned());
-            }
+            let clean_title = validate_cli_session_title(&title)?;
             let dir = default_state_dir(state_dir);
             let updated: ChatSessionRecord = client::rpc_call(
                 &dir,
@@ -841,7 +840,7 @@ pub fn run_sessions(action: SessionsAction) -> Result<(), String> {
                 CMD_CHAT_SESSION_UPDATE,
                 &ChatSessionUpdateReq {
                     session_id,
-                    title: Some(title),
+                    title: Some(clean_title),
                     archived: None,
                     agent_mode: None,
                 },
@@ -1544,6 +1543,8 @@ pub fn run_machine(action: MachineAction) -> Result<(), String> {
             user,
             state_dir,
         } => {
+            let (clean_label, clean_transport, clean_host, clean_user) =
+                validate_cli_machine_add(&label, &transport, &host, user.as_deref())?;
             let dir = default_state_dir(state_dir);
             let list: Vec<MachineRecord> = client::rpc_call(
                 &dir,
@@ -1552,15 +1553,16 @@ pub fn run_machine(action: MachineAction) -> Result<(), String> {
                 &MachineManageReq {
                     action: "add".to_owned(),
                     machine_id: None,
-                    label,
-                    transport,
-                    host,
-                    user,
+                    label: clean_label,
+                    transport: clean_transport,
+                    host: clean_host,
+                    user: clean_user,
                 },
             )?;
             println!("Configured {} remote machine(s).", list.len());
         }
         MachineAction::Remove { target, state_dir } => {
+            let clean_target = validate_cli_machine_remove(&target)?;
             let dir = default_state_dir(state_dir);
             let list: Vec<MachineRecord> = client::rpc_call(
                 &dir,
@@ -1568,7 +1570,7 @@ pub fn run_machine(action: MachineAction) -> Result<(), String> {
                 CMD_MACHINE_MANAGE,
                 &MachineManageReq {
                     action: "remove".to_owned(),
-                    machine_id: Some(target),
+                    machine_id: Some(clean_target),
                     label: String::new(),
                     transport: String::new(),
                     host: String::new(),
@@ -2174,22 +2176,17 @@ pub fn run_diff_comments(action: DiffCommentsAction) -> Result<(), String> {
             state_dir,
             json,
         } => {
-            let dir = default_state_dir(state_dir);
-            let rec: DiffCommentRecord = client::rpc_call(
-                &dir,
-                SocketPlane::Client,
-                CMD_DIFF_COMMENT_ADD,
-                &DiffCommentAddReq {
-                    worktree_id: None,
-                    file_path: file,
-                    content_hash,
-                    line_start,
-                    line_end,
-                    author,
-                    body,
-                    session_id: None,
-                },
+            let req = validate_cli_diff_comment_add(
+                &file,
+                &content_hash,
+                line_start,
+                line_end,
+                &author,
+                &body,
             )?;
+            let dir = default_state_dir(state_dir);
+            let rec: DiffCommentRecord =
+                client::rpc_call(&dir, SocketPlane::Client, CMD_DIFF_COMMENT_ADD, &req)?;
             if json {
                 println!(
                     "{}",
@@ -3042,4 +3039,187 @@ mod tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn wave23_cli_machine_diff_comment_and_session_validators_fail_closed() {
+        assert!(super::validate_cli_machine_add("meshbox", "iroh", "mesh.local", None).is_ok());
+        assert!(super::validate_cli_machine_add("relaybox", "relay", "relay.local", Some("u")).is_ok());
+        assert!(super::validate_cli_machine_add("bad", "ssh", "-oProxyCommand=id", None).is_err());
+        assert!(super::validate_cli_machine_add("-bad", "ssh", "safe.local", None).is_err());
+        assert!(super::validate_cli_machine_add("b\u{202E}ox", "ssh", "safe.local", None).is_err());
+        assert!(super::validate_cli_machine_remove("meshbox").is_ok());
+        assert!(super::validate_cli_machine_remove("b\u{202E}ox").is_err());
+
+        assert!(super::validate_cli_session_move_target("repo-next").is_ok());
+        assert!(super::validate_cli_session_move_target("../escape").is_err());
+        assert!(super::validate_cli_session_move_target("-flag").is_err());
+
+        match super::validate_cli_session_title("  Title\u{202E} Here  ") {
+            Ok(t) => assert_eq!(t, "Title Here"),
+            Err(e) => panic!("unexpected err: {e}"),
+        }
+        assert!(super::validate_cli_session_title("   \u{200B} ").is_err());
+
+        match super::validate_cli_diff_comment_add(
+            "src/lib.rs",
+            "",
+            3,
+            5,
+            "reviewer",
+            "check bounds",
+        ) {
+            Ok(req) => {
+                assert_eq!(req.file_path, "src/lib.rs");
+                assert_eq!(req.content_hash.len(), 64);
+            }
+            Err(e) => panic!("unexpected err: {e}"),
+        }
+        assert!(
+            super::validate_cli_diff_comment_add("../etc/passwd", "", 1, 1, "r", "bad").is_err()
+        );
+        assert!(super::validate_cli_diff_comment_add("src/lib.rs", "", 0, 1, "r", "bad").is_err());
+        assert!(super::validate_cli_diff_comment_add("src/lib.rs", "", 5, 2, "r", "bad").is_err());
+    }
+}
+
+fn has_unsafe_cli_char(s: &str) -> bool {
+    s.chars()
+        .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+}
+
+fn validate_cli_machine_add(
+    label: &str,
+    transport: &str,
+    host: &str,
+    user: Option<&str>,
+) -> Result<(String, String, String, Option<String>), String> {
+    let label = label.trim();
+    let transport = transport.trim().to_ascii_lowercase();
+    let host = host.trim();
+    let user = user.map(str::trim).filter(|u| !u.is_empty());
+    if has_unsafe_cli_char(label)
+        || has_unsafe_cli_char(&transport)
+        || has_unsafe_cli_char(host)
+        || user.is_some_and(has_unsafe_cli_char)
+    {
+        return Err("Machine fields must not contain control or invisible characters.".to_owned());
+    }
+    if label.is_empty() || label.chars().count() > 64 || label.starts_with('-') {
+        return Err("Machine label must be 1..=64 chars and not start with '-'.".to_owned());
+    }
+    if !matches!(transport.as_str(), "ssh" | "wsl" | "relay" | "iroh") {
+        return Err("Machine transport must be ssh, wsl, relay, or iroh.".to_owned());
+    }
+    if host.is_empty()
+        || host.chars().count() > 253
+        || host.starts_with('-')
+        || host.chars().any(char::is_whitespace)
+    {
+        return Err("Machine host is invalid.".to_owned());
+    }
+    Ok((
+        label.to_owned(),
+        transport,
+        host.to_owned(),
+        user.map(str::to_owned),
+    ))
+}
+
+fn validate_cli_machine_remove(target: &str) -> Result<String, String> {
+    let target = target.trim();
+    if target.is_empty() || target.chars().count() > 64 || has_unsafe_cli_char(target) {
+        return Err("Machine remove target is invalid.".to_owned());
+    }
+    Ok(target.to_owned())
+}
+
+fn validate_cli_session_move_target(target: &str) -> Result<String, String> {
+    let target = target.trim();
+    if target.is_empty()
+        || target.chars().count() > 128
+        || target.starts_with('-')
+        || target.contains("..")
+        || target.chars().any(char::is_whitespace)
+        || has_unsafe_cli_char(target)
+    {
+        return Err("Target repository id is invalid.".to_owned());
+    }
+    Ok(target.to_owned())
+}
+
+fn validate_cli_session_title(title: &str) -> Result<String, String> {
+    use srx_policy::{LinearSecretMatcher, SecretMatcher as _};
+    let stripped: String = title
+        .chars()
+        .filter(|&c| !c.is_control() && !srx_policy::is_invisible_format(c))
+        .collect();
+    let (redacted, _) = LinearSecretMatcher::new().redact(stripped.trim());
+    let clean = redacted.trim();
+    if clean.is_empty() {
+        return Err("Session title cannot be empty.".to_owned());
+    }
+    Ok(clean.chars().take(120).collect())
+}
+
+fn validate_cli_diff_comment_add(
+    file: &str,
+    content_hash: &str,
+    line_start: u32,
+    line_end: u32,
+    author: &str,
+    body: &str,
+) -> Result<DiffCommentAddReq, String> {
+    use srx_policy::{LinearSecretMatcher, SecretMatcher as _};
+    let clean_path = file.trim();
+    if clean_path.is_empty()
+        || clean_path.chars().count() > 512
+        || clean_path.starts_with('/')
+        || clean_path.contains('\\')
+        || clean_path.contains("..")
+        || has_unsafe_cli_char(clean_path)
+    {
+        return Err("Diff comment path must be a safe relative path.".to_owned());
+    }
+    if line_start == 0 || line_end < line_start {
+        return Err("Diff comment line range is invalid.".to_owned());
+    }
+    let clean_author: String = author
+        .chars()
+        .filter(|&c| !c.is_control() && !srx_policy::is_invisible_format(c))
+        .take(64)
+        .collect();
+    let clean_author = if clean_author.trim().is_empty() {
+        "cli".to_owned()
+    } else {
+        clean_author.trim().to_owned()
+    };
+    let stripped_body: String = body
+        .chars()
+        .filter(|&c| (!c.is_control() || c == '\n') && !srx_policy::is_invisible_format(c))
+        .collect();
+    let (redacted_body, _) = LinearSecretMatcher::new().redact(stripped_body.trim());
+    let clean_body = redacted_body.trim().to_owned();
+    if clean_body.is_empty() {
+        return Err("Diff comment body cannot be empty.".to_owned());
+    }
+    let raw_hash = content_hash.trim();
+    let final_hash = if raw_hash.is_empty() {
+        srx_policy::hub::sha256_hex_lower(
+            format!("{clean_path}:{line_start}:{clean_body}").as_bytes(),
+        )
+    } else if has_unsafe_cli_char(raw_hash) {
+        return Err("Diff comment content_hash contains invalid characters.".to_owned());
+    } else {
+        raw_hash.to_owned()
+    };
+    Ok(DiffCommentAddReq {
+        worktree_id: None,
+        file_path: clean_path.to_owned(),
+        content_hash: final_hash,
+        line_start,
+        line_end,
+        author: clean_author,
+        body: clean_body,
+        session_id: None,
+    })
 }
