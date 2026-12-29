@@ -596,3 +596,99 @@ async fn live_uds_bump_quota_revision_pushes_quota_updated_over_events_subscribe
     let _ = std::fs::remove_dir_all(&state_dir);
     let _ = std::fs::remove_dir_all(&work_dir);
 }
+
+#[tokio::test]
+async fn live_srxd_active_account_cross_provider_switch_and_drain_failover() {
+    let state_dir = temp_dir("qa");
+    let work_dir = temp_dir("qw3");
+    let rt = Arc::new(
+        DaemonRuntime::open(DaemonConfig::zero_config(
+            state_dir.clone(),
+            work_dir.clone(),
+        ))
+        .unwrap_or_else(|e| panic!("open runtime: {e}")),
+    );
+    let client_sock = rt.client_sock.clone();
+    let admin_sock = rt.admin_sock.clone();
+    let shutdown = Arc::new(Notify::new());
+    let server_task = tokio::spawn(serve_daemon(Arc::clone(&rt), Arc::clone(&shutdown)));
+
+    for _ in 0..40 {
+        if client_sock.exists() && admin_sock.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let client_sock_t = client_sock.clone();
+    let admin_sock_t = admin_sock.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut admin = LocalRpcClient::connect(&admin_sock_t, SocketPlane::Admin)
+            .unwrap_or_else(|e| panic!("connect admin: {e}"));
+        let mut client = LocalRpcClient::connect(&client_sock_t, SocketPlane::Client)
+            .unwrap_or_else(|e| panic!("connect client: {e}"));
+
+        for (provider, label) in [("anthropic", "work"), ("openai", "work")] {
+            let body = serde_json::to_vec(&AuthProviderReq {
+                action: "add".to_owned(),
+                provider_id: Some(provider.to_owned()),
+                account_label: Some(label.to_owned()),
+                keyring_ref: Some(format!("keychain:srx-test-{provider}-{label}")),
+            })
+            .unwrap_or_else(|e| panic!("encode add: {e}"));
+            let _ = admin
+                .call_raw(CMD_AUTH_PROVIDER, body)
+                .unwrap_or_else(|e| panic!("CMD_AUTH_PROVIDER add {provider}/{label}: {e}"));
+            std::thread::sleep(Duration::from_millis(2));
+        }
+
+        let anth_fp = account_fingerprint(canonical_account_id("anthropic", "work"));
+        let openai_fp = account_fingerprint(canonical_account_id("openai", "work"));
+
+        let call_action = |c: &mut LocalRpcClient, action: &str, prov: &str, fp: &str| {
+            let bytes = serde_json::to_vec(&PoolActionReq {
+                action: action.to_owned(),
+                provider: prov.to_owned(),
+                account_fp: fp.to_owned(),
+                trust_ring: None,
+                expected_token_epoch: None,
+                surface_kind: Some("desktop_gui".to_owned()),
+            })
+            .unwrap_or_else(|e| panic!("encode action: {e}"));
+            let out = c
+                .call_raw(CMD_POOL_ACTION, bytes)
+                .unwrap_or_else(|e| panic!("CMD_POOL_ACTION {action}: {e}"));
+            let resp: PoolActionResp =
+                serde_json::from_slice(&out).unwrap_or_else(|e| panic!("decode action: {e}"));
+            assert!(resp.ok, "{resp:?}");
+        };
+        let get_qsum = |c: &mut LocalRpcClient| -> QuotaSummaryResp {
+            let out = c
+                .call_raw(CMD_QUOTA_SUMMARY, Vec::new())
+                .unwrap_or_else(|e| panic!("CMD_QUOTA_SUMMARY: {e}"));
+            serde_json::from_slice(&out).unwrap_or_else(|e| panic!("decode qsum: {e}"))
+        };
+
+        // Switch to openai/work: must beat alphabetically earlier anthropic/work.
+        std::thread::sleep(Duration::from_millis(2));
+        call_action(&mut client, "switch", "openai", &openai_fp);
+        let q1 = get_qsum(&mut client);
+        assert_eq!(q1.active_provider.as_deref(), Some("openai"));
+        assert_eq!(q1.active_account_fp.as_deref(), Some(openai_fp.as_str()));
+
+        // Drain openai/work: must fail over immediately to healthy anthropic/work.
+        std::thread::sleep(Duration::from_millis(2));
+        call_action(&mut client, "drain", "openai", &openai_fp);
+        let q2 = get_qsum(&mut client);
+        assert_eq!(q2.active_provider.as_deref(), Some("anthropic"));
+        assert_eq!(q2.active_account_fp.as_deref(), Some(anth_fp.as_str()));
+
+        let _ = admin.call_raw(CMD_SHUTDOWN, Vec::new());
+    })
+    .await
+    .unwrap_or_else(|e| panic!("blocking task panicked: {e}"));
+
+    let _ = tokio::time::timeout(Duration::from_secs(5), server_task).await;
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&work_dir);
+}

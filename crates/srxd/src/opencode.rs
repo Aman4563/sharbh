@@ -2201,6 +2201,46 @@ impl DaemonRuntime {
         })
     }
 
+    /// Selects the active account across all providers: healthy non-draining with remaining quota
+    /// first, then healthy (draining/empty), then faulted; tie-broken by newest `updated_ns`.
+    fn select_active_pool_account<'a>(
+        accounts: &'a [srx_proto::LlmPoolHydrateAccountDto],
+        quotas: &[srx_proto::QuotaWindowStatusDto],
+    ) -> Option<&'a srx_proto::LlmPoolHydrateAccountDto> {
+        fn rank<'r>(
+            acct: &'r srx_proto::LlmPoolHydrateAccountDto,
+            quotas: &[srx_proto::QuotaWindowStatusDto],
+        ) -> (u8, i64, std::cmp::Reverse<(&'r str, &'r str)>) {
+            let is_healthy = matches!(acct.status.as_str(), "healthy" | "active");
+            let any_window_empty = quotas.iter().any(|w| {
+                w.account_fp == acct.account_fp
+                    && w.provider == acct.provider
+                    && (matches!(
+                        (w.remaining_requests, w.limit_requests),
+                        (Some(0), Some(lim)) if lim > 0
+                    ) || matches!(
+                        (w.remaining_tokens, w.limit_tokens),
+                        (Some(0), Some(lim)) if lim > 0
+                    ))
+            });
+            let tier: u8 = if is_healthy && !acct.draining && !any_window_empty {
+                2
+            } else if is_healthy {
+                1
+            } else {
+                0
+            };
+            (
+                tier,
+                acct.updated_ns,
+                std::cmp::Reverse((acct.provider.as_str(), acct.account_fp.as_str())),
+            )
+        }
+        accounts
+            .iter()
+            .max_by(|a, b| rank(a, quotas).cmp(&rank(b, quotas)))
+    }
+
     /// Returns scrubbed rolling-window quota summary (`CMD_QUOTA_SUMMARY`, `0x032C`).
     pub fn handle_quota_summary(&self) -> Result<srx_proto::QuotaSummaryResp, DaemonError> {
         let hydrated = self.handle_llm_pool_hydrate()?;
@@ -2215,7 +2255,7 @@ impl DaemonRuntime {
         let draining_accounts =
             u32::try_from(hydrated.accounts.iter().filter(|a| a.draining).count())
                 .unwrap_or(u32::MAX);
-        let active = hydrated.accounts.first();
+        let active = Self::select_active_pool_account(&hydrated.accounts, &hydrated.quotas);
         Ok(srx_proto::QuotaSummaryResp {
             quota_revision: hydrated.pool_epoch,
             active_provider: active.map(|a| a.provider.clone()),
@@ -3953,5 +3993,80 @@ mod tests {
 
         let _ = fs::remove_dir_all(&tmp);
         Ok(())
+    }
+
+    #[test]
+    fn quota_summary_selects_most_recent_available_account_across_providers_and_failover() {
+        let mk_acct = |provider: &str, label: &str, status: &str, draining: bool, ts: i64| {
+            let id = srx_proto::canonical_account_id(provider, label);
+            srx_proto::LlmPoolHydrateAccountDto {
+                account_id: id,
+                account_fp: srx_proto::account_fingerprint(id),
+                provider: provider.to_owned(),
+                handle_label: label.to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: status.to_owned(),
+                draining,
+                reason_code: None,
+                consecutive_faults: 0,
+                retry_wall_ms: 0,
+                cooldown_until_ns: None,
+                weight: 100,
+                token_epoch: 1,
+                updated_ns: ts,
+            }
+        };
+        let mk_empty_win = |provider: &str, fp: &str| srx_proto::QuotaWindowStatusDto {
+            account_fp: fp.to_owned(),
+            provider: provider.to_owned(),
+            handle_label: "work".to_owned(),
+            window_kind: "rolling_5h".to_owned(),
+            billing_class: "quota_pack".to_owned(),
+            trust_ring: "org_zdr".to_owned(),
+            source: "official_header".to_owned(),
+            draining: false,
+            limit_requests: Some(100),
+            remaining_requests: Some(0),
+            limit_tokens: None,
+            remaining_tokens: None,
+            reset_at_ns: None,
+            staleness_ms: 0,
+            updated_ns: 300,
+        };
+
+        // 1. Cross-provider switch: newer openai/work beats alphabetically earlier anthropic/work.
+        let anth = mk_acct("anthropic", "work", "healthy", false, 100);
+        let oai = mk_acct("openai", "work", "healthy", false, 200);
+        let pair1 = [anth.clone(), oai.clone()];
+        let picked = DaemonRuntime::select_active_pool_account(&pair1, &[])
+            .unwrap_or_else(|| panic!("expected active account"));
+        assert_eq!(picked.provider, "openai");
+        assert_eq!(picked.account_fp, oai.account_fp);
+
+        // 2. Failover on fault/drain/empty window even with newer updated_ns.
+        for bad in [
+            mk_acct("openai", "work", "cooldown", false, 300),
+            mk_acct("openai", "work", "quarantined", false, 300),
+            mk_acct("openai", "work", "healthy", true, 300),
+        ] {
+            let pair = [anth.clone(), bad];
+            let picked = DaemonRuntime::select_active_pool_account(&pair, &[])
+                .unwrap_or_else(|| panic!("expected failover account"));
+            assert_eq!(picked.provider, "anthropic");
+        }
+        let empty_win = mk_empty_win("openai", &oai.account_fp);
+        let pair_empty = [anth.clone(), mk_acct("openai", "work", "healthy", false, 300)];
+        let picked_empty = DaemonRuntime::select_active_pool_account(&pair_empty, &[empty_win])
+            .unwrap_or_else(|| panic!("expected failover on empty window"));
+        assert_eq!(picked_empty.provider, "anthropic");
+
+        // 3. All-exhausted fallback returns newest updated account deterministically.
+        let anth_bad = mk_acct("anthropic", "work", "quarantined", false, 150);
+        let oai_bad = mk_acct("openai", "work", "cooldown", false, 250);
+        let pair_bad = [anth_bad, oai_bad];
+        let fallback = DaemonRuntime::select_active_pool_account(&pair_bad, &[])
+            .unwrap_or_else(|| panic!("expected deterministic fallback"));
+        assert_eq!(fallback.provider, "openai");
     }
 }
