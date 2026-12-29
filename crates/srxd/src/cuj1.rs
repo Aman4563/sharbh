@@ -83,6 +83,9 @@ fn llm_endpoint_from_env() -> Option<(String, u16, String)> {
         return None;
     }
     let protocol = std::env::var("SRX_LLM_PROTOCOL").unwrap_or_else(|_| "openai".to_owned());
+    if protocol != "openai" && protocol != "anthropic" {
+        return None;
+    }
     Some((host, port, protocol))
 }
 
@@ -190,15 +193,15 @@ fn user_config_egress_is_airgap(config_path: Option<&Path>) -> bool {
         return false;
     }
     if meta.len() > MAX_USER_CONFIG_BYTES {
-        return false;
+        return true;
     }
     let Ok(raw) = read_utf8_capped(&path, MAX_USER_CONFIG_BYTES, "user config.toml") else {
-        return false;
+        return true;
     };
-    matches!(
-        srx_kernel::read_network_egress_tier_from_toml(&raw),
-        Ok(Some(EgressTier::AirgapLocal))
-    )
+    match srx_kernel::read_network_egress_tier_from_toml(&raw) {
+        Ok(Some(EgressTier::AirgapLocal)) | Err(_) => true,
+        Ok(_) => false,
+    }
 }
 
 enum CredentialSource {
@@ -252,7 +255,7 @@ fn provider_route(
 
 fn credential_from_secret(env_key: &str, secret: String) -> Option<VaultCredential> {
     let (slot, host, base, protocol) = provider_route(env_key)?;
-    if secret.is_empty() || secret.chars().any(|c| c.is_control()) {
+    if secret.is_empty() || secret.chars().any(srx_proto::is_invisible_or_control) {
         return None;
     }
     Some(VaultCredential {
@@ -268,6 +271,10 @@ fn credential_from_secret(env_key: &str, secret: String) -> Option<VaultCredenti
 
 fn read_vault_credential(state_dir: &Path) -> Option<VaultCredential> {
     let vault = state_dir.join("byok");
+    let vault_meta = fs::symlink_metadata(&vault).ok()?;
+    if vault_meta.file_type().is_symlink() || !vault_meta.is_dir() {
+        return None;
+    }
     let keys = srx_sandbox_sys::PROVIDER_API_KEY_ENV;
     let ordered = [keys.get(1).copied(), keys.first().copied()];
     for env_key in ordered.into_iter().flatten() {
@@ -280,6 +287,13 @@ fn read_vault_credential(state_dir: &Path) -> Option<VaultCredential> {
         };
         if meta.file_type().is_symlink() || !meta.file_type().is_file() {
             continue;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if (meta.permissions().mode() & 0o002) != 0 {
+                continue;
+            }
         }
         let Ok(secret) = read_utf8_capped(&path, MAX_CUJ1_SMALL_FILE_BYTES, "vault credential")
         else {
@@ -305,6 +319,19 @@ fn provider_env_for_name(provider: &str) -> Option<&'static str> {
 fn keychain_credential_from_ref(env_key: &str, auth_kind: &str) -> Option<VaultCredential> {
     let (_default_slot, host, base, protocol) = provider_route(env_key)?;
     let (service, account) = srx_sandbox_sys::parse_os_keyring_ref(auth_kind)?;
+    let is_safe_part = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 128
+            && s.trim() == s
+            && !s.chars().any(|c| {
+                srx_proto::is_invisible_or_control(c)
+                    || c.is_whitespace()
+                    || matches!(c, '/' | '\\' | '?' | '#' | '@')
+            })
+    };
+    if !is_safe_part(&service) || !is_safe_part(&account) {
+        return None;
+    }
     let canonical_uri = format!("keychain://{service}/{account}");
     Some(VaultCredential {
         source: CredentialSource::KeychainRef(canonical_uri),
@@ -415,9 +442,9 @@ fn spawn_cloud_proxy(
     write_private_file(&cfg_path, &cfg_json)?;
     let broker_payload = match &cred.source {
         CredentialSource::KeychainRef(_) => None,
-        CredentialSource::VaultSecret { slot, secret } => {
-            Some(zeroize::Zeroizing::new(serde_json::json!({ *slot: secret.as_str() }).to_string()))
-        }
+        CredentialSource::VaultSecret { slot, secret } => Some(zeroize::Zeroizing::new(
+            serde_json::json!({ *slot: secret.as_str() }).to_string(),
+        )),
     };
     let mut cmd = Command::new(&proxy_bin);
     cmd.env_clear()
@@ -1514,10 +1541,35 @@ mod tests {
             assert!(cred.is_some());
             if let Some(cred) = cred {
                 assert_eq!(cred.slot(), "keychain://srx-anthropic/work");
-                assert!(matches!(cred.source, super::CredentialSource::KeychainRef(_)));
+                assert!(matches!(
+                    cred.source,
+                    super::CredentialSource::KeychainRef(_)
+                ));
             }
             assert!(super::keychain_credential_from_ref(anth, "sk-raw-secret").is_none());
+            for bad_ref in [
+                "keychain:srx/work?evil=1",
+                "keychain:srx/work#frag",
+                "keychain:srx/work\u{202E}",
+            ] {
+                assert!(super::keychain_credential_from_ref(anth, bad_ref).is_none());
+            }
+            assert!(
+                super::credential_from_secret(anth, "sk-ant-\u{202E}secret".to_owned()).is_none()
+            );
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let vault = dir.join("byok");
+                fs::create_dir_all(&vault).ok();
+                let cred_file = vault.join(anth);
+                fs::write(&cred_file, "sk-ant-test").ok();
+                fs::set_permissions(&cred_file, fs::Permissions::from_mode(0o666)).ok();
+                assert!(super::read_vault_credential(&dir).is_none());
+            }
         }
+        fs::write(&cfg, "not valid = [ toml\n").ok();
+        assert!(super::user_config_egress_is_airgap(Some(&cfg)));
         let _ = fs::remove_dir_all(&dir);
     }
 }
