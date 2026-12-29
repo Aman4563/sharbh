@@ -1239,9 +1239,13 @@ fn is_safe_bundle_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
         && !id.starts_with('.')
+        && !id.starts_with('-')
+        && !id.ends_with('.')
+        && !id.contains(':')
         && !id.contains('/')
         && !id.contains('\\')
         && !id.contains("..")
+        && !is_windows_reserved_stem(id)
         && !id
             .chars()
             .any(|c| is_invisible_format(c) || c.is_whitespace())
@@ -1407,7 +1411,10 @@ impl SyncFrontierWaterline {
             || self.workspace_id == "."
             || self.workspace_id == ".."
             || self.workspace_id.starts_with('-')
+            || self.workspace_id.starts_with('.')
+            || self.workspace_id.ends_with('.')
             || self.workspace_id.contains("..")
+            || is_windows_reserved_stem(&self.workspace_id)
             || !self
                 .workspace_id
                 .bytes()
@@ -1420,6 +1427,7 @@ impl SyncFrontierWaterline {
                 .repo_head_oid_hex
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit())
+            || !self.repo_head_oid_hex.bytes().any(|b| b != b'0')
         {
             return Err(SysError::Io(
                 "invalid SyncFrontier repo_head_oid_hex".to_owned(),
@@ -1430,6 +1438,7 @@ impl SyncFrontierWaterline {
                 .crdt_frontier_blake3_hex
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit())
+            || !self.crdt_frontier_blake3_hex.bytes().any(|b| b != b'0')
         {
             return Err(SysError::Io(
                 "invalid SyncFrontier crdt_frontier_blake3_hex".to_owned(),
@@ -1442,7 +1451,8 @@ impl SyncFrontierWaterline {
         }
         if let Some(ref sig_hex) = self.signature_hex
             && (sig_hex.len() != DEPOT_COMPSIG_BYTES * 2
-                || !sig_hex.bytes().all(|b| b.is_ascii_hexdigit()))
+                || !sig_hex.bytes().all(|b| b.is_ascii_hexdigit())
+                || !sig_hex.bytes().any(|b| b != b'0'))
         {
             return Err(SysError::Io(
                 "invalid SyncFrontier signature_hex length or encoding".to_owned(),
@@ -1512,10 +1522,15 @@ fn is_forbidden_waterline_toml_char(ch: char) -> bool {
         ch,
         '\u{00AD}'
             | '\u{034F}'
+            | '\u{0600}'..='\u{0605}'
             | '\u{061C}'
+            | '\u{06DD}'
+            | '\u{070F}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08E2}'
             | '\u{115F}'..='\u{1160}'
             | '\u{17B4}'..='\u{17B5}'
-            | '\u{180E}'
+            | '\u{180B}'..='\u{180E}'
             | '\u{200B}'..='\u{200F}'
             | '\u{2028}'..='\u{202E}'
             | '\u{2060}'..='\u{206F}'
@@ -1524,6 +1539,8 @@ fn is_forbidden_waterline_toml_char(ch: char) -> bool {
             | '\u{FEFF}'
             | '\u{FFA0}'
             | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
             | '\u{E0000}'..='\u{E007F}'
             | '\u{E0100}'..='\u{E01EF}'
     )
@@ -1722,7 +1739,7 @@ mod optical_tests {
         let base = sample_signed_waterline();
         assert!(base.validate().is_ok());
 
-        for bad_ws in [".", "..", "a..b", "-ws"] {
+        for bad_ws in [".", "..", "a..b", "-ws", ".ws", "ws.", "CON", "NUL.toml"] {
             let w = SyncFrontierWaterline {
                 workspace_id: bad_ws.to_owned(),
                 ..base.clone()
@@ -1731,6 +1748,41 @@ mod optical_tests {
             assert!(w.canonical_unsigned_bytes().is_err());
             assert!(encode_frontier_optical_frames(&w).is_err());
         }
+
+        for bad_bundle in ["-rf", "bnd.", "a:b", "CON", "NUL.bin", ".dot"] {
+            assert!(
+                !is_safe_bundle_id(bad_bundle),
+                "expected rejection for bundle_id={bad_bundle:?}"
+            );
+        }
+        assert!(is_safe_bundle_id("bnd-01_ok.v2"));
+
+        for zero_head in ["0".repeat(40), "0".repeat(64)] {
+            assert!(
+                SyncFrontierWaterline {
+                    repo_head_oid_hex: zero_head,
+                    ..base.clone()
+                }
+                .validate()
+                .is_err()
+            );
+        }
+        assert!(
+            SyncFrontierWaterline {
+                crdt_frontier_blake3_hex: "0".repeat(64),
+                ..base.clone()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            SyncFrontierWaterline {
+                signature_hex: Some("0".repeat(DEPOT_COMPSIG_BYTES * 2)),
+                ..base.clone()
+            }
+            .validate()
+            .is_err()
+        );
 
         let zero_ts = SyncFrontierWaterline {
             created_unix_secs: 0,
@@ -1756,6 +1808,14 @@ mod optical_tests {
             "# \u{115F}\n",
             "# \u{17B4}\n",
             "# \u{FFF9}\n",
+            "# \u{0600}\n",
+            "# \u{06DD}\n",
+            "# \u{070F}\n",
+            "# \u{0890}\n",
+            "# \u{08E2}\n",
+            "# \u{180B}\n",
+            "# \u{1BCA0}\n",
+            "# \u{1D173}\n",
         ] {
             let poisoned = format!("{prefix}{base_toml}");
             let bytes = poisoned.as_bytes();
