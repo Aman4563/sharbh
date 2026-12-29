@@ -6751,6 +6751,9 @@ pub fn render_opencode_hub_live(
 </nav>\
 {oc_section_chips}\
 <div class=\"btn-row\">{oc_env_segmented}{oc_kpi_sessions}{oc_model_combobox}</div>\
+{oc_layout_divider}\
+{oc_workflow_stepper}\
+{oc_tab_panels}\
 {oc_hub_tooltip}\
 <p class=\"badge\">Session Stats: Sessions {} &middot; Pins {} &middot; Diff Comments {} &middot; Machines {} &middot; Auth Refs {}</p>\
 <form class=\"btn-row\" method=\"post\" action=\"/workspace/daemon/chat/select\">\
@@ -6890,6 +6893,53 @@ pub fn render_opencode_hub_live(
                 is_operator,
             ),
             !is_operator,
+        ),
+        oc_layout_divider = crate::widgets::render_split_divider_html(
+            "opencode-layout-divider",
+            &srx_kit::SplitDividerModel::new(
+                1,
+                "Layout Split",
+                srx_kit::SplitTabOrientation::Row,
+                5_000,
+                8,
+            ),
+        ),
+        oc_workflow_stepper = crate::widgets::render_stepper_wizard_html(
+            "opencode-workflow-stepper",
+            &srx_kit::StepperWizardModel::new(
+                1,
+                "Workflow",
+                vec![
+                    srx_kit::WizardStep::new(1, "Plan", "Draft")
+                        .with_status(srx_kit::WizardStepStatus::Completed),
+                    srx_kit::WizardStep::new(2, "Review", "Verify")
+                        .with_status(srx_kit::WizardStepStatus::Active),
+                    srx_kit::WizardStep::new(3, "Apply", "Commit"),
+                ],
+            )
+            .with_orientation(srx_kit::WizardOrientation::Horizontal)
+            .with_active(1),
+        ),
+        oc_tab_panels = crate::widgets::render_tab_panel_container_html(
+            "opencode-tab-panels",
+            &srx_kit::TabPanelContainerModel::new(
+                1,
+                "Workbench Panels",
+                vec![
+                    srx_kit::TabPanelPage::new(
+                        1,
+                        "Chat",
+                        vec![format!("{} sessions", daemon.chat_sessions.len())],
+                    ),
+                    srx_kit::TabPanelPage::new(2, "Settings", vec!["14 categories".to_owned()],),
+                    srx_kit::TabPanelPage::new(
+                        3,
+                        "Providers",
+                        vec!["42 offline providers".to_owned()],
+                    ),
+                ],
+            ),
+            2,
         ),
     )
 }
@@ -7103,7 +7153,22 @@ pub fn render_marketplace_page_for_tap(
             let mut field =
                 srx_kit::TextFieldModel::new(1, "Active Filter", "All verified packages", 256);
             let _ = field.insert_str(query);
-            crate::widgets::render_text_field_html("marketplace-query-state", &field)
+            let matched = page.map_or(0u32, |p| u32::try_from(p.total_matched).unwrap_or(u32::MAX));
+            let search_bar = srx_kit::SearchFilterBarModel::new(
+                1,
+                "Catalog Search",
+                "Filter id, class, or SPDX",
+            )
+            .with_query(query)
+            .with_matches(u32::from(matched > 0), matched);
+            format!(
+                "{}{}",
+                crate::widgets::render_text_field_html("marketplace-query-state", &field),
+                crate::widgets::render_search_filter_bar_html(
+                    "marketplace-search-filter",
+                    &search_bar,
+                ),
+            )
         },
     );
 
@@ -7129,9 +7194,17 @@ pub fn render_marketplace_page_for_tap(
     ));
 
     if cat.rows.is_empty() {
-        body.push_str(
-            "<section class=\"card card-spacer\"><p>No catalog entries matched this filter.</p></section>\n",
-        );
+        let empty = srx_kit::EmptyStateCardModel::new(
+            1,
+            srx_kit::ToastSeverity::Info,
+            "No Matching Entries",
+            "No catalog entries matched this filter.",
+        )
+        .with_action("Reset Filter");
+        body.push_str(&crate::widgets::render_empty_state_card_html(
+            "marketplace-empty-state",
+            &empty,
+        ));
     } else {
         body.push_str("<section class=\"grid card-spacer\">\n");
         for row in &cat.rows {
@@ -10723,5 +10796,40 @@ mod issue_1291_ui_tests {
         let hub_ro = render_opencode_hub_live(&daemon, None, "", "tok", "", false);
         assert!(hub_ro.contains("[sealed]"));
         assert!(!hub_ro.contains("data-widget-id=\"opencode-hub-tooltip\""));
+    }
+
+    #[test]
+    fn web_views_wire_m3b_batch6_presenters_zero_js() {
+        let cat = MarketCatalogPage {
+            tap: "hub".to_owned(),
+            snapshot_version: 1,
+            revocation_epoch: 1,
+            total_matched: 0,
+            rows: Vec::new(),
+            shards: Vec::new(),
+            source: "cache".to_owned(),
+        };
+        let mkt_html = render_marketplace_page_for_tap(
+            EgressTier::AirgapLocal,
+            Some(&cat),
+            "hub",
+            "rust",
+            "",
+            None,
+            None,
+        );
+        assert!(mkt_html.contains("data-widget-id=\"marketplace-search-filter\""));
+        assert!(mkt_html.contains("data-widget-id=\"marketplace-empty-state\""));
+        assert!(mkt_html.contains("No catalog entries matched this filter."));
+        assert!(!mkt_html.contains("<script"));
+        assert!(!mkt_html.contains("style="));
+
+        let daemon = DaemonSnapshot::default();
+        let hub = render_opencode_hub_live(&daemon, None, "", "tok", "", true);
+        assert!(hub.contains("data-widget-id=\"opencode-layout-divider\""));
+        assert!(hub.contains("data-widget-id=\"opencode-workflow-stepper\""));
+        assert!(hub.contains("data-widget-id=\"opencode-tab-panels\""));
+        assert!(!hub.contains("<script"));
+        assert!(!hub.contains("style="));
     }
 }

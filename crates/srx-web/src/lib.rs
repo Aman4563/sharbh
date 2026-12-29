@@ -33,6 +33,7 @@ pub mod widgets;
 pub mod widgets_batch3;
 pub mod widgets_batch4;
 pub mod widgets_batch5;
+pub mod widgets_batch6;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod workspace;
 
