@@ -9,7 +9,8 @@ use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use srx_proto::EgressTier;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
@@ -21,6 +22,11 @@ pub const MAX_WILDCARD_FORWARDS: usize = 64;
 pub const MAX_FORWARD_TTL_SECS: u64 = 14_400;
 /// Lowest unprivileged port accepted for remote forwarding.
 pub const MIN_FORWARD_PORT: u16 = 1024;
+/// Filename used to persist redacted `FF-003` forward leases inside `--state-dir`.
+pub const FORWARD_STATE_FILE: &str = "ff003-forwards.json";
+/// Maximum byte length permitted for a persisted [`FORWARD_STATE_FILE`] state file (`256 KiB`).
+pub const MAX_FORWARD_STATE_BYTES: usize = 256 * 1024;
+const FORWARD_STATE_SCHEMA_VERSION: u32 = 1;
 
 const MAX_BASE_DOMAIN_BYTES: usize = 200;
 const OPAQUE_PREFIX: &str = "f-";
@@ -452,4 +458,271 @@ fn hex_lower(bytes: &[u8]) -> String {
         out.push(HEX[(b & 0x0f) as usize] as char);
     }
     out
+}
+
+fn is_lower_hex_len(raw: &str, expected_len: usize, allow_all_zero: bool) -> bool {
+    raw.len() == expected_len
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && (allow_all_zero || raw.bytes().any(|b| b != b'0'))
+}
+
+fn validate_opaque_label(label: &str) -> Result<(), RemoteError> {
+    let Some(hex_part) = label.strip_prefix(OPAQUE_PREFIX) else {
+        return Err(RemoteError::InvalidInput(
+            "opaque_label must start with 'f-'".to_owned(),
+        ));
+    };
+    if !is_lower_hex_len(hex_part, OPAQUE_HEX_LEN, false) {
+        return Err(RemoteError::InvalidInput(
+            "opaque_label must be 'f-' followed by 24 non-zero lowercase hex chars".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Redacted `FF-003` forward lease record safe for `0600` persistence and CLI listing.
+///
+/// Stores only the SHA-256 digest of `cookie_token_hex` — never the plaintext cookie token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PersistedForwardLease {
+    pub forward_uuid_hex: String,
+    pub host_id: String,
+    pub local_port: u16,
+    pub opaque_label: String,
+    pub fqdn: String,
+    pub https_origin: String,
+    pub cookie_token_sha256_hex: String,
+    pub created_ns: i64,
+    pub expires_ns: i64,
+}
+
+impl PersistedForwardLease {
+    /// Converts a live [`RemoteForwardLease`] into a redacted persisted record.
+    #[must_use]
+    pub fn from_lease(lease: &RemoteForwardLease) -> Self {
+        Self {
+            forward_uuid_hex: crate::hex_encode(&lease.forward_uuid),
+            host_id: lease.host_id.clone(),
+            local_port: lease.local_port,
+            opaque_label: lease.opaque_label.clone(),
+            fqdn: lease.fqdn.clone(),
+            https_origin: lease.https_origin.clone(),
+            cookie_token_sha256_hex: crate::hex_encode(&crate::sha256_bytes(
+                lease.cookie_token_hex.as_bytes(),
+            )),
+            created_ns: lease.created_ns,
+            expires_ns: lease.expires_ns,
+        }
+    }
+
+    /// Validates all persisted lease fields, bounds, DNS hygiene, and origin consistency.
+    pub fn validate(&self) -> Result<(), RemoteError> {
+        if !is_lower_hex_len(&self.forward_uuid_hex, 32, false) {
+            return Err(RemoteError::InvalidInput(
+                "forward_uuid_hex must be 32 non-zero lowercase hex chars".to_owned(),
+            ));
+        }
+        crate::validate_cli_identifier("host_id", &self.host_id, 64)?;
+        if self.local_port < MIN_FORWARD_PORT {
+            return Err(RemoteError::InvalidInput(format!(
+                "local_port must be >= {MIN_FORWARD_PORT}"
+            )));
+        }
+        validate_opaque_label(&self.opaque_label)?;
+        if self.fqdn.len() > 253 || self.fqdn != self.fqdn.to_ascii_lowercase() {
+            return Err(RemoteError::InvalidInput(
+                "persisted forward fqdn must be lowercase and <= 253 bytes".to_owned(),
+            ));
+        }
+        let expected_prefix = format!("{}.", self.opaque_label);
+        let Some(base_domain) = self.fqdn.strip_prefix(&expected_prefix) else {
+            return Err(RemoteError::InvalidInput(
+                "persisted forward fqdn must start with '<opaque_label>.'".to_owned(),
+            ));
+        };
+        let _ = normalize_base_domain(base_domain)?;
+        let expected_origin = format!("https://{}", self.fqdn);
+        if self.https_origin != expected_origin {
+            return Err(RemoteError::InvalidInput(
+                "persisted forward https_origin must equal 'https://<fqdn>'".to_owned(),
+            ));
+        }
+        if !is_lower_hex_len(&self.cookie_token_sha256_hex, 64, false) {
+            return Err(RemoteError::InvalidInput(
+                "cookie_token_sha256_hex must be 64 non-zero lowercase hex chars".to_owned(),
+            ));
+        }
+        if self.created_ns <= 0 || self.expires_ns <= self.created_ns {
+            return Err(RemoteError::InvalidInput(
+                "persisted forward timestamps must satisfy 0 < created_ns < expires_ns".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersistedForwardState {
+    schema_version: u32,
+    leases: BTreeMap<String, PersistedForwardLease>,
+}
+
+/// File-backed store of redacted `FF-003` forward leases (`ff003-forwards.json`).
+#[derive(Debug, Clone, Default)]
+pub struct ForwardLeaseStore {
+    leases: BTreeMap<String, PersistedForwardLease>,
+}
+
+impl ForwardLeaseStore {
+    /// Loads and strictly validates persisted redacted leases from `state_dir`.
+    pub fn load_state_dir(state_dir: &Path) -> Result<Self, RemoteError> {
+        let Some(buf) = crate::read_bounded_state_file(
+            state_dir,
+            FORWARD_STATE_FILE,
+            MAX_FORWARD_STATE_BYTES,
+        )?
+        else {
+            return Ok(Self::default());
+        };
+        let persisted: PersistedForwardState = serde_json::from_slice(&buf).map_err(|e| {
+            RemoteError::InvalidInput(format!("invalid forward lease state JSON: {e}"))
+        })?;
+        if persisted.schema_version != FORWARD_STATE_SCHEMA_VERSION {
+            return Err(RemoteError::InvalidInput(format!(
+                "unsupported forward state schema_version: {}",
+                persisted.schema_version
+            )));
+        }
+        if persisted.leases.len() > MAX_WILDCARD_FORWARDS {
+            return Err(RemoteError::InvalidInput(format!(
+                "forward state exceeds {MAX_WILDCARD_FORWARDS} leases"
+            )));
+        }
+        let mut seen_uuids = BTreeSet::new();
+        let mut validated = BTreeMap::new();
+        for (key, rec) in persisted.leases {
+            rec.validate()?;
+            if key != rec.fqdn {
+                return Err(RemoteError::InvalidInput(
+                    "persisted forward map key must match lowercase fqdn".to_owned(),
+                ));
+            }
+            if !seen_uuids.insert(rec.forward_uuid_hex.clone()) {
+                return Err(RemoteError::InvalidInput(
+                    "duplicate forward_uuid_hex in persisted forward state".to_owned(),
+                ));
+            }
+            validated.insert(key, rec);
+        }
+        Ok(Self { leases: validated })
+    }
+
+    /// Atomically persists validated redacted leases under `state_dir` with mode `0600`.
+    pub fn save_state_dir(&self, state_dir: &Path) -> Result<(), RemoteError> {
+        if self.leases.len() > MAX_WILDCARD_FORWARDS {
+            return Err(RemoteError::InvalidInput(format!(
+                "forward state exceeds {MAX_WILDCARD_FORWARDS} leases"
+            )));
+        }
+        let persisted = PersistedForwardState {
+            schema_version: FORWARD_STATE_SCHEMA_VERSION,
+            leases: self.leases.clone(),
+        };
+        let bytes = serde_json::to_vec(&persisted).map_err(|e| {
+            RemoteError::InvalidInput(format!("failed encoding forward state JSON: {e}"))
+        })?;
+        crate::write_atomic_state_file_0600(
+            state_dir,
+            FORWARD_STATE_FILE,
+            &bytes,
+            MAX_FORWARD_STATE_BYTES,
+        )
+    }
+
+    /// Drops leases whose `expires_ns <= now_ns` and returns the removed count.
+    pub fn prune_expired(&mut self, now_ns: i64) -> usize {
+        let before = self.leases.len();
+        self.leases.retain(|_, l| l.expires_ns > now_ns);
+        before - self.leases.len()
+    }
+
+    /// Returns `(active_leases, expired_count)` without mutating stored entries.
+    #[must_use]
+    pub fn active_leases(&self, now_ns: i64) -> (Vec<PersistedForwardLease>, usize) {
+        let mut active = Vec::new();
+        let mut expired = 0usize;
+        for lease in self.leases.values() {
+            if lease.expires_ns > now_ns {
+                active.push(lease.clone());
+            } else {
+                expired = expired.saturating_add(1);
+            }
+        }
+        (active, expired)
+    }
+
+    /// Returns the number of active leases at `now_ns`.
+    #[must_use]
+    pub fn active_count(&self, now_ns: i64) -> usize {
+        self.leases
+            .values()
+            .filter(|l| l.expires_ns > now_ns)
+            .count()
+    }
+
+    /// Records a redacted copy of `lease` after pruning expired entries and enforcing limits.
+    pub fn record_lease(
+        &mut self,
+        lease: &RemoteForwardLease,
+        now_ns: i64,
+    ) -> Result<PersistedForwardLease, RemoteError> {
+        let _ = self.prune_expired(now_ns);
+        let rec = PersistedForwardLease::from_lease(lease);
+        rec.validate()?;
+        if rec.expires_ns <= now_ns {
+            return Err(RemoteError::InvalidInput(
+                "cannot persist expired forward lease".to_owned(),
+            ));
+        }
+        if self.leases.len() >= MAX_WILDCARD_FORWARDS {
+            return Err(RemoteError::InvalidInput(format!(
+                "persisted forward limit ({MAX_WILDCARD_FORWARDS}) reached"
+            )));
+        }
+        if self.leases.contains_key(&rec.fqdn) {
+            return Err(RemoteError::InvalidInput(
+                "duplicate forward fqdn rejected".to_owned(),
+            ));
+        }
+        if self
+            .leases
+            .values()
+            .any(|l| l.forward_uuid_hex == rec.forward_uuid_hex)
+        {
+            return Err(RemoteError::InvalidInput(
+                "duplicate forward_uuid_hex rejected".to_owned(),
+            ));
+        }
+        self.leases.insert(rec.fqdn.clone(), rec.clone());
+        Ok(rec)
+    }
+
+    /// Revokes one lease matching lowercase `forward_uuid_hex` or lowercase `fqdn`.
+    pub fn revoke(&mut self, id_or_fqdn: &str) -> Result<Option<PersistedForwardLease>, RemoteError> {
+        crate::validate_short_id("lease_id", id_or_fqdn, 253)?;
+        let needle = id_or_fqdn.to_ascii_lowercase();
+        let Some(key) = self
+            .leases
+            .iter()
+            .find(|(fqdn, rec)| *fqdn == &needle || rec.forward_uuid_hex == needle)
+            .map(|(k, _)| k.clone())
+        else {
+            return Ok(None);
+        };
+        Ok(self.leases.remove(&key))
+    }
 }

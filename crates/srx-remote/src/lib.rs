@@ -50,7 +50,8 @@ pub use env_sync::{
     diff_env_snapshots, is_forbidden_ssh_env_key, validate_ssh_env_key, validate_ssh_env_value,
 };
 pub use forward::{
-    MAX_FORWARD_TTL_SECS, MAX_WILDCARD_FORWARDS, MIN_FORWARD_PORT, RemoteForwardLease,
+    FORWARD_STATE_FILE, ForwardLeaseStore, MAX_FORWARD_STATE_BYTES, MAX_FORWARD_TTL_SECS,
+    MAX_WILDCARD_FORWARDS, MIN_FORWARD_PORT, PersistedForwardLease, RemoteForwardLease,
     RemoteForwardPolicy, RemoteForwardRegistry, RemoteForwardRequest, WildcardHttpsZone,
 };
 pub use layout::{
@@ -201,6 +202,185 @@ pub(crate) fn validate_cli_identifier(
     {
         return Err(RemoteError::InvalidInput(format!(
             "{label} '{value}' contains forbidden CLI, path, or whitespace characters"
+        )));
+    }
+    Ok(())
+}
+
+static NEXT_STATE_TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+pub(crate) fn validate_state_dir(state_dir: &std::path::Path) -> Result<(), RemoteError> {
+    if state_dir.as_os_str().is_empty() {
+        return Err(RemoteError::InvalidInput(
+            "state_dir must not be empty".to_owned(),
+        ));
+    }
+    if state_dir
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(RemoteError::InvalidInput(
+            "state_dir must not contain '..' parent traversal".to_owned(),
+        ));
+    }
+    if let Some(s) = state_dir.to_str()
+        && s.chars().any(|c| c.is_control() || is_bidi_or_invisible(c))
+    {
+        return Err(RemoteError::InvalidInput(
+            "state_dir contains forbidden control or invisible characters".to_owned(),
+        ));
+    }
+    match std::fs::symlink_metadata(state_dir) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
+            Err(RemoteError::InvalidInput(
+                "state_dir must be a regular non-symlink directory".to_owned(),
+            ))
+        }
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(RemoteError::Storage(format!(
+            "cannot stat state_dir '{}': {e}",
+            state_dir.display()
+        ))),
+    }
+}
+
+pub(crate) fn read_bounded_state_file(
+    state_dir: &std::path::Path,
+    file_name: &str,
+    max_bytes: usize,
+) -> Result<Option<Vec<u8>>, RemoteError> {
+    use std::io::Read;
+
+    validate_state_dir(state_dir)?;
+    let state_path = state_dir.join(file_name);
+    match std::fs::symlink_metadata(&state_path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(RemoteError::InvalidInput(format!(
+                "state file '{file_name}' must be a regular non-symlink file"
+            )));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(RemoteError::Storage(format!(
+                "cannot stat state file '{}': {e}",
+                state_path.display()
+            )));
+        }
+    }
+    let file = std::fs::File::open(&state_path).map_err(|e| {
+        RemoteError::Storage(format!(
+            "cannot open state file '{}': {e}",
+            state_path.display()
+        ))
+    })?;
+    let meta = file.metadata().map_err(|e| {
+        RemoteError::Storage(format!(
+            "cannot inspect state file '{}': {e}",
+            state_path.display()
+        ))
+    })?;
+    if !meta.is_file() {
+        return Err(RemoteError::InvalidInput(format!(
+            "state file '{file_name}' must be a regular file"
+        )));
+    }
+    let limit = (max_bytes as u64).saturating_add(1);
+    let mut buf = Vec::new();
+    file.take(limit).read_to_end(&mut buf).map_err(|e| {
+        RemoteError::Storage(format!(
+            "cannot read state file '{}': {e}",
+            state_path.display()
+        ))
+    })?;
+    if buf.len() > max_bytes {
+        return Err(RemoteError::InvalidInput(format!(
+            "state file '{file_name}' exceeds {max_bytes} bytes"
+        )));
+    }
+    Ok(Some(buf))
+}
+
+pub(crate) fn write_atomic_state_file_0600(
+    state_dir: &std::path::Path,
+    file_name: &str,
+    bytes: &[u8],
+    max_bytes: usize,
+) -> Result<(), RemoteError> {
+    use std::io::Write;
+    use std::sync::atomic::Ordering;
+
+    validate_state_dir(state_dir)?;
+    if bytes.len() > max_bytes {
+        return Err(RemoteError::InvalidInput(format!(
+            "state file '{file_name}' exceeds {max_bytes} bytes"
+        )));
+    }
+    if !state_dir.exists() {
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(state_dir).map_err(|e| {
+            RemoteError::Storage(format!(
+                "cannot create state_dir '{}': {e}",
+                state_dir.display()
+            ))
+        })?;
+    }
+    let dir_meta = std::fs::symlink_metadata(state_dir).map_err(|e| {
+        RemoteError::Storage(format!(
+            "cannot stat state_dir '{}': {e}",
+            state_dir.display()
+        ))
+    })?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        return Err(RemoteError::InvalidInput(
+            "state_dir must be a regular non-symlink directory".to_owned(),
+        ));
+    }
+
+    let state_path = state_dir.join(file_name);
+    if let Ok(meta) = std::fs::symlink_metadata(&state_path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return Err(RemoteError::InvalidInput(format!(
+            "state file '{file_name}' must be a regular non-symlink file"
+        )));
+    }
+
+    let seq = NEXT_STATE_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_name = format!("{file_name}.tmp.{}.{seq}", std::process::id());
+    let tmp_path = state_dir.join(tmp_name);
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&tmp_path).map_err(|e| {
+        RemoteError::Storage(format!(
+            "cannot create temp state file '{}': {e}",
+            tmp_path.display()
+        ))
+    })?;
+    let write_res = file
+        .write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| {
+            drop(file);
+            std::fs::rename(&tmp_path, &state_path)
+        });
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(RemoteError::Storage(format!(
+            "failed persisting state file '{}': {e}",
+            state_path.display()
         )));
     }
     Ok(())

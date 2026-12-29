@@ -7,8 +7,8 @@
 use sha2::{Digest, Sha256};
 use srx_proto::EgressTier;
 use srx_remote::{
-    MAX_SYNC_ENV_VARS, MAX_WILDCARD_FORWARDS, RemoteForwardPolicy, RemoteForwardRegistry,
-    RemoteForwardRequest, SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy,
+    ForwardLeaseStore, MAX_SYNC_ENV_VARS, MAX_WILDCARD_FORWARDS, RemoteForwardPolicy,
+    RemoteForwardRegistry, RemoteForwardRequest, SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy,
     TransactionalSshEnvSyncer, WildcardHttpsZone,
 };
 use std::collections::BTreeMap;
@@ -26,8 +26,10 @@ fn print_help() {
         "  srx-remote env-sync --target <id> --allow <KEY>... [--set KEY=VAL]... [--allow-remove] [--apply] [--state-dir <path>] [--json]"
     );
     println!(
-        "  srx-remote forward-check --host-id <id> --zone <base_domain> --cert-san <*.base_domain> --cert-sha256 <hex64> --cert-not-after-ns <i64> --port <u16> [--ttl-secs <u64>] [--egress airgap|lan|internet] [--json]"
+        "  srx-remote forward-check --host-id <id> --zone <base_domain> --cert-san <*.base_domain> --cert-sha256 <hex64> --cert-not-after-ns <i64> --port <u16> [--ttl-secs <u64>] [--egress airgap|lan|internet] [--state-dir <path>] [--json]"
     );
+    println!("  srx-remote forward-list --state-dir <path> [--json]");
+    println!("  srx-remote forward-revoke --state-dir <path> --id <uuid_hex|fqdn> [--json]");
     println!("  srx-remote --help");
     println!("  srx-remote --version");
 }
@@ -207,6 +209,17 @@ fn cmd_env_sync(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn parse_state_dir_flag(raw: &str) -> Result<PathBuf, String> {
+    if raw.trim().is_empty()
+        || raw != raw.trim()
+        || raw.starts_with('-')
+        || raw.chars().any(srx_proto::is_invisible_or_control)
+    {
+        return Err(format!("invalid --state-dir '{raw}'"));
+    }
+    Ok(PathBuf::from(raw))
+}
+
 fn cmd_forward_check(args: &[String]) -> Result<ExitCode, String> {
     let mut host_id: Option<String> = None;
     let mut zone_domain: Option<String> = None;
@@ -216,6 +229,7 @@ fn cmd_forward_check(args: &[String]) -> Result<ExitCode, String> {
     let mut port: Option<u16> = None;
     let mut ttl_secs: Option<u64> = None;
     let mut egress: Option<EgressTier> = None;
+    let mut state_dir: Option<PathBuf> = None;
     let mut as_json = false;
 
     let mut i = 0usize;
@@ -226,6 +240,10 @@ fn cmd_forward_check(args: &[String]) -> Result<ExitCode, String> {
                 next_flag(args, &mut i, "--host-id")?.to_owned(),
                 "--host-id",
             )?,
+            "--state-dir" => {
+                let raw = next_flag(args, &mut i, "--state-dir")?;
+                set_once(&mut state_dir, parse_state_dir_flag(raw)?, "--state-dir")?;
+            }
             "--zone" => set_once(
                 &mut zone_domain,
                 next_flag(args, &mut i, "--zone")?.to_owned(),
@@ -331,23 +349,140 @@ fn cmd_forward_check(args: &[String]) -> Result<ExitCode, String> {
     RemoteForwardRegistry::validate_no_metadata_leak(&lease.fqdn, &[host_id.as_str()])
         .map_err(|e| e.to_string())?;
 
+    let forward_uuid_hex = hex_encode(&lease.forward_uuid);
+    let persisted = state_dir.is_some();
+    let active_count = if let Some(ref dir) = state_dir {
+        let mut store = ForwardLeaseStore::load_state_dir(dir).map_err(|e| e.to_string())?;
+        let _ = store
+            .record_lease(&lease, now_ns)
+            .map_err(|e| e.to_string())?;
+        store.save_state_dir(dir).map_err(|e| e.to_string())?;
+        store.active_count(now_ns)
+    } else {
+        1
+    };
+
     if as_json {
         // Never print `cookie_token_hex` on stdout.
         println!(
             "{}",
             serde_json::json!({
+                "forward_uuid_hex": forward_uuid_hex,
                 "host_id": lease.host_id,
                 "local_port": lease.local_port,
                 "opaque_label": lease.opaque_label,
                 "fqdn": lease.fqdn,
                 "https_origin": lease.https_origin,
                 "expires_ns": lease.expires_ns,
+                "persisted": persisted,
+                "active_count": active_count,
             })
         );
     } else {
         println!(
-            "srx-remote forward-check: host={} port={} origin={} expires_ns={}",
-            lease.host_id, lease.local_port, lease.https_origin, lease.expires_ns
+            "srx-remote forward-check: id={} host={} port={} origin={} expires_ns={} persisted={} active={}",
+            forward_uuid_hex,
+            lease.host_id,
+            lease.local_port,
+            lease.https_origin,
+            lease.expires_ns,
+            persisted,
+            active_count
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_forward_list(args: &[String]) -> Result<ExitCode, String> {
+    let mut state_dir: Option<PathBuf> = None;
+    let mut as_json = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--state-dir" => {
+                let raw = next_flag(args, &mut i, "--state-dir")?;
+                set_once(&mut state_dir, parse_state_dir_flag(raw)?, "--state-dir")?;
+            }
+            "--json" => as_json = true,
+            other => return Err(format!("unknown forward-list option: {other}")),
+        }
+        i += 1;
+    }
+    let dir = state_dir.ok_or_else(|| "missing required --state-dir <path>".to_owned())?;
+    let store = ForwardLeaseStore::load_state_dir(&dir).map_err(|e| e.to_string())?;
+    let (active, expired_count) = store.active_leases(now_unix_ns());
+    if as_json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "active_count": active.len(),
+                "expired_count": expired_count,
+                "leases": active,
+            })
+        );
+    } else {
+        println!(
+            "srx-remote forward-list: active={} expired={}",
+            active.len(),
+            expired_count
+        );
+        for lease in &active {
+            println!(
+                "  {} {} -> {}:{} (expires_ns={})",
+                lease.forward_uuid_hex,
+                lease.https_origin,
+                lease.host_id,
+                lease.local_port,
+                lease.expires_ns
+            );
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_forward_revoke(args: &[String]) -> Result<ExitCode, String> {
+    let mut state_dir: Option<PathBuf> = None;
+    let mut lease_id: Option<String> = None;
+    let mut as_json = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--state-dir" => {
+                let raw = next_flag(args, &mut i, "--state-dir")?;
+                set_once(&mut state_dir, parse_state_dir_flag(raw)?, "--state-dir")?;
+            }
+            "--id" => set_once(
+                &mut lease_id,
+                next_flag(args, &mut i, "--id")?.to_owned(),
+                "--id",
+            )?,
+            "--json" => as_json = true,
+            other => return Err(format!("unknown forward-revoke option: {other}")),
+        }
+        i += 1;
+    }
+    let dir = state_dir.ok_or_else(|| "missing required --state-dir <path>".to_owned())?;
+    let id = lease_id.ok_or_else(|| "missing required --id <uuid_hex|fqdn>".to_owned())?;
+    let mut store = ForwardLeaseStore::load_state_dir(&dir).map_err(|e| e.to_string())?;
+    let Some(removed) = store.revoke(&id).map_err(|e| e.to_string())? else {
+        return Err(format!("forward lease not found: '{id}'"));
+    };
+    store.save_state_dir(&dir).map_err(|e| e.to_string())?;
+    let remaining_count = store.active_count(now_unix_ns());
+    if as_json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "revoked": true,
+                "forward_uuid_hex": removed.forward_uuid_hex,
+                "fqdn": removed.fqdn,
+                "remaining_count": remaining_count,
+            })
+        );
+    } else {
+        println!(
+            "srx-remote forward-revoke: revoked={} fqdn={} remaining={}",
+            removed.forward_uuid_hex, removed.fqdn, remaining_count
         );
     }
     Ok(ExitCode::SUCCESS)
@@ -366,8 +501,10 @@ fn main() -> ExitCode {
         }
         Some("env-sync") => cmd_env_sync(&args[1..]),
         Some("forward-check") => cmd_forward_check(&args[1..]),
+        Some("forward-list") => cmd_forward_list(&args[1..]),
+        Some("forward-revoke") => cmd_forward_revoke(&args[1..]),
         Some(other) => Err(format!(
-            "unknown subcommand '{other}'; expected env-sync or forward-check"
+            "unknown subcommand '{other}'; expected env-sync, forward-check, forward-list, or forward-revoke"
         )),
     };
     match res {
