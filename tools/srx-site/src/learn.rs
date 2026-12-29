@@ -439,7 +439,7 @@ pub fn render_games_arcade(
 <h1>Interactive Sharbh Simulators</h1>\n\
 <p class=\"lead\">Operate a live Cedar Firewall Console, 6-stage Token Compressor, 3-axis Trishula Control Deck, CAS <code>/undo</code> Time-Machine, Swarm Refinery, and Voice Guard across <strong>{total_rounds} rounds</strong>. M20 WebGL2 arcades add a 3D runway, lane portals, focus ring, clutch parry, shader dither, and instant <code>R</code> restart.</p>\n{}\
 <section class=\"trinity-arcades\">\n\
-<div class=\"section-head\"><div><div class=\"eyebrow\">SHARBH VYUHA 3D WEBGL2 ARCADES</div><h2>Play Across All Four Repositories</h2></div></div>\n\
+<div class=\"section-head\"><div><div class=\"eyebrow\">TANTRH 3D WEBGL2 ARCADES</div><h2>Play Across All Four Repositories</h2></div></div>\n\
 <div class=\"grid grid-3\">\n\
 <a class=\"card-link\" href=\"{}\"><div><div class=\"eyebrow\">SHARBH ADE &middot; sr / srx</div><h3>6 Dedicated 3D Games</h3><p class=\"muted\">Play CEDAR: BREACH, UNDO: REWIND, TOKENS: CRUSH, LATTICE: TRISHULA, SWARM: REFINERY, and VOICE: GUARD inside one scoped WebGL2 engine.</p></div><span class=\"card-foot\">Launch CEDAR: BREACH {}</span></a>\n\
 <a class=\"card-link\" href=\"https://shulni.dev/learn/\" rel=\"noopener noreferrer\" target=\"_blank\"><div><div class=\"eyebrow\">SHULNI COMPILER &middot; sn / .sn</div><h3>6 Shulni Compiler Games</h3><p class=\"muted\">Play EFFECT: BREAKER, ARENA: FLOOR, SECRET: OPAQUE, CAS: LEASE, C11: STRICT, and PQC: XWING across the Shulni arcade hub.</p></div><span class=\"card-foot\">shulni.dev/learn/ {}</span></a>\n\
@@ -634,8 +634,8 @@ pub fn render_learn_hub(
     ));
     html.push_str(&format!(
         "<div class=\"section-head\"><div><div class=\"eyebrow\">HANDS-ON SIMULATORS</div><h2>Interactive Games Arcade</h2></div><a class=\"btn\" href=\"{}\">Open Arcade {}</a></div>\n{}\
-<section class=\"card\" aria-label=\"Vyuha Learning Portals\">\n\
-<div class=\"eyebrow\">{} VYUHA LEARNING PORTALS</div>\n\
+<section class=\"card\" aria-label=\"Tantrh Learning Portals\">\n\
+<div class=\"eyebrow\">{} TANTRH LEARNING PORTALS</div>\n\
 <h2>Sibling Repositories</h2>\n\
 <p class=\"muted\">Explore onboarding docs and labs for the GUI toolkit, systems language, and agentic OS.</p>\n\
 <p class=\"btn-row\">\
@@ -862,69 +862,69 @@ pub fn render_play_hub(
         icon("arrow-right"),
     );
     let tantrh_td_triad = format!(
-        "<section class=\"card\" aria-label=\"Vyuha 3D Tower Defense Quartet\">\n\
+        "<section class=\"card\" aria-label=\"Tantrh 3D Tower Defense Quartet\">\n\
 <div class=\"eyebrow\"><span class=\"status-pill status-pill--info\">Interactive Concept Trainer &middot; Not a Runtime Benchmark</span> &middot; Act-2 &lt;= 10% Footer</div>\n\
-<h2>Vyuha 3D Tower Defense Quartet</h2>\n\
+<h2>Tantrh 3D Tower Defense Quartet</h2>\n\
 <p class=\"muted\">Explore thirty clean-room WebGL2 game genres (120 games) across Sharbh, Shulni, Prangri, and Mandrh. Each game runs behind its own route-scoped CSP airlock.</p>\n\
-<div class=\"eyebrow\">VYUHA 3D RUNNER QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D RUNNER QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Metro Rail (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/forge/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Runner (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/skyrail/\" rel=\"noopener noreferrer\" target=\"_blank\">Skyrail (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/ridge/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Ridge (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D MATCH-3 QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D MATCH-3 QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Obsidian Vault (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/crucible/\" rel=\"noopener noreferrer\" target=\"_blank\">Crucible Match (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prism/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Match (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/vault/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Vault (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D BRICK-BREAKER QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D BRICK-BREAKER QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Vault Breaker (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/anvil/\" rel=\"noopener noreferrer\" target=\"_blank\">Anvil Breaker (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/shatter/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Shatter (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/breaker/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Breaker (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D TOWER DEFENSE QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D TOWER DEFENSE QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Bastion (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/citadel/\" rel=\"noopener noreferrer\" target=\"_blank\">Alloy Citadel (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/beacon/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Beacon (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/summit/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Bastion (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D TACTICAL PINBALL QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D TACTICAL PINBALL QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Pinball (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/piston/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Piston (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/ricochet/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Ricochet (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/latch/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Latch (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D DRIFT RACER QUARTET</div>\
+<div class=\"eyebrow\">TANTRH 3D DRIFT RACER QUARTET</div>\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Drift (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/turbo/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Turbo (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/apex/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Apex (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/vector/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Vector (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D SPACE RAIL-SHOOTER QUARTET</div>\
+<div class=\"eyebrow\">TANTRH 3D SPACE RAIL-SHOOTER QUARTET</div>\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Vanguard (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/starforge/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Nova (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/pulsar/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Pulsar (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/sentinel/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Sentinel (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D MINI-GOLF QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D MINI-GOLF QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Green (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagputt/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Putt (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismputt/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Putt (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/green/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Green (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D BILLIARDS QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D BILLIARDS QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Cue (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagcue/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Cue (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismcue/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Cue (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/cue/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Cue (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D BOWLING QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D BOWLING QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Bowl (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagbowl/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Bowl (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismbowl/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Bowl (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/bowl/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Bowl (Mandrh) {}</a></p>\
-<div class=\"eyebrow\">VYUHA 3D AIR HOCKEY QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D AIR HOCKEY QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Rink (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slaghockey/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Rink (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismrink/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Rink (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/rink/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Rink (Mandrh) {}</a></p>\
-<div class=\"eyebrow\">VYUHA 3D BLOCK-STACKER QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D BLOCK-STACKER QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Stack (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagstack/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Stack (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismstack/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Stack (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/stack/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Stack (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D NEON MAZE QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D NEON MAZE QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Maze (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagmaze/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Maze (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismmaze/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Maze (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/maze/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Maze (Mandrh) {}</a></p>\
-<div class=\"eyebrow\">VYUHA 3D LIGHT-CYCLES QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D LIGHT-CYCLES QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Cycle (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagcycle/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Cycle (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismcycle/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Cycle (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/cycle/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Cycle (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D MARBLE SKY-RUN QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D MARBLE SKY-RUN QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Roll (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagroll/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Roll (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismroll/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Roll (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/roll/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Roll (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D NEON LANE-HOPPER QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D NEON LANE-HOPPER QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Cross (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagcross/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Cross (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismcross/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Cross (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/cross/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Cross (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D NEON TANK ARENA QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D NEON TANK ARENA QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Tank (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagtank/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Tank (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismtank/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Tank (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/tank/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Tank (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D NEON ISO-PYRAMID QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D NEON ISO-PYRAMID QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Hop (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slaghop/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Hop (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismhop/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Hop (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/hop/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Hop (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D FORMATION INVADERS QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D FORMATION INVADERS QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Invade (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slaginvade/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Invade (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prisminvade/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Invade (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/invade/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Invade (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D GRID BOMBER QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D GRID BOMBER QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Bomber (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagbomber/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Bomber (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismbomber/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Bomber (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/bomber/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Bomber (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D METEOR FIELD QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D METEOR FIELD QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Meteor (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagmeteor/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Meteor (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismmeteor/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Meteor (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/meteor/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Meteor (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D SKY SHIELD QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D SKY SHIELD QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Missile (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagmissile/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Missile (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismmissile/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Missile (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/missile/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Missile (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D LUNAR LANDER QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D LUNAR LANDER QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Lander (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slaglander/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Lander (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismlander/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Lander (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/lander/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Lander (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D FUNGAL VIPER QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D FUNGAL VIPER QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Viper (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagviper/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Viper (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismviper/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Viper (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/viper/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Viper (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D WEB VORTEX QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D WEB VORTEX QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Vortex (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagvortex/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Vortex (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismvortex/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Vortex (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/vortex/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Vortex (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D SUBTERRANEAN DIG QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D SUBTERRANEAN DIG QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Dig (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagdig/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Dig (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismdig/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Dig (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/dig/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Dig (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D HORIZON DEFENDER QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D HORIZON DEFENDER QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Defend (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagdefend/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Defend (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismdefend/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Defend (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/defend/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Defend (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D SKY JOUST QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D SKY JOUST QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Joust (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagjoust/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Joust (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismjoust/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Joust (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/joust/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Joust (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D GIRDER CLIMB QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D GIRDER CLIMB QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Climb (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagclimb/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Climb (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismclimb/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Climb (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/climb/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Climb (Mandrh) {}</a></p>\n\
-<div class=\"eyebrow\">VYUHA 3D ARENA BLITZ QUARTET</div>\n\
+<div class=\"eyebrow\">TANTRH 3D ARENA BLITZ QUARTET</div>\n\
 <p class=\"btn-row\"><a class=\"btn\" href=\"{}\">Cyber Blitz (Sharbh) {}</a> <a class=\"btn\" href=\"https://shulni.dev/learn/slagblitz/\" rel=\"noopener noreferrer\" target=\"_blank\">Forge Blitz (Shulni) {}</a> <a class=\"btn\" href=\"https://prangri.dev/play/prismblitz/\" rel=\"noopener noreferrer\" target=\"_blank\">Prism Blitz (Prangri) {}</a> <a class=\"btn\" href=\"https://mandrh.dev/play/blitz/\" rel=\"noopener noreferrer\" target=\"_blank\">Summit Blitz (Mandrh) {}</a></p>\n\
 </section>\n",
         href("/learn/play/metro/"),

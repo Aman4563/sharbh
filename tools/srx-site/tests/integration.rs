@@ -6460,14 +6460,14 @@ fn benchmarks_cagebench_v003_and_receipt_panel() {
     }
     let play_html = fs::read_to_string(out_default.join("learn/play/index.html"))
         .unwrap_or_else(|e| panic!("read learn/play: {e}"));
-    assert!(play_html.contains("Vyuha 3D Tower Defense Quartet"));
+    assert!(play_html.contains("Tantrh 3D Tower Defense Quartet"));
     assert!(play_html.contains("https://shulni.dev/learn/citadel/"));
     assert!(play_html.contains("https://prangri.dev/play/beacon/"));
     assert!(play_html.contains("https://mandrh.dev/play/ridge/"));
     assert!(play_html.contains("https://mandrh.dev/play/vault/"));
     assert!(play_html.contains("https://mandrh.dev/play/breaker/"));
     assert!(play_html.contains("https://mandrh.dev/play/summit/"));
-    assert!(play_html.contains("VYUHA 3D TACTICAL PINBALL QUARTET"));
+    assert!(play_html.contains("TANTRH 3D TACTICAL PINBALL QUARTET"));
     assert!(play_html.contains("https://shulni.dev/learn/piston/"));
     assert!(play_html.contains("https://prangri.dev/play/ricochet/"));
     assert!(play_html.contains("https://mandrh.dev/play/latch/"));

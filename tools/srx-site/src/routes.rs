@@ -5695,7 +5695,7 @@ fn render_learn_katas(target: SiteTarget, data: &SiteData, resolver: &UrlResolve
 
 fn render_tantrh_cross_links() -> &'static str {
     "<section id=\"tantrh-portals\">\n\
-<h2>Vyuha Reference and Search Portals</h2>\n\
+<h2>Tantrh Reference and Search Portals</h2>\n\
 <ul>\n\
 <li><a href=\"https://shulni.dev/reference/\" rel=\"noopener noreferrer\" target=\"_blank\">Shulni Reference</a> &middot; <a href=\"https://shulni.dev/docs/search/\" rel=\"noopener noreferrer\" target=\"_blank\">Shulni Search</a></li>\n\
 <li><a href=\"https://prangri.dev/reference/\" rel=\"noopener noreferrer\" target=\"_blank\">Prangri Reference</a> &middot; <a href=\"https://prangri.dev/docs/search/\" rel=\"noopener noreferrer\" target=\"_blank\">Prangri Search</a></li>\n\
