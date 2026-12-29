@@ -807,15 +807,7 @@ pub struct PluginScmOverlay {
 }
 
 fn is_forbidden_overlay_char(ch: char) -> bool {
-    ch == '\0'
-        || matches!(
-            ch,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{FEFF}'
-        )
+    ch == '\0' || srx_proto::is_invisible_format(ch)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1138,5 +1130,26 @@ mod overlay_tests {
             PluginScmOverlay::parse(&oversized),
             Err(ScmOverlayError::TooLarge { .. })
         ));
+    }
+
+    #[test]
+    fn adr0034_tokens_overlay_guard_covers_fillers_and_tag_chars() {
+        for ch in [
+            '\0',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                is_forbidden_overlay_char(ch),
+                "tokens overlay guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_forbidden_overlay_char('a'));
+        assert!(!is_forbidden_overlay_char('\n'));
     }
 }

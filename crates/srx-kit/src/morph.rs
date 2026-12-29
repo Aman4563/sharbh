@@ -1692,21 +1692,7 @@ pub struct UserSurfaceConfig {
 }
 
 fn has_control_or_bidi(s: &str) -> bool {
-    s.chars().any(|c| {
-        c.is_control()
-            || matches!(
-                c,
-                '\u{00AD}'
-                    | '\u{061C}'
-                    | '\u{200B}'..='\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2028}'..='\u{2029}'
-                    | '\u{2060}'..='\u{2064}'
-                    | '\u{2066}'..='\u{2069}'
-                    | '\u{FEFF}'
-                    | '\u{E0000}'..='\u{E007F}'
-            )
-    })
+    s.chars().any(srx_proto::is_invisible_or_control)
 }
 
 fn parse_backdrop_mode_loose(raw: &str) -> Option<BackdropMode> {
@@ -3892,5 +3878,13 @@ mod fidelity_kernel_tests {
             FidelityProfile::Flat
         );
         assert_eq!(eng_ov.last_clamp_reason(), Some(ClampReason::VramPressure));
+    }
+
+    #[test]
+    fn adr0034_morph_guard_rejects_fillers_and_interlinear() {
+        assert!(has_control_or_bidi("a\u{3164}b"));
+        assert!(has_control_or_bidi("a\u{FFA0}b"));
+        assert!(has_control_or_bidi("a\u{FFF9}b"));
+        assert!(!has_control_or_bidi("auto"));
     }
 }

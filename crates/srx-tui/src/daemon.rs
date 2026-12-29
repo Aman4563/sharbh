@@ -5002,19 +5002,7 @@ impl DaemonBridge {
 #[cfg(unix)]
 fn sanitize_market_text(raw: &str) -> String {
     raw.chars()
-        .filter(|&c| {
-            !c.is_control()
-                && !matches!(
-                    c,
-                    '\u{00AD}'
-                        | '\u{061C}'
-                        | '\u{200B}'..='\u{200F}'
-                        | '\u{2028}'..='\u{2029}'
-                        | '\u{202A}'..='\u{202E}'
-                        | '\u{2060}'..='\u{2069}'
-                        | '\u{FEFF}'
-                )
-        })
+        .filter(|&c| !srx_proto::is_invisible_or_control(c))
         .collect()
 }
 
@@ -6433,5 +6421,14 @@ mod approval_binding_tests {
         stop.store(true, Ordering::Release);
         let _ = handle.join();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn adr0034_tui_daemon_sanitize_market_text_strips_fillers_and_tag_chars() {
+        assert_eq!(
+            sanitize_market_text("ok\u{034F}\u{180E}\u{3164}\u{FFA0}\u{FFF9}\u{202E}\u{E0061}txt"),
+            "oktxt"
+        );
     }
 }

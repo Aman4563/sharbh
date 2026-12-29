@@ -1482,16 +1482,7 @@ const PTC_REPLY_CHANNEL_CAP: usize = 4;
 const MAX_PTC_CANCEL_REASON_BYTES: usize = 256;
 
 fn is_control_or_bidi(ch: char) -> bool {
-    ch.is_ascii_control()
-        || matches!(
-            ch,
-            '\u{200E}'
-                | '\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    srx_proto::is_invisible_or_control(ch)
 }
 
 fn sanitize_cancel_reason(raw: &str) -> String {
@@ -2308,5 +2299,29 @@ mod tests {
             assert!(validate_cwasm_cache_dir(&link).is_err());
             let _ = fs::remove_dir_all(&base);
         }
+    }
+
+    #[test]
+    fn adr0034_wasm_cancel_guard_rejects_fillers_and_c1_controls() {
+        for ch in [
+            '\u{0085}',
+            '\u{009B}',
+            '\u{180E}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                super::is_control_or_bidi(ch),
+                "wasm guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!super::is_control_or_bidi('a'));
+        assert_eq!(
+            super::sanitize_cancel_reason("stop\u{3164}\u{202E}\u{E0061}now"),
+            "stopnow"
+        );
     }
 }

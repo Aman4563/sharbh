@@ -40,18 +40,7 @@ pub struct AssuranceBannerViewModel {
 fn sanitize_banner_text(input: &str) -> String {
     input
         .chars()
-        .filter(|c| {
-            !c.is_control()
-                && !matches!(
-                    c,
-                    '\u{061C}'
-                        | '\u{200E}'
-                        | '\u{200F}'
-                        | '\u{202A}'..='\u{202E}'
-                        | '\u{2066}'..='\u{2069}'
-                        | '\u{E0000}'..='\u{E007F}'
-                )
-        })
+        .filter(|&c| !srx_proto::is_invisible_or_control(c))
         .collect()
 }
 
@@ -116,5 +105,13 @@ mod tests {
 
         let blocked = format_assurance_banner(AssuranceBannerTone::Blocked, "Secret found", None);
         assert_eq!(blocked.headline, "Blocked");
+    }
+
+    #[test]
+    fn adr0034_assurance_banner_strips_fillers_and_tag_chars() {
+        assert_eq!(
+            sanitize_banner_text("ok\u{00AD}\u{180E}\u{3164}\u{FFA0}\u{202E}\u{E0061}txt"),
+            "oktxt"
+        );
     }
 }

@@ -61,27 +61,12 @@ const MAX_CLI_DEPTH: usize = 8;
 const MAX_CLI_VISITED_ENTRIES: usize = 16_384;
 const MAX_CLI_SPDX: usize = 512;
 
-fn is_bidi_or_tag(c: char) -> bool {
-    matches!(
-        c,
-        '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{200E}'
-            | '\u{200F}'
-            | '\u{061C}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
-}
-
 fn is_safe_cli_rel_path(raw: &str) -> bool {
     !raw.trim().is_empty()
         && !raw.starts_with('/')
         && !raw.starts_with('\\')
         && !raw.split(['/', '\\']).any(|seg| seg == "..")
-        && !raw
-            .chars()
-            .any(|c| c == '\0' || c.is_control() || is_bidi_or_tag(c))
+        && !raw.chars().any(srx_proto::is_invisible_or_control)
 }
 
 fn print_help() {
@@ -4661,5 +4646,18 @@ mod batch_af_tests {
         assert_eq!(parsed.killed_mutants, 1);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn adr0034_verify_cli_rel_path_rejects_fillers_and_tag_chars() {
+        for bad in [
+            "src/\u{3164}lib.rs",
+            "src/\u{FFA0}lib.rs",
+            "src/\u{E0001}lib.rs",
+            "src/\u{202E}lib.rs",
+        ] {
+            assert!(!is_safe_cli_rel_path(bad), "expected reject for {bad:?}");
+        }
+        assert!(is_safe_cli_rel_path("src/lib.rs"));
     }
 }

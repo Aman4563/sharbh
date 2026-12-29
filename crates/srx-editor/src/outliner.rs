@@ -303,18 +303,7 @@ pub fn normalize_page_slug(raw: &str) -> Result<String, OutlinerError> {
     if trimmed.is_empty() {
         return Err(OutlinerError::EmptySlug);
     }
-    if trimmed.chars().any(|c| {
-        c.is_control()
-            || matches!(
-                c,
-                '\u{061C}'
-                    | '\u{200B}'..='\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2066}'..='\u{2069}'
-                    | '\u{FEFF}'
-                    | '\u{E0000}'..='\u{E007F}'
-            )
-    }) {
+    if trimmed.chars().any(srx_proto::is_invisible_or_control) {
         return Err(OutlinerError::InvalidSlugChars);
     }
     if trimmed.contains('\\')
@@ -3642,5 +3631,22 @@ mod tests {
         assert!(rename_page_wikilinks_edit(doc, "OldPage", "oldpage").is_none());
         assert!(rename_page_wikilinks_edit(doc, "Missing", "NewPage").is_none());
         Ok(())
+    }
+
+    #[test]
+    fn adr0034_outliner_slug_rejects_fillers_and_separators() {
+        for bad in [
+            "a\u{3164}b",
+            "a\u{FFA0}b",
+            "a\u{180E}b",
+            "a\u{2028}b",
+            "a\u{E0001}b",
+        ] {
+            assert_eq!(
+                normalize_page_slug(bad),
+                Err(OutlinerError::InvalidSlugChars),
+                "expected InvalidSlugChars for {bad:?}"
+            );
+        }
     }
 }

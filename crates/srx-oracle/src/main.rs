@@ -77,16 +77,7 @@ fn parse_hex_16(raw: &str) -> Result<[u8; 16], String> {
 }
 
 const fn is_forbidden_cli_invisible(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-            | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
-    )
+    srx_proto::is_invisible_format(ch)
 }
 
 fn sanitize_cli_err(raw: &str) -> String {
@@ -972,5 +963,26 @@ mod tests {
         assert!(validate_db_path_syntax(Path::new("oracle\u{E0041}.db")).is_err());
         assert!(validate_db_path_syntax(Path::new("oracle\u{200B}.db")).is_err());
         assert!(validate_db_path_syntax(Path::new("/tmp/srx-oracle.db")).is_ok());
+    }
+
+    #[test]
+    fn adr0034_oracle_cli_invisible_guard_covers_fillers_and_separators() {
+        for ch in [
+            '\u{034F}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                is_forbidden_cli_invisible(ch),
+                "oracle cli guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!is_forbidden_cli_invisible('a'));
+        assert!(!is_forbidden_cli_invisible('\n'));
     }
 }
