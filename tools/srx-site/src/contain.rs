@@ -15,7 +15,7 @@ fn sanitize_dom_token(raw: &str, fallback: &str) -> String {
     }
 }
 
-fn safe_href(raw: &str) -> String {
+pub(crate) fn safe_href(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed.contains('\\')

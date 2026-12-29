@@ -33,9 +33,17 @@ impl Vec3 {
     }
 
     pub fn normalize(self) -> Self {
-        let len = (self.dot(self)).sqrt();
-        if len > 1e-6 {
-            Self::new(self.x / len, self.y / len, self.z / len)
+        if !self.x.is_finite() || !self.y.is_finite() || !self.z.is_finite() {
+            return Self::new(0.0, 1.0, 0.0);
+        }
+        let max_abs = self.x.abs().max(self.y.abs()).max(self.z.abs());
+        if max_abs <= 1e-30 {
+            return Self::new(0.0, 1.0, 0.0);
+        }
+        let scaled = Self::new(self.x / max_abs, self.y / max_abs, self.z / max_abs);
+        let len = scaled.dot(scaled).sqrt();
+        if len > 1e-6 && len.is_finite() {
+            Self::new(scaled.x / len, scaled.y / len, scaled.z / len)
         } else {
             Self::new(0.0, 1.0, 0.0)
         }
@@ -108,10 +116,30 @@ impl Mat4 {
     }
 
     pub fn perspective(fov_y_rad: f32, aspect: f32, near: f32, far: f32) -> Self {
-        let f = 1.0 / (fov_y_rad * 0.5).tan();
-        let nf = 1.0 / (near - far);
+        let fov = if fov_y_rad.is_finite() {
+            fov_y_rad.clamp(0.05, std::f32::consts::PI - 0.05)
+        } else {
+            std::f32::consts::FRAC_PI_3
+        };
+        let safe_aspect = if aspect.is_finite() && aspect > 0.0 {
+            aspect.max(0.1)
+        } else {
+            1.0
+        };
+        let safe_near = if near.is_finite() && near > 0.0 {
+            near.max(1e-4)
+        } else {
+            0.1
+        };
+        let safe_far = if far.is_finite() && far > safe_near + 1e-4 {
+            far
+        } else {
+            safe_near + 100.0
+        };
+        let f = 1.0 / (fov * 0.5).tan();
+        let nf = 1.0 / (safe_near - safe_far);
         Self([
-            f / aspect.max(0.1),
+            f / safe_aspect,
             0.0,
             0.0,
             0.0,
@@ -121,18 +149,43 @@ impl Mat4 {
             0.0,
             0.0,
             0.0,
-            (far + near) * nf,
+            (safe_far + safe_near) * nf,
             -1.0,
             0.0,
             0.0,
-            2.0 * far * near * nf,
+            2.0 * safe_far * safe_near * nf,
             0.0,
         ])
     }
 
     pub fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Self {
-        let f = target.delta(eye).normalize();
-        let s = f.cross(up).normalize();
+        let finite_or = |v: Vec3, fb: Vec3| {
+            if v.x.is_finite() && v.y.is_finite() && v.z.is_finite() {
+                v
+            } else {
+                fb
+            }
+        };
+        let safe_eye = finite_or(eye, Vec3::default());
+        let safe_target = finite_or(target, Vec3::new(0.0, 0.0, -1.0));
+        let safe_up = finite_or(up, Vec3::new(0.0, 1.0, 0.0));
+        let raw_dir = safe_target.delta(safe_eye);
+        let f = if raw_dir.x.abs().max(raw_dir.y.abs()).max(raw_dir.z.abs()) <= 1e-30 {
+            Vec3::new(0.0, 0.0, -1.0)
+        } else {
+            raw_dir.normalize()
+        };
+        let raw_side = f.cross(safe_up);
+        let s = if raw_side.x.abs().max(raw_side.y.abs()).max(raw_side.z.abs()) <= 1e-6 {
+            let fallback_up = if f.y.abs() < 0.9 {
+                Vec3::new(0.0, 1.0, 0.0)
+            } else {
+                Vec3::new(1.0, 0.0, 0.0)
+            };
+            f.cross(fallback_up).normalize()
+        } else {
+            raw_side.normalize()
+        };
         let u = s.cross(f);
         Self([
             s.x,
@@ -147,9 +200,9 @@ impl Mat4 {
             u.z,
             -f.z,
             0.0,
-            -s.dot(eye),
-            -u.dot(eye),
-            f.dot(eye),
+            -s.dot(safe_eye),
+            -u.dot(safe_eye),
+            f.dot(safe_eye),
             1.0,
         ])
     }
@@ -262,4 +315,60 @@ pub fn simulate_deutan(rgb: [u8; 3]) -> [u8; 3] {
         (s * 255.0).round().clamp(0.0, 255.0) as u8
     };
     [enc(dr), enc(dg), enc(db)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_perspective_and_look_at_guard_non_finite_and_degenerate_inputs() {
+        let huge = Vec3::new(1e20, 0.0, 0.0).normalize();
+        assert!((huge.x - 1.0).abs() < 1e-5 && huge.y == 0.0 && huge.z == 0.0);
+        assert_eq!(
+            Vec3::new(f32::NAN, 1.0, 0.0).normalize(),
+            Vec3::new(0.0, 1.0, 0.0)
+        );
+        assert_eq!(
+            Vec3::new(f32::INFINITY, 0.0, 0.0).normalize(),
+            Vec3::new(0.0, 1.0, 0.0)
+        );
+        assert_eq!(Vec3::default().normalize(), Vec3::new(0.0, 1.0, 0.0));
+
+        for (fov, aspect, near, far) in [
+            (0.0, 1.0, 0.1, 10.0),
+            (std::f32::consts::PI, 1.0, 0.1, 10.0),
+            (f32::NAN, f32::NAN, f32::NAN, f32::NAN),
+            (f32::INFINITY, -2.0, 5.0, 5.0),
+        ] {
+            let m = Mat4::perspective(fov, aspect, near, far);
+            assert!(
+                m.0.iter().all(|v| v.is_finite()),
+                "non-finite perspective: {:?}",
+                m.0
+            );
+        }
+
+        let collinear = Mat4::look_at(
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(0.0, 1.0, 0.0),
+        );
+        assert!(collinear.0.iter().all(|v| v.is_finite()));
+        assert!(collinear.0[0].abs() > 0.5 || collinear.0[8].abs() > 0.5);
+
+        let same = Mat4::look_at(
+            Vec3::new(1.0, 2.0, 3.0),
+            Vec3::new(1.0, 2.0, 3.0),
+            Vec3::new(0.0, 1.0, 0.0),
+        );
+        assert!(same.0.iter().all(|v| v.is_finite()));
+
+        let nan_view = Mat4::look_at(
+            Vec3::new(f32::NAN, 0.0, 0.0),
+            Vec3::new(0.0, f32::INFINITY, 0.0),
+            Vec3::new(0.0, 0.0, f32::NAN),
+        );
+        assert!(nan_view.0.iter().all(|v| v.is_finite()));
+    }
 }

@@ -1,6 +1,6 @@
 //! Zero-JS interactive `/showcase/` Morph Fidelity playground and Three-Zone Optical Graph demo.
 
-use crate::markdown::html_escape;
+use crate::contain::safe_href;
 use crate::routes::UrlResolver;
 
 /// Renders the `/showcase/` page demonstrating `F0`–`F5`, Three-Zone contrast locks, and VRR pacing.
@@ -15,16 +15,16 @@ pub fn render_showcase_page(
     studio_href: Option<&str>,
     play_href: &str,
 ) -> String {
-    let morph_doc = html_escape(morph_doc_href);
-    let adr = html_escape(adr_href);
-    let surfaces = html_escape(surfaces_href);
-    let contain = html_escape(contain_href);
-    let play = html_escape(play_href);
+    let morph_doc = safe_href(morph_doc_href);
+    let adr = safe_href(adr_href);
+    let surfaces = safe_href(surfaces_href);
+    let contain = safe_href(contain_href);
+    let play = safe_href(play_href);
     let replay_btn = replay_href
         .map(|u| {
             format!(
                 "<a class=\"btn\" href=\"{}\">Offline Receipt Verifier</a>\n",
-                html_escape(u)
+                safe_href(u)
             )
         })
         .unwrap_or_default();
@@ -32,7 +32,7 @@ pub fn render_showcase_page(
         .map(|u| {
             format!(
                 "<a class=\"btn\" href=\"{}\">Developer Proof Studio</a>\n",
-                html_escape(u)
+                safe_href(u)
             )
         })
         .unwrap_or_default();
@@ -126,4 +126,31 @@ pub fn render_showcase_page(
 <p class=\"muted\">Same zero-JS Layer A morph engine across <a href=\"https://sharbh.dev/\">sharbh.dev</a>, <a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev</a>, and <a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev</a>.</p>\n\
 </section>\n"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn showcase_sanitizes_disallowed_schemes_and_protocol_relative_hrefs() {
+        let resolver = UrlResolver::new("https://sharbh.dev", "/");
+        let html = render_showcase_page(
+            &resolver,
+            "javascript:alert(1)",
+            "data:text/html,<script>",
+            "vbscript:msgbox(1)",
+            "//evil.example/phish",
+            Some("/\\evil.example/replay"),
+            Some("java\u{200B}script:alert(2)"),
+            "https://sharbh.dev/play/",
+        );
+        assert!(!html.contains("javascript:"));
+        assert!(!html.contains("data:text/html"));
+        assert!(!html.contains("vbscript:"));
+        assert!(!html.contains("//evil.example"));
+        assert!(!html.contains("/\\evil.example"));
+        assert!(html.contains("href=\"#\""));
+        assert!(html.contains("href=\"https://sharbh.dev/play/\""));
+    }
 }
