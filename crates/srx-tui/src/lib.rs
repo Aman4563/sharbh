@@ -16,6 +16,7 @@ pub mod theme;
 pub mod widgets;
 pub mod widgets_batch3;
 pub mod widgets_batch4;
+pub mod widgets_batch5;
 pub mod workspace;
 pub mod zed;
 

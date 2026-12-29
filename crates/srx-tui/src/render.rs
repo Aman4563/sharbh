@@ -1001,6 +1001,22 @@ fn render_dag(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding)
         app.output_cap,
         app.morph_slider.active_profile,
     );
+    let view_seg = srx_kit::SegmentedControlModel::new(
+        1,
+        "View",
+        vec![
+            srx_kit::SegmentItem::new(1, "DagTree"),
+            srx_kit::SegmentItem::new(2, "Kanban"),
+        ],
+    )
+    .with_selected(usize::from(matches!(
+        app.plan_view_mode,
+        crate::PlanViewMode::Kanban
+    )));
+    lines.push(crate::widgets::render_segmented_control_line(
+        &view_seg,
+        &widget_theme,
+    ));
     let body_lines: Vec<Line<'_>> = match app.plan_view_mode {
         crate::PlanViewMode::DagTree => {
             if app.dag_lines.is_empty() {
@@ -1791,19 +1807,53 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                         .copied()
                         .unwrap_or("Subagents")
                 });
-            let lines = vec![
+            let safety_sealed = app.has_open_approval();
+            let kpi = srx_kit::KpiStatCardModel::new(
+                1,
+                "Subagents",
+                format!("{}/16", app.subagents.len()),
+                srx_kit::ToastSeverity::Info,
+            );
+            let active_model = app.scrub_text(&app.active_model);
+            let mut combo_opts = vec![
+                srx_kit::ActionItemModel::new(1, active_model.clone(), ""),
+                srx_kit::ActionItemModel::new(2, "claude-sonnet-4", ""),
+                srx_kit::ActionItemModel::new(3, "claude-opus-4", ""),
+            ];
+            combo_opts.dedup_by(|a, b| a.label == b.label);
+            let model_combo = srx_kit::ComboboxModel::new(1, "Model", "Select model", combo_opts)
+                .with_selected(0);
+            let tooltip = srx_kit::TooltipPopoverModel::new(
+                1,
+                "Aux Hint",
+                "Press /aux to cycle tabs.",
+                0,
+                0,
+                !safety_sealed,
+            );
+            let mut lines = vec![
                 Line::from(format!("Active Tab: {tab} (/aux to cycle)")),
+                crate::widgets::render_kpi_stat_card_line(&kpi, &widget_theme),
                 Line::from(format!(
-                    "Subagents: {}/16 | Attachments: {} | Model: {} ({})",
-                    app.subagents.len(),
+                    "Attachments: {} | Thinking: {}",
                     app.attachments.len(),
-                    app.scrub_text(&app.active_model),
                     app.scrub_text(&app.thinking_level)
                 )),
-                Line::from(
-                    "Tabs: Subagents | BackgroundTasks | Artifacts | FilesChanged | Terminals",
-                ),
             ];
+            lines.extend(crate::widgets::render_combobox_lines(
+                &model_combo,
+                4,
+                safety_sealed,
+                &widget_theme,
+            ));
+            lines.extend(crate::widgets::render_tooltip_popover_lines(
+                &tooltip,
+                safety_sealed,
+                &widget_theme,
+            ));
+            lines.push(Line::from(
+                "Tabs: Subagents | BackgroundTasks | Artifacts | FilesChanged | Terminals",
+            ));
             ("Auxiliary Pane (Esc to close)", lines)
         }
         crate::app::TuiOverlay::AskQuestion => {
@@ -2123,7 +2173,15 @@ fn render_report_modal(
             modal.kind, modal.surface
         )),
         Line::from(format!("Title: {}", app.scrub_text(&modal.title))),
-        Line::from(format!("Body: {}", app.scrub_text(&modal.body))),
+    ]);
+    let body_area = srx_kit::TextAreaModel::new(1, "Report Body", "(empty)")
+        .with_text(&app.scrub_text(&modal.body));
+    lines.extend(crate::widgets::render_text_area_lines(
+        &body_area,
+        4,
+        &widget_theme,
+    ));
+    lines.extend([
         Line::from(format!("body_sha256: {digest_line} ({confirm_label})")),
         Line::from(format!(
             "Redactions: paths={} secrets={} | Egress: {:?}",
@@ -2555,8 +2613,16 @@ pub(crate) fn format_tui_quota_header_badge(app: &TuiApp) -> Option<(String, boo
         .windows
         .iter()
         .find(|w| w.account_fp == fp && w.provider == prov && w.window_kind == "rolling_5h")
-        .or_else(|| q.windows.iter().find(|w| w.account_fp == fp && w.provider == prov))
-        .or_else(|| q.windows.iter().find(|w| w.account_fp == fp && w.window_kind == "rolling_5h"))
+        .or_else(|| {
+            q.windows
+                .iter()
+                .find(|w| w.account_fp == fp && w.provider == prov)
+        })
+        .or_else(|| {
+            q.windows
+                .iter()
+                .find(|w| w.account_fp == fp && w.window_kind == "rolling_5h")
+        })
         .or_else(|| q.windows.iter().find(|w| w.account_fp == fp));
     let label = matching.map_or(fp, |w| w.handle_label.as_str());
     let draining = matching.is_some_and(|w| w.draining) || q.draining_accounts > 0;
@@ -3892,5 +3958,47 @@ mod plugin_render_tests {
         let gate_text = buf_text(&terminal);
         assert!(gate_text.contains("Gate Summary"));
         assert!(gate_text.contains("[Eval] verdict:"));
+    }
+
+    #[test]
+    fn tui_views_wire_m3b_batch5_presenters() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.output_cap = OutputCapability::NoColor;
+        app.plan_view_mode = crate::PlanViewMode::DagTree;
+
+        let backend = TestBackend::new(96, 32);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let buf_text = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        let _ = terminal.draw(|f| render_dag(f, f.area(), &app, Padding::ZERO));
+        assert!(buf_text(&terminal).contains("[*DagTree*]"));
+
+        app.overlay = crate::app::TuiOverlay::AuxPane;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let aux_text = buf_text(&terminal);
+        assert!(aux_text.contains("Subagents:"));
+        assert!(aux_text.contains("Model:"));
+        assert!(aux_text.contains("Aux Hint"));
+
+        let mut modal = ReportComposerModal::open(
+            srx_proto::ReportKind::Bug,
+            srx_kernel::PathRedactionContext::default(),
+        );
+        modal.body = "line one\nline two".to_owned();
+        let _ = terminal.draw(|f| render_report_modal(f, f.area(), &app, &modal));
+        let report_text = buf_text(&terminal);
+        assert!(report_text.contains("Report Body"));
+        assert!(report_text.contains("line one"));
     }
 }
