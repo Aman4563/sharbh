@@ -2602,6 +2602,14 @@ object QuotaFormatting {
         return parts.joinToString(" · ")
     }
 
+    fun isWindowActivelyExhausted(w: QuotaWindowDto, nowNs: Long): Boolean {
+        val reset = w.resetAtNs
+        if (reset != null && reset <= nowNs) return false
+        val reqEmpty = w.remainingRequests == 0L && (w.limitRequests ?: 0L) > 0L
+        val tokEmpty = w.remainingTokens == 0L && (w.limitTokens ?: 0L) > 0L
+        return reqEmpty || tokEmpty
+    }
+
     fun poolExhaustionSummary(
         pool: PoolStatusDto,
         summary: QuotaSummaryDto?,
@@ -2616,29 +2624,56 @@ object QuotaFormatting {
         var earliestNs: Long? = null
 
         for (acct in pool.accounts) {
-            val acctWindows = summary?.windows?.filter { it.accountFp == acct.accountFp } ?: emptyList()
-            val anyEmpty = acctWindows.any { w ->
-                val reqEmpty = w.remainingRequests == 0L && (w.limitRequests ?: 0L) > 0L
-                val tokEmpty = w.remainingTokens == 0L && (w.limitTokens ?: 0L) > 0L
-                reqEmpty || tokEmpty
-            }
-            if ((acct.status == "active" || acct.status == "healthy") && !acct.draining && !anyEmpty) {
+            val acctWindows = summary?.windows?.filter {
+                it.accountFp == acct.accountFp && it.provider == acct.provider
+            } ?: emptyList()
+            val anyExhausted = acctWindows.any { isWindowActivelyExhausted(it, nowNs) }
+            val inFutureCooldown = (acct.cooldownUntilNs ?: Long.MIN_VALUE) > nowNs
+            if ((acct.status == "active" || acct.status == "healthy") &&
+                !acct.draining &&
+                !anyExhausted &&
+                !inFutureCooldown
+            ) {
                 return null
             }
-            when (acct.status) {
-                "quarantined" -> quarantined += 1
-                "cooldown" -> cooldown += 1
-                "reauth_required", "auth_expired" -> reauth += 1
-                else -> if (acct.draining) draining += 1 else exhausted += 1
+            val manualOnly = when (acct.status) {
+                "quarantined" -> {
+                    quarantined += 1
+                    true
+                }
+                "reauth_required", "auth_expired" -> {
+                    reauth += 1
+                    true
+                }
+                "cooldown" -> {
+                    cooldown += 1
+                    false
+                }
+                else -> if (inFutureCooldown) {
+                    cooldown += 1
+                    false
+                } else if (acct.draining) {
+                    draining += 1
+                    true
+                } else {
+                    exhausted += 1
+                    false
+                }
             }
-            val cd = acct.cooldownUntilNs
-            if (cd != null && cd > nowNs) {
-                earliestNs = if (earliestNs == null) cd else minOf(earliestNs, cd)
-            }
-            for (w in acctWindows) {
-                val reset = w.resetAtNs
-                if (reset != null && reset > nowNs) {
-                    earliestNs = if (earliestNs == null) reset else minOf(earliestNs, reset)
+            if (!manualOnly) {
+                var acctRecoveryNs: Long? = null
+                val cd = acct.cooldownUntilNs
+                if (cd != null && cd > nowNs) {
+                    acctRecoveryNs = if (acctRecoveryNs == null) cd else maxOf(acctRecoveryNs, cd)
+                }
+                for (w in acctWindows) {
+                    val reset = w.resetAtNs
+                    if (isWindowActivelyExhausted(w, nowNs) && reset != null && reset > nowNs) {
+                        acctRecoveryNs = if (acctRecoveryNs == null) reset else maxOf(acctRecoveryNs, reset)
+                    }
+                }
+                if (acctRecoveryNs != null) {
+                    earliestNs = if (earliestNs == null) acctRecoveryNs else minOf(earliestNs, acctRecoveryNs)
                 }
             }
         }

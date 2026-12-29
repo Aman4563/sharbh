@@ -2903,6 +2903,15 @@ public enum QuotaFormatting {
         return parts.joined(separator: " · ")
     }
 
+    public static func isWindowActivelyExhausted(_ w: QuotaWindowDto, nowNs: Int64) -> Bool {
+        if let reset = w.resetAtNs, reset <= nowNs {
+            return false
+        }
+        let reqEmpty = (w.remainingRequests == 0 && (w.limitRequests ?? 0) > 0)
+        let tokEmpty = (w.remainingTokens == 0 && (w.limitTokens ?? 0) > 0)
+        return reqEmpty || tokEmpty
+    }
+
     public static func poolExhaustionSummary(
         pool: PoolStatusDto,
         summary: QuotaSummaryDto?,
@@ -2919,32 +2928,52 @@ public enum QuotaFormatting {
         var earliestNs: Int64?
 
         for acct in pool.accounts {
-            let acctWindows = summary?.windows.filter { $0.accountFp == acct.accountFp } ?? []
-            let anyEmpty = acctWindows.contains { w in
-                let reqEmpty = (w.remainingRequests == 0 && (w.limitRequests ?? 0) > 0)
-                let tokEmpty = (w.remainingTokens == 0 && (w.limitTokens ?? 0) > 0)
-                return reqEmpty || tokEmpty
-            }
-            if (acct.status == "active" || acct.status == "healthy") && !acct.draining && !anyEmpty {
+            let acctWindows = summary?.windows.filter {
+                $0.accountFp == acct.accountFp && $0.provider == acct.provider
+            } ?? []
+            let anyExhausted = acctWindows.contains { isWindowActivelyExhausted($0, nowNs: nowNs) }
+            let inFutureCooldown = (acct.cooldownUntilNs ?? Int64.min) > nowNs
+            if (acct.status == "active" || acct.status == "healthy")
+                && !acct.draining
+                && !anyExhausted
+                && !inFutureCooldown {
                 return nil
             }
+            let manualOnly: Bool
             switch acct.status {
-            case "quarantined": quarantined += 1
-            case "cooldown": cooldown += 1
-            case "reauth_required", "auth_expired": reauth += 1
+            case "quarantined":
+                quarantined += 1
+                manualOnly = true
+            case "reauth_required", "auth_expired":
+                reauth += 1
+                manualOnly = true
+            case "cooldown":
+                cooldown += 1
+                manualOnly = false
             default:
-                if acct.draining {
+                if inFutureCooldown {
+                    cooldown += 1
+                    manualOnly = false
+                } else if acct.draining {
                     draining += 1
+                    manualOnly = true
                 } else {
                     exhausted += 1
+                    manualOnly = false
                 }
             }
-            if let cd = acct.cooldownUntilNs, cd > nowNs {
-                earliestNs = min(earliestNs ?? cd, cd)
-            }
-            for w in acctWindows {
-                if let reset = w.resetAtNs, reset > nowNs {
-                    earliestNs = min(earliestNs ?? reset, reset)
+            if !manualOnly {
+                var acctRecoveryNs: Int64?
+                if let cd = acct.cooldownUntilNs, cd > nowNs {
+                    acctRecoveryNs = max(acctRecoveryNs ?? cd, cd)
+                }
+                for w in acctWindows where isWindowActivelyExhausted(w, nowNs: nowNs) {
+                    if let reset = w.resetAtNs, reset > nowNs {
+                        acctRecoveryNs = max(acctRecoveryNs ?? reset, reset)
+                    }
+                }
+                if let rec = acctRecoveryNs {
+                    earliestNs = min(earliestNs ?? rec, rec)
                 }
             }
         }

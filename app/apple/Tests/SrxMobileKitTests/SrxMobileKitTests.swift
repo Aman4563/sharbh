@@ -1365,6 +1365,20 @@ final class SrxMobileKitTests: XCTestCase {
         let reauthExhausted = QuotaFormatting.poolExhaustionSummary(pool: reauthPool, summary: nil, nowNs: nowNs)
         XCTAssertTrue(reauthExhausted?.contains("1 re-auth") == true)
 
+        let expiredSummaryJson = """
+        {"quota_revision":7,"active_provider":"openai","active_account_fp":"a1b2c3d4e5f6","quarantined_accounts":0,"draining_accounts":0,"windows":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","window_kind":"rolling_5h","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":false,"limit_requests":100,"remaining_requests":0,"limit_tokens":1000,"remaining_tokens":0,"reset_at_ns":1000000000,"staleness_ms":10,"updated_ns":1000000000}]}
+        """.data(using: .utf8)!
+        let expiredSummary = try JSONDecoder().decode(QuotaSummaryDto.self, from: expiredSummaryJson)
+        XCTAssertNil(QuotaFormatting.poolExhaustionSummary(pool: healthyPool, summary: expiredSummary, nowNs: nowNs))
+
+        let quarantinedPoolJson = """
+        {"quota_revision":7,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"quarantined","draining":false,"reason_code":"policy","consecutive_faults":3,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000}]}
+        """.data(using: .utf8)!
+        let quarantinedPool = try JSONDecoder().decode(PoolStatusDto.self, from: quarantinedPoolJson)
+        let quarantinedExhausted = QuotaFormatting.poolExhaustionSummary(pool: quarantinedPool, summary: mixedSummary, nowNs: nowNs)
+        XCTAssertTrue(quarantinedExhausted?.contains("1 quarantined") == true)
+        XCTAssertFalse(quarantinedExhausted?.contains("earliest reset") == true)
+
         let rotPoolJson = """
         {"quota_revision":8,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"auth_expired","draining":false,"reason_code":null,"consecutive_faults":1,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000},{"account_fp":"bbbbbbbbbbbb","provider":"openai","handle_label":"backup","auth_kind":"oauth","trust_ring":"org_zdr","status":"healthy","draining":false,"reason_code":null,"consecutive_faults":0,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000}]}
         """.data(using: .utf8)!
