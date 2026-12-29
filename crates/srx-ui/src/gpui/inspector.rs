@@ -630,17 +630,16 @@ fn render_diff_body(
             .flex_row()
             .items_center()
             .flex_wrap()
-            .gap_2()
+            .gap_1()
             .child(
                 div()
                     .id("insp-diff-load")
                     .px_2()
                     .py_1()
                     .rounded(px(chip_r))
-                    .bg(rgba8(chrome.bg_elevated))
                     .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                     .text_xs()
-                    .text_color(rgba8(chrome.accent_primary))
+                    .text_color(rgba8(chrome.fg_secondary))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
                         let res = this
@@ -649,7 +648,7 @@ fn render_diff_body(
                         this.apply_action_status(res);
                         cx.notify();
                     }))
-                    .child("Refresh Diff"),
+                    .child("Refresh"),
             )
             .when(!kiosk, |el| {
                 let mode_label = match view.oc.settings.diff_mode {
@@ -663,7 +662,6 @@ fn render_diff_body(
                         .px_2()
                         .py_1()
                         .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_recessed))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_xs()
                         .text_color(rgba8(chrome.fg_secondary))
@@ -676,15 +674,14 @@ fn render_diff_body(
                 )
                 .child({
                     let multi_label = match view.shell.ide().multi_diff.layout {
-                        crate::ide::DiffViewLayout::SingleFile => "Single-File",
-                        crate::ide::DiffViewLayout::MultiFile => "Multi-File",
+                        crate::ide::DiffViewLayout::SingleFile => "Single",
+                        crate::ide::DiffViewLayout::MultiFile => "Multi",
                     };
                     div()
                         .id("insp-diff-multi")
                         .px_2()
                         .py_1()
                         .rounded(px(chip_r))
-                        .bg(rgba8(chrome.bg_recessed))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_xs()
                         .text_color(rgba8(chrome.fg_secondary))
@@ -703,11 +700,9 @@ fn render_diff_body(
                         .px_2()
                         .py_1()
                         .rounded(px(chip_r))
-                        .bg(rgba8(if view.oc.diff_comment_composer_open {
-                            chrome.bg_selection
-                        } else {
-                            chrome.bg_recessed
-                        }))
+                        .when(view.oc.diff_comment_composer_open, |b| {
+                            b.bg(rgba8(chrome.bg_selection))
+                        })
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_xs()
                         .text_color(rgba8(if view.oc.diff_comment_composer_open {
@@ -725,7 +720,7 @@ fn render_diff_body(
                             }
                             cx.notify();
                         }))
-                        .child("Add Comment"),
+                        .child("+ Comment"),
                 )
             })
             .when(high_cnt > 0, |el| {
@@ -2058,9 +2053,8 @@ fn render_agents_body(
                                     .text_color(rgba8(chrome.status_pass))
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        let res = this
-                                            .complete_run(rid_complete.clone())
-                                            .map(|_| ());
+                                        let res =
+                                            this.complete_run(rid_complete.clone()).map(|_| ());
                                         this.apply_action_status(res);
                                         cx.notify();
                                     }))
@@ -2076,9 +2070,7 @@ fn render_agents_body(
                                     .text_color(rgba8(chrome.accent_primary))
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        let res = this
-                                            .resume_run(rid_resume.clone())
-                                            .map(|_| ());
+                                        let res = this.resume_run(rid_resume.clone()).map(|_| ());
                                         this.apply_action_status(res);
                                         cx.notify();
                                     }))

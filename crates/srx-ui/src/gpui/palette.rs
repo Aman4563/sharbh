@@ -209,9 +209,9 @@ pub fn render_settings(
         .flex_shrink_0()
         .min_h_0()
         .overflow_y_scroll()
-        .gap_1()
+        .gap_0p5()
         .w(px(160.0))
-        .p_3()
+        .p_2()
         .border_r_1()
         .border_color(rgba8(border));
     for (sec, label) in sections {
@@ -220,8 +220,8 @@ pub fn render_settings(
             div()
                 .id(SharedString::from(format!("set-sec-{label}")))
                 .debug_selector(move || format!("set-sec-{label}"))
-                .px_3()
-                .py_2()
+                .px_2p5()
+                .py_1p5()
                 .rounded(px(card_r))
                 .when(active, |el| el.bg(rgba8(chrome.bg_selection)))
                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
@@ -4095,7 +4095,7 @@ pub fn render_settings(
             card_selector: Some("settings-card"),
             layout: ModalLayoutModel {
                 desired_w: 680,
-                desired_h: 440,
+                desired_h: 480,
                 margin_px: 16,
                 dismissible_by_scrim: true,
             },

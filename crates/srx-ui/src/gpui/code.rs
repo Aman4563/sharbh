@@ -259,7 +259,6 @@ pub fn render_code_pane(
             let line_edit_focused = view.active_input == InputTarget::EditorLine;
             let canvas_focused = view.active_input == InputTarget::EditorCanvas;
             let raw_crumbs = doc.breadcrumbs();
-            let breadcrumbs = raw_crumbs.join(" › ");
             let crumb_trail = srx_kit::CrumbTrailModel::new(
                 1,
                 "Editor Breadcrumbs",
@@ -341,7 +340,7 @@ pub fn render_code_pane(
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .child(format!("{breadcrumbs}  ·  {line_count} lines")),
+                                .child(format!("{line_count} lines")),
                         )
                         .when(lsp_diag_count > 0, |el| {
                             el.child(
