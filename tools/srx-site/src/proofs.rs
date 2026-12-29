@@ -1133,6 +1133,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Closes remaining ADR-0034 invisible-format guard gaps (36999e104), hardens v1/v2 DEK zero-key and X-Wing encapsulation guards (43a7bf589), implements Drop zeroization on MobileDtnSpoolQueue and ProximityDtnSpool (3ac005c21, 9c3aa3508), eliminates remote state-file TOCTOU/FIFO bypasses (bb3d9d749), and hardens srx init, MCP binary pinning, relay URLs, update signer, safe_href/Vec3/Mat4, and outliner/TUI/web parsers (026dbc40e..c1f336ab0).",
         local_cmd: "cargo test -p srx-mobile --lib",
     },
+    Act1ProofAnchor {
+        title: "Wave 111 (1,133 Dossiers), Cyber Joust Kata 28, RFC-A Wave A1-2, & Mandrh K31 Sync",
+        commit_ref: "f88e148d5",
+        anchor_rel: "tools/srx-docgen/src/main.rs",
+        boundary: "Adds Wave 111 llm-d, Stargz, OBI, Sigstore, and K8s SIG dossiers lifting catalog from 1,125 to 1,133 (f88e148d5), adds Wave 22 Cyber Joust Kata 28 (28-lance-duel-outcome), implements RFC-A Wave A1-2 review tiering, walkthrough, and reverse SCIP reachability (4d2a6ae7b), bumps Mandrh submodule for K31 SMMUv3 2-level STRTAB (2fb697f6c), and unifies ADR-0034 Unicode guards across docgen, dossier, research, and track (aed46738b).",
+        local_cmd: "cargo xtask docs check",
+    },
+    Act1ProofAnchor {
+        title: "Pure-Rust minimax-m2, pangu-embedded, & orion GGUF Plus Account Pool Failover",
+        commit_ref: "53e768da8",
+        anchor_rel: "crates/srx-llm/src/gguf_engine.rs",
+        boundary: "Adds native pure-Rust minimax-m2, pangu-embedded, and orion GGUF support (53e768da8), keys pool reconciliation deduplication by provider and handle_label (ad2d3fe6b), selects most recent available account across providers with fault/drain failover (936ea094b), and emits OpenAI Responses deltas from loopback stream_events (cdb001f7c).",
+        local_cmd: "cargo test -p srx-llm --lib",
+    },
+    Act1ProofAnchor {
+        title: "Wave 5V Editor, Prangri Settings Wave 3, Quiet Chrome, & Orca 1-Click Run Dispatch",
+        commit_ref: "f922e0070",
+        anchor_rel: "crates/srx-tui/src/render.rs",
+        boundary: "Adds Wave 5V CONSTANT_CASE, dot.case, JSON escape/unescape, word count, and Sublime dispatch across UI, TUI, and Web (f922e0070, 945ade50f), wires interactive Prangri Settings Wave 3 (8b58e7619), polishes workbench typography and quiet chrome with Metal capture (1a8906dc7), aligns Orca 1-click task Run dispatch across GPUI/Web/Apple/Android/srx-drive (32bb6b6d4), and fixes TUI leader/chord/Ctrl+D handling (9dd96b036, 936d3c471).",
+        local_cmd: "cargo test -p srx-tui --lib",
+    },
+    Act1ProofAnchor {
+        title: "OpenCode Wave 22 Relay Validation, FF-003 Hot-Reload, Ed25519 Revocation, & Dark Shell",
+        commit_ref: "f06917ef0",
+        anchor_rel: "crates/srx-relay/src/lib.rs",
+        boundary: "Ships OpenCode Wave 22 inline settings composers and relay edge validation (f06917ef0), hot-reloads FF-003 preview leases from --preview-state-dir (5aa70f770), unifies Sharbh dark-theme shell across Roam, Outliner, and approval views (f69fd1bcb), matches Ed25519 key fingerprints in store/runtime revocations (40b7ef62c), blocks percent-encoded federation URI smuggling (ebcbbb2bb, e35199232), and hardens vscode_import, editor, roam, and site UTF-8 boundaries (85aee9370, bfb259417, 420213893, 5ca1f391f).",
+        local_cmd: "cargo test -p srx-relay --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1179,7 +1207,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 160);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 164);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1369,6 +1397,16 @@ mod tests {
             "Batch 5",
             "Wave 5T",
             "e5c0e9578",
+            "1,133",
+            "Cyber Joust",
+            "RFC-A",
+            "K31",
+            "minimax-m2",
+            "pangu-embedded",
+            "Wave 5V",
+            "CONSTANT_CASE",
+            "OpenCode Wave 22",
+            "Ed25519",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
