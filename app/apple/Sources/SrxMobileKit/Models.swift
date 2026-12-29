@@ -2993,6 +2993,7 @@ public enum QuotaFormatting {
 
     public struct QuotaRotationNotice: Equatable, Sendable {
         public let provider: String
+        public let toProvider: String
         public let fromAccountFp: String
         public let fromLabel: String
         public let toAccountFp: String
@@ -3001,6 +3002,7 @@ public enum QuotaFormatting {
 
         public init(
             provider: String,
+            toProvider: String? = nil,
             fromAccountFp: String,
             fromLabel: String,
             toAccountFp: String,
@@ -3008,6 +3010,7 @@ public enum QuotaFormatting {
             trigger: String
         ) {
             self.provider = provider
+            self.toProvider = toProvider ?? provider
             self.fromAccountFp = fromAccountFp
             self.fromLabel = fromLabel
             self.toAccountFp = toAccountFp
@@ -3025,10 +3028,13 @@ public enum QuotaFormatting {
             return (nil, previous)
         }
         let provider = summary.activeProvider ?? "provider"
-        let label = pool?.accounts.first { $0.accountFp == fp }?.handleLabel ?? fp
+        let label = pool?.accounts.first { $0.accountFp == fp && $0.provider == provider }?.handleLabel
+            ?? pool?.accounts.first { $0.accountFp == fp }?.handleLabel
+            ?? fp
         var notice: QuotaRotationNotice?
-        if let prev = previous, prev.fp != fp {
-            let prevAcct = pool?.accounts.first { $0.accountFp == prev.fp }
+        if let prev = previous, (prev.fp != fp || prev.provider != provider) {
+            let prevAcct = pool?.accounts.first { $0.accountFp == prev.fp && $0.provider == prev.provider }
+                ?? pool?.accounts.first { $0.accountFp == prev.fp }
             let trigger: String
             if let acct = prevAcct {
                 if let reason = acct.reasonCode, !reason.isEmpty {
@@ -3049,6 +3055,7 @@ public enum QuotaFormatting {
             }
             notice = QuotaRotationNotice(
                 provider: prev.provider,
+                toProvider: provider,
                 fromAccountFp: prev.fp,
                 fromLabel: prev.label,
                 toAccountFp: fp,

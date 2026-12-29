@@ -1394,6 +1394,15 @@ final class SrxMobileKitTests: XCTestCase {
         XCTAssertEqual(rotated.notice?.toAccountFp, "bbbbbbbbbbbb")
         XCTAssertEqual(rotated.notice?.trigger, "401 re-auth required")
 
+        let crossSummaryJson = """
+        {"quota_revision":9,"active_provider":"anthropic","active_account_fp":"cccccccccccc","quarantined_accounts":0,"draining_accounts":0,"windows":[]}
+        """.data(using: .utf8)!
+        let crossSummary = try JSONDecoder().decode(QuotaSummaryDto.self, from: crossSummaryJson)
+        let crossRotated = QuotaFormatting.detectRotation(previous: rotated.nextActive, summary: crossSummary, pool: rotPool)
+        XCTAssertEqual(crossRotated.notice?.provider, "openai")
+        XCTAssertEqual(crossRotated.notice?.toProvider, "anthropic")
+        XCTAssertEqual(crossRotated.notice?.toAccountFp, "cccccccccccc")
+
         let kiosk = GatewayClient(baseUrl: "http://127.0.0.1:7840", token: "tok", tvKiosk: true)
         do {
             _ = try await kiosk.runPoolAction(action: "drain", provider: "openai", accountFp: "a1b2c3d4e5f6")

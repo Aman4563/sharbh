@@ -5392,6 +5392,12 @@ private fun QuotaScreen(
                                         dispatchPoolAction("switch", notice.provider, notice.fromAccountFp, clearNotice = true)
                                     },
                                 ) { Text("Pin Back") }
+                                OutlinedButton(
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                    onClick = {
+                                        dispatchPoolAction("drain", notice.toProvider, notice.toAccountFp, clearNotice = true)
+                                    },
+                                ) { Text("Pause") }
                             }
                             OutlinedButton(
                                 modifier = Modifier.minimumInteractiveComponentSize(),

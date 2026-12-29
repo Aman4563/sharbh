@@ -3129,6 +3129,11 @@ struct QuotaScreen: View {
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .frame(minHeight: minTarget)
+                                Button("Pause") {
+                                    Task { await store.pauseRotatedQuotaAccount() }
+                                }
+                                .buttonStyle(.bordered)
+                                .frame(minHeight: minTarget)
                             }
                             Button("Dismiss") {
                                 store.dismissQuotaRotationNotice()

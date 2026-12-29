@@ -1424,6 +1424,16 @@ public final class SharbhStore: ObservableObject {
         quotaRotationNotice = nil
     }
 
+    public func pauseRotatedQuotaAccount() async {
+        guard !client.tvKiosk, let notice = quotaRotationNotice else { return }
+        await runPoolAction(
+            action: "drain",
+            provider: notice.toProvider,
+            accountFp: notice.toAccountFp
+        )
+        quotaRotationNotice = nil
+    }
+
     public func runPoolAction(
         action: String,
         provider: String,

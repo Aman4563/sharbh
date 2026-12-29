@@ -987,6 +987,24 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
         root.join("app/android/app/src/main/kotlin/dev/sharbh/app/MainActivity.kt"),
     )
     .unwrap_or_else(|e| panic!("read MainActivity.kt: {e}"));
+    let models_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileKit/Models.swift"))
+            .unwrap_or_else(|e| panic!("read Models.swift: {e}"));
+    let models_kt = std::fs::read_to_string(
+        root.join("app/android/app/src/main/kotlin/dev/sharbh/app/net/Models.kt"),
+    )
+    .unwrap_or_else(|e| panic!("read Models.kt: {e}"));
+
+    for token in ["isWindowActivelyExhausted", "toProvider"] {
+        assert!(
+            models_swift.contains(token),
+            "Models.swift missing quota parity token {token}"
+        );
+        assert!(
+            models_kt.contains(token),
+            "Models.kt missing quota parity token {token}"
+        );
+    }
 
     for token in [
         "refreshQuotaAndPool",
@@ -995,6 +1013,7 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
         "quotaRotationNotice",
         "dismissQuotaRotationNotice",
         "pinBackRotatedQuotaAccount",
+        "pauseRotatedQuotaAccount",
         "detectRotation",
     ] {
         assert!(
@@ -1010,6 +1029,7 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
         "!store.client.tvKiosk",
         "store.quotaRotationNotice",
         "Pin Back",
+        "\"Pause\"",
     ] {
         assert!(
             screens_swift.contains(token),
@@ -1032,6 +1052,7 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
         "quotaRefreshSeq",
         "detectRotation",
         "Pin Back",
+        "\"Pause\"",
     ] {
         assert!(
             sharbh_kt.contains(token),

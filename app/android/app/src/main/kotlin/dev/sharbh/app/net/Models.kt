@@ -2700,6 +2700,7 @@ object QuotaFormatting {
 
     data class QuotaRotationNotice(
         val provider: String,
+        val toProvider: String = provider,
         val fromAccountFp: String,
         val fromLabel: String,
         val toAccountFp: String,
@@ -2714,9 +2715,12 @@ object QuotaFormatting {
     ): Pair<QuotaRotationNotice?, QuotaActiveRef?> {
         val fp = summary.activeAccountFp?.takeIf { it.isNotEmpty() } ?: return Pair(null, previous)
         val provider = summary.activeProvider ?: "provider"
-        val label = pool?.accounts?.firstOrNull { it.accountFp == fp }?.handleLabel ?: fp
-        val notice = if (previous != null && previous.fp != fp) {
-            val prevAcct = pool?.accounts?.firstOrNull { it.accountFp == previous.fp }
+        val label = pool?.accounts?.firstOrNull { it.accountFp == fp && it.provider == provider }?.handleLabel
+            ?: pool?.accounts?.firstOrNull { it.accountFp == fp }?.handleLabel
+            ?: fp
+        val notice = if (previous != null && (previous.fp != fp || previous.provider != provider)) {
+            val prevAcct = pool?.accounts?.firstOrNull { it.accountFp == previous.fp && it.provider == previous.provider }
+                ?: pool?.accounts?.firstOrNull { it.accountFp == previous.fp }
             val trigger = if (prevAcct != null) {
                 when {
                     !prevAcct.reasonCode.isNullOrEmpty() -> prevAcct.reasonCode
@@ -2731,6 +2735,7 @@ object QuotaFormatting {
             }
             QuotaRotationNotice(
                 provider = previous.provider,
+                toProvider = provider,
                 fromAccountFp = previous.fp,
                 fromLabel = previous.label,
                 toAccountFp = fp,

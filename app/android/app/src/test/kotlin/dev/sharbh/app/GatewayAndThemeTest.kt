@@ -1173,10 +1173,20 @@ class GatewayAndThemeTest {
         )
         val (seedNotice, seedRef) = dev.sharbh.app.net.QuotaFormatting.detectRotation(null, q, rotPool)
         assertEquals(null, seedNotice)
-        val (rotNotice, _) = dev.sharbh.app.net.QuotaFormatting.detectRotation(seedRef, rotSummary, rotPool)
+        val (rotNotice, rotRef) = dev.sharbh.app.net.QuotaFormatting.detectRotation(seedRef, rotSummary, rotPool)
         assertEquals("a1b2c3d4e5f6", rotNotice?.fromAccountFp)
         assertEquals("bbbbbbbbbbbb", rotNotice?.toAccountFp)
         assertEquals("401 re-auth required", rotNotice?.trigger)
+
+        val crossSummary = dev.sharbh.app.net.QuotaSummaryDto.fromJson(
+            JSONObject(
+                """{"quota_revision":9,"active_provider":"anthropic","active_account_fp":"cccccccccccc","quarantined_accounts":0,"draining_accounts":0,"windows":[]}""",
+            ),
+        )
+        val (crossNotice, _) = dev.sharbh.app.net.QuotaFormatting.detectRotation(rotRef, crossSummary, rotPool)
+        assertEquals("openai", crossNotice?.provider)
+        assertEquals("anthropic", crossNotice?.toProvider)
+        assertEquals("cccccccccccc", crossNotice?.toAccountFp)
 
         val kiosk = GatewayClient(baseUrl = "http://127.0.0.1:7840", token = "tok", tvKiosk = true)
         assertThrows(IllegalStateException::class.java) {
