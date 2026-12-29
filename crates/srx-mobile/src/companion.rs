@@ -1970,6 +1970,28 @@ impl MobileSettingsProfile {
             ),
         ]
     }
+
+    /// Projects the compaction buffer percentage onto a [`crate::widgets::MobileNumericStepperView`].
+    #[must_use]
+    pub fn compaction_stepper_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileNumericStepperView {
+        let model = srx_kit::NumericStepperModel::new(
+            1,
+            "Compaction Buffer",
+            5,
+            50,
+            5,
+            i64::from(self.compaction_buffer_pct),
+        )
+        .with_unit("%");
+        crate::widgets::MobileNumericStepperView::from_model(
+            "settings-compaction-buffer",
+            &model,
+            form,
+        )
+    }
 }
 
 /// Fail-closed air-gap, proximity, and compute-mesh posture state for mobile, tablet, and TV.
@@ -2776,6 +2798,51 @@ impl MobileThreadHubState {
         }
     }
 
+    /// Projects provider filter options onto a [`crate::widgets::MobileChipGroupView`].
+    #[must_use]
+    pub fn provider_chips_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileChipGroupView {
+        let chips = ["all", "claude", "codex", "gemini"]
+            .into_iter()
+            .enumerate()
+            .map(|(idx, p)| {
+                srx_kit::ChipItem::new((idx + 1) as u64, p).with_selected(self.provider_filter == p)
+            })
+            .collect();
+        let model = srx_kit::ChipGroupModel::new(1, "Providers", chips, false);
+        crate::widgets::MobileChipGroupView::from_model("thread-provider-chips", &model, form)
+    }
+
+    /// Projects thread quick actions onto a [`crate::widgets::MobileContextMenuView`].
+    #[must_use]
+    pub fn context_menu_widget(
+        &self,
+        safety_sealed: bool,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileContextMenuView {
+        let model = srx_kit::ContextMenuModel::new(
+            1,
+            "Thread Actions",
+            vec![
+                srx_kit::MenuItem::action(1, "Open Thread"),
+                srx_kit::MenuItem::action(2, "Toggle Auto-Checkpoint"),
+                srx_kit::MenuItem::separator(3),
+                srx_kit::MenuItem::action(4, "Switch Env Mode"),
+            ],
+            0,
+            0,
+            !form.is_read_only(),
+        );
+        crate::widgets::MobileContextMenuView::from_model(
+            "thread-context-menu",
+            &model,
+            safety_sealed,
+            form,
+        )
+    }
+
     /// Returns threads matching the active provider filter.
     pub fn filtered_threads(&self) -> Vec<&MobileThreadSummary> {
         self.threads
@@ -3220,6 +3287,31 @@ impl MobileDiffTriageState {
         let model = srx_kit::AccordionGroupModel::new(1, "Diff Triage", sections, true);
         crate::widgets::MobileAccordionView::from_model("diff-triage", &model, form)
     }
+
+    /// Projects diff triage sections onto a [`crate::widgets::MobileLogStreamView`].
+    #[must_use]
+    pub fn log_stream_widget(
+        &self,
+        max_rows: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileLogStreamView {
+        let mut model = srx_kit::LogStreamViewerModel::new(1, "Diff Triage Events");
+        for (idx, sec) in self.sections.iter().enumerate() {
+            let level = match sec.risk() {
+                srx_kit::DiffHunkRisk::High => srx_kit::LogLevel::Warn,
+                srx_kit::DiffHunkRisk::Normal => srx_kit::LogLevel::Info,
+                srx_kit::DiffHunkRisk::Boilerplate => srx_kit::LogLevel::Trace,
+            };
+            model.push_entry(srx_kit::LogEntry::new(
+                idx as u64 + 1,
+                idx as u64,
+                level,
+                &sec.path,
+                format!("{} lines ({})", sec.lines.len(), sec.risk_label),
+            ));
+        }
+        crate::widgets::MobileLogStreamView::from_model("diff-triage-log", &model, max_rows, form)
+    }
 }
 
 /// Ambient token, USD spend, and circuit-breaker status mirrored to companion surfaces.
@@ -3463,6 +3555,33 @@ impl MobilePlanChecklistState {
             }
         }
         crate::widgets::MobileActionListView::from_model("plan-checklist", &model, form)
+    }
+
+    /// Projects plan checklist navigation chords onto a [`crate::widgets::MobileShortcutHelpView`].
+    #[must_use]
+    pub fn shortcut_help_widget(
+        &self,
+        safety_sealed: bool,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileShortcutHelpView {
+        let model = srx_kit::ShortcutHelpSheetModel::new(
+            1,
+            "Plan Shortcuts",
+            vec![
+                srx_kit::ShortcutEntry::new(1, "Nav", "j/k", "Move cursor"),
+                srx_kit::ShortcutEntry::new(2, "Select", "Space", "Toggle step"),
+                srx_kit::ShortcutEntry::new(3, "Bulk", "a", "Select all"),
+                srx_kit::ShortcutEntry::new(4, "Bulk", "c", "Clear all"),
+            ],
+            !form.is_read_only(),
+        );
+        crate::widgets::MobileShortcutHelpView::from_model(
+            "plan-shortcuts",
+            &model,
+            safety_sealed,
+            8,
+            form,
+        )
     }
 
     /// Encodes plan checklist state as UTF-8 JSON bytes.
@@ -6422,5 +6541,55 @@ mod sse_and_escape_tests {
         assert_eq!(q.evict_expired(now + 100), 1);
         assert_eq!(q.control_and_bulk_counts(), (0, 0));
         Ok(())
+    }
+
+    #[test]
+    fn companion_projects_m3b_batch3_widget_snapshots() {
+        let settings = MobileSettingsProfile::default();
+        let stepper = settings.compaction_stepper_widget(crate::widgets::MobileSurfaceForm::Phone);
+        assert_eq!(stepper.value, 20);
+        assert_eq!(stepper.min_target_pt, 44);
+
+        let mut hub = MobileThreadHubState::default();
+        hub.set_provider_filter("claude");
+        let chips = hub.provider_chips_widget(crate::widgets::MobileSurfaceForm::Phone);
+        assert_eq!(chips.chips.len(), 4);
+        assert!(
+            chips
+                .chips
+                .iter()
+                .any(|c| c.label == "claude" && c.selected)
+        );
+
+        let open_menu = hub.context_menu_widget(false, crate::widgets::MobileSurfaceForm::Phone);
+        let sealed_menu = hub.context_menu_widget(true, crate::widgets::MobileSurfaceForm::Phone);
+        let tv_menu = hub.context_menu_widget(false, crate::widgets::MobileSurfaceForm::Tv10ft);
+        assert!(open_menu.visible);
+        assert!(!sealed_menu.visible);
+        assert!(!tv_menu.visible);
+
+        let diff = MobileDiffTriageState {
+            sections: vec![MobileDiffSection {
+                path: "src/auth.rs".to_owned(),
+                risk_label: "HIGH".to_owned(),
+                folded: false,
+                lines: vec!["+ok".to_owned()],
+            }],
+            truncated: false,
+        };
+        let log_view = diff.log_stream_widget(10, crate::widgets::MobileSurfaceForm::Tablet);
+        assert_eq!(log_view.entries.len(), 1);
+        assert_eq!(log_view.entries[0].marker, "[WRN]");
+
+        let plan = MobilePlanChecklistState::new(Vec::new(), false);
+        assert!(
+            plan.shortcut_help_widget(false, crate::widgets::MobileSurfaceForm::Phone)
+                .visible
+        );
+        assert!(
+            !plan
+                .shortcut_help_widget(true, crate::widgets::MobileSurfaceForm::Phone)
+                .visible
+        );
     }
 }
