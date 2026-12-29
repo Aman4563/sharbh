@@ -92,6 +92,9 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "bailingmoe2"
             | "hunyuan-dense"
             | "hunyuan-moe"
+            | "minimax-m2"
+            | "pangu-embedded"
+            | "orion"
     )
 }
 
@@ -1628,6 +1631,9 @@ fn load_weights_on_device(
         "bailingmoe2" => Some("bailingmoe2"),
         "hunyuan-dense" => Some("hunyuan-dense"),
         "hunyuan-moe" => Some("hunyuan-moe"),
+        "minimax-m2" => Some("minimax-m2"),
+        "pangu-embedded" => Some("pangu-embedded"),
+        "orion" => Some("orion"),
         _ => None,
     };
     let n_expert = prefix
@@ -1675,6 +1681,9 @@ fn load_weights_on_device(
                     | "bailingmoe2"
                     | "hunyuan-dense"
                     | "hunyuan-moe"
+                    | "minimax-m2"
+                    | "pangu-embedded"
+                    | "orion"
             )
             || n_expert > 1)
     {

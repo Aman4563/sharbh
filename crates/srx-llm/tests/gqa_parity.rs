@@ -19941,3 +19941,1418 @@ fn gqa_hunyuan_dense_ntk_alpha_and_hunyuan_moe_post_rope_qk_norm_parity() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[derive(Clone, Copy)]
+struct MiniMaxM2Cfg {
+    skip_q_norm: bool,
+    short_q_norm: bool,
+    skip_exp_probs_b_l1: bool,
+}
+
+fn write_synthetic_minimax_m2_gguf(path: &Path, cfg: MiniMaxM2Cfg) {
+    const VOCAB: usize = 64;
+    const BLOCKS: usize = 2;
+    const HIDDEN: usize = 32;
+    const EXPERTS: usize = 4;
+    const EXPERT_USED: usize = 2;
+    const EXP_INTER: usize = 24;
+    const HEADS: usize = 4;
+    const HEADS_KV: usize = 2;
+    const HEAD_DIM: usize = 8;
+    const ROPE_DIM: usize = 4;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = HEADS_KV * HEAD_DIM;
+
+    let (tok_strings, tok_types) = tiny_vocab_values(VOCAB);
+    let tok_scores: Vec<gguf_file::Value> =
+        (0..VOCAB).map(|_| gguf_file::Value::F32(0.0)).collect();
+    // Omit minimax-m2.expert_gating_func to verify default MoeGatingFunc::Sigmoid.
+    let metadata: Vec<(&str, gguf_file::Value)> = vec![
+        (
+            "general.architecture",
+            gguf_file::Value::String("minimax-m2".to_owned()),
+        ),
+        (
+            "minimax-m2.block_count",
+            gguf_file::Value::U32(BLOCKS as u32),
+        ),
+        (
+            "minimax-m2.embedding_length",
+            gguf_file::Value::U32(HIDDEN as u32),
+        ),
+        (
+            "minimax-m2.expert_feed_forward_length",
+            gguf_file::Value::U32(EXP_INTER as u32),
+        ),
+        (
+            "minimax-m2.expert_count",
+            gguf_file::Value::U32(EXPERTS as u32),
+        ),
+        (
+            "minimax-m2.expert_used_count",
+            gguf_file::Value::U32(EXPERT_USED as u32),
+        ),
+        (
+            "minimax-m2.attention.head_count",
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            "minimax-m2.attention.head_count_kv",
+            gguf_file::Value::U32(HEADS_KV as u32),
+        ),
+        (
+            "minimax-m2.attention.layer_norm_rms_epsilon",
+            gguf_file::Value::F32(1e-5),
+        ),
+        (
+            "minimax-m2.rope.dimension_count",
+            gguf_file::Value::U32(ROPE_DIM as u32),
+        ),
+        ("minimax-m2.rope.freq_base", gguf_file::Value::F32(100.0)),
+        ("minimax-m2.context_length", gguf_file::Value::U32(64)),
+        (
+            "tokenizer.ggml.model",
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.tokens",
+            gguf_file::Value::Array(tok_strings),
+        ),
+        ("tokenizer.ggml.scores", gguf_file::Value::Array(tok_scores)),
+        (
+            "tokenizer.ggml.token_type",
+            gguf_file::Value::Array(tok_types),
+        ),
+        ("tokenizer.ggml.merges", gguf_file::Value::Array(Vec::new())),
+        ("tokenizer.ggml.bos_token_id", gguf_file::Value::U32(0)),
+        ("tokenizer.ggml.eos_token_id", gguf_file::Value::U32(1)),
+    ];
+    let meta_refs: Vec<(&str, &gguf_file::Value)> = metadata.iter().map(|(k, v)| (*k, v)).collect();
+
+    let mut owned: Vec<(String, QTensor)> = vec![
+        (
+            "token_embd.weight".to_owned(),
+            det_f32_fullrank(VOCAB, HIDDEN, 27_011, 0.22),
+        ),
+        ("output_norm.weight".to_owned(), norm_f32(HIDDEN, 0.31)),
+        (
+            "output.weight".to_owned(),
+            det_f32_fullrank(VOCAB, HIDDEN, 27_051, 0.20),
+        ),
+    ];
+    for l in 0..BLOCKS {
+        let base = (l as u64) * 1_000;
+        let sf = (l as f32) * 0.16;
+        owned.push((
+            format!("blk.{l}.attn_norm.weight"),
+            norm_f32(HIDDEN, 0.35 + sf),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_q.weight"),
+            det_f32_fullrank(Q_DIM, HIDDEN, 27_101 + base, 0.18),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_k.weight"),
+            det_f32_fullrank(KV_DIM, HIDDEN, 27_111 + base, 0.18),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_v.weight"),
+            det_f32_fullrank(KV_DIM, HIDDEN, 27_121 + base, 0.18),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_output.weight"),
+            det_f32_fullrank(HIDDEN, Q_DIM, 27_131 + base, 0.18),
+        ));
+        if !(cfg.skip_q_norm && l == 0) {
+            let qn_len = if cfg.short_q_norm && l == 0 {
+                HEAD_DIM
+            } else {
+                Q_DIM
+            };
+            let qn_vals: Vec<f32> = (0..qn_len)
+                .map(|i| 0.4 + ((i % 7) as f32) * 0.22 + sf)
+                .collect();
+            owned.push((
+                format!("blk.{l}.attn_q_norm.weight"),
+                vec_f32_qtensor(&qn_vals),
+            ));
+        }
+        let kn_vals: Vec<f32> = (0..KV_DIM)
+            .map(|i| 1.5 - ((i % 5) as f32) * 0.19 + sf)
+            .collect();
+        owned.push((
+            format!("blk.{l}.attn_k_norm.weight"),
+            vec_f32_qtensor(&kn_vals),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_norm.weight"),
+            norm_f32(HIDDEN, 0.43 + sf),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_gate_inp.weight"),
+            det_f32_fullrank(EXPERTS, HIDDEN, 27_210 + base, 0.28),
+        ));
+        if !(cfg.skip_exp_probs_b_l1 && l == 1) {
+            let exp_b = if l == 0 {
+                [-10.0_f32, 10.0, 10.0, -10.0]
+            } else {
+                [10.0_f32, -10.0, -10.0, 10.0]
+            };
+            owned.push((format!("blk.{l}.exp_probs_b.bias"), vec_f32_qtensor(&exp_b)));
+        }
+        owned.push((
+            format!("blk.{l}.ffn_gate_exps.weight"),
+            det_f32_3d(EXPERTS, EXP_INTER, HIDDEN, 27_310 + base, 0.18),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_up_exps.weight"),
+            det_f32_3d(EXPERTS, EXP_INTER, HIDDEN, 27_350 + base, 0.18),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_down_exps.weight"),
+            det_f32_3d(EXPERTS, HIDDEN, EXP_INTER, 27_390 + base, 0.16),
+        ));
+    }
+
+    let refs: Vec<(&str, &QTensor)> = owned.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    let mut out = std::fs::File::create(path).unwrap_or_else(|e| panic!("create minimax-m2: {e}"));
+    gguf_file::write(&mut out, &meta_refs, &refs)
+        .unwrap_or_else(|e| panic!("write minimax-m2: {e}"));
+}
+
+#[derive(Clone, Copy)]
+struct MiniMaxM2RefOpts {
+    use_qk_norm: bool,
+    rope_dim: usize,
+    use_exp_probs_b: bool,
+    norm_topk: bool,
+}
+
+fn ref_minimax_m2_forward_last(
+    ct: &gguf_file::Content,
+    file: &mut std::fs::File,
+    tokens: &[u32],
+    opts: MiniMaxM2RefOpts,
+) -> Vec<f32> {
+    let cpu = Device::Cpu;
+    let load_f32 = |f: &mut std::fs::File, name: &str| -> Tensor {
+        ct.tensor(f, name, &cpu)
+            .and_then(|q| q.dequantize(&cpu))
+            .and_then(|t| t.to_dtype(DType::F32))
+            .unwrap_or_else(|e| panic!("load {name}: {e}"))
+    };
+    let emb = load_f32(file, "token_embd.weight");
+    let ids = Tensor::new(tokens, &cpu).unwrap_or_else(|e| panic!("ids: {e}"));
+    let mut h = emb
+        .index_select(&ids, 0)
+        .and_then(|t| t.unsqueeze(0))
+        .unwrap_or_else(|e| panic!("embed: {e}"));
+    let seq_len = tokens.len();
+    let head_dim = 8usize;
+    let scale = 1.0 / (head_dim as f64).sqrt();
+    let eps = 1e-5_f32;
+
+    for l in 0..2usize {
+        let p = format!("blk.{l}");
+        let res = h.clone();
+        let an_w = load_f32(file, &format!("{p}.attn_norm.weight"));
+        let x = candle_nn::ops::rms_norm(&h, &an_w, eps).unwrap_or_else(|e| panic!("an: {e}"));
+        let mut q_lin = ref_qlinear(ct, file, &format!("{p}.attn_q.weight"), &x);
+        let mut k_lin = ref_qlinear(ct, file, &format!("{p}.attn_k.weight"), &x);
+        let v_lin = ref_qlinear(ct, file, &format!("{p}.attn_v.weight"), &x);
+        if opts.use_qk_norm {
+            let qn = load_f32(file, &format!("{p}.attn_q_norm.weight"));
+            let kn = load_f32(file, &format!("{p}.attn_k_norm.weight"));
+            q_lin =
+                candle_nn::ops::rms_norm(&q_lin, &qn, eps).unwrap_or_else(|e| panic!("qn: {e}"));
+            k_lin =
+                candle_nn::ops::rms_norm(&k_lin, &kn, eps).unwrap_or_else(|e| panic!("kn: {e}"));
+        }
+        let q = q_lin
+            .reshape((1, seq_len, 4, head_dim))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("q: {e}"));
+        let k = k_lin
+            .reshape((1, seq_len, 2, head_dim))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("k: {e}"));
+        let v = v_lin
+            .reshape((1, seq_len, 2, head_dim))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("v: {e}"));
+        let q_r = ref_rope_partial_neox(&q, opts.rope_dim, 100.0);
+        let k_r = ref_rope_partial_neox(&k, opts.rope_dim, 100.0);
+        let k_rep = k_r
+            .unsqueeze(2)
+            .and_then(|t| t.expand((1, 2, 2, seq_len, head_dim)))
+            .and_then(|t| t.reshape((1, 4, seq_len, head_dim)))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("krep: {e}"));
+        let v_rep = v
+            .unsqueeze(2)
+            .and_then(|t| t.expand((1, 2, 2, seq_len, head_dim)))
+            .and_then(|t| t.reshape((1, 4, seq_len, head_dim)))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("vrep: {e}"));
+        let mut att = (q_r
+            .matmul(&k_rep.t().unwrap_or_else(|e| panic!("{e}")))
+            .unwrap_or_else(|e| panic!("att: {e}"))
+            * scale)
+            .unwrap_or_else(|e| panic!("scale: {e}"));
+        let mut mdata = vec![0.0f32; seq_len * seq_len];
+        for r in 0..seq_len {
+            for c in (r + 1)..seq_len {
+                mdata[r * seq_len + c] = f32::NEG_INFINITY;
+            }
+        }
+        let mask = Tensor::from_vec(mdata, (1, 1, seq_len, seq_len), &cpu)
+            .unwrap_or_else(|e| panic!("mask: {e}"));
+        att = att.broadcast_add(&mask).unwrap_or_else(|e| panic!("{e}"));
+        let probs = candle_nn::ops::softmax_last_dim(&att).unwrap_or_else(|e| panic!("{e}"));
+        let ao = probs
+            .matmul(&v_rep)
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .and_then(|t| t.reshape((1, seq_len, 32)))
+            .unwrap_or_else(|e| panic!("ao: {e}"));
+        let proj = ref_qlinear(ct, file, &format!("{p}.attn_output.weight"), &ao);
+        h = (proj + res).unwrap_or_else(|e| panic!("res1: {e}"));
+
+        let mlp_res = h.clone();
+        let fn_w = load_f32(file, &format!("{p}.ffn_norm.weight"));
+        let m_in = candle_nn::ops::rms_norm(&h, &fn_w, eps).unwrap_or_else(|e| panic!("fn: {e}"));
+        let router_logits = ref_qlinear(ct, file, &format!("{p}.ffn_gate_inp.weight"), &m_in)
+            .reshape((seq_len, 4))
+            .unwrap_or_else(|e| panic!("router: {e}"));
+        let router_probs = candle_nn::ops::sigmoid(&router_logits)
+            .and_then(|t| t.to_vec2::<f32>())
+            .unwrap_or_else(|e| panic!("rprob: {e}"));
+        let exp_b = if opts.use_exp_probs_b {
+            load_f32(file, &format!("{p}.exp_probs_b.bias"))
+                .to_vec1::<f32>()
+                .unwrap_or_else(|e| panic!("exp_b: {e}"))
+        } else {
+            vec![0.0; 4]
+        };
+        let gate_exps = load_f32(file, &format!("{p}.ffn_gate_exps.weight"));
+        let up_exps = load_f32(file, &format!("{p}.ffn_up_exps.weight"));
+        let down_exps = load_f32(file, &format!("{p}.ffn_down_exps.weight"));
+        let m_2d = m_in
+            .reshape((seq_len, 32))
+            .unwrap_or_else(|e| panic!("m2d: {e}"));
+        let mut rows = Vec::with_capacity(seq_len);
+        for (t_idx, row_p) in router_probs.iter().enumerate() {
+            let mut idx: Vec<(usize, f32, f32)> = row_p
+                .iter()
+                .copied()
+                .enumerate()
+                .map(|(i, pr)| (i, pr + exp_b[i], pr))
+                .collect();
+            idx.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            idx.truncate(2);
+            let mut sel: Vec<(usize, f32)> = idx.into_iter().map(|(i, _, pr)| (i, pr)).collect();
+            if opts.norm_topk {
+                let s: f32 = sel.iter().map(|(_, w)| *w).sum();
+                let denom = s.max(1.0_f32 / 16_384.0);
+                for (_, w) in &mut sel {
+                    *w /= denom;
+                }
+            }
+            let tok = m_2d
+                .narrow(0, t_idx, 1)
+                .unwrap_or_else(|e| panic!("tok: {e}"));
+            let mut acc =
+                Tensor::zeros((1, 32), DType::F32, &cpu).unwrap_or_else(|e| panic!("{e}"));
+            for (exp_i, w) in sel {
+                let gw = gate_exps
+                    .get(exp_i)
+                    .and_then(|t| t.t())
+                    .unwrap_or_else(|e| panic!("gw: {e}"));
+                let uw = up_exps
+                    .get(exp_i)
+                    .and_then(|t| t.t())
+                    .unwrap_or_else(|e| panic!("uw: {e}"));
+                let dw = down_exps
+                    .get(exp_i)
+                    .and_then(|t| t.t())
+                    .unwrap_or_else(|e| panic!("dw: {e}"));
+                let g = candle_nn::ops::silu(&tok.matmul(&gw).unwrap_or_else(|e| panic!("{e}")))
+                    .unwrap_or_else(|e| panic!("{e}"));
+                let u = tok.matmul(&uw).unwrap_or_else(|e| panic!("{e}"));
+                let eo = (g * u)
+                    .and_then(|a| a.matmul(&dw))
+                    .unwrap_or_else(|e| panic!("{e}"));
+                let scaled = (eo * f64::from(w)).unwrap_or_else(|e| panic!("{e}"));
+                acc = (acc + scaled).unwrap_or_else(|e| panic!("{e}"));
+            }
+            rows.push(acc);
+        }
+        let moe_out = Tensor::cat(&rows, 0)
+            .and_then(|t| t.reshape((1, seq_len, 32)))
+            .unwrap_or_else(|e| panic!("moe: {e}"));
+        h = (moe_out + mlp_res).unwrap_or_else(|e| panic!("res2: {e}"));
+    }
+
+    let last = h
+        .narrow(1, seq_len - 1, 1)
+        .unwrap_or_else(|e| panic!("last: {e}"));
+    let on_w = load_f32(file, "output_norm.weight");
+    let normed = candle_nn::ops::rms_norm(&last, &on_w, eps).unwrap_or_else(|e| panic!("on: {e}"));
+    ref_qlinear(ct, file, "output.weight", &normed)
+        .squeeze(0)
+        .and_then(|t| t.squeeze(0))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("out: {e}"))
+}
+
+fn write_synthetic_pangu_embedded_gguf(path: &Path, skip_wo_b: bool) {
+    const VOCAB: usize = 64;
+    const BLOCKS: usize = 2;
+    const HIDDEN: usize = 32;
+    const INTER: usize = 48;
+    const HEADS: usize = 4;
+    const HEADS_KV: usize = 2;
+    const HEAD_DIM: usize = 8;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = HEADS_KV * HEAD_DIM;
+
+    let (tok_strings, tok_types) = tiny_vocab_values(VOCAB);
+    let tok_scores: Vec<gguf_file::Value> =
+        (0..VOCAB).map(|_| gguf_file::Value::F32(0.0)).collect();
+    let metadata: Vec<(&str, gguf_file::Value)> = vec![
+        (
+            "general.architecture",
+            gguf_file::Value::String("pangu-embedded".to_owned()),
+        ),
+        (
+            "pangu-embedded.block_count",
+            gguf_file::Value::U32(BLOCKS as u32),
+        ),
+        (
+            "pangu-embedded.embedding_length",
+            gguf_file::Value::U32(HIDDEN as u32),
+        ),
+        (
+            "pangu-embedded.feed_forward_length",
+            gguf_file::Value::U32(INTER as u32),
+        ),
+        (
+            "pangu-embedded.attention.head_count",
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            "pangu-embedded.attention.head_count_kv",
+            gguf_file::Value::U32(HEADS_KV as u32),
+        ),
+        (
+            "pangu-embedded.attention.layer_norm_rms_epsilon",
+            gguf_file::Value::F32(1e-5),
+        ),
+        (
+            "pangu-embedded.rope.freq_base",
+            gguf_file::Value::F32(100.0),
+        ),
+        ("pangu-embedded.context_length", gguf_file::Value::U32(64)),
+        (
+            "tokenizer.ggml.model",
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.tokens",
+            gguf_file::Value::Array(tok_strings),
+        ),
+        ("tokenizer.ggml.scores", gguf_file::Value::Array(tok_scores)),
+        (
+            "tokenizer.ggml.token_type",
+            gguf_file::Value::Array(tok_types),
+        ),
+        ("tokenizer.ggml.merges", gguf_file::Value::Array(Vec::new())),
+        ("tokenizer.ggml.bos_token_id", gguf_file::Value::U32(0)),
+        ("tokenizer.ggml.eos_token_id", gguf_file::Value::U32(1)),
+    ];
+    let meta_refs: Vec<(&str, &gguf_file::Value)> = metadata.iter().map(|(k, v)| (*k, v)).collect();
+
+    // Include dummy rope_freqs.weight (must be ignored by pangu-embedded) and omit output.weight (tied).
+    let mut owned: Vec<(String, QTensor)> = vec![
+        (
+            "token_embd.weight".to_owned(),
+            det_f32_fullrank(VOCAB, HIDDEN, 28_011, 0.22),
+        ),
+        ("output_norm.weight".to_owned(), norm_f32(HIDDEN, 0.33)),
+        (
+            "rope_freqs.weight".to_owned(),
+            vec_f32_qtensor(&[5.0, 5.0, 5.0, 5.0]),
+        ),
+    ];
+    for l in 0..BLOCKS {
+        let base = (l as u64) * 1_000;
+        let sf = (l as f32) * 0.14;
+        owned.push((
+            format!("blk.{l}.attn_norm.weight"),
+            norm_f32(HIDDEN, 0.37 + sf),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_q.weight"),
+            det_f32_fullrank(Q_DIM, HIDDEN, 28_101 + base, 0.18),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_k.weight"),
+            det_f32_fullrank(KV_DIM, HIDDEN, 28_111 + base, 0.18),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_v.weight"),
+            det_f32_fullrank(KV_DIM, HIDDEN, 28_121 + base, 0.18),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_output.weight"),
+            det_f32_fullrank(HIDDEN, Q_DIM, 28_131 + base, 0.18),
+        ));
+        if !(skip_wo_b && l == 0) {
+            owned.push((
+                format!("blk.{l}.attn_output.bias"),
+                det_bias_f32(HIDDEN, 28_141 + base, 0.20),
+            ));
+        }
+        owned.push((
+            format!("blk.{l}.ffn_norm.weight"),
+            norm_f32(HIDDEN, 0.43 + sf),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_gate.weight"),
+            det_f32_fullrank(INTER, HIDDEN, 28_151 + base, 0.14),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_up.weight"),
+            det_f32_fullrank(INTER, HIDDEN, 28_161 + base, 0.14),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_down.weight"),
+            det_f32_fullrank(HIDDEN, INTER, 28_171 + base, 0.14),
+        ));
+    }
+
+    let refs: Vec<(&str, &QTensor)> = owned.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    let mut out =
+        std::fs::File::create(path).unwrap_or_else(|e| panic!("create pangu-embedded: {e}"));
+    gguf_file::write(&mut out, &meta_refs, &refs)
+        .unwrap_or_else(|e| panic!("write pangu-embedded: {e}"));
+}
+
+fn ref_rope_neox_with_factor(x: &Tensor, rope_dim: usize, freq_base: f64, factor: f64) -> Tensor {
+    let (b, h, seq_len, d) = x.dims4().unwrap_or_else(|e| panic!("rope dims4: {e}"));
+    let half = rope_dim / 2;
+    let mut out = x
+        .flatten_all()
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("rope vec1: {e}"));
+    for bi in 0..b {
+        for hi in 0..h {
+            for pos in 0..seq_len {
+                let base = ((bi * h + hi) * seq_len + pos) * d;
+                for i in 0..half {
+                    let freq =
+                        1.0_f64 / (freq_base.powf((2 * i) as f64 / rope_dim as f64) * factor);
+                    let theta = (pos as f64) * freq;
+                    let (sin, cos) = theta.sin_cos();
+                    let (sin, cos) = (sin as f32, cos as f32);
+                    let x0 = out[base + i];
+                    let x1 = out[base + i + half];
+                    out[base + i] = x0 * cos - x1 * sin;
+                    out[base + i + half] = x0 * sin + x1 * cos;
+                }
+            }
+        }
+    }
+    Tensor::from_vec(out, (b, h, seq_len, d), &Device::Cpu)
+        .unwrap_or_else(|e| panic!("rope out: {e}"))
+}
+
+fn ref_pangu_embedded_forward_last(
+    ct: &gguf_file::Content,
+    file: &mut std::fs::File,
+    tokens: &[u32],
+    use_wo_b: bool,
+    rope_factor: f64,
+) -> Vec<f32> {
+    let cpu = Device::Cpu;
+    let load_f32 = |f: &mut std::fs::File, name: &str| -> Tensor {
+        ct.tensor(f, name, &cpu)
+            .and_then(|q| q.dequantize(&cpu))
+            .and_then(|t| t.to_dtype(DType::F32))
+            .unwrap_or_else(|e| panic!("load {name}: {e}"))
+    };
+    let emb = load_f32(file, "token_embd.weight");
+    let ids = Tensor::new(tokens, &cpu).unwrap_or_else(|e| panic!("ids: {e}"));
+    let mut h = emb
+        .index_select(&ids, 0)
+        .and_then(|t| t.unsqueeze(0))
+        .unwrap_or_else(|e| panic!("embed: {e}"));
+    let seq_len = tokens.len();
+    let head_dim = 8usize;
+    let scale = 1.0 / (head_dim as f64).sqrt();
+    let eps = 1e-5_f32;
+
+    for l in 0..2usize {
+        let p = format!("blk.{l}");
+        let res = h.clone();
+        let an_w = load_f32(file, &format!("{p}.attn_norm.weight"));
+        let x = candle_nn::ops::rms_norm(&h, &an_w, eps).unwrap_or_else(|e| panic!("an: {e}"));
+        let q = ref_qlinear(ct, file, &format!("{p}.attn_q.weight"), &x)
+            .reshape((1, seq_len, 4, head_dim))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("q: {e}"));
+        let k = ref_qlinear(ct, file, &format!("{p}.attn_k.weight"), &x)
+            .reshape((1, seq_len, 2, head_dim))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("k: {e}"));
+        let v = ref_qlinear(ct, file, &format!("{p}.attn_v.weight"), &x)
+            .reshape((1, seq_len, 2, head_dim))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("v: {e}"));
+        let q_r = ref_rope_neox_with_factor(&q, head_dim, 100.0, rope_factor);
+        let k_r = ref_rope_neox_with_factor(&k, head_dim, 100.0, rope_factor);
+        let k_rep = k_r
+            .unsqueeze(2)
+            .and_then(|t| t.expand((1, 2, 2, seq_len, head_dim)))
+            .and_then(|t| t.reshape((1, 4, seq_len, head_dim)))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("krep: {e}"));
+        let v_rep = v
+            .unsqueeze(2)
+            .and_then(|t| t.expand((1, 2, 2, seq_len, head_dim)))
+            .and_then(|t| t.reshape((1, 4, seq_len, head_dim)))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("vrep: {e}"));
+        let mut att = (q_r
+            .matmul(&k_rep.t().unwrap_or_else(|e| panic!("{e}")))
+            .unwrap_or_else(|e| panic!("att: {e}"))
+            * scale)
+            .unwrap_or_else(|e| panic!("scale: {e}"));
+        let mut mdata = vec![0.0f32; seq_len * seq_len];
+        for r in 0..seq_len {
+            for c in (r + 1)..seq_len {
+                mdata[r * seq_len + c] = f32::NEG_INFINITY;
+            }
+        }
+        let mask = Tensor::from_vec(mdata, (1, 1, seq_len, seq_len), &cpu)
+            .unwrap_or_else(|e| panic!("mask: {e}"));
+        att = att.broadcast_add(&mask).unwrap_or_else(|e| panic!("{e}"));
+        let probs = candle_nn::ops::softmax_last_dim(&att).unwrap_or_else(|e| panic!("{e}"));
+        let ao = probs
+            .matmul(&v_rep)
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .and_then(|t| t.reshape((1, seq_len, 32)))
+            .unwrap_or_else(|e| panic!("ao: {e}"));
+        let mut proj = ref_qlinear(ct, file, &format!("{p}.attn_output.weight"), &ao);
+        if use_wo_b {
+            let ob = load_f32(file, &format!("{p}.attn_output.bias"))
+                .reshape((1, 1, 32))
+                .unwrap_or_else(|e| panic!("ob: {e}"));
+            proj = proj
+                .broadcast_add(&ob)
+                .unwrap_or_else(|e| panic!("proj_b: {e}"));
+        }
+        h = (proj + res).unwrap_or_else(|e| panic!("res1: {e}"));
+
+        let mlp_res = h.clone();
+        let fn_w = load_f32(file, &format!("{p}.ffn_norm.weight"));
+        let m_in = candle_nn::ops::rms_norm(&h, &fn_w, eps).unwrap_or_else(|e| panic!("fn: {e}"));
+        let gate = ref_qlinear(ct, file, &format!("{p}.ffn_gate.weight"), &m_in);
+        let up = ref_qlinear(ct, file, &format!("{p}.ffn_up.weight"), &m_in);
+        let act = (candle_nn::ops::silu(&gate).unwrap_or_else(|e| panic!("silu: {e}")) * up)
+            .unwrap_or_else(|e| panic!("mul: {e}"));
+        let ffn_out = ref_qlinear(ct, file, &format!("{p}.ffn_down.weight"), &act);
+        h = (ffn_out + mlp_res).unwrap_or_else(|e| panic!("res2: {e}"));
+    }
+
+    let last = h
+        .narrow(1, seq_len - 1, 1)
+        .unwrap_or_else(|e| panic!("last: {e}"));
+    let on_w = load_f32(file, "output_norm.weight");
+    let normed = candle_nn::ops::rms_norm(&last, &on_w, eps).unwrap_or_else(|e| panic!("on: {e}"));
+    ref_qlinear(ct, file, "token_embd.weight", &normed)
+        .squeeze(0)
+        .and_then(|t| t.squeeze(0))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("out: {e}"))
+}
+
+fn write_synthetic_orion_gguf(path: &Path, skip_out_norm_b: bool) {
+    const VOCAB: usize = 64;
+    const BLOCKS: usize = 2;
+    const HIDDEN: usize = 32;
+    const INTER: usize = 48;
+    const HEADS: usize = 4;
+    const HEADS_KV: usize = 2;
+    const HEAD_DIM: usize = 8;
+    const Q_DIM: usize = HEADS * HEAD_DIM;
+    const KV_DIM: usize = HEADS_KV * HEAD_DIM;
+
+    let (tok_strings, tok_types) = tiny_vocab_values(VOCAB);
+    let tok_scores: Vec<gguf_file::Value> =
+        (0..VOCAB).map(|_| gguf_file::Value::F32(0.0)).collect();
+    let metadata: Vec<(&str, gguf_file::Value)> = vec![
+        (
+            "general.architecture",
+            gguf_file::Value::String("orion".to_owned()),
+        ),
+        ("orion.block_count", gguf_file::Value::U32(BLOCKS as u32)),
+        (
+            "orion.embedding_length",
+            gguf_file::Value::U32(HIDDEN as u32),
+        ),
+        (
+            "orion.feed_forward_length",
+            gguf_file::Value::U32(INTER as u32),
+        ),
+        (
+            "orion.attention.head_count",
+            gguf_file::Value::U32(HEADS as u32),
+        ),
+        (
+            "orion.attention.head_count_kv",
+            gguf_file::Value::U32(HEADS_KV as u32),
+        ),
+        (
+            "orion.attention.layer_norm_epsilon",
+            gguf_file::Value::F32(1e-5),
+        ),
+        ("orion.rope.freq_base", gguf_file::Value::F32(100.0)),
+        ("orion.context_length", gguf_file::Value::U32(64)),
+        (
+            "tokenizer.ggml.model",
+            gguf_file::Value::String("gpt2".to_owned()),
+        ),
+        (
+            "tokenizer.ggml.tokens",
+            gguf_file::Value::Array(tok_strings),
+        ),
+        ("tokenizer.ggml.scores", gguf_file::Value::Array(tok_scores)),
+        (
+            "tokenizer.ggml.token_type",
+            gguf_file::Value::Array(tok_types),
+        ),
+        ("tokenizer.ggml.merges", gguf_file::Value::Array(Vec::new())),
+        ("tokenizer.ggml.bos_token_id", gguf_file::Value::U32(0)),
+        ("tokenizer.ggml.eos_token_id", gguf_file::Value::U32(1)),
+    ];
+    let meta_refs: Vec<(&str, &gguf_file::Value)> = metadata.iter().map(|(k, v)| (*k, v)).collect();
+
+    let mut owned: Vec<(String, QTensor)> = vec![
+        (
+            "token_embd.weight".to_owned(),
+            det_f32_fullrank(VOCAB, HIDDEN, 29_011, 0.22),
+        ),
+        ("output_norm.weight".to_owned(), norm_f32(HIDDEN, 0.33)),
+        (
+            "output.weight".to_owned(),
+            det_f32_fullrank(VOCAB, HIDDEN, 29_051, 0.20),
+        ),
+    ];
+    if !skip_out_norm_b {
+        owned.push((
+            "output_norm.bias".to_owned(),
+            det_bias_f32(HIDDEN, 29_071, 0.25),
+        ));
+    }
+    for l in 0..BLOCKS {
+        let base = (l as u64) * 1_000;
+        let sf = (l as f32) * 0.14;
+        owned.push((
+            format!("blk.{l}.attn_norm.weight"),
+            norm_f32(HIDDEN, 0.37 + sf),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_norm.bias"),
+            det_bias_f32(HIDDEN, 29_081 + base, 0.22),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_q.weight"),
+            det_f32_fullrank(Q_DIM, HIDDEN, 29_101 + base, 0.18),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_k.weight"),
+            det_f32_fullrank(KV_DIM, HIDDEN, 29_111 + base, 0.18),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_v.weight"),
+            det_f32_fullrank(KV_DIM, HIDDEN, 29_121 + base, 0.18),
+        ));
+        owned.push((
+            format!("blk.{l}.attn_output.weight"),
+            det_f32_fullrank(HIDDEN, Q_DIM, 29_131 + base, 0.18),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_norm.weight"),
+            norm_f32(HIDDEN, 0.43 + sf),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_norm.bias"),
+            det_bias_f32(HIDDEN, 29_141 + base, 0.22),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_gate.weight"),
+            det_f32_fullrank(INTER, HIDDEN, 29_151 + base, 0.14),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_up.weight"),
+            det_f32_fullrank(INTER, HIDDEN, 29_161 + base, 0.14),
+        ));
+        owned.push((
+            format!("blk.{l}.ffn_down.weight"),
+            det_f32_fullrank(HIDDEN, INTER, 29_171 + base, 0.14),
+        ));
+    }
+
+    let refs: Vec<(&str, &QTensor)> = owned.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    let mut out = std::fs::File::create(path).unwrap_or_else(|e| panic!("create orion: {e}"));
+    gguf_file::write(&mut out, &meta_refs, &refs).unwrap_or_else(|e| panic!("write orion: {e}"));
+}
+
+fn ref_layer_norm_with_bias(x: &Tensor, weight: &Tensor, bias: &Tensor, eps: f64) -> Tensor {
+    let mean = x
+        .mean_keepdim(candle_core::D::Minus1)
+        .unwrap_or_else(|e| panic!("ln mean: {e}"));
+    let centered = x
+        .broadcast_sub(&mean)
+        .unwrap_or_else(|e| panic!("ln center: {e}"));
+    let var = centered
+        .sqr()
+        .and_then(|t| t.mean_keepdim(candle_core::D::Minus1))
+        .unwrap_or_else(|e| panic!("ln var: {e}"));
+    let norm = centered
+        .broadcast_div(
+            &(var + eps)
+                .and_then(|t| t.sqrt())
+                .unwrap_or_else(|e| panic!("ln sqrt: {e}")),
+        )
+        .unwrap_or_else(|e| panic!("ln div: {e}"));
+    norm.broadcast_mul(weight)
+        .and_then(|t| t.broadcast_add(bias))
+        .unwrap_or_else(|e| panic!("ln affine: {e}"))
+}
+
+fn ref_orion_forward_last(
+    ct: &gguf_file::Content,
+    file: &mut std::fs::File,
+    tokens: &[u32],
+    use_layer_norm: bool,
+) -> Vec<f32> {
+    let cpu = Device::Cpu;
+    let load_f32 = |f: &mut std::fs::File, name: &str| -> Tensor {
+        ct.tensor(f, name, &cpu)
+            .and_then(|q| q.dequantize(&cpu))
+            .and_then(|t| t.to_dtype(DType::F32))
+            .unwrap_or_else(|e| panic!("load {name}: {e}"))
+    };
+    let emb = load_f32(file, "token_embd.weight");
+    let ids = Tensor::new(tokens, &cpu).unwrap_or_else(|e| panic!("ids: {e}"));
+    let mut h = emb
+        .index_select(&ids, 0)
+        .and_then(|t| t.unsqueeze(0))
+        .unwrap_or_else(|e| panic!("embed: {e}"));
+    let seq_len = tokens.len();
+    let head_dim = 8usize;
+    let scale = 1.0 / (head_dim as f64).sqrt();
+    let eps = 1e-5_f64;
+
+    for l in 0..2usize {
+        let p = format!("blk.{l}");
+        let res = h.clone();
+        let an_w = load_f32(file, &format!("{p}.attn_norm.weight"));
+        let x = if use_layer_norm {
+            let an_b = load_f32(file, &format!("{p}.attn_norm.bias"));
+            ref_layer_norm_with_bias(&h, &an_w, &an_b, eps)
+        } else {
+            candle_nn::ops::rms_norm(&h, &an_w, eps as f32).unwrap_or_else(|e| panic!("an: {e}"))
+        };
+        let q = ref_qlinear(ct, file, &format!("{p}.attn_q.weight"), &x)
+            .reshape((1, seq_len, 4, head_dim))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("q: {e}"));
+        let k = ref_qlinear(ct, file, &format!("{p}.attn_k.weight"), &x)
+            .reshape((1, seq_len, 2, head_dim))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("k: {e}"));
+        let v = ref_qlinear(ct, file, &format!("{p}.attn_v.weight"), &x)
+            .reshape((1, seq_len, 2, head_dim))
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("v: {e}"));
+        let q_r = ref_rope_partial_neox(&q, head_dim, 100.0);
+        let k_r = ref_rope_partial_neox(&k, head_dim, 100.0);
+        let k_rep = k_r
+            .unsqueeze(2)
+            .and_then(|t| t.expand((1, 2, 2, seq_len, head_dim)))
+            .and_then(|t| t.reshape((1, 4, seq_len, head_dim)))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("krep: {e}"));
+        let v_rep = v
+            .unsqueeze(2)
+            .and_then(|t| t.expand((1, 2, 2, seq_len, head_dim)))
+            .and_then(|t| t.reshape((1, 4, seq_len, head_dim)))
+            .and_then(|t| t.contiguous())
+            .unwrap_or_else(|e| panic!("vrep: {e}"));
+        let mut att = (q_r
+            .matmul(&k_rep.t().unwrap_or_else(|e| panic!("{e}")))
+            .unwrap_or_else(|e| panic!("att: {e}"))
+            * scale)
+            .unwrap_or_else(|e| panic!("scale: {e}"));
+        let mut mdata = vec![0.0f32; seq_len * seq_len];
+        for r in 0..seq_len {
+            for c in (r + 1)..seq_len {
+                mdata[r * seq_len + c] = f32::NEG_INFINITY;
+            }
+        }
+        let mask = Tensor::from_vec(mdata, (1, 1, seq_len, seq_len), &cpu)
+            .unwrap_or_else(|e| panic!("mask: {e}"));
+        att = att.broadcast_add(&mask).unwrap_or_else(|e| panic!("{e}"));
+        let probs = candle_nn::ops::softmax_last_dim(&att).unwrap_or_else(|e| panic!("{e}"));
+        let ao = probs
+            .matmul(&v_rep)
+            .and_then(|t| t.transpose(1, 2))
+            .and_then(|t| t.contiguous())
+            .and_then(|t| t.reshape((1, seq_len, 32)))
+            .unwrap_or_else(|e| panic!("ao: {e}"));
+        let proj = ref_qlinear(ct, file, &format!("{p}.attn_output.weight"), &ao);
+        h = (proj + res).unwrap_or_else(|e| panic!("res1: {e}"));
+
+        let mlp_res = h.clone();
+        let fn_w = load_f32(file, &format!("{p}.ffn_norm.weight"));
+        let m_in = if use_layer_norm {
+            let fn_b = load_f32(file, &format!("{p}.ffn_norm.bias"));
+            ref_layer_norm_with_bias(&h, &fn_w, &fn_b, eps)
+        } else {
+            candle_nn::ops::rms_norm(&h, &fn_w, eps as f32).unwrap_or_else(|e| panic!("fn: {e}"))
+        };
+        let gate = ref_qlinear(ct, file, &format!("{p}.ffn_gate.weight"), &m_in);
+        let up = ref_qlinear(ct, file, &format!("{p}.ffn_up.weight"), &m_in);
+        let act = (candle_nn::ops::silu(&gate).unwrap_or_else(|e| panic!("silu: {e}")) * up)
+            .unwrap_or_else(|e| panic!("mul: {e}"));
+        let ffn_out = ref_qlinear(ct, file, &format!("{p}.ffn_down.weight"), &act);
+        h = (ffn_out + mlp_res).unwrap_or_else(|e| panic!("res2: {e}"));
+    }
+
+    let last = h
+        .narrow(1, seq_len - 1, 1)
+        .unwrap_or_else(|e| panic!("last: {e}"));
+    let on_w = load_f32(file, "output_norm.weight");
+    let normed = if use_layer_norm {
+        let on_b = load_f32(file, "output_norm.bias");
+        ref_layer_norm_with_bias(&last, &on_w, &on_b, eps)
+    } else {
+        candle_nn::ops::rms_norm(&last, &on_w, eps as f32).unwrap_or_else(|e| panic!("on: {e}"))
+    };
+    ref_qlinear(ct, file, "output.weight", &normed)
+        .squeeze(0)
+        .and_then(|t| t.squeeze(0))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("out: {e}"))
+}
+
+#[test]
+fn gqa_minimax_m2_pangu_embedded_and_orion_parity() {
+    use srx_llm::gguf_engine::{KvBackend, LoadedGgufModel};
+    use srx_llm::kv::KvQuant;
+    use srx_llm::{ArchSpec, GqaModel, GqaStage, MoeGatingFunc};
+    use srx_proto::PipelineStagePlan;
+
+    #[cfg(feature = "local-infer-metal")]
+    let device = Device::new_metal(0).unwrap_or(Device::Cpu);
+    #[cfg(not(feature = "local-infer-metal"))]
+    let device = Device::Cpu;
+    let tol = if device.is_metal() { 5e-3 } else { 1e-4 };
+    let qtol = if device.is_metal() { 4e-2 } else { 3e-2 };
+    let seq = [3u32, 7, 11, 5, 13, 2];
+    let dir = temp_dir("minimax-pangu-orion");
+
+    // 1. 2-layer minimax-m2 (full-proj QK RMSNorm, partial NeoX RoPE 4, default Sigmoid MoE, norm_topk_prob, exp_probs_b, no shexp).
+    let mm_path = dir.join("minimax-m2.gguf");
+    write_synthetic_minimax_m2_gguf(
+        &mm_path,
+        MiniMaxM2Cfg {
+            skip_q_norm: false,
+            short_q_norm: false,
+            skip_exp_probs_b_l1: false,
+        },
+    );
+    let mut fmm = std::fs::File::open(&mm_path).unwrap_or_else(|e| panic!("open mm: {e}"));
+    let ctmm = gguf_file::Content::read(&mut fmm).unwrap_or_else(|e| panic!("read mm: {e}"));
+    let mmm = GqaModel::from_gguf("minimax-m2", &ctmm, &mut fmm, &device)
+        .unwrap_or_else(|e| panic!("load minimax-m2: {e}"));
+    assert!(mmm.spec().rope_is_neox);
+    assert_eq!(mmm.spec().rope_dim, 4);
+    assert!(mmm.spec().qk_norm_full_proj);
+    assert_eq!(mmm.spec().expert_gating_func, MoeGatingFunc::Sigmoid);
+    assert!(mmm.spec().norm_topk_prob);
+    let mut amm = mmm.create_kv_arena(64, 64);
+
+    let mut fmm_r = std::fs::File::open(&mm_path).unwrap_or_else(|e| panic!("open mm_r: {e}"));
+    let ctmm_r = gguf_file::Content::read(&mut fmm_r).unwrap_or_else(|e| panic!("read mm_r: {e}"));
+    let mm_opts = MiniMaxM2RefOpts {
+        use_qk_norm: true,
+        rope_dim: 4,
+        use_exp_probs_b: true,
+        norm_topk: true,
+    };
+    let ref_mm_p = ref_minimax_m2_forward_last(&ctmm_r, &mut fmm_r, &seq[..4], mm_opts);
+    let ref_mm_noqk = ref_minimax_m2_forward_last(
+        &ctmm_r,
+        &mut fmm_r,
+        &seq[..4],
+        MiniMaxM2RefOpts {
+            use_qk_norm: false,
+            ..mm_opts
+        },
+    );
+    let ref_mm_full_rope = ref_minimax_m2_forward_last(
+        &ctmm_r,
+        &mut fmm_r,
+        &seq[..4],
+        MiniMaxM2RefOpts {
+            rope_dim: 8,
+            ..mm_opts
+        },
+    );
+    let ref_mm_nob = ref_minimax_m2_forward_last(
+        &ctmm_r,
+        &mut fmm_r,
+        &seq[..4],
+        MiniMaxM2RefOpts {
+            use_exp_probs_b: false,
+            ..mm_opts
+        },
+    );
+    let ref_mm_unnorm = ref_minimax_m2_forward_last(
+        &ctmm_r,
+        &mut fmm_r,
+        &seq[..4],
+        MiniMaxM2RefOpts {
+            norm_topk: false,
+            ..mm_opts
+        },
+    );
+    let nat_mm_p = mmm
+        .forward_last_logits(amm.slot_mut(1), &seq[..4], 0)
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("mm prefill: {e}"));
+    assert!(
+        max_abs_diff(&nat_mm_p, &ref_mm_p) < tol,
+        "minimax-m2 prefill diff {} >= {tol}",
+        max_abs_diff(&nat_mm_p, &ref_mm_p)
+    );
+    assert_eq!(argmax_slice(&nat_mm_p), argmax_slice(&ref_mm_p));
+    assert!(max_abs_diff(&nat_mm_p, &ref_mm_noqk) > 1e-2);
+    assert!(max_abs_diff(&nat_mm_p, &ref_mm_full_rope) > 1e-2);
+    assert!(max_abs_diff(&nat_mm_p, &ref_mm_nob) > 1e-2);
+    assert!(max_abs_diff(&nat_mm_p, &ref_mm_unnorm) > 1e-2);
+    for pos in 4..6usize {
+        let ref_d = ref_minimax_m2_forward_last(&ctmm_r, &mut fmm_r, &seq[..=pos], mm_opts);
+        let nat_d = mmm
+            .forward_last_logits(amm.slot_mut(1), &[seq[pos]], pos)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("mm dec {pos}: {e}"));
+        assert!(max_abs_diff(&nat_d, &ref_d) < tol);
+        assert_eq!(argmax_slice(&nat_d), argmax_slice(&ref_d));
+    }
+    for (label, quant, cur_tol) in [
+        ("uncompressed", KvQuant::Uncompressed, tol),
+        ("q8_0", KvQuant::Q8_0, qtol),
+    ] {
+        let mut f0 = std::fs::File::open(&mm_path).unwrap_or_else(|e| panic!("{e}"));
+        let c0 = gguf_file::Content::read(&mut f0).unwrap_or_else(|e| panic!("{e}"));
+        let s0 = GqaStage::from_gguf_stage(
+            "minimax-m2",
+            &c0,
+            &mut f0,
+            PipelineStagePlan {
+                stage_index: 0,
+                stage_count: 2,
+                start_layer: 0,
+                end_layer: 1,
+                owns_embedding: true,
+                owns_lm_head: false,
+            },
+            &device,
+        )
+        .unwrap_or_else(|e| panic!("mm s0 {label}: {e}"));
+        let mut f1 = std::fs::File::open(&mm_path).unwrap_or_else(|e| panic!("{e}"));
+        let c1 = gguf_file::Content::read(&mut f1).unwrap_or_else(|e| panic!("{e}"));
+        let s1 = GqaStage::from_gguf_stage(
+            "minimax-m2",
+            &c1,
+            &mut f1,
+            PipelineStagePlan {
+                stage_index: 1,
+                stage_count: 2,
+                start_layer: 1,
+                end_layer: 2,
+                owns_embedding: false,
+                owns_lm_head: true,
+            },
+            &device,
+        )
+        .unwrap_or_else(|e| panic!("mm s1 {label}: {e}"));
+        let mut a0 = s0.create_kv_arena_with_quant(64, 64, quant);
+        let mut a1 = s1.create_kv_arena_with_quant(64, 64, quant);
+        let h0 = s0
+            .forward_tokens_to_hidden(a0.slot_mut(1), &seq[..4], 0)
+            .unwrap_or_else(|e| panic!("mm s0 tok {label}: {e}"));
+        let h1 = s1
+            .forward_hidden_to_hidden(a1.slot_mut(1), &h0, 0)
+            .unwrap_or_else(|e| panic!("mm s1 hid {label}: {e}"));
+        let logits = s1
+            .project_last_logits(&h1)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("mm s1 {label}: {e}"));
+        assert!(max_abs_diff(&logits, &ref_mm_p) < cur_tol);
+        assert_eq!(argmax_slice(&logits), argmax_slice(&ref_mm_p));
+    }
+    let loaded_mm = LoadedGgufModel::load_with_backend(&mm_path, KvBackend::Legacy)
+        .unwrap_or_else(|e| panic!("load_with_backend minimax-m2: {e}"));
+    assert_eq!(loaded_mm.arch, "minimax-m2");
+    assert_eq!(loaded_mm.backend_label(), "native");
+
+    // 2. 2-layer pangu-embedded (NeoX RoPE ignoring rope_freqs.weight, required attn_output.bias, tied output, SwiGLU).
+    let pg_path = dir.join("pangu-embedded.gguf");
+    write_synthetic_pangu_embedded_gguf(&pg_path, false);
+    let mut fpg = std::fs::File::open(&pg_path).unwrap_or_else(|e| panic!("open pg: {e}"));
+    let ctpg = gguf_file::Content::read(&mut fpg).unwrap_or_else(|e| panic!("read pg: {e}"));
+    let mpg = GqaModel::from_gguf("pangu-embedded", &ctpg, &mut fpg, &device)
+        .unwrap_or_else(|e| panic!("load pangu-embedded: {e}"));
+    assert!(mpg.spec().rope_is_neox);
+    assert!(!mpg.spec().use_layer_norm);
+    let mut apg = mpg.create_kv_arena(64, 64);
+
+    let mut fpg_r = std::fs::File::open(&pg_path).unwrap_or_else(|e| panic!("open pg_r: {e}"));
+    let ctpg_r = gguf_file::Content::read(&mut fpg_r).unwrap_or_else(|e| panic!("read pg_r: {e}"));
+    let ref_pg_p = ref_pangu_embedded_forward_last(&ctpg_r, &mut fpg_r, &seq[..4], true, 1.0);
+    let ref_pg_nowob = ref_pangu_embedded_forward_last(&ctpg_r, &mut fpg_r, &seq[..4], false, 1.0);
+    let ref_pg_factored =
+        ref_pangu_embedded_forward_last(&ctpg_r, &mut fpg_r, &seq[..4], true, 5.0);
+    let nat_pg_p = mpg
+        .forward_last_logits(apg.slot_mut(1), &seq[..4], 0)
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("pg prefill: {e}"));
+    assert!(
+        max_abs_diff(&nat_pg_p, &ref_pg_p) < tol,
+        "pangu-embedded prefill diff {} >= {tol}",
+        max_abs_diff(&nat_pg_p, &ref_pg_p)
+    );
+    assert_eq!(argmax_slice(&nat_pg_p), argmax_slice(&ref_pg_p));
+    assert!(max_abs_diff(&nat_pg_p, &ref_pg_nowob) > 1e-2);
+    assert!(max_abs_diff(&nat_pg_p, &ref_pg_factored) > 1e-2);
+    for pos in 4..6usize {
+        let ref_d = ref_pangu_embedded_forward_last(&ctpg_r, &mut fpg_r, &seq[..=pos], true, 1.0);
+        let nat_d = mpg
+            .forward_last_logits(apg.slot_mut(1), &[seq[pos]], pos)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("pg dec {pos}: {e}"));
+        assert!(max_abs_diff(&nat_d, &ref_d) < tol);
+        assert_eq!(argmax_slice(&nat_d), argmax_slice(&ref_d));
+    }
+    for (label, quant, cur_tol) in [
+        ("uncompressed", KvQuant::Uncompressed, tol),
+        ("q8_0", KvQuant::Q8_0, qtol),
+    ] {
+        let mut f0 = std::fs::File::open(&pg_path).unwrap_or_else(|e| panic!("{e}"));
+        let c0 = gguf_file::Content::read(&mut f0).unwrap_or_else(|e| panic!("{e}"));
+        let s0 = GqaStage::from_gguf_stage(
+            "pangu-embedded",
+            &c0,
+            &mut f0,
+            PipelineStagePlan {
+                stage_index: 0,
+                stage_count: 2,
+                start_layer: 0,
+                end_layer: 1,
+                owns_embedding: true,
+                owns_lm_head: false,
+            },
+            &device,
+        )
+        .unwrap_or_else(|e| panic!("pg s0 {label}: {e}"));
+        let mut f1 = std::fs::File::open(&pg_path).unwrap_or_else(|e| panic!("{e}"));
+        let c1 = gguf_file::Content::read(&mut f1).unwrap_or_else(|e| panic!("{e}"));
+        let s1 = GqaStage::from_gguf_stage(
+            "pangu-embedded",
+            &c1,
+            &mut f1,
+            PipelineStagePlan {
+                stage_index: 1,
+                stage_count: 2,
+                start_layer: 1,
+                end_layer: 2,
+                owns_embedding: false,
+                owns_lm_head: true,
+            },
+            &device,
+        )
+        .unwrap_or_else(|e| panic!("pg s1 {label}: {e}"));
+        let mut a0 = s0.create_kv_arena_with_quant(64, 64, quant);
+        let mut a1 = s1.create_kv_arena_with_quant(64, 64, quant);
+        let h0 = s0
+            .forward_tokens_to_hidden(a0.slot_mut(1), &seq[..4], 0)
+            .unwrap_or_else(|e| panic!("pg s0 tok {label}: {e}"));
+        let h1 = s1
+            .forward_hidden_to_hidden(a1.slot_mut(1), &h0, 0)
+            .unwrap_or_else(|e| panic!("pg s1 hid {label}: {e}"));
+        let logits = s1
+            .project_last_logits(&h1)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("pg s1 {label}: {e}"));
+        assert!(max_abs_diff(&logits, &ref_pg_p) < cur_tol);
+        assert_eq!(argmax_slice(&logits), argmax_slice(&ref_pg_p));
+    }
+    let loaded_pg = LoadedGgufModel::load_with_backend(&pg_path, KvBackend::Legacy)
+        .unwrap_or_else(|e| panic!("load_with_backend pangu-embedded: {e}"));
+    assert_eq!(loaded_pg.arch, "pangu-embedded");
+    assert_eq!(loaded_pg.backend_label(), "native");
+
+    // 3. 2-layer orion (biased LayerNorm on attn_norm/ffn_norm/output_norm, NeoX RoPE, SwiGLU).
+    let or_path = dir.join("orion.gguf");
+    write_synthetic_orion_gguf(&or_path, false);
+    let mut for_f = std::fs::File::open(&or_path).unwrap_or_else(|e| panic!("open orion: {e}"));
+    let ctor = gguf_file::Content::read(&mut for_f).unwrap_or_else(|e| panic!("read orion: {e}"));
+    let mor = GqaModel::from_gguf("orion", &ctor, &mut for_f, &device)
+        .unwrap_or_else(|e| panic!("load orion: {e}"));
+    assert!(mor.spec().rope_is_neox);
+    assert!(mor.spec().use_layer_norm);
+    let mut aor = mor.create_kv_arena(64, 64);
+
+    let mut for_r = std::fs::File::open(&or_path).unwrap_or_else(|e| panic!("open or_r: {e}"));
+    let ctor_r = gguf_file::Content::read(&mut for_r).unwrap_or_else(|e| panic!("read or_r: {e}"));
+    let ref_or_p = ref_orion_forward_last(&ctor_r, &mut for_r, &seq[..4], true);
+    let ref_or_rms = ref_orion_forward_last(&ctor_r, &mut for_r, &seq[..4], false);
+    let nat_or_p = mor
+        .forward_last_logits(aor.slot_mut(1), &seq[..4], 0)
+        .and_then(|t| t.to_dtype(DType::F32))
+        .and_then(|t| t.to_vec1::<f32>())
+        .unwrap_or_else(|e| panic!("orion prefill: {e}"));
+    assert!(
+        max_abs_diff(&nat_or_p, &ref_or_p) < tol,
+        "orion prefill diff {} >= {tol}",
+        max_abs_diff(&nat_or_p, &ref_or_p)
+    );
+    assert_eq!(argmax_slice(&nat_or_p), argmax_slice(&ref_or_p));
+    assert!(max_abs_diff(&nat_or_p, &ref_or_rms) > 1e-2);
+    for pos in 4..6usize {
+        let ref_d = ref_orion_forward_last(&ctor_r, &mut for_r, &seq[..=pos], true);
+        let nat_d = mor
+            .forward_last_logits(aor.slot_mut(1), &[seq[pos]], pos)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("orion dec {pos}: {e}"));
+        assert!(max_abs_diff(&nat_d, &ref_d) < tol);
+        assert_eq!(argmax_slice(&nat_d), argmax_slice(&ref_d));
+    }
+    for (label, quant, cur_tol) in [
+        ("uncompressed", KvQuant::Uncompressed, tol),
+        ("q8_0", KvQuant::Q8_0, qtol),
+    ] {
+        let mut f0 = std::fs::File::open(&or_path).unwrap_or_else(|e| panic!("{e}"));
+        let c0 = gguf_file::Content::read(&mut f0).unwrap_or_else(|e| panic!("{e}"));
+        let s0 = GqaStage::from_gguf_stage(
+            "orion",
+            &c0,
+            &mut f0,
+            PipelineStagePlan {
+                stage_index: 0,
+                stage_count: 2,
+                start_layer: 0,
+                end_layer: 1,
+                owns_embedding: true,
+                owns_lm_head: false,
+            },
+            &device,
+        )
+        .unwrap_or_else(|e| panic!("orion s0 {label}: {e}"));
+        let mut f1 = std::fs::File::open(&or_path).unwrap_or_else(|e| panic!("{e}"));
+        let c1 = gguf_file::Content::read(&mut f1).unwrap_or_else(|e| panic!("{e}"));
+        let s1 = GqaStage::from_gguf_stage(
+            "orion",
+            &c1,
+            &mut f1,
+            PipelineStagePlan {
+                stage_index: 1,
+                stage_count: 2,
+                start_layer: 1,
+                end_layer: 2,
+                owns_embedding: false,
+                owns_lm_head: true,
+            },
+            &device,
+        )
+        .unwrap_or_else(|e| panic!("orion s1 {label}: {e}"));
+        let mut a0 = s0.create_kv_arena_with_quant(64, 64, quant);
+        let mut a1 = s1.create_kv_arena_with_quant(64, 64, quant);
+        let h0 = s0
+            .forward_tokens_to_hidden(a0.slot_mut(1), &seq[..4], 0)
+            .unwrap_or_else(|e| panic!("orion s0 tok {label}: {e}"));
+        let h1 = s1
+            .forward_hidden_to_hidden(a1.slot_mut(1), &h0, 0)
+            .unwrap_or_else(|e| panic!("orion s1 hid {label}: {e}"));
+        let logits = s1
+            .project_last_logits(&h1)
+            .and_then(|t| t.to_dtype(DType::F32))
+            .and_then(|t| t.to_vec1::<f32>())
+            .unwrap_or_else(|e| panic!("orion s1 {label}: {e}"));
+        assert!(max_abs_diff(&logits, &ref_or_p) < cur_tol);
+        assert_eq!(argmax_slice(&logits), argmax_slice(&ref_or_p));
+    }
+    let loaded_or = LoadedGgufModel::load_with_backend(&or_path, KvBackend::Legacy)
+        .unwrap_or_else(|e| panic!("load_with_backend orion: {e}"));
+    assert_eq!(loaded_or.arch, "orion");
+    assert_eq!(loaded_or.backend_label(), "native");
+
+    // 4. 7 fail-closed guards (2 metadata + 5 tensor).
+    for (name, arch, prefix, extra, substr) in [
+        (
+            "mm-no-experts.gguf",
+            "minimax-m2",
+            "minimax-m2",
+            vec![],
+            "minimax-m2 requires expert_count > 1",
+        ),
+        (
+            "mm-bad-gate.gguf",
+            "minimax-m2",
+            "minimax-m2",
+            vec![
+                ("minimax-m2.expert_count", gguf_file::Value::U32(4)),
+                ("minimax-m2.expert_used_count", gguf_file::Value::U32(2)),
+                ("minimax-m2.expert_gating_func", gguf_file::Value::U32(9)),
+            ],
+            "unsupported expert_gating_func=9",
+        ),
+    ] {
+        let p = dir.join(name);
+        let mut meta = vec![
+            (
+                "general.architecture".to_owned(),
+                gguf_file::Value::String(arch.to_owned()),
+            ),
+            (format!("{prefix}.block_count"), gguf_file::Value::U32(2)),
+            (
+                format!("{prefix}.attention.head_count"),
+                gguf_file::Value::U32(2),
+            ),
+            (
+                format!("{prefix}.embedding_length"),
+                gguf_file::Value::U32(32),
+            ),
+        ];
+        for (k, v) in extra {
+            meta.push((k.to_owned(), v));
+        }
+        let refs: Vec<(&str, &gguf_file::Value)> =
+            meta.iter().map(|(k, v)| (k.as_str(), v)).collect();
+        let mut out = std::fs::File::create(&p).unwrap_or_else(|e| panic!("create {name}: {e}"));
+        gguf_file::write(&mut out, &refs, &[]).unwrap_or_else(|e| panic!("write {name}: {e}"));
+        let mut r = std::fs::File::open(&p).unwrap_or_else(|e| panic!("open {name}: {e}"));
+        let bad_ct =
+            gguf_file::Content::read(&mut r).unwrap_or_else(|e| panic!("read {name}: {e}"));
+        let err = ArchSpec::from_gguf(arch, &bad_ct)
+            .err()
+            .unwrap_or_else(|| panic!("{name}: expected error containing '{substr}'"));
+        assert!(err.to_string().contains(substr), "{name}: got '{err}'");
+    }
+
+    let mm_no_qn = dir.join("mm-no-qn.gguf");
+    write_synthetic_minimax_m2_gguf(
+        &mm_no_qn,
+        MiniMaxM2Cfg {
+            skip_q_norm: true,
+            short_q_norm: false,
+            skip_exp_probs_b_l1: false,
+        },
+    );
+    let mut f = std::fs::File::open(&mm_no_qn).unwrap_or_else(|e| panic!("{e}"));
+    let ct = gguf_file::Content::read(&mut f).unwrap_or_else(|e| panic!("{e}"));
+    let err = GqaModel::from_gguf("minimax-m2", &ct, &mut f, &device)
+        .err()
+        .unwrap_or_else(|| panic!("expected missing minimax-m2 attn_q_norm error"));
+    assert!(
+        err.to_string()
+            .contains("minimax-m2 requires blk.0.attn_q_norm.weight"),
+        "got '{err}'"
+    );
+
+    let mm_short_qn = dir.join("mm-short-qn.gguf");
+    write_synthetic_minimax_m2_gguf(
+        &mm_short_qn,
+        MiniMaxM2Cfg {
+            skip_q_norm: false,
+            short_q_norm: true,
+            skip_exp_probs_b_l1: false,
+        },
+    );
+    let mut f = std::fs::File::open(&mm_short_qn).unwrap_or_else(|e| panic!("{e}"));
+    let ct = gguf_file::Content::read(&mut f).unwrap_or_else(|e| panic!("{e}"));
+    let err = GqaModel::from_gguf("minimax-m2", &ct, &mut f, &device)
+        .err()
+        .unwrap_or_else(|| panic!("expected short minimax-m2 attn_q_norm error"));
+    assert!(
+        err.to_string().contains("shape mismatch: expected [32]"),
+        "got '{err}'"
+    );
+
+    let mm_no_b = dir.join("mm-no-b.gguf");
+    write_synthetic_minimax_m2_gguf(
+        &mm_no_b,
+        MiniMaxM2Cfg {
+            skip_q_norm: false,
+            short_q_norm: false,
+            skip_exp_probs_b_l1: true,
+        },
+    );
+    let mut f = std::fs::File::open(&mm_no_b).unwrap_or_else(|e| panic!("{e}"));
+    let ct = gguf_file::Content::read(&mut f).unwrap_or_else(|e| panic!("{e}"));
+    let err = GqaModel::from_gguf("minimax-m2", &ct, &mut f, &device)
+        .err()
+        .unwrap_or_else(|| panic!("expected missing minimax-m2 exp_probs_b error"));
+    assert!(
+        err.to_string()
+            .contains("minimax-m2 MoE layer 1 requires blk.1.exp_probs_b.bias"),
+        "got '{err}'"
+    );
+
+    let pg_no_wob = dir.join("pg-no-wob.gguf");
+    write_synthetic_pangu_embedded_gguf(&pg_no_wob, true);
+    let mut f = std::fs::File::open(&pg_no_wob).unwrap_or_else(|e| panic!("{e}"));
+    let ct = gguf_file::Content::read(&mut f).unwrap_or_else(|e| panic!("{e}"));
+    let err = GqaModel::from_gguf("pangu-embedded", &ct, &mut f, &device)
+        .err()
+        .unwrap_or_else(|| panic!("expected missing pangu-embedded attn_output.bias error"));
+    assert!(
+        err.to_string()
+            .contains("pangu-embedded requires blk.0.attn_output.bias"),
+        "got '{err}'"
+    );
+
+    let or_no_onb = dir.join("or-no-onb.gguf");
+    write_synthetic_orion_gguf(&or_no_onb, true);
+    let mut f = std::fs::File::open(&or_no_onb).unwrap_or_else(|e| panic!("{e}"));
+    let ct = gguf_file::Content::read(&mut f).unwrap_or_else(|e| panic!("{e}"));
+    let err = GqaModel::from_gguf("orion", &ct, &mut f, &device)
+        .err()
+        .unwrap_or_else(|| panic!("expected missing orion output_norm.bias error"));
+    assert!(err.to_string().contains("output_norm.bias"), "got '{err}'");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

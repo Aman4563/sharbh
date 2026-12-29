@@ -145,12 +145,15 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "bailingmoe2" => Some("bailingmoe2"),
         "hunyuan-dense" => Some("hunyuan-dense"),
         "hunyuan-moe" => Some("hunyuan-moe"),
+        "minimax-m2" => Some("minimax-m2"),
+        "pangu-embedded" => Some("pangu-embedded"),
+        "orion" => Some("orion"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`, `minimax-m2`, `pangu-embedded`, `orion`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -172,6 +175,7 @@ impl ArchSpec {
                 | "bailingmoe"
                 | "bailingmoe2"
                 | "hunyuan-moe"
+                | "minimax-m2"
         ) && raw_expert_count <= 1
         {
             candle_core::bail!("{arch} requires expert_count > 1, got {raw_expert_count}");
@@ -200,6 +204,7 @@ impl ArchSpec {
                         | "minicpm"
                         | "ernie4_5-moe"
                         | "hunyuan-moe"
+                        | "minimax-m2"
                 ));
             (raw_expert_count, used, norm)
         } else {
@@ -269,7 +274,7 @@ impl ArchSpec {
             .max(1);
         let use_layer_norm = matches!(
             arch,
-            "starcoder2" | "command-r" | "cohere2" | "nemotron" | "phi2" | "stablelm"
+            "starcoder2" | "command-r" | "cohere2" | "nemotron" | "phi2" | "stablelm" | "orion"
         );
         let rms_norm_eps = if arch == "exaone" {
             meta_f32(ct, "exaone.attention.layer_norm_rms_epsilon")
@@ -398,13 +403,16 @@ impl ArchSpec {
                 | "bailingmoe2"
                 | "hunyuan-dense"
                 | "hunyuan-moe"
+                | "minimax-m2"
+                | "pangu-embedded"
+                | "orion"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
                 "exaone-moe" | "bailingmoe2" => {
                     candle_core::bail!("{arch} requires expert_gating_func (1..=3)")
                 }
-                "glm4moe" | "llama4" => MoeGatingFunc::Sigmoid,
+                "glm4moe" | "llama4" | "minimax-m2" => MoeGatingFunc::Sigmoid,
                 "gpt-oss" => MoeGatingFunc::SoftmaxWeight,
                 _ => MoeGatingFunc::Softmax,
             },
@@ -440,7 +448,7 @@ impl ArchSpec {
         } else {
             None
         };
-        let qk_norm_full_proj = matches!(arch, "olmo2" | "olmoe");
+        let qk_norm_full_proj = matches!(arch, "olmo2" | "olmoe" | "minimax-m2");
         let sliding_window_pattern = if matches!(
             arch,
             "gemma3" | "olmo2" | "exaone4" | "exaone-moe" | "gpt-oss" | "cohere2" | "llama4"
@@ -1398,7 +1406,7 @@ impl GqaModel {
             spec.use_layer_norm,
             matches!(
                 spec.arch.as_str(),
-                "starcoder2" | "phimoe" | "nemotron" | "phi2" | "stablelm"
+                "starcoder2" | "phimoe" | "nemotron" | "phi2" | "stablelm" | "orion"
             )
             .then_some("output_norm.bias"),
             spec.rms_norm_eps,
@@ -2000,7 +2008,7 @@ impl GqaStage {
                 spec.use_layer_norm,
                 matches!(
                     spec.arch.as_str(),
-                    "starcoder2" | "phimoe" | "nemotron" | "phi2" | "stablelm"
+                    "starcoder2" | "phimoe" | "nemotron" | "phi2" | "stablelm" | "orion"
                 )
                 .then_some("output_norm.bias"),
                 spec.rms_norm_eps,
@@ -2885,6 +2893,9 @@ fn load_gqa_layers<R: Read + Seek>(
             device,
         )?)?;
         let wo_b = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_output.bias"), device)?;
+        if spec.arch == "pangu-embedded" && wo_b.is_none() {
+            candle_core::bail!("pangu-embedded requires {pfx}.attn_output.bias");
+        }
         if let Some(ref b) = wo_b
             && b.dims() != [1, 1, spec.embedding_length]
         {
@@ -3053,6 +3064,7 @@ fn load_gqa_layers<R: Read + Seek>(
                     | "bailingmoe2"
                     | "hunyuan-dense"
                     | "hunyuan-moe"
+                    | "minimax-m2"
             ) && (qn.is_none() || kn.is_none())
             {
                 candle_core::bail!("{} requires {q_norm_name} and {k_norm_name}", spec.arch);
@@ -3081,7 +3093,7 @@ fn load_gqa_layers<R: Read + Seek>(
             )
         } else if spec.arch == "exaone4" {
             (None, None)
-        } else if matches!(spec.arch.as_str(), "starcoder2" | "nemotron") {
+        } else if matches!(spec.arch.as_str(), "starcoder2" | "nemotron" | "orion") {
             (
                 Some(load_norm_layer(
                     ct,
@@ -3216,6 +3228,7 @@ fn load_gqa_layers<R: Read + Seek>(
                         | "bailingmoe"
                         | "bailingmoe2"
                         | "hunyuan-moe"
+                        | "minimax-m2"
                 ) || ct
                     .tensor_infos
                     .contains_key(&format!("{pfx}.ffn_gate_inp.weight")))
@@ -3261,6 +3274,8 @@ fn load_gqa_layers<R: Read + Seek>(
                     candle_core::bail!("{exp_probs_b_name} contains non-finite value");
                 }
                 Some(vals)
+            } else if spec.arch == "minimax-m2" {
+                candle_core::bail!("minimax-m2 MoE layer {layer_idx} requires {exp_probs_b_name}");
             } else {
                 None
             };
@@ -4301,6 +4316,9 @@ fn load_global_rope_factors<R: Read + Seek>(
     spec: &ArchSpec,
     max_rope_len: usize,
 ) -> candle_core::Result<Option<Vec<f32>>> {
+    if spec.arch == "pangu-embedded" {
+        return Ok(None);
+    }
     let half_dim = spec.rope_dim / 2;
     let rope_freqs = load_opt_rope_factors(ct, reader, "rope_freqs.weight", half_dim)?;
     let longrope_orig_ctx = match spec.rope_scaling {
