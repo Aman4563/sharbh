@@ -1,7 +1,8 @@
 //! Audited OS keychain leaf for `srx-sandbox` (`--features keychain`).
 //!
-//! `srx-proxy` is the sole binary authorized to call [`OsKeychainStore`] in production so raw
-//! cloud API keys never pass through `srxd` and macOS ACL prompts stay bound to one binary.
+//! For raw cloud API keys, `srx-proxy` is the sole binary authorized to call [`OsKeychainStore`]
+//! in production, so they never pass through `srxd` and macOS ACL prompts stay bound to one
+//! binary. `srx-agent` also calls it, only for its own `/undo` checkpoint encryption keys.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;

@@ -25,6 +25,8 @@ pub use env::{
 pub use keychain::{
     InMemoryKeychainStore, KeychainError, KeychainRef, KeychainStore, OsKeychainStore,
 };
+#[cfg(all(unix, feature = "keychain"))]
+pub use keyring::SecretToolStore;
 pub use keyring::{parse_os_keyring_ref, read_os_keyring_secret};
 pub use memory::{
     MappedWeightFile, apply_nocache_hint, available_memory_bytes, current_euid,
