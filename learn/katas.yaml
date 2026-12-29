@@ -58,3 +58,5 @@ kata: 28-lance-duel-outcome|developer|beginner|rustc_test|main.rs|resolves_lance
 hint: 28-lance-duel-outcome|Subtract with i64::from to avoid i32 overflow when comparing player_y_mm and foe_y_mm.
 kata: 29-girder-slope-height|developer|beginner|rustc_test|main.rs|computes_girder_y_for_slope_tier|Compute Girder Slope Height|Return None if half_span_mm <= 0 or slope_dir not in {-1,1}, else base_y_mm + slope_dir * (clamp(x_mm) / 20) via i64.
 hint: 29-girder-slope-height|Validate half_span_mm and slope_dir, clamp x_mm with clamp(-half_span_mm, half_span_mm), and use i32::try_from.
+kata: 30-arena-rescue-chain|developer|beginner|rustc_test|main.rs|scores_arena_rescue_chain_with_cap|Score Arena Rescue Chain|Return 0, 500, 1000, 1500, or 2000 for ally rescue count 0, 1, 2, 3, or 4+.
+hint: 30-arena-rescue-chain|Match rescued_count on 0, 1, 2, 3, and _ => 2_000.

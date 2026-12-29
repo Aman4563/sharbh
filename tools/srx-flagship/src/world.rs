@@ -1,11 +1,11 @@
 //! Sharbh-specific `WorldPack` implementation (`metro` runner + `vault` Match-3).
 
 use crate::core::sim::{
-    BomberMutator, BowlMutator, BreakerMutator, ClimbMutator, CrossMutator, CycleMutator,
-    DefendMutator, DigMutator, DriftMutator, GolfMutator, HockeyMutator, HopMutator, InvadeMutator,
-    JoustMutator, LanderMutator, Match3Mutator, MazeMutator, MeteorMutator, MissileMutator,
-    PinballMutator, PoolMutator, RollMutator, RunnerMutator, StackMutator, StarMutator,
-    TankMutator, TowerMutator, ViperMutator, VortexMutator, WorldPack,
+    BlitzMutator, BomberMutator, BowlMutator, BreakerMutator, ClimbMutator, CrossMutator,
+    CycleMutator, DefendMutator, DigMutator, DriftMutator, GolfMutator, HockeyMutator, HopMutator,
+    InvadeMutator, JoustMutator, LanderMutator, Match3Mutator, MazeMutator, MeteorMutator,
+    MissileMutator, PinballMutator, PoolMutator, RollMutator, RunnerMutator, StackMutator,
+    StarMutator, TankMutator, TowerMutator, ViperMutator, VortexMutator, WorldPack,
 };
 
 /// Clean-room Sharbh biome definitions for `metro` and `vault`.
@@ -129,6 +129,10 @@ impl WorldPack for SharbhWorld {
         "CYBER CLIMB"
     }
 
+    fn blitz_title(self) -> &'static str {
+        "CYBER BLITZ"
+    }
+
     fn runner_mutator(self) -> RunnerMutator {
         RunnerMutator::SwitchTracks
     }
@@ -243,6 +247,10 @@ impl WorldPack for SharbhWorld {
 
     fn climb_mutator(self) -> ClimbMutator {
         ClimbMutator::CedarHammer
+    }
+
+    fn blitz_mutator(self) -> BlitzMutator {
+        BlitzMutator::CedarNova
     }
 
     fn runner_bg_fog(self) -> [f32; 3] {
@@ -430,6 +438,10 @@ impl WorldPack for SharbhWorld {
 
     fn climb_caption_start(self) -> &'static str {
         "A/D run girders, W/S climb ladders, Space jumps barrels, B triggers Cedar Hammer."
+    }
+
+    fn blitz_caption_start(self) -> &'static str {
+        "WASD/Arrows move and aim, Space/click fires plasma, B triggers Cedar Nova."
     }
 
     fn runner_easter_egg_label(self) -> &'static str {
