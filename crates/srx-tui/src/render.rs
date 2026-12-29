@@ -1019,10 +1019,41 @@ fn render_dag(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding)
         &view_seg,
         &widget_theme,
     ));
+    let wizard_active = usize::from(app.proposal_review.is_some());
+    let workflow = srx_kit::StepperWizardModel::new(
+        1,
+        "Workflow",
+        vec![
+            srx_kit::WizardStep::new(1, "Plan", "").with_status(if wizard_active > 0 {
+                srx_kit::WizardStepStatus::Completed
+            } else {
+                srx_kit::WizardStepStatus::Active
+            }),
+            srx_kit::WizardStep::new(2, "Review", "").with_status(if wizard_active == 1 {
+                srx_kit::WizardStepStatus::Active
+            } else {
+                srx_kit::WizardStepStatus::Pending
+            }),
+            srx_kit::WizardStep::new(3, "Apply", ""),
+        ],
+    )
+    .with_orientation(srx_kit::WizardOrientation::Horizontal)
+    .with_active(wizard_active);
+    lines.extend(crate::widgets::render_stepper_wizard_lines(
+        &workflow,
+        &widget_theme,
+    ));
     let body_lines: Vec<Line<'_>> = match app.plan_view_mode {
         crate::PlanViewMode::DagTree => {
             if app.dag_lines.is_empty() {
-                Vec::new()
+                let empty = srx_kit::EmptyStateCardModel::new(
+                    1,
+                    srx_kit::ToastSeverity::Info,
+                    "No Plan Nodes",
+                    "Run /plan to generate a work DAG.",
+                )
+                .with_action("/plan");
+                crate::widgets::render_empty_state_card_lines(&empty, &widget_theme)
             } else {
                 let nodes: Vec<srx_kit::TreeNodeModel> = app
                     .dag_lines
@@ -1322,6 +1353,22 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Paddi
         Line::from(header),
         crate::widgets::render_crumb_trail_line(&crumb_model, crumb_width, &widget_theme),
     ];
+    let split_divider = srx_kit::SplitDividerModel::new(
+        1,
+        "Editor Split",
+        srx_kit::SplitTabOrientation::Row,
+        5_000,
+        4,
+    );
+    lines.push(crate::widgets::render_split_divider_line(
+        &split_divider,
+        &widget_theme,
+    ));
+    let find_bar = srx_kit::SearchFilterBarModel::new(1, "Find", "Search buffer...");
+    if let Some(find_line) = crate::widgets::render_search_filter_bar_line(&find_bar, &widget_theme)
+    {
+        lines.push(find_line);
+    }
     if !ed.is_large_file_mode() {
         let content = ed.text();
         let all_lines: Vec<&str> = content.lines().collect();
@@ -1890,35 +1937,69 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             ("Question (Esc to dismiss)", lines)
         }
         crate::app::TuiOverlay::IdeWorkbench(tab) => {
-            let (tab_name, desc) = match tab {
-                crate::app::IdeOverlayTab::Tasks => (
-                    "Tasks",
-                    "Declarative .srx/tasks.toml & .vscode/tasks.json (auto-run denied).",
-                ),
-                crate::app::IdeOverlayTab::Problems => (
-                    "Problems",
-                    "LSP & deterministic problem matchers (rustc, gcc/clang, tsc/eslint).",
-                ),
-                crate::app::IdeOverlayTab::Settings => (
-                    "Settings",
-                    "UserGlobal/Workspace scoped settings (tighten-only security keys).",
-                ),
-                crate::app::IdeOverlayTab::Keybindings => (
-                    "Keybindings",
-                    "Searchable chords with conflict detection (Std/Vim/Helix).",
-                ),
-                crate::app::IdeOverlayTab::Trust => (
-                    "Workspace Trust",
-                    "Fail-closed Restricted Mode until explicit operator trust.",
-                ),
-                crate::app::IdeOverlayTab::ImportVsCode => (
-                    "Import VS Code",
-                    "Passive JSONC import via `srx ide import-vscode` (zero script execution).",
-                ),
+            let active_idx = match tab {
+                crate::app::IdeOverlayTab::Tasks => 0,
+                crate::app::IdeOverlayTab::Problems => 1,
+                crate::app::IdeOverlayTab::Settings => 2,
+                crate::app::IdeOverlayTab::Keybindings => 3,
+                crate::app::IdeOverlayTab::Trust => 4,
+                crate::app::IdeOverlayTab::ImportVsCode => 5,
             };
-            let mut lines = vec![
-                Line::from(format!("Active Tab: {tab_name}")),
-                Line::from(desc),
+            let mut panel = srx_kit::TabPanelContainerModel::new(
+                1,
+                "IDE Workbench",
+                vec![
+                    srx_kit::TabPanelPage::new(
+                        1,
+                        "Tasks",
+                        vec!["Declarative .srx/tasks.toml & .vscode/tasks.json (auto-run denied)."
+                            .to_owned()],
+                    ),
+                    srx_kit::TabPanelPage::new(
+                        2,
+                        "Problems",
+                        vec![
+                            "LSP & deterministic problem matchers (rustc, gcc/clang, tsc/eslint)."
+                                .to_owned(),
+                        ],
+                    ),
+                    srx_kit::TabPanelPage::new(
+                        3,
+                        "Settings",
+                        vec![
+                            "UserGlobal/Workspace scoped settings (tighten-only security keys)."
+                                .to_owned(),
+                        ],
+                    ),
+                    srx_kit::TabPanelPage::new(
+                        4,
+                        "Keybindings",
+                        vec![
+                            "Searchable chords with conflict detection (Std/Vim/Helix)."
+                                .to_owned(),
+                        ],
+                    ),
+                    srx_kit::TabPanelPage::new(
+                        5,
+                        "Workspace Trust",
+                        vec![
+                            "Fail-closed Restricted Mode until explicit operator trust.".to_owned(),
+                        ],
+                    ),
+                    srx_kit::TabPanelPage::new(
+                        6,
+                        "Import VS Code",
+                        vec![
+                            "Passive JSONC import via `srx ide import-vscode` (zero script execution)."
+                                .to_owned(),
+                        ],
+                    ),
+                ],
+            );
+            let _ = panel.set_active(active_idx);
+            let mut lines =
+                crate::widgets::render_tab_panel_container_lines(&panel, 2, &widget_theme);
+            lines.extend([
                 Line::from(format!(
                     "Zen Mode: {} (/zen to toggle)",
                     if app.zen_mode { "ON" } else { "OFF" }
@@ -1926,7 +2007,7 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                 Line::from(
                     "Commands: /tasks | /problems | /settings | /keybindings | /trust | /import-vscode | /zen",
                 ),
-            ];
+            ]);
             if tab == crate::app::IdeOverlayTab::Keybindings {
                 let sheet = srx_kit::ShortcutHelpSheetModel::new(
                     1,
@@ -4012,5 +4093,44 @@ mod plugin_render_tests {
         let report_text = buf_text(&terminal);
         assert!(report_text.contains("Report Body"));
         assert!(report_text.contains("line one"));
+    }
+
+    #[test]
+    fn tui_views_wire_m3b_batch6_presenters() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.output_cap = OutputCapability::NoColor;
+        app.plan_view_mode = crate::PlanViewMode::DagTree;
+        app.dag_lines.clear();
+
+        let backend = TestBackend::new(96, 32);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let buf_text = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        let _ = terminal.draw(|f| render_editor(f, f.area(), &app, Padding::ZERO));
+        let editor_text = buf_text(&terminal);
+        assert!(editor_text.contains("Editor Split:"));
+        assert!(editor_text.contains("Find:"));
+
+        let _ = terminal.draw(|f| render_dag(f, f.area(), &app, Padding::ZERO));
+        let dag_text = buf_text(&terminal);
+        assert!(dag_text.contains("Workflow:"));
+        assert!(dag_text.contains("No Plan Nodes"));
+
+        app.overlay = crate::app::TuiOverlay::IdeWorkbench(crate::app::IdeOverlayTab::Tasks);
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let ide_text = buf_text(&terminal);
+        assert!(ide_text.contains("IDE Workbench:"));
+        assert!(ide_text.contains("[*Tasks*]"));
     }
 }
