@@ -252,6 +252,18 @@ pub enum ProtocolsAction {
         #[arg(long)]
         json: bool,
     },
+    /// Verify pure-Rust Git 3.0 binary reftable parsing (in-memory or directory).
+    ReftableCheck {
+        #[arg(long)]
+        path: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify WASI 0.3 dual-world negotiation and ambient host denial via srx-wit.
+    WasiCheck {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 const PROTOCOL_HELPER_BINS: &[&str] = &[
@@ -528,10 +540,7 @@ fn build_relay_preview_check_args(
         out.push(r.clone());
     }
     if let Some(dir) = state_dir {
-        if dir
-            .components()
-            .any(|c| matches!(c, Component::ParentDir))
-        {
+        if dir.components().any(|c| matches!(c, Component::ParentDir)) {
             return Err("invalid --state-dir: parent traversal '..' is forbidden".to_owned());
         }
         let dir_str = dir
@@ -703,12 +712,40 @@ fn sanitize_probe_line(raw: &[u8]) -> String {
         .collect()
 }
 
+fn run_reftable_check(path: Option<&Path>) -> Result<serde_json::Value, String> {
+    if let Some(dir) = path {
+        srx_sys::validate_clean_dir_path(dir, "reftable path").map_err(|e| e.to_string())?;
+        let stack =
+            srx_vcs::ReftableStack::load_from_reftable_dir(dir).map_err(|e| e.to_string())?;
+        let head_oid = stack
+            .resolve_ref("HEAD")
+            .map_err(|e| e.to_string())?
+            .map(|o| srx_vcs::oid_to_hex(&o));
+        return Ok(serde_json::json!({
+            "status": "ok",
+            "mode": "dir",
+            "algo": format!("{:?}", stack.algo()),
+            "head_oid": head_oid,
+        }));
+    }
+    let rep = srx_vcs::verify_git3_reftable_roundtrip().map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "status": "ok",
+        "mode": "self_test",
+        "version": rep.version,
+        "algo": format!("{:?}", rep.algo),
+        "ref_count": rep.ref_count,
+        "head_oid": rep.head_oid_hex,
+    }))
+}
+
 fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String> {
     const CHECKS: &[(&str, &str, &[&str])] = &[
         ("ag_ui", "srx-agent", &["ag-ui-check", "--json"]),
         ("dap", "srx-debug-worker", &["--self-test", "--json"]),
         ("h3_wt", "srx-relay", &["h3-check", "--json"]),
         ("mcp_ui", "srx-webview", &["--self-test"]),
+        ("wasi_03", "srx-wasm", &["wasi-check", "--json"]),
     ];
     let mut checks = serde_json::Map::new();
     let mut passed = 0usize;
@@ -761,6 +798,28 @@ fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String
                     }),
                 );
             }
+        }
+    }
+
+    match run_reftable_check(None) {
+        Ok(_) => {
+            passed = passed.saturating_add(1);
+            checks.insert(
+                "git3_reftable".to_owned(),
+                serde_json::json!({ "status": "pass", "helper": "in-process" }),
+            );
+        }
+        Err(err) => {
+            failed = failed.saturating_add(1);
+            ok = false;
+            checks.insert(
+                "git3_reftable".to_owned(),
+                serde_json::json!({
+                    "status": "fail",
+                    "helper": "in-process",
+                    "detail": sanitize_probe_line(err.as_bytes()),
+                }),
+            );
         }
     }
 
@@ -906,6 +965,24 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
             let human = format_protocol_surface_summary(&resp.state);
             emit_worker_output(&resp, json, &human)?;
             Ok(ExitCode::SUCCESS)
+        }
+        ProtocolsAction::ReftableCheck { path, json } => {
+            let val = run_reftable_check(path.as_deref())?;
+            let human = format!(
+                "srx protocols reftable-check: status={} mode={} algo={}",
+                val["status"].as_str().unwrap_or("unknown"),
+                val["mode"].as_str().unwrap_or("unknown"),
+                val["algo"].as_str().unwrap_or("unknown"),
+            );
+            print_or_json(&val, json, &human)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        ProtocolsAction::WasiCheck { json } => {
+            let mut args = vec!["wasi-check".to_owned()];
+            if json {
+                args.push("--json".to_owned());
+            }
+            exec_sibling_helper("srx-wasm", &args)
         }
     }
 }
@@ -1643,13 +1720,17 @@ mod tests {
             .is_err()
         );
         assert!(
-            build_relay_preview_check_args(
-                "preview.example.com",
-                &[],
-                None,
-                Some("not-an-ip"),
-            )
-            .is_err()
+            build_relay_preview_check_args("preview.example.com", &[], None, Some("not-an-ip"),)
+                .is_err()
         );
+    }
+
+    #[test]
+    fn reftable_in_process_check_passes() -> Result<(), String> {
+        let rt = run_reftable_check(None)?;
+        assert_eq!(rt["status"], "ok");
+        assert_eq!(rt["version"], 2);
+        assert_eq!(rt["algo"], "Sha256");
+        Ok(())
     }
 }

@@ -728,24 +728,139 @@ impl ReftableStack {
     }
 }
 
+/// Summary produced by [`verify_git3_reftable_roundtrip`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReftableSelfCheckReport {
+    pub version: u8,
+    pub algo: RepoHashAlgo,
+    pub ref_count: usize,
+    pub head_oid_hex: String,
+}
+
+fn encode_varint(mut val: u64, out: &mut Vec<u8>) {
+    let mut buf = [0u8; 10];
+    let mut n = 0usize;
+    buf[n] = (val & 0x7f) as u8;
+    n += 1;
+    while val > 0x7f {
+        val = (val >> 7) - 1;
+        buf[n] = 0x80 | ((val & 0x7f) as u8);
+        n += 1;
+    }
+    for i in (0..n).rev() {
+        out.push(buf[i]);
+    }
+}
+
+fn encode_single_block_reftable(
+    version: u8,
+    algo: RepoHashAlgo,
+    block_size: u32,
+    min_update: u64,
+    max_update: u64,
+    entries: &[(&str, u64, ReftableValue)],
+) -> Vec<u8> {
+    let mut header = Vec::with_capacity(V2_HEADER_LEN);
+    header.extend_from_slice(REFTABLE_MAGIC);
+    header.push(version);
+    let bs = block_size.to_be_bytes();
+    header.extend_from_slice(&bs[1..4]);
+    header.extend_from_slice(&min_update.to_be_bytes());
+    header.extend_from_slice(&max_update.to_be_bytes());
+    if version == 2 {
+        match algo {
+            RepoHashAlgo::Sha1 => header.extend_from_slice(b"sha1"),
+            RepoHashAlgo::Sha256 => header.extend_from_slice(b"s256"),
+        }
+    }
+
+    let mut records = Vec::new();
+    let mut prev: Vec<u8> = Vec::new();
+    for (name, update_index, value) in entries {
+        let key = name.as_bytes();
+        let prefix_len = prev
+            .iter()
+            .zip(key.iter())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let suffix = &key[prefix_len..];
+        let val_type: u64 = match value {
+            ReftableValue::Deletion => 0,
+            ReftableValue::Direct(_) => 1,
+            ReftableValue::Peeled { .. } => 2,
+            ReftableValue::Symref(_) => 3,
+        };
+        encode_varint(prefix_len as u64, &mut records);
+        encode_varint(((suffix.len() as u64) << 3) | val_type, &mut records);
+        records.extend_from_slice(suffix);
+        encode_varint(update_index.saturating_sub(min_update), &mut records);
+        match value {
+            ReftableValue::Deletion => {}
+            ReftableValue::Direct(oid) => records.extend_from_slice(oid.as_bytes()),
+            ReftableValue::Peeled { target, peeled } => {
+                records.extend_from_slice(target.as_bytes());
+                records.extend_from_slice(peeled.as_bytes());
+            }
+            ReftableValue::Symref(target) => {
+                encode_varint(target.len() as u64, &mut records);
+                records.extend_from_slice(target.as_bytes());
+            }
+        }
+        prev = key.to_vec();
+    }
+
+    let block_len = header.len() + 4 + records.len() + 2;
+    let mut out = header.clone();
+    out.push(b'r');
+    let bl = (block_len as u32).to_be_bytes();
+    out.extend_from_slice(&bl[1..4]);
+    out.extend_from_slice(&records);
+    out.extend_from_slice(&0u16.to_be_bytes());
+    out.extend_from_slice(&header);
+    out.extend_from_slice(&[0u8; FOOTER_TAIL_LEN]);
+    out
+}
+
+/// Runs an in-memory Git 3.0 reftable `v2` (`s256`) encode, parse, and symref resolution check.
+pub fn verify_git3_reftable_roundtrip() -> Result<ReftableSelfCheckReport, VcsError> {
+    let expected_oid = Oid::from_slice(RepoHashAlgo::Sha256, &[0xABu8; 32])
+        .ok_or_else(|| VcsError::Io("invalid self-test sha256 oid".to_owned()))?;
+    let entries = [
+        (
+            "HEAD",
+            1,
+            ReftableValue::Symref("refs/heads/main".to_owned()),
+        ),
+        ("refs/heads/main", 1, ReftableValue::Direct(expected_oid)),
+    ];
+    let bytes = encode_single_block_reftable(2, RepoHashAlgo::Sha256, 0, 1, 1, &entries);
+    let table = parse_reftable_bytes(&bytes)?;
+    if table.header.version != ReftableVersion::V2Sha256
+        || table.header.algo != RepoHashAlgo::Sha256
+    {
+        return Err(VcsError::Io(
+            "reftable self-check header mismatch".to_owned(),
+        ));
+    }
+    let ref_count = table.refs.len();
+    let stack = ReftableStack::from_tables(vec![table])?;
+    let resolved = stack.resolve_ref("HEAD")?;
+    if resolved != Some(expected_oid) {
+        return Err(VcsError::Io(
+            "reftable self-check HEAD resolution mismatch".to_owned(),
+        ));
+    }
+    Ok(ReftableSelfCheckReport {
+        version: 2,
+        algo: RepoHashAlgo::Sha256,
+        ref_count,
+        head_oid_hex: crate::runner::oid_to_hex(&expected_oid),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn encode_varint(mut val: u64, out: &mut Vec<u8>) {
-        let mut buf = [0u8; 10];
-        let mut n = 0usize;
-        buf[n] = (val & 0x7f) as u8;
-        n += 1;
-        while val > 0x7f {
-            val = (val >> 7) - 1;
-            buf[n] = 0x80 | ((val & 0x7f) as u8);
-            n += 1;
-        }
-        for i in (0..n).rev() {
-            out.push(buf[i]);
-        }
-    }
 
     fn encode_test_reftable(
         version: u8,
@@ -755,65 +870,18 @@ mod tests {
         max_update: u64,
         entries: &[(&str, u64, ReftableValue)],
     ) -> Vec<u8> {
-        let mut header = Vec::with_capacity(V2_HEADER_LEN);
-        header.extend_from_slice(REFTABLE_MAGIC);
-        header.push(version);
-        let bs = block_size.to_be_bytes();
-        header.extend_from_slice(&bs[1..4]);
-        header.extend_from_slice(&min_update.to_be_bytes());
-        header.extend_from_slice(&max_update.to_be_bytes());
-        if version == 2 {
-            match algo {
-                RepoHashAlgo::Sha1 => header.extend_from_slice(b"sha1"),
-                RepoHashAlgo::Sha256 => header.extend_from_slice(b"s256"),
-            }
-        }
+        encode_single_block_reftable(version, algo, block_size, min_update, max_update, entries)
+    }
 
-        let mut records = Vec::new();
-        let mut prev: Vec<u8> = Vec::new();
-        for (name, update_index, value) in entries {
-            let key = name.as_bytes();
-            let prefix_len = prev
-                .iter()
-                .zip(key.iter())
-                .take_while(|(a, b)| a == b)
-                .count();
-            let suffix = &key[prefix_len..];
-            let val_type: u64 = match value {
-                ReftableValue::Deletion => 0,
-                ReftableValue::Direct(_) => 1,
-                ReftableValue::Peeled { .. } => 2,
-                ReftableValue::Symref(_) => 3,
-            };
-            encode_varint(prefix_len as u64, &mut records);
-            encode_varint(((suffix.len() as u64) << 3) | val_type, &mut records);
-            records.extend_from_slice(suffix);
-            encode_varint(update_index.saturating_sub(min_update), &mut records);
-            match value {
-                ReftableValue::Deletion => {}
-                ReftableValue::Direct(oid) => records.extend_from_slice(oid.as_bytes()),
-                ReftableValue::Peeled { target, peeled } => {
-                    records.extend_from_slice(target.as_bytes());
-                    records.extend_from_slice(peeled.as_bytes());
-                }
-                ReftableValue::Symref(target) => {
-                    encode_varint(target.len() as u64, &mut records);
-                    records.extend_from_slice(target.as_bytes());
-                }
-            }
-            prev = key.to_vec();
-        }
-
-        let block_len = header.len() + 4 + records.len() + 2;
-        let mut out = header.clone();
-        out.push(b'r');
-        let bl = (block_len as u32).to_be_bytes();
-        out.extend_from_slice(&bl[1..4]);
-        out.extend_from_slice(&records);
-        out.extend_from_slice(&0u16.to_be_bytes());
-        out.extend_from_slice(&header);
-        out.extend_from_slice(&[0u8; FOOTER_TAIL_LEN]);
-        out
+    #[test]
+    fn verify_git3_reftable_roundtrip_passes() -> Result<(), VcsError> {
+        let rep = verify_git3_reftable_roundtrip()?;
+        assert_eq!(rep.version, 2);
+        assert_eq!(rep.algo, RepoHashAlgo::Sha256);
+        assert_eq!(rep.ref_count, 2);
+        assert_eq!(rep.head_oid_hex.len(), 64);
+        assert!(rep.head_oid_hex.chars().all(|c| c.is_ascii_hexdigit()));
+        Ok(())
     }
 
     fn sha1(byte: u8) -> Result<Oid, VcsError> {

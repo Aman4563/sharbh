@@ -1909,6 +1909,47 @@ fn run_worker_ptc(fd_str: &str, is_resume: bool) -> Result<i32, String> {
     }
 }
 
+fn run_wasi_check() -> Result<serde_json::Value, String> {
+    use srx_wit::{
+        WasiPluginWorldKind, WasiWorldVersion, classify_wasi_interface_version,
+        negotiate_wasi_world_version,
+    };
+    let v3 = classify_wasi_interface_version("wasi:clocks/monotonic-clock@0.3.0")
+        .map_err(|e| e.to_string())?;
+    if v3 != WasiWorldVersion::Preview3 {
+        return Err("expected Preview3 for monotonic-clock@0.3.0".to_owned());
+    }
+    let v2 = classify_wasi_interface_version("wasi:clocks/monotonic-clock@0.2.3")
+        .map_err(|e| e.to_string())?;
+    if v2 != WasiWorldVersion::Preview2 {
+        return Err("expected Preview2 for monotonic-clock@0.2.3".to_owned());
+    }
+    if classify_wasi_interface_version("wasi:filesystem/types@0.3.0").is_ok() {
+        return Err("expected ambient wasi:filesystem/types@0.3.0 to be denied".to_owned());
+    }
+    let negotiated =
+        negotiate_wasi_world_version(&[WasiWorldVersion::Preview2, WasiWorldVersion::Preview3])
+            .map_err(|e| e.to_string())?;
+    if negotiated != WasiWorldVersion::Preview3 {
+        return Err("expected Preview3 to be preferred over Preview2".to_owned());
+    }
+    let world =
+        WasiPluginWorldKind::parse("sharbh:core/tool-provider@2.0.0").map_err(|e| e.to_string())?;
+    if !world
+        .allowed_interfaces()
+        .contains(&"wasi:clocks/monotonic-clock@0.3.0")
+    {
+        return Err("tool-provider world missing monotonic-clock@0.3.0".to_owned());
+    }
+    Ok(json!({
+        "status": "ok",
+        "preferred": "preview3",
+        "preview2_fallback": "supported",
+        "ambient_denied": true,
+        "world": world.as_str(),
+    }))
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -1991,6 +2032,28 @@ fn main() {
         ["--wit-v2"] => {
             print!("{}", srx_wit::SHARBH_CORE_V2_WIT);
         }
+        ["wasi-check"] => match run_wasi_check() {
+            Ok(_) => {
+                println!("srx-wasm wasi-check: status=ok preferred=preview3 ambient_denied=true")
+            }
+            Err(err) => {
+                eprintln!("ERROR: {err}");
+                std::process::exit(1);
+            }
+        },
+        ["wasi-check", "--json"] | ["--json", "wasi-check"] => match run_wasi_check() {
+            Ok(val) => println!("{val}"),
+            Err(err) => {
+                println!(
+                    "{}",
+                    json!({
+                        "status": "fail",
+                        "error": err,
+                    })
+                );
+                std::process::exit(1);
+            }
+        },
         ["--check-plugin", path] => {
             if let Err(err) = run_check_plugin(path, false) {
                 eprintln!("ERROR: {err}");
@@ -2323,5 +2386,14 @@ mod tests {
             super::sanitize_cancel_reason("stop\u{3164}\u{202E}\u{E0061}now"),
             "stopnow"
         );
+    }
+
+    #[test]
+    fn wasi_check_negotiates_preview3_and_denies_ambient() -> Result<(), String> {
+        let val = super::run_wasi_check()?;
+        assert_eq!(val["status"], "ok");
+        assert_eq!(val["preferred"], "preview3");
+        assert_eq!(val["ambient_denied"], true);
+        Ok(())
     }
 }

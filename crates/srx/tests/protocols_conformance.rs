@@ -491,6 +491,7 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
         "srx-debug-worker",
         "srx-relay",
         "srx-webview",
+        "srx-wasm",
     ] {
         if require_sibling(bin)?.is_none() {
             return Ok(());
@@ -520,9 +521,45 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
     );
     let report: Value = serde_json::from_slice(&check_out.stdout).map_err(|e| e.to_string())?;
     assert_eq!(report["ok"], true);
-    assert_eq!(report["passed"], 4);
+    assert_eq!(report["passed"], 6);
     assert_eq!(report["failed"], 0);
     assert_eq!(report["missing"], 0);
+    assert_eq!(report["checks"]["git3_reftable"]["status"], "pass");
+    assert_eq!(report["checks"]["wasi_03"]["status"], "pass");
+
+    let rt_out = Command::new(srx_bin())
+        .args(["protocols", "reftable-check", "--json"])
+        .output()
+        .map_err(|e| format!("run reftable-check: {e}"))?;
+    assert!(rt_out.status.success());
+    let rt_json: Value = serde_json::from_slice(&rt_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(rt_json["version"], 2);
+    assert_eq!(rt_json["algo"], "Sha256");
+
+    let wasi_out = Command::new(srx_bin())
+        .args(["protocols", "wasi-check", "--json"])
+        .output()
+        .map_err(|e| format!("run wasi-check: {e}"))?;
+    assert!(wasi_out.status.success());
+    let wasi_json: Value = serde_json::from_slice(&wasi_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(wasi_json["preferred"], "preview3");
+    assert_eq!(wasi_json["ambient_denied"], true);
+
+    for args in [
+        &["protocols", "dap-check", "--json"][..],
+        &["protocols", "h3-check", "--json"][..],
+        &["protocols", "mcp-ui-check"][..],
+    ] {
+        let out = Command::new(srx_bin())
+            .args(args)
+            .output()
+            .map_err(|e| format!("run {args:?}: {e}"))?;
+        assert!(
+            out.status.success(),
+            "{args:?} failed: stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
     Ok(())
 }
 
@@ -1035,6 +1072,187 @@ fn a2a_and_lsp_workers_push_into_protocol_surface_uds() -> Result<(), String> {
         assert_eq!(surface["lsp_diags"].as_array().map(Vec::len), Some(0));
         assert!(!mcp_resp.to_string().contains(&leaked_secret));
     }
+
+    stop.store(true, Ordering::Release);
+    let _ = UnixStream::connect(&sock_path);
+    server
+        .join()
+        .map_err(|_| "mock UDS server panicked".to_owned())??;
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn acp_stdio_pushes_ag_ui_events_into_protocol_surface_uds() -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!("sxa{}-{}", std::process::id(), stamp % 100_000));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+        .map_err(|e| format!("chmod state dir: {e}"))?;
+    let sock_path = dir.join("client.sock");
+    let listener = UnixListener::bind(&sock_path).map_err(|e| format!("bind client.sock: {e}"))?;
+    fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600))
+        .map_err(|e| format!("chmod client.sock: {e}"))?;
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_srv = Arc::clone(&stop);
+    let server = std::thread::spawn(move || -> Result<(), String> {
+        let mut state = srx_proto::ProtocolSurfaceState::default();
+        while !stop_srv.load(Ordering::Acquire) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            if stop_srv.load(Ordering::Acquire) {
+                break;
+            }
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+            let mut recv_seq = srx_proto::StreamSeqTracker::new();
+            if srx_proto::ipc::read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                continue;
+            }
+            let sh = srx_proto::ServerHello {
+                negotiated: srx_proto::ProtoVersion::CURRENT,
+                daemon_nonce: [0x51; 32],
+                requires_reconnect_mac: false,
+                session_caps: 0,
+            };
+            let sh_body =
+                postcard::to_allocvec(&sh).map_err(|e| format!("encode ServerHello: {e}"))?;
+            let sh_env = srx_proto::RpcEnvelope {
+                proto_version: srx_proto::ProtoVersion::CURRENT,
+                kind: srx_proto::ipc::KIND_SERVER_HELLO,
+                body_bytes: sh_body,
+                ext_bytes: Vec::new(),
+            };
+            if srx_proto::ipc::write_wire_frame(
+                &mut stream,
+                srx_proto::SocketPlane::Client,
+                srx_proto::FrameFlags::empty(),
+                0,
+                &sh_env,
+                true,
+            )
+            .is_err()
+            {
+                continue;
+            }
+            if srx_proto::ipc::read_wire_frame(&mut stream, true, &mut recv_seq).is_err() {
+                continue;
+            }
+            let Ok((_hdr, req_env)) =
+                srx_proto::ipc::read_wire_frame(&mut stream, false, &mut recv_seq)
+            else {
+                continue;
+            };
+            match req_env.kind {
+                srx_proto::CMD_PROTOCOL_SURFACE_INGEST => {
+                    let req: srx_proto::ProtocolSurfaceIngestReq =
+                        serde_json::from_slice(&req_env.body_bytes)
+                            .map_err(|e| format!("decode ingest: {e}"))?;
+                    if let Some(ev) = req.ag_ui_event {
+                        state.apply_ag_ui_event(ev);
+                    }
+                }
+                srx_proto::CMD_PROTOCOL_SURFACE_GET => {}
+                _ => {
+                    let err_env = srx_proto::RpcEnvelope {
+                        proto_version: srx_proto::ProtoVersion::CURRENT,
+                        kind: req_env.kind,
+                        body_bytes: b"unsupported in mock".to_vec(),
+                        ext_bytes: Vec::new(),
+                    };
+                    let _ = srx_proto::ipc::write_wire_frame(
+                        &mut stream,
+                        srx_proto::SocketPlane::Client,
+                        srx_proto::FrameFlags::ERROR,
+                        1,
+                        &err_env,
+                        false,
+                    );
+                    continue;
+                }
+            }
+            let resp = srx_proto::ProtocolSurfaceSnapshotResp {
+                state: state.clone(),
+            };
+            let body = serde_json::to_vec(&resp).map_err(|e| format!("encode resp: {e}"))?;
+            let resp_env = srx_proto::RpcEnvelope {
+                proto_version: srx_proto::ProtoVersion::CURRENT,
+                kind: req_env.kind,
+                body_bytes: body,
+                ext_bytes: Vec::new(),
+            };
+            let _ = srx_proto::ipc::write_wire_frame(
+                &mut stream,
+                srx_proto::SocketPlane::Client,
+                srx_proto::FrameFlags::empty(),
+                1,
+                &resp_env,
+                false,
+            );
+        }
+        Ok(())
+    });
+
+    let dir_str = dir.to_string_lossy().into_owned();
+    let fake_secret = format!("{}{}", "sk-", "proj-1234567890abcdefghij1234567890");
+    let (code, resps) = run_ndjson_session(
+        &["acp", "--state-dir", &dir_str],
+        &[
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": { "protocolVersion": 1 }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "session/new",
+                "params": { "cwd": "/tmp" }
+            }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "session/prompt",
+                "params": {
+                    "sessionId": "acp-1",
+                    "prompt": format!("summarize secret={fake_secret}")
+                }
+            }),
+        ],
+    )?;
+    assert_eq!(code, 0);
+    let session_id = resps
+        .iter()
+        .find(|r| r["id"] == 2)
+        .and_then(|r| r["result"]["sessionId"].as_str())
+        .ok_or_else(|| format!("missing sessionId in {resps:?}"))?
+        .to_owned();
+    assert_eq!(session_id, "acp-1");
+
+    let out = Command::new(srx_bin())
+        .args(["protocols", "surface", "--state-dir", &dir_str, "--json"])
+        .output()
+        .map_err(|e| format!("run protocols surface: {e}"))?;
+    assert!(out.status.success());
+    let snap: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    let events = snap["state"]["ag_ui_events"]
+        .as_array()
+        .ok_or_else(|| format!("missing ag_ui_events in {snap}"))?;
+    assert_eq!(events.len(), 2, "expected RunStarted + RunFinished: {snap}");
+    assert_eq!(events[0]["RunStarted"]["thread_id"], session_id);
+    assert_eq!(events[1]["RunFinished"]["thread_id"], session_id);
+    assert!(!snap.to_string().contains(&fake_secret));
 
     stop.store(true, Ordering::Release);
     let _ = UnixStream::connect(&sock_path);

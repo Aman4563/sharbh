@@ -176,6 +176,7 @@ flowchart TD
 * `srx-relay` now includes optional feature `quic-quinn` (`quinn` `0.11`, `rustls` `0.23`, and `ring`) for TLS 1.3 ALPN `h3` WebTransport datagrams. Default `srx-relay` builds keep zero QUIC dependencies.
 * `srxd` hosts live `ProtocolSurfaceState` RPCs (`0x0360..=0x0362`). `srx-tui`, `srx-ui`, `srx-web`, `srx`, and `srx-relay` (`/api/v1/protocols/*`) read them, and `srx-agent` (A2A, AG-UI) and `srx-index` (LSP) send updates.
 * `SharbhLspServer` supports `workspace/symbol` and `textDocument/references`. `srx-mcp` exposes read-only `srx.protocols.surface` over `CMD_PROTOCOL_SURFACE_GET`.
+* `srx protocols` exposes `reftable-check` and `wasi-check`. `srx acp` sends metadata-only `AG-UI` turn events to `srxd`.
 * Updated [design/README.md](./README.md), [adr/README.md](../adr/README.md), [specs/README.md](../specs/README.md), [specs/proto.md](../specs/proto.md), [specs/compute.md](../specs/compute.md), [specs/agent.md](../specs/agent.md), [specs/sandbox.md](../specs/sandbox.md), [features/freeze.md](../features/freeze.md), [design/roadmap.md](./roadmap.md), [design/settings.md](./settings.md), and `.agents/rules/sharbh.md` (rendered to [AGENTS.md](../AGENTS.md)).
 * Aligned core protocol dossiers (`a2a`, `acp`, `lsp-dap`, `mcp`, `scip`, `wasm-wasi`), refreshed `features/ledger.yaml`, and exposed unified `srx protocols`, `srx index`, and `srx relay` CLI commands.
 

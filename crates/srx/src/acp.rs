@@ -229,6 +229,20 @@ pub const ACP_ERR_POLICY_DENIED: i32 = -32003;
 /// Official ACP error code: session busy.
 pub const ACP_ERR_SESSION_BUSY: i32 = -32004;
 
+fn push_acp_ag_ui_event(state_dir: &Path, event: srx_proto::AgUiSurfaceEvent) {
+    let req = srx_proto::ProtocolSurfaceIngestReq {
+        a2a_task: None,
+        ag_ui_event: Some(event),
+        lsp_diag: None,
+    };
+    let _ = crate::client::rpc_call::<_, srx_proto::ProtocolSurfaceSnapshotResp>(
+        state_dir,
+        srx_proto::SocketPlane::Client,
+        srx_proto::CMD_PROTOCOL_SURFACE_INGEST,
+        &req,
+    );
+}
+
 /// Maps a daemon RPC error string to an official ACP JSON-RPC error code.
 pub fn map_daemon_error_code(err: &str) -> i32 {
     let lower = err.to_ascii_lowercase();
@@ -571,6 +585,16 @@ impl AcpServer {
                 };
                 sess.cancelled = false;
                 sess.turn_count = sess.turn_count.saturating_add(1);
+                let run_id = format!("acp-{sid}-t{}", sess.turn_count);
+                if let Some(ref dir) = self.config.state_dir {
+                    push_acp_ag_ui_event(
+                        dir,
+                        srx_proto::AgUiSurfaceEvent::RunStarted {
+                            thread_id: sid.to_owned(),
+                            run_id: run_id.clone(),
+                        },
+                    );
+                }
                 let trimmed = prompt.trim();
                 let is_local_cmd = trimmed.starts_with("/fast")
                     || trimmed.starts_with("/compact")
@@ -600,6 +624,13 @@ impl AcpServer {
                     ) {
                         Ok(resp) => Some(resp.assistant_text),
                         Err(e) => {
+                            push_acp_ag_ui_event(
+                                dir,
+                                srx_proto::AgUiSurfaceEvent::RunError {
+                                    message: "acp turn failed".to_owned(),
+                                    code: Some("ACP_TURN_FAILED".to_owned()),
+                                },
+                            );
                             return vec![Self::err_response(id, map_daemon_error_code(&e), e)];
                         }
                     }
@@ -755,6 +786,15 @@ impl AcpServer {
                         "turn": sess.turn_count,
                     }),
                 ));
+                if let Some(ref dir) = self.config.state_dir {
+                    push_acp_ag_ui_event(
+                        dir,
+                        srx_proto::AgUiSurfaceEvent::RunFinished {
+                            thread_id: sid.to_owned(),
+                            run_id,
+                        },
+                    );
+                }
                 frames
             }
             "session/set_mode" => {

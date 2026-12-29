@@ -55,8 +55,8 @@ pub use refinery::{
 };
 pub use reftable::{
     MAX_REFTABLE_BYTES, MAX_REFTABLE_REFS, MAX_REFTABLE_TABLES, MAX_SYMREF_DEPTH, REFTABLE_MAGIC,
-    ReftableHeader, ReftableRefRecord, ReftableStack, ReftableTable, ReftableValue,
-    ReftableVersion, parse_reftable_bytes,
+    ReftableHeader, ReftableRefRecord, ReftableSelfCheckReport, ReftableStack, ReftableTable,
+    ReftableValue, ReftableVersion, parse_reftable_bytes, verify_git3_reftable_roundtrip,
 };
 pub use runner::{
     DEFAULT_MAX_STDERR_BYTES, DEFAULT_MAX_STDOUT_BYTES, GitCapabilities, GitVersion,
