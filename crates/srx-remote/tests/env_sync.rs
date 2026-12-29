@@ -1,9 +1,27 @@
 use srx_remote::{
-    MAX_SYNC_ENV_TOTAL_BYTES, MAX_SYNC_ENV_VALUE_BYTES, MAX_SYNC_ENV_VARS, MAX_SYNC_TARGETS,
-    RemoteError, SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy, TransactionalSshEnvSyncer,
-    diff_env_snapshots, is_forbidden_ssh_env_key,
+    ENV_SYNC_STATE_FILE, MAX_SYNC_ENV_TOTAL_BYTES, MAX_SYNC_ENV_VALUE_BYTES, MAX_SYNC_ENV_VARS,
+    MAX_SYNC_TARGETS, RemoteError, SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy,
+    TransactionalSshEnvSyncer, diff_env_snapshots, is_forbidden_ssh_env_key,
 };
 use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn temp_state_dir(tag: &str) -> PathBuf {
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!(
+        "srx-env-sync-{tag}-{}-{n}-{nanos}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
 
 #[test]
 fn env_sync_fails_closed_and_blocks_linker_shell_and_secret_keys() {
@@ -293,4 +311,245 @@ fn cli_env_sync_renders_posix_and_blocks_forbidden_keys() {
         .output()
         .unwrap_or_else(|e| panic!("spawn empty_allow: {e}"));
     assert!(!empty_allow.status.success());
+}
+
+#[test]
+fn env_sync_state_dir_persists_0600_and_rejects_tampering_or_symlinks() {
+    let dir = temp_state_dir("persist-lib");
+    let policy = SshEnvSyncPolicy::with_allowed_keys(["APP_ENV", "LOG_FMT"], true)
+        .unwrap_or_else(|e| panic!("policy: {e}"));
+    let mut entries = BTreeMap::new();
+    entries.insert("APP_ENV".to_owned(), "staging".to_owned());
+    entries.insert("LOG_FMT".to_owned(), "json".to_owned());
+    let desired = SshEnvSnapshot::from_entries(entries, &policy)
+        .unwrap_or_else(|e| panic!("desired: {e}"));
+    let plan = SshEnvSyncPlan::build("node-p", &SshEnvSnapshot::empty(), &desired, &policy, 100)
+        .unwrap_or_else(|e| panic!("plan: {e}"));
+
+    let syncer = TransactionalSshEnvSyncer::new();
+    let _ = syncer
+        .apply_with_rollback(&plan, &policy)
+        .unwrap_or_else(|e| panic!("apply: {e}"));
+    syncer
+        .save_state_dir(&dir)
+        .unwrap_or_else(|e| panic!("save: {e}"));
+
+    let state_path = dir.join(ENV_SYNC_STATE_FILE);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::symlink_metadata(&state_path)
+            .unwrap_or_else(|e| panic!("stat: {e}"))
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600, "expected 0600 state file permissions");
+    }
+
+    let reloaded = TransactionalSshEnvSyncer::load_state_dir(&dir)
+        .unwrap_or_else(|e| panic!("reload: {e}"));
+    let (snap, epoch) = reloaded
+        .active_snapshot("node-p")
+        .unwrap_or_else(|e| panic!("active: {e}"));
+    assert_eq!(snap, desired);
+    assert_eq!(epoch, 100);
+
+    // Parent traversal rejected.
+    let traversal = dir.join("..").join("escape");
+    assert!(matches!(
+        TransactionalSshEnvSyncer::load_state_dir(&traversal),
+        Err(RemoteError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        reloaded.save_state_dir(&traversal),
+        Err(RemoteError::InvalidInput(_))
+    ));
+
+    // Tampered digest rejected.
+    let raw = std::fs::read_to_string(&state_path).unwrap_or_else(|e| panic!("read: {e}"));
+    let mut json_val: serde_json::Value =
+        serde_json::from_str(&raw).unwrap_or_else(|e| panic!("parse: {e}"));
+    json_val["targets"]["node-p"]["snapshot"]["digest_sha256"][0] = serde_json::json!(255u8);
+    let tampered_digest =
+        serde_json::to_vec(&json_val).unwrap_or_else(|e| panic!("encode: {e}"));
+    std::fs::write(&state_path, tampered_digest).unwrap_or_else(|e| panic!("write: {e}"));
+    assert!(matches!(
+        TransactionalSshEnvSyncer::load_state_dir(&dir),
+        Err(RemoteError::DigestMismatch(_))
+    ));
+
+    // Tampered forbidden key (even with valid recomputed digest) rejected.
+    let mut bad_entries = BTreeMap::new();
+    bad_entries.insert("LD_PRELOAD".to_owned(), "/evil.so".to_owned());
+    let mut hasher_input = Vec::new();
+    hasher_input.extend_from_slice(b"SRX-SSH-ENV-SNAPSHOT-V1\0");
+    hasher_input.extend_from_slice(&(1u64).to_le_bytes());
+    let k = b"LD_PRELOAD";
+    let v = b"/evil.so";
+    hasher_input.extend_from_slice(&(k.len() as u64).to_le_bytes());
+    hasher_input.extend_from_slice(k);
+    hasher_input.extend_from_slice(&(v.len() as u64).to_le_bytes());
+    hasher_input.extend_from_slice(v);
+    let mut bad_digest = [0u8; 32];
+    use sha2::{Digest, Sha256};
+    bad_digest.copy_from_slice(&Sha256::digest(&hasher_input));
+    let bad_state = serde_json::json!({
+        "schema_version": 1,
+        "targets": {
+            "node-p": {
+                "snapshot": {
+                    "entries": bad_entries,
+                    "digest_sha256": bad_digest,
+                },
+                "epoch_ns": 101
+            }
+        }
+    });
+    std::fs::write(
+        &state_path,
+        serde_json::to_vec(&bad_state).unwrap_or_else(|e| panic!("encode bad: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write bad: {e}"));
+    assert!(matches!(
+        TransactionalSshEnvSyncer::load_state_dir(&dir),
+        Err(RemoteError::InvalidInput(_))
+    ));
+
+    // Symlinked state file rejected on Unix.
+    #[cfg(unix)]
+    {
+        let target_file = dir.join("real.json");
+        std::fs::write(&target_file, b"{}").unwrap_or_else(|e| panic!("write real: {e}"));
+        let _ = std::fs::remove_file(&state_path);
+        std::os::unix::fs::symlink(&target_file, &state_path)
+            .unwrap_or_else(|e| panic!("symlink: {e}"));
+        assert!(matches!(
+            TransactionalSshEnvSyncer::load_state_dir(&dir),
+            Err(RemoteError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            reloaded.save_state_dir(&dir),
+            Err(RemoteError::InvalidInput(_))
+        ));
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_env_sync_state_dir_multi_run_add_diff_update_and_remove() {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_srx-remote");
+    let dir = temp_state_dir("persist-cli");
+    let dir_str = dir.to_string_lossy().into_owned();
+
+    let run = |args: &[&str]| -> serde_json::Value {
+        let out = Command::new(bin)
+            .args(args)
+            .output()
+            .unwrap_or_else(|e| panic!("spawn srx-remote: {e}"));
+        assert!(
+            out.status.success(),
+            "args={args:?} stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("parse json: {e}"))
+    };
+
+    // Run 1: apply APP_ENV=staging
+    let r1 = run(&[
+        "env-sync",
+        "--target",
+        "node-1",
+        "--state-dir",
+        &dir_str,
+        "--allow",
+        "APP_ENV",
+        "--set",
+        "APP_ENV=staging",
+        "--apply",
+        "--json",
+    ]);
+    assert_eq!(r1["added"].as_u64(), Some(1));
+    assert_eq!(r1["updated"].as_u64(), Some(0));
+    assert_eq!(r1["removed"].as_u64(), Some(0));
+    assert_eq!(r1["persisted"].as_bool(), Some(true));
+    let epoch1 = r1["epoch_ns"].as_i64().unwrap_or(0);
+
+    // Run 2: dry-run update APP_ENV=prod (must not alter persisted state)
+    let r2 = run(&[
+        "env-sync",
+        "--target",
+        "node-1",
+        "--state-dir",
+        &dir_str,
+        "--allow",
+        "APP_ENV",
+        "--set",
+        "APP_ENV=prod",
+        "--json",
+    ]);
+    assert_eq!(r2["added"].as_u64(), Some(0));
+    assert_eq!(r2["updated"].as_u64(), Some(1));
+    assert_eq!(r2["removed"].as_u64(), Some(0));
+    assert_eq!(r2["persisted"].as_bool(), Some(false));
+    assert_eq!(r2["base_digest_hex"], r1["target_digest_hex"]);
+
+    // Run 3: apply APP_ENV=prod + LOG_FMT=json
+    let r3 = run(&[
+        "env-sync",
+        "--target",
+        "node-1",
+        "--state-dir",
+        &dir_str,
+        "--allow",
+        "APP_ENV",
+        "--allow",
+        "LOG_FMT",
+        "--set",
+        "APP_ENV=prod",
+        "--set",
+        "LOG_FMT=json",
+        "--apply",
+        "--json",
+    ]);
+    assert_eq!(r3["added"].as_u64(), Some(1));
+    assert_eq!(r3["updated"].as_u64(), Some(1));
+    assert_eq!(r3["removed"].as_u64(), Some(0));
+    assert_eq!(r3["unchanged"].as_u64(), Some(0));
+    assert_eq!(r3["persisted"].as_bool(), Some(true));
+    let epoch3 = r3["epoch_ns"].as_i64().unwrap_or(0);
+    assert!(epoch3 > epoch1, "expected strictly monotonic epoch");
+
+    // Run 4: apply --allow-remove keeping APP_ENV=prod and dropping LOG_FMT
+    let r4 = run(&[
+        "env-sync",
+        "--target",
+        "node-1",
+        "--state-dir",
+        &dir_str,
+        "--allow",
+        "APP_ENV",
+        "--allow",
+        "LOG_FMT",
+        "--set",
+        "APP_ENV=prod",
+        "--allow-remove",
+        "--apply",
+        "--json",
+    ]);
+    assert_eq!(r4["added"].as_u64(), Some(0));
+    assert_eq!(r4["updated"].as_u64(), Some(0));
+    assert_eq!(r4["removed"].as_u64(), Some(1));
+    assert_eq!(r4["unchanged"].as_u64(), Some(1));
+    assert_eq!(r4["persisted"].as_bool(), Some(true));
+    assert!(
+        r4["posix_exports"]
+            .as_str()
+            .unwrap_or("")
+            .contains("unset LOG_FMT")
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -4,7 +4,18 @@
 use crate::{RemoteError, is_bidi_or_invisible, sha256_bytes, validate_cli_identifier};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Component, Path};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Filename used to persist fail-closed SSH environment sync snapshots inside `--state-dir`.
+pub const ENV_SYNC_STATE_FILE: &str = "ssh-env-sync.json";
+/// Maximum byte length permitted for a persisted [`ENV_SYNC_STATE_FILE`] state file (`512 KiB`).
+pub const MAX_ENV_SYNC_STATE_BYTES: usize = 512 * 1024;
+const ENV_SYNC_STATE_SCHEMA_VERSION: u32 = 1;
+static NEXT_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Maximum environment variables permitted in one synchronized SSH snapshot.
 pub const MAX_SYNC_ENV_VARS: usize = 64;
@@ -489,14 +500,108 @@ impl SshEnvSyncPlan {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersistedTargetEnv {
+    snapshot: SshEnvSnapshot,
+    epoch_ns: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PersistedEnvSyncState {
+    schema_version: u32,
+    targets: BTreeMap<String, PersistedTargetEnv>,
+}
+
+fn validate_state_dir(state_dir: &Path) -> Result<(), RemoteError> {
+    if state_dir.as_os_str().is_empty() {
+        return Err(RemoteError::InvalidInput(
+            "state_dir must not be empty".to_owned(),
+        ));
+    }
+    if state_dir
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(RemoteError::InvalidInput(
+            "state_dir must not contain '..' parent traversal".to_owned(),
+        ));
+    }
+    if let Some(s) = state_dir.to_str()
+        && s.chars().any(|c| c.is_control() || is_bidi_or_invisible(c))
+    {
+        return Err(RemoteError::InvalidInput(
+            "state_dir contains forbidden control or invisible characters".to_owned(),
+        ));
+    }
+    match fs::symlink_metadata(state_dir) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
+            Err(RemoteError::InvalidInput(
+                "state_dir must be a regular non-symlink directory".to_owned(),
+            ))
+        }
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(RemoteError::Storage(format!(
+            "cannot stat state_dir '{}': {e}",
+            state_dir.display()
+        ))),
+    }
+}
+
+fn validate_persisted_state(
+    persisted: PersistedEnvSyncState,
+) -> Result<BTreeMap<String, (SshEnvSnapshot, i64)>, RemoteError> {
+    if persisted.schema_version != ENV_SYNC_STATE_SCHEMA_VERSION {
+        return Err(RemoteError::InvalidInput(format!(
+            "unsupported env sync state schema_version: {}",
+            persisted.schema_version
+        )));
+    }
+    if persisted.targets.len() > MAX_SYNC_TARGETS {
+        return Err(RemoteError::InvalidInput(format!(
+            "env sync state exceeds {MAX_SYNC_TARGETS} targets"
+        )));
+    }
+    let mut targets = BTreeMap::new();
+    for (target_id, rec) in persisted.targets {
+        validate_cli_identifier("target_id", &target_id, 128)?;
+        if rec.epoch_ns <= 0 {
+            return Err(RemoteError::InvalidInput(format!(
+                "invalid non-positive epoch_ns for target '{target_id}'"
+            )));
+        }
+        rec.snapshot.verify_digest()?;
+        if rec.snapshot.entries.len() > MAX_SYNC_ENV_VARS {
+            return Err(RemoteError::InvalidInput(format!(
+                "target '{target_id}' exceeds {MAX_SYNC_ENV_VARS} variables"
+            )));
+        }
+        let mut total_bytes = 0usize;
+        for (k, v) in &rec.snapshot.entries {
+            validate_ssh_env_key(k)?;
+            validate_ssh_env_value(k, v)?;
+            total_bytes = total_bytes.saturating_add(k.len()).saturating_add(v.len());
+            if total_bytes > MAX_SYNC_ENV_TOTAL_BYTES {
+                return Err(RemoteError::InvalidInput(format!(
+                    "target '{target_id}' exceeds {MAX_SYNC_ENV_TOTAL_BYTES} total bytes"
+                )));
+            }
+        }
+        targets.insert(target_id, (rec.snapshot, rec.epoch_ns));
+    }
+    Ok(targets)
+}
+
 #[derive(Default)]
 struct SyncerState {
     targets: BTreeMap<String, (SshEnvSnapshot, i64)>,
     probe_should_fail: bool,
 }
 
-/// In-memory transactional SSH environment syncer with epoch monotonicity, optimistic
-/// base-digest checks, and atomic rollback on health-probe failure.
+/// In-memory or file-backed transactional SSH environment syncer with epoch monotonicity,
+/// optimistic base-digest checks, and atomic rollback on health-probe failure.
 pub struct TransactionalSshEnvSyncer {
     state: Mutex<SyncerState>,
 }
@@ -514,6 +619,172 @@ impl TransactionalSshEnvSyncer {
         Self {
             state: Mutex::new(SyncerState::default()),
         }
+    }
+
+    /// Loads and strictly validates persisted SSH env snapshots from `state_dir`.
+    pub fn load_state_dir(state_dir: &Path) -> Result<Self, RemoteError> {
+        validate_state_dir(state_dir)?;
+        let state_path = state_dir.join(ENV_SYNC_STATE_FILE);
+        match fs::symlink_metadata(&state_path) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+                return Err(RemoteError::InvalidInput(
+                    "env sync state file must be a regular non-symlink file".to_owned(),
+                ));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::new()),
+            Err(e) => {
+                return Err(RemoteError::Storage(format!(
+                    "cannot stat env sync state '{}': {e}",
+                    state_path.display()
+                )));
+            }
+        }
+        let file = fs::File::open(&state_path).map_err(|e| {
+            RemoteError::Storage(format!(
+                "cannot open env sync state '{}': {e}",
+                state_path.display()
+            ))
+        })?;
+        let meta = file.metadata().map_err(|e| {
+            RemoteError::Storage(format!(
+                "cannot inspect env sync state '{}': {e}",
+                state_path.display()
+            ))
+        })?;
+        if !meta.is_file() {
+            return Err(RemoteError::InvalidInput(
+                "env sync state file must be a regular file".to_owned(),
+            ));
+        }
+        let limit = (MAX_ENV_SYNC_STATE_BYTES as u64).saturating_add(1);
+        let mut buf = Vec::new();
+        file.take(limit).read_to_end(&mut buf).map_err(|e| {
+            RemoteError::Storage(format!(
+                "cannot read env sync state '{}': {e}",
+                state_path.display()
+            ))
+        })?;
+        if buf.len() > MAX_ENV_SYNC_STATE_BYTES {
+            return Err(RemoteError::InvalidInput(format!(
+                "env sync state exceeds {MAX_ENV_SYNC_STATE_BYTES} bytes"
+            )));
+        }
+        let persisted: PersistedEnvSyncState = serde_json::from_slice(&buf).map_err(|e| {
+            RemoteError::InvalidInput(format!("invalid env sync state JSON: {e}"))
+        })?;
+        let targets = validate_persisted_state(persisted)?;
+        Ok(Self {
+            state: Mutex::new(SyncerState {
+                targets,
+                probe_should_fail: false,
+            }),
+        })
+    }
+
+    /// Atomically persists validated SSH env snapshots under `state_dir` with mode `0600`.
+    pub fn save_state_dir(&self, state_dir: &Path) -> Result<(), RemoteError> {
+        validate_state_dir(state_dir)?;
+        if !state_dir.exists() {
+            let mut builder = DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            builder.create(state_dir).map_err(|e| {
+                RemoteError::Storage(format!(
+                    "cannot create state_dir '{}': {e}",
+                    state_dir.display()
+                ))
+            })?;
+        }
+        let dir_meta = fs::symlink_metadata(state_dir).map_err(|e| {
+            RemoteError::Storage(format!(
+                "cannot stat state_dir '{}': {e}",
+                state_dir.display()
+            ))
+        })?;
+        if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+            return Err(RemoteError::InvalidInput(
+                "state_dir must be a regular non-symlink directory".to_owned(),
+            ));
+        }
+
+        let state_path = state_dir.join(ENV_SYNC_STATE_FILE);
+        if let Ok(meta) = fs::symlink_metadata(&state_path)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+        {
+            return Err(RemoteError::InvalidInput(
+                "env sync state file must be a regular non-symlink file".to_owned(),
+            ));
+        }
+
+        let persisted = {
+            let st = self
+                .state
+                .lock()
+                .map_err(|_| RemoteError::Storage("env syncer lock poisoned".to_owned()))?;
+            let targets = st
+                .targets
+                .iter()
+                .map(|(k, (snap, epoch_ns))| {
+                    (
+                        k.clone(),
+                        PersistedTargetEnv {
+                            snapshot: snap.clone(),
+                            epoch_ns: *epoch_ns,
+                        },
+                    )
+                })
+                .collect();
+            PersistedEnvSyncState {
+                schema_version: ENV_SYNC_STATE_SCHEMA_VERSION,
+                targets,
+            }
+        };
+
+        let bytes = serde_json::to_vec(&persisted).map_err(|e| {
+            RemoteError::InvalidInput(format!("failed encoding env sync state JSON: {e}"))
+        })?;
+        if bytes.len() > MAX_ENV_SYNC_STATE_BYTES {
+            return Err(RemoteError::InvalidInput(format!(
+                "env sync state exceeds {MAX_ENV_SYNC_STATE_BYTES} bytes"
+            )));
+        }
+
+        let seq = NEXT_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_name = format!("{ENV_SYNC_STATE_FILE}.tmp.{}.{seq}", std::process::id());
+        let tmp_path = state_dir.join(tmp_name);
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&tmp_path).map_err(|e| {
+            RemoteError::Storage(format!(
+                "cannot create temp env sync state '{}': {e}",
+                tmp_path.display()
+            ))
+        })?;
+        let write_res = file
+            .write_all(&bytes)
+            .and_then(|()| file.sync_all())
+            .and_then(|()| {
+                drop(file);
+                fs::rename(&tmp_path, &state_path)
+            });
+        if let Err(e) = write_res {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(RemoteError::Storage(format!(
+                "failed persisting env sync state '{}': {e}",
+                state_path.display()
+            )));
+        }
+        Ok(())
     }
 
     /// Configures whether the simulated post-apply health probe fails.

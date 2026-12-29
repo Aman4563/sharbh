@@ -13,6 +13,7 @@ use srx_remote::{
 };
 use std::collections::BTreeMap;
 use std::env;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -22,7 +23,7 @@ fn print_help() {
     println!();
     println!("USAGE:");
     println!(
-        "  srx-remote env-sync --target <id> --allow <KEY>... [--set KEY=VAL]... [--allow-remove] [--apply] [--json]"
+        "  srx-remote env-sync --target <id> --allow <KEY>... [--set KEY=VAL]... [--allow-remove] [--apply] [--state-dir <path>] [--json]"
     );
     println!(
         "  srx-remote forward-check --host-id <id> --zone <base_domain> --cert-san <*.base_domain> --cert-sha256 <hex64> --cert-not-after-ns <i64> --port <u16> [--ttl-secs <u64>] [--egress airgap|lan|internet] [--json]"
@@ -87,6 +88,7 @@ fn cmd_env_sync(args: &[String]) -> Result<ExitCode, String> {
     let mut allow_remove = false;
     let mut apply = false;
     let mut as_json = false;
+    let mut state_dir: Option<PathBuf> = None;
 
     let mut i = 0usize;
     while i < args.len() {
@@ -96,6 +98,17 @@ fn cmd_env_sync(args: &[String]) -> Result<ExitCode, String> {
                 next_flag(args, &mut i, "--target")?.to_owned(),
                 "--target",
             )?,
+            "--state-dir" => {
+                let raw = next_flag(args, &mut i, "--state-dir")?;
+                if raw.trim().is_empty()
+                    || raw != raw.trim()
+                    || raw.starts_with('-')
+                    || raw.chars().any(srx_proto::is_invisible_or_control)
+                {
+                    return Err(format!("invalid --state-dir '{raw}'"));
+                }
+                set_once(&mut state_dir, PathBuf::from(raw), "--state-dir")?;
+            }
             "--allow" => {
                 if allowed.len() >= MAX_SYNC_ENV_VARS {
                     return Err(format!(
@@ -128,17 +141,35 @@ fn cmd_env_sync(args: &[String]) -> Result<ExitCode, String> {
     let target_id = target.ok_or_else(|| "missing required --target <id>".to_owned())?;
     let policy =
         SshEnvSyncPolicy::with_allowed_keys(allowed, allow_remove).map_err(|e| e.to_string())?;
-    let empty = SshEnvSnapshot::empty();
+    let (syncer, current, active_epoch) = if let Some(ref dir) = state_dir {
+        let loaded = TransactionalSshEnvSyncer::load_state_dir(dir).map_err(|e| e.to_string())?;
+        let (snap, epoch) = loaded
+            .active_snapshot(&target_id)
+            .map_err(|e| e.to_string())?;
+        (loaded, snap, epoch)
+    } else {
+        (
+            TransactionalSshEnvSyncer::new(),
+            SshEnvSnapshot::empty(),
+            0,
+        )
+    };
     let desired = SshEnvSnapshot::from_entries(entries, &policy).map_err(|e| e.to_string())?;
-    let epoch_ns = now_unix_ns();
-    let plan = SshEnvSyncPlan::build(&target_id, &empty, &desired, &policy, epoch_ns)
+    if active_epoch == i64::MAX {
+        return Err("env sync epoch exhausted".to_owned());
+    }
+    let epoch_ns = now_unix_ns().max(active_epoch + 1);
+    let plan = SshEnvSyncPlan::build(&target_id, &current, &desired, &policy, epoch_ns)
         .map_err(|e| e.to_string())?;
     let posix_exports = plan.render_posix_exports().map_err(|e| e.to_string())?;
+    let persisted = apply && state_dir.is_some();
     if apply {
-        let syncer = TransactionalSshEnvSyncer::new();
         let _ = syncer
             .apply_with_rollback(&plan, &policy)
             .map_err(|e| e.to_string())?;
+        if let Some(ref dir) = state_dir {
+            syncer.save_state_dir(dir).map_err(|e| e.to_string())?;
+        }
     }
 
     if as_json {
@@ -147,6 +178,7 @@ fn cmd_env_sync(args: &[String]) -> Result<ExitCode, String> {
             serde_json::json!({
                 "target_id": plan.target_id,
                 "applied": apply,
+                "persisted": persisted,
                 "epoch_ns": plan.epoch_ns,
                 "base_digest_hex": hex_encode(&plan.base_digest),
                 "target_digest_hex": hex_encode(&plan.target_digest),
@@ -159,9 +191,10 @@ fn cmd_env_sync(args: &[String]) -> Result<ExitCode, String> {
         );
     } else {
         println!(
-            "srx-remote env-sync: target={} applied={} added={} updated={} removed={} unchanged={}",
+            "srx-remote env-sync: target={} applied={} persisted={} added={} updated={} removed={} unchanged={}",
             plan.target_id,
             apply,
+            persisted,
             plan.diff.added.len(),
             plan.diff.updated.len(),
             plan.diff.removed.len(),

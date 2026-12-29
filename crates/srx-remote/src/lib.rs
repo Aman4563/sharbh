@@ -44,10 +44,10 @@ pub use dispatch::{
     plan_mesh_cache_lru_eviction, prepare_team_verify_payload, verify_toolchain_parity,
 };
 pub use env_sync::{
-    MAX_SYNC_ENV_KEY_BYTES, MAX_SYNC_ENV_TOTAL_BYTES, MAX_SYNC_ENV_VALUE_BYTES, MAX_SYNC_ENV_VARS,
-    MAX_SYNC_TARGETS, SshEnvDiff, SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy,
-    TransactionalSshEnvSyncer, diff_env_snapshots, is_forbidden_ssh_env_key, validate_ssh_env_key,
-    validate_ssh_env_value,
+    ENV_SYNC_STATE_FILE, MAX_ENV_SYNC_STATE_BYTES, MAX_SYNC_ENV_KEY_BYTES,
+    MAX_SYNC_ENV_TOTAL_BYTES, MAX_SYNC_ENV_VALUE_BYTES, MAX_SYNC_ENV_VARS, MAX_SYNC_TARGETS,
+    SshEnvDiff, SshEnvSnapshot, SshEnvSyncPlan, SshEnvSyncPolicy, TransactionalSshEnvSyncer,
+    diff_env_snapshots, is_forbidden_ssh_env_key, validate_ssh_env_key, validate_ssh_env_value,
 };
 pub use forward::{
     MAX_FORWARD_TTL_SECS, MAX_WILDCARD_FORWARDS, MIN_FORWARD_PORT, RemoteForwardLease,
