@@ -7092,12 +7092,22 @@ fn dispatch(
             }
         }
         ("GET", "/roam/docs") => {
-            let doc = req.query.get("doc").cloned();
+            let doc = req
+                .query
+                .get("doc")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
             let outline = req
                 .query
                 .get("outline")
                 .is_some_and(|v| v == "1" || v == "true");
-            let section = req.query.get("section").cloned();
+            let section = req
+                .query
+                .get("section")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
             let selected = doc.clone().unwrap_or_else(|| "index".to_owned());
             let resp = cfg
                 .state_dir

@@ -5319,15 +5319,8 @@ pub fn dispatch_submitted_line(
                             },
                         },
                         "/docs" => {
-                            let doc = parts.next().map(str::to_owned);
                             let rest = parts.collect::<Vec<_>>().join(" ");
-                            let rest_trimmed = rest.trim();
-                            let outline = rest_trimmed == "outline";
-                            let section = if outline || rest_trimmed.is_empty() {
-                                None
-                            } else {
-                                Some(rest_trimmed.to_owned())
-                            };
+                            let (doc, outline, section) = parse_roam_docs_args(&rest);
                             match b.roam_docs_read(&srx_proto::RoamDocsReq {
                                 doc,
                                 outline,
@@ -5375,15 +5368,10 @@ pub fn dispatch_submitted_line(
                         },
                         "/place" => match parts.next() {
                             Some("create") => {
-                                if let Some(title) = parts.next() {
-                                    let arg2 = parts.next();
-                                    let arg3 = parts.next();
-                                    let (parent, isolated) = match (arg2, arg3) {
-                                        (Some("isolated"), _) => ("global", true),
-                                        (Some(p), Some("isolated")) => (p, true),
-                                        (Some(p), _) => (p, false),
-                                        (None, _) => ("global", false),
-                                    };
+                                let rest = parts.collect::<Vec<_>>().join(" ");
+                                if let Some((title, parent, isolated)) =
+                                    parse_roam_place_create_args(&rest)
+                                {
                                     let place_id = format!(
                                         "place-{}",
                                         title
@@ -5394,9 +5382,9 @@ pub fn dispatch_submitted_line(
                                     );
                                     match b.roam_place_upsert(&srx_proto::RoamPlaceDto {
                                         place_id,
-                                        parent_id: Some(parent.to_owned()),
+                                        parent_id: Some(parent),
                                         kind: srx_proto::RoamPlaceKind::Project,
-                                        title: title.to_owned(),
+                                        title,
                                         private_flag: false,
                                         inherit_things: !isolated,
                                         pinned: false,
@@ -5416,13 +5404,13 @@ pub fn dispatch_submitted_line(
                                 }
                             }
                             Some("move") => {
-                                if let (Some(pid), Some(target)) = (parts.next(), parts.next()) {
-                                    let dry_run = parts
-                                        .next()
-                                        .is_some_and(|s| s == "dry-run" || s == "--dry-run");
+                                let rest = parts.collect::<Vec<_>>().join(" ");
+                                if let Some((pid, target, dry_run)) =
+                                    parse_roam_place_move_args(&rest)
+                                {
                                     match b.roam_place_move(&srx_proto::RoamPlaceMoveReq {
-                                        place_id: pid.to_owned(),
-                                        target_parent_id: target.to_owned(),
+                                        place_id: pid,
+                                        target_parent_id: target,
                                         dry_run,
                                         is_tv_kiosk: false,
                                     }) {
@@ -5718,14 +5706,11 @@ pub fn dispatch_submitted_line(
                             )),
                         },
                         "/canvas" => {
-                            let first = parts.next();
-                            let (place_id, op_tok) = match first {
-                                Some(tok) if tok.starts_with("place:") => {
-                                    let pid = tok.trim_start_matches("place:");
-                                    (if pid.is_empty() { "global" } else { pid }, parts.next())
-                                }
-                                other => ("global", other),
-                            };
+                            let raw_args = parts.collect::<Vec<_>>().join(" ");
+                            let (place_opt, tail) = parse_roam_place_prefix(&raw_args);
+                            let place_id = place_opt.as_deref().unwrap_or("global");
+                            let mut parts = tail.split_whitespace();
+                            let op_tok = parts.next();
                             match op_tok {
                                 Some("add") => {
                                     let rest: Vec<&str> = parts.collect();
@@ -6138,20 +6123,8 @@ pub fn dispatch_submitted_line(
                             }
                         }
                         "/search-msg" => {
-                            let tokens: Vec<&str> = parts.collect();
-                            let (place_id, q_slice) = match tokens.first().copied() {
-                                Some(tok) if tok.starts_with("place:") => {
-                                    let pid = tok.trim_start_matches("place:");
-                                    let opt = if pid.is_empty() {
-                                        None
-                                    } else {
-                                        Some(pid.to_owned())
-                                    };
-                                    (opt, &tokens[1..])
-                                }
-                                _ => (None, &tokens[..]),
-                            };
-                            let query = q_slice.join(" ");
+                            let raw_args = parts.collect::<Vec<_>>().join(" ");
+                            let (place_id, query) = parse_roam_place_prefix(&raw_args);
                             if query.is_empty() {
                                 app.push_chat_line(
                                     "[roam] usage: /search-msg [place:<id>] <query>",
@@ -6162,10 +6135,19 @@ pub fn dispatch_submitted_line(
                                     place_id,
                                     limit: 20,
                                 }) {
-                                    Ok(resp) => app.push_chat_line(&format!(
-                                        "[roam] search '{query}' hits={}",
-                                        resp.hits.len()
-                                    )),
+                                    Ok(resp) => {
+                                        app.push_chat_line(&format!(
+                                            "[roam] search '{query}' hits={}",
+                                            resp.hits.len()
+                                        ));
+                                        for h in resp.hits.iter().take(8) {
+                                            let snippet = app.scrub_text(&h.snippet);
+                                            app.push_chat_line(&format!(
+                                                "  [{}] {}: {}",
+                                                h.session_id, h.sender_label, snippet
+                                            ));
+                                        }
+                                    }
                                     Err(e) => app.push_chat_line(&format!("[roam] error: {e}")),
                                 }
                             }
@@ -8199,6 +8181,58 @@ fn sync_thread_checkpoint_local(app: &mut TuiApp, cp: &srx_proto::ThreadCheckpoi
     }
 }
 
+fn parse_roam_docs_args(rest: &str) -> (Option<String>, bool, Option<String>) {
+    let mut parts = rest.split_whitespace();
+    let doc = parts.next().map(str::to_owned);
+    let tail = parts.collect::<Vec<_>>().join(" ");
+    let trimmed = tail.trim();
+    let outline = trimmed == "outline";
+    let section = if outline || trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    };
+    (doc, outline, section)
+}
+
+fn parse_roam_place_create_args(rest: &str) -> Option<(String, String, bool)> {
+    let mut parts = rest.split_whitespace();
+    let title = parts.next()?;
+    let (parent, isolated) = match (parts.next(), parts.next()) {
+        (Some("isolated"), _) => ("global", true),
+        (Some(p), Some("isolated")) => (p, true),
+        (Some(p), _) => (p, false),
+        (None, _) => ("global", false),
+    };
+    Some((title.to_owned(), parent.to_owned(), isolated))
+}
+
+fn parse_roam_place_move_args(rest: &str) -> Option<(String, String, bool)> {
+    let mut parts = rest.split_whitespace();
+    let pid = parts.next()?;
+    let target = parts.next()?;
+    let dry_run = parts
+        .next()
+        .is_some_and(|s| s == "dry-run" || s == "--dry-run");
+    Some((pid.to_owned(), target.to_owned(), dry_run))
+}
+
+fn parse_roam_place_prefix(rest: &str) -> (Option<String>, String) {
+    let tokens: Vec<&str> = rest.split_whitespace().collect();
+    match tokens.first().copied() {
+        Some(tok) if tok.starts_with("place:") => {
+            let pid = tok.trim_start_matches("place:");
+            let opt = if pid.is_empty() {
+                None
+            } else {
+                Some(pid.to_owned())
+            };
+            (opt, tokens[1..].join(" "))
+        }
+        _ => (None, tokens.join(" ")),
+    }
+}
+
 #[cfg(test)]
 mod sublime_runtime_tests {
     use super::*;
@@ -9264,5 +9298,67 @@ mod sublime_runtime_tests {
         assert!(!sanitized_pqc.contains('\u{202E}'));
         assert!(!sanitized_pqc.to_ascii_lowercase().contains("srx-pqc-sk1:"));
         assert!(sanitized_pqc.contains("[REDACTED:SRX]"));
+    }
+
+    #[test]
+    fn roam_slash_arg_parsers_handle_docs_places_canvas_and_search() {
+        assert_eq!(parse_roam_docs_args(""), (None, false, None));
+        assert_eq!(
+            parse_roam_docs_args("roam.plugins outline"),
+            (Some("roam.plugins".to_owned()), true, None)
+        );
+        assert_eq!(
+            parse_roam_docs_args("roam.plugins Discovery & Precedence"),
+            (
+                Some("roam.plugins".to_owned()),
+                false,
+                Some("Discovery & Precedence".to_owned())
+            )
+        );
+
+        assert_eq!(parse_roam_place_create_args(""), None);
+        assert_eq!(
+            parse_roam_place_create_args("Demo isolated"),
+            Some(("Demo".to_owned(), "global".to_owned(), true))
+        );
+        assert_eq!(
+            parse_roam_place_create_args("Demo p1 isolated"),
+            Some(("Demo".to_owned(), "p1".to_owned(), true))
+        );
+        assert_eq!(
+            parse_roam_place_create_args("Demo p1"),
+            Some(("Demo".to_owned(), "p1".to_owned(), false))
+        );
+
+        assert_eq!(parse_roam_place_move_args("p1"), None);
+        assert_eq!(
+            parse_roam_place_move_args("p1 p2 dry-run"),
+            Some(("p1".to_owned(), "p2".to_owned(), true))
+        );
+        assert_eq!(
+            parse_roam_place_move_args("p1 p2 --dry-run"),
+            Some(("p1".to_owned(), "p2".to_owned(), true))
+        );
+        assert_eq!(
+            parse_roam_place_move_args("p1 p2"),
+            Some(("p1".to_owned(), "p2".to_owned(), false))
+        );
+
+        assert_eq!(
+            parse_roam_place_prefix("place:p1 add box Hi"),
+            (Some("p1".to_owned()), "add box Hi".to_owned())
+        );
+        assert_eq!(
+            parse_roam_place_prefix("place:p1 release notes"),
+            (Some("p1".to_owned()), "release notes".to_owned())
+        );
+        assert_eq!(
+            parse_roam_place_prefix("place: release notes"),
+            (None, "release notes".to_owned())
+        );
+        assert_eq!(
+            parse_roam_place_prefix("release notes"),
+            (None, "release notes".to_owned())
+        );
     }
 }

@@ -40,7 +40,7 @@ fn page_shell(title: &str, body: &str) -> String {
 <body><nav><a href=\"/roam\">Home</a> | <a href=\"/places\">Places</a> | <a href=\"/roam/plugins\">Plugins</a> | <a href=\"/roam/docs\">Docs</a> | <a href=\"/inbox\">Inbox</a> | \
 <a href=\"/invites\">Invites</a> | <a href=\"/steps\">Steps</a> | <a href=\"/session-info\">Session Info</a> | \
 <a href=\"/canvas\">Canvas</a> | <a href=\"/widgets\">Widgets</a> | <a href=\"/search\">Search</a> | \
-<a href=\"/tv\">TV</a></nav><main>{body}</main></body></html>",
+<a href=\"/\">Settings</a> | <a href=\"/tv\">TV</a></nav><main>{body}</main></body></html>",
         esc(title)
     )
 }
@@ -283,23 +283,42 @@ pub fn render_roam_places_live(
         .first()
         .map(|m| m.principal_id.as_str())
         .unwrap_or("web-user");
-    let archive_nav = if include_archived {
-        "<a href=\"/places\">Hide archived</a>"
+    let place_q = pct_encode_query(selected_place);
+    let all_param = if show_all_things {
+        "&amp;all=1"
     } else {
-        "<a href=\"/places?archived=1\">Show archived</a>"
+        "&amp;all=0"
+    };
+    let arch_param = if include_archived {
+        "&amp;archived=1"
+    } else {
+        ""
+    };
+    let archive_nav = if include_archived {
+        format!("<a href=\"/places?place={place_q}{all_param}\">Hide archived</a>")
+    } else {
+        format!("<a href=\"/places?place={place_q}{all_param}&amp;archived=1\">Show archived</a>")
     };
     let mut place_options = String::new();
+    let mut thing_place_options = String::new();
     for p in places {
         if !p.archived {
-            place_options.push_str(&format!(
-                "<option value=\"{id}\">{id} — {}</option>",
-                esc(&p.title),
-                id = esc(&p.place_id)
+            let id_e = esc(&p.place_id);
+            let title_e = esc(&p.title);
+            let sel = if p.place_id == selected_place {
+                " selected"
+            } else {
+                ""
+            };
+            place_options.push_str(&format!("<option value=\"{id_e}\">{id_e} — {title_e}</option>"));
+            thing_place_options.push_str(&format!(
+                "<option value=\"{id_e}\"{sel}>{id_e} — {title_e}</option>"
             ));
         }
     }
     if place_options.is_empty() {
         place_options.push_str("<option value=\"global\">global — Global</option>");
+        thing_place_options.push_str("<option value=\"global\" selected>global — Global</option>");
     }
     let mut place_list = String::new();
     for p in places {
@@ -321,15 +340,18 @@ pub fn render_roam_places_live(
                 id = esc(&p.place_id)
             )
         };
+        let id_q = pct_encode_query(&p.place_id);
         place_list.push_str(&format!(
-            "<li><a href=\"/places?place={id}&amp;all=1\"><code>{id}</code></a> — {} {}{controls}</li>",
+            "<li><a href=\"/places?place={id_q}{all_param}{arch_param}\"><code>{id}</code></a> — {} {}{controls}</li>",
             esc(&p.title),
             if p.archived { "[archived]" } else { "" },
             id = esc(&p.place_id)
         ));
     }
     if place_list.is_empty() {
-        place_list.push_str("<li><a href=\"/places?place=global&amp;all=1\"><code>global</code></a> — Global (inherited defaults)</li>");
+        place_list.push_str(&format!(
+            "<li><a href=\"/places?place=global{all_param}{arch_param}\"><code>global</code></a> — Global (inherited defaults)</li>"
+        ));
     }
     let resolved = srx_kit::roam::resolve_inherited_things(places, things, selected_place);
     let mut thing_list = String::new();
@@ -355,7 +377,7 @@ pub fn render_roam_places_live(
         "Places",
         &format!(
             "<h1>Places &amp; Things</h1><p>View: <strong>{mode_lbl}</strong> · Place: <code>{place_esc}</code> · Presence: {presence_lbl} · {count} effective thing(s)</p>\
-<p><a href=\"/places?all=1\">Show all things</a> | <a href=\"/places\">Content only</a> | {archive_nav}</p>\
+<p><a href=\"/places?place={place_q}&amp;all=1{arch_param}\">Show all things</a> | <a href=\"/places?place={place_q}&amp;all=0{arch_param}\">Content only</a> | {archive_nav}</p>\
 <section><h2>Create Place</h2>\
 <form method=\"post\" action=\"/places/create\"><label>New Place <input name=\"title\" required></label>\
 <label>Parent <select name=\"parent_id\">{place_options}</select></label>\
@@ -365,7 +387,7 @@ pub fn render_roam_places_live(
 <section><h2>New Thing</h2>\
 <form method=\"post\" action=\"/things/create\">\
 <label>Title <input name=\"title\" required></label>\
-<label>Place <select name=\"place_id\">{place_options}</select></label>\
+<label>Place <select name=\"place_id\">{thing_place_options}</select></label>\
 <label>Kind <select name=\"kind\">\
 <option value=\"document\" selected>Document</option>\
 <option value=\"canvas\">Canvas</option>\
@@ -667,21 +689,22 @@ pub fn render_roam_session_info_live(info: &srx_proto::RoamStepsInfoResp) -> Str
 pub fn render_roam_docs_live(resp: &srx_proto::RoamDocsResp, selected: &str) -> String {
     let mut index = String::new();
     for d in &resp.docs {
+        let id_q = pct_encode_query(&d.id);
         index.push_str(&format!(
-            "<li><a href=\"/roam/docs?doc={id}\"><code>{id}</code></a> — {} ({})</li>",
+            "<li><a href=\"/roam/docs?doc={id_q}\"><code>{id}</code></a> — {} ({})</li>",
             esc(&d.title),
             esc(&d.state),
             id = esc(&d.id)
         ));
     }
+    let sel_q = pct_encode_query(selected);
     let mut headings = String::new();
     for h in &resp.headings {
         let heading_text = h.trim_start_matches('#').trim();
         let sec_q = pct_encode_query(heading_text);
         headings.push_str(&format!(
-            "<li><a href=\"/roam/docs?doc={id}&amp;section={sec_q}\">{}</a></li>",
-            esc(h),
-            id = esc(selected)
+            "<li><a href=\"/roam/docs?doc={sel_q}&amp;section={sec_q}\">{}</a></li>",
+            esc(h)
         ));
     }
     let heading_block = if headings.is_empty() {
@@ -694,10 +717,13 @@ pub fn render_roam_docs_live(resp: &srx_proto::RoamDocsResp, selected: &str) -> 
     } else {
         format!("<article><pre>{}</pre></article>", esc(&resp.body))
     };
-    let view_toggle = format!(
-        "<p><a href=\"/roam/docs?doc={id}&amp;outline=1\">Outline</a> | <a href=\"/roam/docs?doc={id}\">Full Doc</a></p>",
-        id = esc(selected)
-    );
+    let view_toggle = if selected == "index" {
+        String::new()
+    } else {
+        format!(
+            "<p><a href=\"/roam/docs?doc={sel_q}&amp;outline=1\">Outline</a> | <a href=\"/roam/docs?doc={sel_q}\">Full Doc</a></p>"
+        )
+    };
     page_shell(
         "Docs",
         &format!(
@@ -956,5 +982,47 @@ mod roam_web_tests {
             assert!(!html.contains("indexedDB"));
             assert!(!html.contains("serviceWorker"));
         }
+    }
+
+    #[test]
+    fn places_live_preserves_query_state_and_docs_index_omits_broken_toggle() {
+        let places = [
+            srx_proto::RoamPlaceDto {
+                place_id: "global".to_owned(),
+                parent_id: None,
+                kind: srx_proto::RoamPlaceKind::Global,
+                title: "Global".to_owned(),
+                private_flag: false,
+                inherit_things: true,
+                pinned: true,
+                archived: false,
+                updated_ns: 0,
+            },
+            srx_proto::RoamPlaceDto {
+                place_id: "p-1".to_owned(),
+                parent_id: Some("global".to_owned()),
+                kind: srx_proto::RoamPlaceKind::Project,
+                title: "Demo".to_owned(),
+                private_flag: false,
+                inherit_things: true,
+                pinned: false,
+                archived: false,
+                updated_ns: 1,
+            },
+        ];
+        let html = render_roam_places_live(false, true, "p-1", &places, &[], &[]);
+        assert!(html.contains("/places?place=p-1&amp;all=1&amp;archived=1"));
+        assert!(html.contains("/places?place=p-1&amp;all=0&amp;archived=1"));
+        assert!(html.contains("/places?place=p-1&amp;all=0\">Hide archived"));
+        assert!(html.contains("<option value=\"p-1\" selected>"));
+        assert!(html.contains("<a href=\"/\">Settings</a>"));
+
+        let docs_index = render_roam_docs_live(&srx_proto::RoamDocsResp::default(), "index");
+        assert!(!docs_index.contains("doc=index&amp;outline=1"));
+        assert!(!docs_index.contains("?doc=index\""));
+
+        let docs_guide = render_roam_docs_live(&srx_proto::RoamDocsResp::default(), "roam.plugins");
+        assert!(docs_guide.contains("/roam/docs?doc=roam.plugins&amp;outline=1"));
+        assert!(docs_guide.contains("/roam/docs?doc=roam.plugins\""));
     }
 }

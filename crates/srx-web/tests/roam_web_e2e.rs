@@ -258,7 +258,7 @@ mod unix_roam_web_e2e {
             "missing WebPlace in /places"
         );
         let new_place_id =
-            extract_first_between(&p_page.body, "/places?place=place-", "&amp;all=1")
+            extract_first_between(&p_page.body, "/places?place=place-", "&amp;all=")
                 .map(|s| format!("place-{s}"))
                 .unwrap_or_else(|| {
                     panic!("missing created place_id link in /places: {}", p_page.body)
@@ -682,6 +682,26 @@ mod unix_roam_web_e2e {
         );
         assert_zero_js(&places_guide, "/roam/docs?doc=roam.places");
         assert!(places_guide.body.contains("Sharbh Roam Places"));
+        let docs_index = call(&server, addr, "GET", "/roam/docs", &auth_hdr, "");
+        assert_zero_js(&docs_index, "/roam/docs index");
+        assert!(docs_index.body.contains("Plugins Guide"));
+        assert!(docs_index.body.contains("Apps Guide"));
+        assert!(docs_index.body.contains("Places Guide"));
+        assert!(docs_index.body.contains("<a href=\"/\">Settings</a>"));
+        assert!(!docs_index.body.contains("doc=index&amp;outline=1"));
+        let places_arch = call(
+            &server,
+            addr,
+            "GET",
+            "/places?all=0&archived=1",
+            &auth_hdr,
+            "",
+        );
+        assert_eq!(places_arch.status, 200);
+        assert_zero_js(&places_arch, "/places?all=0&archived=1");
+        assert!(places_arch.body.contains("Content First"));
+        assert!(places_arch.body.contains("Hide archived"));
+        assert!(places_arch.body.contains("all=1&amp;archived=1"));
 
         // 8. Handoff scrubs fake secret and /search finds marker without the secret.
         let ho = call(

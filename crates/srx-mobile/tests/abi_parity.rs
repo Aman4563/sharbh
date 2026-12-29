@@ -1504,6 +1504,27 @@ fn roam_postcard_tail_variants_and_mobile_surfaces_stay_aligned()
         assert!(swift_gw.contains(needle), "Gateway.swift missing {needle}");
         assert!(kt_gw.contains(needle), "GatewayClient.kt missing {needle}");
     }
+    for (label, src) in [
+        ("Gateway.swift", swift_gw.as_str()),
+        ("GatewayClient.kt", kt_gw.as_str()),
+    ] {
+        for needle in [
+            "includeArchived",
+            "includeConfigThings",
+            "include_archived=1",
+            "all=1",
+            "roam_start_app",
+            "roam_chat_mode_default",
+            "roam_show_all_things",
+            "roam_transcript_detail_level",
+            "roam_text_zoom_pct",
+            "roam_place_inherit_default",
+            "roam_canvas_follow_enabled",
+            "\"person\"",
+        ] {
+            assert!(src.contains(needle), "{label} missing Roam token {needle}");
+        }
+    }
     for (label, src, sigs) in [
         (
             "Gateway.swift",
@@ -1586,6 +1607,11 @@ fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard()
         "roamInbox",
         "toggleRoamPlugin",
         "respondRoamInbox",
+        "showArchivedRoamPlaces",
+        "toggleShowArchivedRoamPlaces",
+        "updateRoamSettings",
+        "selectRoamPlace",
+        "setRoamChatMode",
         "!client.tvKiosk",
     ] {
         assert!(
@@ -1602,6 +1628,12 @@ fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard()
         "store.completeRoamOnboardingStep",
         "store.resetRoamOnboarding",
         "store.appendRoamCanvasNote",
+        "showArchivedRoamPlaces",
+        "toggleShowArchivedRoamPlaces",
+        "roam.plugins",
+        "roam.apps",
+        "roam.places",
+        "Roam Settings",
         "!store.client.tvKiosk",
     ] {
         assert!(
@@ -1617,6 +1649,15 @@ fn native_ui_wires_roam_plugins_and_inbox_with_tv_kiosk_guard()
         "client.fetchRoamStepsInfo",
         "client.syncRoamOnboarding",
         "client.canvasOp",
+        "showArchivedPlaces",
+        "roamShowAllThings",
+        "roamTranscriptDetailLevel",
+        "roamTextZoomPct",
+        "roamPlaceInheritDefault",
+        "roamCanvasFollowEnabled",
+        "roam.plugins",
+        "roam.apps",
+        "roam.places",
         "Dispatchers.IO",
         "!client.tvKiosk",
     ] {
