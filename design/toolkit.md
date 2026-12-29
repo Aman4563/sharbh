@@ -201,7 +201,7 @@ Static vectors alone miss boundary regressions. Therefore, `prangri/crates/pn-sh
 
 Per [ADR-0028](../adr/0028-testing.md) Decision #4, `.github/workflows/ci.yml` already calls `cargo xtask validate --k-inv-15` and `cargo xtask gui wall`. Enforce both rules exclusively in pure Rust:
 
-* **`K-INV-15a` (`tools/srx-xtask/src/validate.rs`):** Forbid Track A Cargo edges into `./shulni/`, `srx-sn`, `sn-base`, `sn-sys`, and all twelve `./prangri/` crates (`pn-core`, `pn-diff`, `pn-ffi`, `pn-layout`, `pn-platform`, `pn-render`, `pn-sbc`, `pn-seam`, `pn-shell`, `pn-web`, `pn-widgets`, `pn-xtask`). `check_k_inv_15_manifest_walls` scans root `Cargo.toml`, `crates/*/Cargo.toml`, and `tools/*/Cargo.toml`.
+* **`K-INV-15a` (`tools/srx-xtask/src/validate.rs`):** Forbid Track A Cargo edges into `./shulni/`, `srx-sn`, `sn-base`, `sn-sys`, and all twelve `./prangri/` crates (`pn-core`, `pn-diff`, `pn-ffi`, `pn-layout`, `pn-platform`, `pn-render`, `pn-sbc`, `pn-seam`, `pn-shell`, `pn-web`, `pn-widgets`, `pn-xtask`). Allow only one excluded-tool exception: `tools/srx-site/Cargo.toml` may pin `pn-web` by exact 40-hex `rev` from `https://github.com/Tantrh/prangri`. Forbid every dependency on `srx-site` across all workspace crates and tools. `check_k_inv_15_manifest_walls` scans root `Cargo.toml`, `crates/*/Cargo.toml`, and `tools/*/Cargo.toml`.
 * **`K-INV-15b` (`tools/srx-xtask/src/gui.rs`):** Verify `srx-ui --features gpui-native` excludes `test-support`, `postage`, and `futures-concurrency`.
 
 ### 4. Four-Gate Post-`G14` Extraction Trigger (Future Path 2)

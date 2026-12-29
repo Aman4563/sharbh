@@ -23,7 +23,7 @@ This design defines the Room A reference corpus in the `SharbhLabs` GitHub organ
 | :--- | :--- | :--- |
 | `D1` | Hosting topology | Existing `SharbhLabs` organization with zero-commit public forks, Actions disabled, and no remote tag pushes. |
 | `D2` | `Tantrh` cleanup | Exclude all `12` first-party `Tantrh` repos; replace third-party rival forks with fresh upstream forks and delete old forks. |
-| `D3` | Sync and isolation | Standalone `SharbhLabs/corpus` (`manifest.yaml` + 3-command `labs-sync`), ephemeral `SRX_ROOM_A_DIR`, and `deny.toml` `allow-git = []` check. |
+| `D3` | Sync and isolation | Standalone `SharbhLabs/corpus` (`manifest.yaml` + 3-command `labs-sync`), ephemeral `SRX_ROOM_A_DIR`, and `deny.toml` `allow-git` check (empty `[]` or scoped `Tantrh/prangri` only). |
 | `D4` | Zone 2 reconciliation | Zero code reuse from Room A; keep `ADR-0019` Zone 2 open strictly to audited `crates.io` or canonical permissive patches. |
 | `D5` | Corpus taxonomy | Mirror all active, non-archived, OSI-licensed individual GitHub repos across Tracks `1` to `4` plus `Supersede` and `Foundation` repos in Tracks `5` to `16` (`282` total). |
 
@@ -120,7 +120,7 @@ flowchart TD
     Labs -- "labs-sync open (depth 1)" --> RoomA["Ephemeral SRX_ROOM_A_DIR (Read-Only)"]
     RoomA --> Spec["ASD-STE100 Specs and Black-Box Tests"]
     Spec --> Sharbh["Tantrh/sharbh (Apache-2.0 Core)"]
-    Gate["validate.rs (allow-git empty + no parent path)"] --> Sharbh
+    Gate["validate.rs (scoped allow-git + no parent path)"] --> Sharbh
     CratesIo["Audited crates.io / Canonical Permissive Upstreams"] --> Zone2["ADR-0019 Zone 2 (vendor/ + REUSE.toml + NOTICE)"]
     Zone2 --> Sharbh
 ```
@@ -212,7 +212,7 @@ Local directory layout under `SRX_ROOM_A_DIR`:
 
 1. **Layer 1 — OS Boundary:** Store Room A checkouts only under configurable `SRX_ROOM_A_DIR` (example: `~/Knowledge/room-a` or a macOS APFS `.sparsebundle` at `/Volumes/RoomA`), outside `~/Knowledge/sharbh` and `~/Knowledge/worktrees/sharbh-*`. Run `labs-sync close` and unmount `SRX_ROOM_A_DIR` before any Room B session. Disable shared MCP memory writes (`ecc-memory`, `ck`) during Room A audits. External `Tantrh` contributors never mount Room A.
 2. **Layer 2 — Agent Rule Hygiene:** Add one concise Room A/B rule in `.agents/rules/sharbh.md` (rendered to `AGENTS.md`, `GEMINI.md`, `.claude/rules/sharbh.md`, and `.cursor/rules/sharbh.mdc` via `cargo xtask flow agents render`). Defer 6-runtime `srx-flow` stdin hook rewrites to `## Future Improvements` because Layer 1 unmounts Room A before Room B sessions open.
-3. **Layer 3 — Positive `Tantrh/sharbh` Manifest Gate:** Avoid noisy `crates/**` substring walkers. Extend the existing `deny.toml` validation block in `tools/srx-xtask/src/validate.rs` to assert `allow-git = []` remains empty (pairing with existing `unknown-git = "deny"` and `ALLOWED_SUBMODULES`), and add a positive workspace `Cargo.toml` check rejecting any dependency or patch `path` that escapes the `sharbh` repository root. Keep `dossiers/*/README.md` and `features/ledger.yaml` `upstream_repo` fields pointed at canonical upstream `owner/repo` so `srx-track` and `.github/workflows/watch.yml` keep polling releases and issues.
+3. **Layer 3 — Positive `Tantrh/sharbh` Manifest Gate:** Avoid noisy `crates/**` substring walkers. Extend the `deny.toml` validation block in `tools/srx-xtask/src/validate.rs` to permit only empty `allow-git = []` or first-party `https://github.com/Tantrh/prangri` (with `unknown-git = "deny"`, empty `allow-org`, and `ALLOWED_SUBMODULES`). Restrict `git =` dependencies strictly to one 40-hex `rev`-pinned `pn-web` line inside excluded `tools/srx-site/Cargo.toml`, and forbid any dependency on `srx-site`. Reject every other `git =` dependency and every escaping `path` outside the `sharbh` repository root. Keep `dossiers/*/README.md` and `features/ledger.yaml` `upstream_repo` fields pointed at canonical upstream `owner/repo` so `srx-track` and `.github/workflows/watch.yml` keep polling releases and issues.
 4. **Zone 1 vs. Zone 2 Reconciliation (`D4`):** Under [design/sovereignty.md](./sovereignty.md) Section 3.1, **Zone 1** is clean-room first-party Sharbh code, while **Zone 2** is attributed permissive upstream code (`Foundation` crates and patched `vendor/` crates). `SharbhLabs` and `SRX_ROOM_A_DIR` enforce zero code reuse into `sharbh`. `ADR-0019` Zone 2 stays separate and accepts only audited versioned `crates.io` or canonical upstream permissive fixes (`Apache-2.0`/`MIT`). Every Zone 2 file must carry an `Apache-2.0` Section 4(b) modification header citing its exact `crates.io` version or canonical upstream URL (never `SharbhLabs`) plus `REUSE.toml` and `NOTICE` entries. Existing Zone 2 attributions cover `crates/srx-editor/src/{diff,tokens}.rs` (`rscode`, `Apache-2.0`), `vendor/gpui_platform_apple` (`zed-industries/gpui`, `Apache-2.0`), and `vendor/zed-font-kit` (`servo/font-kit`, `MIT OR Apache-2.0`); `NOTICE` also carries a non-code architectural study credit for `Orca` (`stablyai/orca`, `MIT`).
 
 ---
@@ -234,7 +234,7 @@ Local directory layout under `SRX_ROOM_A_DIR`:
 | :--- | :--- | :--- |
 | GitHub `HTTP 422` during per-fork hardening | Hardening runbook aborts mid-loop | Keep `allow_squash_merge = true` while disabling the other merge methods and blocking PRs via rulesets. |
 | Fork-network DMCA takedown disables `SharbhLabs/{repo}` | Loss of remote GitHub snapshot | Optional manual offline unshallowed `git bundle` + `SWHID` archival for critical targets (`Future Improvements`). |
-| Accidental `git =` or parent `path = "../"` in `sharbh/Cargo.toml` | Room A or rival code linked into `sharbh` | `validate.rs` enforces `deny.toml` `allow-git = []` and rejects parent-escaping `Cargo.toml` paths. |
+| Accidental `git =` or parent `path = "../"` in `sharbh/Cargo.toml` | Room A or rival code linked into `sharbh` | `validate.rs` scopes `allow-git` strictly to `Tantrh/prangri` for rev-pinned `pn-web` in excluded `tools/srx-site/Cargo.toml`, blocks all other `git =` edges, and rejects escaping paths. |
 | Misrouted first-party `Tantrh` repo into `SharbhLabs` | First-party `Apache-2.0` repo quarantined | Hardcoded `first-party-exclude` list of all `12` first-party `Tantrh` repos in the `Tantrh` inventory runbook. |
 
 ---
@@ -281,7 +281,7 @@ Local directory layout under `SRX_ROOM_A_DIR`:
 
 ## Non-Functional Requirements
 
-* **Security:** `SharbhLabs` holds `0` organization secrets and disables Actions organization-wide. `labs-sync` fails closed on symlinked or `Tantrh`-nested `SRX_ROOM_A_DIR`, force-pushes, or multi-file license digest drift (exit code `2`). `validate.rs` asserts `deny.toml` `allow-git = []` and blocks parent-escaping dependency paths in workspace `Cargo.toml` files.
+* **Security:** `SharbhLabs` holds `0` organization secrets and disables Actions organization-wide. `labs-sync` fails closed on symlinked or `Tantrh`-nested `SRX_ROOM_A_DIR`, force-pushes, or multi-file license digest drift (exit code `2`). `validate.rs` restricts `deny.toml` `allow-git` to empty `[]` or `Tantrh/prangri`, limits `git =` strictly to 40-hex `rev`-pinned `pn-web` in excluded `tools/srx-site/Cargo.toml`, forbids dependencies on `srx-site`, and blocks escaping paths.
 * **Storage and Quotas:** Active Room A disk usage stays at `1` to `3 GiB` (single shallow checkout, zero recursive submodules, zero LFS smudge). `labs-sync sync` checks `GET /rate_limit` pre-flight (`remaining >= estimated + 50`) and paces mutating API calls (`>= 1.5 s`). `Tantrh/sharbh` adds `0 B` to contributor clones and `0 s` to CI.
 * **Rollback:** Pre-cleanup `Tantrh` JSON inventory plus local unshallowed `.bundle` archives preserve any `ahead_by > 0` or orphaned third-party `Tantrh` commits before deletion. Running `labs-sync close` and unmounting `SRX_ROOM_A_DIR` restores a clean workstation. Zero `Tantrh/sharbh` crate APIs or wire protocols change.
 
@@ -367,6 +367,9 @@ Execution runs in two stages: Stage `1` locks down `SharbhLabs`, builds `SharbhL
   * Expanded `SharbhLabs/corpus` (`5d09b10`) with all `49` active, non-archived, OSI-licensed individual GitHub `Foundation` repos from Tracks `5`–`16` (`0` skipped, `0` failed; `7` excluded pre-intake: Linux kernel `landlock-lsm/linux`, duplicates `opencode-ai` and `local-hybrid-bm25-vector-rrf`, stale `whisper-rs` and `kokoro-82m-tts`, non-GitHub `radicle` and `osc-7501-7577-133`).
   * Full `labs-sync sync --all --verify --json` exited `0` (`"ok":true,"count":282`, zero drift, `ahead_by=0`, `branches=1`, `actions_enabled=false`, `has_issues=false`, `4,427/5,000` API calls remaining).
   * Resumable `labs-sync bundle --all --json` exited `0` (`282/282` verified unshallowed Git bundles + `.bundle.sha256` sidecars with `swh:1:rev:<pinned_sha>`, `233` skipped existing, `49` added, `0` failed, `45G` total in `$SRX_ROOM_A_DIR/bundles/`, `91G` free disk remaining).
+* **Scoped `Tantrh/prangri` `pn-web` validation reconciliation (Complete):**
+  * Updated `tools/srx-xtask/src/validate.rs` so `deny.toml` `[sources].allow-git` accepts only empty `[]` or `https://github.com/Tantrh/prangri`, while keeping `allow-org` empty.
+  * Scoped the `pn-web` exception strictly to an inline 40-hex `rev`-pinned dependency inside excluded `tools/srx-site/Cargo.toml`; blocked all other `git =` dependencies and any dependency on `srx-site`.
 
 ---
 

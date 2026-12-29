@@ -383,6 +383,9 @@ const K_INV_15_TRACK_B_BANNED: &[&str] = &[
     "pn-xtask",
 ];
 
+const SITE_PN_WEB_MANIFEST: &str = "tools/srx-site/Cargo.toml";
+const ALLOWED_FIRST_PARTY_GIT_SOURCES: &[&str] = &["https://github.com/Tantrh/prangri"];
+
 const K_INV_15_GLOBAL_BANNED: &[&str] = &[
     "kube",
     "k8s-openapi",
@@ -853,6 +856,22 @@ fn is_forbidden_track_b_path(raw_path: &str) -> bool {
         || norm.ends_with("/shulni")
 }
 
+fn is_full_git_rev(rev: &str) -> bool {
+    rev.len() == 40 && rev.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn is_allowed_site_pn_web_line(rel: &str, key: &str, line: &str) -> bool {
+    rel == SITE_PN_WEB_MANIFEST
+        && key == "pn-web"
+        && extract_toml_string_field(line, "package").is_none_or(|p| p == "pn-web")
+        && extract_toml_string_field(line, "path").is_none()
+        && extract_toml_string_field(line, "branch").is_none()
+        && extract_toml_string_field(line, "tag").is_none()
+        && extract_toml_string_field(line, "git")
+            .is_some_and(|u| ALLOWED_FIRST_PARTY_GIT_SOURCES.contains(&u))
+        && extract_toml_string_field(line, "rev").is_some_and(is_full_git_rev)
+}
+
 fn check_k_inv_15_manifest_text(rel: &str, text: &str, errors: &mut Vec<String>) {
     let mut section = String::new();
     let mut in_workspace_exclude = false;
@@ -866,12 +885,16 @@ fn check_k_inv_15_manifest_text(rel: &str, text: &str, errors: &mut Vec<String>)
         if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             section = inner.trim().to_owned();
             in_workspace_exclude = false;
-            if let Some(dep_crate) = k_inv_15_dep_table_crate(&section)
-                && K_INV_15_TRACK_B_BANNED.contains(&dep_crate)
-            {
-                errors.push(format!(
-                    "K-INV-15a: forbidden Track B dependency table '{dep_crate}' in '{rel}:{line_no}'."
-                ));
+            if let Some(dep_crate) = k_inv_15_dep_table_crate(&section) {
+                if K_INV_15_TRACK_B_BANNED.contains(&dep_crate) {
+                    errors.push(format!(
+                        "K-INV-15a: forbidden Track B dependency table '{dep_crate}' in '{rel}:{line_no}'."
+                    ));
+                } else if dep_crate == "srx-site" {
+                    errors.push(format!(
+                        "K-INV-15a: forbidden dependency table 'srx-site' in '{rel}:{line_no}'."
+                    ));
+                }
             }
             continue;
         }
@@ -897,20 +920,33 @@ fn check_k_inv_15_manifest_text(rel: &str, text: &str, errors: &mut Vec<String>)
         if !in_dep_section {
             continue;
         }
-        if let Some((lhs, _)) = line.split_once('=') {
-            let key = lhs.trim().trim_matches('"').trim_matches('\'');
-            if K_INV_15_TRACK_B_BANNED.contains(&key) {
-                errors.push(format!(
-                    "K-INV-15a: forbidden Track B dependency '{key}' in '{rel}:{line_no}'."
-                ));
-            }
-        }
-        if let Some(pkg) = extract_toml_string_field(line, "package")
-            && K_INV_15_TRACK_B_BANNED.contains(&pkg)
+        let key = line
+            .split_once('=')
+            .map(|(lhs, _)| lhs.trim().trim_matches('"').trim_matches('\''))
+            .unwrap_or("");
+        if key == "srx-site" {
+            errors.push(format!(
+                "K-INV-15a: forbidden dependency on excluded website generator 'srx-site' in '{rel}:{line_no}'."
+            ));
+        } else if K_INV_15_TRACK_B_BANNED.contains(&key)
+            && !is_allowed_site_pn_web_line(rel, key, line)
         {
             errors.push(format!(
-                "K-INV-15a: forbidden Track B package '{pkg}' in '{rel}:{line_no}'."
+                "K-INV-15a: forbidden Track B dependency '{key}' in '{rel}:{line_no}'."
             ));
+        }
+        if let Some(pkg) = extract_toml_string_field(line, "package") {
+            if pkg == "srx-site" {
+                errors.push(format!(
+                    "K-INV-15a: forbidden package 'srx-site' in '{rel}:{line_no}'."
+                ));
+            } else if K_INV_15_TRACK_B_BANNED.contains(&pkg)
+                && !is_allowed_site_pn_web_line(rel, key, line)
+            {
+                errors.push(format!(
+                    "K-INV-15a: forbidden Track B package '{pkg}' in '{rel}:{line_no}'."
+                ));
+            }
         }
         if let Some(path_val) = extract_toml_string_field(line, "path")
             && is_forbidden_track_b_path(path_val)
@@ -2437,10 +2473,35 @@ fn allow_org_inline_has_entries(body: &str) -> bool {
             .any(|inner| inner.chars().any(|c| !c.is_ascii_whitespace() && c != ','))
 }
 
+fn validate_allow_git_fragment(fragment: &str, errors: &mut Vec<String>) {
+    for raw_item in fragment.split(',') {
+        let item = raw_item.trim();
+        if item.is_empty() {
+            continue;
+        }
+        let url = item
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .or_else(|| item.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')));
+        let Some(url) = url.filter(|u| !u.is_empty()) else {
+            errors.push(
+                "deny.toml [sources] allow-git must contain only quoted allowed first-party URLs or remain empty (P-01 / design/labs.md)."
+                    .to_owned(),
+            );
+            continue;
+        };
+        if !ALLOWED_FIRST_PARTY_GIT_SOURCES.contains(&url) {
+            errors.push(format!(
+                "deny.toml [sources] allow-git entry '{url}' is forbidden; only empty [] or {:?} is permitted (P-01 / design/labs.md).",
+                ALLOWED_FIRST_PARTY_GIT_SOURCES
+            ));
+        }
+    }
+}
+
 fn check_deny_sources_no_git(active: &str, errors: &mut Vec<String>) {
     let mut section = String::new();
     let mut in_allow_git = false;
-    let mut allow_git_nonempty = false;
     let mut in_allow_org_inline = false;
     let mut allow_org_nonempty = false;
     let mut in_allow_org_array = false;
@@ -2452,22 +2513,10 @@ fn check_deny_sources_no_git(active: &str, errors: &mut Vec<String>) {
         }
         if in_allow_git {
             if let Some((body, _)) = trimmed.split_once(']') {
-                if body.chars().any(|c| !c.is_ascii_whitespace() && c != ',') {
-                    allow_git_nonempty = true;
-                }
-                if allow_git_nonempty {
-                    errors.push(
-                        "deny.toml [sources] must keep `allow-git = []` empty (P-01 / design/labs.md)."
-                            .to_owned(),
-                    );
-                }
+                validate_allow_git_fragment(body, errors);
                 in_allow_git = false;
-                allow_git_nonempty = false;
-            } else if trimmed
-                .chars()
-                .any(|c| !c.is_ascii_whitespace() && c != ',')
-            {
-                allow_git_nonempty = true;
+            } else {
+                validate_allow_git_fragment(trimmed, errors);
             }
             continue;
         }
@@ -2525,20 +2574,14 @@ fn check_deny_sources_no_git(active: &str, errors: &mut Vec<String>) {
             if key == "allow-git" {
                 if let Some(rest) = val.strip_prefix('[') {
                     if let Some((body, _)) = rest.split_once(']') {
-                        if body.chars().any(|c| !c.is_ascii_whitespace() && c != ',') {
-                            errors.push(
-                                "deny.toml [sources] must keep `allow-git = []` empty (P-01 / design/labs.md)."
-                                    .to_owned(),
-                            );
-                        }
+                        validate_allow_git_fragment(body, errors);
                     } else {
+                        validate_allow_git_fragment(rest, errors);
                         in_allow_git = true;
-                        allow_git_nonempty =
-                            rest.chars().any(|c| !c.is_ascii_whitespace() && c != ',');
                     }
                 } else if !val.is_empty() {
                     errors.push(
-                        "deny.toml [sources] must keep `allow-git = []` empty (P-01 / design/labs.md)."
+                        "deny.toml [sources] allow-git must contain only quoted allowed first-party URLs or remain empty (P-01 / design/labs.md)."
                             .to_owned(),
                     );
                 }
@@ -2693,6 +2736,18 @@ fn check_manifest_path_containment(repo_root: &Path, errors: &mut Vec<String>) {
                     "Manifest '{rel}:{}' declares escaping dependency path '{raw_path}' outside repository root (P-01 / design/labs.md).",
                     idx + 1
                 ));
+            }
+            if let Some(git_url) = extract_toml_string_field(line, "git") {
+                let key = line
+                    .split_once('=')
+                    .map(|(lhs, _)| lhs.trim().trim_matches('"').trim_matches('\''))
+                    .unwrap_or("");
+                if !is_allowed_site_pn_web_line(&rel, key, line) {
+                    errors.push(format!(
+                        "Manifest '{rel}:{}' declares forbidden git dependency '{git_url}' (only 40-hex rev-pinned 'pn-web' in '{SITE_PN_WEB_MANIFEST}' is permitted; P-01 / design/labs.md).",
+                        idx + 1
+                    ));
+                }
             }
         }
     }
@@ -5995,6 +6050,8 @@ mod validate_hardening_tests {
             "[sources]\nunknown-git = \"deny\"\nallow-git = []\n",
             "[sources]\nunknown-git = \"deny\"\nallow-git = [\n]\nallow-org = { github = [] }\n",
             "[sources]\nunknown-git = \"deny\"\n[sources.allow-org]\ngithub = []\n",
+            "[sources]\nunknown-git = \"deny\"\nallow-git = [\"https://github.com/Tantrh/prangri\"]\n",
+            "[sources]\nunknown-git = \"deny\"\nallow-git = [\n  \"https://github.com/Tantrh/prangri\",\n]\n",
         ] {
             let mut errs = Vec::new();
             super::check_deny_sources_no_git(clean, &mut errs);
@@ -6004,11 +6061,15 @@ mod validate_hardening_tests {
         for (bad, needle) in [
             (
                 "[sources]\nallow-git = [\"https://github.com/SharbhLabs/opencode\"]\n",
-                "allow-git = []",
+                "allow-git entry",
             ),
             (
                 "[sources]\nallow-git = [\n  \"https://github.com/SharbhLabs/zed\"\n]\n",
-                "allow-git = []",
+                "allow-git entry",
+            ),
+            (
+                "[sources]\nallow-git = [\"https://github.com/Tantrh/shulni\"]\n",
+                "allow-git entry",
             ),
             (
                 "[sources]\nallow-org = { github = [\"SharbhLabs\"] }\n",
@@ -6030,6 +6091,106 @@ mod validate_hardening_tests {
                 "expected error containing '{needle}' for:\n{bad}\ngot: {errs:?}"
             );
         }
+    }
+
+    #[test]
+    fn k_inv_15_manifest_allows_only_pinned_site_pn_web() {
+        let pinned = "pn-web = { git = \"https://github.com/Tantrh/prangri\", rev = \"47c807a4e1e42a71b0c456c65eef19261c6c6dc7\" }";
+        let mut clean_errs = Vec::new();
+        super::check_k_inv_15_manifest_text(
+            "tools/srx-site/Cargo.toml",
+            &format!("[dependencies]\n{pinned}\n"),
+            &mut clean_errs,
+        );
+        assert!(
+            clean_errs.is_empty(),
+            "expected pinned srx-site pn-web to pass, got: {clean_errs:?}"
+        );
+
+        let rejected = [
+            ("crates/srx-web/Cargo.toml", format!("[dependencies]\n{pinned}\n")),
+            ("tools/srx-xtask/Cargo.toml", format!("[dependencies]\n{pinned}\n")),
+            (
+                "tools/srx-site/Cargo.toml",
+                "[dependencies]\npn-web = { git = \"https://github.com/Tantrh/prangri\", branch = \"main\" }\n".to_owned(),
+            ),
+            (
+                "tools/srx-site/Cargo.toml",
+                "[dependencies]\npn-web = { git = \"https://github.com/Tantrh/prangri\", rev = \"47c807a\" }\n".to_owned(),
+            ),
+            (
+                "tools/srx-site/Cargo.toml",
+                "[dependencies]\npn-web = { path = \"../../prangri/crates/pn-web\" }\n".to_owned(),
+            ),
+            (
+                "tools/srx-site/Cargo.toml",
+                "[dependencies]\npn-core = { git = \"https://github.com/Tantrh/prangri\", rev = \"47c807a4e1e42a71b0c456c65eef19261c6c6dc7\" }\n".to_owned(),
+            ),
+            (
+                "tools/srx-site/Cargo.toml",
+                "[dependencies]\nfoo = { package = \"pn-web\", git = \"https://github.com/Tantrh/prangri\", rev = \"47c807a4e1e42a71b0c456c65eef19261c6c6dc7\" }\n".to_owned(),
+            ),
+            (
+                "tools/srx-site/Cargo.toml",
+                "[dependencies.pn-web]\ngit = \"https://github.com/Tantrh/prangri\"\nrev = \"47c807a4e1e42a71b0c456c65eef19261c6c6dc7\"\n".to_owned(),
+            ),
+            (
+                "crates/srx/Cargo.toml",
+                "[dependencies]\nsrx-site = { path = \"../../tools/srx-site\" }\n".to_owned(),
+            ),
+        ];
+        for (rel, text) in rejected {
+            let mut errs = Vec::new();
+            super::check_k_inv_15_manifest_text(rel, &text, &mut errs);
+            assert!(
+                !errs.is_empty(),
+                "expected K-INV-15a error for {rel}:\n{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn manifest_git_containment_restricts_git_deps_to_site_pn_web()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = make_temp("srx-val-git-contain")?;
+        for rel in ["crates/srx-ui", "tools/srx-site"] {
+            fs::create_dir_all(dir.join(rel))?;
+        }
+        fs::write(
+            dir.join("tools/srx-site/Cargo.toml"),
+            "[package]\nname = \"srx-site\"\n[dependencies]\npn-web = { git = \"https://github.com/Tantrh/prangri\", rev = \"47c807a4e1e42a71b0c456c65eef19261c6c6dc7\" }\n",
+        )?;
+        let mut clean_errs = Vec::new();
+        super::check_manifest_path_containment(&dir, &mut clean_errs);
+        assert!(
+            clean_errs.is_empty(),
+            "expected clean git containment, got: {clean_errs:?}"
+        );
+
+        fs::write(
+            dir.join("crates/srx-ui/Cargo.toml"),
+            "[dependencies]\npn-web = { git = \"https://github.com/Tantrh/prangri\", rev = \"47c807a4e1e42a71b0c456c65eef19261c6c6dc7\" }\nzed = { git = \"https://github.com/SharbhLabs/zed\", rev = \"47c807a4e1e42a71b0c456c65eef19261c6c6dc7\" }\n",
+        )?;
+        fs::write(
+            dir.join("tools/srx-site/Cargo.toml"),
+            "[dependencies]\npn-web = { git = \"https://github.com/Tantrh/prangri\", branch = \"main\" }\nother = { git = \"https://github.com/example/other\", rev = \"47c807a4e1e42a71b0c456c65eef19261c6c6dc7\" }\n",
+        )?;
+        let mut bad_errs = Vec::new();
+        super::check_manifest_path_containment(&dir, &mut bad_errs);
+        for needle in [
+            "crates/srx-ui/Cargo.toml:2",
+            "crates/srx-ui/Cargo.toml:3",
+            "tools/srx-site/Cargo.toml:2",
+            "tools/srx-site/Cargo.toml:3",
+        ] {
+            assert!(
+                bad_errs.iter().any(|e| e.contains(needle)),
+                "expected forbidden git error for '{needle}', got: {bad_errs:?}"
+            );
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
     }
 
     #[test]
