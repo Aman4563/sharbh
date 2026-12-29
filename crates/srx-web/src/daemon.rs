@@ -6562,6 +6562,12 @@ pub fn browser_daemon_resize(
     state_dir: &Path,
     req: &BrowserResizeReq,
 ) -> Result<BrowserViewportResp, WebError> {
+    if !(1..=4096).contains(&req.width) || !(1..=4096).contains(&req.height) {
+        return Err(WebError::BadRequest(format!(
+            "Browser viewport {}x{} outside 1..=4096.",
+            req.width, req.height
+        )));
+    }
     #[cfg(unix)]
     {
         unix::browser_resize(state_dir, req)
@@ -6580,13 +6586,36 @@ pub fn browser_daemon_input(
     state_dir: &Path,
     req: &BrowserInputReq,
 ) -> Result<BrowserInputResp, WebError> {
+    let kind = req.kind.trim().to_ascii_lowercase();
+    if !matches!(kind.as_str(), "click" | "type" | "key" | "scroll" | "pinch") {
+        return Err(WebError::BadRequest(format!(
+            "Unsupported browser input kind '{kind}'; expected click, type, key, scroll, or pinch."
+        )));
+    }
+    if req.payload_json.len() > 4096
+        || req
+            .payload_json
+            .chars()
+            .any(srx_proto::is_invisible_or_control)
+    {
+        return Err(WebError::BadRequest(
+            "Browser input payload exceeds 4096 bytes or contains control/invisible characters."
+                .to_owned(),
+        ));
+    }
+    let normalized = BrowserInputReq {
+        profile: req.profile.clone(),
+        frame_epoch: req.frame_epoch,
+        kind,
+        payload_json: req.payload_json.clone(),
+    };
     #[cfg(unix)]
     {
-        unix::browser_input(state_dir, req)
+        unix::browser_input(state_dir, &normalized)
     }
     #[cfg(not(unix))]
     {
-        let _ = (state_dir, req);
+        let _ = (state_dir, normalized);
         Err(WebError::Forbidden(
             "Local Unix IPC unavailable on this target.".to_owned(),
         ))
@@ -6598,13 +6627,23 @@ pub fn browser_daemon_history(
     state_dir: &Path,
     req: &BrowserHistoryReq,
 ) -> Result<BrowserHistoryResp, WebError> {
+    let action = req.action.trim().to_ascii_lowercase();
+    if !matches!(action.as_str(), "list" | "back" | "forward" | "reload") {
+        return Err(WebError::BadRequest(format!(
+            "Unsupported browser history action '{action}'; expected list, back, forward, or reload."
+        )));
+    }
+    let normalized = BrowserHistoryReq {
+        profile: req.profile.clone(),
+        action,
+    };
     #[cfg(unix)]
     {
-        unix::browser_history(state_dir, req)
+        unix::browser_history(state_dir, &normalized)
     }
     #[cfg(not(unix))]
     {
-        let _ = (state_dir, req);
+        let _ = (state_dir, normalized);
         Err(WebError::Forbidden(
             "Local Unix IPC unavailable on this target.".to_owned(),
         ))
@@ -7562,6 +7601,70 @@ mod tests {
         LoopConfigDto, LoopStartRequest, SessionReadReq, SessionSpawnReq, SessionWriteReq,
         WorkDispatchManifest, WorkDispatchRequest, WorkTaskSpec,
     };
+
+    #[test]
+    fn browser_daemon_helpers_reject_invalid_resize_input_and_history_before_ipc() {
+        let missing = std::path::Path::new("/nonexistent-srx-web-browser-test");
+        for (w, h) in [(0, 720), (4097, 720), (1280, 0), (1280, 4097)] {
+            assert!(matches!(
+                super::browser_daemon_resize(
+                    missing,
+                    &srx_proto::BrowserResizeReq {
+                        profile: "default".to_owned(),
+                        width: w,
+                        height: h,
+                    }
+                ),
+                Err(crate::WebError::BadRequest(_))
+            ));
+        }
+        assert!(matches!(
+            super::browser_daemon_input(
+                missing,
+                &srx_proto::BrowserInputReq {
+                    profile: "default".to_owned(),
+                    frame_epoch: 1,
+                    kind: "teleport".to_owned(),
+                    payload_json: "{}".to_owned(),
+                }
+            ),
+            Err(crate::WebError::BadRequest(_))
+        ));
+        assert!(matches!(
+            super::browser_daemon_input(
+                missing,
+                &srx_proto::BrowserInputReq {
+                    profile: "default".to_owned(),
+                    frame_epoch: 1,
+                    kind: "key".to_owned(),
+                    payload_json: "a\nb".to_owned(),
+                }
+            ),
+            Err(crate::WebError::BadRequest(_))
+        ));
+        assert!(matches!(
+            super::browser_daemon_input(
+                missing,
+                &srx_proto::BrowserInputReq {
+                    profile: "default".to_owned(),
+                    frame_epoch: 1,
+                    kind: "type".to_owned(),
+                    payload_json: "x".repeat(4097),
+                }
+            ),
+            Err(crate::WebError::BadRequest(_))
+        ));
+        assert!(matches!(
+            super::browser_daemon_history(
+                missing,
+                &srx_proto::BrowserHistoryReq {
+                    profile: "default".to_owned(),
+                    action: "clear_all".to_owned(),
+                }
+            ),
+            Err(crate::WebError::BadRequest(_))
+        ));
+    }
 
     #[test]
     fn sanitize_strips_ansi_and_redacts_secrets() {

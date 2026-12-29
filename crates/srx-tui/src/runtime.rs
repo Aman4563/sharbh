@@ -7153,12 +7153,15 @@ pub fn dispatch_submitted_line(
                             profile: "default".to_owned(),
                             action,
                         }) {
-                            Ok(resp) => app.push_chat_line(&format!(
-                                "[browser] history idx={} entries={} epoch={}",
-                                resp.index,
-                                resp.entries.len(),
-                                resp.frame_epoch
-                            )),
+                            Ok(resp) => {
+                                app.browser_frame_epoch = resp.frame_epoch;
+                                app.push_chat_line(&format!(
+                                    "[browser] history idx={} entries={} epoch={}",
+                                    resp.index,
+                                    resp.entries.len(),
+                                    resp.frame_epoch
+                                ));
+                            }
                             Err(e) => app.push_chat_line(&format!("[browser] {e}")),
                         }
                     } else if arg.trim() == "close" || arg.starts_with("close ") {
@@ -7169,10 +7172,13 @@ pub fn dispatch_submitted_line(
                             .unwrap_or("default")
                             .to_owned();
                         match b.browser_close(&srx_proto::BrowserCloseReq { profile }) {
-                            Ok(resp) => app.push_chat_line(&format!(
-                                "[browser] profile {} closed={}",
-                                resp.profile, resp.closed
-                            )),
+                            Ok(resp) => {
+                                app.browser_frame_epoch = 0;
+                                app.push_chat_line(&format!(
+                                    "[browser] profile {} closed={}",
+                                    resp.profile, resp.closed
+                                ));
+                            }
                             Err(e) => app.push_chat_line(&format!("[browser] {e}")),
                         }
                     } else if let Some(rest) = arg.strip_prefix("resize ") {
@@ -7190,10 +7196,13 @@ pub fn dispatch_submitted_line(
                                 width,
                                 height,
                             }) {
-                                Ok(resp) => app.push_chat_line(&format!(
-                                    "[browser] viewport {}x{} (epoch={})",
-                                    resp.width, resp.height, resp.frame_epoch
-                                )),
+                                Ok(resp) => {
+                                    app.browser_frame_epoch = resp.frame_epoch;
+                                    app.push_chat_line(&format!(
+                                        "[browser] viewport {}x{} (epoch={})",
+                                        resp.width, resp.height, resp.frame_epoch
+                                    ));
+                                }
                                 Err(e) => app.push_chat_line(&format!("[browser] {e}")),
                             }
                         } else {
@@ -7201,7 +7210,7 @@ pub fn dispatch_submitted_line(
                         }
                     } else if let Some(rest) = arg.strip_prefix("input ") {
                         let mut parts = rest.splitn(2, ' ');
-                        let kind = parts.next().unwrap_or("").trim().to_owned();
+                        let kind = parts.next().unwrap_or("").trim().to_ascii_lowercase();
                         let payload_json = parts
                             .next()
                             .map(str::trim)
@@ -7212,6 +7221,21 @@ pub fn dispatch_submitted_line(
                             app.push_chat_line(
                                 "[browser] usage: /browser input <kind> [payload_json]",
                             );
+                        } else if !matches!(
+                            kind.as_str(),
+                            "click" | "type" | "key" | "scroll" | "pinch"
+                        ) {
+                            app.push_chat_line(
+                                "[browser] input kind must be click, type, key, scroll, or pinch.",
+                            );
+                        } else if payload_json.len() > 4096
+                            || payload_json
+                                .chars()
+                                .any(srx_proto::is_invisible_or_control)
+                        {
+                            app.push_chat_line(
+                                "[browser] input payload exceeds 4096 bytes or contains invalid characters.",
+                            );
                         } else {
                             match b.browser_input(&srx_proto::BrowserInputReq {
                                 profile: "default".to_owned(),
@@ -7219,10 +7243,13 @@ pub fn dispatch_submitted_line(
                                 kind,
                                 payload_json,
                             }) {
-                                Ok(resp) => app.push_chat_line(&format!(
-                                    "[browser] input accepted={} (epoch={}): {}",
-                                    resp.accepted, resp.frame_epoch, resp.detail
-                                )),
+                                Ok(resp) => {
+                                    app.browser_frame_epoch = resp.frame_epoch;
+                                    app.push_chat_line(&format!(
+                                        "[browser] input accepted={} (epoch={}): {}",
+                                        resp.accepted, resp.frame_epoch, resp.detail
+                                    ));
+                                }
                                 Err(e) => app.push_chat_line(&format!("[browser] {e}")),
                             }
                         }

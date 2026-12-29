@@ -3110,8 +3110,10 @@ favorites = ["Arch", "Roadmap"]
 
     #[test]
     fn build_rename_page_req_validates_title_secrets_and_preserves_extension() {
-        let mut st = TuiOutlinerState::default();
-        st.vault_root = Some(PathBuf::from("/tmp/tui-rename-vault"));
+        let mut st = TuiOutlinerState {
+            vault_root: Some(PathBuf::from("/tmp/tui-rename-vault")),
+            ..Default::default()
+        };
         st.load_document_from_disk("pages/old.org", "#+TITLE: Old Org\n* Item\n");
         let req = st
             .build_rename_page_req("Project/New Org")
