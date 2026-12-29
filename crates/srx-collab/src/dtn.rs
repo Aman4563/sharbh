@@ -190,7 +190,11 @@ impl DtnSpoolTelemetry {
                 "disabled DTN telemetry must have zero counters".to_owned(),
             ));
         }
-        if self.queued_bundles < self.control_bundles.saturating_add(self.bulk_bundles) {
+        let sum = self
+            .control_bundles
+            .checked_add(self.bulk_bundles)
+            .ok_or_else(|| CollabError::Transport("DTN telemetry counter overflow".to_owned()))?;
+        if self.queued_bundles < sum {
             return Err(CollabError::Transport(
                 "queued_bundles must be >= control + bulk".to_owned(),
             ));
@@ -233,7 +237,10 @@ impl DtnSpoolTelemetry {
                 "disabled DTN telemetry must have zero counters".to_owned(),
             ));
         }
-        if queued_bundles < control_bundles.saturating_add(bulk_bundles) {
+        let sum = control_bundles
+            .checked_add(bulk_bundles)
+            .ok_or_else(|| CollabError::Transport("DTN telemetry counter overflow".to_owned()))?;
+        if queued_bundles < sum {
             return Err(CollabError::Transport(
                 "queued_bundles must be >= control + bulk".to_owned(),
             ));
@@ -246,6 +253,20 @@ impl DtnSpoolTelemetry {
                 bulk_bundles,
                 tombstones,
             },
+        ))
+    }
+
+    /// Formats a fail-closed cross-Trinity DTN HUD summary badge matching `srx-kit`, `pn-shell`, `pn-web`, and `shulni`.
+    #[must_use]
+    pub fn summary_badge(&self, mode: Option<ProximityTransportMode>) -> Option<String> {
+        let _ = self.encode_wire(mode).ok()?;
+        let label = match mode? {
+            ProximityTransportMode::Gatt => "BLE:GATT",
+            ProximityTransportMode::L2capCoc => "BLE:L2CAP",
+        };
+        Some(format!(
+            "[{label}] q={} ctrl={} bulk={} tomb={}",
+            self.queued_bundles, self.control_bundles, self.bulk_bundles, self.tombstones
         ))
     }
 }
@@ -3629,18 +3650,22 @@ mod tests {
 
         let tomb = sign_delivery_tombstone(bundle_id, 1_700_000_000_000, &sk);
         let tomb_wire = tomb.encode_wire()?;
-        let wrong_wire = sign_delivery_tombstone(bundle_id, 1_700_000_000_000, &other_sk)
-            .encode_wire()?;
+        let wrong_wire =
+            sign_delivery_tombstone(bundle_id, 1_700_000_000_000, &other_sk).encode_wire()?;
         let mut bad_sig = tomb_wire;
         bad_sig[DTN_TOMBSTONE_WIRE_BYTES - 1] ^= 0x01;
 
-        assert!(spool.apply_tombstone_wire(&tomb_wire[..DTN_TOMBSTONE_WIRE_BYTES - 1]).is_err());
+        assert!(
+            spool
+                .apply_tombstone_wire(&tomb_wire[..DTN_TOMBSTONE_WIRE_BYTES - 1])
+                .is_err()
+        );
         assert!(spool.apply_tombstone_wire(&wrong_wire).is_err());
         assert!(spool.apply_tombstone_wire(&bad_sig).is_err());
         assert_eq!(spool.telemetry().queued_bundles, 1);
         assert!(!spool.is_tombstoned(&bundle_id));
 
-        assert_eq!(spool.apply_tombstone_wire(&tomb_wire)?, true);
+        assert!(spool.apply_tombstone_wire(&tomb_wire)?);
         assert_eq!(spool.telemetry().queued_bundles, 0);
         assert!(spool.is_tombstoned(&bundle_id));
 
@@ -3657,5 +3682,62 @@ mod tests {
         let beacon_e2 = disc.emit_beacon_wire(9)?;
         assert!(disc.verify_beacon_wire(&beacon_e2));
         Ok(())
+    }
+
+    #[test]
+    fn dtn_spool_telemetry_summary_badge_matches_cross_trinity_format_and_fails_closed() {
+        assert_eq!(DtnSpoolTelemetry::default().summary_badge(None), None);
+        assert_eq!(
+            DtnSpoolTelemetry {
+                queued_bundles: 1,
+                control_bundles: 0,
+                bulk_bundles: 0,
+                tombstones: 0,
+            }
+            .summary_badge(None),
+            None
+        );
+        assert_eq!(
+            DtnSpoolTelemetry {
+                queued_bundles: 4,
+                control_bundles: 1,
+                bulk_bundles: 2,
+                tombstones: 3,
+            }
+            .summary_badge(Some(ProximityTransportMode::Gatt)),
+            Some("[BLE:GATT] q=4 ctrl=1 bulk=2 tomb=3".to_owned())
+        );
+        assert_eq!(
+            DtnSpoolTelemetry {
+                queued_bundles: 5,
+                control_bundles: 2,
+                bulk_bundles: 3,
+                tombstones: 1,
+            }
+            .summary_badge(Some(ProximityTransportMode::L2capCoc)),
+            Some("[BLE:L2CAP] q=5 ctrl=2 bulk=3 tomb=1".to_owned())
+        );
+        // Invalid queued < control + bulk fails closed.
+        assert_eq!(
+            DtnSpoolTelemetry {
+                queued_bundles: 2,
+                control_bundles: 2,
+                bulk_bundles: 1,
+                tombstones: 0,
+            }
+            .summary_badge(Some(ProximityTransportMode::Gatt)),
+            None
+        );
+        // u32 overflow in control + bulk fails closed.
+        assert_eq!(
+            DtnSpoolTelemetry {
+                queued_bundles: u32::MAX,
+                control_bundles: u32::MAX,
+                bulk_bundles: 1,
+                tombstones: 0,
+            }
+            .summary_badge(Some(ProximityTransportMode::L2capCoc)),
+            None
+        );
     }
 }
