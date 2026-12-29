@@ -207,6 +207,41 @@ fn clb_10_crdt_anti_bomb_and_wan_frame_codec_bounds() -> Result<(), Box<dyn std:
     };
     assert!(too_many_ops.validate(MAX_DELTA_FRAME_BYTES).is_err());
 
+    // Zero op_id and zero inverse_of are rejected via validate() and apply_delta().
+    let zero_op_frame = CrdtDeltaFrame {
+        version: 1,
+        declared_uncompressed_bytes: 128,
+        ops: vec![CrdtOp {
+            op_id: [0; 32],
+            lamport: 1,
+            peer_id: [1; 32],
+            key: "k".to_owned(),
+            value: Some("v".to_owned()),
+            inverse_of: None,
+            deleted: false,
+        }],
+    };
+    let zero_op_bytes = serde_json::to_vec(&zero_op_frame)?;
+    assert!(zero_op_frame.validate(zero_op_bytes.len()).is_err());
+    assert!(store.apply_delta("d", &zero_op_bytes).is_err());
+
+    let zero_inv_frame = CrdtDeltaFrame {
+        version: 1,
+        declared_uncompressed_bytes: 128,
+        ops: vec![CrdtOp {
+            op_id: [7; 32],
+            lamport: 2,
+            peer_id: [1; 32],
+            key: "k".to_owned(),
+            value: None,
+            inverse_of: Some([0; 32]),
+            deleted: true,
+        }],
+    };
+    let zero_inv_bytes = serde_json::to_vec(&zero_inv_frame)?;
+    assert!(zero_inv_frame.validate(zero_inv_bytes.len()).is_err());
+    assert!(store.apply_delta("d", &zero_inv_bytes).is_err());
+
     // WAN 12-byte frame round trip + malformed safety.
     let frame = WanFrame {
         channel: 7,

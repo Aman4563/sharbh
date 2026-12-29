@@ -47,6 +47,16 @@ fn validate_crdt_key(key: &str) -> Result<(), CollabError> {
 }
 
 fn validate_crdt_op(op: &CrdtOp) -> Result<(), CollabError> {
+    if op.op_id == [0u8; 32] {
+        return Err(CollabError::Transport(
+            "CRDT op_id must be non-zero".to_owned(),
+        ));
+    }
+    if op.inverse_of == Some([0u8; 32]) {
+        return Err(CollabError::Transport(
+            "CRDT inverse_of must be non-zero".to_owned(),
+        ));
+    }
     if op.inverse_of == Some(op.op_id) {
         return Err(CollabError::Transport(
             "CRDT op cannot be inverse of itself".to_owned(),

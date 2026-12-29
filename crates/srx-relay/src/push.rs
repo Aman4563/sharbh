@@ -1340,6 +1340,33 @@ impl BlindMailboxEnvelope {
     }
 }
 
+fn validate_mailbox_envelope_fields(env: &BlindMailboxEnvelope) -> Result<(), RelayError> {
+    if env.envelope_id == [0u8; 16]
+        || env.recipient_node_id == [0u8; 32]
+        || env.sender_node_id == [0u8; 32]
+    {
+        return Err(RelayError::ConfigInvalid {
+            detail: "mailbox envelope_id and node IDs must be non-zero".to_owned(),
+        });
+    }
+    if env.mls_ciphertext.is_empty() {
+        return Err(RelayError::ConfigInvalid {
+            detail: "mailbox ciphertext must not be empty".to_owned(),
+        });
+    }
+    if env.mls_ciphertext.len() > MAX_MAILBOX_CIPHERTEXT_BYTES {
+        return Err(RelayError::PushBoxTooLarge {
+            bytes: env.mls_ciphertext.len(),
+        });
+    }
+    if env.mls_ciphertext.iter().all(|&b| b == 0) {
+        return Err(RelayError::ConfigInvalid {
+            detail: "mailbox ciphertext must not be all zeros".to_owned(),
+        });
+    }
+    Ok(())
+}
+
 /// TTL-bounded mailbox that stores opaque `mls_ciphertext` envelopes without plaintext inspection.
 #[derive(Debug, Default)]
 pub struct BlindMailbox {
@@ -1374,24 +1401,7 @@ impl BlindMailbox {
     /// Checks size, TTL, uniqueness, and recipient cap, then deposits one opaque envelope.
     pub fn deposit(&mut self, env: BlindMailboxEnvelope, now_ns: i64) -> Result<(), RelayError> {
         let _ = self.purge_expired(now_ns);
-        if env.envelope_id == [0u8; 16]
-            || env.recipient_node_id == [0u8; 32]
-            || env.sender_node_id == [0u8; 32]
-        {
-            return Err(RelayError::ConfigInvalid {
-                detail: "mailbox envelope_id and node IDs must be non-zero".to_owned(),
-            });
-        }
-        if env.mls_ciphertext.is_empty() {
-            return Err(RelayError::ConfigInvalid {
-                detail: "mailbox ciphertext must not be empty".to_owned(),
-            });
-        }
-        if env.mls_ciphertext.len() > MAX_MAILBOX_CIPHERTEXT_BYTES {
-            return Err(RelayError::PushBoxTooLarge {
-                bytes: env.mls_ciphertext.len(),
-            });
-        }
+        validate_mailbox_envelope_fields(&env)?;
         if env.expires_ns <= now_ns
             || env.expires_ns.saturating_sub(now_ns) > MAX_PUSH_BOX_TTL_NS
             || self.seen_ids.contains_key(&env.envelope_id)
@@ -1450,13 +1460,15 @@ impl BlindMailbox {
 
     /// Explicitly removes only acknowledged envelope IDs after durable client commit (`ADR-0036`).
     pub fn ack(&mut self, recipient_node_id: [u8; 32], envelope_ids: &[[u8; 16]]) -> usize {
-        if envelope_ids.is_empty() {
+        if recipient_node_id == [0u8; 32] || envelope_ids.is_empty() {
             return 0;
         }
         let mut removed = 0usize;
         if let Some(q) = self.queues.get_mut(&recipient_node_id) {
             let before = q.len();
-            q.retain(|(_, env)| !envelope_ids.contains(&env.envelope_id));
+            q.retain(|(_, env)| {
+                env.envelope_id == [0u8; 16] || !envelope_ids.contains(&env.envelope_id)
+            });
             removed = before.saturating_sub(q.len());
         }
         if self
@@ -2073,25 +2085,29 @@ impl SegmentedMailboxStore {
                 };
                 match rec {
                     SegmentRecord::Deposit { seq, env } => {
-                        self.next_seq = self.next_seq.max(seq);
-                        pending.push((
-                            env.recipient_node_id,
-                            IndexedEnvelope {
-                                seq,
-                                envelope_id: env.envelope_id,
-                                expires_ns: env.expires_ns,
-                                day_bucket,
-                                record_offset: pos,
-                                payload_len: len,
-                                format_v2,
-                            },
-                        ));
+                        if seq > 0 && validate_mailbox_envelope_fields(&env).is_ok() {
+                            self.next_seq = self.next_seq.max(seq);
+                            pending.push((
+                                env.recipient_node_id,
+                                IndexedEnvelope {
+                                    seq,
+                                    envelope_id: env.envelope_id,
+                                    expires_ns: env.expires_ns,
+                                    day_bucket,
+                                    record_offset: pos,
+                                    payload_len: len,
+                                    format_v2,
+                                },
+                            ));
+                        }
                     }
                     SegmentRecord::Ack {
                         recipient_node_id,
                         envelope_id,
                     } => {
-                        self.acked_ids.insert((recipient_node_id, envelope_id));
+                        if recipient_node_id != [0u8; 32] && envelope_id != [0u8; 16] {
+                            self.acked_ids.insert((recipient_node_id, envelope_id));
+                        }
                     }
                 }
                 pos = end;
@@ -2177,7 +2193,11 @@ impl SegmentedMailboxStore {
             ));
         }
         match Self::decode_segment_record(payload, entry.format_v2) {
-            Some(SegmentRecord::Deposit { seq, env }) if seq == entry.seq => {
+            Some(SegmentRecord::Deposit { seq, env })
+                if seq == entry.seq
+                    && env.envelope_id == entry.envelope_id
+                    && validate_mailbox_envelope_fields(&env).is_ok() =>
+            {
                 Ok(PeekedEnvelope { seq, envelope: env })
             }
             _ => Err(RelayError::Io("segment record decode mismatch".to_owned())),
@@ -2187,24 +2207,7 @@ impl SegmentedMailboxStore {
     /// Deposits an opaque envelope durably into the active daily `0600` segment file.
     pub fn deposit(&mut self, env: BlindMailboxEnvelope, now_ns: i64) -> Result<u64, RelayError> {
         self.purge_expired_index(now_ns);
-        if env.envelope_id == [0u8; 16]
-            || env.recipient_node_id == [0u8; 32]
-            || env.sender_node_id == [0u8; 32]
-        {
-            return Err(RelayError::ConfigInvalid {
-                detail: "mailbox envelope_id and node IDs must be non-zero".to_owned(),
-            });
-        }
-        if env.mls_ciphertext.is_empty() {
-            return Err(RelayError::ConfigInvalid {
-                detail: "mailbox ciphertext must not be empty".to_owned(),
-            });
-        }
-        if env.mls_ciphertext.len() > MAX_MAILBOX_CIPHERTEXT_BYTES {
-            return Err(RelayError::PushBoxTooLarge {
-                bytes: env.mls_ciphertext.len(),
-            });
-        }
+        validate_mailbox_envelope_fields(&env)?;
         if env.expires_ns <= now_ns
             || env.expires_ns.saturating_sub(now_ns) > MAX_PUSH_BOX_TTL_NS
             || self.seen_ids.contains_key(&env.envelope_id)
@@ -2296,10 +2299,13 @@ impl SegmentedMailboxStore {
         envelope_ids: &[[u8; 16]],
         now_ns: i64,
     ) -> Result<usize, RelayError> {
+        if recipient_node_id == [0u8; 32] || envelope_ids.is_empty() {
+            return Ok(0);
+        }
         let mut unique = std::collections::BTreeSet::new();
         let mut to_ack = Vec::new();
         for id in envelope_ids {
-            if !unique.insert(*id) {
+            if *id == [0u8; 16] || !unique.insert(*id) {
                 continue;
             }
             let belongs_to_recipient = self
@@ -2696,6 +2702,130 @@ mod push_hardening_tests {
                 .unwrap_or_else(|e| panic!("symlink: {e}"));
             assert!(open_segment_nofollow(&seg_link, false).is_err());
         }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mailbox_rejects_all_zero_ciphertext_and_corrupt_segment_replay() {
+        let now = 2_000_000_000_000_000_000i64;
+        let rec = [0x11u8; 32];
+        let snd = [0x22u8; 32];
+        let exp = now + 86_400 * 1_000_000_000;
+        let zero_env = BlindMailboxEnvelope {
+            envelope_id: [0x55u8; 16],
+            recipient_node_id: rec,
+            sender_node_id: snd,
+            expires_ns: exp,
+            mls_ciphertext: vec![0u8; 64],
+        };
+        let mut mb = BlindMailbox::new();
+        assert!(mb.deposit(zero_env.clone(), now).is_err());
+
+        let dir = std::env::temp_dir().join(format!(
+            "srx-mbx-replay-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut store = SegmentedMailboxStore::open(&dir, MAX_MAILBOX_GLOBAL_BYTES, now)
+            .unwrap_or_else(|e| panic!("open: {e}"));
+        assert!(store.deposit(zero_env.clone(), now).is_err());
+
+        // Inject corrupt records alongside one valid record on disk and confirm reload skips bad ones.
+        let valid_env =
+            BlindMailboxEnvelope::new_padded([0x66u8; 16], rec, snd, exp, b"ok-payload")
+                .unwrap_or_else(|e| panic!("valid_env: {e}"));
+        let _ = store
+            .deposit(valid_env, now)
+            .unwrap_or_else(|e| panic!("deposit valid: {e}"));
+        let day_bucket = now.div_euclid(MAILBOX_SEGMENT_WINDOW_NS);
+        let (mut file, format_v2) = store
+            .open_or_init_active_segment(day_bucket)
+            .unwrap_or_else(|e| panic!("open seg: {e}"));
+        let mut cached = store
+            .total_disk_bytes()
+            .unwrap_or_else(|e| panic!("size: {e}"));
+        let bad_records = [
+            SegmentRecord::Deposit {
+                seq: 90,
+                env: BlindMailboxEnvelope {
+                    envelope_id: [0u8; 16],
+                    recipient_node_id: rec,
+                    sender_node_id: snd,
+                    expires_ns: exp,
+                    mls_ciphertext: vec![1u8; 16],
+                },
+            },
+            SegmentRecord::Deposit {
+                seq: 91,
+                env: BlindMailboxEnvelope {
+                    envelope_id: [0x77u8; 16],
+                    recipient_node_id: rec,
+                    sender_node_id: [0u8; 32],
+                    expires_ns: exp,
+                    mls_ciphertext: vec![1u8; 16],
+                },
+            },
+            SegmentRecord::Deposit {
+                seq: 92,
+                env: BlindMailboxEnvelope {
+                    envelope_id: [0x78u8; 16],
+                    recipient_node_id: rec,
+                    sender_node_id: snd,
+                    expires_ns: exp,
+                    mls_ciphertext: Vec::new(),
+                },
+            },
+            SegmentRecord::Deposit {
+                seq: 93,
+                env: zero_env,
+            },
+            SegmentRecord::Deposit {
+                seq: 0,
+                env: BlindMailboxEnvelope {
+                    envelope_id: [0x79u8; 16],
+                    recipient_node_id: rec,
+                    sender_node_id: snd,
+                    expires_ns: exp,
+                    mls_ciphertext: vec![1u8; 16],
+                },
+            },
+        ];
+        for bad in &bad_records {
+            let _ = SegmentedMailboxStore::append_record_to_file(
+                &mut file,
+                &mut cached,
+                MAX_MAILBOX_GLOBAL_BYTES,
+                bad,
+                format_v2,
+            )
+            .unwrap_or_else(|e| panic!("append bad: {e}"));
+        }
+        file.sync_all().unwrap_or_else(|e| panic!("sync: {e}"));
+        drop(file);
+
+        let mut reloaded = SegmentedMailboxStore::open(&dir, MAX_MAILBOX_GLOBAL_BYTES, now)
+            .unwrap_or_else(|e| panic!("reload: {e}"));
+        let peeked = reloaded.peek(rec, 0, 10, now);
+        assert_eq!(peeked.len(), 1);
+        assert_eq!(peeked[0].envelope.envelope_id, [0x66u8; 16]);
+        assert_eq!(reloaded.next_seq, 1);
+        assert_eq!(
+            reloaded
+                .ack([0u8; 32], &[[0x66u8; 16]], now)
+                .unwrap_or_else(|e| panic!("zero rec ack: {e}")),
+            0
+        );
+        assert_eq!(
+            reloaded
+                .ack(rec, &[[0u8; 16]], now)
+                .unwrap_or_else(|e| panic!("zero id ack: {e}")),
+            0
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

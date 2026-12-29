@@ -85,11 +85,57 @@ const MAX_WS_SESSION_ID_BYTES: usize = 128;
 
 const MAX_GATEWAY_BEARER_TOKEN_BYTES: usize = 512;
 
+fn strip_escaped_and_raw_invisible(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' && chars.peek() == Some(&'u') {
+            let mut look = chars.clone();
+            let _ = look.next();
+            if look.next() == Some('{') {
+                let mut hex = String::new();
+                let mut closed = false;
+                for c in look.by_ref() {
+                    if c == '}' {
+                        closed = true;
+                        break;
+                    }
+                    if !c.is_ascii_hexdigit() || hex.len() >= 6 {
+                        break;
+                    }
+                    hex.push(c);
+                }
+                if closed
+                    && !hex.is_empty()
+                    && let Ok(code) = u32::from_str_radix(&hex, 16)
+                    && let Some(decoded) = char::from_u32(code)
+                    && (decoded.is_control() || crate::is_invisible_format(decoded))
+                {
+                    chars = look;
+                    continue;
+                }
+            }
+        }
+        if !ch.is_control() && !crate::is_invisible_format(ch) {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 fn sanitize_gateway_error(raw: &str) -> String {
     const MAX_ERR_BYTES: usize = 256;
     const REDACTED_PREFIXES: [&str; 3] = ["srx-rk1-", "srx-pqc-sk1:", "srx-pqc-wrap1:"];
     let lower_raw = raw.to_ascii_lowercase();
     if REDACTED_PREFIXES.iter().any(|p| lower_raw.contains(p)) {
+        return "redacted internal error".to_owned();
+    }
+    let unescaped_cleaned = strip_escaped_and_raw_invisible(raw);
+    let lower_unescaped = unescaped_cleaned.to_ascii_lowercase();
+    if REDACTED_PREFIXES
+        .iter()
+        .any(|p| lower_unescaped.contains(p))
+    {
         return "redacted internal error".to_owned();
     }
     let cleaned: String = raw
@@ -6018,6 +6064,14 @@ mod opencode_tests {
         );
         assert_eq!(
             sanitize_gateway_error("leaked srx-pqc-sk1:xyz"),
+            "redacted internal error"
+        );
+        assert_eq!(
+            sanitize_gateway_error(r"invalid S\u{200b}RX-RK1-secret"),
+            "redacted internal error"
+        );
+        assert_eq!(
+            sanitize_gateway_error(r"invalid s\u{3164}rx-pqc-wrap1:abc"),
             "redacted internal error"
         );
         assert!(has_unsafe_gateway_char('\u{3164}'));
