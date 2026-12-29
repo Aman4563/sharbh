@@ -1503,6 +1503,19 @@ fn push_box_decryptor_accepts_v2_identity_sync_wakeup_and_rejects_replay_and_sec
     assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"SRX-RK1-LEAK").is_err());
     assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"srx-rk1-leak").is_err());
     assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"sRx-Rk1-Leak").is_err());
+    assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"srx-pqc-sk1:leak").is_err());
+    assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"SRX-PQC-WRAP1:LEAK").is_err());
+    assert!(
+        PushBoxDecryptor::decode_identity_sync_wakeup("S\u{200B}RX-RK1-LEAK".as_bytes()).is_err()
+    );
+    assert!(
+        PushBoxDecryptor::decode_identity_sync_wakeup("s\u{3164}rx-pqc-sk1:leak".as_bytes())
+            .is_err()
+    );
+    assert!(
+        PushBoxDecryptor::decode_identity_sync_wakeup(b"ghp_1234567890abcdef1234567890abcdef1234")
+            .is_err()
+    );
     assert!(PushBoxDecryptor::decode_identity_sync_wakeup(b"bad\nline").is_err());
     assert!(PushBoxDecryptor::decode_identity_sync_wakeup("ok\u{202E}bidi".as_bytes()).is_err());
     assert!(PushBoxDecryptor::decode_identity_sync_wakeup(&vec![b'x'; 513]).is_err());

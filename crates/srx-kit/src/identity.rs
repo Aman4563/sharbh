@@ -12,7 +12,14 @@ use srx_proto::{
     IdentityProfileSummary, SignerRole, SurfaceKind, VaultEpochSummary, VaultId,
 };
 
-const RECOVERY_KIT_MARKER: &str = "SRX-RK1-";
+const SENSITIVE_IDENTITY_MARKERS: [&str; 3] = ["srx-rk1-", "srx-pqc-sk1:", "srx-pqc-wrap1:"];
+
+fn contains_sensitive_identity_marker(cleaned: &str) -> bool {
+    let lower = cleaned.to_ascii_lowercase();
+    SENSITIVE_IDENTITY_MARKERS
+        .iter()
+        .any(|marker| lower.contains(marker))
+}
 const MAX_SRX_ID_SHORT_CHARS: usize = 15;
 const MAX_PROFILE_SLUG_CHARS: usize = 32;
 const MAX_ATTESTATION_ID_SHORT_CHARS: usize = 12;
@@ -31,17 +38,20 @@ pub const MAX_IDENTITY_DETAIL_VAULTS: usize = 8;
 
 fn sanitize_short_srx_id(raw: &str) -> Option<String> {
     let cleaned = strip_unsafe_before_redact(raw);
-    if cleaned.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
+    if contains_sensitive_identity_marker(&cleaned) {
         return None;
     }
     let matcher = LinearSecretMatcher::new();
-    let (redacted, _) = matcher.redact(&cleaned);
+    let (redacted, count) = matcher.redact(&cleaned);
+    if count > 0 {
+        return None;
+    }
     let filtered: String = redacted
         .chars()
         .filter(|c| !c.is_control() && !c.is_whitespace())
         .take(MAX_SRX_ID_SHORT_CHARS)
         .collect();
-    if filtered.is_empty() || filtered.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
+    if filtered.is_empty() || contains_sensitive_identity_marker(&filtered) {
         None
     } else {
         Some(filtered)
@@ -50,17 +60,20 @@ fn sanitize_short_srx_id(raw: &str) -> Option<String> {
 
 fn sanitize_profile_slug(raw: &str) -> Option<String> {
     let cleaned = strip_unsafe_before_redact(raw);
-    if cleaned.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
+    if contains_sensitive_identity_marker(&cleaned) {
         return None;
     }
     let matcher = LinearSecretMatcher::new();
-    let (redacted, _) = matcher.redact(&cleaned);
+    let (redacted, count) = matcher.redact(&cleaned);
+    if count > 0 {
+        return None;
+    }
     let filtered: String = redacted
         .chars()
         .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_' || *c == '-')
         .take(MAX_PROFILE_SLUG_CHARS)
         .collect();
-    if filtered.is_empty() || filtered.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
+    if filtered.is_empty() || contains_sensitive_identity_marker(&filtered) {
         None
     } else {
         Some(filtered)
@@ -69,7 +82,7 @@ fn sanitize_profile_slug(raw: &str) -> Option<String> {
 
 fn sanitize_fed_text(raw: &str, max_chars: usize) -> String {
     let cleaned = strip_unsafe_before_redact(raw);
-    if cleaned.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
+    if contains_sensitive_identity_marker(&cleaned) {
         return "[REDACTED]".to_owned();
     }
     let matcher = LinearSecretMatcher::new();
@@ -79,7 +92,7 @@ fn sanitize_fed_text(raw: &str, max_chars: usize) -> String {
         .filter(|c| !c.is_control())
         .take(max_chars)
         .collect();
-    if filtered.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
+    if contains_sensitive_identity_marker(&filtered) {
         "[REDACTED]".to_owned()
     } else {
         filtered
@@ -88,7 +101,7 @@ fn sanitize_fed_text(raw: &str, max_chars: usize) -> String {
 
 fn sanitize_hex_id(raw: &str) -> String {
     let cleaned = strip_unsafe_before_redact(raw);
-    if cleaned.to_ascii_uppercase().contains(RECOVERY_KIT_MARKER) {
+    if contains_sensitive_identity_marker(&cleaned) {
         return String::new();
     }
     let trimmed = cleaned.trim();
@@ -919,6 +932,27 @@ mod tests {
         assert_eq!(sanitize_profile_slug(obf), None);
         assert_eq!(sanitize_fed_text(obf, 64), "[REDACTED]");
         assert_eq!(sanitize_hex_id(obf), "");
+
+        // PQC secret markers (raw, mixed-case, and invisible-obfuscated) are rejected/redacted.
+        let pqc_sk = "srx-pqc-sk1:abcdef";
+        let pqc_wrap = "SRX-PQC-WRAP1:ABCDEF";
+        let pqc_obf = "S\u{200B}RX-PQC-SK1:secret";
+        for bad in [pqc_sk, pqc_wrap, pqc_obf, "work-srx-pqc-sk1:deadbeef"] {
+            assert_eq!(sanitize_short_srx_id(bad), None);
+            assert_eq!(sanitize_profile_slug(bad), None);
+            assert_eq!(sanitize_fed_text(bad, 64), "[REDACTED]");
+            assert_eq!(sanitize_hex_id(bad), "");
+        }
+
+        // Generic secrets caught by LinearSecretMatcher must be dropped, never returned as "[REDACTED:SRX]".
+        for secret in [
+            "ghp_1234567890abcdef1234567890abcdef1234",
+            "sk-proj-1234567890abcdef1234567890",
+            "work-sk-proj-1234567890abcdef1234567890",
+        ] {
+            assert_eq!(sanitize_short_srx_id(secret), None);
+            assert_eq!(sanitize_profile_slug(secret), None);
+        }
 
         // Airgap derivation inherits resp.egress_tier when override is None, and respects explicit overrides.
         let airgap_resp = IdStatusResp {

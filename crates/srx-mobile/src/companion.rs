@@ -140,9 +140,28 @@ impl PushBoxDecryptor {
                 "identity sync wakeup payload is empty".to_owned(),
             ));
         }
-        if text.to_ascii_lowercase().contains("srx-rk1-") {
+        const SENSITIVE_WAKEUP_MARKERS: [&str; 3] = ["srx-rk1-", "srx-pqc-sk1:", "srx-pqc-wrap1:"];
+        let lower_raw = text.to_ascii_lowercase();
+        let cleaned: String = text
+            .chars()
+            .filter(|c| !c.is_control() && !crate::security::is_bidi_or_invisible_control(*c))
+            .collect();
+        let lower_cleaned = cleaned.to_ascii_lowercase();
+        if SENSITIVE_WAKEUP_MARKERS
+            .iter()
+            .any(|m| lower_raw.contains(m) || lower_cleaned.contains(m))
+        {
             return Err(MobileError::Codec(
-                "identity sync wakeup must not contain recovery kit secret".to_owned(),
+                "identity sync wakeup must not contain recovery or PQC key material".to_owned(),
+            ));
+        }
+        let matcher = srx_policy::LinearSecretMatcher::new();
+        if matches!(
+            matcher.scan(text.as_bytes()),
+            srx_policy::ScrubStatus::SecretFound { .. }
+        ) {
+            return Err(MobileError::Codec(
+                "identity sync wakeup must not contain secret material".to_owned(),
             ));
         }
         if text
