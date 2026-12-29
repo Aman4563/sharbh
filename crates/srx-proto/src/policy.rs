@@ -458,9 +458,16 @@ pub struct AirgapExportReceipt {
 }
 
 impl AirgapExportReceipt {
-    /// Validates receipt TTL positivity, non-future creation time, overflow safety, and expiry.
+    /// Maximum allowed export override receipt TTL (`7 days`).
+    pub const MAX_EXPORT_TTL_NS: i64 = 7 * 86_400 * 1_000_000_000;
+
+    /// Validates receipt TTL positivity, ceiling, non-future creation time, overflow safety, and expiry.
     pub fn validate_timing(&self, now_ns: i64) -> bool {
-        if self.export_ttl_ns <= 0 || self.created_unix_ns <= 0 || self.created_unix_ns > now_ns {
+        if self.export_ttl_ns <= 0
+            || self.export_ttl_ns > Self::MAX_EXPORT_TTL_NS
+            || self.created_unix_ns <= 0
+            || self.created_unix_ns > now_ns
+        {
             return false;
         }
         match self.created_unix_ns.checked_add(self.export_ttl_ns) {
@@ -523,5 +530,23 @@ mod proximity_tests {
             TrustRank::RepoUnverified,
             TrustRank::RepoUnverified
         ));
+    }
+
+    #[test]
+    fn airgap_export_receipt_enforces_seven_day_ttl_cap() {
+        let base = AirgapExportReceipt {
+            receipt_id: "rcpt-cap-01".to_owned(),
+            manifest_commitment_xof48: [1u8; 48],
+            issuer_key_id: "org-key-01".to_owned(),
+            org_mdm_authorized: true,
+            created_unix_ns: 1_000,
+            export_ttl_ns: AirgapExportReceipt::MAX_EXPORT_TTL_NS,
+        };
+        assert!(base.validate_timing(1_000));
+        let over = AirgapExportReceipt {
+            export_ttl_ns: AirgapExportReceipt::MAX_EXPORT_TTL_NS + 1,
+            ..base
+        };
+        assert!(!over.validate_timing(1_000));
     }
 }

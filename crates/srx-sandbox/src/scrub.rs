@@ -65,6 +65,45 @@ impl StreamingSecretScrubber {
     }
 }
 
+fn is_scrubber_invisible(c: char) -> bool {
+    crate::broker::is_bidi_or_invisible_control(c)
+        || matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
+}
+
+fn skip_csi_sequence(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    while let Some(&nc) = chars.peek() {
+        if ('0'..='?').contains(&nc) {
+            let _ = chars.next();
+        } else {
+            break;
+        }
+    }
+    while let Some(&nc) = chars.peek() {
+        if (' '..='/').contains(&nc) {
+            let _ = chars.next();
+        } else {
+            break;
+        }
+    }
+    if let Some(&nc) = chars.peek()
+        && ('@'..='~').contains(&nc)
+    {
+        let _ = chars.next();
+    }
+}
+
+fn skip_st_sequence(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, allow_bel: bool) {
+    while let Some(nc) = chars.next() {
+        if (allow_bel && nc == '\x07') || nc == '\u{009C}' {
+            break;
+        }
+        if nc == '\x1b' && chars.peek().copied() == Some('\\') {
+            let _ = chars.next();
+            break;
+        }
+    }
+}
+
 fn strip_ansi_and_invisible(input: &str) -> Zeroizing<String> {
     let mut out = Zeroizing::new(String::with_capacity(input.len()));
     let mut chars = input.chars().peekable();
@@ -73,27 +112,47 @@ fn strip_ansi_and_invisible(input: &str) -> Zeroizing<String> {
             match chars.peek().copied() {
                 Some('[') => {
                     let _ = chars.next();
-                    for nc in chars.by_ref() {
-                        if ('@'..='~').contains(&nc) {
+                    skip_csi_sequence(&mut chars);
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    skip_st_sequence(&mut chars, true);
+                }
+                Some('P' | '_' | '^' | 'X') => {
+                    let _ = chars.next();
+                    skip_st_sequence(&mut chars, false);
+                }
+                Some(' '..='/') => {
+                    while let Some(&nc) = chars.peek() {
+                        if (' '..='/').contains(&nc) {
+                            let _ = chars.next();
+                        } else {
                             break;
                         }
                     }
-                }
-                Some(']' | 'P' | '_' | '^' | 'X') => {
-                    let _ = chars.next();
-                    let mut prev_esc = false;
-                    for nc in chars.by_ref() {
-                        if nc == '\x07' || (prev_esc && nc == '\\') {
-                            break;
-                        }
-                        prev_esc = nc == '\x1b';
+                    if let Some(&nc) = chars.peek()
+                        && ('0'..='~').contains(&nc)
+                    {
+                        let _ = chars.next();
                     }
                 }
                 _ => {}
             }
             continue;
         }
-        if crate::broker::is_bidi_or_invisible_control(c) {
+        if c == '\u{009B}' {
+            skip_csi_sequence(&mut chars);
+            continue;
+        }
+        if c == '\u{009D}' {
+            skip_st_sequence(&mut chars, true);
+            continue;
+        }
+        if matches!(c, '\u{0090}' | '\u{0098}' | '\u{009E}' | '\u{009F}') {
+            skip_st_sequence(&mut chars, false);
+            continue;
+        }
+        if is_scrubber_invisible(c) {
             continue;
         }
         out.push(c);
@@ -103,10 +162,14 @@ fn strip_ansi_and_invisible(input: &str) -> Zeroizing<String> {
 
 fn decode_variants(input: &str) -> Vec<Zeroizing<String>> {
     let mut out = Vec::new();
-    if input
-        .chars()
-        .any(|c| c == '\x1b' || crate::broker::is_bidi_or_invisible_control(c))
-    {
+    if input.chars().any(|c| {
+        c == '\x1b'
+            || matches!(
+                c,
+                '\u{0090}' | '\u{0098}' | '\u{009B}' | '\u{009D}' | '\u{009E}' | '\u{009F}'
+            )
+            || is_scrubber_invisible(c)
+    }) {
         out.push(strip_ansi_and_invisible(input));
     }
     if input.contains('%') {
@@ -238,5 +301,31 @@ const fn hex_val(byte: u8) -> Option<u8> {
         b'a'..=b'f' => Some(byte - b'a' + 10),
         b'A'..=b'F' => Some(byte - b'A' + 10),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scrubber_detects_secrets_obfuscated_by_c1_csi_nf_unclosed_csi_and_vs() {
+        let suffix = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";
+        let samples = [
+            format!("ghp_\u{009B}31m{suffix}"),
+            format!("ghp_\x1b(B{suffix}"),
+            format!("\x1b[31\nghp_{suffix}"),
+            format!("ghp_\u{FE0F}{suffix}"),
+        ];
+        for sample in samples {
+            let mut scrubber = StreamingSecretScrubber::new();
+            assert!(
+                matches!(
+                    scrubber.push_chunk(sample.as_bytes()),
+                    ScrubStatus::SecretFound { .. }
+                ),
+                "expected SecretFound for obfuscated sample {sample:?}"
+            );
+        }
     }
 }
