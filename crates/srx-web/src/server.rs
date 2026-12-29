@@ -1887,6 +1887,32 @@ fn dispatch(
                 )
             }
         }
+        ("GET", "/outliner/settings") => {
+            if let Some((_state_dir, workspace_dir, _vault_root, role, token)) =
+                authenticated_outliner_role_ctx(req, cfg, auth, now_ns)
+            {
+                let settings = crate::outliner::read_web_vault_settings(workspace_dir);
+                HttpResponse::html(
+                    200,
+                    crate::outliner::render_outliner_settings_page(
+                        &settings,
+                        Some(&token),
+                        None,
+                        role == "Operator",
+                    ),
+                )
+            } else {
+                HttpResponse::html(
+                    200,
+                    crate::outliner::render_outliner_settings_page(
+                        &crate::outliner::WebVaultSettings::default(),
+                        None,
+                        None,
+                        false,
+                    ),
+                )
+            }
+        }
         ("GET", "/journal") => {
             let now_secs = (now_ns / 1_000_000_000).max(0);
             let auth_ctx = authenticated_outliner_role_ctx(req, cfg, auth, now_ns);
@@ -6013,6 +6039,89 @@ fn dispatch(
                     is_fav,
                 ),
             )
+        }
+        ("POST", "/outliner/settings") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_settings",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can update outliner settings."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let Some(workspace_dir) = cfg.workspace_dir.as_deref() else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace unavailable.".to_owned()),
+                );
+            };
+            let patch = crate::outliner::WebVaultSettingsPatch {
+                preferred_format: form.get("preferred_format").cloned(),
+                preferred_workflow: form.get("preferred_workflow").cloned(),
+                default_home: form.get("default_home").map(|s| {
+                    let t = s.trim();
+                    (!t.is_empty()).then(|| t.to_owned())
+                }),
+                pages_dir: form.get("pages_directory").cloned(),
+                journals_dir: form.get("journals_directory").cloned(),
+            };
+            match crate::outliner::update_web_vault_settings(workspace_dir, &patch) {
+                Ok(updated) => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_settings",
+                        &session.role,
+                        ".srx/logseq.toml",
+                        "ALLOW",
+                    );
+                    HttpResponse::html(
+                        200,
+                        crate::outliner::render_outliner_settings_page(
+                            &updated,
+                            Some(token),
+                            Some("Saved outliner settings."),
+                            true,
+                        ),
+                    )
+                }
+                Err(msg) => {
+                    let err = if msg.contains("secret") {
+                        record_audit(
+                            auth,
+                            now_ns,
+                            "outliner_settings",
+                            &session.role,
+                            ".srx/logseq.toml",
+                            "DENY",
+                        );
+                        WebError::Forbidden(msg)
+                    } else {
+                        WebError::BadRequest(msg)
+                    };
+                    HttpResponse::err_html(cfg.egress, &err)
+                }
+            }
         }
         ("POST", "/outliner/favorite/toggle") => {
             let form = parse_form(&req.body);

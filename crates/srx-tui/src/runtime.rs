@@ -2273,6 +2273,82 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/outliner-settings" => {
+            let Some(root) = workspace_root else {
+                app.push_chat_line("[outliner-settings] no workspace root");
+                return TuiLoopAction::Continue;
+            };
+            let trimmed = rest.trim();
+            if trimmed.is_empty() {
+                app.outliner.sync_vault_settings(root);
+                let s = crate::outliner::read_configured_vault_settings(Some(root));
+                let wf = if s.preferred_workflow_later {
+                    "now"
+                } else {
+                    "todo"
+                };
+                let home = s.default_home.as_deref().unwrap_or("none");
+                app.push_chat_line(&format!(
+                    "[outliner-settings] format={} workflow={} home={} pages={} journals={} favorites={}",
+                    crate::outliner::scrub_tui_text(&s.preferred_format),
+                    wf,
+                    crate::outliner::scrub_tui_text(home),
+                    crate::outliner::scrub_tui_text(&s.pages_dir),
+                    crate::outliner::scrub_tui_text(&s.journals_dir),
+                    s.favorites.len()
+                ));
+                return TuiLoopAction::Continue;
+            }
+            let mut parts = trimmed.splitn(2, char::is_whitespace);
+            let key = parts.next().unwrap_or("").to_ascii_lowercase();
+            let val = parts.next().unwrap_or("").trim();
+            if val.is_empty() {
+                app.push_chat_line(
+                    "[outliner-settings] usage: /outliner-settings [format|workflow|home|pages|journals] <value>",
+                );
+                return TuiLoopAction::Continue;
+            }
+            let mut patch = crate::outliner::TuiVaultSettingsPatch::default();
+            match key.as_str() {
+                "format" => patch.preferred_format = Some(val.to_owned()),
+                "workflow" => patch.preferred_workflow = Some(val.to_owned()),
+                "home" => {
+                    patch.default_home =
+                        Some((!val.eq_ignore_ascii_case("clear")).then(|| val.to_owned()));
+                }
+                "pages" => patch.pages_dir = Some(val.to_owned()),
+                "journals" => patch.journals_dir = Some(val.to_owned()),
+                _ => {
+                    app.push_chat_line(
+                        "[outliner-settings] unknown key (use format|workflow|home|pages|journals)",
+                    );
+                    return TuiLoopAction::Continue;
+                }
+            }
+            match app.outliner.update_vault_settings(root, &patch) {
+                Ok(s) => {
+                    let wf = if s.preferred_workflow_later {
+                        "now"
+                    } else {
+                        "todo"
+                    };
+                    let home = s.default_home.as_deref().unwrap_or("none");
+                    app.push_chat_line(&format!(
+                        "[outliner-settings] saved format={} workflow={} home={} pages={} journals={}",
+                        crate::outliner::scrub_tui_text(&s.preferred_format),
+                        wf,
+                        crate::outliner::scrub_tui_text(home),
+                        crate::outliner::scrub_tui_text(&s.pages_dir),
+                        crate::outliner::scrub_tui_text(&s.journals_dir)
+                    ));
+                }
+                Err(err) => app.push_chat_line(&format!(
+                    "[outliner-settings] {}",
+                    crate::outliner::scrub_tui_text(&err)
+                )),
+            }
+            return TuiLoopAction::Continue;
+        }
         "/favorite" => {
             if let Some(root) = workspace_root {
                 match app.outliner.toggle_favorite_active_page(root) {

@@ -247,6 +247,254 @@ pub fn toggle_web_vault_favorite(vault_root: &std::path::Path, slug: &str) -> Re
     Ok(added)
 }
 
+/// Partial update patch for `<vault_root>/.srx/logseq.toml` `[outliner]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WebVaultSettingsPatch {
+    pub preferred_format: Option<String>,
+    pub preferred_workflow: Option<String>,
+    pub default_home: Option<Option<String>>,
+    pub pages_dir: Option<String>,
+    pub journals_dir: Option<String>,
+}
+
+fn is_valid_web_dir_segment(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 64
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+}
+
+fn upsert_toml_outliner_keys(raw: &str, updates: &[(String, Option<String>)]) -> String {
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut seen_outliner = false;
+    let mut in_outliner = false;
+    let mut handled: Vec<bool> = vec![false; updates.len()];
+    let flush_missing = |out: &mut Vec<String>, handled: &mut [bool]| {
+        for (idx, (k, v_opt)) in updates.iter().enumerate() {
+            if !handled[idx]
+                && let Some(v) = v_opt
+            {
+                out.push(format!("{k} = \"{v}\""));
+            }
+            handled[idx] = true;
+        }
+    };
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            if in_outliner {
+                flush_missing(&mut out_lines, &mut handled);
+            }
+            in_outliner = trimmed == "[outliner]";
+            if in_outliner {
+                seen_outliner = true;
+            }
+            out_lines.push(line.to_owned());
+            continue;
+        }
+        if in_outliner
+            && let Some((k, _)) = line.split_once('=')
+            && let Some(pos) = updates.iter().position(|(uk, _)| uk == k.trim())
+        {
+            handled[pos] = true;
+            if let Some(val) = &updates[pos].1 {
+                out_lines.push(format!("{} = \"{val}\"", updates[pos].0));
+            }
+            continue;
+        }
+        out_lines.push(line.to_owned());
+    }
+    if in_outliner {
+        flush_missing(&mut out_lines, &mut handled);
+    }
+    if !seen_outliner {
+        if !out_lines.is_empty() && !out_lines.last().is_some_and(String::is_empty) {
+            out_lines.push(String::new());
+        }
+        out_lines.push("[outliner]".to_owned());
+        flush_missing(&mut out_lines, &mut handled);
+    }
+    let mut rendered = out_lines.join("\n");
+    rendered.push('\n');
+    rendered
+}
+
+/// Atomically updates `<vault_root>/.srx/logseq.toml` `[outliner]` settings while preserving `favorites`.
+pub fn update_web_vault_settings(
+    vault_root: &std::path::Path,
+    patch: &WebVaultSettingsPatch,
+) -> Result<WebVaultSettings, String> {
+    let mut updates: Vec<(String, Option<String>)> = Vec::new();
+    if let Some(fmt) = &patch.preferred_format {
+        let lower = fmt.trim().to_ascii_lowercase();
+        if !matches!(lower.as_str(), "markdown" | "org") {
+            return Err("preferred_format must be 'markdown' or 'org'".to_owned());
+        }
+        updates.push(("preferred_format".to_owned(), Some(lower)));
+    }
+    if let Some(wf) = &patch.preferred_workflow {
+        let lower = wf.trim().to_ascii_lowercase();
+        let norm = match lower.as_str() {
+            "todo" => "todo",
+            "now" | "later" => "now",
+            _ => return Err("preferred_workflow must be 'todo', 'now', or 'later'".to_owned()),
+        };
+        updates.push(("preferred_workflow".to_owned(), Some(norm.to_owned())));
+    }
+    if let Some(home_opt) = &patch.default_home {
+        match home_opt {
+            None => updates.push(("default_home".to_owned(), None)),
+            Some(raw_home) => {
+                let Some(clean) = sanitize_web_page_name(raw_home) else {
+                    return Err("invalid default_home page name".to_owned());
+                };
+                if matches!(
+                    srx_policy::SecretMatcher::scan(
+                        &srx_policy::LinearSecretMatcher::default(),
+                        clean.as_bytes()
+                    ),
+                    srx_policy::ScrubStatus::SecretFound { .. }
+                ) {
+                    return Err("secret detected in default_home; blocked".to_owned());
+                }
+                updates.push(("default_home".to_owned(), Some(clean)));
+            }
+        }
+    }
+    if let Some(pd) = &patch.pages_dir {
+        let t = pd.trim();
+        if !is_valid_web_dir_segment(t) {
+            return Err("invalid pages_directory segment".to_owned());
+        }
+        updates.push(("pages_directory".to_owned(), Some(t.to_owned())));
+    }
+    if let Some(jd) = &patch.journals_dir {
+        let t = jd.trim();
+        if !is_valid_web_dir_segment(t) {
+            return Err("invalid journals_directory segment".to_owned());
+        }
+        updates.push(("journals_directory".to_owned(), Some(t.to_owned())));
+    }
+
+    let srx_dir = vault_root.join(".srx");
+    match std::fs::symlink_metadata(&srx_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                return Err("refusing non-directory or symlink .srx path".to_owned());
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir(&srx_dir).map_err(|err| format!("create .srx failed: {err}"))?;
+        }
+        Err(e) => return Err(format!("stat .srx failed: {e}")),
+    }
+    let cfg_path = srx_dir.join("logseq.toml");
+    let raw = match std::fs::symlink_metadata(&cfg_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err("refusing non-regular or symlink .srx/logseq.toml".to_owned());
+            }
+            let bytes = srx_sys::read_regular_file_capped(&cfg_path, 64 * 1024, "outliner config")
+                .map_err(|e| format!("read logseq.toml failed: {e}"))?;
+            String::from_utf8(bytes).map_err(|e| format!("invalid utf-8 in logseq.toml: {e}"))?
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("stat logseq.toml failed: {e}")),
+    };
+    let rendered = upsert_toml_outliner_keys(&raw, &updates);
+    use srx_sys::OsFs;
+    let root = srx_sys::ensure_clean_dir(&srx_dir, "srx-config-dir")
+        .map_err(|e| format!("prepare .srx failed: {e}"))?;
+    let file_name = cfg_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "invalid logseq.toml file name".to_owned())?;
+    srx_sys::NativeFs
+        .write_atomic_under(&root, file_name, rendered.as_bytes())
+        .map_err(|e| format!("write logseq.toml failed: {e}"))?;
+    Ok(read_web_vault_settings(vault_root))
+}
+
+/// Renders the `0 B JS` SSR `/outliner/settings` page (Operator-only mutation form).
+pub fn render_outliner_settings_page(
+    settings: &WebVaultSettings,
+    session_token: Option<&str>,
+    notice: Option<&str>,
+    is_operator: bool,
+) -> String {
+    let wf_str = if settings.preferred_workflow_later {
+        "now"
+    } else {
+        "todo"
+    };
+    let home_str = settings.default_home.as_deref().unwrap_or("");
+    let mut body = String::from("<h1>Outliner Settings</h1>");
+    if let Some(msg) = notice {
+        body.push_str(&format!("<p role=\"status\">{}</p>", html_escape(msg)));
+    }
+    body.push_str(&format!(
+        "<dl class=\"settings-summary\">\
+<dt>Format</dt><dd>{}</dd>\
+<dt>Workflow</dt><dd>{}</dd>\
+<dt>Default Home</dt><dd>{}</dd>\
+<dt>Pages Directory</dt><dd>{}</dd>\
+<dt>Journals Directory</dt><dd>{}</dd>\
+<dt>Favorites</dt><dd>{}</dd></dl>",
+        html_escape(&settings.preferred_format),
+        html_escape(wf_str),
+        html_escape(if home_str.is_empty() {
+            "none"
+        } else {
+            home_str
+        }),
+        html_escape(&settings.pages_dir),
+        html_escape(&settings.journals_dir),
+        settings.favorites.len()
+    ));
+    if let Some(tok) = session_token
+        && is_operator
+    {
+        let md_sel = if settings.preferred_format == "org" {
+            ""
+        } else {
+            " selected"
+        };
+        let org_sel = if settings.preferred_format == "org" {
+            " selected"
+        } else {
+            ""
+        };
+        let todo_sel = if settings.preferred_workflow_later {
+            ""
+        } else {
+            " selected"
+        };
+        let now_sel = if settings.preferred_workflow_later {
+            " selected"
+        } else {
+            ""
+        };
+        body.push_str(&format!(
+            "<form method=\"post\" action=\"/outliner/settings\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<label>Format <select name=\"preferred_format\"><option value=\"markdown\"{md_sel}>markdown</option><option value=\"org\"{org_sel}>org</option></select></label>\
+<label>Workflow <select name=\"preferred_workflow\"><option value=\"todo\"{todo_sel}>todo</option><option value=\"now\"{now_sel}>now</option></select></label>\
+<label>Default Home <input type=\"text\" name=\"default_home\" value=\"{}\" placeholder=\"Page name (empty clears)\"></label>\
+<label>Pages Directory <input type=\"text\" name=\"pages_directory\" value=\"{}\"></label>\
+<label>Journals Directory <input type=\"text\" name=\"journals_directory\" value=\"{}\"></label>\
+<button type=\"submit\">Save Settings</button></form>",
+            html_escape(tok),
+            html_escape(home_str),
+            html_escape(&settings.pages_dir),
+            html_escape(&settings.journals_dir)
+        ));
+    }
+    ssr_shell("Outliner Settings", &body)
+}
+
 fn civil_ymd_from_unix_secs(secs: i64) -> (i32, u32, u32) {
     let days = secs.div_euclid(86_400);
     let z = days.saturating_add(719_468);
@@ -438,7 +686,7 @@ fn percent_encode_query_value(input: &str) -> String {
 
 fn ssr_shell(title: &str, body: &str) -> String {
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{} — Sharbh Outliner</title></head><body><header><nav><a href=\"/notes\">Notes</a> · <a href=\"/journal\">Journal</a> · <a href=\"/agenda\">Agenda</a> · <a href=\"/neighbors\">Neighbors</a> · <a href=\"/srs\">SRS</a> · <a href=\"/graph\">Graph</a> · <a href=\"/datalog\">Datalog</a> · <a href=\"/whiteboard\">Whiteboard</a> · <a href=\"/pdf\">PDF Notes</a> · <a href=\"/outliner\">Editor</a></nav></header><main>{}</main></body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{} — Sharbh Outliner</title></head><body><header><nav><a href=\"/notes\">Notes</a> · <a href=\"/journal\">Journal</a> · <a href=\"/agenda\">Agenda</a> · <a href=\"/neighbors\">Neighbors</a> · <a href=\"/srs\">SRS</a> · <a href=\"/graph\">Graph</a> · <a href=\"/datalog\">Datalog</a> · <a href=\"/whiteboard\">Whiteboard</a> · <a href=\"/pdf\">PDF Notes</a> · <a href=\"/outliner\">Editor</a> · <a href=\"/outliner/settings\">Settings</a></nav></header><main>{}</main></body></html>",
         html_escape(title),
         body
     )
@@ -2379,5 +2627,69 @@ mod tests {
             html_escape("a\u{180E}\u{2028}\u{3164}\u{FFA0}\u{FFF9}\u{E0061}\n\tb"),
             "a\n\tb"
         );
+    }
+
+    #[test]
+    fn web_outliner_settings_update_persists_and_renders_zero_js_operator_form() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-web-settings-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(dir.join(".srx"));
+        let _ = std::fs::write(
+            dir.join(".srx/logseq.toml"),
+            "[outliner]\nfavorites = [\"arch\"]\n",
+        );
+        assert!(
+            update_web_vault_settings(
+                &dir,
+                &WebVaultSettingsPatch {
+                    preferred_format: Some("asciidoc".to_owned()),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            update_web_vault_settings(
+                &dir,
+                &WebVaultSettingsPatch {
+                    default_home: Some(Some("ghp_123456789012345678901234567890123456".to_owned())),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        let updated = update_web_vault_settings(
+            &dir,
+            &WebVaultSettingsPatch {
+                preferred_format: Some("org".to_owned()),
+                preferred_workflow: Some("now".to_owned()),
+                default_home: Some(Some("Dashboard".to_owned())),
+                pages_dir: Some("notes".to_owned()),
+                journals_dir: Some("daily".to_owned()),
+            },
+        )
+        .unwrap_or_else(|e| panic!("update settings: {e}"));
+        assert_eq!(updated.preferred_format, "org");
+        assert!(updated.preferred_workflow_later);
+        assert_eq!(updated.default_home.as_deref(), Some("Dashboard"));
+        assert_eq!(updated.pages_dir, "notes");
+        assert_eq!(updated.journals_dir, "daily");
+        assert_eq!(updated.favorites, vec!["arch".to_owned()]);
+
+        let op = render_outliner_settings_page(&updated, Some("op-tok"), Some("Saved."), true);
+        assert_zero_js_zero_storage(&op);
+        assert!(op.contains("action=\"/outliner/settings\""));
+        assert!(op.contains("<a href=\"/outliner/settings\">Settings</a>"));
+
+        let obs = render_outliner_settings_page(&updated, Some("obs-tok"), None, false);
+        assert_zero_js_zero_storage(&obs);
+        assert!(!obs.contains("action=\"/outliner/settings\""));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

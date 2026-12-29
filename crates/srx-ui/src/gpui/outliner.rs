@@ -201,7 +201,7 @@ fn page_slug_from_rel_path(rel_path: &str) -> String {
         .unwrap_or_else(|_| stem.rsplit('/').next().unwrap_or(stem).to_ascii_lowercase())
 }
 
-pub(crate) struct VaultOutlinerSettings {
+pub struct VaultOutlinerSettings {
     pub pages_dir: String,
     pub journals_dir: String,
     pub preferred_format: String,
@@ -418,6 +418,185 @@ fn persist_favorites_overlay(vault_root: &Path, favorites: &[String]) -> Result<
         return Err(format!("rename logseq.toml failed: {e}"));
     }
     Ok(())
+}
+
+/// Partial update patch for `<vault_root>/.srx/logseq.toml` `[outliner]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VaultSettingsPatch {
+    pub preferred_format: Option<String>,
+    pub preferred_workflow: Option<String>,
+    pub default_home: Option<Option<String>>,
+    pub pages_dir: Option<String>,
+    pub journals_dir: Option<String>,
+}
+
+fn is_valid_vault_dir_segment(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 64
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+}
+
+impl DesktopOutlinerState {
+    /// Atomically updates `<vault_root>/.srx/logseq.toml` `[outliner]` settings and resyncs state.
+    pub fn update_vault_settings(
+        &mut self,
+        patch: &VaultSettingsPatch,
+    ) -> Result<VaultOutlinerSettings, String> {
+        let vault_root = self
+            .vault_root
+            .clone()
+            .ok_or_else(|| "no active vault root".to_owned())?;
+        let mut updates: Vec<(String, Option<String>)> = Vec::new();
+        if let Some(fmt) = &patch.preferred_format {
+            let lower = fmt.trim().to_ascii_lowercase();
+            if !matches!(lower.as_str(), "markdown" | "org") {
+                return Err("preferred_format must be 'markdown' or 'org'".to_owned());
+            }
+            updates.push(("preferred_format".to_owned(), Some(lower)));
+        }
+        if let Some(wf) = &patch.preferred_workflow {
+            let lower = wf.trim().to_ascii_lowercase();
+            let norm = match lower.as_str() {
+                "todo" => "todo",
+                "now" | "later" => "now",
+                _ => return Err("preferred_workflow must be 'todo', 'now', or 'later'".to_owned()),
+            };
+            updates.push(("preferred_workflow".to_owned(), Some(norm.to_owned())));
+        }
+        if let Some(home_opt) = &patch.default_home {
+            match home_opt {
+                None => updates.push(("default_home".to_owned(), None)),
+                Some(raw_home) => {
+                    let Some(clean) = sanitize_overlay_page_name(raw_home) else {
+                        return Err("invalid default_home page name".to_owned());
+                    };
+                    if matches!(
+                        LinearSecretMatcher::default().scan(clean.as_bytes()),
+                        ScrubStatus::SecretFound { .. }
+                    ) {
+                        return Err("secret detected in default_home; blocked".to_owned());
+                    }
+                    updates.push(("default_home".to_owned(), Some(clean)));
+                }
+            }
+        }
+        if let Some(pd) = &patch.pages_dir {
+            let t = pd.trim();
+            if !is_valid_vault_dir_segment(t) {
+                return Err("invalid pages_directory segment".to_owned());
+            }
+            updates.push(("pages_directory".to_owned(), Some(t.to_owned())));
+        }
+        if let Some(jd) = &patch.journals_dir {
+            let t = jd.trim();
+            if !is_valid_vault_dir_segment(t) {
+                return Err("invalid journals_directory segment".to_owned());
+            }
+            updates.push(("journals_directory".to_owned(), Some(t.to_owned())));
+        }
+
+        let srx_dir = vault_root.join(".srx");
+        match std::fs::symlink_metadata(&srx_dir) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err("refusing non-directory or symlink .srx path".to_owned());
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir(&srx_dir)
+                    .map_err(|err| format!("create .srx failed: {err}"))?;
+            }
+            Err(e) => return Err(format!("stat .srx failed: {e}")),
+        }
+        let cfg_path = srx_dir.join("logseq.toml");
+        let raw = match std::fs::symlink_metadata(&cfg_path) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                    return Err("refusing non-regular or symlink .srx/logseq.toml".to_owned());
+                }
+                let bytes =
+                    srx_sys::read_regular_file_capped(&cfg_path, 64 * 1024, "outliner config")
+                        .map_err(|e| format!("read logseq.toml failed: {e}"))?;
+                String::from_utf8(bytes)
+                    .map_err(|e| format!("invalid utf-8 in logseq.toml: {e}"))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("stat logseq.toml failed: {e}")),
+        };
+        let mut out_lines: Vec<String> = Vec::new();
+        let mut seen_outliner = false;
+        let mut in_outliner = false;
+        let mut handled: Vec<bool> = vec![false; updates.len()];
+        let flush_missing = |out: &mut Vec<String>, handled: &mut [bool]| {
+            for (idx, (k, v_opt)) in updates.iter().enumerate() {
+                if !handled[idx]
+                    && let Some(v) = v_opt
+                {
+                    out.push(format!("{k} = \"{v}\""));
+                }
+                handled[idx] = true;
+            }
+        };
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') {
+                if in_outliner {
+                    flush_missing(&mut out_lines, &mut handled);
+                }
+                in_outliner = trimmed == "[outliner]";
+                if in_outliner {
+                    seen_outliner = true;
+                }
+                out_lines.push(line.to_owned());
+                continue;
+            }
+            if in_outliner
+                && let Some((k, _)) = line.split_once('=')
+                && let Some(pos) = updates.iter().position(|(uk, _)| uk == k.trim())
+            {
+                handled[pos] = true;
+                if let Some(val) = &updates[pos].1 {
+                    out_lines.push(format!("{} = \"{val}\"", updates[pos].0));
+                }
+                continue;
+            }
+            out_lines.push(line.to_owned());
+        }
+        if in_outliner {
+            flush_missing(&mut out_lines, &mut handled);
+        }
+        if !seen_outliner {
+            if !out_lines.is_empty() && !out_lines.last().is_some_and(String::is_empty) {
+                out_lines.push(String::new());
+            }
+            out_lines.push("[outliner]".to_owned());
+            flush_missing(&mut out_lines, &mut handled);
+        }
+        let mut rendered = out_lines.join("\n");
+        rendered.push('\n');
+
+        let tmp_name = format!(
+            ".logseq.toml.tmp.{}.{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let tmp_path = srx_dir.join(tmp_name);
+        std::fs::write(&tmp_path, rendered.as_bytes())
+            .map_err(|e| format!("write temp logseq.toml failed: {e}"))?;
+        if let Err(e) = std::fs::rename(&tmp_path, &cfg_path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("rename logseq.toml failed: {e}"));
+        }
+        self.sync_vault_settings();
+        Ok(read_configured_vault_settings(Some(&vault_root)))
+    }
 }
 
 #[allow(dead_code)]
@@ -4169,5 +4348,47 @@ favorites = ["Architecture", "../escape", "Roadmap"]
             .get(1)
             .and_then(|b| srx_editor::outliner::parse_block_callout(&st.source_text, b));
         assert_eq!(callout.map(|c| c.body), Some("Pure Rust".to_owned()));
+    }
+
+    #[test]
+    fn gpui_update_vault_settings_persists_and_preserves_favorites_and_blocks_secrets() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-gpui-settings-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(dir.join(".srx"));
+        let _ = std::fs::write(
+            dir.join(".srx/logseq.toml"),
+            "[outliner]\nfavorites = [\"arch\"]\n",
+        );
+        let mut st = DesktopOutlinerState::default();
+        st.vault_root = Some(dir.clone());
+        assert!(
+            st.update_vault_settings(&VaultSettingsPatch {
+                default_home: Some(Some("ghp_123456789012345678901234567890123456".to_owned())),
+                ..Default::default()
+            })
+            .is_err()
+        );
+        let updated = st
+            .update_vault_settings(&VaultSettingsPatch {
+                preferred_format: Some("org".to_owned()),
+                preferred_workflow: Some("now".to_owned()),
+                default_home: Some(Some("Home".to_owned())),
+                pages_dir: Some("notes".to_owned()),
+                journals_dir: Some("daily".to_owned()),
+            })
+            .unwrap_or_else(|e| panic!("gpui update settings: {e}"));
+        assert_eq!(updated.preferred_format, "org");
+        assert!(updated.preferred_workflow_later);
+        assert_eq!(updated.default_home.as_deref(), Some("Home"));
+        assert_eq!(updated.favorites, vec!["arch".to_owned()]);
+        assert_eq!(st.default_home.as_deref(), Some("Home"));
+        assert!(st.preferred_workflow_later);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

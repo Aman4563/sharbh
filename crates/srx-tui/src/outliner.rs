@@ -1640,6 +1640,164 @@ impl TuiOutlinerState {
         Ok(added)
     }
 
+    /// Atomically updates `<vault_root>/.srx/logseq.toml` `[outliner]` settings and resyncs state.
+    pub(crate) fn update_vault_settings(
+        &mut self,
+        vault_root: &Path,
+        patch: &TuiVaultSettingsPatch,
+    ) -> Result<TuiVaultSettings, String> {
+        let mut updates: Vec<(String, Option<String>)> = Vec::new();
+        if let Some(fmt) = &patch.preferred_format {
+            let lower = fmt.trim().to_ascii_lowercase();
+            if !matches!(lower.as_str(), "markdown" | "org") {
+                return Err("preferred_format must be 'markdown' or 'org'".to_owned());
+            }
+            updates.push(("preferred_format".to_owned(), Some(lower)));
+        }
+        if let Some(wf) = &patch.preferred_workflow {
+            let lower = wf.trim().to_ascii_lowercase();
+            let norm = match lower.as_str() {
+                "todo" => "todo",
+                "now" | "later" => "now",
+                _ => return Err("preferred_workflow must be 'todo', 'now', or 'later'".to_owned()),
+            };
+            updates.push(("preferred_workflow".to_owned(), Some(norm.to_owned())));
+        }
+        if let Some(home_opt) = &patch.default_home {
+            match home_opt {
+                None => updates.push(("default_home".to_owned(), None)),
+                Some(raw_home) => {
+                    let Some(clean) = sanitize_overlay_page_name(raw_home) else {
+                        return Err("invalid default_home page name".to_owned());
+                    };
+                    if matches!(
+                        LinearSecretMatcher::default().scan(clean.as_bytes()),
+                        ScrubStatus::SecretFound { .. }
+                    ) {
+                        return Err("secret detected in default_home; blocked".to_owned());
+                    }
+                    updates.push(("default_home".to_owned(), Some(clean)));
+                }
+            }
+        }
+        let is_valid_dir = |raw: &str| {
+            let b = raw.as_bytes();
+            !b.is_empty()
+                && b.len() <= 64
+                && b[0].is_ascii_alphanumeric()
+                && b[1..]
+                    .iter()
+                    .all(|c| c.is_ascii_alphanumeric() || *c == b'-' || *c == b'_')
+        };
+        if let Some(pd) = &patch.pages_dir {
+            let t = pd.trim();
+            if !is_valid_dir(t) {
+                return Err("invalid pages_directory segment".to_owned());
+            }
+            updates.push(("pages_directory".to_owned(), Some(t.to_owned())));
+        }
+        if let Some(jd) = &patch.journals_dir {
+            let t = jd.trim();
+            if !is_valid_dir(t) {
+                return Err("invalid journals_directory segment".to_owned());
+            }
+            updates.push(("journals_directory".to_owned(), Some(t.to_owned())));
+        }
+
+        let srx_dir = vault_root.join(".srx");
+        match std::fs::symlink_metadata(&srx_dir) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+                    return Err("refusing non-directory or symlink .srx path".to_owned());
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir(&srx_dir)
+                    .map_err(|err| format!("create .srx failed: {err}"))?;
+            }
+            Err(e) => return Err(format!("stat .srx failed: {e}")),
+        }
+        let cfg_path = srx_dir.join("logseq.toml");
+        let raw = match std::fs::symlink_metadata(&cfg_path) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                    return Err("refusing non-regular or symlink .srx/logseq.toml".to_owned());
+                }
+                let bytes =
+                    srx_sys::read_regular_file_capped(&cfg_path, 64 * 1024, "outliner config")
+                        .map_err(|e| format!("read logseq.toml failed: {e}"))?;
+                String::from_utf8(bytes)
+                    .map_err(|e| format!("invalid utf-8 in logseq.toml: {e}"))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("stat logseq.toml failed: {e}")),
+        };
+        let mut out_lines: Vec<String> = Vec::new();
+        let mut seen_outliner = false;
+        let mut in_outliner = false;
+        let mut handled: Vec<bool> = vec![false; updates.len()];
+        let flush_missing = |out: &mut Vec<String>, handled: &mut [bool]| {
+            for (idx, (k, v_opt)) in updates.iter().enumerate() {
+                if !handled[idx]
+                    && let Some(v) = v_opt
+                {
+                    out.push(format!("{k} = \"{v}\""));
+                }
+                handled[idx] = true;
+            }
+        };
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') {
+                if in_outliner {
+                    flush_missing(&mut out_lines, &mut handled);
+                }
+                in_outliner = trimmed == "[outliner]";
+                if in_outliner {
+                    seen_outliner = true;
+                }
+                out_lines.push(line.to_owned());
+                continue;
+            }
+            if in_outliner
+                && let Some((k, _)) = line.split_once('=')
+                && let Some(pos) = updates.iter().position(|(uk, _)| uk == k.trim())
+            {
+                handled[pos] = true;
+                if let Some(val) = &updates[pos].1 {
+                    out_lines.push(format!("{} = \"{val}\"", updates[pos].0));
+                }
+                continue;
+            }
+            out_lines.push(line.to_owned());
+        }
+        if in_outliner {
+            flush_missing(&mut out_lines, &mut handled);
+        }
+        if !seen_outliner {
+            if !out_lines.is_empty() && !out_lines.last().is_some_and(String::is_empty) {
+                out_lines.push(String::new());
+            }
+            out_lines.push("[outliner]".to_owned());
+            flush_missing(&mut out_lines, &mut handled);
+        }
+        let mut rendered = out_lines.join("\n");
+        rendered.push('\n');
+
+        use srx_sys::OsFs;
+        let root = srx_sys::ensure_clean_dir(&srx_dir, "srx-config-dir")
+            .map_err(|e| format!("prepare .srx failed: {e}"))?;
+        let file_name = cfg_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| "invalid logseq.toml file name".to_owned())?;
+        srx_sys::NativeFs
+            .write_atomic_under(&root, file_name, rendered.as_bytes())
+            .map_err(|e| format!("write logseq.toml failed: {e}"))?;
+        self.sync_vault_settings(vault_root);
+        Ok(read_configured_vault_settings(Some(vault_root)))
+    }
+
     /// Scans the active buffer and configured `pages_dir` (`<= 128` files) for `template:: <name>`
     /// and inserts the expanded blocks after the focused block.
     pub fn apply_template_from_vault(
@@ -3173,4 +3331,61 @@ favorites = ["Arch", "Roadmap"]
             .and_then(|b| srx_editor::outliner::parse_block_callout(&st.source_text, b));
         assert_eq!(callout.map(|c| c.body), Some("Verify CAS".to_owned()));
     }
+
+    #[test]
+    fn tui_update_vault_settings_persists_and_preserves_favorites_and_blocks_secrets() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-tui-settings-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(dir.join(".srx"));
+        let _ = std::fs::write(
+            dir.join(".srx/logseq.toml"),
+            "[outliner]\nfavorites = [\"arch\"]\n",
+        );
+        let mut st = TuiOutlinerState::default();
+        assert!(
+            st.update_vault_settings(
+                &dir,
+                &TuiVaultSettingsPatch {
+                    default_home: Some(Some("ghp_123456789012345678901234567890123456".to_owned())),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        let updated = st
+            .update_vault_settings(
+                &dir,
+                &TuiVaultSettingsPatch {
+                    preferred_format: Some("org".to_owned()),
+                    preferred_workflow: Some("now".to_owned()),
+                    default_home: Some(Some("Home".to_owned())),
+                    pages_dir: Some("notes".to_owned()),
+                    journals_dir: Some("daily".to_owned()),
+                },
+            )
+            .unwrap_or_else(|e| panic!("tui update settings: {e}"));
+        assert_eq!(updated.preferred_format, "org");
+        assert!(updated.preferred_workflow_later);
+        assert_eq!(updated.default_home.as_deref(), Some("Home"));
+        assert_eq!(updated.favorites, vec!["arch".to_owned()]);
+        assert_eq!(st.default_home.as_deref(), Some("Home"));
+        assert!(st.preferred_workflow_later);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Partial update patch for `<vault_root>/.srx/logseq.toml` `[outliner]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TuiVaultSettingsPatch {
+    pub preferred_format: Option<String>,
+    pub preferred_workflow: Option<String>,
+    pub default_home: Option<Option<String>>,
+    pub pages_dir: Option<String>,
+    pub journals_dir: Option<String>,
 }

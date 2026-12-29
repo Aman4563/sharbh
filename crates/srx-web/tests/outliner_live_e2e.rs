@@ -2258,6 +2258,69 @@ mod unix_web_outliner_live_e2e {
         let disk_p4 = fs::read_to_string(vault.0.join("pages/plan_e2e.md"))
             .unwrap_or_else(|e| panic!("read p4: {e}"));
         assert!(!disk_p4.contains("owner::"));
+
+        // Wave 32: 0 B JS Outliner Settings GET/POST enforcing Operator-only writes and preserving favorites.
+        let _ = fs::create_dir_all(vault.0.join(".srx"));
+        fs::write(
+            vault.0.join(".srx/logseq.toml"),
+            "[outliner]\nfavorites = [\"arch\"]\n",
+        )
+        .unwrap_or_else(|e| panic!("seed logseq.toml: {e}"));
+        let obs_get_set = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/outliner/settings",
+            &[("Authorization", &format!("Bearer {obs_tok}"))],
+            "",
+        );
+        assert_strict_zero_js_csp(&obs_get_set, "GET /outliner/settings observer");
+        assert!(!obs_get_set.body.contains("action=\"/outliner/settings\""));
+
+        let op_get_set = call_one_shot(
+            &server,
+            addr,
+            "GET",
+            "/outliner/settings",
+            &[("Authorization", &format!("Bearer {op_tok}"))],
+            "",
+        );
+        assert_strict_zero_js_csp(&op_get_set, "GET /outliner/settings operator");
+        assert!(op_get_set.body.contains("action=\"/outliner/settings\""));
+
+        let obs_post_set = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/settings",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&preferred_format=org&preferred_workflow=now&default_home=Dashboard&pages_directory=notes&journals_directory=daily",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_post_set.status, 403);
+
+        let op_post_set = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/settings",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&preferred_format=org&preferred_workflow=now&default_home=Dashboard&pages_directory=notes&journals_directory=daily",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_post_set, "POST /outliner/settings operator");
+        assert!(op_post_set.body.contains("Saved outliner settings."));
+        let persisted = srx_web::outliner::read_web_vault_settings(&vault.0);
+        assert_eq!(persisted.preferred_format, "org");
+        assert!(persisted.preferred_workflow_later);
+        assert_eq!(persisted.default_home.as_deref(), Some("Dashboard"));
+        assert_eq!(persisted.pages_dir, "notes");
+        assert_eq!(persisted.journals_dir, "daily");
+        assert_eq!(persisted.favorites, vec!["arch".to_owned()]);
     }
 
     #[test]

@@ -253,12 +253,35 @@ impl MobileOutlinerPage {
     }
 }
 
+/// Vault outliner settings mirrored on mobile (`zero srx-editor`, zero `unwrap`/`expect`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MobileOutlinerSettings {
+    pub preferred_format: String,
+    pub preferred_workflow_later: bool,
+    pub default_home: Option<String>,
+    pub pages_dir: String,
+    pub journals_dir: String,
+}
+
+impl Default for MobileOutlinerSettings {
+    fn default() -> Self {
+        Self {
+            preferred_format: "markdown".to_owned(),
+            preferred_workflow_later: false,
+            default_home: None,
+            pages_dir: "pages".to_owned(),
+            journals_dir: "journals".to_owned(),
+        }
+    }
+}
+
 /// Bounded in-memory mobile outliner state backing `MobileRequest::OutlinerFrame` and replay.
 pub struct MobileOutlinerStore {
     graph_rev: u64,
     active_slug: Option<String>,
     active_rel_path: Option<String>,
     pages: BTreeMap<String, MobileOutlinerPage>,
+    settings: MobileOutlinerSettings,
     secrets: LinearSecretMatcher,
 }
 
@@ -276,8 +299,102 @@ impl MobileOutlinerStore {
             active_slug: None,
             active_rel_path: None,
             pages: BTreeMap::new(),
+            settings: MobileOutlinerSettings::default(),
             secrets: LinearSecretMatcher::new(),
         }
+    }
+
+    /// Returns the current mobile outliner settings.
+    pub fn settings(&self) -> &MobileOutlinerSettings {
+        &self.settings
+    }
+
+    /// Validates and updates mobile outliner settings (blocks secrets and invalid segments).
+    pub fn update_settings(
+        &mut self,
+        preferred_format: Option<&str>,
+        preferred_workflow: Option<&str>,
+        default_home: Option<Option<&str>>,
+        pages_dir: Option<&str>,
+        journals_dir: Option<&str>,
+    ) -> Result<&MobileOutlinerSettings, MobileError> {
+        let mut next = self.settings.clone();
+        if let Some(fmt) = preferred_format {
+            let lower = fmt.trim().to_ascii_lowercase();
+            if !matches!(lower.as_str(), "markdown" | "org") {
+                return Err(MobileError::Codec(
+                    "preferred_format must be 'markdown' or 'org'".to_owned(),
+                ));
+            }
+            next.preferred_format = lower;
+        }
+        if let Some(wf) = preferred_workflow {
+            let lower = wf.trim().to_ascii_lowercase();
+            next.preferred_workflow_later = match lower.as_str() {
+                "todo" => false,
+                "now" | "later" => true,
+                _ => {
+                    return Err(MobileError::Codec(
+                        "preferred_workflow must be 'todo', 'now', or 'later'".to_owned(),
+                    ));
+                }
+            };
+        }
+        if let Some(home_opt) = default_home {
+            match home_opt {
+                None => next.default_home = None,
+                Some(raw) => {
+                    let t = raw.trim();
+                    if t.is_empty()
+                        || t.chars().count() > 128
+                        || t.contains("..")
+                        || t.contains('\\')
+                        || t.starts_with('/')
+                        || t.ends_with('/')
+                        || t.chars().any(char::is_control)
+                    {
+                        return Err(MobileError::Codec("invalid default_home".to_owned()));
+                    }
+                    if matches!(
+                        self.secrets.scan(t.as_bytes()),
+                        ScrubStatus::SecretFound { .. }
+                    ) {
+                        return Err(MobileError::Codec(
+                            "secret detected in default_home".to_owned(),
+                        ));
+                    }
+                    next.default_home = Some(t.to_owned());
+                }
+            }
+        }
+        let is_valid_dir = |raw: &str| {
+            let b = raw.as_bytes();
+            !b.is_empty()
+                && b.len() <= 64
+                && b[0].is_ascii_alphanumeric()
+                && b[1..]
+                    .iter()
+                    .all(|c| c.is_ascii_alphanumeric() || *c == b'-' || *c == b'_')
+        };
+        if let Some(pd) = pages_dir {
+            let t = pd.trim();
+            if !is_valid_dir(t) {
+                return Err(MobileError::Codec("invalid pages_dir segment".to_owned()));
+            }
+            next.pages_dir = t.to_owned();
+        }
+        if let Some(jd) = journals_dir {
+            let t = jd.trim();
+            if !is_valid_dir(t) {
+                return Err(MobileError::Codec(
+                    "invalid journals_dir segment".to_owned(),
+                ));
+            }
+            next.journals_dir = t.to_owned();
+        }
+        self.settings = next;
+        self.graph_rev = self.graph_rev.saturating_add(1);
+        Ok(&self.settings)
     }
 
     /// Returns the number of cached pages.
@@ -1389,5 +1506,39 @@ mod tests {
                 .page_blocks("plan")
                 .is_some_and(|b| !b[0].contains("owner::"))
         );
+    }
+
+    #[test]
+    fn mobile_outliner_settings_update_validates_and_blocks_secrets() {
+        let mut store = MobileOutlinerStore::new();
+        assert!(
+            store
+                .update_settings(Some("rst"), None, None, None, None)
+                .is_err()
+        );
+        assert!(
+            store
+                .update_settings(
+                    None,
+                    None,
+                    Some(Some("ghp_123456789012345678901234567890123456")),
+                    None,
+                    None
+                )
+                .is_err()
+        );
+        let updated = store.update_settings(
+            Some("org"),
+            Some("now"),
+            Some(Some("Home")),
+            Some("notes"),
+            Some("daily"),
+        );
+        assert!(updated.is_ok());
+        assert_eq!(store.settings().preferred_format, "org");
+        assert!(store.settings().preferred_workflow_later);
+        assert_eq!(store.settings().default_home.as_deref(), Some("Home"));
+        assert_eq!(store.settings().pages_dir, "notes");
+        assert_eq!(store.settings().journals_dir, "daily");
     }
 }
