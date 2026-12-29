@@ -198,6 +198,15 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "pop_last_cursor" => Some("editor.pop_last_cursor"),
         "copy_filename" => Some("file.copy_filename"),
         "copy_relative_path" => Some("file.copy_relative_path"),
+        "permute_lines_shuffle" => Some("editor.shuffle_lines"),
+        "expand_selection_to_word" => Some("editor.expand_selection_to_word"),
+        "expand_selection_to_brackets" => Some("editor.expand_selection_to_brackets"),
+        "encode_base64" => Some("editor.encode_base64"),
+        "decode_base64" => Some("editor.decode_base64"),
+        "url_encode" => Some("editor.url_encode"),
+        "url_decode" => Some("editor.url_decode"),
+        "html_encode" => Some("editor.html_encode"),
+        "html_decode" => Some("editor.html_decode"),
         _ => None,
     }
 }
@@ -369,6 +378,15 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.pop_last_cursor"
             | "file.copy_filename"
             | "file.copy_relative_path"
+            | "editor.shuffle_lines"
+            | "editor.expand_selection_to_word"
+            | "editor.expand_selection_to_brackets"
+            | "editor.encode_base64"
+            | "editor.decode_base64"
+            | "editor.url_encode"
+            | "editor.url_decode"
+            | "editor.html_encode"
+            | "editor.html_decode"
     )
 }
 
@@ -2741,5 +2759,40 @@ command = "editor.add_next_match"
             .unwrap_or_else(|e| panic!("bounded macro failed: {e}"));
         assert_eq!(bounded.steps.len(), 1);
         assert_eq!(bounded_rep.skipped_commands, vec!["insert"]);
+    }
+
+    #[test]
+    fn wave5u_shuffle_expand_word_brackets_and_codec_mappings() {
+        let cases = [
+            ("permute_lines_shuffle", "editor.shuffle_lines"),
+            (
+                "expand_selection_to_word",
+                "editor.expand_selection_to_word",
+            ),
+            (
+                "expand_selection_to_brackets",
+                "editor.expand_selection_to_brackets",
+            ),
+            ("encode_base64", "editor.encode_base64"),
+            ("decode_base64", "editor.decode_base64"),
+            ("url_encode", "editor.url_encode"),
+            ("url_decode", "editor.url_decode"),
+            ("html_encode", "editor.html_encode"),
+            ("html_decode", "editor.html_decode"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+        let raw = r#"[
+            { "keys": ["alt+a"], "command": "encode_base64" },
+            { "keys": ["escape"], "command": "html_encode" },
+            { "keys": ["super+shift+e"], "command": "encode_base64" }
+        ]"#;
+        let (rules, report) =
+            import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].command_id, "editor.encode_base64");
+        assert_eq!(report.blocked_safety_chords.len(), 2);
     }
 }

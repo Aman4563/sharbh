@@ -1663,6 +1663,57 @@ impl MultiCursorState {
         Ok(self.selections != before_sels || self.primary != before_primary)
     }
 
+    /// Expands every selection to its enclosing word (or contiguous punctuation run if non-word).
+    pub fn expand_selection_to_word(&mut self, buf: &RopeBuffer) -> Result<bool, BufferError> {
+        let total = buf.len_chars().0 as usize;
+        if total == 0 {
+            return Ok(false);
+        }
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+        let mut next = Vec::with_capacity(self.selections.len());
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let mut ws = (sc.0 as usize).min(total);
+            let mut we = (ec.0 as usize).min(total);
+            if ws == we {
+                let adj_word = (ws > 0 && is_word_char(buf.rope.char(ws - 1)))
+                    || (we < total && is_word_char(buf.rope.char(we)));
+                if adj_word {
+                    while ws > 0 && is_word_char(buf.rope.char(ws - 1)) {
+                        ws -= 1;
+                    }
+                    while we < total && is_word_char(buf.rope.char(we)) {
+                        we += 1;
+                    }
+                } else {
+                    let is_punct = |c: char| !is_word_char(c) && !c.is_whitespace();
+                    while ws > 0 && is_punct(buf.rope.char(ws - 1)) {
+                        ws -= 1;
+                    }
+                    while we < total && is_punct(buf.rope.char(we)) {
+                        we += 1;
+                    }
+                }
+            } else {
+                while ws > 0 && is_word_char(buf.rope.char(ws - 1)) {
+                    ws -= 1;
+                }
+                while we < total && is_word_char(buf.rope.char(we)) {
+                    we += 1;
+                }
+            }
+            next.push(CursorSelection {
+                anchor: CharOffset(ws as u64),
+                head: CharOffset(we as u64),
+                preferred_col: None,
+            });
+        }
+        self.selections = next;
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(self.selections != before_sels || self.primary != before_primary)
+    }
+
     /// Replaces each selection (in ascending document order) with `start + i * step`.
     pub fn build_insert_sequence_edits(
         &self,
@@ -2636,6 +2687,73 @@ impl MultiCursorState {
             let eb = buf.char_to_byte(CharOffset(ec))?;
             let original = buf.slice_utf8(sb..eb)?;
             let transformed = transform_case_str(&original, kind);
+            if transformed != original {
+                let rep_chars = transformed.chars().count() as i128;
+                let diff = rep_chars - ec.saturating_sub(sc) as i128;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement: transformed,
+                });
+                if diff != 0 {
+                    shifts.push((sc, ec, diff));
+                }
+            }
+        }
+        let after = self.shift_selections(&shifts);
+        Ok((edits, after))
+    }
+
+    /// Applies a pure-Rust text codec across every selection (or word under caret when empty).
+    ///
+    /// Invalid decode targets are skipped without error or mutation.
+    pub fn build_text_codec_edits(
+        &self,
+        buf: &RopeBuffer,
+        op: TextCodecOp,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let mut ranges: Vec<(u64, u64)> = Vec::with_capacity(self.selections.len());
+        let total = buf.len_chars().0 as usize;
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let (s, e) = if sc != ec {
+                (sc.0, ec.0)
+            } else {
+                let idx = (sc.0 as usize).min(total);
+                let mut ws = idx;
+                while ws > 0 && is_word_char(buf.rope.char(ws - 1)) {
+                    ws -= 1;
+                }
+                let mut we = idx;
+                while we < total && is_word_char(buf.rope.char(we)) {
+                    we += 1;
+                }
+                if ws == we {
+                    continue;
+                }
+                (ws as u64, we as u64)
+            };
+            ranges.push((s, e));
+        }
+        ranges.sort_unstable();
+        let mut deduped: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
+        for (s, e) in ranges {
+            if let Some(prev) = deduped.last_mut()
+                && s <= prev.1
+            {
+                prev.1 = prev.1.max(e);
+            } else {
+                deduped.push((s, e));
+            }
+        }
+        let mut edits = Vec::new();
+        let mut shifts = Vec::new();
+        for (sc, ec) in deduped {
+            let sb = buf.char_to_byte(CharOffset(sc))?;
+            let eb = buf.char_to_byte(CharOffset(ec))?;
+            let original = buf.slice_utf8(sb..eb)?;
+            let Some(transformed) = apply_text_codec(&original, op) else {
+                continue;
+            };
             if transformed != original {
                 let rep_chars = transformed.chars().count() as i128;
                 let diff = rep_chars - ec.saturating_sub(sc) as i128;
@@ -4794,6 +4912,221 @@ pub enum LinePermuteOp {
     SortNatural,
     CollapseBlank,
     SortLength,
+    Shuffle,
+}
+
+/// Pure-Rust text encoding/decoding operations supported by [`apply_text_codec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextCodecOp {
+    Base64Encode,
+    Base64Decode,
+    UrlEncode,
+    UrlDecode,
+    HtmlEncode,
+    HtmlDecode,
+}
+
+const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64_decode_val(b: u8) -> Option<u8> {
+    match b {
+        b'A'..=b'Z' => Some(b - b'A'),
+        b'a'..=b'z' => Some(b - b'a' + 26),
+        b'0'..=b'9' => Some(b - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn encode_base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = u32::from(chunk.get(1).copied().unwrap_or(0));
+        let b2 = u32::from(chunk.get(2).copied().unwrap_or(0));
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(BASE64_TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(BASE64_TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        if chunk.len() >= 2 {
+            out.push(BASE64_TABLE[((triple >> 6) & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() == 3 {
+            out.push(BASE64_TABLE[(triple & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn decode_base64_utf8(input: &str) -> Option<String> {
+    let filtered: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if filtered.is_empty() {
+        return Some(String::new());
+    }
+    if filtered.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity((filtered.len() / 4) * 3);
+    let total_chunks = filtered.len() / 4;
+    for (ci, chunk) in filtered.as_chunks::<4>().0.iter().enumerate() {
+        let is_last = ci + 1 == total_chunks;
+        let v0 = base64_decode_val(chunk[0])?;
+        let v1 = base64_decode_val(chunk[1])?;
+        let pad2 = chunk[2] == b'=';
+        let pad3 = chunk[3] == b'=';
+        if (pad2 || pad3) && !is_last {
+            return None;
+        }
+        if pad2 && !pad3 {
+            return None;
+        }
+        let v2 = if pad2 {
+            0
+        } else {
+            base64_decode_val(chunk[2])?
+        };
+        let v3 = if pad3 {
+            0
+        } else {
+            base64_decode_val(chunk[3])?
+        };
+        let triple =
+            (u32::from(v0) << 18) | (u32::from(v1) << 12) | (u32::from(v2) << 6) | u32::from(v3);
+        out.push(((triple >> 16) & 0xFF) as u8);
+        if !pad2 {
+            out.push(((triple >> 8) & 0xFF) as u8);
+        }
+        if !pad3 {
+            out.push((triple & 0xFF) as u8);
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn encode_url(input: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0F) as usize] as char);
+        }
+    }
+    out
+}
+
+fn decode_url_utf8(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = hex_nibble(bytes[i + 1])?;
+            let lo = hex_nibble(bytes[i + 2])?;
+            out.push((hi << 4) | lo);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn encode_html(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for c in input.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn decode_html(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'&' {
+            let max_end = (i + 14).min(bytes.len());
+            if let Some(rel_semi) = bytes[i + 1..max_end].iter().position(|&b| b == b';') {
+                let entity = &input[i + 1..i + 1 + rel_semi];
+                let decoded = match entity {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    "nbsp" => Some('\u{00A0}'),
+                    s if s.starts_with("#x") || s.starts_with("#X") => {
+                        u32::from_str_radix(&s[2..], 16)
+                            .ok()
+                            .and_then(char::from_u32)
+                    }
+                    s if s.starts_with('#') => s[1..].parse::<u32>().ok().and_then(char::from_u32),
+                    _ => None,
+                };
+                if let Some(ch) = decoded {
+                    out.push(ch);
+                    i += rel_semi + 2;
+                    continue;
+                }
+            }
+        }
+        let Some(ch) = input[i..].chars().next() else {
+            break;
+        };
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Applies a pure-Rust Base64, URL, or HTML encode/decode transformation.
+///
+/// Returns `None` for invalid Base64 or URL decode inputs (or non-UTF-8 output).
+pub fn apply_text_codec(input: &str, op: TextCodecOp) -> Option<String> {
+    match op {
+        TextCodecOp::Base64Encode => Some(encode_base64(input.as_bytes())),
+        TextCodecOp::Base64Decode => decode_base64_utf8(input),
+        TextCodecOp::UrlEncode => Some(encode_url(input)),
+        TextCodecOp::UrlDecode => decode_url_utf8(input),
+        TextCodecOp::HtmlEncode => Some(encode_html(input)),
+        TextCodecOp::HtmlDecode => Some(decode_html(input)),
+    }
+}
+
+fn splitmix64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
 const MAX_ARITH_DEPTH: usize = 32;
@@ -5266,6 +5599,29 @@ pub fn permute_lines_edits(
                     .cmp(&b.chars().count())
                     .then_with(|| a.cmp(b))
             });
+        }
+        LinePermuteOp::Shuffle => {
+            if lines.len() >= 2 {
+                let original = lines.clone();
+                let mut seed: u64 = 0xCBF2_9CE4_8422_2325;
+                seed ^= lines.len() as u64;
+                seed = seed.wrapping_mul(0x0100_0000_01B3);
+                for line in &lines {
+                    for &b in line.as_bytes() {
+                        seed ^= u64::from(b);
+                        seed = seed.wrapping_mul(0x0100_0000_01B3);
+                    }
+                    seed ^= 0xFF;
+                    seed = seed.wrapping_mul(0x0100_0000_01B3);
+                }
+                for i in (1..lines.len()).rev() {
+                    let j = (splitmix64(&mut seed) as usize) % (i + 1);
+                    lines.swap(i, j);
+                }
+                if lines == original && lines.iter().any(|l| *l != lines[0]) {
+                    lines.rotate_left(1);
+                }
+            }
         }
     }
     let mut out = lines.join("\n");
@@ -7032,6 +7388,120 @@ mod wave5h_tests {
             tbuf.slice_utf8(ByteOffset(0)..tbuf.len_bytes())?,
             "alpha  \nbeta\ngamma\n"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn wave5u_shuffle_text_codecs_and_expand_to_word() -> Result<(), BufferError> {
+        // 1. Shuffle lines: preserves multiset & trailing newline, visibly permutes distinct lines.
+        let mut sbuf = RopeBuffer::from_str("alpha\nbeta\ngamma\ndelta\n");
+        let sedits = permute_lines_edits(
+            &sbuf,
+            ByteOffset(0)..sbuf.len_bytes(),
+            LinePermuteOp::Shuffle,
+        )?;
+        sbuf.apply_batch(sbuf.rev(), &sedits)?;
+        let shuffled = sbuf.slice_utf8(ByteOffset(0)..sbuf.len_bytes())?;
+        assert!(shuffled.ends_with('\n'));
+        assert_ne!(shuffled, "alpha\nbeta\ngamma\ndelta\n");
+        let mut sorted: Vec<&str> = shuffled.lines().collect();
+        sorted.sort_unstable();
+        assert_eq!(sorted, vec!["alpha", "beta", "delta", "gamma"]);
+
+        // Single-line and identical-line shuffle are no-op safe.
+        let single = RopeBuffer::from_str("solo");
+        let se1 = permute_lines_edits(
+            &single,
+            ByteOffset(0)..single.len_bytes(),
+            LinePermuteOp::Shuffle,
+        )?;
+        assert_eq!(se1[0].replacement, "solo");
+        let same = RopeBuffer::from_str("dup\ndup\n");
+        let se2 = permute_lines_edits(
+            &same,
+            ByteOffset(0)..same.len_bytes(),
+            LinePermuteOp::Shuffle,
+        )?;
+        assert_eq!(se2[0].replacement, "dup\ndup\n");
+
+        // 2. Base64, URL, HTML encode/decode round-trips including UTF-8.
+        let sample = "café & <tag> \"hi\" 'x'";
+        let b64 = apply_text_codec(sample, TextCodecOp::Base64Encode)
+            .unwrap_or_else(|| panic!("b64 encode"));
+        assert_eq!(
+            apply_text_codec(&b64, TextCodecOp::Base64Decode).as_deref(),
+            Some(sample)
+        );
+        assert_eq!(
+            apply_text_codec("   \n", TextCodecOp::Base64Decode).as_deref(),
+            Some("")
+        );
+        assert_eq!(apply_text_codec("abc", TextCodecOp::Base64Decode), None);
+        assert_eq!(apply_text_codec("a=bc", TextCodecOp::Base64Decode), None);
+        assert_eq!(apply_text_codec("////", TextCodecOp::Base64Decode), None);
+
+        let url = apply_text_codec(sample, TextCodecOp::UrlEncode)
+            .unwrap_or_else(|| panic!("url encode"));
+        assert_eq!(
+            apply_text_codec(&url, TextCodecOp::UrlDecode).as_deref(),
+            Some(sample)
+        );
+        assert_eq!(apply_text_codec("%ZZ", TextCodecOp::UrlDecode), None);
+        assert_eq!(apply_text_codec("abc%", TextCodecOp::UrlDecode), None);
+
+        let html = apply_text_codec(sample, TextCodecOp::HtmlEncode)
+            .unwrap_or_else(|| panic!("html encode"));
+        assert_eq!(html, "café &amp; &lt;tag&gt; &quot;hi&quot; &#39;x&#39;");
+        assert_eq!(
+            apply_text_codec(&html, TextCodecOp::HtmlDecode).as_deref(),
+            Some(sample)
+        );
+        assert_eq!(
+            apply_text_codec("&#x41;&#66;&unknown;&apos;", TextCodecOp::HtmlDecode).as_deref(),
+            Some("AB&unknown;'")
+        );
+
+        // 3. Multi-cursor text codec edits + invalid decode skip.
+        let mut cbuf = RopeBuffer::from_str("hi bad! ok");
+        let mut ccur = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(2),
+            preferred_col: None,
+        });
+        ccur.add_cursor(CursorSelection {
+            anchor: CharOffset(8),
+            head: CharOffset(10),
+            preferred_col: None,
+        });
+        let (cedits, _) = ccur.build_text_codec_edits(&cbuf, TextCodecOp::Base64Encode)?;
+        cbuf.apply_batch(cbuf.rev(), &cedits)?;
+        assert_eq!(
+            cbuf.slice_utf8(ByteOffset(0)..cbuf.len_bytes())?,
+            "aGk= bad! b2s="
+        );
+        let inv_buf = RopeBuffer::from_str("%%%");
+        let inv_cur = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(3),
+            preferred_col: None,
+        });
+        let (inv_edits, _) = inv_cur.build_text_codec_edits(&inv_buf, TextCodecOp::UrlDecode)?;
+        assert!(inv_edits.is_empty());
+
+        // 4. Expand selection to word (single + multi-cursor).
+        let wbuf = RopeBuffer::from_str("hello world_2 foo");
+        let mut wcur = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        wcur.add_cursor(CursorSelection::caret(CharOffset(6)));
+        assert!(wcur.expand_selection_to_word(&wbuf)?);
+        let sels: Vec<(u64, u64)> = wcur
+            .selections
+            .iter()
+            .map(|s| {
+                let (a, b) = s.ordered();
+                (a.0, b.0)
+            })
+            .collect();
+        assert_eq!(sels, vec![(0, 5), (6, 13)]);
         Ok(())
     }
 }
