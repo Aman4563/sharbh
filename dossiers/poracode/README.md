@@ -206,7 +206,7 @@ flowchart LR
 
 * **Pure-Rust unified stack (`srx-kit`, `srx-ui`, `srx-pty`, `srxd`):** Eliminates Electron, Monaco, Bun/Node.js, and helper sprawl under `Apache-2.0` (`ADR-0006`).
 * **True E2EE remote access (`srx-collab`, `iroh`):** Removes the relay TLS-termination trust gap (`T7`).
-* **Policy-gated app-control MCP (`srx-mcp::app_control`, `srx mcp app-control`):** Connects to live `srxd` Unix-socket RPC with fail-closed `plan` and `airgap` defaults.
+* **Policy-gated app-control MCP (`srx-mcp::app_control`, `srx mcp app-control`):** Connects to live `srxd` RPC with `plan` and `airgap` defaults. Exposes thread handoff and checkpoint rollback tools with shared-checkout guards.
 * **Fail-closed remote leases (`srx-remote::forward`, `srx-relay::sni`):** Persists redacted `0600` `FF-003` leases via `forward-check`, `forward-list`, and `forward-revoke`. Validates via `srx relay preview-check`; `srx-relay serve --preview-state-dir --preview-reload-ms` updates routes live.
 * **Transactional SSH env sync (`srx-remote::env_sync`):** Persists `0600` snapshots, diffs, and validates SSH environment changes via `srx machine env-sync`. Operators audit or remove targets via `env-list` and `env-clear`.
 * **Parallel blind-oracle experiments (`srx-kernel::experiment`, `srx-oracle::experiment`):** Evaluates isolated candidate worktree arms in parallel via `srx verify experiment`.
