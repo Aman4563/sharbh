@@ -994,3 +994,108 @@ fn m3b_batch7_swatch_calendar_drawer_kanban_and_terminal() {
     term.clear();
     assert!(term.lines().is_empty());
 }
+
+#[test]
+fn m3b_batch8_hotkey_rating_time_chart_and_notifications() {
+    use srx_kit::{
+        ChartBar, HotkeyRecorderModel, KeyBinding, MAX_CHART_BARS, MAX_RATING_STARS,
+        MetricBarChartModel, NotificationCenterModel, NotificationEntry, RatingControlModel,
+        TimeFieldSegment, TimeInputModel, TimeValue, ToastSeverity,
+    };
+
+    // HotkeyRecorder: format_chord, recording/cancel/record, empty reject, allow_clear/disabled, scrub.
+    let mut rec = HotkeyRecorderModel::new(
+        59,
+        "Palette",
+        Some(KeyBinding::new(true, false, true, false, "p\x1b[31m")),
+    );
+    assert_eq!(rec.display_chord(), "Ctrl+Shift+p");
+    assert!(rec.begin_recording());
+    assert_eq!(rec.display_chord(), "[Press keys...]");
+    assert!(!rec.record_binding(KeyBinding::new(false, false, false, false, "   ")));
+    assert!(rec.is_recording());
+    assert!(rec.cancel_recording());
+    assert!(!rec.is_recording());
+    assert!(rec.record_binding(KeyBinding::new(true, false, false, false, "K")));
+    assert_eq!(rec.display_chord(), "Ctrl+K");
+    assert!(rec.clear_binding());
+    assert_eq!(rec.display_chord(), "[Unbound]");
+    let mut rec_locked = HotkeyRecorderModel::new(
+        60,
+        "Locked",
+        Some(KeyBinding::new(true, false, false, false, "Q")),
+    )
+    .with_allow_clear(false)
+    .with_disabled(true);
+    assert!(!rec_locked.clear_binding());
+    assert!(!rec_locked.begin_recording());
+
+    // RatingControl: clamp, format_stars, allow_clear=false floor, read_only/disabled guards.
+    let rate = RatingControlModel::new(61, "Trust", 20, 15);
+    assert_eq!(rate.max_stars(), MAX_RATING_STARS);
+    assert_eq!(rate.value(), MAX_RATING_STARS);
+    let mut r5 = RatingControlModel::new(62, "Score", 5, 0).with_allow_clear(false);
+    assert_eq!(r5.value(), 1);
+    assert!(!r5.set_value(0));
+    assert_eq!(r5.format_stars(), "[*][ ][ ][ ][ ] (1/5)");
+    assert!(r5.jump_max());
+    assert_eq!(r5.format_stars(), "[*][*][*][*][*] (5/5)");
+    let mut r_ro = RatingControlModel::new(63, "RO", 5, 3).with_read_only(true);
+    assert!(!r_ro.step(1));
+    let r_dis = RatingControlModel::new(64, "Dis", 3, 2).with_disabled(true);
+    assert_eq!(r_dis.format_stars(), "[-][-][-] (2/3)");
+
+    // TimeInput: clamp, 24h/12h formatting, wraparound, hidden-seconds fallback.
+    let t0 = TimeValue::new(99, 99, 99);
+    assert_eq!(t0.format_24h(true), "23:59:59");
+    assert_eq!(TimeValue::new(0, 5, 0).format_12h(false), "12:05 AM");
+    assert_eq!(TimeValue::new(13, 5, 9).format_12h(true), "01:05:09 PM");
+    let mut time = TimeInputModel::new(65, "Cutoff", TimeValue::new(23, 0, 59));
+    assert!(time.step_segment(1));
+    assert_eq!(time.value().hour, 0);
+    assert!(time.set_segment(TimeFieldSegment::Minute));
+    assert!(time.step_segment(-1));
+    assert_eq!(time.value().minute, 59);
+    let time_no_sec = TimeInputModel::new(66, "HHMM", TimeValue::new(9, 30, 0)).with_seconds(false);
+    assert_eq!(time_no_sec.format_display(), "09:30");
+
+    // MetricBarChart: bar cap, max_value=0 fail-closed, u128 ratio safety, navigation.
+    let bars: Vec<ChartBar> = (0..(MAX_CHART_BARS + 5))
+        .map(|i| {
+            ChartBar::new(
+                i as u64 + 1,
+                format!("B{i}"),
+                (i as u64) * 10,
+                ToastSeverity::Info,
+            )
+        })
+        .collect();
+    let mut chart = MetricBarChartModel::new(67, "Latency", bars)
+        .with_unit("us")
+        .with_max_value(0);
+    assert_eq!(chart.bars().len(), MAX_CHART_BARS);
+    assert_eq!(chart.effective_max_value(), 1);
+    assert_eq!(chart.bar_ratio_bps(u64::MAX), 10_000);
+    assert!(chart.jump_last());
+    assert_eq!(chart.active_index(), MAX_CHART_BARS - 1);
+    assert!(chart.jump_first());
+    assert_eq!(chart.active_index(), 0);
+
+    // NotificationCenter: eviction + O(1) unread_count, mark_read, mark_all_read, filter, dismiss.
+    let mut inbox = NotificationCenterModel::new(68, "Alerts").with_max_entries(3);
+    inbox.push(NotificationEntry::new(1, ToastSeverity::Info, "A", "1", 10));
+    inbox.push(NotificationEntry::new(2, ToastSeverity::Warn, "B", "2", 20).with_read(true));
+    inbox.push(NotificationEntry::new(3, ToastSeverity::Fail, "C", "3", 30));
+    assert_eq!(inbox.unread_count(), 2);
+    inbox.push(NotificationEntry::new(4, ToastSeverity::Pass, "D", "4", 40));
+    assert_eq!(inbox.entries().len(), 3);
+    assert_eq!(inbox.unread_count(), 2);
+    assert!(inbox.mark_read(3));
+    assert_eq!(inbox.unread_count(), 1);
+    inbox.set_unread_only(true);
+    assert_eq!(inbox.visible_count(), 1);
+    assert!(inbox.dismiss_active());
+    assert_eq!(inbox.unread_count(), 0);
+    inbox.mark_all_read();
+    assert_eq!(inbox.unread_count(), 0);
+}

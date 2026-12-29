@@ -18,6 +18,8 @@ pub mod catalog_batch6;
 pub mod catalog_batch6_composites;
 pub mod catalog_batch7;
 pub mod catalog_batch7_composites;
+pub mod catalog_batch8;
+pub mod catalog_batch8_composites;
 pub mod components;
 pub mod composites;
 pub mod controls;
@@ -131,6 +133,15 @@ pub use catalog_batch7_composites::{
     MAX_DRAWER_LINES, MAX_DRAWER_TEXT_BYTES, MAX_KANBAN_CARDS, MAX_KANBAN_COLUMNS,
     MAX_KANBAN_TEXT_BYTES, MAX_TERMINAL_LINE_BYTES, MAX_TERMINAL_LINES, TerminalLine,
     TerminalLineKind, TerminalPaneModel,
+};
+pub use catalog_batch8::{
+    HotkeyRecorderModel, KeyBinding, MAX_HOTKEY_LABEL_BYTES, MAX_RATING_LABEL_BYTES,
+    MAX_RATING_STARS, MAX_TIME_LABEL_BYTES, RatingControlModel, TimeFieldSegment, TimeInputModel,
+    TimeValue,
+};
+pub use catalog_batch8_composites::{
+    ChartBar, MAX_CHART_BARS, MAX_CHART_LABEL_BYTES, MAX_NOTIFICATION_TEXT_BYTES,
+    MAX_NOTIFICATIONS, MetricBarChartModel, NotificationCenterModel, NotificationEntry,
 };
 pub use components::{
     APPROVAL_ESC_HINT, DRAG_DEADZONE_PX, EscOutcome, EscPrecedence, FocusModality, LocalEditGuard,

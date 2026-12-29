@@ -443,4 +443,44 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
         "srx doctor",
     ));
     let _ = render_terminal_pane("test-terminal", &term, 4, &style);
+
+    use srx_kit::{
+        ChartBar, HotkeyRecorderModel, KeyBinding, MetricBarChartModel, NotificationCenterModel,
+        NotificationEntry, RatingControlModel, TimeInputModel, TimeValue,
+    };
+    use srx_ui::gpui::widgets::{
+        render_hotkey_recorder, render_metric_bar_chart, render_notification_center,
+        render_rating_control, render_time_input,
+    };
+
+    let recorder = HotkeyRecorderModel::new(
+        40,
+        "Palette",
+        Some(KeyBinding::new(true, false, true, false, "P")),
+    );
+    let _ = render_hotkey_recorder("test-hotkey", &recorder, &style);
+
+    let rating = RatingControlModel::new(41, "Trust", 5, 4);
+    let _ = render_rating_control("test-rating", &rating, &style);
+
+    let time = TimeInputModel::new(42, "Cutoff", TimeValue::new(14, 30, 0));
+    let _ = render_time_input("test-time", &time, &style);
+
+    let chart = MetricBarChartModel::new(
+        43,
+        "Latency",
+        vec![ChartBar::new(1, "Layout", 420, ToastSeverity::Pass)],
+    )
+    .with_unit("us");
+    let _ = render_metric_bar_chart("test-chart", &chart, 4, &style);
+
+    let mut inbox = NotificationCenterModel::new(44, "Alerts");
+    inbox.push(NotificationEntry::new(
+        1,
+        ToastSeverity::Info,
+        "Ready",
+        "All checks passed.",
+        0,
+    ));
+    let _ = render_notification_center("test-inbox", &inbox, 4, &style);
 }

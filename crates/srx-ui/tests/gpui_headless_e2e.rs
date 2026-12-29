@@ -4507,3 +4507,102 @@ fn wave17_composer_slash_mentions_dx_tip_and_pairing_qr_headless_e2e() {
         assert_eq!(v.status_message, status_before);
     });
 }
+
+#[test]
+fn prangri_m3b_batch8_presenters_render_in_settings() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+    let assert_horiz_contained = |inner: Bounds<Pixels>, outer: Bounds<Pixels>, label: &str| {
+        let inner_right = inner.origin.x + inner.size.width;
+        let outer_right = outer.origin.x + outer.size.width;
+        assert!(
+            inner.origin.x + eps >= outer.origin.x && inner_right <= outer_right + eps,
+            "{label} must fit horizontally within settings-card (eps={eps:?}): inner={inner:?} outer={outer:?}"
+        );
+    };
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    // Keybindings: HotkeyRecorder
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Keybindings);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card keybindings",
+    );
+    let hotkey = must_some(
+        vcx.debug_bounds("hotkey-recorder:keybindings-capture"),
+        "hotkey-recorder:keybindings-capture",
+    );
+    assert_non_zero_bounds(hotkey, "hotkey-recorder:keybindings-capture");
+    assert_horiz_contained(hotkey, card, "hotkey-recorder:keybindings-capture");
+
+    // Plugins: RatingControl
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Plugins);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card plugins");
+    let rating = must_some(
+        vcx.debug_bounds("rating-control:plugins-trust-score"),
+        "rating-control:plugins-trust-score",
+    );
+    assert_non_zero_bounds(rating, "rating-control:plugins-trust-score");
+    assert_horiz_contained(rating, card, "rating-control:plugins-trust-score");
+
+    // Pairing: TimeInput
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Pairing);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card pairing");
+    let time = must_some(
+        vcx.debug_bounds("time-input:pairing-window-cutoff"),
+        "time-input:pairing-window-cutoff",
+    );
+    assert_non_zero_bounds(time, "time-input:pairing-window-cutoff");
+    assert_horiz_contained(time, card, "time-input:pairing-window-cutoff");
+
+    // Diagnostics: MetricBarChart
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card diagnostics",
+    );
+    let chart = must_some(
+        vcx.debug_bounds("metric-bar-chart:diagnostics-latency-bars"),
+        "metric-bar-chart:diagnostics-latency-bars",
+    );
+    assert_non_zero_bounds(chart, "metric-bar-chart:diagnostics-latency-bars");
+    assert_horiz_contained(chart, card, "metric-bar-chart:diagnostics-latency-bars");
+
+    // Report: NotificationCenter
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Report);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card report");
+    let inbox = must_some(
+        vcx.debug_bounds("notification-center:report-alerts-inbox"),
+        "notification-center:report-alerts-inbox",
+    );
+    assert_non_zero_bounds(inbox, "notification-center:report-alerts-inbox");
+    assert_horiz_contained(inbox, card, "notification-center:report-alerts-inbox");
+}

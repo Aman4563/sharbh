@@ -7,6 +7,7 @@ pub mod catalog_batch4;
 pub mod catalog_batch5;
 pub mod catalog_batch6;
 pub mod catalog_batch7;
+pub mod catalog_batch8;
 pub mod composites;
 pub mod controls;
 pub mod input;
@@ -45,6 +46,11 @@ pub use catalog_batch7::{
     render_calendar_grid, render_calendar_grid_div, render_color_swatch_picker,
     render_color_swatch_picker_div, render_drawer_sheet, render_drawer_sheet_div,
     render_kanban_board, render_kanban_board_div, render_terminal_pane, render_terminal_pane_div,
+};
+pub use catalog_batch8::{
+    render_hotkey_recorder, render_hotkey_recorder_div, render_metric_bar_chart,
+    render_metric_bar_chart_div, render_notification_center, render_notification_center_div,
+    render_rating_control, render_rating_control_div, render_time_input, render_time_input_div,
 };
 pub use composites::{
     render_select, render_status_toast_bar, render_theme_picker, render_theme_picker_div,

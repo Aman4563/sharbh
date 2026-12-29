@@ -2205,6 +2205,19 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let cutoff = srx_kit::TimeInputModel::new(
+                            40,
+                            "Pairing Window Cutoff",
+                            srx_kit::TimeValue::new(14, 30, 0),
+                        )
+                        .with_disabled(kiosk);
+                        crate::gpui::widgets::render_time_input_div(
+                            "pairing-window-cutoff",
+                            &cutoff,
+                            &ctrl_style,
+                        )
+                    }))
                     .when(!kiosk, |el| {
                         let pair_qr_uri = view.oc.last_pair_qr_uri.clone();
                         el.child(
@@ -2426,6 +2439,16 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let trust_rating =
+                            srx_kit::RatingControlModel::new(39, "Publisher Trust Score", 5, 4)
+                                .with_read_only(kiosk);
+                        crate::gpui::widgets::render_rating_control_div(
+                            "plugins-trust-score",
+                            &trust_rating,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(
                         div()
                             .id("set-open-plugins-inspector")
@@ -2541,6 +2564,19 @@ pub fn render_settings(
                         crate::gpui::widgets::render_search_filter_bar_div(
                             "keybindings-search",
                             &search_bar,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let recorder = srx_kit::HotkeyRecorderModel::new(
+                            38,
+                            "Quick Palette Chord",
+                            Some(srx_kit::KeyBinding::new(true, false, true, false, "P")),
+                        )
+                        .with_disabled(kiosk);
+                        crate::gpui::widgets::render_hotkey_recorder_div(
+                            "keybindings-capture",
+                            &recorder,
                             &ctrl_style,
                         )
                     }))
@@ -3175,6 +3211,39 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let chart = srx_kit::MetricBarChartModel::new(
+                            41,
+                            "Subsystem Latency",
+                            vec![
+                                srx_kit::ChartBar::new(
+                                    1,
+                                    "Layout",
+                                    420,
+                                    srx_kit::ToastSeverity::Pass,
+                                ),
+                                srx_kit::ChartBar::new(
+                                    2,
+                                    "Shaping",
+                                    780,
+                                    srx_kit::ToastSeverity::Info,
+                                ),
+                                srx_kit::ChartBar::new(
+                                    3,
+                                    "Submit",
+                                    1_120,
+                                    srx_kit::ToastSeverity::Warn,
+                                ),
+                            ],
+                        )
+                        .with_unit("us");
+                        crate::gpui::widgets::render_metric_bar_chart_div(
+                            "diagnostics-latency-bars",
+                            &chart,
+                            4,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(
                         div()
                             .flex()
@@ -3348,6 +3417,32 @@ pub fn render_settings(
                             &drawer,
                             4,
                             view.approval_capsule_open,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let mut inbox = srx_kit::NotificationCenterModel::new(42, "System Alerts");
+                        inbox.push(srx_kit::NotificationEntry::new(
+                            1,
+                            srx_kit::ToastSeverity::Pass,
+                            "Bundle Ready",
+                            "Redacted report archive verified.",
+                            10,
+                        ));
+                        inbox.push(
+                            srx_kit::NotificationEntry::new(
+                                2,
+                                srx_kit::ToastSeverity::Info,
+                                "Local Only",
+                                "Zero telemetry leaves this device.",
+                                20,
+                            )
+                            .with_read(true),
+                        );
+                        crate::gpui::widgets::render_notification_center_div(
+                            "report-alerts-inbox",
+                            &inbox,
+                            4,
                             &ctrl_style,
                         )
                     }))
