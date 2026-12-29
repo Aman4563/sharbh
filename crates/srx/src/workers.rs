@@ -7,12 +7,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use srx_proto::{
     CMD_INDEX_STATUS, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS,
-    Disposition, HOLD_EXIT_CODE, IndexStatusResp, Oid, RelayProbeResp, RelayStatusResp,
-    RepoHashAlgo, SocketPlane, VerifySelfTestResp, VerifyStatusResp,
+    ContentDigest, Disposition, HOLD_EXIT_CODE, IndexStatusResp, Oid, RelayProbeResp,
+    RelayStatusResp, RepoHashAlgo, SocketPlane, VerifySelfTestResp, VerifyStatusResp,
 };
+use srx_store::KernelStore;
 use srx_vcs::{GixVcsReader, RangeScanBudget, RangeScanOutcome, VcsReader};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode};
+use uuid::Uuid;
+
+/// Maximum permitted byte size for one preventive assurance CAS evidence blob (`4 MiB`).
+pub const MAX_CAS_EVIDENCE_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Subcommand)]
 pub enum IndexAction {
@@ -110,8 +116,24 @@ pub struct VerifyGateArgs {
     pub signing_key: Option<PathBuf>,
     #[arg(long, default_value = "org-gate-1")]
     pub key_id: String,
+    /// Optional directory to emit BLAKE3-addressed evidence blobs (`0600` on Unix).
+    #[arg(long)]
+    pub cas_dir: Option<PathBuf>,
+    /// Optional state directory whose `srx-kernel.db` pins emitted CAS evidence digests.
+    #[arg(long)]
+    pub state_dir: Option<PathBuf>,
     #[arg(long)]
     pub json: bool,
+}
+
+/// Metadata for one BLAKE3-addressed evidence blob emitted by `srx verify gate --cas-dir`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CasEvidencePin {
+    pub control_id: String,
+    pub kind: String,
+    pub blake3_hex: String,
+    pub bytes: u64,
 }
 
 /// Single control evaluation entry inside [`VerifyGateReport`].
@@ -121,6 +143,8 @@ pub struct GateControlResult {
     pub control_id: String,
     pub outcome: String,
     pub detail: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_cas_blake3: Option<String>,
 }
 
 /// Structured output emitted by `srx verify gate --json`.
@@ -131,6 +155,8 @@ pub struct VerifyGateReport {
     pub disposition: Disposition,
     pub controls: Vec<GateControlResult>,
     pub exit_code: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence_cas_pins: Vec<CasEvidencePin>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1023,6 +1049,125 @@ fn check_inline_detector_liveness() -> bool {
     dup_ok && clean_ok && bidi_ok && clean_secret_ok && planted_secret_ok
 }
 
+fn is_system_root_symlink(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        matches!(path.to_str(), Some("/var" | "/tmp" | "/etc"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+pub(crate) fn validate_cas_dir_path(dir: &Path) -> Result<(), String> {
+    if dir.as_os_str().is_empty() {
+        return Err("--cas-dir path cannot be empty".to_owned());
+    }
+    let text = dir.to_string_lossy();
+    if text.chars().any(char::is_control)
+        || srx_policy::has_forbidden_unicode(&text, srx_policy::UnicodeScanMode::StrictIdentifier)
+    {
+        return Err(
+            "CAS directory path contains control, invisible, or BiDi characters".to_owned(),
+        );
+    }
+    if dir.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err("CAS directory path must not traverse '..'".to_owned());
+    }
+    for ancestor in dir.ancestors() {
+        if ancestor.as_os_str().is_empty() || is_system_root_symlink(ancestor) {
+            continue;
+        }
+        if let Ok(meta) = std::fs::symlink_metadata(ancestor) {
+            if meta.file_type().is_symlink() {
+                return Err(format!(
+                    "refusing symlink in CAS directory path: {}",
+                    ancestor.display()
+                ));
+            }
+            if ancestor == dir && !meta.file_type().is_dir() {
+                return Err("CAS directory path must be a directory".to_owned());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn ensure_private_dir(dir: &Path) -> Result<(), String> {
+    validate_cas_dir_path(dir)?;
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder
+        .create(dir)
+        .map_err(|e| format!("create directory {} failed: {e}", dir.display()))?;
+    let meta = std::fs::symlink_metadata(dir)
+        .map_err(|e| format!("stat directory {} failed: {e}", dir.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return Err("target directory must be a real non-symlink directory".to_owned());
+    }
+    Ok(())
+}
+
+fn write_cas_evidence_blob(
+    cas_dir: &Path,
+    payload: &[u8],
+) -> Result<(ContentDigest, String), String> {
+    if payload.len() > MAX_CAS_EVIDENCE_BYTES {
+        return Err(format!(
+            "CAS evidence blob exceeds {MAX_CAS_EVIDENCE_BYTES} bytes"
+        ));
+    }
+    ensure_private_dir(cas_dir)?;
+    let digest = ContentDigest::compute(payload);
+    let hex = blake3::Hash::from_bytes(digest.0).to_hex().to_string();
+    let target = cas_dir.join(&hex);
+    match std::fs::symlink_metadata(&target) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                return Err(
+                    "existing CAS evidence entry must be a regular non-symlink file".to_owned(),
+                );
+            }
+            let existing = crate::audit::read_bounded_nofollow(
+                &target,
+                MAX_CAS_EVIDENCE_BYTES as u64,
+                false,
+                "CAS evidence blob",
+            )?;
+            if ContentDigest::compute(&existing) != digest {
+                return Err(format!(
+                    "existing CAS evidence blob {hex} failed BLAKE3 integrity check"
+                ));
+            }
+            return Ok((digest, hex));
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(format!("stat CAS evidence blob failed: {err}")),
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600)
+            .custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
+    }
+    let mut file = opts
+        .open(&target)
+        .map_err(|e| format!("create CAS evidence blob failed: {e}"))?;
+    file.write_all(payload)
+        .and_then(|()| file.sync_all())
+        .map_err(|e| format!("write CAS evidence blob failed: {e}"))?;
+    Ok((digest, hex))
+}
+
 fn write_gate_bundle(
     report: &VerifyGateReport,
     out_path: &Path,
@@ -1033,12 +1178,18 @@ fn write_gate_bundle(
         .controls
         .iter()
         .map(|c| {
+            let mut assure = json!({
+                "schema_ver": 1,
+                "control_id": c.control_id,
+                "outcome": c.outcome,
+            });
+            if let Some(ref b3) = c.evidence_cas_blake3
+                && let Some(obj) = assure.as_object_mut()
+            {
+                obj.insert("evidence_cas_blake3".to_owned(), json!(b3));
+            }
             json!({
-                "srx_assure_v1": {
-                    "schema_ver": 1,
-                    "control_id": c.control_id,
-                    "outcome": c.outcome,
-                },
+                "srx_assure_v1": assure,
                 "detail": c.detail,
             })
         })
@@ -1093,6 +1244,8 @@ fn check_gate_sarif(
     args: &VerifyGateArgs,
     controls: &mut Vec<GateControlResult>,
     disposition: &mut Disposition,
+    evidence_pins: &mut Vec<CasEvidencePin>,
+    emitted_digests: &mut Vec<ContentDigest>,
 ) -> Result<(), String> {
     let Some(sarif_path) = args.sarif.as_deref() else {
         return Ok(());
@@ -1103,6 +1256,20 @@ fn check_gate_sarif(
         false,
         "--sarif",
     )?;
+    let mut evidence_cas_blake3 = None;
+    if let Some(cas_dir) = args.cas_dir.as_deref()
+        && sarif_bytes.len() <= MAX_CAS_EVIDENCE_BYTES
+    {
+        let (digest, hex) = write_cas_evidence_blob(cas_dir, &sarif_bytes)?;
+        evidence_pins.push(CasEvidencePin {
+            control_id: "SRX-ASSURE-06".to_owned(),
+            kind: "sarif_report".to_owned(),
+            blake3_hex: hex.clone(),
+            bytes: sarif_bytes.len() as u64,
+        });
+        emitted_digests.push(digest);
+        evidence_cas_blake3 = Some(hex);
+    }
     let confined =
         srx_sys::ConfinedDir::open(&args.repo).map_err(|e| format!("open repo failed: {e}"))?;
     let expected_oid = match args.tree_oid.as_deref().or(args.head.as_deref()) {
@@ -1155,6 +1322,7 @@ fn check_gate_sarif(
                 report.findings.len(),
                 report.assurance_cap
             ),
+            evidence_cas_blake3,
         }),
         Err(err) => {
             escalate_disposition(disposition, Disposition::Block);
@@ -1162,6 +1330,7 @@ fn check_gate_sarif(
                 control_id: "SRX-ASSURE-06".to_owned(),
                 outcome: "deny".to_owned(),
                 detail: err.to_string(),
+                evidence_cas_blake3,
             });
         }
     }
@@ -1173,9 +1342,11 @@ fn check_gate_wasm(
     wasm_bin_override: Option<&Path>,
     controls: &mut Vec<GateControlResult>,
     disposition: &mut Disposition,
-) {
+    evidence_pins: &mut Vec<CasEvidencePin>,
+    emitted_digests: &mut Vec<ContentDigest>,
+) -> Result<(), String> {
     if args.wasm.is_empty() {
-        return;
+        return Ok(());
     }
     let bin = wasm_bin_override.map(Path::to_path_buf).or_else(|| {
         srx_sys::resolve_helper_bin_from(
@@ -1191,8 +1362,9 @@ fn check_gate_wasm(
             control_id: "SRX-ASSURE-07".to_owned(),
             outcome: "hold".to_owned(),
             detail: "AvailabilityHold: srx-wasm binary not found".to_owned(),
+            evidence_cas_blake3: None,
         });
-        return;
+        return Ok(());
     };
     let st_out = Command::new(&wasm_bin)
         .args(["--self-test", "--json"])
@@ -1209,8 +1381,9 @@ fn check_gate_wasm(
             control_id: "SRX-ASSURE-07".to_owned(),
             outcome: "inert".to_owned(),
             detail: "UnknownReason::DetectorInert: srx-wasm self-test failed".to_owned(),
+            evidence_cas_blake3: None,
         });
-        return;
+        return Ok(());
     }
     for path in &args.wasm {
         let safe = match validate_cli_path_arg(path, "--wasm") {
@@ -1221,10 +1394,30 @@ fn check_gate_wasm(
                     control_id: "SRX-ASSURE-07".to_owned(),
                     outcome: "deny".to_owned(),
                     detail: err,
+                    evidence_cas_blake3: None,
                 });
                 continue;
             }
         };
+        let mut evidence_cas_blake3 = None;
+        if let Some(cas_dir) = args.cas_dir.as_deref()
+            && let Ok(wasm_bytes) = crate::audit::read_bounded_nofollow(
+                path,
+                MAX_CAS_EVIDENCE_BYTES as u64,
+                false,
+                "--wasm",
+            )
+        {
+            let (digest, hex) = write_cas_evidence_blob(cas_dir, &wasm_bytes)?;
+            evidence_pins.push(CasEvidencePin {
+                control_id: "SRX-ASSURE-07".to_owned(),
+                kind: "wasm_module".to_owned(),
+                blake3_hex: hex.clone(),
+                bytes: wasm_bytes.len() as u64,
+            });
+            emitted_digests.push(digest);
+            evidence_cas_blake3 = Some(hex);
+        }
         let out = Command::new(&wasm_bin)
             .args(["--validate-module", &safe, "--json"])
             .output();
@@ -1240,6 +1433,7 @@ fn check_gate_wasm(
                 control_id: "SRX-ASSURE-07".to_owned(),
                 outcome: "pass".to_owned(),
                 detail: format!("valid wasm module: {safe}"),
+                evidence_cas_blake3,
             });
         } else {
             escalate_disposition(disposition, Disposition::Block);
@@ -1251,9 +1445,11 @@ fn check_gate_wasm(
                 control_id: "SRX-ASSURE-07".to_owned(),
                 outcome: "deny".to_owned(),
                 detail,
+                evidence_cas_blake3,
             });
         }
     }
+    Ok(())
 }
 
 /// Evaluates `SRX-ASSURE-05..08` in-process (`srx-vcs`/`srx-verify`) and via `srx-wasm`.
@@ -1261,21 +1457,48 @@ pub fn evaluate_verify_gate(
     args: &VerifyGateArgs,
     wasm_bin_override: Option<&Path>,
 ) -> Result<VerifyGateReport, String> {
+    if let Some(cas_dir) = args.cas_dir.as_deref() {
+        validate_cas_dir_path(cas_dir)?;
+    }
     let mut controls = Vec::new();
+    let mut evidence_pins = Vec::new();
+    let mut emitted_digests = Vec::new();
     let mut disposition = Disposition::ShipEligible;
 
-    if !check_inline_detector_liveness() {
+    let inline_ok = check_inline_detector_liveness();
+    let mut liveness_cas = None;
+    if let Some(cas_dir) = args.cas_dir.as_deref() {
+        let payload = json!({
+            "control_id": "SRX-ASSURE-08",
+            "inline_liveness_ok": inline_ok,
+            "schema_ver": 1,
+        });
+        let jcs = srx_kernel::to_jcs(&payload).map_err(|e| e.to_string())?;
+        let (digest, hex) = write_cas_evidence_blob(cas_dir, jcs.as_bytes())?;
+        evidence_pins.push(CasEvidencePin {
+            control_id: "SRX-ASSURE-08".to_owned(),
+            kind: "liveness_evidence".to_owned(),
+            blake3_hex: hex.clone(),
+            bytes: jcs.len() as u64,
+        });
+        emitted_digests.push(digest);
+        liveness_cas = Some(hex);
+    }
+
+    if !inline_ok {
         escalate_disposition(&mut disposition, Disposition::Block);
         controls.push(GateControlResult {
             control_id: "SRX-ASSURE-08".to_owned(),
             outcome: "inert".to_owned(),
             detail: "UnknownReason::DetectorInert".to_owned(),
+            evidence_cas_blake3: liveness_cas,
         });
     } else {
         controls.push(GateControlResult {
             control_id: "SRX-ASSURE-08".to_owned(),
             outcome: "pass".to_owned(),
             detail: "inline liveness passed".to_owned(),
+            evidence_cas_blake3: liveness_cas,
         });
     }
 
@@ -1294,6 +1517,7 @@ pub fn evaluate_verify_gate(
                 control_id: "SRX-ASSURE-05".to_owned(),
                 outcome: "pass".to_owned(),
                 detail: "range scan clean".to_owned(),
+                evidence_cas_blake3: None,
             }),
             RangeScanOutcome::Hits(hits) => {
                 escalate_disposition(&mut disposition, Disposition::Block);
@@ -1302,6 +1526,7 @@ pub fn evaluate_verify_gate(
                     control_id: "SRX-ASSURE-05".to_owned(),
                     outcome: "deny".to_owned(),
                     detail: format!("hits={} rules={}", hits.len(), rules.join(",")),
+                    evidence_cas_blake3: None,
                 });
             }
             RangeScanOutcome::ResourceExhausted {
@@ -1314,13 +1539,47 @@ pub fn evaluate_verify_gate(
                     control_id: "SRX-ASSURE-05".to_owned(),
                     outcome: "hold".to_owned(),
                     detail: format!("{cap:?} blobs={scanned_blobs} bytes={scanned_bytes}"),
+                    evidence_cas_blake3: None,
                 });
             }
         }
     }
 
-    check_gate_sarif(args, &mut controls, &mut disposition)?;
-    check_gate_wasm(args, wasm_bin_override, &mut controls, &mut disposition);
+    check_gate_sarif(
+        args,
+        &mut controls,
+        &mut disposition,
+        &mut evidence_pins,
+        &mut emitted_digests,
+    )?;
+    check_gate_wasm(
+        args,
+        wasm_bin_override,
+        &mut controls,
+        &mut disposition,
+        &mut evidence_pins,
+        &mut emitted_digests,
+    )?;
+
+    if args.cas_dir.is_some()
+        && let Some(state_dir) = args.state_dir.as_deref()
+        && !emitted_digests.is_empty()
+    {
+        ensure_private_dir(state_dir)?;
+        let store = KernelStore::open(&state_dir.join("srx-kernel.db"))
+            .map_err(|e| format!("open srx-kernel.db failed: {e}"))?;
+        let owner_id = Uuid::now_v7();
+        let now_ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(1, |d| {
+                i64::try_from(d.as_nanos()).unwrap_or(i64::MAX).max(1)
+            });
+        for digest in &emitted_digests {
+            store
+                .pin_assurance_evidence_cas(*digest, owner_id, now_ns)
+                .map_err(|e| format!("pin assurance evidence CAS digest failed: {e}"))?;
+        }
+    }
 
     let exit_code = match disposition {
         Disposition::ShipEligible | Disposition::Ship => 0,
@@ -1332,6 +1591,7 @@ pub fn evaluate_verify_gate(
         disposition,
         controls,
         exit_code,
+        evidence_cas_pins: evidence_pins,
     };
     if let (Some(out_path), Some(key_path)) =
         (args.bundle_out.as_deref(), args.signing_key.as_deref())
@@ -1409,6 +1669,8 @@ mod tests {
             bundle_out: None,
             signing_key: None,
             key_id: "org-gate-1".to_owned(),
+            cas_dir: None,
+            state_dir: None,
             json: true,
         }
     }
@@ -1512,9 +1774,164 @@ mod tests {
         crate::audit::cmd_audit(crate::audit::AuditAction::VerifyBundle {
             path: bundle_path,
             verifying_key_hex: Some(bundle.verifying_key_hex),
+            cas_dir: None,
             json: true,
             markdown: false,
         })?;
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn verify_gate_cas_dir_emits_pins_persists_kernel_db_and_verifies_bundle()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("srx-gate-cas-{}-{stamp}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+
+        let cas_dir = dir.join("cas");
+        let state_dir = dir.join("state");
+        let sarif_path = dir.join("report.sarif");
+        std::fs::write(
+            &sarif_path,
+            br#"{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"srx-lint"}},"results":[]}]}"#,
+        )?;
+        let key_path = dir.join("gate.key");
+        std::fs::write(&key_path, "22".repeat(32).as_bytes())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600))?;
+        }
+        let bundle_path = dir.join("gate-cas-bundle.json");
+        let mut args = empty_gate_args(dir.clone());
+        args.sarif = Some(sarif_path);
+        args.cas_dir = Some(cas_dir.clone());
+        args.state_dir = Some(state_dir.clone());
+        args.bundle_out = Some(bundle_path.clone());
+        args.signing_key = Some(key_path.clone());
+
+        let report = evaluate_verify_gate(&args, None)?;
+        assert_eq!(report.exit_code, 0);
+        assert_eq!(report.evidence_cas_pins.len(), 2);
+        assert!(
+            report
+                .controls
+                .iter()
+                .filter(|c| c.control_id == "SRX-ASSURE-08" || c.control_id == "SRX-ASSURE-06")
+                .all(|c| c.evidence_cas_blake3.is_some())
+        );
+
+        // Confirm both BLAKE3 digests are stored on disk and pinned in srx-kernel.db::cas_pins.
+        for pin in &report.evidence_cas_pins {
+            let b3_hex = &pin.blake3_hex;
+            assert_eq!(b3_hex.len(), 64);
+            let mut raw_digest = [0u8; 32];
+            for (idx, slot) in raw_digest.iter_mut().enumerate() {
+                *slot = u8::from_str_radix(&b3_hex[idx * 2..idx * 2 + 2], 16)?;
+            }
+            let blob_path = cas_dir.join(b3_hex);
+            let blob = std::fs::read(&blob_path)?;
+            assert_eq!(ContentDigest::compute(&blob).0, raw_digest);
+        }
+        let db_check = KernelStore::open(&state_dir.join("srx-kernel.db"))?;
+        let row_cnt = db_check
+            .sweep_expired_cas_pins(srx_store::ASSURANCE_EVIDENCE_CAS_OWNER_KIND, i64::MAX)?;
+        assert_eq!(row_cnt, 2);
+        drop(db_check);
+
+        // Valid bundle + intact CAS dir verifies cleanly.
+        let raw_bundle = std::fs::read(&bundle_path)?;
+        let bundle: crate::audit::AuditProofBundleV1 = serde_json::from_slice(&raw_bundle)?;
+        crate::audit::cmd_audit(crate::audit::AuditAction::VerifyBundle {
+            path: bundle_path.clone(),
+            verifying_key_hex: Some(bundle.verifying_key_hex.clone()),
+            cas_dir: Some(cas_dir.clone()),
+            json: true,
+            markdown: false,
+        })?;
+
+        // Tamper 1 byte -> verify-bundle --cas-dir rejects.
+        let victim_hex = report.evidence_cas_pins[0].blake3_hex.clone();
+        let victim_path = cas_dir.join(&victim_hex);
+        let orig_bytes = std::fs::read(&victim_path)?;
+        let mut tampered = orig_bytes.clone();
+        if let Some(first) = tampered.first_mut() {
+            *first ^= 0xFF;
+        }
+        std::fs::write(&victim_path, &tampered)?;
+        assert!(
+            crate::audit::cmd_audit(crate::audit::AuditAction::VerifyBundle {
+                path: bundle_path.clone(),
+                verifying_key_hex: Some(bundle.verifying_key_hex.clone()),
+                cas_dir: Some(cas_dir.clone()),
+                json: true,
+                markdown: false,
+            })
+            .is_err()
+        );
+
+        // Missing blob -> verify-bundle --cas-dir rejects.
+        std::fs::remove_file(&victim_path)?;
+        assert!(
+            crate::audit::cmd_audit(crate::audit::AuditAction::VerifyBundle {
+                path: bundle_path.clone(),
+                verifying_key_hex: Some(bundle.verifying_key_hex.clone()),
+                cas_dir: Some(cas_dir.clone()),
+                json: true,
+                markdown: false,
+            })
+            .is_err()
+        );
+
+        // Symlink blob -> verify-bundle --cas-dir rejects.
+        #[cfg(unix)]
+        {
+            let ext_file = dir.join("ext-blob");
+            std::fs::write(&ext_file, &orig_bytes)?;
+            std::os::unix::fs::symlink(&ext_file, &victim_path)?;
+            assert!(
+                crate::audit::cmd_audit(crate::audit::AuditAction::VerifyBundle {
+                    path: bundle_path.clone(),
+                    verifying_key_hex: Some(bundle.verifying_key_hex.clone()),
+                    cas_dir: Some(cas_dir.clone()),
+                    json: true,
+                    markdown: false,
+                })
+                .is_err()
+            );
+            let _ = std::fs::remove_file(&victim_path);
+        }
+
+        // Bundle emitted without --cas-dir fails closed if verify-bundle specifies --cas-dir.
+        let no_cas_bundle = dir.join("gate-no-cas.json");
+        let mut no_cas_args = empty_gate_args(dir.clone());
+        no_cas_args.bundle_out = Some(no_cas_bundle.clone());
+        no_cas_args.signing_key = Some(key_path);
+        assert_eq!(evaluate_verify_gate(&no_cas_args, None)?.exit_code, 0);
+        assert!(
+            crate::audit::cmd_audit(crate::audit::AuditAction::VerifyBundle {
+                path: no_cas_bundle,
+                verifying_key_hex: Some(bundle.verifying_key_hex),
+                cas_dir: Some(cas_dir),
+                json: true,
+                markdown: false,
+            })
+            .is_err()
+        );
+
+        // Traversal and BiDi paths in --cas-dir fail closed.
+        let mut bad_trav = empty_gate_args(dir.clone());
+        bad_trav.cas_dir = Some(PathBuf::from("../escape-cas"));
+        assert!(evaluate_verify_gate(&bad_trav, None).is_err());
+
+        let mut bad_bidi = empty_gate_args(dir.clone());
+        bad_bidi.cas_dir = Some(dir.join("cas\u{202E}bad"));
+        assert!(evaluate_verify_gate(&bad_bidi, None).is_err());
+
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }

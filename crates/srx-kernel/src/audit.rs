@@ -636,6 +636,8 @@ pub struct AssuranceExtV1 {
     pub tree_oid: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub liveness_digest_hex: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_cas_blake3: Option<String>,
 }
 
 fn validate_lower_hex_oid(field: &str, value: &str) -> Result<(), KernelError> {
@@ -676,6 +678,9 @@ impl AssuranceExtV1 {
         }
         if let Some(digest) = &self.liveness_digest_hex {
             validate_sha256_lower_hex("srx_assure_v1.liveness_digest_hex", digest)?;
+        }
+        if let Some(digest) = &self.evidence_cas_blake3 {
+            validate_sha256_lower_hex("srx_assure_v1.evidence_cas_blake3", digest)?;
         }
         Ok(())
     }
@@ -822,9 +827,20 @@ mod assurance_tests {
             outcome: "deny".to_owned(),
             tree_oid: Some("a".repeat(40)),
             liveness_digest_hex: Some("b".repeat(64)),
+            evidence_cas_blake3: Some("c".repeat(64)),
         };
         let merged = ext.merge_into_ext_jcs(r#"{"other":{"k":1}}"#)?;
         assert_eq!(AssuranceExtV1::extract_from_ext_jcs(&merged)?, Some(ext));
+
+        let legacy_json =
+            r#"{"srx_assure_v1":{"schema_ver":1,"control_id":"SRX-ASSURE-01","outcome":"pass"}}"#;
+        let legacy = AssuranceExtV1::extract_from_ext_jcs(legacy_json)?;
+        assert_eq!(
+            legacy
+                .as_ref()
+                .and_then(|e| e.evidence_cas_blake3.as_deref()),
+            None
+        );
 
         let assure_04 = AssuranceExtV1 {
             schema_ver: ASSURANCE_EXT_SCHEMA_VER,
@@ -832,8 +848,21 @@ mod assurance_tests {
             outcome: "pass".to_owned(),
             tree_oid: None,
             liveness_digest_hex: None,
+            evidence_cas_blake3: Some("d".repeat(64)),
         };
         assert!(assure_04.validate().is_ok());
+
+        let bad_cas = AssuranceExtV1 {
+            evidence_cas_blake3: Some("D".repeat(64)),
+            ..assure_04.clone()
+        };
+        assert!(bad_cas.validate().is_err());
+
+        let short_cas = AssuranceExtV1 {
+            evidence_cas_blake3: Some("abcd".to_owned()),
+            ..assure_04.clone()
+        };
+        assert!(short_cas.validate().is_err());
 
         let bad_ctrl = AssuranceExtV1 {
             control_id: "SRX-ASSURE-99".to_owned(),

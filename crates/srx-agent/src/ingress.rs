@@ -118,6 +118,7 @@ pub fn build_ingress_denial_ext_jcs() -> Result<String, AgentError> {
         outcome: "deny".to_owned(),
         tree_oid: None,
         liveness_digest_hex: None,
+        evidence_cas_blake3: None,
     }
     .merge_into_ext_jcs("{}")
     .map_err(|e| AgentError::PolicyDenied {

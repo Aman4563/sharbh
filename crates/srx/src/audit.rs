@@ -201,6 +201,9 @@ pub enum AuditAction {
         /// Optional pinned lowercase hex Ed25519 verifying key.
         #[arg(long)]
         verifying_key_hex: Option<String>,
+        /// Optional CAS evidence directory to verify pinned BLAKE3 blobs.
+        #[arg(long)]
+        cas_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
         /// Print a sanitized GitHub-Flavored Markdown summary table (conflicts with --json).
@@ -1754,6 +1757,123 @@ fn redact_json_value(
     Ok(())
 }
 
+fn decode_blake3_lower_hex(hex: &str) -> Result<[u8; 32], String> {
+    if hex.len() != 64
+        || !hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("CAS evidence blake3 digest must be 64 lowercase hex characters".to_owned());
+    }
+    let raw = hex.as_bytes();
+    let mut out = [0u8; 32];
+    for (idx, slot) in out.iter_mut().enumerate() {
+        let hi = match raw[idx * 2] {
+            b'0'..=b'9' => raw[idx * 2] - b'0',
+            b'a'..=b'f' => raw[idx * 2] - b'a' + 10,
+            _ => return Err("invalid CAS hex nibble".to_owned()),
+        };
+        let lo = match raw[idx * 2 + 1] {
+            b'0'..=b'9' => raw[idx * 2 + 1] - b'0',
+            b'a'..=b'f' => raw[idx * 2 + 1] - b'a' + 10,
+            _ => return Err("invalid CAS hex nibble".to_owned()),
+        };
+        *slot = (hi << 4) | lo;
+    }
+    Ok(out)
+}
+
+fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    for idx in 0..32 {
+        diff |= a[idx] ^ b[idx];
+    }
+    diff == 0
+}
+
+fn record_cas_pin(
+    pins: &mut std::collections::BTreeMap<String, Option<u64>>,
+    hex: &str,
+    expected_bytes: Option<u64>,
+) -> Result<(), String> {
+    let _ = decode_blake3_lower_hex(hex)?;
+    match pins.get(hex).copied() {
+        Some(Some(prev)) if expected_bytes.is_some_and(|n| n != prev) => {
+            return Err(format!(
+                "conflicting byte lengths for CAS evidence pin {hex}"
+            ));
+        }
+        Some(None) | None => {
+            pins.insert(hex.to_owned(), expected_bytes);
+        }
+        Some(Some(_)) => {}
+    }
+    Ok(())
+}
+
+fn verify_bundle_cas_pins(statement: &Value, cas_dir: &Path) -> Result<usize, String> {
+    crate::workers::validate_cas_dir_path(cas_dir)?;
+    let dir_meta =
+        fs::symlink_metadata(cas_dir).map_err(|e| format!("CAS directory unavailable: {e}"))?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        return Err("--cas-dir must be an existing non-symlink directory".to_owned());
+    }
+    let mut pins: std::collections::BTreeMap<String, Option<u64>> =
+        std::collections::BTreeMap::new();
+    if let Some(predicate) = statement.get("predicate") {
+        if let Some(rows) = predicate.get("rows").and_then(Value::as_array) {
+            for row in rows {
+                if let Some(hex) = row
+                    .get("srx_assure_v1")
+                    .and_then(|a| a.get("evidence_cas_blake3"))
+                    .and_then(Value::as_str)
+                {
+                    record_cas_pin(&mut pins, hex, None)?;
+                }
+            }
+        }
+        if let Some(list) = predicate
+            .get("gate_report")
+            .and_then(|g| g.get("evidence_cas_pins"))
+            .and_then(Value::as_array)
+        {
+            for entry in list {
+                let hex = entry
+                    .get("blake3_hex")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "evidence_cas_pins entry missing blake3_hex".to_owned())?;
+                let bytes = entry.get("bytes").and_then(Value::as_u64);
+                record_cas_pin(&mut pins, hex, bytes)?;
+            }
+        }
+    }
+    if pins.is_empty() {
+        return Err(
+            "--cas-dir specified but audit bundle contains no CAS evidence pins".to_owned(),
+        );
+    }
+    for (hex, expected_bytes) in &pins {
+        let expected_digest = decode_blake3_lower_hex(hex)?;
+        let blob_path = cas_dir.join(hex);
+        let blob = read_bounded_nofollow(
+            &blob_path,
+            crate::workers::MAX_CAS_EVIDENCE_BYTES as u64,
+            false,
+            "CAS evidence blob",
+        )?;
+        if let Some(n) = expected_bytes
+            && blob.len() as u64 != *n
+        {
+            return Err(format!("CAS evidence blob {hex} byte length mismatch"));
+        }
+        let actual = srx_proto::ContentDigest::compute(&blob);
+        if !ct_eq_32(&actual.0, &expected_digest) {
+            return Err(format!("CAS evidence blob {hex} BLAKE3 digest mismatch"));
+        }
+    }
+    Ok(pins.len())
+}
+
 pub(crate) fn read_bounded_nofollow(
     path: &Path,
     max_bytes: u64,
@@ -2173,6 +2293,7 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
         AuditAction::VerifyBundle {
             path,
             verifying_key_hex,
+            cas_dir,
             json,
             markdown,
         } => {
@@ -2235,6 +2356,10 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
                 .and_then(|d| d.get("sha256"))
                 .and_then(Value::as_str)
                 .ok_or_else(|| "in-toto subject missing digest.sha256".to_owned())?;
+            let cas_blobs_verified = match cas_dir.as_deref() {
+                Some(dir) => Some(verify_bundle_cas_pins(&statement, dir)?),
+                None => None,
+            };
             match predicate_type {
                 Some(SHARBH_AUDIT_EXPORT_PREDICATE_V1) => {
                     let rows = statement
@@ -2259,7 +2384,7 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
                         .and_then(|p| p.get("advisory_db_sha256"))
                         .and_then(Value::as_str);
                     let exported_row_count = rows.as_array().map_or(0, Vec::len);
-                    let payload = json!({
+                    let mut payload = json!({
                         "ok": true,
                         "predicate_type": SHARBH_AUDIT_EXPORT_PREDICATE_V1,
                         "key_id": bundle.key_id,
@@ -2272,8 +2397,16 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
                         "org_mdm_sha256": org_mdm_sha256,
                         "advisory_db_sha256": advisory_db_sha256,
                     });
+                    if let Some(count) = cas_blobs_verified
+                        && let Some(obj) = payload.as_object_mut()
+                    {
+                        obj.insert("cas_blobs_verified".to_owned(), json!(count));
+                    }
+                    let cas_human = cas_blobs_verified
+                        .map(|n| format!(" cas_blobs={n}"))
+                        .unwrap_or_default();
                     let human = format!(
-                        "OK: audit proof bundle verified (key_id={} pinned={} subject={} rows={} sha256={})",
+                        "OK: audit proof bundle verified (key_id={} pinned={} subject={} rows={} sha256={}{cas_human})",
                         bundle.key_id,
                         pinned_key_verified,
                         subject_name,
@@ -2281,6 +2414,9 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
                         actual_sha256
                     );
                     if markdown {
+                        let cas_row = cas_blobs_verified
+                            .map(|n| format!("\n| CAS Blobs Verified | `{n}` |"))
+                            .unwrap_or_default();
                         let md = format!(
                             "### Sharbh Audit Export Proof Bundle\n\n\
 | Field | Value |\n\
@@ -2293,7 +2429,7 @@ pub fn cmd_audit(action: AuditAction) -> Result<(), String> {
 | Pinned Key Verified | `{pinned_key_verified}` (key_id=`{}`) |\n\
 | Policy Bundle SHA-256 | `{}` |\n\
 | OrgMdm SHA-256 | `{}` |\n\
-| Advisory DB SHA-256 | `{}` |",
+| Advisory DB SHA-256 | `{}` |{cas_row}",
                             escape_md_cell(subject_name),
                             escape_md_cell(&bundle.key_id),
                             escape_md_cell(policy_bundle_sha256.unwrap_or("none")),

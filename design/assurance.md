@@ -97,7 +97,7 @@ Seven gaps weaken preventive security in current Sharbh `Track A` (`v0.1.0`):
 * Post-deploy penetration tests, helpdesk voice drills, and third-party regulator audits stay outside the ADE.
 * This design adds zero crates to the `44`-crate `sharbh` workspace.
 * Full `wasmparser` validation, `SPDM`, and wing controls stay in [Future Work](#future-work).
-* Optional `CAS` evidence pins and `--cas-dir` checks stay in [Future Work](#future-work).
+* Optional `CAS` evidence pins are implemented through `--cas-dir`, `--state-dir`, and `srx audit verify-bundle --cas-dir`.
 * Unrelated `Mandrh` and workspace maintenance fixes belong in a separate pull request.
 
 ## Critical User Journeys (CUJs)
@@ -541,7 +541,9 @@ Run these workspace gates after implementation:
   `srx-store`, `srx-index`, and `srx-dream` enforce `min(prompt_input_ranks)` on `memory_facts`, `bot_memory_index`, `.srx/taste.md`, `CanonicalFact`, and `DreamJournalRecord` (`#[serde(default)]`) with no DDL bump.
 * **Cross-Repo `sn-verify` DSSE Parity (implemented):** `Tantrh/shulni` (`c87ec2e0`) emits `in-toto Statement/v1` JSON under `https://sharbh.dev/attestation/sarif/v1`.
   `srx-verify` verifies both SHA-256 (`algo: 2`) and SHA-1 (`algo: 1`) statements end to end.
-* **`v0.2.0` — Optional `CAS` Evidence Pins:** Add `BLAKE3` (`ContentDigest`) blob pins in `srx-kernel.db` and `--cas-dir` checks once a control emits `CAS` blobs.
+* **Optional `CAS` Evidence Pins (implemented):** `srx verify gate --cas-dir` writes `BLAKE3` (`ContentDigest`) blobs (`0600`).
+  `--state-dir` pins digests in `srx-kernel.db::cas_pins` under `ASSURANCE_EVIDENCE_CAS_OWNER_KIND` with no DDL bump.
+  `AssuranceExtV1.evidence_cas_blake3` records the digest, and `srx audit verify-bundle --cas-dir` verifies every blob offline.
 * **Wing Controls Landed:** `SN-ASSURE-01..06`, `PN-ASSURE-01..06`, and `MN-ASSURE-01..06` landed in each wing repository. Do not add Phase 0 `.srx/contracts/assurance_golden_vectors.yaml`.
   * `Shulni`: See [shulni/design/assurance.md](https://github.com/Tantrh/shulni/blob/main/design/assurance.md).
   * `Prangri`: See [prangri/design/assurance.md](https://github.com/Tantrh/prangri/blob/main/design/assurance.md).

@@ -281,6 +281,8 @@ pub const REVIEW_UNIT_CAS_OWNER_KIND: &str = "review_unit";
 pub const EVAL_RUN_CAS_OWNER_KIND: &str = "eval_run";
 /// `cas_pins.owner_kind` label used for `review_unit_proofs` CAS blobs (`RFC-A`).
 pub const REVIEW_UNIT_PROOF_CAS_OWNER_KIND: &str = "review_unit_proof";
+/// `cas_pins.owner_kind` label used for preventive assurance evidence CAS blobs (`SRX-ASSURE`).
+pub const ASSURANCE_EVIDENCE_CAS_OWNER_KIND: &str = "assurance_evidence";
 
 /// Persisted proof-carrying metadata row (`review_unit_proofs`, `KERNEL_V16_DDL`, `RFC-A`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3156,6 +3158,57 @@ impl KernelStore {
             )
             .map_err(|e| KernelError::Storage(format!("sweep_expired_cas_pins failed: {e}")))?;
         Ok(removed as u64)
+    }
+
+    /// Pins a `BLAKE3` assurance evidence blob digest under `ASSURANCE_EVIDENCE_CAS_OWNER_KIND`.
+    pub fn pin_assurance_evidence_cas(
+        &self,
+        digest: ContentDigest,
+        owner_id: Uuid,
+        pinned_ns: i64,
+    ) -> Result<(), KernelError> {
+        if pinned_ns <= 0 {
+            return Err(KernelError::Storage(
+                "assurance evidence cas_pin pinned_ns must be > 0".to_owned(),
+            ));
+        }
+        self.pin_cas_owner(
+            digest,
+            ASSURANCE_EVIDENCE_CAS_OWNER_KIND,
+            owner_id,
+            pinned_ns,
+        )
+    }
+
+    /// Lists all `ContentDigest` pins held by `(owner_kind, owner_id)` ordered by digest.
+    pub fn list_cas_pins_by_owner(
+        &self,
+        owner_kind: &str,
+        owner_id: Uuid,
+    ) -> Result<Vec<ContentDigest>, KernelError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT digest FROM cas_pins
+                 WHERE owner_kind = ?1 AND owner_id = ?2
+                 ORDER BY digest ASC",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_cas_pins_by_owner: {e}")))?;
+        let rows = stmt
+            .query_map(params![owner_kind, owner_id.as_bytes().as_slice()], |r| {
+                r.get::<_, Vec<u8>>(0)
+            })
+            .map_err(|e| KernelError::Storage(format!("query list_cas_pins_by_owner: {e}")))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let blob =
+                row.map_err(|e| KernelError::Storage(format!("row list_cas_pins_by_owner: {e}")))?;
+            let bytes: [u8; 32] = blob
+                .try_into()
+                .map_err(|_| KernelError::Storage("cas_pins digest != 32 bytes".to_owned()))?;
+            out.push(ContentDigest(bytes));
+        }
+        Ok(out)
     }
 
     /// Upserts one terminal outcome inside `rolling_clean_window`.
@@ -12473,6 +12526,46 @@ mod local_automation_tests {
         let _ = std::fs::remove_file(tmp.with_extension("db-wal"));
         let _ = std::fs::remove_file(tmp.with_extension("db-shm"));
         let _ = std::fs::remove_file(tmp.with_extension("db.lock"));
+        Ok(())
+    }
+
+    #[test]
+    fn assurance_evidence_cas_pin_roundtrip_and_rejects_non_positive_timestamp()
+    -> Result<(), KernelError> {
+        let store = KernelStore::open_in_memory()?;
+        let owner = Uuid::now_v7();
+        let d1 = ContentDigest::compute(b"sarif-evidence");
+        let d2 = ContentDigest::compute(b"liveness-evidence");
+
+        assert!(store.pin_assurance_evidence_cas(d1, owner, 0).is_err());
+        assert!(store.pin_assurance_evidence_cas(d1, owner, -42).is_err());
+
+        store.pin_assurance_evidence_cas(d1, owner, 1_000)?;
+        store.pin_assurance_evidence_cas(d2, owner, 2_000)?;
+        let mut expected = vec![d1, d2];
+        expected.sort_by_key(|d| d.0);
+        assert_eq!(
+            store.list_cas_pins_by_owner(ASSURANCE_EVIDENCE_CAS_OWNER_KIND, owner)?,
+            expected
+        );
+
+        assert_eq!(
+            store.sweep_expired_cas_pins(ASSURANCE_EVIDENCE_CAS_OWNER_KIND, 1_000)?,
+            1
+        );
+        assert_eq!(
+            store.list_cas_pins_by_owner(ASSURANCE_EVIDENCE_CAS_OWNER_KIND, owner)?,
+            vec![d2]
+        );
+        assert_eq!(
+            store.unpin_cas_owner(ASSURANCE_EVIDENCE_CAS_OWNER_KIND, owner)?,
+            1
+        );
+        assert!(
+            store
+                .list_cas_pins_by_owner(ASSURANCE_EVIDENCE_CAS_OWNER_KIND, owner)?
+                .is_empty()
+        );
         Ok(())
     }
 }
