@@ -821,19 +821,7 @@ pub fn render_status_bar(
             &u.circuit_breaker_state,
         )
     });
-    let quota_chip = live
-        .quota_summary
-        .as_ref()
-        .map(crate::shell::DesktopShell::format_quota_pill_label);
-    let alert_slot_label: Option<String> = if let Some(ref q) = live.quota_summary
-        && q.quarantined_accounts > 0
-    {
-        Some(format!("{} acct quarantined", q.quarantined_accounts))
-    } else if live.egress_tier == Some(srx_proto::EgressTier::AirgapLocal) {
-        Some("AirgapLocal".to_owned())
-    } else {
-        None
-    };
+    let (quota_chip, alert_slot_label) = resolve_status_quota_and_alert(view);
     let shell_meta = view
         .selected_session
         .as_deref()
@@ -1401,9 +1389,157 @@ pub(crate) fn multiplayer_pill_label(
     }
 }
 
+pub(crate) fn resolve_status_quota_and_alert(
+    view: &SharbhDesktopView,
+) -> (Option<(String, bool)>, Option<String>) {
+    let live = view.shell.live_state();
+    let show_quota = view.settings_desk.model.show_byo_quota_telemetry;
+    let sys_now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+        .unwrap_or(0);
+    let latest_updated_ns = live
+        .quota_summary
+        .iter()
+        .flat_map(|q| q.windows.iter().map(|w| w.updated_ns))
+        .chain(
+            live.pool_status
+                .iter()
+                .flat_map(|p| p.accounts.iter().map(|a| a.updated_ns)),
+        )
+        .max()
+        .unwrap_or(0);
+    let now_ns = sys_now_ns.max(latest_updated_ns);
+    let pool_exhausted = if show_quota {
+        live.pool_status.as_ref().and_then(|pool| {
+            crate::gpui::palette::pool_exhaustion_summary(
+                pool,
+                live.quota_summary.as_ref(),
+                now_ns,
+            )
+        })
+    } else {
+        None
+    };
+    let quota_chip = if !show_quota {
+        None
+    } else if pool_exhausted.is_some() {
+        Some(("Quota: Exhausted".to_owned(), true))
+    } else {
+        live.quota_summary
+            .as_ref()
+            .map(crate::shell::DesktopShell::format_quota_pill_label)
+    };
+    let alert_slot_label = if pool_exhausted.is_some() {
+        Some("Quota Exhausted".to_owned())
+    } else if show_quota
+        && let Some(ref q) = live.quota_summary
+        && q.quarantined_accounts > 0
+    {
+        Some(format!("{} acct quarantined", q.quarantined_accounts))
+    } else if live.egress_tier == Some(srx_proto::EgressTier::AirgapLocal) {
+        Some("AirgapLocal".to_owned())
+    } else {
+        None
+    };
+    (quota_chip, alert_slot_label)
+}
+
 #[cfg(test)]
 mod multiplayer_pill_tests {
-    use super::multiplayer_pill_label;
+    use super::{multiplayer_pill_label, resolve_status_quota_and_alert};
+    use crate::gpui_app::SharbhDesktopView;
+    use srx_icons::theme::ThemeId;
+
+    #[test]
+    fn status_bar_quota_chip_respects_toggle_exhaustion_and_active_account() {
+        let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+        let now_ns = 1_750_000_000_000_000_000i64;
+        let quota = srx_proto::QuotaSummaryResp {
+            quota_revision: 3,
+            active_provider: Some("anthropic".to_owned()),
+            active_account_fp: Some("fp-second".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: vec![
+                srx_proto::QuotaWindowStatusDto {
+                    account_fp: "fp-first".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "first".to_owned(),
+                    window_kind: "rolling_5h".to_owned(),
+                    billing_class: "quota_pack".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    source: "local_ledger".to_owned(),
+                    draining: false,
+                    limit_requests: Some(100),
+                    remaining_requests: Some(80),
+                    limit_tokens: Some(100_000),
+                    remaining_tokens: Some(80_000),
+                    reset_at_ns: None,
+                    staleness_ms: 10,
+                    updated_ns: now_ns,
+                },
+                srx_proto::QuotaWindowStatusDto {
+                    account_fp: "fp-second".to_owned(),
+                    provider: "anthropic".to_owned(),
+                    handle_label: "second".to_owned(),
+                    window_kind: "rolling_7d".to_owned(),
+                    billing_class: "quota_pack".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    source: "official_header".to_owned(),
+                    draining: false,
+                    limit_requests: Some(100),
+                    remaining_requests: Some(25),
+                    limit_tokens: Some(100_000),
+                    remaining_tokens: Some(25_000),
+                    reset_at_ns: None,
+                    staleness_ms: 10,
+                    updated_ns: now_ns,
+                },
+            ],
+        };
+        let mut live = view.shell.live_state().clone();
+        live.quota_summary = Some(quota.clone());
+        view.shell.set_live_state_for_test(live.clone());
+        view.settings_desk.model.show_byo_quota_telemetry = true;
+
+        let (chip, alert) = resolve_status_quota_and_alert(&view);
+        assert_eq!(chip, Some(("7d: 25k tok (Measured)".to_owned(), false)));
+        assert_eq!(alert, None);
+
+        // Exhausted pool with zero quarantined accounts triggers exhaustion chip and alert.
+        live.pool_status = Some(srx_proto::PoolStatusResp {
+            quota_revision: 3,
+            accounts: vec![srx_proto::PoolAccountStatusDto {
+                account_fp: "fp-second".to_owned(),
+                provider: "anthropic".to_owned(),
+                handle_label: "second".to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: "cooldown".to_owned(),
+                draining: false,
+                reason_code: Some("429_rate_limit".to_owned()),
+                consecutive_faults: 2,
+                weight: 100,
+                token_epoch: 1,
+                cooldown_until_ns: Some(now_ns + 600_000_000_000),
+                updated_ns: now_ns,
+            }],
+        });
+        view.shell.set_live_state_for_test(live.clone());
+        let (chip, alert) = resolve_status_quota_and_alert(&view);
+        assert_eq!(chip, Some(("Quota: Exhausted".to_owned(), true)));
+        assert_eq!(alert, Some("Quota Exhausted".to_owned()));
+
+        // Disabling telemetry suppresses quota chip and alert while keeping AirgapLocal.
+        live.egress_tier = Some(srx_proto::EgressTier::AirgapLocal);
+        view.shell.set_live_state_for_test(live);
+        view.settings_desk.model.show_byo_quota_telemetry = false;
+        let (chip, alert) = resolve_status_quota_and_alert(&view);
+        assert_eq!(chip, None);
+        assert_eq!(alert, Some("AirgapLocal".to_owned()));
+    }
 
     #[test]
     fn hidden_until_peer_joins_or_call_active() {

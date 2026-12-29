@@ -649,7 +649,15 @@ impl DesktopShell {
     /// Formats the single ambient quota pill label and alert flag for desktop chrome.
     pub fn format_quota_pill_label(summary: &srx_proto::QuotaSummaryResp) -> (String, bool) {
         let alert = summary.quarantined_accounts > 0 || summary.draining_accounts > 0;
-        let Some(win) = summary.windows.first() else {
+        let Some(win) = summary
+            .windows
+            .iter()
+            .find(|w| {
+                summary.active_account_fp.as_deref() == Some(w.account_fp.as_str())
+                    && summary.active_provider.as_deref() == Some(w.provider.as_str())
+            })
+            .or_else(|| summary.windows.first())
+        else {
             if summary.quarantined_accounts > 0 {
                 return (
                     format!("Quota: {} quarantined", summary.quarantined_accounts),
@@ -2879,6 +2887,57 @@ mod sublime_shell_tests {
         assert_eq!(
             DesktopShell::format_quota_pill_label(&empty),
             ("Quota: ready".to_owned(), false)
+        );
+    }
+
+    #[test]
+    fn format_quota_pill_label_prefers_active_account_window() {
+        let summary = srx_proto::QuotaSummaryResp {
+            quota_revision: 2,
+            active_provider: Some("anthropic".to_owned()),
+            active_account_fp: Some("fp-second".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: vec![
+                srx_proto::QuotaWindowStatusDto {
+                    account_fp: "fp-first".to_owned(),
+                    provider: "openai".to_owned(),
+                    handle_label: "first".to_owned(),
+                    window_kind: "rolling_5h".to_owned(),
+                    billing_class: "quota_pack".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    source: "local_ledger".to_owned(),
+                    draining: false,
+                    limit_requests: Some(100),
+                    remaining_requests: Some(80),
+                    limit_tokens: Some(100_000),
+                    remaining_tokens: Some(80_000),
+                    reset_at_ns: None,
+                    staleness_ms: 100,
+                    updated_ns: 1,
+                },
+                srx_proto::QuotaWindowStatusDto {
+                    account_fp: "fp-second".to_owned(),
+                    provider: "anthropic".to_owned(),
+                    handle_label: "second".to_owned(),
+                    window_kind: "rolling_7d".to_owned(),
+                    billing_class: "quota_pack".to_owned(),
+                    trust_ring: "org_zdr".to_owned(),
+                    source: "official_header".to_owned(),
+                    draining: false,
+                    limit_requests: Some(100),
+                    remaining_requests: Some(20),
+                    limit_tokens: Some(100_000),
+                    remaining_tokens: Some(12_000),
+                    reset_at_ns: None,
+                    staleness_ms: 50,
+                    updated_ns: 2,
+                },
+            ],
+        };
+        assert_eq!(
+            DesktopShell::format_quota_pill_label(&summary),
+            ("7d: 12k tok (Measured)".to_owned(), false)
         );
     }
 

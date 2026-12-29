@@ -847,6 +847,93 @@ fn quota_rotation_divider_and_exhausted_popover_render_in_headless_gpui() {
     assert!(vcx.refresh().is_ok(), "post-pin-back render must succeed");
 }
 
+#[test]
+fn quota_status_bar_pill_hides_when_telemetry_disabled_and_alerts_when_exhausted() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let now_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+        .unwrap_or(1_000_000_000);
+
+    view.update(vcx, |v, cx| {
+        v.tasks_tool.usage = None;
+        v.settings_desk.model.show_byo_quota_telemetry = true;
+        let mut live = v.shell.live_state().clone();
+        live.egress_tier = Some(srx_proto::EgressTier::LanVpnMesh);
+        live.quota_summary = Some(srx_proto::QuotaSummaryResp {
+            quota_revision: 1,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("fp1111111111".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: vec![srx_proto::QuotaWindowStatusDto {
+                account_fp: "fp1111111111".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "work".to_owned(),
+                window_kind: "rolling_5h".to_owned(),
+                billing_class: "quota_pack".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                source: "official_header".to_owned(),
+                draining: false,
+                limit_requests: Some(100),
+                remaining_requests: Some(0),
+                limit_tokens: Some(10_000),
+                remaining_tokens: Some(0),
+                reset_at_ns: Some(now_ns + 600_000_000_000),
+                staleness_ms: 10,
+                updated_ns: now_ns,
+            }],
+        });
+        live.pool_status = Some(srx_proto::PoolStatusResp {
+            quota_revision: 1,
+            accounts: vec![srx_proto::PoolAccountStatusDto {
+                account_fp: "fp1111111111".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "work".to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: "healthy".to_owned(),
+                draining: false,
+                reason_code: None,
+                consecutive_faults: 0,
+                weight: 100,
+                token_epoch: 1,
+                cooldown_until_ns: None,
+                updated_ns: now_ns,
+            }],
+        });
+        let _ = v.shell.apply_live_state_snapshot(live);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(
+        vcx.debug_bounds("status-quota-pill").is_some(),
+        "status-quota-pill must render when exhausted with telemetry enabled"
+    );
+    assert!(
+        vcx.debug_bounds("status-alert-slot").is_some(),
+        "status-alert-slot must render when exhausted with telemetry enabled"
+    );
+
+    view.update(vcx, |v, cx| {
+        v.settings_desk.model.show_byo_quota_telemetry = false;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(
+        vcx.debug_bounds("status-quota-pill").is_none(),
+        "status-quota-pill must hide when telemetry is disabled"
+    );
+    assert!(
+        vcx.debug_bounds("status-alert-slot").is_none(),
+        "status-alert-slot must hide quota alert when telemetry is disabled"
+    );
+}
+
 // Phase 1 CiTier 1 deterministic layout-geometry harness helpers (`design/reliability.md`).
 
 fn assert_non_zero_bounds(bounds: Bounds<Pixels>, label: &str) {
