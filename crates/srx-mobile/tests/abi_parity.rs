@@ -1082,6 +1082,42 @@ fn native_ui_wires_quota_pool_and_tv_kiosk_guard() {
         launched_io < fetch_q_pos && launched_io < fetch_p_pos,
         "QuotaScreen must fetch quota and pool on Dispatchers.IO"
     );
+
+    let root_swift =
+        std::fs::read_to_string(root.join("app/apple/Sources/SrxMobileUI/SharbhRootView.swift"))
+            .unwrap_or_else(|e| panic!("read SharbhRootView.swift: {e}"));
+    for token in [
+        "struct TvWallboardView",
+        "tvWallboardQuotaLine",
+        "refreshQuotaAndPool",
+    ] {
+        assert!(
+            root_swift.contains(token),
+            "SharbhRootView.swift missing TV wallboard quota token {token}"
+        );
+    }
+    assert!(tests_swift.contains("func testTvWallboardQuotaLineRespectsToggleAndExhaustion()"));
+    assert!(tests_kt.contains("fun tvWallboardQuotaLineRespectsToggleAndExhaustion()"));
+
+    let tv_start = sharbh_kt
+        .find("private fun TvWallboardScreen(")
+        .unwrap_or_else(|| panic!("SharbhApp.kt missing private fun TvWallboardScreen("));
+    let tv_end = sharbh_kt[tv_start..]
+        .find("private fun QuickCommandPaletteSheet(")
+        .map(|rel| tv_start + rel)
+        .unwrap_or_else(|| panic!("SharbhApp.kt missing QuickCommandPaletteSheet boundary"));
+    let tv_fn = &sharbh_kt[tv_start..tv_end];
+    for token in [
+        "tvWallboardQuotaLine",
+        "withContext(Dispatchers.IO)",
+        "client.fetchQuotaSummary()",
+        "client.fetchPoolStatus()",
+    ] {
+        assert!(
+            tv_fn.contains(token),
+            "TvWallboardScreen missing quota token {token}"
+        );
+    }
 }
 
 #[test]
