@@ -170,7 +170,7 @@
   border: 1px solid var(--srx-border, #64748B);
   border-radius: 999px;
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--srx-prose, #CBD5E1);
   background: var(--srx-panel, #211018);
   cursor: pointer;
@@ -240,7 +240,7 @@
   background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
   font-size: 0.9rem;
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
 }
 
@@ -258,7 +258,7 @@
   background: var(--srx-panel, #211018);
   color: var(--srx-ink, #F8FAFC);
   font-size: 0.9rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -439,7 +439,7 @@ img.pitch-visual.svg-light {
 .pitch-diligence summary {
   cursor: pointer;
   font-size: 0.88rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--srx-prose, #CBD5E1);
 }
 
@@ -723,7 +723,7 @@ img.pitch-visual.svg-light {
   background: var(--srx-panel, #211018);
   color: var(--srx-prose, #CBD5E1);
   font-size: 0.85rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   user-select: none;
 }
@@ -869,7 +869,7 @@ img.pitch-visual.svg-light {
 
 .pitch-transcript summary {
   cursor: pointer;
-  font-weight: 600;
+  font-weight: 500;
   font-size: 0.92rem;
   color: var(--srx-ink, #F8FAFC);
 }
@@ -896,7 +896,7 @@ img.pitch-visual.svg-light {
 }
 
 .pitch-chapter-link {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--srx-ink, #F8FAFC);
 }
 
@@ -933,7 +933,7 @@ img.pitch-visual.svg-light {
   background: var(--srx-panel, #211018);
   color: var(--srx-prose, #CBD5E1);
   font-size: 0.85rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   user-select: none;
 }
@@ -1020,7 +1020,7 @@ img.pitch-visual.svg-light {
   background: var(--srx-panel, #211018);
   color: var(--srx-prose, #CBD5E1);
   font-size: 0.84rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   user-select: none;
 }
@@ -1139,7 +1139,7 @@ img.pitch-visual.svg-light {
   background: var(--srx-panel, #211018);
   color: var(--srx-prose, #CBD5E1);
   font-size: 0.85rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   user-select: none;
 }
