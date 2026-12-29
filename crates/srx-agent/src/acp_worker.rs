@@ -6,6 +6,7 @@
 
 use crate::{AgentError, CasStore};
 use serde_json::Value;
+use srx_policy::{SecretMatcher, StreamingTokenRedactor};
 use srx_proto::{
     BackendTrustTier, ChatErrorCode, ChatStreamEvent, ChatStreamEventKind,
     TOOL_OUTPUT_CAS_SPILL_BYTES,
@@ -148,6 +149,44 @@ fn bytes_to_hex(bytes: &[u8]) -> String {
     out
 }
 
+/// Stateful two-stream secret scrubber for BYO ACP `text/delta` and `reasoning/delta` frames.
+#[derive(Default)]
+pub struct AcpStreamScrubber {
+    text_redactor: StreamingTokenRedactor,
+    reasoning_redactor: StreamingTokenRedactor,
+}
+
+impl AcpStreamScrubber {
+    /// Creates a new BYO ACP stream scrubber with empty redaction state.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Scrubs one incremental `text/delta` chunk across frame boundaries.
+    pub fn scrub_text_delta(&mut self, chunk: &str) -> String {
+        self.text_redactor.push_str(chunk)
+    }
+
+    /// Scrubs one incremental `reasoning/delta` chunk across frame boundaries.
+    pub fn scrub_reasoning_delta(&mut self, chunk: &str) -> String {
+        self.reasoning_redactor.push_str(chunk)
+    }
+
+    /// Flushes any remaining held-back safe bytes from the `text/delta` stream at EOF.
+    pub fn finish_text(&mut self) -> String {
+        self.text_redactor.finish()
+    }
+
+    /// Flushes any remaining held-back safe bytes from the `reasoning/delta` stream at EOF.
+    pub fn finish_reasoning(&mut self) -> String {
+        self.reasoning_redactor.finish()
+    }
+}
+
+fn redact_acp_field(raw: &str) -> String {
+    crate::cached_secret_matcher().redact(raw).0
+}
+
 /// Emits tool output inline when `<= 4_096` bytes, otherwise spills to `cas` by digest.
 pub async fn spill_tool_output_if_needed(
     call_id: &str,
@@ -172,13 +211,39 @@ pub async fn spill_tool_output_if_needed(
     })
 }
 
-/// Translates one ACP stdio JSON-RPC line into a canonical [`ChatStreamEvent`].
+/// Translates one ACP stdio JSON-RPC line into a secret-scrubbed [`ChatStreamEvent`].
+///
+/// Uses single-frame redaction so callers without a persistent [`AcpStreamScrubber`] never hold
+/// back trailing bytes. Prefer [`translate_acp_jsonrpc_line_streaming`] for multi-frame streams.
 pub async fn translate_acp_jsonrpc_line(
     line: &str,
     session_id: &str,
     turn_id: &str,
     seq: u64,
     cas: &dyn CasStore,
+) -> Result<Option<ChatStreamEvent>, AgentError> {
+    translate_acp_jsonrpc_line_inner(line, session_id, turn_id, seq, cas, None).await
+}
+
+/// Translates one ACP stdio JSON-RPC line with stateful cross-frame secret scrubbing.
+pub async fn translate_acp_jsonrpc_line_streaming(
+    line: &str,
+    session_id: &str,
+    turn_id: &str,
+    seq: u64,
+    cas: &dyn CasStore,
+    scrubber: &mut AcpStreamScrubber,
+) -> Result<Option<ChatStreamEvent>, AgentError> {
+    translate_acp_jsonrpc_line_inner(line, session_id, turn_id, seq, cas, Some(scrubber)).await
+}
+
+async fn translate_acp_jsonrpc_line_inner(
+    line: &str,
+    session_id: &str,
+    turn_id: &str,
+    seq: u64,
+    cas: &dyn CasStore,
+    scrubber: Option<&mut AcpStreamScrubber>,
 ) -> Result<Option<ChatStreamEvent>, AgentError> {
     if line.len() > MAX_ACP_JSONRPC_LINE_BYTES {
         return Err(AgentError::TransportFailed {
@@ -198,20 +263,28 @@ pub async fn translate_acp_jsonrpc_line(
     let params = value.get("params").unwrap_or(&Value::Null);
 
     let kind = match method {
-        "text/delta" => ChatStreamEventKind::TextDelta {
-            text: params
+        "text/delta" => {
+            let raw = params
                 .get("text")
                 .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-        },
-        "reasoning/delta" => ChatStreamEventKind::ReasoningDelta {
-            text: params
+                .unwrap_or_default();
+            let text = match scrubber {
+                Some(s) => s.scrub_text_delta(raw),
+                None => redact_acp_field(raw),
+            };
+            ChatStreamEventKind::TextDelta { text }
+        }
+        "reasoning/delta" => {
+            let raw = params
                 .get("text")
                 .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-        },
+                .unwrap_or_default();
+            let text = match scrubber {
+                Some(s) => s.scrub_reasoning_delta(raw),
+                None => redact_acp_field(raw),
+            };
+            ChatStreamEventKind::ReasoningDelta { text }
+        }
         "tool/start" => ChatStreamEventKind::ToolCallStart {
             call_id: params
                 .get("call_id")
@@ -223,22 +296,24 @@ pub async fn translate_acp_jsonrpc_line(
                 .and_then(Value::as_str)
                 .unwrap_or("tool")
                 .to_owned(),
-            args_preview: params
-                .get("args_preview")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
+            args_preview: redact_acp_field(
+                params
+                    .get("args_preview")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            ),
         },
         "tool/output" => {
             let call_id = params
                 .get("call_id")
                 .and_then(Value::as_str)
                 .unwrap_or("unknown");
-            let output = params
+            let raw_output = params
                 .get("output")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            spill_tool_output_if_needed(call_id, output, cas).await?
+            let scrubbed_output = redact_acp_field(raw_output);
+            spill_tool_output_if_needed(call_id, &scrubbed_output, cas).await?
         }
         "tool/done" => ChatStreamEventKind::ToolCallDone {
             call_id: params
@@ -259,12 +334,13 @@ pub async fn translate_acp_jsonrpc_line(
                         .map(str::to_owned)
                 })
                 .unwrap_or_else(|| format!("acp-{seq}"));
-            let summary = params
-                .get("summary")
-                .or_else(|| params.get("title"))
-                .and_then(Value::as_str)
-                .unwrap_or("External ACP agent requested permission")
-                .to_owned();
+            let summary = redact_acp_field(
+                params
+                    .get("summary")
+                    .or_else(|| params.get("title"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("External ACP agent requested permission"),
+            );
             ChatStreamEventKind::ApprovalRequired {
                 approval_id,
                 summary,
@@ -284,11 +360,12 @@ pub async fn translate_acp_jsonrpc_line(
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_ascii_lowercase();
-            let message = params
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or("ACP turn failed")
-                .to_owned();
+            let message = redact_acp_field(
+                params
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("ACP turn failed"),
+            );
             let code = if raw_code.contains("auth") || raw_code.contains("login") {
                 ChatErrorCode::AcpAuthRequired
             } else {
@@ -553,5 +630,138 @@ mod tests {
         .unwrap_or_else(|e| panic!("cancelled: {e}"))
         .unwrap_or_else(|| panic!("expected event"));
         assert!(matches!(cancelled.kind, ChatStreamEventKind::TurnCancelled));
+    }
+
+    #[tokio::test]
+    async fn streaming_acp_frames_scrub_split_secrets_and_cas_spills() {
+        let cas = MemoryCasStore::new();
+        let mut scrubber = AcpStreamScrubber::new();
+
+        let part1 = format!(
+            r#"{{"jsonrpc":"2.0","method":"text/delta","params":{{"text":"tok={}{}"}}}}"#,
+            "sk-", ""
+        );
+        let part2 = r#"{"jsonrpc":"2.0","method":"text/delta","params":{"text":"ant-api03-SECRETVALUE123456 end"}}"#;
+        let mut joined = String::new();
+        for (seq, frame) in [part1.as_str(), part2].iter().enumerate() {
+            let ev = translate_acp_jsonrpc_line_streaming(
+                frame,
+                "s1",
+                "t1",
+                seq as u64,
+                &cas,
+                &mut scrubber,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("translate streaming: {e}"))
+            .unwrap_or_else(|| panic!("expected event"));
+            if let ChatStreamEventKind::TextDelta { text } = ev.kind {
+                joined.push_str(&text);
+            }
+        }
+        joined.push_str(&scrubber.finish_text());
+        assert!(!joined.contains("SECRETVALUE123456"));
+        assert!(joined.contains("[REDACTED:SRX]"));
+        assert!(joined.ends_with(" end"));
+
+        let secret = format!("{}{}", "sk-", "proj-1234567890abcdefghijklmnop");
+        let reasoning_ev = translate_acp_jsonrpc_line_streaming(
+            &format!(
+                r#"{{"jsonrpc":"2.0","method":"reasoning/delta","params":{{"text":"check {secret} done"}}}}"#
+            ),
+            "s1",
+            "t1",
+            3,
+            &cas,
+            &mut scrubber,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("reasoning: {e}"))
+        .unwrap_or_else(|| panic!("expected reasoning event"));
+        let mut reasoning_out = match reasoning_ev.kind {
+            ChatStreamEventKind::ReasoningDelta { text } => text,
+            other => panic!("unexpected reasoning kind: {other:?}"),
+        };
+        reasoning_out.push_str(&scrubber.finish_reasoning());
+        assert!(!reasoning_out.contains("1234567890abcdefghijklmnop"));
+        assert!(reasoning_out.contains("[REDACTED:SRX]"));
+
+        let huge_output = format!("{secret} {}", "x".repeat(TOOL_OUTPUT_CAS_SPILL_BYTES + 32));
+        let tool_ev = translate_acp_jsonrpc_line(
+            &serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "tool/output",
+                "params": { "call_id": "c-secret", "output": huge_output }
+            })
+            .to_string(),
+            "s1",
+            "t1",
+            4,
+            &cas,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("tool output: {e}"))
+        .unwrap_or_else(|| panic!("expected tool output event"));
+        let digest_hex = match tool_ev.kind {
+            ChatStreamEventKind::ToolCallOutput {
+                cas_digest: Some(d),
+                inline_output: None,
+                ..
+            } => d,
+            other => panic!("expected spilled CAS output, got {other:?}"),
+        };
+        let mut raw_digest = [0u8; 32];
+        for (i, chunk) in digest_hex.as_bytes().chunks(2).enumerate() {
+            let s = std::str::from_utf8(chunk).unwrap_or_default();
+            raw_digest[i] = u8::from_str_radix(s, 16).unwrap_or(0);
+        }
+        let blob = cas
+            .read_span_sync(
+                crate::BlobDigest(srx_proto::ContentDigest(raw_digest)),
+                0,
+                (TOOL_OUTPUT_CAS_SPILL_BYTES + 1024) as u32,
+            )
+            .unwrap_or_else(|e| panic!("cas read_span_sync: {e}"));
+        let blob_text = String::from_utf8_lossy(&blob);
+        assert!(!blob_text.contains("1234567890abcdefghijklmnop"));
+        assert!(blob_text.contains("[REDACTED:SRX]"));
+
+        let perm_ev = translate_acp_jsonrpc_line(
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"p1","method":"session/request_permission","params":{{"summary":"use {secret}"}}}}"#
+            ),
+            "s1",
+            "t1",
+            5,
+            &cas,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("perm: {e}"))
+        .unwrap_or_else(|| panic!("expected perm event"));
+        if let ChatStreamEventKind::ApprovalRequired { summary, .. } = perm_ev.kind {
+            assert!(!summary.contains("1234567890abcdefghijklmnop"));
+            assert!(summary.contains("[REDACTED:SRX]"));
+        } else {
+            panic!("expected ApprovalRequired");
+        }
+
+        let err_ev = translate_acp_jsonrpc_line(
+            &format!(
+                r#"{{"jsonrpc":"2.0","method":"turn/error","params":{{"code":"boom","message":"bad key {secret}"}}}}"#
+            ),
+            "s1",
+            "t1",
+            6,
+            &cas,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("err: {e}"))
+        .unwrap_or_else(|| panic!("expected err event"));
+        if let ChatStreamEventKind::TurnFailed { message, .. } = err_ev.kind {
+            assert!(!message.contains("1234567890abcdefghijklmnop"));
+            assert!(message.contains("[REDACTED:SRX]"));
+        } else {
+            panic!("expected TurnFailed");
+        }
     }
 }

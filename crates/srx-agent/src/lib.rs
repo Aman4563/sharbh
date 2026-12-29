@@ -37,9 +37,9 @@ pub use acp_client::{
     MAX_ACP_DRAINED_UPDATES, MAX_ACP_FRAME_BYTES, SandboxedAcpSession,
 };
 pub use acp_worker::{
-    ACP_IDLE_REAP_SECS, AcpCliKind, AcpConfinementProfile, AcpSubprocessAdapter,
+    ACP_IDLE_REAP_SECS, AcpCliKind, AcpConfinementProfile, AcpStreamScrubber, AcpSubprocessAdapter,
     MAX_ACP_CHILDREN_PER_SESSION, MAX_ACP_JSONRPC_LINE_BYTES, spill_tool_output_if_needed,
-    translate_acp_jsonrpc_line,
+    translate_acp_jsonrpc_line, translate_acp_jsonrpc_line_streaming,
 };
 pub use ag_ui::{AgUiEvent, MAX_AG_UI_EVENT_BYTES, decode_ag_ui_sse_frame, encode_ag_ui_sse_frame};
 pub use cas::{
