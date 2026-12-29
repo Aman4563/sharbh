@@ -1389,6 +1389,58 @@ final class SrxMobileKitTests: XCTestCase {
         }
     }
 
+    func testTvWallboardQuotaLineRespectsToggleAndExhaustion() throws {
+        let nowNs: Int64 = 1_000_000_000
+        let summaryJson = """
+        {"quota_revision":4,"active_provider":"openai","active_account_fp":"fp1","quarantined_accounts":0,"draining_accounts":0,"windows":[{"account_fp":"fp1","provider":"openai","handle_label":"work","window_kind":"rolling_5h","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":false,"limit_requests":40,"remaining_requests":30,"limit_tokens":null,"remaining_tokens":null,"reset_at_ns":null,"staleness_ms":10,"updated_ns":1000000000}]}
+        """.data(using: .utf8)!
+        let summary = try JSONDecoder().decode(QuotaSummaryDto.self, from: summaryJson)
+
+        let offline = QuotaFormatting.tvWallboardQuotaLine(
+            summary: summary,
+            pool: nil,
+            connected: false,
+            showTelemetry: true,
+            nowNs: nowNs
+        )
+        XCTAssertNil(offline.alertBadge)
+        XCTAssertNil(offline.line)
+
+        let healthy = QuotaFormatting.tvWallboardQuotaLine(
+            summary: summary,
+            pool: nil,
+            connected: true,
+            showTelemetry: true,
+            nowNs: nowNs
+        )
+        XCTAssertNil(healthy.alertBadge)
+        XCTAssertEqual(healthy.line, "Quota: openai/work 75% left")
+
+        let exhaustedPoolJson = """
+        {"quota_revision":4,"accounts":[{"account_fp":"fp1","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"cooldown","draining":false,"reason_code":"429_rate_limit","consecutive_faults":2,"weight":100,"token_epoch":1,"cooldown_until_ns":601000000000,"updated_ns":1000000000}]}
+        """.data(using: .utf8)!
+        let exhaustedPool = try JSONDecoder().decode(PoolStatusDto.self, from: exhaustedPoolJson)
+        let exhausted = QuotaFormatting.tvWallboardQuotaLine(
+            summary: summary,
+            pool: exhaustedPool,
+            connected: true,
+            showTelemetry: true,
+            nowNs: nowNs
+        )
+        XCTAssertEqual(exhausted.alertBadge, "QUOTA ALERT")
+        XCTAssertTrue(exhausted.line?.contains("Quota Exhausted: All 1 accounts unavailable") == true)
+
+        let hidden = QuotaFormatting.tvWallboardQuotaLine(
+            summary: summary,
+            pool: exhaustedPool,
+            connected: true,
+            showTelemetry: false,
+            nowNs: nowNs
+        )
+        XCTAssertNil(hidden.alertBadge)
+        XCTAssertNil(hidden.line)
+    }
+
     func testTailPostcardSseChunkAndTerminalGridPatchRoundTrip() throws {
         let bridge = SrxMobileBridge()
         let chunk = Data("id: 7\nevent: approval\ndata: {\"req\":\"ok\"}\n\n".utf8)

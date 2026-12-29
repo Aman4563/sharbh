@@ -473,6 +473,13 @@ struct TvWallboardView: View {
     var body: some View {
         let morphIntent = store.activeMorphIntent
         let minTarget = CGFloat(max(64, Int(store.appearance.tvTouchTargetPt)))
+        let quotaStatus = QuotaFormatting.tvWallboardQuotaLine(
+            summary: store.quotaSummary,
+            pool: store.poolStatus,
+            connected: store.daemonConnected,
+            showTelemetry: store.settings.showByoQuotaTelemetry,
+            nowNs: QuotaFormatting.currentNowNs(pool: store.poolStatus, summary: store.quotaSummary)
+        )
         GeometryReader { proxy in
             let insetX = proxy.size.width * 0.05
             let insetY = proxy.size.height * 0.05
@@ -481,6 +488,15 @@ struct TvWallboardView: View {
                     Text("Sharbh Wallboard")
                         .font(.system(size: 40, weight: .bold))
                     Spacer()
+                    if let alertBadge = quotaStatus.alertBadge {
+                        Text(alertBadge)
+                            .font(.system(size: 20, weight: .semibold, design: .monospaced))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(Color(srxHex: palette.errorHex).opacity(0.25))
+                            .foregroundStyle(Color(srxHex: palette.errorHex))
+                            .clipShape(Capsule())
+                    }
                     Text("READ-ONLY KIOSK")
                         .font(.system(size: 20, weight: .semibold, design: .monospaced))
                         .padding(.horizontal, 14)
@@ -516,13 +532,14 @@ struct TvWallboardView: View {
                     }
                     HStack(alignment: .top, spacing: 20) {
                         wallboardColumn(title: "Approvals", count: store.approvals.count, lines: store.approvals.map { "\($0.title) [\($0.status)]" }, cornerRadius: morphIntent.cardCornerRadius)
+                        let healthLines = (quotaStatus.line.map { [$0] } ?? []) + [
+                            "Worker: \(store.workerHealth?.state ?? "Dormant")",
+                            "Failed: \(store.bgTasksSummary?.failedCount ?? 0)",
+                        ] + (store.bgTasksSummary?.entries.prefix(4).map { "\($0.label) [\($0.state)]" } ?? [])
                         wallboardColumn(
                             title: "Tasks & Health",
                             count: Int(store.bgTasksSummary?.activeCount ?? 0),
-                            lines: [
-                                "Worker: \(store.workerHealth?.state ?? "Dormant")",
-                                "Failed: \(store.bgTasksSummary?.failedCount ?? 0)",
-                            ] + (store.bgTasksSummary?.entries.prefix(4).map { "\($0.label) [\($0.state)]" } ?? []),
+                            lines: healthLines,
                             cornerRadius: morphIntent.cardCornerRadius
                         )
                     }
@@ -535,6 +552,7 @@ struct TvWallboardView: View {
             .background(Color(srxHex: palette.backgroundHex))
             .foregroundStyle(Color(srxHex: palette.foregroundHex))
         }
+        .task { await store.refreshQuotaAndPool() }
     }
 
     private func wallboardColumn(title: String, count: Int, lines: [String], cornerRadius: Double) -> some View {

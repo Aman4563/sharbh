@@ -3028,6 +3028,62 @@ public enum QuotaFormatting {
         }
         return (notice, (provider: provider, fp: fp, label: label))
     }
+
+    public struct TvWallboardQuotaStatus: Equatable, Sendable {
+        public let alertBadge: String?
+        public let line: String?
+
+        public init(alertBadge: String?, line: String?) {
+            self.alertBadge = alertBadge
+            self.line = line
+        }
+    }
+
+    public static func tvWallboardQuotaLine(
+        summary: QuotaSummaryDto?,
+        pool: PoolStatusDto?,
+        connected: Bool,
+        showTelemetry: Bool,
+        nowNs: Int64
+    ) -> TvWallboardQuotaStatus {
+        guard connected, showTelemetry else {
+            return TvWallboardQuotaStatus(alertBadge: nil, line: nil)
+        }
+        if let pool = pool,
+           let exhausted = poolExhaustionSummary(pool: pool, summary: summary, nowNs: nowNs) {
+            return TvWallboardQuotaStatus(
+                alertBadge: "QUOTA ALERT",
+                line: "Quota Exhausted: \(exhausted)"
+            )
+        }
+        guard let q = summary else {
+            return TvWallboardQuotaStatus(alertBadge: nil, line: nil)
+        }
+        if q.quarantinedAccounts > 0 {
+            return TvWallboardQuotaStatus(
+                alertBadge: "QUOTA ALERT",
+                line: "Quota Alert: \(q.quarantinedAccounts) quarantined / \(q.drainingAccounts) draining"
+            )
+        }
+        let activeWin = q.windows.first { w in
+            q.activeAccountFp == w.accountFp && q.activeProvider == w.provider
+        } ?? q.windows.first
+        guard let w = activeWin else {
+            return TvWallboardQuotaStatus(alertBadge: nil, line: nil)
+        }
+        let pctPart: String
+        if let rem = w.remainingRequests, let lim = w.limitRequests, lim > 0 {
+            pctPart = "\((rem &* 100) / lim)% left"
+        } else if let rem = w.remainingTokens, let lim = w.limitTokens, lim > 0 {
+            pctPart = "\((rem &* 100) / lim)% tok"
+        } else {
+            pctPart = "tracking"
+        }
+        return TvWallboardQuotaStatus(
+            alertBadge: nil,
+            line: "Quota: \(w.provider)/\(w.handleLabel) \(pctPart)"
+        )
+    }
 }
 
 /// Worktree file entry returned by `GET /api/v1/files` or `POST /api/v1/files/list`.
