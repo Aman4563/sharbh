@@ -498,6 +498,29 @@ fn parse_planning_timestamp(line: &str, keyword: &str) -> Option<i64> {
     Some(base_ns)
 }
 
+fn has_odd_leading_backslashes(bytes: &[u8], pos: usize) -> bool {
+    let mut count = 0usize;
+    let mut k = pos;
+    while k > 0 && bytes[k - 1] == b'\\' {
+        count += 1;
+        k -= 1;
+    }
+    count % 2 == 1
+}
+
+fn find_unescaped_double_dollar(text: &str, from: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut search = from;
+    while let Some(rel) = text[search..].find("$$") {
+        let abs = search + rel;
+        if !has_odd_leading_backslashes(bytes, abs) {
+            return Some(abs - from);
+        }
+        search = abs + 2;
+    }
+    None
+}
+
 fn parse_inline_and_links(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
     let mut spans = Vec::new();
     let mut links = Vec::new();
@@ -523,7 +546,8 @@ fn parse_inline_and_links(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
         }
         // Display LaTeX math: $$...$$
         if text[i..].starts_with("$$")
-            && let Some(rel_end) = text[i + 2..].find("$$")
+            && !has_odd_leading_backslashes(bytes, i)
+            && let Some(rel_end) = find_unescaped_double_dollar(text, i + 2)
         {
             let inner = text[i + 2..i + 2 + rel_end].trim();
             if rel_end > 0 && !inner.is_empty() {
@@ -535,7 +559,8 @@ fn parse_inline_and_links(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
         }
         // Inline LaTeX math: $...$ (guards currency literals like $100, $10-$20, $5 + $6).
         if bytes[i] == b'$'
-            && (i == 0 || !matches!(bytes[i - 1], b'\\' | b'$'))
+            && (i == 0 || bytes[i - 1] != b'$')
+            && !has_odd_leading_backslashes(bytes, i)
             && i + 1 < bytes.len()
             && !bytes[i + 1].is_ascii_whitespace()
             && bytes[i + 1] != b'$'
@@ -549,7 +574,7 @@ fn parse_inline_and_links(text: &str) -> (Vec<InlineSpan>, Vec<OutlinerLink>) {
                 if b == b'\n' || b == b'\r' {
                     break;
                 }
-                if b == b'$' && (j == 0 || rbytes[j - 1] != b'\\') {
+                if b == b'$' && !has_odd_leading_backslashes(rbytes, j) {
                     close_pos = Some(j);
                     break;
                 }
@@ -3010,6 +3035,11 @@ pub fn set_page_property_edit(
     if tree.grammar == DocumentGrammar::ProseSections {
         return None;
     }
+    if key.chars().any(srx_proto::is_invisible_or_control)
+        || value.is_some_and(|v| v.chars().any(srx_proto::is_invisible_or_control))
+    {
+        return None;
+    }
     let key_trimmed = key.trim();
     if !is_valid_property_key(key_trimmed) {
         return None;
@@ -3371,13 +3401,15 @@ pub fn link_unlinked_mention_in_block_edit(
                     continue;
                 }
                 if line[i..].starts_with("$$")
-                    && let Some(rel_end) = line[i + 2..].find("$$")
+                    && !has_odd_leading_backslashes(bytes, i)
+                    && let Some(rel_end) = find_unescaped_double_dollar(line, i + 2)
                 {
                     i += 2 + rel_end + 2;
                     continue;
                 }
                 if bytes[i] == b'$'
-                    && (i == 0 || !matches!(bytes[i - 1], b'\\' | b'$'))
+                    && (i == 0 || bytes[i - 1] != b'$')
+                    && !has_odd_leading_backslashes(bytes, i)
                     && i + 1 < bytes.len()
                     && !bytes[i + 1].is_ascii_whitespace()
                     && bytes[i + 1] != b'$'
@@ -3387,7 +3419,7 @@ pub fn link_unlinked_mention_in_block_edit(
                     let mut close_pos = None;
                     let mut j = 0usize;
                     while j < rbytes.len() {
-                        if rbytes[j] == b'$' && (j == 0 || rbytes[j - 1] != b'\\') {
+                        if rbytes[j] == b'$' && !has_odd_leading_backslashes(rbytes, j) {
                             close_pos = Some(j);
                             break;
                         }
@@ -4873,6 +4905,27 @@ mod tests {
             apply(&os3, oe4),
             "#+TITLE: Math Guide\n#+FILETAGS: :rust:math:\n* Heading\n"
         );
+
+        // Escaped-backslash math delimiters: even backslashes open/close, odd backslashes escape.
+        let esc_md = r"- Line $a\\$ and \\$x$ and \$10$ and \$$y$$";
+        let et = parse_outliner("pages/esc.md", true, esc_md);
+        let espans = &et.blocks.first().ok_or("esc block")?.spans;
+        assert!(espans.contains(&InlineSpan::Math(r"a\\".to_owned())));
+        assert!(espans.contains(&InlineSpan::Math("x".to_owned())));
+        assert!(!espans.contains(&InlineSpan::Math("10".to_owned())));
+        assert!(!espans.contains(&InlineSpan::DisplayMath("y".to_owned())));
+
+        // Escaped $$ inside display math must not close early.
+        let d_md = r"- Eq $$a\$$b$$";
+        let dt = parse_outliner("pages/disp.md", true, d_md);
+        let dspans = &dt.blocks.first().ok_or("disp block")?.spans;
+        assert!(dspans.contains(&InlineSpan::DisplayMath(r"a\$$b".to_owned())));
+
+        // Page property edits reject control/ANSI/BiDi/NUL chars before trim.
+        assert!(set_page_property_edit(md, &tree, "alias", Some("\x1b[31mred")).is_none());
+        assert!(set_page_property_edit(md, &tree, "alias", Some("val\u{202e}x")).is_none());
+        assert!(set_page_property_edit(md, &tree, "alias", Some("a\0b")).is_none());
+        assert!(set_page_property_edit(md, &tree, "title\x07", Some("ok")).is_none());
         Ok(())
     }
 }
