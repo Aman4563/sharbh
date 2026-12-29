@@ -1131,6 +1131,170 @@ impl UiDaemonBridge {
         self.call_json_rpc(srx_proto::CMD_BROWSER_CLOSE, req, "CMD_BROWSER_CLOSE")
     }
 
+    // -----------------------------------------------------------------------
+    // Multi-principal Team Spaces RPCs (ADR-0036, 0x0DC0..=0x0DC7)
+    // -----------------------------------------------------------------------
+
+    /// Creates a new Team Space (`CMD_SPACE_CREATE`, `0x0DC0`).
+    pub fn space_create(
+        &self,
+        req: &srx_proto::SpaceCreateReq,
+    ) -> Result<srx_proto::SpaceSummaryDto, SurfaceError> {
+        self.call_json_rpc(srx_proto::CMD_SPACE_CREATE, req, "CMD_SPACE_CREATE")
+    }
+
+    /// Lists Team Spaces managed by `srxd` (`CMD_SPACE_LIST`, `0x0DC1`).
+    pub fn space_list(
+        &self,
+        req: &srx_proto::SpaceListReq,
+    ) -> Result<srx_proto::SpaceListResp, SurfaceError> {
+        self.call_json_rpc(srx_proto::CMD_SPACE_LIST, req, "CMD_SPACE_LIST")
+    }
+
+    /// Appends a signed DAG node to a Team Space (`CMD_SPACE_DAG_APPEND`, `0x0DC2`).
+    pub fn space_dag_append(
+        &self,
+        req: &srx_proto::SpaceDagAppendReq,
+    ) -> Result<srx_proto::SpaceDagAppendResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_SPACE_DAG_APPEND,
+            req,
+            "CMD_SPACE_DAG_APPEND",
+        )
+    }
+
+    /// Syncs missing DAG nodes and detached epoch header (`CMD_SPACE_DAG_SYNC`, `0x0DC3`).
+    pub fn space_dag_sync(
+        &self,
+        req: &srx_proto::SpaceDagSyncReq,
+    ) -> Result<srx_proto::SpaceDagSyncResp, SurfaceError> {
+        self.call_json_rpc(srx_proto::CMD_SPACE_DAG_SYNC, req, "CMD_SPACE_DAG_SYNC")
+    }
+
+    /// Rotates a Team Space epoch (`CMD_SPACE_ROTATE_EPOCH`, `0x0DC4`).
+    pub fn space_rotate_epoch(
+        &self,
+        req: &srx_proto::SpaceRotateEpochReq,
+    ) -> Result<srx_proto::SpaceDagAppendResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_SPACE_ROTATE_EPOCH,
+            req,
+            "CMD_SPACE_ROTATE_EPOCH",
+        )
+    }
+
+    /// Grants a role in a Team Space (`CMD_SPACE_ROLE_GRANT`, `0x0DC5`).
+    pub fn space_role_grant(
+        &self,
+        req: &srx_proto::SpaceRoleGrantReq,
+    ) -> Result<srx_proto::SpaceDagAppendResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_SPACE_ROLE_GRANT,
+            req,
+            "CMD_SPACE_ROLE_GRANT",
+        )
+    }
+
+    /// Removes a member and rotates the Space DEK atomically (`CMD_SPACE_MEMBER_REMOVE`, `0x0DC6`).
+    pub fn space_member_remove(
+        &self,
+        req: &srx_proto::SpaceMemberRemoveReq,
+    ) -> Result<srx_proto::SpaceDagAppendResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_SPACE_MEMBER_REMOVE,
+            req,
+            "CMD_SPACE_MEMBER_REMOVE",
+        )
+    }
+
+    /// Confirms an edited approval request via atomic CAS (`CMD_SPACE_APPROVAL_EDIT_CONFIRM`, `0x0DC7`).
+    pub fn space_approval_edit_confirm(
+        &self,
+        req: &srx_proto::SpaceApprovalEditConfirmReq,
+    ) -> Result<srx_proto::SpaceApprovalEditConfirmResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_SPACE_APPROVAL_EDIT_CONFIRM,
+            req,
+            "CMD_SPACE_APPROVAL_EDIT_CONFIRM",
+        )
+    }
+
+    // -----------------------------------------------------------------------
+    // Split-tier Browser Takeover Viewport RPCs (ADR-0037, 0x0DA0..=0x0DA5)
+    // -----------------------------------------------------------------------
+
+    /// Opens an interactive browser viewport session (`CMD_VIEWPORT_SESSION_OPEN`, `0x0DA0`).
+    pub fn viewport_open(
+        &self,
+        req: &srx_proto::ViewportSessionOpenReq,
+    ) -> Result<srx_proto::ViewportSessionDto, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_VIEWPORT_SESSION_OPEN,
+            req,
+            "CMD_VIEWPORT_SESSION_OPEN",
+        )
+    }
+
+    /// Pulls the latest viewport frame, QOI tiles, or PNG bytes (`CMD_VIEWPORT_FRAME_PULL`, `0x0DA1`).
+    pub fn viewport_frame_pull(
+        &self,
+        req: &srx_proto::ViewportFramePullReq,
+    ) -> Result<srx_proto::ViewportFramePullResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_VIEWPORT_FRAME_PULL,
+            req,
+            "CMD_VIEWPORT_FRAME_PULL",
+        )
+    }
+
+    /// Sends a validated input event to a viewport session (`CMD_VIEWPORT_INPUT_SEND`, `0x0DA2`).
+    pub fn viewport_input_send(
+        &self,
+        req: &srx_proto::ViewportInputSendReq,
+    ) -> Result<srx_proto::ViewportInputSendResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_VIEWPORT_INPUT_SEND,
+            req,
+            "CMD_VIEWPORT_INPUT_SEND",
+        )
+    }
+
+    /// Requests or accepts human takeover (`CMD_VIEWPORT_TAKEOVER_REQUEST`, `0x0DA3`).
+    pub fn viewport_takeover_request(
+        &self,
+        req: &srx_proto::ViewportTakeoverReq,
+    ) -> Result<srx_proto::ViewportSessionDto, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_VIEWPORT_TAKEOVER_REQUEST,
+            req,
+            "CMD_VIEWPORT_TAKEOVER_REQUEST",
+        )
+    }
+
+    /// Resumes agent control on a takeover viewport (`CMD_VIEWPORT_TAKEOVER_RESUME`, `0x0DA4`).
+    pub fn viewport_takeover_resume(
+        &self,
+        req: &srx_proto::ViewportTakeoverResumeReq,
+    ) -> Result<srx_proto::ViewportSessionDto, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_VIEWPORT_TAKEOVER_RESUME,
+            req,
+            "CMD_VIEWPORT_TAKEOVER_RESUME",
+        )
+    }
+
+    /// Closes an interactive viewport session (`CMD_VIEWPORT_SESSION_CLOSE`, `0x0DA5`).
+    pub fn viewport_close(
+        &self,
+        req: &srx_proto::ViewportSessionCloseReq,
+    ) -> Result<srx_proto::ViewportSessionCloseResp, SurfaceError> {
+        self.call_json_rpc(
+            srx_proto::CMD_VIEWPORT_SESSION_CLOSE,
+            req,
+            "CMD_VIEWPORT_SESSION_CLOSE",
+        )
+    }
+
     /// Fetches unified background-task rollup (`CMD_BG_TASKS_SUMMARY`, `0x00CB`).
     pub fn bg_tasks_summary(
         &self,

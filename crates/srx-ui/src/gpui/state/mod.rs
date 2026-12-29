@@ -404,6 +404,10 @@ pub struct DesktopBrowserToolState {
     pub status: String,
     pub design_overlay: srx_kernel::design::DesignOverlayState,
     pub last_sourcemap_target: Option<srx_proto::DesignSourcemapResolveResp>,
+    pub active_viewport: Option<srx_proto::ViewportSessionDto>,
+    pub active_viewport_tiles: usize,
+    pub active_viewport_bytes: u64,
+    pub active_viewport_png_bytes: usize,
 }
 
 impl Default for DesktopBrowserToolState {
@@ -417,6 +421,10 @@ impl Default for DesktopBrowserToolState {
                 .to_owned(),
             design_overlay: srx_kernel::design::DesignOverlayState::new(),
             last_sourcemap_target: None,
+            active_viewport: None,
+            active_viewport_tiles: 0,
+            active_viewport_bytes: 0,
+            active_viewport_png_bytes: 0,
         }
     }
 }

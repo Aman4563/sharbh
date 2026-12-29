@@ -10682,6 +10682,7 @@ version = "0.0.1"
 dependencies = [
  "alacritty_terminal",
  "blake3",
+ "ed25519-dalek 2.2.0",
  "gpui",
  "gpui_platform",
  "harfrust 0.12.0",

@@ -438,6 +438,491 @@ impl SharbhDesktopView {
         })
     }
 
+    // -----------------------------------------------------------------------
+    // Team Spaces off-UI-thread RPCs (ADR-0036, 0x0DC0..=0x0DC7)
+    // -----------------------------------------------------------------------
+
+    fn upsert_space_summary(&mut self, summary: srx_proto::SpaceSummaryDto) {
+        if let Some(existing) = self
+            .active_spaces
+            .iter_mut()
+            .find(|s| s.space_id == summary.space_id)
+        {
+            *existing = summary;
+        } else {
+            self.active_spaces.push(summary);
+        }
+    }
+
+    fn format_viewport_state(state: &srx_proto::ViewportTakeoverStateDto) -> String {
+        match state {
+            srx_proto::ViewportTakeoverStateDto::AgentActive => "AgentActive".to_owned(),
+            srx_proto::ViewportTakeoverStateDto::HumanTakeoverRequested {
+                requested_ns,
+                expires_ns,
+            } => format!("HumanTakeoverRequested(req={requested_ns},exp={expires_ns})"),
+            srx_proto::ViewportTakeoverStateDto::HumanTakeoverActive => {
+                "HumanTakeoverActive".to_owned()
+            }
+            srx_proto::ViewportTakeoverStateDto::Closed => "Closed".to_owned(),
+        }
+    }
+
+    fn ensure_spaces_allowed_and_dir(&mut self, op: &str) -> Option<std::path::PathBuf> {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "Team Spaces denied in TV Kiosk mode (inv-18b).".to_owned();
+            return None;
+        }
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            self.status_message = format!("Team Spaces {op} unavailable: daemon not attached.");
+            return None;
+        };
+        Some(dir.to_path_buf())
+    }
+
+    fn ensure_viewport_allowed_and_dir(&mut self, op: &str) -> Option<std::path::PathBuf> {
+        if self.shell.is_kiosk_tv() {
+            self.status_message =
+                "Browser viewport takeover denied in TV Kiosk mode (inv-19b).".to_owned();
+            return None;
+        }
+        let Some(dir) = self.shell.daemon_state_dir() else {
+            self.status_message =
+                format!("Browser viewport {op} unavailable: daemon not attached.");
+            return None;
+        };
+        Some(dir.to_path_buf())
+    }
+
+    /// Lists Team Spaces off the UI thread (`CMD_SPACE_LIST`, `0x0DC1`).
+    pub fn space_list_async(&mut self, req: srx_proto::SpaceListReq) -> bool {
+        let Some(dir) = self.ensure_spaces_allowed_and_dir("list") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).space_list(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        let count = resp.spaces.len();
+                        view.active_spaces = resp.spaces;
+                        view.spaces_status = format!("Spaces: {count} active.");
+                        view.status_message = view.spaces_status.clone();
+                    }
+                    Err(err) => {
+                        view.spaces_status = format!("Space list failed: {err}");
+                        view.status_message = view.spaces_status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Creates a Team Space off the UI thread (`CMD_SPACE_CREATE`, `0x0DC0`).
+    pub fn space_create_async(&mut self, req: srx_proto::SpaceCreateReq) -> bool {
+        let Some(dir) = self.ensure_spaces_allowed_and_dir("create") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).space_create(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(summary) => {
+                        view.spaces_status = format!(
+                            "Space '{}' created (epoch {}, members {}).",
+                            summary.space_id, summary.current_epoch, summary.member_count
+                        );
+                        view.upsert_space_summary(summary);
+                        view.status_message = view.spaces_status.clone();
+                    }
+                    Err(err) => {
+                        view.spaces_status = format!("Space create failed: {err}");
+                        view.status_message = view.spaces_status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Appends a signed DAG node off the UI thread (`CMD_SPACE_DAG_APPEND`, `0x0DC2`).
+    pub fn space_dag_append_async(&mut self, req: srx_proto::SpaceDagAppendReq) -> bool {
+        let Some(dir) = self.ensure_spaces_allowed_and_dir("append") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).space_dag_append(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        view.spaces_status = format!(
+                            "Space '{}' appended node {} (epoch {}).",
+                            resp.summary.space_id,
+                            &resp.node_hash_hex[..resp.node_hash_hex.len().min(12)],
+                            resp.summary.current_epoch
+                        );
+                        view.upsert_space_summary(resp.summary);
+                        view.status_message = view.spaces_status.clone();
+                    }
+                    Err(err) => {
+                        view.spaces_status = format!("Space append failed: {err}");
+                        view.status_message = view.spaces_status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Syncs missing DAG nodes off the UI thread (`CMD_SPACE_DAG_SYNC`, `0x0DC3`).
+    pub fn space_dag_sync_async(&mut self, req: srx_proto::SpaceDagSyncReq) -> bool {
+        let Some(dir) = self.ensure_spaces_allowed_and_dir("sync") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).space_dag_sync(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        view.spaces_status = format!(
+                            "Space '{}' sync epoch {} missing {} header={}.",
+                            resp.space_id,
+                            resp.current_epoch,
+                            resp.missing_nodes_json.len(),
+                            resp.current_epoch_header_json.is_some()
+                        );
+                        view.status_message = view.spaces_status.clone();
+                    }
+                    Err(err) => {
+                        view.spaces_status = format!("Space sync failed: {err}");
+                        view.status_message = view.spaces_status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Rotates a Team Space epoch off the UI thread (`CMD_SPACE_ROTATE_EPOCH`, `0x0DC4`).
+    pub fn space_rotate_epoch_async(&mut self, req: srx_proto::SpaceRotateEpochReq) -> bool {
+        let Some(dir) = self.ensure_spaces_allowed_and_dir("rotate") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).space_rotate_epoch(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        view.spaces_status = format!(
+                            "Space '{}' rotated to epoch {}.",
+                            resp.summary.space_id, resp.summary.current_epoch
+                        );
+                        view.upsert_space_summary(resp.summary);
+                        view.status_message = view.spaces_status.clone();
+                    }
+                    Err(err) => {
+                        view.spaces_status = format!("Space rotate failed: {err}");
+                        view.status_message = view.spaces_status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Grants a Space role off the UI thread (`CMD_SPACE_ROLE_GRANT`, `0x0DC5`).
+    pub fn space_role_grant_async(&mut self, req: srx_proto::SpaceRoleGrantReq) -> bool {
+        let Some(dir) = self.ensure_spaces_allowed_and_dir("grant") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).space_role_grant(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        view.spaces_status = format!(
+                            "Space '{}' granted role (members {}).",
+                            resp.summary.space_id, resp.summary.member_count
+                        );
+                        view.upsert_space_summary(resp.summary);
+                        view.status_message = view.spaces_status.clone();
+                    }
+                    Err(err) => {
+                        view.spaces_status = format!("Space grant failed: {err}");
+                        view.status_message = view.spaces_status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Removes a member and rotates DEK off the UI thread (`CMD_SPACE_MEMBER_REMOVE`, `0x0DC6`).
+    pub fn space_member_remove_async(&mut self, req: srx_proto::SpaceMemberRemoveReq) -> bool {
+        let Some(dir) = self.ensure_spaces_allowed_and_dir("remove") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).space_member_remove(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        view.spaces_status = format!(
+                            "Space '{}' removed member (epoch {}, revoked {}).",
+                            resp.summary.space_id,
+                            resp.summary.current_epoch,
+                            resp.summary.revoked_count
+                        );
+                        view.upsert_space_summary(resp.summary);
+                        view.status_message = view.spaces_status.clone();
+                    }
+                    Err(err) => {
+                        view.spaces_status = format!("Space remove failed: {err}");
+                        view.status_message = view.spaces_status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Confirms an edited approval off the UI thread (`CMD_SPACE_APPROVAL_EDIT_CONFIRM`, `0x0DC7`).
+    pub fn space_approval_edit_confirm_async(
+        &mut self,
+        req: srx_proto::SpaceApprovalEditConfirmReq,
+    ) -> bool {
+        let Some(dir) = self.ensure_spaces_allowed_and_dir("confirm-edit") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result =
+                crate::daemon::UiDaemonBridge::new(dir).space_approval_edit_confirm(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        view.spaces_status = format!(
+                            "Space '{}' edit confirm accepted={} audit_seq={:?}.",
+                            resp.space_id, resp.accepted, resp.audit_seq
+                        );
+                        view.status_message = view.spaces_status.clone();
+                    }
+                    Err(err) => {
+                        view.spaces_status = format!("Space confirm-edit failed: {err}");
+                        view.status_message = view.spaces_status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    // -----------------------------------------------------------------------
+    // Split-tier Browser Takeover Viewport off-UI-thread RPCs (ADR-0037)
+    // -----------------------------------------------------------------------
+
+    /// Opens an interactive browser viewport off the UI thread (`CMD_VIEWPORT_SESSION_OPEN`).
+    pub fn viewport_open_async(&mut self, req: srx_proto::ViewportSessionOpenReq) -> bool {
+        let Some(dir) = self.ensure_viewport_allowed_and_dir("open") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).viewport_open(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(dto) => {
+                        let st = Self::format_viewport_state(&dto.state);
+                        view.browser_tool.status = format!(
+                            "Viewport '{}' {} {}x{} ({st})",
+                            dto.session_id,
+                            dto.tier.as_cedar_str(),
+                            dto.width,
+                            dto.height
+                        );
+                        view.browser_tool.active_viewport_tiles = 0;
+                        view.browser_tool.active_viewport_bytes = 0;
+                        view.browser_tool.active_viewport_png_bytes = 0;
+                        view.browser_tool.active_viewport = Some(dto);
+                        view.status_message = view.browser_tool.status.clone();
+                    }
+                    Err(err) => {
+                        view.browser_tool.status = format!("Viewport open failed: {err}");
+                        view.status_message = view.browser_tool.status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Pulls a viewport frame off the UI thread (`CMD_VIEWPORT_FRAME_PULL`).
+    pub fn viewport_frame_pull_async(&mut self, req: srx_proto::ViewportFramePullReq) -> bool {
+        let Some(dir) = self.ensure_viewport_allowed_and_dir("pull") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).viewport_frame_pull(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        let tiles = resp.tiles.len();
+                        let png_len = resp.png_bytes.as_ref().map_or(0, Vec::len);
+                        view.browser_tool.active_viewport_tiles = tiles;
+                        view.browser_tool.active_viewport_bytes = resp.byte_len;
+                        view.browser_tool.active_viewport_png_bytes = png_len;
+                        view.browser_tool.status = format!(
+                            "Viewport '{}' seq {} rects {} bytes {} tiles {} png {}.",
+                            resp.session.session_id,
+                            resp.session.frame_seq,
+                            resp.dirty_rect_count,
+                            resp.byte_len,
+                            tiles,
+                            png_len
+                        );
+                        view.browser_tool.active_viewport = Some(resp.session);
+                        view.status_message = view.browser_tool.status.clone();
+                    }
+                    Err(err) => {
+                        view.browser_tool.status = format!("Viewport pull failed: {err}");
+                        view.status_message = view.browser_tool.status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Sends validated viewport input off the UI thread (`CMD_VIEWPORT_INPUT_SEND`).
+    pub fn viewport_input_send_async(&mut self, req: srx_proto::ViewportInputSendReq) -> bool {
+        let Some(dir) = self.ensure_viewport_allowed_and_dir("input") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).viewport_input_send(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        let st = Self::format_viewport_state(&resp.session.state);
+                        view.browser_tool.status = format!(
+                            "Viewport '{}' input '{}' ({st}).",
+                            resp.session.session_id, resp.accepted_kind
+                        );
+                        view.browser_tool.active_viewport = Some(resp.session);
+                        view.status_message = view.browser_tool.status.clone();
+                    }
+                    Err(err) => {
+                        view.browser_tool.status = format!("Viewport input failed: {err}");
+                        view.status_message = view.browser_tool.status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Requests or accepts human takeover off the UI thread (`CMD_VIEWPORT_TAKEOVER_REQUEST`).
+    pub fn viewport_takeover_async(&mut self, req: srx_proto::ViewportTakeoverReq) -> bool {
+        let Some(dir) = self.ensure_viewport_allowed_and_dir("takeover") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).viewport_takeover_request(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(dto) => {
+                        let st = Self::format_viewport_state(&dto.state);
+                        view.browser_tool.status =
+                            format!("Viewport '{}' takeover ({st}).", dto.session_id);
+                        view.browser_tool.active_viewport = Some(dto);
+                        view.status_message = view.browser_tool.status.clone();
+                    }
+                    Err(err) => {
+                        view.browser_tool.status = format!("Viewport takeover failed: {err}");
+                        view.status_message = view.browser_tool.status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Resumes agent control off the UI thread (`CMD_VIEWPORT_TAKEOVER_RESUME`).
+    pub fn viewport_resume_async(&mut self, req: srx_proto::ViewportTakeoverResumeReq) -> bool {
+        let Some(dir) = self.ensure_viewport_allowed_and_dir("resume") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).viewport_takeover_resume(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(dto) => {
+                        let st = Self::format_viewport_state(&dto.state);
+                        view.browser_tool.status =
+                            format!("Viewport '{}' resumed ({st}).", dto.session_id);
+                        view.browser_tool.active_viewport = Some(dto);
+                        view.status_message = view.browser_tool.status.clone();
+                    }
+                    Err(err) => {
+                        view.browser_tool.status = format!("Viewport resume failed: {err}");
+                        view.status_message = view.browser_tool.status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
+    /// Closes an interactive viewport session off the UI thread (`CMD_VIEWPORT_SESSION_CLOSE`).
+    pub fn viewport_close_async(&mut self, req: srx_proto::ViewportSessionCloseReq) -> bool {
+        let Some(dir) = self.ensure_viewport_allowed_and_dir("close") else {
+            return false;
+        };
+        self.dispatch_bg_ipc(move || {
+            let result = crate::daemon::UiDaemonBridge::new(dir).viewport_close(&req);
+            Box::new(move |view| {
+                match result {
+                    Ok(resp) => {
+                        if view
+                            .browser_tool
+                            .active_viewport
+                            .as_ref()
+                            .is_some_and(|v| v.session_id == resp.session_id)
+                        {
+                            view.browser_tool.active_viewport = None;
+                            view.browser_tool.active_viewport_tiles = 0;
+                            view.browser_tool.active_viewport_bytes = 0;
+                            view.browser_tool.active_viewport_png_bytes = 0;
+                        }
+                        view.browser_tool.status = format!(
+                            "Viewport '{}' closed={}.",
+                            resp.session_id, resp.closed
+                        );
+                        view.status_message = view.browser_tool.status.clone();
+                    }
+                    Err(err) => {
+                        view.browser_tool.status = format!("Viewport close failed: {err}");
+                        view.status_message = view.browser_tool.status.clone();
+                    }
+                }
+                view.mark_region_dirty(PartRegion::DiffDrawer);
+                view.mark_region_dirty(PartRegion::StatusBar);
+            })
+        })
+    }
+
     /// Toggles a Design Mode overlay (`A`, `G`, or `D`) immediately and syncs with `srxd` off-thread.
     pub fn toggle_design_overlay_async(
         &mut self,

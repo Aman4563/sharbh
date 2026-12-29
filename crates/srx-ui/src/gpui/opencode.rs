@@ -911,6 +911,33 @@ impl SharbhDesktopView {
                 return;
             }
         }
+        if raw == "/spaces"
+            || raw == "/space"
+            || raw.starts_with("/spaces ")
+            || raw.starts_with("/space ")
+        {
+            if self.shell.is_kiosk_tv() {
+                self.status_message = "Team Spaces denied in TV Kiosk mode (inv-18b).".to_owned();
+                return;
+            }
+            let arg = raw
+                .strip_prefix("/spaces")
+                .or_else(|| raw.strip_prefix("/space"))
+                .unwrap_or("")
+                .trim();
+            self.handle_spaces_slash_input(arg);
+            return;
+        }
+        if raw == "/viewport" || raw.starts_with("/viewport ") {
+            if self.shell.is_kiosk_tv() {
+                self.status_message =
+                    "Browser viewport takeover denied in TV Kiosk mode (inv-19b).".to_owned();
+                return;
+            }
+            let arg = raw.strip_prefix("/viewport").unwrap_or("").trim();
+            self.handle_viewport_slash_input(arg);
+            return;
+        }
         if !has_chips && !raw.is_empty() && !self.shell.is_kiosk_tv() {
             match raw.as_str() {
                 "/models" => {
@@ -2139,6 +2166,507 @@ impl SharbhDesktopView {
     pub fn refresh_marketplace(&mut self) {
         self.sync_marketplace_async();
     }
+
+    fn handle_spaces_slash_input(&mut self, arg: &str) {
+        let trimmed = arg.trim();
+        if trimmed == "help" {
+            self.status_message = "Usage: /spaces list [limit] | create <id> <genesis_json> [| <header_json>] | append <id> <node_json> [| <header_json>] | sync <id> [h1,h2] | rotate <id> <node_json> [| <header_json>] | grant <id> <node_json> | remove <id> <node_json> [| <header_json>] | confirm-edit <id> <req_hex32> <digest_hex64> <patch_hex64> [actor]".to_owned();
+            return;
+        }
+        let (sub, rest) = match trimmed.split_once(char::is_whitespace) {
+            Some((s, r)) => (s, r.trim()),
+            None => (trimmed, ""),
+        };
+        match sub {
+            "" | "list" => {
+                let limit = if rest.is_empty() {
+                    Some(128)
+                } else {
+                    match rest.parse::<usize>() {
+                        Ok(n) if n > 0 && n <= srx_proto::MAX_SPACE_LIST_LIMIT => Some(n),
+                        _ => {
+                            self.status_message = format!(
+                                "Team Spaces limit must be 1..={}.",
+                                srx_proto::MAX_SPACE_LIST_LIMIT
+                            );
+                            return;
+                        }
+                    }
+                };
+                let _ = self.space_list_async(srx_proto::SpaceListReq { limit });
+            }
+            "create" => {
+                let Some((id_raw, payload_raw)) = rest.split_once(char::is_whitespace) else {
+                    self.status_message =
+                        "Usage: /spaces create <id> <genesis_json> [| <header_json>]".to_owned();
+                    return;
+                };
+                let space_id = match validate_ui_slug(id_raw, "space_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let (gen_raw, hdr_raw) = split_ui_pipe_json(payload_raw);
+                let genesis_node_json = match validate_ui_json_doc(gen_raw, "genesis_node_json") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let epoch_header_json = match hdr_raw
+                    .map(|h| validate_ui_json_doc(h, "epoch_header_json"))
+                    .transpose()
+                {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let _ = self.space_create_async(srx_proto::SpaceCreateReq {
+                    space_id,
+                    genesis_node_json,
+                    epoch_header_json,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                });
+            }
+            "append" | "rotate" | "remove" => {
+                let Some((id_raw, payload_raw)) = rest.split_once(char::is_whitespace) else {
+                    self.status_message = format!(
+                        "Usage: /spaces {sub} <id> <node_json> [| <header_json>]"
+                    );
+                    return;
+                };
+                let space_id = match validate_ui_slug(id_raw, "space_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let (node_raw, hdr_raw) = split_ui_pipe_json(payload_raw);
+                let node_json = match validate_ui_json_doc(node_raw, "node_json") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let epoch_header_json = match hdr_raw
+                    .map(|h| validate_ui_json_doc(h, "epoch_header_json"))
+                    .transpose()
+                {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                match sub {
+                    "append" => {
+                        let _ = self.space_dag_append_async(srx_proto::SpaceDagAppendReq {
+                            space_id,
+                            node_json,
+                            epoch_header_json,
+                            actor_role: Some("Operator".to_owned()),
+                            surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                        });
+                    }
+                    "rotate" => {
+                        let _ = self.space_rotate_epoch_async(srx_proto::SpaceRotateEpochReq {
+                            space_id,
+                            node_json,
+                            epoch_header_json,
+                            actor_role: Some("Operator".to_owned()),
+                            surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                        });
+                    }
+                    _ => {
+                        let _ = self.space_member_remove_async(srx_proto::SpaceMemberRemoveReq {
+                            space_id,
+                            node_json,
+                            epoch_header_json,
+                            actor_role: Some("Operator".to_owned()),
+                            surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                        });
+                    }
+                }
+            }
+            "grant" => {
+                let Some((id_raw, node_raw)) = rest.split_once(char::is_whitespace) else {
+                    self.status_message = "Usage: /spaces grant <id> <node_json>".to_owned();
+                    return;
+                };
+                let space_id = match validate_ui_slug(id_raw, "space_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let node_json = match validate_ui_json_doc(node_raw, "node_json") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let _ = self.space_role_grant_async(srx_proto::SpaceRoleGrantReq {
+                    space_id,
+                    node_json,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                });
+            }
+            "sync" => {
+                let mut it = rest.split_whitespace();
+                let Some(id_raw) = it.next() else {
+                    self.status_message = "Usage: /spaces sync <id> [h1,h2]".to_owned();
+                    return;
+                };
+                let space_id = match validate_ui_slug(id_raw, "space_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let mut known_node_hashes_hex = Vec::new();
+                if let Some(csv) = it.next() {
+                    for tok in csv.split(',').filter(|s| !s.trim().is_empty()) {
+                        match validate_ui_hex(tok, 64, "known_hash") {
+                            Ok(h) => known_node_hashes_hex.push(h),
+                            Err(msg) => {
+                                self.status_message = msg;
+                                return;
+                            }
+                        }
+                    }
+                }
+                let _ = self.space_dag_sync_async(srx_proto::SpaceDagSyncReq {
+                    space_id,
+                    known_node_hashes_hex,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                });
+            }
+            "confirm-edit" => {
+                let parts: Vec<&str> = rest.split_whitespace().collect();
+                if parts.len() < 4 || parts.len() > 5 {
+                    self.status_message = "Usage: /spaces confirm-edit <id> <req_hex32> <digest_hex64> <patch_hex64> [actor]".to_owned();
+                    return;
+                }
+                let space_id = match validate_ui_slug(parts[0], "space_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let request_id_hex = match validate_ui_hex(parts[1], 32, "request_id_hex") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let action_digest_hex = match validate_ui_hex(parts[2], 64, "action_digest_hex") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let edited_patch_sha256_hex =
+                    match validate_ui_hex(parts[3], 64, "edited_patch_sha256_hex") {
+                        Ok(v) => v,
+                        Err(msg) => {
+                            self.status_message = msg;
+                            return;
+                        }
+                    };
+                let actor = parts.get(4).copied().unwrap_or("srx-ui").to_owned();
+                if actor.len() > 64 || actor.chars().any(srx_proto::is_invisible_or_control) {
+                    self.status_message = "actor must be <=64 clean chars.".to_owned();
+                    return;
+                }
+                let _ = self.space_approval_edit_confirm_async(
+                    srx_proto::SpaceApprovalEditConfirmReq {
+                        space_id,
+                        request_id_hex,
+                        action_digest_hex,
+                        edited_patch_sha256_hex,
+                        actor,
+                        actor_role: Some("Operator".to_owned()),
+                        surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                    },
+                );
+            }
+            _ => {
+                self.status_message = "Usage: /spaces list [limit] | create | append | sync | rotate | grant | remove | confirm-edit".to_owned();
+            }
+        }
+    }
+
+    fn handle_viewport_slash_input(&mut self, arg: &str) {
+        let trimmed = arg.trim();
+        if trimmed == "help" {
+            self.status_message = "Usage: /viewport status | open <id> <url> [w] [h] | pull <id> | input <id> <kind> <payload> | takeover <id> [request|accept] | resume <id> | close <id>".to_owned();
+            return;
+        }
+        if trimmed == "status" || trimmed.is_empty() {
+            match &self.browser_tool.active_viewport {
+                Some(dto) => {
+                    self.status_message = format!(
+                        "Viewport '{}' {} {}x{} seq={} tiles={} bytes={} png={}.",
+                        dto.session_id,
+                        dto.tier.as_cedar_str(),
+                        dto.width,
+                        dto.height,
+                        dto.frame_seq,
+                        self.browser_tool.active_viewport_tiles,
+                        self.browser_tool.active_viewport_bytes,
+                        self.browser_tool.active_viewport_png_bytes
+                    );
+                }
+                None => {
+                    self.status_message = "No active viewport session.".to_owned();
+                }
+            }
+            return;
+        }
+        let (sub, rest) = match trimmed.split_once(char::is_whitespace) {
+            Some((s, r)) => (s, r.trim()),
+            None => (trimmed, ""),
+        };
+        match sub {
+            "open" => {
+                let parts: Vec<&str> = rest.split_whitespace().collect();
+                if parts.len() < 2 || parts.len() > 4 {
+                    self.status_message =
+                        "Usage: /viewport open <id> <url> [width] [height]".to_owned();
+                    return;
+                }
+                let session_id = match validate_ui_slug(parts[0], "session_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let url = parts[1].trim();
+                if url.is_empty()
+                    || url.len() > 2048
+                    || url.chars().any(srx_proto::is_invisible_or_control)
+                {
+                    self.status_message = "url must be 1..=2048 clean chars.".to_owned();
+                    return;
+                }
+                let width = match parts.get(2) {
+                    Some(raw) => match raw.parse::<u32>() {
+                        Ok(w) if (1..=4096).contains(&w) => Some(w),
+                        _ => {
+                            self.status_message = "width must be 1..=4096.".to_owned();
+                            return;
+                        }
+                    },
+                    None => None,
+                };
+                let height = match parts.get(3) {
+                    Some(raw) => match raw.parse::<u32>() {
+                        Ok(h) if (1..=4096).contains(&h) => Some(h),
+                        _ => {
+                            self.status_message = "height must be 1..=4096.".to_owned();
+                            return;
+                        }
+                    },
+                    None => None,
+                };
+                let _ = self.viewport_open_async(srx_proto::ViewportSessionOpenReq {
+                    session_id,
+                    url: url.to_owned(),
+                    width,
+                    height,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                });
+            }
+            "pull" => {
+                let session_id = match validate_ui_slug(rest, "session_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let _ = self.viewport_frame_pull_async(srx_proto::ViewportFramePullReq {
+                    session_id,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                });
+            }
+            "input" => {
+                let Some((id_raw, after_id)) = rest.split_once(char::is_whitespace) else {
+                    self.status_message =
+                        "Usage: /viewport input <id> <kind> <payload>".to_owned();
+                    return;
+                };
+                let (kind_raw, payload_raw) = match after_id.trim().split_once(char::is_whitespace)
+                {
+                    Some((k, p)) => (k, p.trim()),
+                    None => (after_id.trim(), "{}"),
+                };
+                let session_id = match validate_ui_slug(id_raw, "session_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let kind = kind_raw.trim().to_ascii_lowercase();
+                if !matches!(
+                    kind.as_str(),
+                    "click" | "move" | "type" | "text" | "key" | "scroll" | "pinch"
+                ) {
+                    self.status_message =
+                        "Viewport input kind must be click, move, type, text, key, scroll, or pinch."
+                            .to_owned();
+                    return;
+                }
+                if payload_raw.len() > srx_proto::MAX_VIEWPORT_INPUT_PAYLOAD_BYTES
+                    || payload_raw
+                        .chars()
+                        .any(srx_proto::is_invisible_or_control)
+                {
+                    self.status_message =
+                        "Viewport input payload exceeds 4096 bytes or contains invalid characters."
+                            .to_owned();
+                    return;
+                }
+                let _ = self.viewport_input_send_async(srx_proto::ViewportInputSendReq {
+                    session_id,
+                    kind,
+                    payload_json: payload_raw.to_owned(),
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                });
+            }
+            "takeover" => {
+                let mut it = rest.split_whitespace();
+                let Some(id_raw) = it.next() else {
+                    self.status_message =
+                        "Usage: /viewport takeover <id> [request|accept]".to_owned();
+                    return;
+                };
+                let session_id = match validate_ui_slug(id_raw, "session_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let accept = match it.next() {
+                    None | Some("request") => false,
+                    Some("accept") => true,
+                    Some(_) => {
+                        self.status_message =
+                            "Takeover mode must be request or accept.".to_owned();
+                        return;
+                    }
+                };
+                let _ = self.viewport_takeover_async(srx_proto::ViewportTakeoverReq {
+                    session_id,
+                    accept,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                });
+            }
+            "resume" => {
+                let session_id = match validate_ui_slug(rest, "session_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let _ = self.viewport_resume_async(srx_proto::ViewportTakeoverResumeReq {
+                    session_id,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                });
+            }
+            "close" => {
+                let session_id = match validate_ui_slug(rest, "session_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        self.status_message = msg;
+                        return;
+                    }
+                };
+                let _ = self.viewport_close_async(srx_proto::ViewportSessionCloseReq {
+                    session_id,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::DesktopGui),
+                });
+            }
+            _ => {
+                self.status_message = "Usage: /viewport status | open | pull | input | takeover | resume | close".to_owned();
+            }
+        }
+    }
+}
+
+fn validate_ui_slug(raw: &str, label: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+    {
+        return Err(format!("{label} must be 1..=64 ASCII [a-z0-9_-] bytes."));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_ui_hex(raw: &str, expected_len: usize, label: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.len() != expected_len || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("{label} must be exactly {expected_len} hex chars."));
+    }
+    Ok(trimmed.to_ascii_lowercase())
+}
+
+fn split_ui_pipe_json(raw: &str) -> (&str, Option<&str>) {
+    match raw.split_once(" | ") {
+        Some((primary, secondary)) => {
+            let sec = secondary.trim();
+            (primary.trim(), (!sec.is_empty()).then_some(sec))
+        }
+        None => (raw.trim(), None),
+    }
+}
+
+fn validate_ui_json_doc(raw: &str, label: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(format!("{label} must not be empty."));
+    }
+    if trimmed.len() > 65_536 {
+        return Err(format!("{label} exceeds 65536 bytes."));
+    }
+    if trimmed.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!(
+            "{label} contains control or invisible characters."
+        ));
+    }
+    let _: serde_json::Value =
+        serde_json::from_str(trimmed).map_err(|e| format!("{label} invalid JSON: {e}"))?;
+    Ok(trimmed.to_owned())
 }
 
 fn is_confined_composer_rel_path(raw: &str) -> bool {

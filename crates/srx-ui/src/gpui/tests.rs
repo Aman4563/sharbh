@@ -5444,6 +5444,60 @@ fn live_composer_dispatches_design_media_and_browser_commands() {
 }
 
 #[test]
+fn spaces_and_viewport_slash_commands_validate_and_deny_kiosk() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    // Validation failures fail closed with clear usage/error messages.
+    view.oc.chat_composer.input = "/spaces create BAD/ID {}".to_owned();
+    view.submit_chat_composer_live();
+    assert!(view.status_message.contains("space_id must be"));
+
+    view.oc.chat_composer.input = "/spaces confirm-edit alpha zz bb cc".to_owned();
+    view.submit_chat_composer_live();
+    assert!(view.status_message.contains("request_id_hex must be"));
+
+    view.oc.chat_composer.input = "/spaces create alpha not-json".to_owned();
+    view.submit_chat_composer_live();
+    assert!(view.status_message.contains("invalid JSON"));
+
+    view.oc.chat_composer.input = "/viewport open vp-1 https://portal.example.com 5000 720".to_owned();
+    view.submit_chat_composer_live();
+    assert!(view.status_message.contains("width must be"));
+
+    view.oc.chat_composer.input = "/viewport input vp-1 teleport {}".to_owned();
+    view.submit_chat_composer_live();
+    assert!(view.status_message.contains("kind must be"));
+
+    view.oc.chat_composer.input = "/viewport status".to_owned();
+    view.submit_chat_composer_live();
+    assert!(view.status_message.contains("No active viewport session"));
+
+    // Offline daemon-not-attached fails closed cleanly.
+    view.oc.chat_composer.input = "/spaces list".to_owned();
+    view.submit_chat_composer_live();
+    assert!(view.status_message.contains("daemon not attached"));
+
+    // TV Kiosk blocks composer submit and direct async calls for Team Spaces (inv-18b) and Viewport (inv-19b).
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    kiosk.oc.chat_composer.input = "/spaces list".to_owned();
+    kiosk.submit_chat_composer_live();
+    assert!(kiosk.status_message.contains("TV Kiosk is read-only"));
+
+    assert!(!kiosk.space_list_async(srx_proto::SpaceListReq { limit: Some(8) }));
+    assert!(kiosk.status_message.contains("inv-18b"));
+
+    assert!(!kiosk.viewport_open_async(srx_proto::ViewportSessionOpenReq {
+        session_id: "vp-1".to_owned(),
+        url: "https://portal.example.com".to_owned(),
+        width: None,
+        height: None,
+        actor_role: Some("Operator".to_owned()),
+        surface_kind: Some(srx_proto::SurfaceKind::TvKiosk),
+    }));
+    assert!(kiosk.status_message.contains("inv-19b"));
+}
+
+#[test]
 fn open_workspace_file_resets_media_pdf_page_on_file_switch() {
     let root = std::env::temp_dir().join(format!("srx-ui-pdf-reset-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
