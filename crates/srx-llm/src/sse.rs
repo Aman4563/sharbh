@@ -1692,6 +1692,12 @@ pub fn splice_json_object_fields(
 
     let mut validated: Vec<(&str, &str)> = Vec::with_capacity(overrides.len());
     for &(key, raw_val) in overrides {
+        if key.is_empty() || key.len() > 128 || key.chars().any(srx_proto::is_invisible_or_control)
+        {
+            return Err(LlmError::TransportFailed {
+                detail: "invalid override key for passthrough splice".to_owned(),
+            });
+        }
         if validated.iter().any(|&(k, _)| k == key) {
             return Err(LlmError::TransportFailed {
                 detail: format!("duplicate override key `{key}`"),
@@ -1838,11 +1844,9 @@ pub fn splice_openai_chat_passthrough(
     let mut owned: Vec<(&str, String)> = Vec::with_capacity(4);
     if let Some(m) = model {
         if m.is_empty()
-            || m.chars().any(|c| {
-                c == '\0'
-                    || c.is_control()
-                    || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
-            })
+            || m.len() > 256
+            || m.chars()
+                .any(|c| srx_proto::is_invisible_or_control(c) || c.is_whitespace())
         {
             return Err(LlmError::TransportFailed {
                 detail: "invalid model identifier for passthrough splice".to_owned(),
@@ -2023,6 +2027,30 @@ mod adr0035_tests {
                 None,
             )
             .is_err()
+        );
+        // ADR-0034 invisible format/tag chars, whitespace, and >256-byte model IDs fail closed.
+        let overlong_model = "m".repeat(257);
+        for bad_model in [
+            "gpt\u{200B}-4",
+            "gpt\u{E0041}-4",
+            "gpt 4",
+            overlong_model.as_str(),
+        ] {
+            assert!(
+                splice_openai_chat_passthrough(
+                    r#"{"model":"a"}"#,
+                    Some(bad_model),
+                    None,
+                    None,
+                    None,
+                )
+                .is_err(),
+                "expected rejection for model={bad_model:?}"
+            );
+        }
+        assert!(splice_json_object_fields(r#"{"model":"a"}"#, &[("", "true")]).is_err());
+        assert!(
+            splice_json_object_fields(r#"{"model":"a"}"#, &[("mo\u{200B}del", r#""b""#)]).is_err()
         );
     }
 
