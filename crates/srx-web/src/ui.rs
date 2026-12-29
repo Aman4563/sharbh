@@ -6244,6 +6244,56 @@ pub fn render_antigravity_workbench_html(
             .with_read_only(!is_operator),
         4,
     );
+    let ade_calendar_html = crate::widgets::render_calendar_grid_html(
+        "ade-schedule-calendar",
+        &srx_kit::CalendarGridModel::new(
+            1,
+            "Schedule Calendar",
+            srx_kit::CalendarDate::new(2026, 12, 29),
+        ),
+    );
+    let ade_drawer_html = crate::widgets::render_drawer_sheet_html(
+        "ade-aux-drawer",
+        &srx_kit::DrawerSheetModel::new(
+            1,
+            srx_kit::DrawerEdge::Right,
+            "Operator Drawer",
+            vec![format!("Active model: {ade_model}")],
+            320,
+            is_operator,
+        ),
+        4,
+        !is_operator,
+    );
+    let ade_kanban_html = crate::widgets::render_kanban_board_html(
+        "ade-work-kanban",
+        &srx_kit::KanbanBoardModel::new(
+            1,
+            "Work Board",
+            vec![
+                srx_kit::KanbanColumn::new(
+                    1,
+                    "TODO",
+                    vec![srx_kit::KanbanCard::new(
+                        1,
+                        "Review schedules",
+                        srx_kit::KanbanPriority::P2,
+                    )],
+                ),
+                srx_kit::KanbanColumn::new(
+                    2,
+                    "ACTIVE",
+                    vec![srx_kit::KanbanCard::new(
+                        2,
+                        format!("Subagents: {}", daemon.subagent_count),
+                        srx_kit::KanbanPriority::P1,
+                    )],
+                ),
+                srx_kit::KanbanColumn::new(3, "DONE", Vec::new()),
+            ],
+        ),
+        4,
+    );
 
     format!(
         "<section class=\"card card-spacer\" aria-label=\"Antigravity ADE Workbench\">\
@@ -6253,6 +6303,9 @@ pub fn render_antigravity_workbench_html(
 <div class=\"audit-row\">{ade_toggles_html}{ade_selects_html}</div>\
 <div class=\"audit-row\">{ade_work_mode_radio}{ade_subagent_slider}</div>\
 {ade_notes_textarea}\
+{ade_calendar_html}\
+{ade_kanban_html}\
+{ade_drawer_html}\
 {ade_quick_menu}\
 <div class=\"audit-row\">\
 <span class=\"badge\">Model: {}</span>\
@@ -6802,6 +6855,7 @@ pub fn render_opencode_hub_live(
 <div id=\"oc-workflows\">{op_forms}</div>\
 <details id=\"oc-settings\" class=\"card card-spacer\" open><summary><strong>Settings &amp; Security Hub (14 Categories)</strong></summary>\
 {oc_theme_picker}\
+{oc_theme_swatches}\
 {oc_session_stepper}\
 {oc_settings_form}\
 <table class=\"code-table\"><tbody>{settings_rows}</tbody></table>\
@@ -6812,6 +6866,7 @@ pub fn render_opencode_hub_live(
 <details id=\"oc-dx\" class=\"card card-spacer\"><summary><strong>Slash Commands &amp; DX Reference (16 Commands)</strong></summary>\
 {oc_quick_actions}\
 {oc_shortcut_sheet}\
+{oc_terminal_pane}\
 <table class=\"code-table\"><tbody>{slash_rows}</tbody></table>\
 </details>\
 </section>\n",
@@ -6850,6 +6905,30 @@ pub fn render_opencode_hub_live(
             "opencode-theme-picker",
             &srx_kit::ThemePickerModel::new(1, "Active Theme", ThemeId::SharbhDark, false),
         ),
+        oc_theme_swatches = crate::widgets::render_color_swatch_picker_html(
+            "opencode-theme-swatches",
+            &srx_kit::ColorSwatchPickerModel::new(
+                1,
+                "Theme Swatches",
+                vec![
+                    srx_kit::ColorSwatch::new(1, "Rust", 0xFFD9_532F),
+                    srx_kit::ColorSwatch::new(2, "Gold", 0xFFF2_B705),
+                    srx_kit::ColorSwatch::new(3, "Cobalt", 0xFF2D_6CDF),
+                    srx_kit::ColorSwatch::new(4, "Emerald", 0xFF21_9653),
+                ],
+                4,
+            )
+            .with_selected(0),
+        ),
+        oc_terminal_pane = {
+            let mut term = srx_kit::TerminalPaneModel::new(1, "Workbench Terminal");
+            term.push_line(srx_kit::TerminalLine::new(
+                1,
+                srx_kit::TerminalLineKind::Command,
+                format!("srx sessions --count {}", daemon.chat_sessions.len()),
+            ));
+            crate::widgets::render_terminal_pane_html("opencode-terminal-pane", &term, 4)
+        },
         oc_quick_actions = crate::widgets::render_action_list_html(
             "opencode-quick-actions",
             &srx_kit::ActionListModel::new(
@@ -10865,6 +10944,30 @@ mod issue_1291_ui_tests {
         assert!(hub.contains("data-widget-id=\"opencode-layout-divider\""));
         assert!(hub.contains("data-widget-id=\"opencode-workflow-stepper\""));
         assert!(hub.contains("data-widget-id=\"opencode-tab-panels\""));
+        assert!(!hub.contains("<script"));
+        assert!(!hub.contains("style="));
+    }
+
+    #[test]
+    fn web_views_wire_m3b_batch7_presenters_zero_js() {
+        let daemon = DaemonSnapshot::default();
+        let ade_op = render_antigravity_workbench_html(
+            &daemon, "tok", "", true, "claude", "closed", "strict",
+        );
+        assert!(ade_op.contains("data-widget-id=\"ade-schedule-calendar\""));
+        assert!(ade_op.contains("data-widget-id=\"ade-aux-drawer\""));
+        assert!(ade_op.contains("data-widget-id=\"ade-work-kanban\""));
+        assert!(!ade_op.contains("<script"));
+        assert!(!ade_op.contains("style="));
+
+        let ade_ro = render_antigravity_workbench_html(
+            &daemon, "tok", "", false, "claude", "closed", "strict",
+        );
+        assert!(!ade_ro.contains("data-widget-id=\"ade-aux-drawer\""));
+
+        let hub = render_opencode_hub_live(&daemon, None, "", "tok", "", true);
+        assert!(hub.contains("data-widget-id=\"opencode-theme-swatches\""));
+        assert!(hub.contains("data-widget-id=\"opencode-terminal-pane\""));
         assert!(!hub.contains("<script"));
         assert!(!hub.contains("style="));
     }
