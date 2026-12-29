@@ -1071,8 +1071,8 @@ impl SharbhDesktopView {
             "Morph Level: Full (F4)" => {
                 self.apply_morph_slider_change(
                     false,
-                    srx_proto::FidelityProfile::Optical.default_level_pct(),
-                    Some(srx_proto::FidelityProfile::Optical),
+                    srx_proto::FidelityProfile::Layered.default_level_pct(),
+                    Some(srx_proto::FidelityProfile::Layered),
                 );
             }
             "Sync Daemon State" => self.refresh_daemon(),
