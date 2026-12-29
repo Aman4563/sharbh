@@ -170,18 +170,49 @@ pub const JSONRPC_PARSE_ERROR: i32 = -32700;
 fn is_valid_confined_rel_path(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= 4096
+        && path.trim() == path
         && !path.starts_with(['/', '\\'])
         && !path.contains(['\\', ':'])
-        && !path.chars().any(|c| {
-            c.is_control()
-                || matches!(
-                    c,
-                    '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
-                )
-        })
+        && !path.chars().any(srx_proto::is_invisible_or_control)
         && !path
             .split('/')
             .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+}
+
+fn is_valid_optional_worktree_id(raw: &str) -> bool {
+    raw.is_empty()
+        || (raw.len() <= 128
+            && raw.trim() == raw
+            && !raw.starts_with('-')
+            && raw != "."
+            && !raw.contains("..")
+            && raw
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')))
+}
+
+fn parse_optional_worktree_id(params: &Value) -> Result<String, &'static str> {
+    match params.get("worktree_id") {
+        None | Some(Value::Null) => Ok(String::new()),
+        Some(Value::String(s)) if is_valid_optional_worktree_id(s) => Ok(s.clone()),
+        _ => Err("invalid worktree_id"),
+    }
+}
+
+fn parse_bounded_u64_param(
+    params: &Value,
+    key: &str,
+    min: u64,
+    max: u64,
+    default: u64,
+) -> Result<u64, String> {
+    match params.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(v) => v
+            .as_u64()
+            .filter(|&n| (min..=max).contains(&n))
+            .ok_or_else(|| format!("{key} must be an integer in {min}..={max}")),
+    }
 }
 /// JSON-RPC error code: invalid request.
 pub const JSONRPC_INVALID_REQUEST: i32 = -32600;
@@ -894,13 +925,13 @@ impl AcpServer {
                 }
                 if let Some(ref wm) = update_req.work_mode {
                     let norm = wm.trim().to_ascii_lowercase();
-                    if !matches!(norm.as_str(), "software_engineering" | "knowledge_work") {
+                    if wm.chars().any(srx_proto::is_invisible_or_control)
+                        || !matches!(norm.as_str(), "software_engineering" | "knowledge_work")
+                    {
                         return vec![Self::err_response(
                             id,
                             JSONRPC_INVALID_PARAMS,
-                            format!(
-                                "Invalid work_mode '{norm}'; expected software_engineering or knowledge_work"
-                            ),
+                            "Invalid work_mode; expected software_engineering or knowledge_work",
                         )];
                     }
                 }
@@ -1686,12 +1717,10 @@ impl AcpServer {
                         "invalid rel_path",
                     )];
                 }
-                let worktree_id = req
-                    .params
-                    .get("worktree_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
+                let worktree_id = match parse_optional_worktree_id(&req.params) {
+                    Ok(wt) => wt,
+                    Err(msg) => return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)],
+                };
                 let stat_req = srx_proto::MediaStatRangeReq {
                     worktree_id,
                     rel_path: rel_path.to_owned(),
@@ -1733,51 +1762,37 @@ impl AcpServer {
                         "invalid rel_path",
                     )];
                 }
-                let max_width = match req.params.get("max_width").and_then(Value::as_u64) {
-                    Some(v) => match u32::try_from(v) {
-                        Ok(w) if (1..=2048).contains(&w) => w,
-                        _ => {
-                            return vec![Self::err_response(
-                                id,
-                                JSONRPC_INVALID_PARAMS,
-                                "max_width must be in 1..=2048",
-                            )];
+                let max_width =
+                    match parse_bounded_u64_param(&req.params, "max_width", 1, 2048, 512)
+                        .and_then(|v| u32::try_from(v).map_err(|_| "invalid max_width".to_owned()))
+                    {
+                        Ok(w) => w,
+                        Err(msg) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
                         }
-                    },
-                    None => 512,
-                };
-                let max_height = match req.params.get("max_height").and_then(Value::as_u64) {
-                    Some(v) => match u32::try_from(v) {
-                        Ok(h) if (1..=2048).contains(&h) => h,
-                        _ => {
-                            return vec![Self::err_response(
-                                id,
-                                JSONRPC_INVALID_PARAMS,
-                                "max_height must be in 1..=2048",
-                            )];
+                    };
+                let max_height =
+                    match parse_bounded_u64_param(&req.params, "max_height", 1, 2048, 512)
+                        .and_then(|v| u32::try_from(v).map_err(|_| "invalid max_height".to_owned()))
+                    {
+                        Ok(h) => h,
+                        Err(msg) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
                         }
-                    },
-                    None => 512,
-                };
-                let page_index = match req.params.get("page_index").and_then(Value::as_u64) {
-                    Some(v) => match usize::try_from(v) {
-                        Ok(p) if p <= 4096 => p,
-                        _ => {
-                            return vec![Self::err_response(
-                                id,
-                                JSONRPC_INVALID_PARAMS,
-                                "page_index must be <= 4096",
-                            )];
+                    };
+                let page_index =
+                    match parse_bounded_u64_param(&req.params, "page_index", 0, 4096, 0).and_then(
+                        |v| usize::try_from(v).map_err(|_| "invalid page_index".to_owned()),
+                    ) {
+                        Ok(p) => p,
+                        Err(msg) => {
+                            return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)];
                         }
-                    },
-                    None => 0,
+                    };
+                let worktree_id = match parse_optional_worktree_id(&req.params) {
+                    Ok(wt) => wt,
+                    Err(msg) => return vec![Self::err_response(id, JSONRPC_INVALID_PARAMS, msg)],
                 };
-                let worktree_id = req
-                    .params
-                    .get("worktree_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
                 let preview_req = srx_proto::MediaRenderPreviewReq {
                     worktree_id,
                     rel_path: rel_path.to_owned(),
@@ -2700,9 +2715,17 @@ mod tests {
 
         for bad_params in [
             json!({ "rel_path": "../secret.pdf" }),
+            json!({ "rel_path": "docs/spec\u{E0041}.pdf" }),
+            json!({ "rel_path": "docs/spec\u{200B}.pdf" }),
+            json!({ "rel_path": " docs/spec.pdf" }),
             json!({ "rel_path": "docs/spec.pdf", "max_width": 0 }),
+            json!({ "rel_path": "docs/spec.pdf", "max_width": "512" }),
+            json!({ "rel_path": "docs/spec.pdf", "max_height": -1 }),
             json!({ "rel_path": "docs/spec.pdf", "max_height": 9999 }),
             json!({ "rel_path": "docs/spec.pdf", "page_index": 5000 }),
+            json!({ "rel_path": "docs/spec.pdf", "page_index": "0" }),
+            json!({ "rel_path": "docs/spec.pdf", "worktree_id": "../wt" }),
+            json!({ "rel_path": "docs/spec.pdf", "worktree_id": 42 }),
         ] {
             let bad_prev = json!({
                 "jsonrpc": "2.0",
@@ -2715,6 +2738,11 @@ mod tests {
                 JSONRPC_INVALID_PARAMS
             );
         }
+        let bad_msg = server.handle_line(&bad_set.to_string())[0]["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
+        assert!(!bad_msg.contains("invalid_mode"));
     }
 
     #[test]
