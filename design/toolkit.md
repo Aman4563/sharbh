@@ -349,6 +349,9 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `b19fa68e7` | Wired remaining `TreeView`, `CrumbTrail`, `Select`, `TextField`, `DialogSheet`, and `OverflowBar` snapshots in `srx-mobile`. |
 | `Tantrh/sharbh` | `ac72091b7` | Wired `TreeView`, `AccordionGroup`, `TextField`, `Toggle`, `Select`, and `DialogSheet` presenters for 13/13 `srx-tui` parity. |
 | `Tantrh/sharbh` | `a495012d3` | Wired `OverflowBar`, `Toggle`, `Select`, `ActionList`, `ThemePicker`, `TreeView`, `TextField`, and `DialogSheet` for 13/13 `srx-web` parity. |
+| `Tantrh/sharbh` | `0521ee545` | Added and wired M3b Batch 3 `NumericStepper`, `ChipGroup`, `ContextMenu`, `LogStreamViewer`, and `ShortcutHelpSheet` presenters in `srx-tui`. |
+| `Tantrh/sharbh` | `61919fc2b` | Added and wired zero-JS M3b Batch 3 HTML presenters across protocol, workbench, and OpenCode views in `srx-web`. |
+| `Tantrh/sharbh` | `05dfecf0c` | Added and wired M3b Batch 3 serializable companion widget snapshots in `srx-mobile` with frozen C-ABI intact. |
 
 ---
 
