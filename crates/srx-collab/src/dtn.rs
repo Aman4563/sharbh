@@ -3530,10 +3530,7 @@ mod tests {
             build_chunked_transfer([0x33u8; 16], b"sack-zeroize-test", LeafChunkSize::Kib1)?;
         let mut receiver = ProximitySackReceiver::new(transfer.manifest)?;
         let mut rollup = ProximityAuditRollup::default();
-        assert_eq!(
-            receiver.accept_leaf(0, &transfer.leaves[0], &mut rollup)?,
-            true
-        );
+        assert!(receiver.accept_leaf(0, &transfer.leaves[0], &mut rollup)?);
         assert!(receiver.is_complete());
         drop(receiver);
         Ok(())
