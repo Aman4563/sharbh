@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1117 (7 manual source-level audits + 1110 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 657 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1125 (7 manual source-level audits + 1118 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 665 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1328,3 +1328,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Kubernetes Cloud Provider Azure | [cloud-provider-azure](./cloud-provider-azure/README.md) | Open-source, **Apache-2.0** *(Out-of-tree Azure CCM and cloud-node-manager)* | **Interop** |
 | OLM v1 (operator-controller) | [operator-controller](./operator-controller/README.md) | Open-source, **Apache-2.0** *(Active Operator Lifecycle Manager v1 successor)* | **Interop** |
 | Kubernetes Cloud Provider GCP | [cloud-provider-gcp](./cloud-provider-gcp/README.md) | Open-source, **Apache-2.0** *(Out-of-tree GCP CCM and auth-provider-gcp)* | **Interop** |
+| Jib | [jib](./jib/README.md) | Open-source, **Apache-2.0** *(Daemonless Java OCI and Docker image builder)* | **Interop** |
+| Sonobuoy | [sonobuoy](./sonobuoy/README.md) | Open-source, **Apache-2.0** *(Non-destructive Kubernetes diagnostic and conformance runner)* | **Interop** |
+| TiDB Operator | [tidb-operator](./tidb-operator/README.md) | Open-source, **Apache-2.0** *(Kubernetes operator v2 for distributed TiDB clusters)* | **Interop** |
+| Witness | [witness](./witness/README.md) | Open-source, **Apache-2.0** *(in-toto supply-chain attestation and OPA policy CLI; pin >= v0.11.0)* | **Interop** |
+| Kubernetes MCS API | [mcs-api](./mcs-api/README.md) | Open-source, **Apache-2.0** *(Multi-Cluster Service API CRDs and conformance suite)* | **Interop** |
+| Kube-VIP Cloud Provider | [kube-vip-cloud-provider](./kube-vip-cloud-provider/README.md) | Open-source, **Apache-2.0** *(Out-of-tree loadBalancer-only bare-metal CCM)* | **Interop** |
+| FRR-K8s | [frr-k8s](./frr-k8s/README.md) | Open-source, **Apache-2.0** *(Shared FRRouting BGP DaemonSet wrapper; FRR GPL-2.0+ boundary)* | **Interop** |
+| External Snapshot Metadata | [external-snapshot-metadata](./external-snapshot-metadata/README.md) | Open-source, **Apache-2.0** *(CSI Beta SnapshotMetadataService sidecar and gRPC API)* | **Interop** |
