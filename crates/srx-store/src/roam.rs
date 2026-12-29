@@ -921,10 +921,7 @@ impl KernelStore {
         let tx = conn
             .transaction()
             .map_err(|e| KernelError::Storage(format!("move_roam_place tx: {e}")))?;
-        let (places_map, archived_ids): (
-            BTreeMap<String, (Option<String>, bool)>,
-            BTreeSet<String>,
-        ) = {
+        let (places_map, archived_ids) = {
             let mut stmt = tx
                 .prepare("SELECT place_id, parent_id, inherit_things, archived FROM roam_places")
                 .map_err(|e| KernelError::Storage(format!("move_roam_place scan: {e}")))?;
