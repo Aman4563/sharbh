@@ -1145,6 +1145,9 @@ pub fn build_app_css() -> String {
 :root:has(#morph-f3:focus-visible) .morph-opt[for=\"morph-f3\"],\n\
 :root:has(#morph-f4:focus-visible) .morph-opt[for=\"morph-f4\"],\n\
 :root:has(#morph-f5:focus-visible) .morph-opt[for=\"morph-f5\"],\n\
+:root:has(#chrome-canvas:focus-visible) .morph-opt[for=\"chrome-canvas\"],\n\
+:root:has(#chrome-quiet:focus-visible) .morph-opt[for=\"chrome-quiet\"],\n\
+:root:has(#chrome-pinned:focus-visible) .morph-opt[for=\"chrome-pinned\"],\n\
 :root:has(#t3-pf-all:focus-visible) .ws-tab[for=\"t3-pf-all\"],\n\
 :root:has(#t3-pf-claude:focus-visible) .ws-tab[for=\"t3-pf-claude\"],\n\
 :root:has(#t3-pf-codex:focus-visible) .ws-tab[for=\"t3-pf-codex\"],\n\
@@ -1224,13 +1227,13 @@ pub fn build_app_css() -> String {
 :root:has(#morph-f5:checked) .site-header, :root:has(#morph-f5:checked) .ws-nav, :root:has(#morph-f5:checked) .morph-pop, :root:has(#morph-f5:checked) .ws-pop, :root:has(#morph-f5:checked) .ws-kbd-pop { background: color-mix(in srgb, var(--panel) 72%, transparent); backdrop-filter: blur(20px) saturate(1.5); border-color: color-mix(in srgb, var(--accent) 44%, var(--border-hi)); }\n\
 :root:has(#morph-f5:checked) .card, :root:has(#morph-f5:checked) .thread-card { border-radius: var(--r-lg); background: color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter: blur(14px) saturate(1.35); border-color: color-mix(in srgb, var(--accent) 48%, var(--border-hi)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 20%, transparent), 0 18px 42px rgba(0, 0, 0, 0.38), 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent); }\n\
 .approval-capsule-active, .badge { backdrop-filter: none !important; box-shadow: none !important; border-style: solid !important; }\n\\
-:root:has(#cvd-safe:checked) .card, :root:has(#cvd-safe:checked) .morph-pop, :root:has(#cvd-safe:checked) .ws-pop, :root:has(#cvd-safe:checked) .ws-kbd-pop { border-color: var(--border-hi); }\n\
+:root:has(#cvd-safe:checked) .card, :root:has(#cvd-safe:checked) .morph-pop, :root:has(#cvd-safe:checked) .ws-pop, :root:has(#cvd-safe:checked) .ws-kbd-pop, :root:has(#cvd-safe:checked) .site-header[data-chrome-surface=\"top\"], :root:has(#cvd-safe:checked) .srx-canvas-chrome, :root:has(#cvd-safe:checked) .srx-zone0-capsule, :root:has(#cvd-safe:checked) .tv-card { border-color: var(--border-hi); }\n\
 @media (forced-colors: active) {\n\
-  .ws-tab, .plan-tab, .density-pill, .morph-opt, .btn { border: 1px solid ButtonText; }\n\
-  :root:has(#view-workbench:checked) .ws-tab[for=\"view-workbench\"], :root:has(#view-threads:checked) .ws-tab[for=\"view-threads\"], :root:has(#view-workflows:checked) .ws-tab[for=\"view-workflows\"], :root:has(#view-diff:checked) .ws-tab[for=\"view-diff\"], :root:has(#view-control:checked) .ws-tab[for=\"view-control\"], :root:has(#view-plugins:checked) .ws-tab[for=\"view-plugins\"], :root:has(#view-settings:checked) .ws-tab[for=\"view-settings\"], :root:has(#view-all:checked) .ws-tab[for=\"view-all\"], :root:has(#plan-all:checked) .plan-tab[for=\"plan-all\"], :root:has(#plan-done:checked) .plan-tab[for=\"plan-done\"], :root:has(#plan-todo:checked) .plan-tab[for=\"plan-todo\"], :root:has(#plan-backlog:checked) .plan-tab[for=\"plan-backlog\"], :root:has(#density-compact:checked) .density-pill[for=\"density-compact\"], :root:has(#density-normal:checked) .density-pill[for=\"density-normal\"], :root:has(#density-comfortable:checked) .density-pill[for=\"density-comfortable\"], :root:has(#morph-auto:checked) .morph-opt[for=\"morph-auto\"], :root:has(#morph-f0:checked) .morph-opt[for=\"morph-f0\"], :root:has(#morph-f1:checked) .morph-opt[for=\"morph-f1\"], :root:has(#morph-f2:checked) .morph-opt[for=\"morph-f2\"], :root:has(#morph-f3:checked) .morph-opt[for=\"morph-f3\"], :root:has(#morph-f4:checked) .morph-opt[for=\"morph-f4\"], :root:has(#morph-f5:checked) .morph-opt[for=\"morph-f5\"] { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }\n\
+  .ws-tab, .plan-tab, .density-pill, .morph-opt, .btn, .site-header[data-chrome-surface=\"top\"], .srx-canvas-chrome, .srx-zone0-capsule, .card, .tv-card { border: 1px solid ButtonText; }\n\
+  :root:has(#view-workbench:checked) .ws-tab[for=\"view-workbench\"], :root:has(#view-threads:checked) .ws-tab[for=\"view-threads\"], :root:has(#view-workflows:checked) .ws-tab[for=\"view-workflows\"], :root:has(#view-diff:checked) .ws-tab[for=\"view-diff\"], :root:has(#view-control:checked) .ws-tab[for=\"view-control\"], :root:has(#view-plugins:checked) .ws-tab[for=\"view-plugins\"], :root:has(#view-settings:checked) .ws-tab[for=\"view-settings\"], :root:has(#view-all:checked) .ws-tab[for=\"view-all\"], :root:has(#plan-all:checked) .plan-tab[for=\"plan-all\"], :root:has(#plan-done:checked) .plan-tab[for=\"plan-done\"], :root:has(#plan-todo:checked) .plan-tab[for=\"plan-todo\"], :root:has(#plan-backlog:checked) .plan-tab[for=\"plan-backlog\"], :root:has(#density-compact:checked) .density-pill[for=\"density-compact\"], :root:has(#density-normal:checked) .density-pill[for=\"density-normal\"], :root:has(#density-comfortable:checked) .density-pill[for=\"density-comfortable\"], :root:has(#morph-auto:checked) .morph-opt[for=\"morph-auto\"], :root:has(#morph-f0:checked) .morph-opt[for=\"morph-f0\"], :root:has(#morph-f1:checked) .morph-opt[for=\"morph-f1\"], :root:has(#morph-f2:checked) .morph-opt[for=\"morph-f2\"], :root:has(#morph-f3:checked) .morph-opt[for=\"morph-f3\"], :root:has(#morph-f4:checked) .morph-opt[for=\"morph-f4\"], :root:has(#morph-f5:checked) .morph-opt[for=\"morph-f5\"], :root:has(#chrome-canvas:checked) .morph-opt[for=\"chrome-canvas\"], :root:has(#chrome-quiet:checked) .morph-opt[for=\"chrome-quiet\"], :root:has(#chrome-pinned:checked) .morph-opt[for=\"chrome-pinned\"] { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }\n\
 }\n\
 @media (pointer: coarse) { .btn, .fam-pill, .plan-tab, .mode-opt, .cvd-pill, .density-pill, .morph-opt, .ws-tab, .file-row, .plan-row, a.badge { min-height: 44px; min-width: 44px; } }\n\
-@media (prefers-reduced-motion: reduce) { .ws-tab, .morph-trigger, .morph-opt, .card, .srx-canvas-chrome { transition: none !important; animation: none !important; } }\n\
+@media (prefers-reduced-motion: reduce) { .ws-tab, .morph-trigger, .morph-opt, .card, .srx-canvas-chrome, .site-header[data-chrome-surface=\"top\"], .srx-canvas-footer { transition: none !important; animation: none !important; } }\n\
 .srx-widget { font-size: 0.875rem; min-width: 0; }\n\
 .srx-widget-marker { font-family: var(--font-mono); margin-right: 0.25rem; }\n\
 .srx-widget-muted { color: var(--muted); }\n\
@@ -1245,9 +1248,25 @@ pub fn build_app_css() -> String {
 .srx-widget-progress-bar { width: 100%; height: 0.5rem; }\n\
 .srx-canvas-chrome { position: fixed; top: 0; left: 0; right: 0; opacity: 0; transition: opacity 150ms ease; z-index: 40; }\n\
 .srx-canvas-chrome:hover, .srx-canvas-chrome:focus-within { opacity: 1; }\n\
-details.srx-canvas-disclosure > summary { cursor: pointer; }\n\
+details.srx-canvas-disclosure > summary { cursor: pointer; list-style: none; }\n\
+details.srx-canvas-disclosure > summary::-webkit-details-marker { display: none; }\n\
+.srx-canvas-disclosure { position: relative; }\n\
 .srx-zone0-capsule { position: relative; opacity: 1 !important; visibility: visible !important; z-index: 9999; padding: 0.5rem 0.75rem; background: var(--panel); border: 1px solid var(--border-hi); border-radius: var(--r-sm); }\n\
-@media (prefers-contrast: more) { .srx-canvas-chrome, .srx-zone0-capsule, .card { border: 1px solid var(--border); } }\n",
+:root:has(#chrome-canvas:checked) .morph-opt[for=\"chrome-canvas\"], :root:has(#chrome-quiet:checked) .morph-opt[for=\"chrome-quiet\"], :root:has(#chrome-pinned:checked) .morph-opt[for=\"chrome-pinned\"] { background: var(--accent); color: var(--cta-ink); border-color: var(--accent); }\n\
+:root:has(#chrome-canvas:checked) .site-header[data-chrome-surface=\"top\"] { position: fixed; top: 0; left: 0; right: 0; opacity: 0; transition: opacity 150ms ease; z-index: 40; }\n\
+:root:has(#chrome-canvas:checked) .site-header[data-chrome-surface=\"top\"]:hover, :root:has(#chrome-canvas:checked) .site-header[data-chrome-surface=\"top\"]:focus-within, :root:has(#chrome-canvas:checked) .site-header[data-chrome-surface=\"top\"]:has(#srx-morph-pop:popover-open) { opacity: 1; }\n\
+:root:has(#chrome-canvas:checked) .srx-canvas-footer { position: fixed; bottom: 0; left: 0; right: 0; opacity: 0; transition: opacity 150ms ease; z-index: 35; background: var(--panel); }\n\
+:root:has(#chrome-canvas:checked) .srx-canvas-footer:hover, :root:has(#chrome-canvas:checked) .srx-canvas-footer:focus-within { opacity: 1; }\n\
+:root:has(#chrome-canvas:checked) .wrap[data-chrome-posture=\"canvas\"] .card { border-color: transparent; box-shadow: none; }\n\
+:root:has(#chrome-quiet:checked) .site-header[data-chrome-surface=\"top\"] { position: sticky; opacity: 1; }\n\
+:root:has(#chrome-quiet:checked) .srx-canvas-footer { position: static; opacity: 1; }\n\
+:root:has(#chrome-quiet:checked) .wrap[data-chrome-posture=\"canvas\"] .card { border-color: transparent; }\n\
+:root:has(#chrome-pinned:checked) .site-header[data-chrome-surface=\"top\"] { position: sticky; opacity: 1; }\n\
+:root:has(#chrome-pinned:checked) .srx-canvas-footer { position: static; opacity: 1; }\n\
+:root:has(#chrome-pinned:checked) .wrap[data-chrome-posture=\"canvas\"] .card { border-color: var(--border); }\n\
+.tv-shell[data-tv-borderless=\"true\"] .tv-card { border-color: transparent; box-shadow: none; }\n\
+.tv-shell[data-tv-borderless=\"true\"] .tv-card.tv-focused { outline: 3px solid var(--accent-hi); outline-offset: 2px; border-color: var(--accent-hi); }\n\
+@media (prefers-contrast: more) { .srx-canvas-chrome, .site-header[data-chrome-surface=\"top\"], .srx-zone0-capsule, .card, .tv-card { border: 1px solid var(--border); } }\n",
     );
     out
 }
@@ -2650,16 +2669,36 @@ fn render_shell(
 </div>"
             .to_owned()
     };
-    let footer_html = if kind == ShellKind::Workspace {
-        "<footer class=\"footer\">Sharbh Web &middot; Apache-2.0 &middot; 0 Cookies &middot; 0 Web Storage &middot; 0 B JS</footer>\n"
-    } else {
-        "<footer class=\"site-footer\"><div class=\"footer-cols\">\
+    let (chrome_radios, header_chrome_attr, main_chrome_attr, chrome_pop_controls, footer_html) =
+        if kind == ShellKind::Workspace {
+            (
+                "<input class=\"sr-only\" type=\"radio\" name=\"srx-chrome\" id=\"chrome-canvas\" checked>\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-chrome\" id=\"chrome-quiet\">\n\
+<input class=\"sr-only\" type=\"radio\" name=\"srx-chrome\" id=\"chrome-pinned\">\n",
+                " data-chrome-surface=\"top\"",
+                " data-chrome-posture=\"canvas\"",
+                "<div class=\"morph-pop-hd\"><span>Chrome Posture</span><span>Pure Canvas</span></div>\
+<div class=\"morph-seg\" role=\"group\" aria-label=\"Chrome posture\">\
+<label class=\"morph-opt\" for=\"chrome-canvas\">Canvas</label>\
+<label class=\"morph-opt\" for=\"chrome-quiet\">Quiet</label>\
+<label class=\"morph-opt\" for=\"chrome-pinned\">Pinned</label>\
+</div>",
+                "<footer class=\"footer srx-canvas-footer\" data-chrome-surface=\"status\">Sharbh Web &middot; Apache-2.0 &middot; 0 Cookies &middot; 0 Web Storage &middot; 0 B JS</footer>\n",
+            )
+        } else {
+            (
+                "",
+                "",
+                "",
+                "",
+                "<footer class=\"site-footer\"><div class=\"footer-cols\">\
 <div class=\"footer-col\"><h4>Sharbh</h4><ul><li><a href=\"https://sharbh.dev/\" rel=\"noopener noreferrer\">sharbh.dev</a></li><li><a href=\"https://sharbh.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">hub.sharbh.dev</a></li><li><a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">market.sharbh.dev</a></li><li><a href=\"https://app.sharbh.dev/\" rel=\"noopener noreferrer\">app.sharbh.dev</a></li></ul></div>\
 <div class=\"footer-col\"><h4>Shulni</h4><ul><li><a href=\"https://shulni.dev/\" rel=\"noopener noreferrer\">shulni.dev</a></li><li><a href=\"https://shulni.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.shulni.dev/\" rel=\"noopener noreferrer\">hub.shulni.dev</a></li><li><a href=\"https://market.shulni.dev/\" rel=\"noopener noreferrer\">market.shulni.dev</a></li><li><a href=\"https://app.shulni.dev/\" rel=\"noopener noreferrer\">app.shulni.dev</a></li></ul></div>\
 <div class=\"footer-col\"><h4>Prangri</h4><ul><li><a href=\"https://prangri.dev/\" rel=\"noopener noreferrer\">prangri.dev</a></li><li><a href=\"https://prangri.dev/investors/\" rel=\"noopener noreferrer\">Investors</a></li><li><a href=\"https://hub.prangri.dev/\" rel=\"noopener noreferrer\">hub.prangri.dev</a></li><li><a href=\"https://market.prangri.dev/\" rel=\"noopener noreferrer\">market.prangri.dev</a></li><li><a href=\"https://app.prangri.dev/\" rel=\"noopener noreferrer\">app.prangri.dev</a></li></ul></div>\
 <div class=\"footer-col\"><h4>Workspace</h4><ul><li><a href=\"/marketplace\">Local Marketplace</a></li><li><a href=\"/delta\">Delta Provenance</a></li><li><a href=\"/?mode=tv\">TV Wallboard</a></li><li><a href=\"https://github.com/Tantrh/sharbh\" rel=\"noopener noreferrer\">GitHub Source</a></li></ul></div>\
-</div><div class=\"footer-bottom\"><div class=\"footer-inner\"><span>Origin-isolated workspace (app.sharbh.dev / loopback srx web serve) &middot; Apache-2.0 License</span><span>0 Cookies &middot; 0 Web Storage &middot; 0 B JS</span></div></div></footer>\n"
-    };
+</div><div class=\"footer-bottom\"><div class=\"footer-inner\"><span>Origin-isolated workspace (app.sharbh.dev / loopback srx web serve) &middot; Apache-2.0 License</span><span>0 Cookies &middot; 0 Web Storage &middot; 0 B JS</span></div></div></footer>\n",
+            )
+        };
     format!(
         "<!doctype html>\n\
 <html lang=\"en\">\n\
@@ -2687,8 +2726,8 @@ fn render_shell(
 <input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f4\"{}>\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-morph\" id=\"morph-f5\"{}>\n\
 <input class=\"sr-only\" type=\"checkbox\" id=\"cvd-safe\"{cvd_chk}>\n\
-{fams}\n\
-<header class=\"site-header\"><div class=\"header-inner\">\n\
+{chrome_radios}{fams}\n\
+<header class=\"site-header\"{header_chrome_attr}><div class=\"header-inner\">\n\
 <a class=\"brand\" href=\"/\"><span class=\"brand-mark\">{brand_icon}</span>SHARBH WEB <span class=\"badge badge-ok\">COOP/COEP</span>{}</a>\n\
 {primary_nav}\n\
 <div class=\"pills\">\
@@ -2696,6 +2735,7 @@ fn render_shell(
 <div id=\"srx-morph-pop\" class=\"morph-pop\" popover=\"auto\" role=\"group\" aria-label=\"Morph visual fidelity\">\
 <div class=\"morph-pop-hd\"><span>Visual Fidelity</span><span>0 B JS</span></div>\
 {morph_controls}\
+{chrome_pop_controls}\
 <p class=\"morph-cap-box\">\
 <span class=\"morph-cap morph-cap--auto\">Auto follows system motion, contrast, and display capabilities. Zone-0 safety badges stay opaque.</span>\
 <span class=\"morph-cap morph-cap--f0\">F0 Plain uses monospace wireframe, 0 px dashed borders, and zero motion. Zone-0 stays opaque.</span>\
@@ -2714,7 +2754,7 @@ fn render_shell(
 <label class=\"cvd-toggle\" for=\"cvd-safe\" title=\"Colorblind-safe palette\">CVD</label>\
 </div>\n\
 </div></header>\n\
-<main class=\"wrap\" data-srx-render-fallback=\"canvas2d-dom\">{body}</main>\n\
+<main class=\"wrap\" data-srx-render-fallback=\"canvas2d-dom\"{main_chrome_attr}>{body}</main>\n\
 {footer_html}</body>\n\
 </html>\n",
         html_escape(title),
@@ -4565,6 +4605,29 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
     } else {
         (String::new(), "", "")
     };
+    let total_pending_approvals =
+        pending_approvals.saturating_add(view.daemon.pending_device_approvals);
+    let mut zone0_pin_reasons = 0u8;
+    let mut zone0_parts: Vec<String> = Vec::new();
+    if total_pending_approvals > 0 {
+        zone0_pin_reasons |= srx_kit::Zone0PinReason::SafetyCapsulePending.bit();
+        zone0_parts.push(format!(
+            "SafetyCapsule: {total_pending_approvals} pending approval(s)"
+        ));
+    }
+    if matches!(view.egress, EgressTier::InternetRelay) {
+        zone0_pin_reasons |= srx_kit::Zone0PinReason::CloudEgressActive.bit();
+        zone0_parts.push("Cloud Egress Active (InternetRelay)".to_owned());
+    }
+    let zone0_label = zone0_parts.join(" · ");
+    let chrome_policy = resolve_web_chrome_policy(
+        Some(srx_kit::ChromePosture::Canvas),
+        false,
+        zone0_pin_reasons,
+        view.session.cvd_safe,
+        false,
+    );
+    let zone0_banner_html = render_web_canvas_zone0_banner(&chrome_policy, &zone0_label);
     let usage_badge_html = match &view.daemon.usage_summary {
         Some(u) => {
             let (label, alert) = format_ambient_usage_badge(
@@ -4671,6 +4734,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-settings\"{vst}>\n\
 <input class=\"sr-only\" type=\"radio\" name=\"srx-view\" id=\"view-all\"{val}>\n\
 <a class=\"skip-link\" href=\"#ws-main\">Skip to workspace</a>\n\
+{zone0_banner_html}\
 <section class=\"ws-topbar\">\
 <div class=\"ws-topbar-left\">\
 <h1>Sharbh Web Workspace</h1>\
@@ -4692,6 +4756,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-diffs\">Diffs</button>\
 <button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-term\">Terminal ({live_pty_count})</button>\
 <button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-inspector\">Inspector</button>\
+<details class=\"srx-canvas-disclosure\"><summary class=\"btn\" aria-label=\"Chrome posture\">Canvas</summary><div class=\"ws-kbd-pop\"><div class=\"morph-seg\" role=\"group\" aria-label=\"Chrome posture\"><label class=\"morph-opt\" for=\"chrome-canvas\">Canvas</label><label class=\"morph-opt\" for=\"chrome-quiet\">Quiet</label><label class=\"morph-opt\" for=\"chrome-pinned\">Pinned</label></div></div></details>\
 <details class=\"ws-kbd-drawer ws-tools-drawer\"><summary class=\"btn\" aria-label=\"Internal tools\">Tools (7)</summary><div class=\"ws-kbd-pop ws-tools-pop\"><a class=\"btn\" href=\"/ide\">Open File</a><label class=\"btn\" for=\"view-diff\">Review</label><button class=\"btn\" type=\"button\" popovertarget=\"srx-pop-term\">Terminal ({live_pty_count})</button><label class=\"btn\" for=\"view-workflows\">Browser</label><label class=\"btn\" for=\"view-workbench\">Media</label><label class=\"btn\" for=\"view-plugins\">Plugins ({plugin_count})</label><label class=\"btn\" for=\"view-control\">Background Tasks</label></div></details>\
 <details class=\"ws-kbd-drawer\"><summary class=\"btn\" aria-label=\"Keyboard shortcuts\">Keys</summary><div class=\"ws-kbd-pop\"><dl class=\"kv\"><dt><kbd class=\"dx-kbd\">Alt+1</kbd></dt><dd>Workbench</dd><dt><kbd class=\"dx-kbd\">Alt+2</kbd></dt><dd>Threads</dd><dt><kbd class=\"dx-kbd\">Alt+3</kbd></dt><dd>Workflows</dd><dt><kbd class=\"dx-kbd\">Alt+4</kbd></dt><dd>Diff &amp; Policy</dd><dt><kbd class=\"dx-kbd\">Alt+5</kbd></dt><dd>Control</dd><dt><kbd class=\"dx-kbd\">Alt+6</kbd></dt><dd>Plugins</dd><dt><kbd class=\"dx-kbd\">Alt+7</kbd></dt><dd>Settings</dd><dt><kbd class=\"dx-kbd\">Alt+0</kbd></dt><dd>All Views</dd></dl></div></details>\
 <form class=\"file-form\" method=\"post\" action=\"/workspace/browse\">\
@@ -5232,6 +5297,18 @@ pub fn render_tv_wallboard(view: &TvWallboardView<'_>) -> String {
     posture_badges.push_str(&render_tv_protocol_badge_html(
         &view.daemon.protocol_surface,
     ));
+    let tv_chrome_policy = header_view.chrome_policy(false);
+    let tv_zone0_banner_html = if header_view.has_zone0_safe_area_banner() {
+        render_web_canvas_zone0_banner(
+            &tv_chrome_policy,
+            &format!(
+                "STALE — Offline {} s · Read-Only TV Wallboard",
+                view.disconnected_secs
+            ),
+        )
+    } else {
+        String::new()
+    };
     let fams = family_radios("sharbh");
     format!(
         "<!doctype html>\n\
@@ -5248,7 +5325,8 @@ pub fn render_tv_wallboard(view: &TvWallboardView<'_>) -> String {
 <input class=\"sr-only\" type=\"radio\" name=\"srx-mode\" id=\"mode-night\">\n\
 <input class=\"sr-only\" type=\"checkbox\" id=\"cvd-safe\">\n\
 {fams}\n\
-<main class=\"tv-shell\" data-tv-density=\"comfortable\" data-tv-floor-pt=\"64\" data-tv-active-tile=\"{active_tile}\" data-tv-overscan-rect=\"{},{},{},{}\" data-tv-oled-shift=\"{oled_dx},{oled_dy}\">\n\
+<main class=\"tv-shell\" data-chrome-posture=\"canvas\" data-tv-borderless=\"true\" data-tv-density=\"comfortable\" data-tv-floor-pt=\"64\" data-tv-active-tile=\"{active_tile}\" data-tv-overscan-rect=\"{},{},{},{}\" data-tv-oled-shift=\"{oled_dx},{oled_dy}\">\n\
+{tv_zone0_banner_html}\
 <header class=\"tv-header\">\n\
 <div>\n\
 <div class=\"pills\"><span class=\"badge {badge_cls}\">{}</span>{daemon_tv_badge}{quota_tv_pill_html}<span class=\"badge\">Overscan: {}%</span>{posture_badges}</div>\n\

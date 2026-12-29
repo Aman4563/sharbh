@@ -496,3 +496,147 @@ fn web_phase4_zero_js_canvas_css_and_top_level_zone0_capsule() {
     assert!(!html.contains("<script>"));
     assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
 }
+
+#[test]
+fn live_workspace_and_tv_wallboard_wire_pure_canvas_and_zone0_banner() {
+    // 1. Live POST /pair/local workspace emits pure-canvas radios, attributes, footer, and disclosure.
+    let cfg = WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        egress: EgressTier::AirgapLocal,
+        ..WebSecurityConfig::default()
+    };
+    let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind: {e}")));
+    let addr = server.local_addr();
+    let h = serve_n(Arc::clone(&server), 1);
+
+    let ws = send_http(addr, "POST", "/pair/local", "");
+    let _ = h.join();
+    assert_eq!(ws.status, 200);
+    assert!(ws.body.contains("id=\"chrome-canvas\" checked"));
+    assert!(
+        ws.body
+            .contains("class=\"site-header\" data-chrome-surface=\"top\"")
+    );
+    assert!(ws.body.contains("data-chrome-posture=\"canvas\""));
+    assert!(ws.body.contains("class=\"footer srx-canvas-footer\""));
+    assert!(ws.body.contains("class=\"srx-canvas-disclosure\""));
+    assert!(!ws.body.to_ascii_lowercase().contains("<script"));
+    assert!(!ws.body.to_ascii_lowercase().contains("style=\""));
+    assert!(!ws.body.contains("class=\"srx-zone0-capsule\""));
+
+    // 2. InternetRelay + pending approval mounts top-level Zone-0 capsule outside <header> and <details>.
+    let session = srx_web::WebSessionSummary {
+        session_token: "tok-canvas".to_owned(),
+        sas_code: "123-456".to_owned(),
+        role: "Operator".to_owned(),
+        expires_ns: 9_999_999_999,
+        gpu_backend: "CPU".to_owned(),
+        theme_family: "sharbh".to_owned(),
+        theme_slug: "sharbh-dark".to_owned(),
+        cvd_safe: false,
+        ui_density: UiDensity::Normal,
+        morph_profile: "f2".to_owned(),
+    };
+    let plan_board = srx_web::WorkspacePlanBoard::default();
+    let mut daemon = srx_web::DaemonSnapshot::default();
+    daemon.approvals.push(srx_proto::PendingApprovalRecord {
+        id: "ap-canvas".to_owned(),
+        session_id: Some("sess-1".to_owned()),
+        title: "Deploy prod".to_owned(),
+        scope: "exec".to_owned(),
+        status: "pending".to_owned(),
+        created_ns: 1,
+        decided_ns: None,
+        thread_id: None,
+        action_digest: None,
+        action_risk: Some("Non-Reversible".to_owned()),
+        payload_blake3: None,
+        assurance_ext: None,
+    });
+    let probe = srx_web::PolicyProbeInput::default();
+    let pierced_html = srx_web::render_workspace_page(&srx_web::WorkspaceView {
+        egress: EgressTier::InternetRelay,
+        session: &session,
+        active_sessions: 1,
+        workspace_label: "sharbh",
+        current_dir: "",
+        entries: &[],
+        open_file: None,
+        highlight_line: None,
+        diff_view: None,
+        search_query: "",
+        search_scope_dir: false,
+        search_hits: &[],
+        plan_board: &plan_board,
+        daemon: &daemon,
+        active_session_output: None,
+        worktree_diff: None,
+        audit_events: &[],
+        probe_form: &probe,
+        decision: None,
+        minted_invite: None,
+        notice: None,
+        browser_snapshot: None,
+    });
+    let capsule_pos = pierced_html
+        .find("<section class=\"srx-zone0-capsule\" role=\"alert\" aria-live=\"assertive\">")
+        .unwrap_or_else(|| panic!("missing Zone-0 capsule in workspace HTML"));
+    let header_end = pierced_html
+        .find("</header>")
+        .unwrap_or_else(|| panic!("missing </header>"));
+    assert!(
+        capsule_pos > header_end,
+        "Zone-0 capsule must sit outside <header>"
+    );
+    let prefix = &pierced_html[..capsule_pos];
+    assert_eq!(
+        prefix.matches("<details").count(),
+        prefix.matches("</details>").count(),
+        "Zone-0 capsule must sit outside <details>"
+    );
+    assert!(pierced_html.contains("SafetyCapsule: 1 pending approval(s)"));
+    assert!(pierced_html.contains("Cloud Egress Active (InternetRelay)"));
+
+    // 3. TV wallboard: borderless resting tiles + stale Zone-0 banner inside <main class="tv-shell">.
+    let healthy_tv = srx_web::render_tv_wallboard(&srx_web::TvWallboardView {
+        egress: EgressTier::AirgapLocal,
+        workspace_label: "sharbh",
+        active_sessions: 0,
+        plan_board: &plan_board,
+        daemon: &srx_web::DaemonSnapshot::default(),
+        disconnected_secs: 10,
+        refresh_secs: None,
+        focus_tile: 1,
+        oled_minute_tick: 0,
+    });
+    assert!(healthy_tv.contains("data-chrome-posture=\"canvas\""));
+    assert!(healthy_tv.contains("data-tv-borderless=\"true\""));
+    assert!(!healthy_tv.contains("class=\"srx-zone0-capsule\""));
+    assert!(!healthy_tv.to_ascii_lowercase().contains("<script"));
+    assert!(!healthy_tv.to_ascii_lowercase().contains("<form"));
+
+    let stale_tv = srx_web::render_tv_wallboard(&srx_web::TvWallboardView {
+        egress: EgressTier::AirgapLocal,
+        workspace_label: "sharbh",
+        active_sessions: 0,
+        plan_board: &plan_board,
+        daemon: &srx_web::DaemonSnapshot::default(),
+        disconnected_secs: 61,
+        refresh_secs: None,
+        focus_tile: 1,
+        oled_minute_tick: 0,
+    });
+    let main_pos = stale_tv
+        .find("<main class=\"tv-shell\"")
+        .unwrap_or_else(|| panic!("missing tv-shell"));
+    let tv_cap_pos = stale_tv
+        .find("<section class=\"srx-zone0-capsule\" role=\"alert\" aria-live=\"assertive\">")
+        .unwrap_or_else(|| panic!("missing stale TV Zone-0 capsule"));
+    assert!(tv_cap_pos > main_pos);
+    assert!(stale_tv.contains("STALE — Offline 61 s"));
+    assert!(!stale_tv.to_ascii_lowercase().contains("<script"));
+    assert!(!stale_tv.to_ascii_lowercase().contains("<form"));
+
+    // 4. CSS gzip budget holds.
+    assert!(gzip_len(build_app_css().as_bytes()) <= MAX_APP_CSS_GZIP_BYTES);
+}
