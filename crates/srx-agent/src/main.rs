@@ -845,7 +845,55 @@ fn run_checkpoints_cli(args: &[String], as_json: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Value-taking flags accepted by `srx-agent run`.
+const RUN_VALUE_FLAGS: &[&str] = &[
+    "--workspace",
+    "--host",
+    "--port",
+    "--model",
+    "--prompt",
+    "--protocol",
+    "--upstream-host",
+    "--steer-file",
+    "--cancel-file",
+    "--stream-file",
+    "--daemon-state-dir",
+    "--state-dir",
+    "--max-turns",
+    "--mode",
+    "--history-file",
+    "--provider",
+    "--base-url",
+    "--credential",
+    "--egress",
+    "--proxy-bin",
+];
+
+/// Rejects unknown `--` flags for `srx-agent run`, skipping each flag's value.
+fn reject_unknown_run_flags(args: &[String]) -> Result<(), String> {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if RUN_VALUE_FLAGS.contains(&arg) {
+            i += 2;
+            continue;
+        }
+        let known = matches!(
+            arg,
+            "--receipt-stdin" | "--json" | "--force" | "--ephemeral-checkpoints"
+        ) || RUN_VALUE_FLAGS
+            .iter()
+            .any(|f| arg.strip_prefix(f).is_some_and(|rest| rest.starts_with('=')));
+        if arg.starts_with("--") && !known {
+            return Err(format!("unknown flag '{arg}'"));
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
 async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
+    reject_unknown_run_flags(args)?;
     let workspace = PathBuf::from(parse_flag(args, "--workspace")?.unwrap_or("."));
     // `/undo [turn_id]` restores files locally and needs no model endpoint.
     if let Some(parsed) = parse_flag(args, "--prompt")?.and_then(parse_undo_command) {
@@ -1846,5 +1894,38 @@ mod protocol_cli_tests {
 
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod run_flag_tests {
+    use super::*;
+
+    fn strs(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn run_rejects_misspelled_flags_and_keeps_flag_values() {
+        let typo = strs(&[
+            "--port", "1", "--model", "m", "--prompt", "p", "--max-turn", "3",
+        ]);
+        assert_eq!(
+            reject_unknown_run_flags(&typo),
+            Err("unknown flag '--max-turn'".to_owned())
+        );
+
+        let valid = strs(&[
+            "--port=1",
+            "--model",
+            "m",
+            "--prompt",
+            "--explain this flag",
+            "--max-turns",
+            "3",
+            "--receipt-stdin",
+            "--json",
+        ]);
+        assert_eq!(reject_unknown_run_flags(&valid), Ok(()));
     }
 }
