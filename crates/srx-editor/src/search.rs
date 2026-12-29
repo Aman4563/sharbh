@@ -1358,16 +1358,17 @@ impl QuickOpenPathArena {
             return Vec::new();
         }
         let query_ascii = query.is_ascii();
-        let query_bytes = query.as_bytes();
+        let query_lower: Vec<u8> = if query_ascii {
+            query.bytes().map(|b| b.to_ascii_lowercase()).collect()
+        } else {
+            Vec::new()
+        };
         let mut hits = Vec::new();
         for &(start, len) in &self.spans {
             let s = start as usize;
             let e = s + len as usize;
             let candidate = &self.blob[s..e];
-            if query_ascii
-                && candidate.is_ascii()
-                && !ascii_subsequence_ci(query_bytes, candidate.as_bytes())
-            {
+            if query_ascii && !ascii_subsequence_ci_lower(&query_lower, candidate.as_bytes()) {
                 continue;
             }
             if let Some(m) = score_fuzzy(query, candidate) {
@@ -1384,15 +1385,29 @@ impl QuickOpenPathArena {
     }
 }
 
-fn ascii_subsequence_ci(query: &[u8], candidate: &[u8]) -> bool {
+fn ascii_subsequence_ci_lower(query_lower: &[u8], candidate: &[u8]) -> bool {
+    let Some(&first) = query_lower.first() else {
+        return true;
+    };
+    if candidate.len() < query_lower.len() {
+        return false;
+    }
     let mut qi = 0usize;
+    let mut target = first;
+    let qlen = query_lower.len();
     for &cb in candidate {
-        if qi >= query.len() {
-            return true;
-        }
-        if cb.eq_ignore_ascii_case(&query[qi]) {
+        let lower = if cb.is_ascii_uppercase() {
+            cb | 0x20
+        } else {
+            cb
+        };
+        if lower == target {
             qi += 1;
+            if qi == qlen {
+                return true;
+            }
+            target = query_lower[qi];
         }
     }
-    qi >= query.len()
+    false
 }
