@@ -2641,6 +2641,17 @@ fn orca_wave20_task_run_and_worker_settle_chips_with_kiosk_guard_headless_e2e() 
                 created_ns: 2,
                 updated_ns: 2,
             },
+            srx_proto::TaskRecord {
+                id: "t-3".to_owned(),
+                run_id: "run-1".to_owned(),
+                title: "pending-task".to_owned(),
+                spec: String::new(),
+                depends_on: vec!["t-1".to_owned()],
+                status: srx_proto::OrchTaskStatus::Pending,
+                note: None,
+                created_ns: 3,
+                updated_ns: 3,
+            },
         ],
         ..srx_ui::daemon::DesktopLiveState::default()
     };
@@ -2682,6 +2693,8 @@ fn orca_wave20_task_run_and_worker_settle_chips_with_kiosk_guard_headless_e2e() 
         assert_non_zero_bounds(must_some(vcx.debug_bounds(sel), sel), sel);
     }
     assert!(vcx.debug_bounds("insp-task-run-t-2").is_none());
+    assert!(vcx.debug_bounds("insp-task-t-3").is_some());
+    assert!(vcx.debug_bounds("insp-task-run-t-3").is_none());
 
     // TV kiosk hides worker run/settle/fail chips.
     let mut kcx = TestAppContext::single();

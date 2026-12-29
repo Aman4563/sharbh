@@ -6089,6 +6089,9 @@ done\n",
         assert!(t_create.body.contains("verify-e2e"));
         assert!(t_create.body.contains(&task_id));
         assert!(t_create.body.contains("/workspace/daemon/task/update"));
+        assert!(t_create.body.contains(&format!(
+            "<input type=\"hidden\" name=\"task_id\" value=\"{task_id}\"><input type=\"hidden\" name=\"agent\" value=\"claude\">"
+        )));
         assert!(!t_create.body.contains("<script"));
 
         let h = spawn_one_shot(Arc::clone(&server));
@@ -6103,6 +6106,11 @@ done\n",
         assert_eq!(k_ws.status, 200, "kiosk browse: {}", k_ws.body);
         assert!(k_ws.body.contains("verify-e2e"));
         assert!(!k_ws.body.contains("/workspace/daemon/task/update"));
+        assert!(
+            !k_ws
+                .body
+                .contains("action=\"/workspace/daemon/worker/start\"")
+        );
 
         let h = spawn_one_shot(Arc::clone(&server));
         let k_upd = send_http(

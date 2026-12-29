@@ -1027,11 +1027,23 @@ struct ApprovalsScreen: View {
                         ForEach(store.orcaTasks) { task in
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(task.title).font(.headline)
-                                Text("ID: \(task.id) · Status: \(task.status)\(task.note.map { " · \($0)" } ?? "")")
+                                Text(verbatim: "ID: \(task.id) · Status: \(task.status)\(task.note.map { " · \($0)" } ?? "")")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 if !store.client.tvKiosk && task.status != "completed" {
                                     HStack {
+                                        if task.status == "ready" || task.status == "blocked" || task.status == "failed" {
+                                            Button("Run") {
+                                                Task {
+                                                    await store.startOrcaWorker(
+                                                        runId: task.runId,
+                                                        taskId: task.id,
+                                                        agent: "claude"
+                                                    )
+                                                }
+                                            }
+                                            .buttonStyle(.borderedProminent)
+                                        }
                                         Button("Done") {
                                             Task {
                                                 await store.updateOrcaTask(taskId: task.id, status: "completed")

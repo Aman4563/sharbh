@@ -2125,6 +2125,24 @@ private fun ApprovalsScreen(
                     Text("ID: ${task.id} · Status: ${task.status}$noteLabel", style = MaterialTheme.typography.bodySmall)
                     if (!client.tvKiosk && task.status != "completed") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (task.status == "ready" || task.status == "blocked" || task.status == "failed") {
+                                Button(
+                                    onClick = {
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            val res = runCatching { client.startWorker(task.runId, task.id, "claude") }
+                                            mainHandler.post {
+                                                res
+                                                    .onSuccess {
+                                                        gateError = null
+                                                        refreshGates()
+                                                        onRefresh()
+                                                    }
+                                                    .onFailure { gateError = it.message ?: "Start worker failed" }
+                                            }
+                                        }
+                                    },
+                                ) { Text("Run") }
+                            }
                             Button(
                                 onClick = {
                                     coroutineScope.launch(Dispatchers.IO) {

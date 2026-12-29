@@ -220,6 +220,30 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     let board = WorkspacePlanBoard::default();
     let daemon = DaemonSnapshot {
         connected: true,
+        tasks: vec![
+            srx_proto::TaskRecord {
+                id: "t-ready-1".to_owned(),
+                run_id: "run-1".to_owned(),
+                title: "ready-task".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+                status: srx_proto::OrchTaskStatus::Ready,
+                note: None,
+                created_ns: 1,
+                updated_ns: 1,
+            },
+            srx_proto::TaskRecord {
+                id: "t-pending-1".to_owned(),
+                run_id: "run-1".to_owned(),
+                title: "pending-task".to_owned(),
+                spec: String::new(),
+                depends_on: vec!["t-ready-1".to_owned()],
+                status: srx_proto::OrchTaskStatus::Pending,
+                note: None,
+                created_ns: 2,
+                updated_ns: 2,
+            },
+        ],
         dispatches: vec![srx_proto::DispatchRecord {
             dispatch_id: "disp-parity-1".to_owned(),
             run_id: "run-1".to_owned(),
@@ -271,6 +295,14 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(html.contains("Workers:"));
     assert!(html.contains("Orca Workers"));
     assert!(html.contains("disp-parity-1"));
+    assert!(html.contains("t-ready-1"));
+    assert!(html.contains("t-pending-1"));
+    assert!(html.contains(
+        "<input type=\"hidden\" name=\"task_id\" value=\"t-ready-1\"><input type=\"hidden\" name=\"agent\" value=\"claude\">"
+    ));
+    assert!(!html.contains(
+        "<input type=\"hidden\" name=\"task_id\" value=\"t-pending-1\"><input type=\"hidden\" name=\"agent\" value=\"claude\">"
+    ));
     assert!(html.contains("action=\"/workspace/daemon/inbox/send\""));
     assert!(html.contains("action=\"/workspace/daemon/inbox/check\""));
     assert!(html.contains("name=\"mark_read\""));
@@ -313,6 +345,9 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(kiosk_html.contains("Workers:"));
     assert!(kiosk_html.contains("Orca Workers"));
     assert!(kiosk_html.contains("disp-parity-1"));
+    assert!(kiosk_html.contains("t-ready-1"));
+    assert!(kiosk_html.contains("t-pending-1"));
+    assert!(!kiosk_html.contains("action=\"/workspace/daemon/task/update\""));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/inbox/send\""));
     assert!(kiosk_html.contains("action=\"/workspace/daemon/inbox/check\""));
     assert!(!kiosk_html.contains("name=\"mark_read\""));

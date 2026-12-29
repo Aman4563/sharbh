@@ -3795,7 +3795,24 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
             .unwrap_or_default();
         let status_label = task.status.as_str();
         let controls = if is_operator && task.status != OrchTaskStatus::Completed {
-            let mut btns = format!(
+            let mut btns = String::new();
+            if matches!(
+                task.status,
+                OrchTaskStatus::Ready | OrchTaskStatus::Blocked | OrchTaskStatus::Failed
+            ) {
+                btns.push_str(&format!(
+                    "<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/worker/start\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"run_id\" value=\"{}\">\
+<input type=\"hidden\" name=\"task_id\" value=\"{}\">\
+<input type=\"hidden\" name=\"agent\" value=\"claude\">\
+<button class=\"btn btn-primary\" type=\"submit\">Run</button></form>",
+                    html_escape(&task.run_id),
+                    html_escape(&task.id),
+                ));
+            }
+            btns.push_str(&format!(
                 "<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/task/update\">\
 <input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
 <input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
@@ -3803,7 +3820,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <input type=\"hidden\" name=\"status\" value=\"completed\">\
 <button class=\"btn\" type=\"submit\">Complete</button></form>",
                 html_escape(&task.id),
-            );
+            ));
             if task.status != OrchTaskStatus::Blocked {
                 btns.push_str(&format!(
                     "<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/task/update\">\

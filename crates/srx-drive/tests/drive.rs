@@ -1744,6 +1744,30 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     let board = srx_web::WorkspacePlanBoard::default();
     let daemon = srx_web::DaemonSnapshot {
         connected: true,
+        tasks: vec![
+            srx_proto::TaskRecord {
+                id: "t-ready".to_owned(),
+                run_id: "run-1".to_owned(),
+                title: "ready-task".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+                status: srx_proto::OrchTaskStatus::Ready,
+                note: None,
+                created_ns: 1,
+                updated_ns: 1,
+            },
+            srx_proto::TaskRecord {
+                id: "t-pending".to_owned(),
+                run_id: "run-1".to_owned(),
+                title: "pending-task".to_owned(),
+                spec: String::new(),
+                depends_on: vec!["t-ready".to_owned()],
+                status: srx_proto::OrchTaskStatus::Pending,
+                note: None,
+                created_ns: 2,
+                updated_ns: 2,
+            },
+        ],
         dispatches: vec![srx_proto::DispatchRecord {
             dispatch_id: "disp-1".to_owned(),
             run_id: "run-1".to_owned(),
@@ -1805,6 +1829,12 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert!(html.contains("Workers:"));
     assert!(html.contains("Orca Workers"));
     assert!(html.contains("disp-1"));
+    assert!(html.contains(
+        "<input type=\"hidden\" name=\"task_id\" value=\"t-ready\"><input type=\"hidden\" name=\"agent\" value=\"claude\">"
+    ));
+    assert!(!html.contains(
+        "<input type=\"hidden\" name=\"task_id\" value=\"t-pending\"><input type=\"hidden\" name=\"agent\" value=\"claude\">"
+    ));
     assert!(!html.to_ascii_lowercase().contains("<script"));
 
     let kiosk_session = srx_web::WebSessionSummary {
@@ -1854,6 +1884,8 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert!(kiosk_html.contains("Workers:"));
     assert!(kiosk_html.contains("Orca Workers"));
     assert!(kiosk_html.contains("disp-1"));
+    assert!(kiosk_html.contains("t-ready"));
+    assert!(kiosk_html.contains("t-pending"));
     assert!(!kiosk_html.to_ascii_lowercase().contains("<script"));
     let parsed_upd = srx_tui::daemon::parse_task_update_slash_args("t-1 blocked waiting")
         .unwrap_or_else(|e| panic!("parse_task_update_slash_args: {e}"));

@@ -2088,9 +2088,9 @@ fn render_agents_body(
             let status = task.status;
             let can_run = matches!(
                 status,
-                srx_proto::OrchTaskStatus::Pending
-                    | srx_proto::OrchTaskStatus::Ready
+                srx_proto::OrchTaskStatus::Ready
                     | srx_proto::OrchTaskStatus::Blocked
+                    | srx_proto::OrchTaskStatus::Failed
             );
             tasks_box = tasks_box.child(
                 div()
