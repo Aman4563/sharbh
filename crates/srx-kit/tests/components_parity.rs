@@ -1576,3 +1576,63 @@ fn text_field_scrubs_live_and_preedit_secrets_and_blocks_disabled_focus_5caf398b
     field.set_focused(true);
     assert!(!field.is_focused());
 }
+
+#[test]
+fn pn_assure_03_invisible_format_ranges_stripped_and_zero_width_e9d2189e() {
+    use srx_kit::{char_display_width, is_unsafe_ui_char, sanitize_lane_b_display};
+
+    for ch in [
+        '\u{0600}',
+        '\u{0605}',
+        '\u{06DD}',
+        '\u{070F}',
+        '\u{0890}',
+        '\u{0891}',
+        '\u{08E2}',
+        '\u{180B}',
+        '\u{180E}',
+        '\u{FFF9}',
+        '\u{FFFB}',
+        '\u{1BCA0}',
+        '\u{1BCA3}',
+        '\u{1D173}',
+        '\u{1D17A}',
+        '\u{FE0F}',
+        '\u{E0100}',
+    ] {
+        assert!(
+            is_unsafe_ui_char(ch),
+            "expected unsafe: U+{:04X}",
+            ch as u32
+        );
+        let sample = format!("a{ch}b");
+        assert_eq!(
+            strip_unsafe_ui_chars(&sample),
+            "ab",
+            "strip_unsafe_ui_chars U+{:04X}",
+            ch as u32
+        );
+        assert_eq!(
+            char_display_width(ch),
+            0,
+            "char_display_width U+{:04X}",
+            ch as u32
+        );
+        assert_eq!(
+            sanitize_lane_b_display(&sample),
+            "ab",
+            "sanitize_lane_b_display U+{:04X}",
+            ch as u32
+        );
+    }
+
+    let mut field = TextFieldModel::new(104, "Token", "Enter token", 256);
+    field.set_focused(true);
+    let obfuscated = "ghp_\u{1BCA0}1234567890\u{0600}abcdefghij1234567890abcd";
+    assert!(field.insert_str(obfuscated));
+    let shown = field.display_text();
+    assert!(
+        !shown.contains("ghp_"),
+        "expected obfuscated secret scrubbed, got {shown:?}"
+    );
+}

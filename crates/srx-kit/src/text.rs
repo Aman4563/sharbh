@@ -6,22 +6,20 @@ use serde::{Deserialize, Serialize};
 #[must_use]
 pub const fn char_display_width(ch: char) -> usize {
     let cp = ch as u32;
-    if matches!(
-        cp,
-        0x00..=0x1F
-            | 0x7F..=0x9F
-            | 0x0300..=0x036F
-            | 0x1AB0..=0x1AFF
-            | 0x1DC0..=0x1DFF
-            | 0x200B..=0x200F
-            | 0x202A..=0x202E
-            | 0x2060..=0x206F
-            | 0x20D0..=0x20FF
-            | 0xFE00..=0xFE0F
-            | 0xFE20..=0xFE2F
-            | 0xFEFF
-            | 0xE0100..=0xE01EF
-    ) {
+    if srx_proto::is_invisible_format(ch)
+        || matches!(
+            cp,
+            0x00..=0x1F
+                | 0x7F..=0x9F
+                | 0x0300..=0x036F
+                | 0x1AB0..=0x1AFF
+                | 0x1DC0..=0x1DFF
+                | 0x20D0..=0x20FF
+                | 0xFE00..=0xFE0F
+                | 0xFE20..=0xFE2F
+                | 0xE0100..=0xE01EF
+        )
+    {
         return 0;
     }
     if matches!(

@@ -54,22 +54,8 @@ pub const APPROVAL_ESC_HINT: &str =
 #[must_use]
 pub fn is_unsafe_ui_char(ch: char) -> bool {
     ch.is_control()
-        || matches!(
-            ch,
-            '\u{00AD}'
-                | '\u{034F}'
-                | '\u{061C}'
-                | '\u{115F}'..='\u{1160}'
-                | '\u{17B4}'..='\u{17B5}'
-                | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+        || srx_proto::is_invisible_format(ch)
+        || matches!(ch, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
 }
 
 /// Strips control, BiDi, invisible filler, and Unicode Tag characters (`INV-GUI-02`).
