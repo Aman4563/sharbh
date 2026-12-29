@@ -1169,6 +1169,61 @@ class GatewayAndThemeTest {
     }
 
     @Test
+    fun tvWallboardQuotaLineRespectsToggleAndExhaustion() {
+        val nowNs = 1_000_000_000L
+        val summary = dev.sharbh.app.net.QuotaSummaryDto.fromJson(
+            JSONObject(
+                """{"quota_revision":4,"active_provider":"openai","active_account_fp":"fp1","quarantined_accounts":0,"draining_accounts":0,"windows":[{"account_fp":"fp1","provider":"openai","handle_label":"work","window_kind":"rolling_5h","billing_class":"quota_pack","trust_ring":"org_zdr","source":"official_header","draining":false,"limit_requests":40,"remaining_requests":30,"limit_tokens":null,"remaining_tokens":null,"reset_at_ns":null,"staleness_ms":10,"updated_ns":1000000000}]}""",
+            ),
+        )
+
+        val offline = dev.sharbh.app.net.QuotaFormatting.tvWallboardQuotaLine(
+            summary = summary,
+            pool = null,
+            connected = false,
+            showTelemetry = true,
+            nowNs = nowNs,
+        )
+        assertEquals(null, offline.alertBadge)
+        assertEquals(null, offline.line)
+
+        val healthy = dev.sharbh.app.net.QuotaFormatting.tvWallboardQuotaLine(
+            summary = summary,
+            pool = null,
+            connected = true,
+            showTelemetry = true,
+            nowNs = nowNs,
+        )
+        assertEquals(null, healthy.alertBadge)
+        assertEquals("Quota: openai/work 75% left", healthy.line)
+
+        val exhaustedPool = dev.sharbh.app.net.PoolStatusDto.fromJson(
+            JSONObject(
+                """{"quota_revision":4,"accounts":[{"account_fp":"fp1","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"cooldown","draining":false,"reason_code":"429_rate_limit","consecutive_faults":2,"weight":100,"token_epoch":1,"cooldown_until_ns":601000000000,"updated_ns":1000000000}]}""",
+            ),
+        )
+        val exhausted = dev.sharbh.app.net.QuotaFormatting.tvWallboardQuotaLine(
+            summary = summary,
+            pool = exhaustedPool,
+            connected = true,
+            showTelemetry = true,
+            nowNs = nowNs,
+        )
+        assertEquals("QUOTA ALERT", exhausted.alertBadge)
+        assertTrue(exhausted.line?.contains("Quota Exhausted: All 1 accounts unavailable") == true)
+
+        val hidden = dev.sharbh.app.net.QuotaFormatting.tvWallboardQuotaLine(
+            summary = summary,
+            pool = exhaustedPool,
+            connected = true,
+            showTelemetry = false,
+            nowNs = nowNs,
+        )
+        assertEquals(null, hidden.alertBadge)
+        assertEquals(null, hidden.line)
+    }
+
+    @Test
     fun tailPostcardSseChunkAndTerminalGridPatchWireCodec() {
         val chunk = "id: 7\nevent: approval\ndata: {}\n\n".toByteArray(Charsets.UTF_8)
         val encodedReq = dev.sharbh.app.ffi.SrxTailPostcardCodec.encodeIngestSseChunk(chunk)

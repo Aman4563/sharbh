@@ -287,7 +287,16 @@ fun SharbhApp(
 
     MaterialTheme(colorScheme = colorScheme) {
         if (client.tvKiosk) {
-            TvWallboardScreen(worktrees, runs, approvals, daemonConnected, appearance, morphIntent)
+            TvWallboardScreen(
+                worktrees = worktrees,
+                runs = runs,
+                approvals = approvals,
+                connected = daemonConnected,
+                appearance = appearance,
+                morphIntent = morphIntent,
+                client = client,
+                quotaRefreshSeq = quotaRefreshSeq,
+            )
             return@MaterialTheme
         }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -592,7 +601,32 @@ private fun TvWallboardScreen(
     morphIntent: SrxMorphEffectIntent,
     bgTasksSummary: dev.sharbh.app.net.BgTasksSummaryDto? = null,
     workerHealth: dev.sharbh.app.net.WorkerHealthDto? = null,
+    client: GatewayClient? = null,
+    quotaRefreshSeq: Int = 0,
 ) {
+    var quotaSummary by remember { mutableStateOf<QuotaSummaryDto?>(null) }
+    var poolStatus by remember { mutableStateOf<PoolStatusDto?>(null) }
+    var showQuotaTelemetry by remember { mutableStateOf(true) }
+    LaunchedEffect(client?.baseUrl, client?.token, quotaRefreshSeq, connected) {
+        if (client != null && connected) {
+            val (nextQuota, nextPool, nextShow) = withContext(Dispatchers.IO) {
+                val q = runCatching { client.fetchQuotaSummary() }.getOrNull()
+                val p = runCatching { client.fetchPoolStatus() }.getOrNull()
+                val show = runCatching { client.getAntigravitySettings().showByoQuotaTelemetry }.getOrDefault(true)
+                Triple(q, p, show)
+            }
+            quotaSummary = nextQuota
+            poolStatus = nextPool
+            showQuotaTelemetry = nextShow
+        }
+    }
+    val quotaStatus = dev.sharbh.app.net.QuotaFormatting.tvWallboardQuotaLine(
+        summary = quotaSummary,
+        pool = poolStatus,
+        connected = connected,
+        showTelemetry = showQuotaTelemetry,
+        nowNs = dev.sharbh.app.net.QuotaFormatting.currentNowNs(poolStatus, quotaSummary),
+    )
     // Enforce >= 5% overscan safe area margin for 10-foot Android TV displays.
     val minTarget = (appearance?.tvTouchTargetPt ?: 64).coerceAtLeast(64).dp
     Column(
@@ -604,6 +638,23 @@ private fun TvWallboardScreen(
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Sharbh Wallboard", fontSize = 40.sp)
             Spacer(Modifier.weight(1f))
+            quotaStatus.alertBadge?.let { alertBadge ->
+                Box(
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.2f), RoundedCornerShape(50))
+                        .border(1.dp, MaterialTheme.colorScheme.error, RoundedCornerShape(50))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        alertBadge,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 18.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+                Spacer(Modifier.size(12.dp))
+            }
             Text(
                 "FX ${morphIntent.profile.shortLabel} · ${morphIntent.targetRefreshHz} Hz",
                 fontSize = 20.sp,
@@ -641,7 +692,7 @@ private fun TvWallboardScreen(
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 WallboardCard(Modifier.weight(1f), "Approvals (${approvals.size})", approvals.map { "${it.title} [${it.status}]" }, morphIntent)
-                val taskLines = listOf(
+                val taskLines = listOfNotNull(quotaStatus.line) + listOf(
                     "Worker: ${workerHealth?.state ?: "Dormant"}",
                     "Failed: ${bgTasksSummary?.failedCount ?: 0}",
                 ) + (bgTasksSummary?.entries?.take(4)?.map { "${it.label} [${it.state}]" } ?: emptyList())

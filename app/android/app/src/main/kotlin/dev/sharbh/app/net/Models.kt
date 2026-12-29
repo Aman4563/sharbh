@@ -2707,6 +2707,53 @@ object QuotaFormatting {
         }
         return Pair(notice, QuotaActiveRef(provider = provider, fp = fp, label = label))
     }
+
+    data class TvWallboardQuotaStatus(
+        val alertBadge: String?,
+        val line: String?,
+    )
+
+    fun tvWallboardQuotaLine(
+        summary: QuotaSummaryDto?,
+        pool: PoolStatusDto?,
+        connected: Boolean,
+        showTelemetry: Boolean,
+        nowNs: Long,
+    ): TvWallboardQuotaStatus {
+        if (!connected || !showTelemetry) {
+            return TvWallboardQuotaStatus(alertBadge = null, line = null)
+        }
+        if (pool != null) {
+            val exhausted = poolExhaustionSummary(pool, summary, nowNs)
+            if (exhausted != null) {
+                return TvWallboardQuotaStatus(
+                    alertBadge = "QUOTA ALERT",
+                    line = "Quota Exhausted: $exhausted",
+                )
+            }
+        }
+        val q = summary ?: return TvWallboardQuotaStatus(alertBadge = null, line = null)
+        if (q.quarantinedAccounts > 0) {
+            return TvWallboardQuotaStatus(
+                alertBadge = "QUOTA ALERT",
+                line = "Quota Alert: ${q.quarantinedAccounts} quarantined / ${q.drainingAccounts} draining",
+            )
+        }
+        val activeWin = q.windows.firstOrNull { w ->
+            q.activeAccountFp == w.accountFp && q.activeProvider == w.provider
+        } ?: q.windows.firstOrNull() ?: return TvWallboardQuotaStatus(alertBadge = null, line = null)
+        val pctPart = when {
+            activeWin.remainingRequests != null && activeWin.limitRequests != null && activeWin.limitRequests > 0L ->
+                "${(activeWin.remainingRequests * 100L) / activeWin.limitRequests}% left"
+            activeWin.remainingTokens != null && activeWin.limitTokens != null && activeWin.limitTokens > 0L ->
+                "${(activeWin.remainingTokens * 100L) / activeWin.limitTokens}% tok"
+            else -> "tracking"
+        }
+        return TvWallboardQuotaStatus(
+            alertBadge = null,
+            line = "Quota: ${activeWin.provider}/${activeWin.handleLabel} $pctPart",
+        )
+    }
 }
 
 data class WorkspaceFileListItemDto(
