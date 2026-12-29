@@ -19,6 +19,7 @@ pub const MAX_VIEWPORT_PNG_BYTES: usize = 2 * 1024 * 1024;
 const QOI_HEADER_BYTES: usize = 14;
 const QOI_END_MARKER: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 1];
 const PNG_SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
+const PNG_IEND_CHUNK: [u8; 12] = [0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82];
 const MAX_ZLIB_STORED_BLOCK: usize = 65_535;
 const SLATE_BG_RGBA: [u8; 4] = [15, 23, 42, 255];
 
@@ -38,7 +39,9 @@ pub fn decode_qoi_rgba(qoi: &[u8]) -> Result<(u32, u32, Vec<u8>), WebError> {
         ));
     }
     if qoi.len() < QOI_HEADER_BYTES + 1 + QOI_END_MARKER.len() {
-        return Err(WebError::BadRequest("QOI tile buffer truncated.".to_owned()));
+        return Err(WebError::BadRequest(
+            "QOI tile buffer truncated.".to_owned(),
+        ));
     }
     if &qoi[0..4] != b"qoif" {
         return Err(WebError::BadRequest("QOI tile invalid magic.".to_owned()));
@@ -307,21 +310,103 @@ pub fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, 
 }
 
 fn validate_png_header(png: &[u8]) -> Result<(), WebError> {
-    if png.len() < 33
-        || png.len() > MAX_VIEWPORT_PNG_BYTES
-        || !png.starts_with(&PNG_SIGNATURE)
-        || &png[12..16] != b"IHDR"
-    {
+    if png.len() < 45 || png.len() > MAX_VIEWPORT_PNG_BYTES || !png.starts_with(&PNG_SIGNATURE) {
         return Err(WebError::BadRequest(
             "Viewport PNG frame is invalid or exceeds 2 MiB.".to_owned(),
+        ));
+    }
+    let ihdr_len = u32::from_be_bytes([png[8], png[9], png[10], png[11]]);
+    if ihdr_len != 13 || &png[12..16] != b"IHDR" {
+        return Err(WebError::BadRequest(
+            "Viewport PNG IHDR chunk is invalid.".to_owned(),
+        ));
+    }
+    let width = u32::from_be_bytes([png[16], png[17], png[18], png[19]]);
+    let height = u32::from_be_bytes([png[20], png[21], png[22], png[23]]);
+    if width == 0
+        || height == 0
+        || width > MAX_VIEWPORT_FRAME_WIDTH
+        || height > MAX_VIEWPORT_FRAME_HEIGHT
+    {
+        return Err(WebError::BadRequest(
+            "Viewport PNG dimensions out of bounds.".to_owned(),
+        ));
+    }
+    let ihdr_crc = u32::from_be_bytes([png[29], png[30], png[31], png[32]]);
+    if crc32_ieee(&png[12..29]) != ihdr_crc {
+        return Err(WebError::BadRequest(
+            "Viewport PNG IHDR CRC mismatch.".to_owned(),
+        ));
+    }
+    if !png.ends_with(&PNG_IEND_CHUNK) {
+        return Err(WebError::BadRequest(
+            "Viewport PNG missing valid IEND trailer.".to_owned(),
+        ));
+    }
+    let mut pos = PNG_SIGNATURE.len();
+    let mut saw_idat = false;
+    while pos < png.len() {
+        let len_end = pos
+            .checked_add(4)
+            .filter(|&e| e <= png.len())
+            .ok_or_else(|| {
+                WebError::BadRequest("Viewport PNG chunk header truncated.".to_owned())
+            })?;
+        let chunk_len = usize::try_from(u32::from_be_bytes([
+            png[pos],
+            png[pos + 1],
+            png[pos + 2],
+            png[pos + 3],
+        ]))
+        .map_err(|_| WebError::BadRequest("Viewport PNG chunk length overflow.".to_owned()))?;
+        let type_end = len_end
+            .checked_add(4)
+            .filter(|&e| e <= png.len())
+            .ok_or_else(|| WebError::BadRequest("Viewport PNG chunk type truncated.".to_owned()))?;
+        let data_end = type_end
+            .checked_add(chunk_len)
+            .filter(|&e| e <= png.len())
+            .ok_or_else(|| WebError::BadRequest("Viewport PNG chunk data truncated.".to_owned()))?;
+        let chunk_end = data_end
+            .checked_add(4)
+            .filter(|&e| e <= png.len())
+            .ok_or_else(|| WebError::BadRequest("Viewport PNG chunk CRC truncated.".to_owned()))?;
+        let chunk_type = &png[len_end..type_end];
+        if chunk_type == b"IDAT" {
+            saw_idat = true;
+        } else if chunk_type == b"IEND" {
+            if chunk_len != 0 || chunk_end != png.len() {
+                return Err(WebError::BadRequest(
+                    "Viewport PNG contains misplaced IEND or trailing bytes.".to_owned(),
+                ));
+            }
+            pos = chunk_end;
+            break;
+        }
+        pos = chunk_end;
+    }
+    if pos != png.len() || !saw_idat {
+        return Err(WebError::BadRequest(
+            "Viewport PNG missing IDAT chunk or contains trailing data.".to_owned(),
         ));
     }
     Ok(())
 }
 
 /// Composites validated Tier B QOI dirty tiles into a PNG, or validates and returns Tier A PNG bytes.
-pub fn render_viewport_frame_png(resp: &ViewportFramePullResp) -> Result<Option<Vec<u8>>, WebError> {
+pub fn render_viewport_frame_png(
+    resp: &ViewportFramePullResp,
+) -> Result<Option<Vec<u8>>, WebError> {
     if !resp.tiles.is_empty() {
+        if resp.session.width == 0
+            || resp.session.height == 0
+            || resp.session.width > MAX_VIEWPORT_FRAME_WIDTH
+            || resp.session.height > MAX_VIEWPORT_FRAME_HEIGHT
+        {
+            return Err(WebError::BadRequest(
+                "Viewport session dimensions out of bounds.".to_owned(),
+            ));
+        }
         if resp.tiles.len() > MAX_VIEWPORT_FRAME_TILES {
             return Err(WebError::BadRequest(
                 "Viewport frame exceeds 64 dirty tiles.".to_owned(),
@@ -853,13 +938,103 @@ mod tests {
 
         // Invalid Tier A PNG signature fails closed.
         let bad_png_resp = ViewportFramePullResp {
-            session: sess,
+            session: sess.clone(),
             dirty_rect_count: 1,
             byte_len: 40,
             tiles: Vec::new(),
             png_bytes: Some(vec![0u8; 40]),
         };
         assert!(render_viewport_frame_png(&bad_png_resp).is_err());
+
+        // Valid encoded PNG passes Tier A validation.
+        let valid_png = encode_rgba_png(4, 4, &[0xAAu8; 4 * 4 * 4])
+            .unwrap_or_else(|e| panic!("encode valid png: {e}"));
+        let ok_png_resp = ViewportFramePullResp {
+            session: sess.clone(),
+            dirty_rect_count: 1,
+            byte_len: valid_png.len() as u64,
+            tiles: Vec::new(),
+            png_bytes: Some(valid_png.clone()),
+        };
+        assert!(matches!(
+            render_viewport_frame_png(&ok_png_resp),
+            Ok(Some(_))
+        ));
+
+        // Oversized IHDR dimension bomb (65535x65535 with valid CRC + IDAT + IEND) fails closed.
+        let mut bomb = Vec::from(PNG_SIGNATURE.as_slice());
+        let mut bomb_ihdr = [0u8; 13];
+        bomb_ihdr[0..4].copy_from_slice(&65_535u32.to_be_bytes());
+        bomb_ihdr[4..8].copy_from_slice(&65_535u32.to_be_bytes());
+        bomb_ihdr[8] = 8;
+        bomb_ihdr[9] = 6;
+        push_png_chunk(&mut bomb, *b"IHDR", &bomb_ihdr);
+        push_png_chunk(
+            &mut bomb,
+            *b"IDAT",
+            &[
+                0x78, 0x01, 0x01, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x01,
+            ],
+        );
+        bomb.extend_from_slice(&PNG_IEND_CHUNK);
+        assert!(
+            render_viewport_frame_png(&ViewportFramePullResp {
+                session: sess.clone(),
+                dirty_rect_count: 1,
+                byte_len: bomb.len() as u64,
+                tiles: Vec::new(),
+                png_bytes: Some(bomb),
+            })
+            .is_err()
+        );
+
+        // Corrupted IHDR CRC fails closed.
+        let mut bad_crc = valid_png.clone();
+        bad_crc[30] ^= 0xFF;
+        assert!(
+            render_viewport_frame_png(&ViewportFramePullResp {
+                session: sess.clone(),
+                dirty_rect_count: 1,
+                byte_len: bad_crc.len() as u64,
+                tiles: Vec::new(),
+                png_bytes: Some(bad_crc),
+            })
+            .is_err()
+        );
+
+        // Trailing polyglot bytes after IEND fail closed.
+        let mut trailing = valid_png;
+        trailing.extend_from_slice(b"<script>alert(1)</script>");
+        assert!(
+            render_viewport_frame_png(&ViewportFramePullResp {
+                session: sess.clone(),
+                dirty_rect_count: 1,
+                byte_len: trailing.len() as u64,
+                tiles: Vec::new(),
+                png_bytes: Some(trailing),
+            })
+            .is_err()
+        );
+
+        // Missing IDAT chunk fails closed.
+        let mut no_idat = Vec::from(PNG_SIGNATURE.as_slice());
+        let mut ok_ihdr = [0u8; 13];
+        ok_ihdr[0..4].copy_from_slice(&4u32.to_be_bytes());
+        ok_ihdr[4..8].copy_from_slice(&4u32.to_be_bytes());
+        ok_ihdr[8] = 8;
+        ok_ihdr[9] = 6;
+        push_png_chunk(&mut no_idat, *b"IHDR", &ok_ihdr);
+        no_idat.extend_from_slice(&PNG_IEND_CHUNK);
+        assert!(
+            render_viewport_frame_png(&ViewportFramePullResp {
+                session: sess,
+                dirty_rect_count: 1,
+                byte_len: no_idat.len() as u64,
+                tiles: Vec::new(),
+                png_bytes: Some(no_idat),
+            })
+            .is_err()
+        );
     }
 
     #[test]
