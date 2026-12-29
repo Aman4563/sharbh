@@ -39,11 +39,11 @@ pub use buffer::{
     LineEnding, LinePermuteOp, LspTextEdit, MAX_INVERTED_BOOKMARKS, MAX_MULTI_CURSOR_LIMIT,
     MultiCursorState, RopeBuffer, TextBuffer, TextCodecOp, TextEdit, TextStats, apply_text_codec,
     block_comment_delimiters_for_path, build_convert_indentation_edits,
-    build_delete_bookmarked_lines_edits, build_ensure_final_newline_edit,
-    build_trim_leading_whitespace_edits, build_trim_trailing_whitespace_edits,
-    comment_prefix_for_path, detect_indentation, eval_arithmetic_expr, find_companion_file,
-    invert_bookmarks_in_buffer, permute_lines_edits, reindent_edits, unwrap_paragraph_edits,
-    wrap_paragraph_edits,
+    build_delete_bookmarked_lines_edits, build_delete_unbookmarked_lines_edits,
+    build_ensure_final_newline_edit, build_trim_leading_whitespace_edits,
+    build_trim_trailing_whitespace_edits, comment_prefix_for_path, detect_indentation,
+    eval_arithmetic_expr, find_companion_file, invert_bookmarks_in_buffer, permute_lines_edits,
+    reanchor_bookmarks_on_all_lines, reindent_edits, unwrap_paragraph_edits, wrap_paragraph_edits,
 };
 pub use diff::{
     AnnotationAnchorStatus, DEFAULT_WORD_DIFF_MAX_CELLS, DEFAULT_WORD_DIFF_MAX_LINE_BYTES,

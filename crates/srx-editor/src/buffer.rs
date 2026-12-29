@@ -2921,6 +2921,220 @@ impl MultiCursorState {
         Ok((edits, after))
     }
 
+    /// Builds edits that remove the innermost matching delimiter pair around each selection.
+    ///
+    /// Checks exact wrapped selection, immediately surrounding delimiters, and then innermost
+    /// enclosing brackets (`()`, `[]`, `{}`, `<>`) or quotes (`"`, `'`, `` ` ``).
+    pub fn build_unwrap_delimiters_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        const MAX_QUOTE_WINDOW: usize = 4_096;
+        let total = buf.len_chars().0 as usize;
+        let mut delete_indices = std::collections::BTreeSet::new();
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let s = (sc.0 as usize).min(total);
+            let e = (ec.0 as usize).min(total);
+            let found = if e.saturating_sub(s) >= 2
+                && is_matching_delimiter_pair(buf.rope.char(s), buf.rope.char(e - 1))
+            {
+                Some((s, e - 1))
+            } else if s > 0
+                && e < total
+                && is_matching_delimiter_pair(buf.rope.char(s - 1), buf.rope.char(e))
+            {
+                Some((s - 1, e))
+            } else {
+                let br = find_enclosing_bracket_chars(buf, s, e);
+                let qt = find_enclosing_quote_pair(buf, s, e, MAX_QUOTE_WINDOW);
+                match (br, qt) {
+                    (Some(b), Some(q)) => {
+                        if b.0 > q.0 || (b.0 == q.0 && b.1 < q.1) {
+                            Some(b)
+                        } else {
+                            Some(q)
+                        }
+                    }
+                    (Some(b), None) => Some(b),
+                    (None, Some(q)) => Some(q),
+                    (None, None) => None,
+                }
+            };
+            if let Some((open_idx, close_idx)) = found
+                && open_idx < close_idx
+            {
+                delete_indices.insert(open_idx);
+                delete_indices.insert(close_idx);
+            }
+        }
+        if delete_indices.is_empty() {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let mut edits = Vec::with_capacity(delete_indices.len());
+        let mut shifts = Vec::with_capacity(delete_indices.len());
+        for idx in delete_indices {
+            let sb = buf.char_to_byte(CharOffset(idx as u64))?;
+            let eb = buf.char_to_byte(CharOffset((idx + 1) as u64))?;
+            edits.push(TextEdit {
+                range: sb..eb,
+                replacement: String::new(),
+            });
+            shifts.push((idx as u64, (idx + 1) as u64, -1i128));
+        }
+        let after = self.shift_selections(&shifts);
+        Ok((edits, after))
+    }
+
+    /// Toggles recognized opposite word pairs across each selection (or word under each caret),
+    /// preserving source casing (`lower`, `Title`, or `UPPER`).
+    pub fn build_toggle_word_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let mut ranges: Vec<(u64, u64)> = Vec::with_capacity(self.selections.len());
+        let total = buf.len_chars().0 as usize;
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let (s, e) = if sc != ec {
+                (sc.0, ec.0)
+            } else {
+                let idx = (sc.0 as usize).min(total);
+                let mut ws = idx;
+                while ws > 0 && is_word_char(buf.rope.char(ws - 1)) {
+                    ws -= 1;
+                }
+                let mut we = idx;
+                while we < total && is_word_char(buf.rope.char(we)) {
+                    we += 1;
+                }
+                if ws == we {
+                    continue;
+                }
+                (ws as u64, we as u64)
+            };
+            ranges.push((s, e));
+        }
+        ranges.sort_unstable();
+        let mut deduped: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
+        for (s, e) in ranges {
+            if let Some(prev) = deduped.last_mut()
+                && s <= prev.1
+            {
+                prev.1 = prev.1.max(e);
+            } else {
+                deduped.push((s, e));
+            }
+        }
+        let mut edits = Vec::new();
+        let mut shifts = Vec::new();
+        for (sc, ec) in deduped {
+            let sb = buf.char_to_byte(CharOffset(sc))?;
+            let eb = buf.char_to_byte(CharOffset(ec))?;
+            let original = buf.slice_utf8(sb..eb)?;
+            if let Some(toggled) = toggle_word_str(&original)
+                && toggled != original
+            {
+                let rep_chars = toggled.chars().count() as i128;
+                let diff = rep_chars - ec.saturating_sub(sc) as i128;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement: toggled,
+                });
+                if diff != 0 {
+                    shifts.push((sc, ec, diff));
+                }
+            }
+        }
+        let after = self.shift_selections(&shifts);
+        Ok((edits, after))
+    }
+
+    /// Sorts (`reverse == false`) or reverses (`reverse == true`) the texts of non-overlapping
+    /// multi-cursor selections in document order while updating selection spans.
+    pub fn build_sort_selections_edits(
+        &self,
+        buf: &RopeBuffer,
+        reverse: bool,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        let mut raw: Vec<(u64, u64, bool)> = self
+            .selections
+            .iter()
+            .map(|sel| {
+                let (sc, ec) = sel.ordered();
+                (sc.0, ec.0, sel.head >= sel.anchor)
+            })
+            .collect();
+        raw.sort_by_key(|&(sc, ec, _)| (sc, ec));
+        let mut items: Vec<(u64, u64, bool)> = Vec::with_capacity(raw.len());
+        for (sc, ec, forward) in raw {
+            if let Some(&(_, prev_ec, _)) = items.last()
+                && sc < prev_ec
+            {
+                continue;
+            }
+            items.push((sc, ec, forward));
+        }
+        if items.len() < 2 {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let mut texts = Vec::with_capacity(items.len());
+        for &(sc, ec, _) in &items {
+            let sb = buf.char_to_byte(CharOffset(sc))?;
+            let eb = buf.char_to_byte(CharOffset(ec))?;
+            texts.push(buf.slice_utf8(sb..eb)?);
+        }
+        if texts.iter().all(String::is_empty) {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let mut target = texts.clone();
+        if reverse {
+            target.reverse();
+        } else {
+            target.sort();
+        }
+        if target == texts {
+            return Ok((Vec::new(), self.clone()));
+        }
+        let mut edits = Vec::new();
+        let mut after_sels = Vec::with_capacity(items.len());
+        let mut delta: i128 = 0;
+        for ((sc, ec, forward), (orig, rep)) in items.into_iter().zip(texts.into_iter().zip(target))
+        {
+            let new_start = (sc as i128 + delta).max(0) as u64;
+            let rep_chars = rep.chars().count() as u64;
+            let new_end = new_start.saturating_add(rep_chars);
+            if rep != orig {
+                let sb = buf.char_to_byte(CharOffset(sc))?;
+                let eb = buf.char_to_byte(CharOffset(ec))?;
+                delta = delta.saturating_add(rep_chars as i128 - ec.saturating_sub(sc) as i128);
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement: rep,
+                });
+            }
+            after_sels.push(CursorSelection {
+                anchor: if forward {
+                    CharOffset(new_start)
+                } else {
+                    CharOffset(new_end)
+                },
+                head: if forward {
+                    CharOffset(new_end)
+                } else {
+                    CharOffset(new_start)
+                },
+                preferred_col: None,
+            });
+        }
+        let mut after = Self {
+            primary: self.primary.min(after_sels.len().saturating_sub(1)),
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
     /// Computes line, word, character, and byte counts across merged non-empty selections,
     /// or the full buffer when all selections are empty.
     pub fn compute_text_stats(&self, buf: &RopeBuffer) -> Result<TextStats, BufferError> {
@@ -4662,6 +4876,9 @@ pub enum CaseTransform {
     Kebab,
     ScreamingSnake,
     Dot,
+    Path,
+    Sentence,
+    Train,
 }
 
 /// Counts computed across the active selection(s) or full buffer.
@@ -5030,10 +5247,148 @@ fn convert_identifier_line(line: &str, kind: CaseTransform) -> String {
                 push_capitalized(&mut out, w);
             }
         }
+        CaseTransform::Path => {
+            for (idx, w) in words.iter().enumerate() {
+                if idx > 0 {
+                    out.push('/');
+                }
+                for lc in w.chars().flat_map(char::to_lowercase) {
+                    out.push(lc);
+                }
+            }
+        }
+        CaseTransform::Train => {
+            for (idx, w) in words.iter().enumerate() {
+                if idx > 0 {
+                    out.push('-');
+                }
+                push_capitalized(&mut out, w);
+            }
+        }
+        CaseTransform::Sentence => {
+            for (idx, w) in words.iter().enumerate() {
+                if idx > 0 {
+                    out.push(' ');
+                    for lc in w.chars().flat_map(char::to_lowercase) {
+                        out.push(lc);
+                    }
+                } else {
+                    push_capitalized(&mut out, w);
+                }
+            }
+        }
         _ => out.push_str(core),
     }
     out.push_str(suffix);
     out
+}
+
+fn is_matching_delimiter_pair(open: char, close: char) -> bool {
+    matches!(
+        (open, close),
+        ('(', ')') | ('[', ']') | ('{', '}') | ('<', '>') | ('"', '"') | ('\'', '\'') | ('`', '`')
+    )
+}
+
+fn toggle_word_str(word: &str) -> Option<String> {
+    let target = match word.to_ascii_lowercase().as_str() {
+        "true" => "false",
+        "false" => "true",
+        "yes" => "no",
+        "no" => "yes",
+        "on" => "off",
+        "off" => "on",
+        "enable" => "disable",
+        "disable" => "enable",
+        "enabled" => "disabled",
+        "disabled" => "enabled",
+        "show" => "hide",
+        "hide" => "show",
+        "open" => "close",
+        "close" => "open",
+        "start" => "stop",
+        "stop" => "start",
+        "min" => "max",
+        "max" => "min",
+        "asc" => "desc",
+        "desc" => "asc",
+        "left" => "right",
+        "right" => "left",
+        "up" => "down",
+        "down" => "up",
+        "width" => "height",
+        "height" => "width",
+        "public" => "private",
+        "private" => "public",
+        "and" => "or",
+        "or" => "and",
+        "0" => "1",
+        "1" => "0",
+        _ => return None,
+    };
+    let mut has_alpha = false;
+    let mut all_upper = true;
+    for ch in word.chars() {
+        if ch.is_alphabetic() {
+            has_alpha = true;
+            if !ch.is_uppercase() {
+                all_upper = false;
+                break;
+            }
+        }
+    }
+    if has_alpha && all_upper {
+        Some(target.to_ascii_uppercase())
+    } else if word.chars().next().is_some_and(char::is_uppercase) {
+        let mut out = String::with_capacity(target.len());
+        push_capitalized(&mut out, target);
+        Some(out)
+    } else {
+        Some(target.to_owned())
+    }
+}
+
+fn parse_leading_number(line: &str) -> Option<f64> {
+    let s = line.trim_start();
+    let bytes = s.as_bytes();
+    if bytes.is_empty() {
+        return None;
+    }
+    let mut i = 0usize;
+    if bytes[i] == b'+' || bytes[i] == b'-' {
+        i += 1;
+    }
+    let mut has_digit = false;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        has_digit = true;
+        i += 1;
+    }
+    if i < bytes.len() && bytes[i] == b'.' {
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            has_digit = true;
+            i += 1;
+        }
+    }
+    if !has_digit {
+        return None;
+    }
+    if i < bytes.len() && (bytes[i] == b'e' || bytes[i] == b'E') {
+        let exp_start = i;
+        i += 1;
+        if i < bytes.len() && (bytes[i] == b'+' || bytes[i] == b'-') {
+            i += 1;
+        }
+        let mut has_exp_digit = false;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            has_exp_digit = true;
+            i += 1;
+        }
+        if !has_exp_digit {
+            i = exp_start;
+        }
+    }
+    s[..i].parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 fn transform_case_str(input: &str, kind: CaseTransform) -> String {
@@ -5084,7 +5439,10 @@ fn transform_case_str(input: &str, kind: CaseTransform) -> String {
         | CaseTransform::Pascal
         | CaseTransform::Kebab
         | CaseTransform::ScreamingSnake
-        | CaseTransform::Dot => input
+        | CaseTransform::Dot
+        | CaseTransform::Path
+        | CaseTransform::Sentence
+        | CaseTransform::Train => input
             .split('\n')
             .map(|line| convert_identifier_line(line, kind))
             .collect::<Vec<_>>()
@@ -5213,6 +5571,9 @@ pub enum LinePermuteOp {
     Shuffle,
     UniqueIgnoreCase,
     KeepDuplicates,
+    SortLengthDesc,
+    SortNumeric,
+    UniqueAdjacent,
 }
 
 /// Pure-Rust text encoding/decoding operations supported by [`apply_text_codec`].
@@ -5685,33 +6046,16 @@ fn decode_hex_utf8(input: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// Builds non-overlapping edits that remove every line containing at least one bookmark.
-///
-/// Returns `(edits, deleted_line_count)`.
-pub fn build_delete_bookmarked_lines_edits(
+fn build_delete_line_set_edits(
     buf: &RopeBuffer,
-    bookmarks: &crate::macros::BookmarkSet,
+    lines: &std::collections::BTreeSet<u64>,
 ) -> Result<(Vec<TextEdit>, usize), BufferError> {
-    let anchors = bookmarks.list();
-    if anchors.is_empty() {
-        return Ok((Vec::new(), 0));
-    }
-    let max_bytes = buf.len_bytes().0;
-    let total_lines = buf.len_lines();
-    let mut lines = std::collections::BTreeSet::new();
-    for anchor in anchors {
-        let clamped = ByteOffset(anchor.offset.0.min(max_bytes));
-        if let Ok(ln) = buf.byte_to_line(clamped)
-            && ln < total_lines
-        {
-            lines.insert(ln);
-        }
-    }
     if lines.is_empty() {
         return Ok((Vec::new(), 0));
     }
+    let total_lines = buf.len_lines();
     let deleted_count = lines.len();
-    let sorted: Vec<u64> = lines.into_iter().collect();
+    let sorted: Vec<u64> = lines.iter().copied().collect();
     let mut runs: Vec<(u64, u64)> = Vec::new();
     for ln in sorted {
         if let Some(last) = runs.last_mut()
@@ -5765,6 +6109,77 @@ pub fn build_delete_bookmarked_lines_edits(
         });
     }
     Ok((edits, deleted_count))
+}
+
+/// Builds non-overlapping edits that remove every line containing at least one bookmark.
+///
+/// Returns `(edits, deleted_line_count)`.
+pub fn build_delete_bookmarked_lines_edits(
+    buf: &RopeBuffer,
+    bookmarks: &crate::macros::BookmarkSet,
+) -> Result<(Vec<TextEdit>, usize), BufferError> {
+    let anchors = bookmarks.list();
+    if anchors.is_empty() {
+        return Ok((Vec::new(), 0));
+    }
+    let max_bytes = buf.len_bytes().0;
+    let total_lines = buf.len_lines();
+    let mut lines = std::collections::BTreeSet::new();
+    for anchor in anchors {
+        let clamped = ByteOffset(anchor.offset.0.min(max_bytes));
+        if let Ok(ln) = buf.byte_to_line(clamped)
+            && ln < total_lines
+        {
+            lines.insert(ln);
+        }
+    }
+    build_delete_line_set_edits(buf, &lines)
+}
+
+/// Builds non-overlapping edits that remove every line without a bookmark.
+///
+/// Returns a safe no-op when `bookmarks` is empty so users never delete the full document.
+pub fn build_delete_unbookmarked_lines_edits(
+    buf: &RopeBuffer,
+    bookmarks: &crate::macros::BookmarkSet,
+) -> Result<(Vec<TextEdit>, usize), BufferError> {
+    let anchors = bookmarks.list();
+    if anchors.is_empty() {
+        return Ok((Vec::new(), 0));
+    }
+    let max_bytes = buf.len_bytes().0;
+    let total_lines = buf.len_lines();
+    let mut bookmarked = std::collections::BTreeSet::new();
+    for anchor in anchors {
+        let clamped = ByteOffset(anchor.offset.0.min(max_bytes));
+        if let Ok(ln) = buf.byte_to_line(clamped)
+            && ln < total_lines
+        {
+            bookmarked.insert(ln);
+        }
+    }
+    if bookmarked.is_empty() {
+        return Ok((Vec::new(), 0));
+    }
+    let unbookmarked: std::collections::BTreeSet<u64> = (0..total_lines)
+        .filter(|ln| !bookmarked.contains(ln))
+        .collect();
+    build_delete_line_set_edits(buf, &unbookmarked)
+}
+
+/// Re-anchors bookmarks at the start of every remaining line (bounded by [`MAX_INVERTED_BOOKMARKS`]).
+pub fn reanchor_bookmarks_on_all_lines(
+    buf: &RopeBuffer,
+    bookmarks: &mut crate::macros::BookmarkSet,
+) -> usize {
+    bookmarks.clear();
+    let limit = buf.len_lines().min(MAX_INVERTED_BOOKMARKS as u64);
+    for ln in 0..limit {
+        if let Some(r) = buf.line_byte_range(ln) {
+            let _ = bookmarks.toggle(r.start);
+        }
+    }
+    bookmarks.list().len()
 }
 
 /// Replaces `bookmarks` with one anchor at the start of every previously unbookmarked line
@@ -6327,6 +6742,27 @@ pub fn permute_lines_edits(
             }
             let mut emitted = std::collections::BTreeSet::new();
             lines.retain(|l| counts.get(l).copied().unwrap_or(0) >= 2 && emitted.insert(*l));
+        }
+        LinePermuteOp::SortLengthDesc => {
+            lines.sort_by(|a, b| {
+                b.chars()
+                    .count()
+                    .cmp(&a.chars().count())
+                    .then_with(|| a.cmp(b))
+            });
+        }
+        LinePermuteOp::SortNumeric => {
+            lines.sort_by(
+                |a, b| match (parse_leading_number(a), parse_leading_number(b)) {
+                    (Some(na), Some(nb)) => na.total_cmp(&nb).then_with(|| a.cmp(b)),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                },
+            );
+        }
+        LinePermuteOp::UniqueAdjacent => {
+            lines.dedup();
         }
     }
     let mut out = lines.join("\n");
@@ -8414,6 +8850,186 @@ mod wave5h_tests {
         assert_eq!(del_count, 2);
         bbuf.apply_batch(bbuf.rev(), &bedits)?;
         assert_eq!(bbuf.slice_utf8(ByteOffset(0)..bbuf.len_bytes())?, "l1\nl3");
+        Ok(())
+    }
+
+    #[test]
+    fn wave5x_cases_sorts_unwrap_toggle_sort_selections_and_delete_unbookmarked()
+    -> Result<(), BufferError> {
+        // 1. Path, Sentence, and Train case transforms.
+        assert_eq!(
+            transform_case_str("  myCool_module-name  ", CaseTransform::Path),
+            "  my/cool/module/name  "
+        );
+        assert_eq!(
+            transform_case_str("helloWorld_TEST", CaseTransform::Sentence),
+            "Hello world test"
+        );
+        assert_eq!(
+            transform_case_str("content_type-header", CaseTransform::Train),
+            "Content-Type-Header"
+        );
+
+        // 2. SortLengthDesc, SortNumeric, UniqueAdjacent.
+        let mut lbuf = RopeBuffer::from_str("a\nbbb\ncc\n");
+        let ledits = permute_lines_edits(
+            &lbuf,
+            ByteOffset(0)..lbuf.len_bytes(),
+            LinePermuteOp::SortLengthDesc,
+        )?;
+        lbuf.apply_batch(lbuf.rev(), &ledits)?;
+        assert_eq!(
+            lbuf.slice_utf8(ByteOffset(0)..lbuf.len_bytes())?,
+            "bbb\ncc\na\n"
+        );
+
+        let mut nbuf = RopeBuffer::from_str("10 x\nalpha\n-2.5 y\n3 z\n");
+        let nedits = permute_lines_edits(
+            &nbuf,
+            ByteOffset(0)..nbuf.len_bytes(),
+            LinePermuteOp::SortNumeric,
+        )?;
+        nbuf.apply_batch(nbuf.rev(), &nedits)?;
+        assert_eq!(
+            nbuf.slice_utf8(ByteOffset(0)..nbuf.len_bytes())?,
+            "-2.5 y\n3 z\n10 x\nalpha\n"
+        );
+
+        let mut abuf = RopeBuffer::from_str("a\na\nb\na\na\n");
+        let aedits = permute_lines_edits(
+            &abuf,
+            ByteOffset(0)..abuf.len_bytes(),
+            LinePermuteOp::UniqueAdjacent,
+        )?;
+        abuf.apply_batch(abuf.rev(), &aedits)?;
+        assert_eq!(
+            abuf.slice_utf8(ByteOffset(0)..abuf.len_bytes())?,
+            "a\nb\na\n"
+        );
+
+        // 3. Unwrap delimiters (exact wrapped, caret inside, nested, multi-cursor).
+        let mut ubuf = RopeBuffer::from_str("((baz))");
+        let ucur = MultiCursorState::new(CursorSelection::caret(CharOffset(3)));
+        let (ue1, ucur1) = ucur.build_unwrap_delimiters_edits(&ubuf)?;
+        ubuf.apply_batch(ubuf.rev(), &ue1)?;
+        assert_eq!(ubuf.slice_utf8(ByteOffset(0)..ubuf.len_bytes())?, "(baz)");
+        let (ue2, _) = ucur1.build_unwrap_delimiters_edits(&ubuf)?;
+        ubuf.apply_batch(ubuf.rev(), &ue2)?;
+        assert_eq!(ubuf.slice_utf8(ByteOffset(0)..ubuf.len_bytes())?, "baz");
+
+        let mut mubuf = RopeBuffer::from_str("(\"a\") + ('b')");
+        let mucur = MultiCursorState {
+            primary: 0,
+            selections: vec![
+                CursorSelection {
+                    anchor: CharOffset(0),
+                    head: CharOffset(5),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(9),
+                    head: CharOffset(12),
+                    preferred_col: None,
+                },
+            ],
+        };
+        let (mue, _) = mucur.build_unwrap_delimiters_edits(&mubuf)?;
+        mubuf.apply_batch(mubuf.rev(), &mue)?;
+        assert_eq!(
+            mubuf.slice_utf8(ByteOffset(0)..mubuf.len_bytes())?,
+            "\"a\" + (b)"
+        );
+
+        // 4. Toggle word with casing preservation and unknown no-op.
+        assert_eq!(toggle_word_str("true"), Some("false".to_owned()));
+        assert_eq!(toggle_word_str("False"), Some("True".to_owned()));
+        assert_eq!(toggle_word_str("ON"), Some("OFF".to_owned()));
+        assert_eq!(toggle_word_str("enabled"), Some("disabled".to_owned()));
+        assert_eq!(toggle_word_str("0"), Some("1".to_owned()));
+        assert_eq!(toggle_word_str("foobar"), None);
+
+        let mut tbuf = RopeBuffer::from_str("true False ON enabled 0");
+        let tcur = MultiCursorState {
+            primary: 0,
+            selections: vec![
+                CursorSelection::caret(CharOffset(1)),
+                CursorSelection::caret(CharOffset(7)),
+                CursorSelection::caret(CharOffset(12)),
+                CursorSelection::caret(CharOffset(16)),
+                CursorSelection::caret(CharOffset(22)),
+            ],
+        };
+        let (tedits, _) = tcur.build_toggle_word_edits(&tbuf)?;
+        tbuf.apply_batch(tbuf.rev(), &tedits)?;
+        assert_eq!(
+            tbuf.slice_utf8(ByteOffset(0)..tbuf.len_bytes())?,
+            "false True OFF disabled 1"
+        );
+
+        // 5. Sort and reverse multi-cursor selections (uneven lengths).
+        let mut sbuf = RopeBuffer::from_str("cherry a bb");
+        let scur = MultiCursorState {
+            primary: 0,
+            selections: vec![
+                CursorSelection {
+                    anchor: CharOffset(0),
+                    head: CharOffset(6),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(7),
+                    head: CharOffset(8),
+                    preferred_col: None,
+                },
+                CursorSelection {
+                    anchor: CharOffset(9),
+                    head: CharOffset(11),
+                    preferred_col: None,
+                },
+            ],
+        };
+        let (sedits, safter) = scur.build_sort_selections_edits(&sbuf, false)?;
+        sbuf.apply_batch(sbuf.rev(), &sedits)?;
+        assert_eq!(
+            sbuf.slice_utf8(ByteOffset(0)..sbuf.len_bytes())?,
+            "a bb cherry"
+        );
+        assert_eq!(safter.selections.len(), 3);
+        let (redits, _) = safter.build_sort_selections_edits(&sbuf, true)?;
+        sbuf.apply_batch(sbuf.rev(), &redits)?;
+        assert_eq!(
+            sbuf.slice_utf8(ByteOffset(0)..sbuf.len_bytes())?,
+            "cherry bb a"
+        );
+
+        // 6. Delete unbookmarked lines (empty bookmarks is safe no-op).
+        let mut bbuf = RopeBuffer::from_str("l0\nl1\nl2\nl3");
+        let mut bm = crate::macros::BookmarkSet::new();
+        let (noop, noop_n) = build_delete_unbookmarked_lines_edits(&bbuf, &bm)?;
+        assert!(noop.is_empty());
+        assert_eq!(noop_n, 0);
+        let total = bbuf.len_lines();
+        let _ = bm.toggle(
+            bbuf.line_byte_range(0)
+                .ok_or(BufferError::OutOfBounds {
+                    requested: 0,
+                    len: total,
+                })?
+                .start,
+        );
+        let _ = bm.toggle(
+            bbuf.line_byte_range(2)
+                .ok_or(BufferError::OutOfBounds {
+                    requested: 2,
+                    len: total,
+                })?
+                .start,
+        );
+        let (del_edits, del_n) = build_delete_unbookmarked_lines_edits(&bbuf, &bm)?;
+        assert_eq!(del_n, 2);
+        bbuf.apply_batch(bbuf.rev(), &del_edits)?;
+        assert_eq!(bbuf.slice_utf8(ByteOffset(0)..bbuf.len_bytes())?, "l0\nl2");
+        assert_eq!(reanchor_bookmarks_on_all_lines(&bbuf, &mut bm), 2);
         Ok(())
     }
 }

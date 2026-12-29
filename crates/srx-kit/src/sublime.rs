@@ -231,6 +231,19 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "collapse_whitespace" => Some("editor.collapse_whitespace"),
         "delete_bookmarked_lines" => Some("editor.delete_bookmarked_lines"),
         "invert_bookmarks" => Some("editor.invert_bookmarks"),
+        "convert_case_path" => Some("editor.path_case"),
+        "convert_case_sentence" => Some("editor.sentence_case"),
+        "convert_case_train" => Some("editor.train_case"),
+        "sort_lines_by_length_desc" => Some("editor.sort_lines_by_length_desc"),
+        "sort_lines_numeric" => Some("editor.sort_lines_numeric"),
+        "unique_adjacent_lines" => Some("editor.unique_adjacent_lines"),
+        "unwrap_delimiters" => Some("editor.unwrap_delimiters"),
+        "toggle_word" => Some("editor.toggle_word"),
+        "sort_selections" => Some("editor.sort_selections"),
+        "reverse_selections" => Some("editor.reverse_selections"),
+        "delete_unbookmarked_lines" => Some("editor.delete_unbookmarked_lines"),
+        "delete_to_bol" => Some("editor.delete_to_bol"),
+        "delete_to_eol" => Some("editor.delete_to_eol"),
         _ => None,
     }
 }
@@ -435,6 +448,19 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.collapse_whitespace"
             | "editor.delete_bookmarked_lines"
             | "editor.invert_bookmarks"
+            | "editor.path_case"
+            | "editor.sentence_case"
+            | "editor.train_case"
+            | "editor.sort_lines_by_length_desc"
+            | "editor.sort_lines_numeric"
+            | "editor.unique_adjacent_lines"
+            | "editor.unwrap_delimiters"
+            | "editor.toggle_word"
+            | "editor.sort_selections"
+            | "editor.reverse_selections"
+            | "editor.delete_unbookmarked_lines"
+            | "editor.delete_to_bol"
+            | "editor.delete_to_eol"
     )
 }
 
@@ -2911,5 +2937,44 @@ command = "editor.add_next_match"
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].command_id, "editor.rot13");
         assert_eq!(report.blocked_safety_chords.len(), 1);
+    }
+
+    #[test]
+    fn wave5x_cases_sorts_unwrap_toggle_selections_bookmarks_and_bol_eol_mappings() {
+        let cases = [
+            ("convert_case_path", "editor.path_case"),
+            ("convert_case_sentence", "editor.sentence_case"),
+            ("convert_case_train", "editor.train_case"),
+            (
+                "sort_lines_by_length_desc",
+                "editor.sort_lines_by_length_desc",
+            ),
+            ("sort_lines_numeric", "editor.sort_lines_numeric"),
+            ("unique_adjacent_lines", "editor.unique_adjacent_lines"),
+            ("unwrap_delimiters", "editor.unwrap_delimiters"),
+            ("toggle_word", "editor.toggle_word"),
+            ("sort_selections", "editor.sort_selections"),
+            ("reverse_selections", "editor.reverse_selections"),
+            (
+                "delete_unbookmarked_lines",
+                "editor.delete_unbookmarked_lines",
+            ),
+            ("delete_to_bol", "editor.delete_to_bol"),
+            ("delete_to_eol", "editor.delete_to_eol"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+        let raw = r#"[
+            { "keys": ["alt+a"], "command": "toggle_word" },
+            { "keys": ["escape"], "command": "unwrap_delimiters" },
+            { "keys": ["super+alt+t"], "command": "toggle_word" }
+        ]"#;
+        let (rules, report) =
+            import_sublime_keymap_jsonc(raw).unwrap_or_else(|e| panic!("import failed: {e}"));
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].command_id, "editor.toggle_word");
+        assert_eq!(report.blocked_safety_chords.len(), 2);
     }
 }
