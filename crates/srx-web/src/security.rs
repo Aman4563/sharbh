@@ -346,6 +346,51 @@ pub fn mint_signed_ticket(
     Ok(ticket)
 }
 
+/// Canonical `HttpOnly; SameSite=Strict` cookie name carrying server-managed review sessions.
+pub const REVIEW_SESSION_COOKIE_NAME: &str = "srx_session";
+/// Maximum active single-use CSRF tokens stored in memory for review forms.
+pub const MAX_REVIEW_CSRF_TOKENS: usize = 1_024;
+/// Lifetime of one single-use review form CSRF token (`15` minutes).
+pub const REVIEW_CSRF_TTL_NS: i64 = 15 * 60 * 1_000_000_000;
+
+/// Extracts a valid `srx_session` cookie value from an HTTP `Cookie` header.
+pub fn extract_session_cookie(headers: &BTreeMap<String, String>) -> Option<&str> {
+    let raw = headers.get("cookie")?;
+    for pair in raw.split(';') {
+        let (k, v) = pair.trim().split_once('=')?;
+        if k.trim() == REVIEW_SESSION_COOKIE_NAME {
+            let val = v.trim();
+            if is_valid_session_token(val) {
+                return Some(val);
+            }
+        }
+    }
+    None
+}
+
+/// Builds a strict `Set-Cookie` header value (`HttpOnly; SameSite=Strict; Path=/`).
+pub fn build_session_set_cookie_header(token_hex: &str) -> Result<String, WebError> {
+    if !is_valid_session_token(token_hex) {
+        return Err(WebError::Unauthorized(
+            "Invalid session token format.".to_owned(),
+        ));
+    }
+    Ok(format!(
+        "{REVIEW_SESSION_COOKIE_NAME}={token_hex}; HttpOnly; SameSite=Strict; Path=/"
+    ))
+}
+
+/// Derives a deterministic 16-byte review session UUID for `approval_nonces`.
+pub fn review_session_uuid(token_hex: &str) -> [u8; 16] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"srx.web.review.session/v1\0");
+    hasher.update(token_hex.as_bytes());
+    let digest = hasher.finalize();
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&digest[..16]);
+    out
+}
+
 /// Ephemeral in-memory session key zeroized immediately on drop (`ZeroizeOnDrop`).
 #[derive(Zeroize, ZeroizeOnDrop)]
 pub struct WebSessionKey(pub [u8; 32]);
@@ -433,7 +478,10 @@ pub fn validate_morph_profile(raw: &str) -> Result<String, WebError> {
     Err(WebError::BadRequest("Invalid morph profile.".to_owned()))
 }
 
-/// In-memory authenticated web session (never stored in cookies or Web Storage).
+/// In-memory authenticated web session (never stored in browser JS storage).
+///
+/// Zero-JS HTML `<form method="POST">` routes carry this opaque token inside a server-set
+/// `HttpOnly; SameSite=Strict` cookie paired with single-use CSRF tokens.
 pub struct WebSession {
     pub token_hex: String,
     pub sas_code: String,
@@ -513,6 +561,7 @@ pub struct WebAuthState {
     initial_ui_density: UiDensity,
     initial_morph_profile: String,
     pending_edits: PendingEditStore,
+    review_csrf_tokens: BTreeMap<String, ([u8; 16], i64)>,
 }
 
 /// Staged two-step `0 B JS` `"Edit Before Approve"` preview slot (`ADR-0036`).
@@ -777,7 +826,73 @@ impl WebAuthState {
             initial_ui_density: UiDensity::Normal,
             initial_morph_profile: "auto".to_owned(),
             pending_edits: PendingEditStore::default(),
+            review_csrf_tokens: BTreeMap::new(),
         }
+    }
+
+    /// Mints a single-use CSRF token bound to the caller's review session.
+    pub fn mint_review_csrf_token(
+        &mut self,
+        token_hex: &str,
+        now_ns: i64,
+    ) -> Result<String, WebError> {
+        if self.get_session(token_hex, now_ns).is_none() {
+            return Err(WebError::Unauthorized(
+                "Session expired or invalid.".to_owned(),
+            ));
+        }
+        self.review_csrf_tokens.retain(|_, (_, exp)| *exp > now_ns);
+        if self.review_csrf_tokens.len() >= MAX_REVIEW_CSRF_TOKENS
+            && let Some(oldest) = self.review_csrf_tokens.keys().next().cloned()
+        {
+            self.review_csrf_tokens.remove(&oldest);
+        }
+        self.counter = self.counter.wrapping_add(1);
+        let mut hasher = Sha256::new();
+        hasher.update(b"srx.web.review.csrf/v1\0");
+        hasher.update(self.host_key.verifying_key().as_bytes());
+        hasher.update(token_hex.as_bytes());
+        hasher.update(self.counter.to_le_bytes());
+        hasher.update(now_ns.to_le_bytes());
+        let digest = hasher.finalize();
+        let csrf_hex = hex_encode(&digest);
+        self.review_csrf_tokens.insert(
+            csrf_hex.clone(),
+            (
+                review_session_uuid(token_hex),
+                now_ns.saturating_add(REVIEW_CSRF_TTL_NS),
+            ),
+        );
+        Ok(csrf_hex)
+    }
+
+    /// Consumes a single-use review CSRF token bound to `token_hex`, failing closed on replay.
+    pub fn consume_review_csrf_token(
+        &mut self,
+        token_hex: &str,
+        csrf_hex: &str,
+        now_ns: i64,
+    ) -> Result<[u8; 16], WebError> {
+        self.review_csrf_tokens.retain(|_, (_, exp)| *exp > now_ns);
+        let trimmed = csrf_hex.trim();
+        if trimmed.len() != 64 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(WebError::Forbidden(
+                "Invalid or replayed review CSRF token.".to_owned(),
+            ));
+        }
+        let expected_sess = review_session_uuid(token_hex);
+        let Some((stored_sess, expires_ns)) = self.review_csrf_tokens.get(trimmed).copied() else {
+            return Err(WebError::Forbidden(
+                "Invalid or replayed review CSRF token.".to_owned(),
+            ));
+        };
+        if expires_ns <= now_ns || stored_sess != expected_sess {
+            return Err(WebError::Forbidden(
+                "Invalid or replayed review CSRF token.".to_owned(),
+            ));
+        }
+        self.review_csrf_tokens.remove(trimmed);
+        Ok(stored_sess)
     }
 
     /// Stages a two-step `0 B JS` `"Edit Before Approve"` preview slot.

@@ -130,6 +130,9 @@ struct Cli {
     /// Structured non-interactive output format (text, json, stream-json).
     #[arg(long, global = true, default_value = "text")]
     output_format: String,
+    /// Show internal engine identifiers in CLI output.
+    #[arg(long, global = true)]
+    verbose: bool,
     /// Attach an extra workspace directory (repeatable).
     #[arg(long = "add-dir", global = true)]
     add_dirs: Vec<PathBuf>,
@@ -822,8 +825,18 @@ enum HostCommands {
     },
     /// Inspect change reviews, semantic conflicts, and verification receipts.
     Review {
+        #[arg(long)]
+        repo: Option<String>,
+        #[arg(long)]
+        cursor: Option<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
         #[command(subcommand)]
-        action: Box<review::ReviewAction>,
+        action: Option<Box<review::ReviewAction>>,
     },
     /// Run and compare deterministic replay evaluation suites.
     Eval {
@@ -2695,9 +2708,26 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 frontier_cli::cmd_frontier(*action, use_json)?;
                 Ok(ExitCode::SUCCESS)
             }
-            HostCommands::Review { action } => {
-                let use_json = cli.output_format.eq_ignore_ascii_case("json");
-                review::cmd_review(*action, use_json)?;
+            HostCommands::Review {
+                repo,
+                cursor,
+                limit,
+                state_dir,
+                json,
+                action,
+            } => {
+                let use_json = json || cli.output_format.eq_ignore_ascii_case("json");
+                match action {
+                    Some(act) => review::cmd_review(*act, use_json, cli.verbose)?,
+                    None => review::cmd_review_default_list(
+                        repo,
+                        cursor,
+                        limit,
+                        state_dir,
+                        use_json,
+                        cli.verbose,
+                    )?,
+                }
                 Ok(ExitCode::SUCCESS)
             }
             HostCommands::Eval { action } => {

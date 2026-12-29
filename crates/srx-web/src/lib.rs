@@ -16,6 +16,8 @@ pub mod market;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod outliner;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod review;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod roam;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod security;
@@ -85,14 +87,20 @@ pub use market::{
     validate_market_query, validate_shard_id,
 };
 #[cfg(not(target_arch = "wasm32"))]
+pub use review::{
+    ReviewDetailPageModel, ReviewQueueListItem, ReviewQueuePageModel, escape_review_html,
+    render_review_detail_page, render_review_queue_page,
+};
+#[cfg(not(target_arch = "wasm32"))]
 pub use security::{
     MAX_AUDIT_EVENTS, MAX_DECIDED_APPROVAL_REQUESTS, MAX_PAIRING_PER_IP, MAX_PAIRING_TTL_NS,
-    MAX_PENDING_EDIT_SLOTS, MAX_SLUG_ENTRIES, PENDING_EDIT_TTL_NS, PendingApprovalEdit,
-    PendingEditStore, WebAuditEvent, WebAuthState, WebSecurityConfig, WebSession, WebSessionKey,
-    WebSessionSummary, compute_sas_code, document_headers, editor_document_headers,
-    is_loopback_bind, mint_signed_ticket, pairing_ticket_signing_bytes, parse_ui_density,
-    system_now_ns, theme_family_slug, validate_config, validate_morph_profile, validate_theme_slug,
-    worker_headers,
+    MAX_PENDING_EDIT_SLOTS, MAX_REVIEW_CSRF_TOKENS, MAX_SLUG_ENTRIES, PENDING_EDIT_TTL_NS,
+    PendingApprovalEdit, PendingEditStore, REVIEW_CSRF_TTL_NS, REVIEW_SESSION_COOKIE_NAME,
+    WebAuditEvent, WebAuthState, WebSecurityConfig, WebSession, WebSessionKey, WebSessionSummary,
+    build_session_set_cookie_header, compute_sas_code, document_headers, editor_document_headers,
+    extract_session_cookie, is_loopback_bind, mint_signed_ticket, pairing_ticket_signing_bytes,
+    parse_ui_density, review_session_uuid, system_now_ns, theme_family_slug, validate_config,
+    validate_morph_profile, validate_theme_slug, worker_headers,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use server::WebServer;

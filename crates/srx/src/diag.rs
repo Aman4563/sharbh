@@ -41,6 +41,14 @@ pub enum DiagAction {
         #[arg(long)]
         json: bool,
     },
+    /// Export a redacted offline forensic bundle for one review item.
+    Incident {
+        review_id: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
 }
 
 /// Strict-allowlist diagnostic payload safe for operator review before air-gap transfer.
@@ -500,9 +508,119 @@ pub(crate) fn write_public_nofollow(
     write_file_nofollow(path, content, force, 0o644, "output verifying key file")
 }
 
+/// Builds a redacted offline forensic JSON bundle for `srx diag incident <review_id>`.
+pub fn collect_incident_bundle(
+    state_dir: &Path,
+    review_id: [u8; 16],
+) -> Result<serde_json::Value, String> {
+    use srx_policy::{LinearSecretMatcher, SecretMatcher};
+    let dir_meta = fs::symlink_metadata(state_dir)
+        .map_err(|e| format!("stat state_dir failed: {e}"))?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        return Err("state_dir must be a regular non-symlink directory".to_owned());
+    }
+    let kernel_path = state_dir.join("srx-kernel.db");
+    let kernel = srx_store::KernelStore::open(&kernel_path).map_err(|e| e.to_string())?;
+    let row = kernel
+        .get_review_unit_proof(&review_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "review_unit_proof not found".to_owned())?;
+    let snap = kernel
+        .get_effective_autoclear_state(&row.repo_id)
+        .map_err(|e| e.to_string())?;
+    drop(kernel);
+
+    let audit_path = state_dir.join("srx-audit.db");
+    let escape_faults = match fs::symlink_metadata(&audit_path) {
+        Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file() => {
+            let audit = AuditStore::open_read_only(&audit_path).map_err(|e| e.to_string())?;
+            audit
+                .count_review_escape_faults(&format!("autoclear:{}", row.repo_id))
+                .map_err(|e| e.to_string())?
+        }
+        _ => 0,
+    };
+
+    let read_cas_or_evicted = |digest: &[u8; 32]| -> serde_json::Value {
+        let mut digest_hex = String::with_capacity(64);
+        for b in digest {
+            use std::fmt::Write as _;
+            let _ = write!(digest_hex, "{b:02x}");
+        }
+        let path = state_dir.join("review-cas").join(format!("{digest_hex}.json"));
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            return serde_json::json!({ "status": "CasEvicted", "digest": digest_hex });
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return serde_json::json!({ "status": "CasEvicted", "digest": digest_hex });
+        }
+        let Ok(bytes) = fs::read(&path) else {
+            return serde_json::json!({ "status": "CasEvicted", "digest": digest_hex });
+        };
+        if *blake3::hash(&bytes).as_bytes() != *digest {
+            return serde_json::json!({ "status": "IntegrityMismatch", "digest": digest_hex });
+        }
+        serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| serde_json::json!({ "status": "DecodeError", "digest": digest_hex }))
+    };
+
+    let proof_bundle = read_cas_or_evicted(&row.proof_bundle_cas_blake3);
+    let walkthrough = row
+        .walkthrough_cas_blake3
+        .as_ref()
+        .map(read_cas_or_evicted)
+        .unwrap_or(serde_json::Value::Null);
+    let mut bundle_hex = String::with_capacity(64);
+    for b in &row.proof_bundle_cas_blake3 {
+        use std::fmt::Write as _;
+        let _ = write!(bundle_hex, "{b:02x}");
+    }
+    let raw = serde_json::json!({
+        "schema": "srx.diag.incident/v1",
+        "review_id": uuid::Uuid::from_bytes(row.review_id).to_string(),
+        "repo_id": row.repo_id,
+        "obligation_kind": row.obligation_kind.as_str(),
+        "tier": row.tier.as_str(),
+        "trigger_sentence": row.trigger_sentence,
+        "graph_completeness": row.graph_completeness.as_str(),
+        "disposition": row.disposition,
+        "disposition_reason": row.disposition_reason,
+        "proof_bundle_blake3": bundle_hex,
+        "proof_bundle": proof_bundle,
+        "walkthrough": walkthrough,
+        "autoclear": {
+            "global_epoch": snap.global_epoch,
+            "repo_epoch": snap.repo_epoch,
+            "freeze_epoch": snap.freeze_epoch,
+            "effective_frozen": snap.effective_frozen,
+        },
+        "systemic_fault_streak_open": escape_faults,
+    });
+    let redacted = LinearSecretMatcher::default()
+        .redact(&serde_json::to_string(&raw).map_err(|e| e.to_string())?)
+        .0;
+    serde_json::from_str(&redacted).map_err(|e| e.to_string())
+}
+
 /// Executes `srx diag bundle`.
 pub fn cmd_diag(action: DiagAction) -> Result<(), String> {
     match action {
+        DiagAction::Incident {
+            review_id,
+            state_dir,
+            out,
+        } => {
+            let dir = validate_state_dir(state_dir)?;
+            let id = crate::review::parse_hex_or_uuid_16(&review_id, "review_id")?;
+            let bundle = collect_incident_bundle(&dir, id)?;
+            let serialized = serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())?;
+            if let Some(out_path) = out {
+                write_bundle_nofollow(&out_path, serialized.as_bytes())?;
+            } else {
+                println!("{serialized}");
+            }
+            Ok(())
+        }
         DiagAction::Bundle {
             state_dir,
             out,
@@ -671,5 +789,59 @@ mod diag_hardening_tests {
         assert_eq!(sym_db_res.db_mode_0600, Some(false));
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn collect_incident_bundle_redacts_secrets_and_marks_evicted_cas() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx_diag_incident_{}-{}",
+            std::process::id(),
+            uuid::Uuid::now_v7()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fs::create_dir_all(&dir).is_ok());
+        let kernel = srx_store::KernelStore::open(&dir.join("srx-kernel.db"))
+            .unwrap_or_else(|e| panic!("open kernel: {e}"));
+        let review_id = [0x44; 16];
+        let unit = srx_proto::ReviewUnitSummary {
+            review_id,
+            task_id: [0x11; 16],
+            change_id: "chg-inc".to_owned(),
+            base_commit: [0x22; 32],
+            intent_groups_cas_blake3: [0x33; 32],
+            latest_receipt_blake3: None,
+            conflict_state: srx_proto::ConflictState::Clean,
+            graph_completeness: srx_proto::GraphCompleteness::Exact,
+            updated_ns: 1_000,
+        };
+        assert!(kernel.upsert_review_unit(&unit, None).is_ok());
+        let row = srx_store::ReviewUnitProofRow {
+            review_id,
+            repo_id: "sharbh".to_owned(),
+            obligation_kind: srx_proto::ObligationKind::FormatOnly,
+            tier: srx_proto::ReviewTier::AutoVerified,
+            trigger_sentence: "token ghp_0123456789abcdefghijklmnopqrstuvwxyz".to_owned(),
+            touches_protected_root: false,
+            graph_completeness: srx_proto::GraphCompleteness::Exact,
+            assertions_dropped: false,
+            proof_bundle_cas_blake3: [0x55; 32],
+            walkthrough_cas_blake3: None,
+            policy_epoch: 1,
+            disposition: None,
+            disposition_reason: None,
+            expires_ns: None,
+            actor_id: None,
+            audit_event_id: None,
+            updated_ns: 1_000,
+        };
+        assert!(kernel.upsert_review_unit_proof(&row, None).is_ok());
+        drop(kernel);
+
+        let bundle = collect_incident_bundle(&dir, review_id)
+            .unwrap_or_else(|e| panic!("collect_incident_bundle: {e}"));
+        let rendered = serde_json::to_string(&bundle).unwrap_or_default();
+        assert!(!rendered.contains("ghp_0123456789abcdefghijklmnopqrstuvwxyz"));
+        assert_eq!(bundle["proof_bundle"]["status"], "CasEvicted");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

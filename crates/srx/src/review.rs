@@ -8,8 +8,15 @@ use crate::print_or_json;
 use clap::Subcommand;
 #[cfg(unix)]
 use srx_proto::{
-    CasDigestReq, ConflictCheckReq, DismissAck, DismissedFeedbackRecord, ReceiptBlobV1,
-    ReviewUnitIdReq, ReviewUnitListReq, ReviewUnitSummary, SemanticConflict, SocketPlane, rpc_kind,
+    AUTOCLEAR_GLOBAL_SCOPE_ID, CasDigestReq, ConflictCheckReq, DismissAck, DismissedFeedbackRecord,
+    ReceiptBlobV1, ReviewDecideReq, ReviewDisposition, ReviewFreezeReq, ReviewProofGetReq,
+    ReviewProofGetResp, ReviewQueueStatusResp, ReviewTier, ReviewUnitIdReq, ReviewUnitListReq,
+    ReviewUnitSummary, SemanticConflict, SocketPlane, WalkthroughPayload, rpc_kind,
+};
+#[cfg(not(unix))]
+use srx_proto::{
+    AUTOCLEAR_GLOBAL_SCOPE_ID, ReviewDisposition, ReviewProofGetResp, ReviewTier,
+    WalkthroughPayload,
 };
 use srx_vcs::{ChangedFileHunks, group_hunks_deterministically};
 use std::path::PathBuf;
@@ -86,6 +93,54 @@ pub enum ReviewAction {
     Group {
         #[arg(long = "file", required = true)]
         files: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the proof receipt and optional failure walkthrough for one review item.
+    Show {
+        review_id: String,
+        /// Expand cleared obligation details on Auto-Verified items.
+        #[arg(long)]
+        cleared: bool,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Record a disposition for one review item with optimistic CAS verification.
+    Decide {
+        review_id: String,
+        #[arg(long)]
+        disposition: String,
+        #[arg(long)]
+        reason: Option<String>,
+        #[arg(long)]
+        expires_ns: Option<i64>,
+        /// Use Admin socket plane (required for break-glass).
+        #[arg(long)]
+        admin: bool,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Batch-approve all open Auto-Verified review items pending shadow soak.
+    BatchApprove {
+        #[arg(long)]
+        repo: Option<String>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Freeze auto-clear immediately on the daemon control lane.
+    FreezeAutoclear {
+        #[arg(long)]
+        reason: String,
+        #[arg(long, default_value = "global")]
+        scope: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -167,8 +222,233 @@ fn now_unix_ns() -> i64 {
         .unwrap_or(0)
 }
 
+/// Parses a CLI disposition string into [`ReviewDisposition`].
+pub fn parse_disposition_cli(
+    kind: &str,
+    reason: Option<String>,
+    expires_ns: Option<i64>,
+) -> Result<ReviewDisposition, String> {
+    let norm = kind.trim().to_ascii_lowercase();
+    match norm.as_str() {
+        "fix-code" | "fix_code" => Ok(ReviewDisposition::FixCode),
+        "batch-approve" | "batch_approve" => Ok(ReviewDisposition::BatchApprove),
+        "accept-risk" | "accept_risk" => {
+            let reason_text = reason
+                .ok_or_else(|| "accept-risk requires --reason".to_owned())?;
+            let exp = expires_ns
+                .ok_or_else(|| "accept-risk requires --expires-ns".to_owned())?;
+            let disp = ReviewDisposition::AcceptRisk {
+                reason: validate_clean_text(&reason_text, "reason", 1024)?,
+                expires_ns: exp,
+            };
+            disp.validate(None).map_err(str::to_owned)?;
+            Ok(disp)
+        }
+        "break-glass" | "break_glass" => {
+            let reason_text = reason
+                .ok_or_else(|| "break-glass requires --reason".to_owned())?;
+            let disp = ReviewDisposition::BreakGlass {
+                reason: validate_clean_text(&reason_text, "reason", 1024)?,
+            };
+            disp.validate(None).map_err(str::to_owned)?;
+            Ok(disp)
+        }
+        other => Err(format!(
+            "unknown disposition '{other}'; expected fix-code, accept-risk, batch-approve, or break-glass"
+        )),
+    }
+}
+
+/// Normalizes a CLI freeze scope (`global` or `<repo_id>`) into canonical `autoclear:*`.
+pub fn normalize_freeze_scope(scope: &str) -> Result<String, String> {
+    let trimmed = validate_clean_text(scope, "scope", 128)?;
+    if trimmed == "global" || trimmed == AUTOCLEAR_GLOBAL_SCOPE_ID {
+        return Ok(AUTOCLEAR_GLOBAL_SCOPE_ID.to_owned());
+    }
+    if let Some(rest) = trimmed.strip_prefix("autoclear:") {
+        if rest.is_empty() {
+            return Err("scope after 'autoclear:' must be non-empty".to_owned());
+        }
+        return Ok(trimmed);
+    }
+    let full = format!("autoclear:{trimmed}");
+    if full.len() > 128 {
+        return Err("normalized freeze scope exceeds 128 bytes".to_owned());
+    }
+    Ok(full)
+}
+
+/// Formats a [`ReviewTier`] label in developer vocabulary or verbose engine vocabulary.
+pub fn format_tier_label(tier: ReviewTier, verbose: bool) -> &'static str {
+    if verbose {
+        tier.as_str()
+    } else {
+        match tier {
+            ReviewTier::AutoVerified => "Auto-Verified",
+            ReviewTier::StandardReview => "Standard Review",
+            ReviewTier::WalkthroughRequired => "Walkthrough Required",
+        }
+    }
+}
+
+/// Formats a [`ReviewProofGetResp`] using two-vocabulary labels and cleared collapse rules.
+pub fn format_proof_summary(resp: &ReviewProofGetResp, cleared: bool, verbose: bool) -> String {
+    let id_hex = srx_policy::sha256_hex_lower(&resp.receipt.review_id);
+    let item_word = if verbose { "ReviewUnit" } else { "review item" };
+    let receipt_word = if verbose {
+        "ReviewReceiptCard"
+    } else {
+        "proof receipt"
+    };
+    let walk_word = if verbose {
+        "WalkthroughPayload"
+    } else {
+        "failure walkthrough"
+    };
+    let mut lines = vec![
+        format!(
+            "{item_word} {}: [{}]",
+            &id_hex[..16],
+            format_tier_label(resp.receipt.tier, verbose)
+        ),
+        format!("{receipt_word}: {}", resp.receipt.trigger_sentence),
+    ];
+    if !resp.receipt.claim_proven.is_empty() {
+        lines.push(format!("proven: {}", resp.receipt.claim_proven));
+    }
+    if resp.receipt.tier != ReviewTier::AutoVerified || cleared {
+        lines.push(format!("obligations: {}", resp.obligations.len()));
+        for ob in &resp.obligations {
+            lines.push(format!(
+                "  - {} ({}, satisfied={})",
+                ob.scope_symbol,
+                ob.kind.as_str(),
+                ob.satisfied
+            ));
+        }
+    } else {
+        lines.push("obligations: collapsed (pass --cleared to inspect)".to_owned());
+    }
+    if let Some(ref w) = resp.walkthrough {
+        match w {
+            WalkthroughPayload::Counterexample(card) => {
+                lines.push(format!(
+                    "{walk_word}: input={} expected={} actual={} steps={}",
+                    card.concrete_input,
+                    card.expected,
+                    card.actual,
+                    card.state_steps.len()
+                ));
+            }
+            WalkthroughPayload::EscalationPath {
+                entry_symbol,
+                protected_root,
+                call_chain_summary,
+                missing_edge_reason,
+            } => {
+                lines.push(format!(
+                    "{walk_word}: entry={entry_symbol} root={} chain={call_chain_summary} reason={missing_edge_reason}",
+                    protected_root.as_deref().unwrap_or("none")
+                ));
+            }
+        }
+    }
+    lines.join("\n")
+}
+
+/// Executes the default `srx review` 3-tier queue list view.
+pub fn cmd_review_default_list(
+    repo: Option<String>,
+    cursor: Option<String>,
+    limit: u32,
+    state_dir: Option<PathBuf>,
+    global_json: bool,
+    verbose: bool,
+) -> Result<(), String> {
+    #[cfg(not(unix))]
+    {
+        let _ = (repo, cursor, limit, state_dir, global_json, verbose);
+        Err("srx review daemon RPC requires Unix domain sockets".to_owned())
+    }
+    #[cfg(unix)]
+    {
+        let _ = cursor;
+        let repo_id = match repo {
+            Some(r) => validate_clean_text(&r, "repo", 128)?,
+            None => "default".to_owned(),
+        };
+        let dir = state_dir.unwrap_or_else(default_state_dir);
+        let status: ReviewQueueStatusResp = rpc_call_structured(
+            &dir,
+            SocketPlane::Client,
+            rpc_kind::CMD_REVIEW_QUEUE_STATUS,
+            &serde_json::json!({ "repo_id": repo_id }),
+        )
+        .map_err(|e| e.to_string())?;
+        let units: Vec<ReviewUnitSummary> = rpc_call_structured(
+            &dir,
+            SocketPlane::Client,
+            rpc_kind::CMD_REVIEW_UNIT_LIST,
+            &ReviewUnitListReq {
+                task_id: None,
+                limit,
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        let mut proofs = Vec::new();
+        for u in &units {
+            if let Ok(p) = rpc_call_structured::<_, ReviewProofGetResp>(
+                &dir,
+                SocketPlane::Client,
+                rpc_kind::CMD_REVIEW_PROOF_GET,
+                &ReviewProofGetReq {
+                    review_id: u.review_id,
+                },
+            ) {
+                proofs.push(p);
+            }
+        }
+        let load_word = if verbose {
+            "pending_human_count"
+        } else {
+            "review load"
+        };
+        let mut lines = vec![format!(
+            "{load_word}: {}/{} paused={} frozen={} epochs=({}, {})",
+            status.pending_human_count,
+            status.max_pending_human,
+            status.dispatch_paused,
+            status.effective_frozen,
+            status.global_epoch,
+            status.repo_epoch
+        )];
+        for tier in [
+            ReviewTier::WalkthroughRequired,
+            ReviewTier::StandardReview,
+            ReviewTier::AutoVerified,
+        ] {
+            let group: Vec<&ReviewProofGetResp> =
+                proofs.iter().filter(|p| p.receipt.tier == tier).collect();
+            lines.push(format!(
+                "{} ({})",
+                format_tier_label(tier, verbose),
+                group.len()
+            ));
+            for item in group {
+                lines.push(format!(
+                    "  {} — {}",
+                    Uuid::from_bytes(item.receipt.review_id),
+                    item.receipt.trigger_sentence
+                ));
+            }
+        }
+        let val = serde_json::json!({ "status": status, "items": proofs });
+        print_or_json(&val, global_json, &lines.join("\n"))
+    }
+}
+
 /// Executes a `srx review` subcommand.
-pub fn cmd_review(action: ReviewAction, global_json: bool) -> Result<(), String> {
+pub fn cmd_review(action: ReviewAction, global_json: bool, verbose: bool) -> Result<(), String> {
     match action {
         ReviewAction::Group { files, json } => {
             let use_json = json || global_json;
@@ -329,7 +609,243 @@ pub fn cmd_review(action: ReviewAction, global_json: bool) -> Result<(), String>
             let val = serde_json::to_value(&resp).map_err(|e| e.to_string())?;
             print_or_json(&val, use_json, &human)
         }
+        #[cfg(unix)]
+        ReviewAction::Show {
+            review_id,
+            cleared,
+            state_dir,
+            json,
+        } => {
+            let use_json = json || global_json;
+            let req = ReviewProofGetReq {
+                review_id: parse_hex_or_uuid_16(&review_id, "review_id")?,
+            };
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: ReviewProofGetResp = rpc_call_structured(
+                &dir,
+                SocketPlane::Client,
+                rpc_kind::CMD_REVIEW_PROOF_GET,
+                &req,
+            )
+            .map_err(|e| e.to_string())?;
+            let human = format_proof_summary(&resp, cleared, verbose);
+            let val = serde_json::to_value(&resp).map_err(|e| e.to_string())?;
+            print_or_json(&val, use_json, &human)
+        }
+        #[cfg(unix)]
+        ReviewAction::Decide {
+            review_id,
+            disposition,
+            reason,
+            expires_ns,
+            admin,
+            state_dir,
+            json,
+        } => {
+            let use_json = json || global_json;
+            let id = parse_hex_or_uuid_16(&review_id, "review_id")?;
+            let parsed_disp = parse_disposition_cli(&disposition, reason, expires_ns)?;
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let proof: ReviewProofGetResp = rpc_call_structured(
+                &dir,
+                SocketPlane::Client,
+                rpc_kind::CMD_REVIEW_PROOF_GET,
+                &ReviewProofGetReq { review_id: id },
+            )
+            .map_err(|e| e.to_string())?;
+            let plane = if admin || matches!(parsed_disp, ReviewDisposition::BreakGlass { .. }) {
+                SocketPlane::Admin
+            } else {
+                SocketPlane::Client
+            };
+            let req = ReviewDecideReq {
+                review_id: id,
+                disposition: parsed_disp,
+                expected_global_epoch: proof.global_epoch,
+                expected_repo_epoch: proof.repo_epoch,
+                expected_tier: proof.receipt.tier,
+                expected_proof_bundle_blake3: proof.proof_bundle_blake3,
+                expected_wave_digest: proof.wave_digest,
+            };
+            let resp: serde_json::Value =
+                rpc_call_structured(&dir, plane, rpc_kind::CMD_REVIEW_DECIDE, &req)
+                    .map_err(|e| e.to_string())?;
+            let human = format!(
+                "decided {}: disposition={}",
+                Uuid::from_bytes(id),
+                req.disposition.as_str()
+            );
+            print_or_json(&resp, use_json, &human)
+        }
+        #[cfg(unix)]
+        ReviewAction::BatchApprove {
+            repo,
+            state_dir,
+            json,
+        } => {
+            let use_json = json || global_json;
+            let _ = repo;
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let units: Vec<ReviewUnitSummary> = rpc_call_structured(
+                &dir,
+                SocketPlane::Client,
+                rpc_kind::CMD_REVIEW_UNIT_LIST,
+                &ReviewUnitListReq {
+                    task_id: None,
+                    limit: 200,
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            let mut approved = Vec::new();
+            for unit in units {
+                let Ok(proof) = rpc_call_structured::<_, ReviewProofGetResp>(
+                    &dir,
+                    SocketPlane::Client,
+                    rpc_kind::CMD_REVIEW_PROOF_GET,
+                    &ReviewProofGetReq {
+                        review_id: unit.review_id,
+                    },
+                ) else {
+                    continue;
+                };
+                if proof.receipt.tier == ReviewTier::AutoVerified
+                    && proof.receipt.batch_approval_required
+                {
+                    let req = ReviewDecideReq {
+                        review_id: unit.review_id,
+                        disposition: ReviewDisposition::BatchApprove,
+                        expected_global_epoch: proof.global_epoch,
+                        expected_repo_epoch: proof.repo_epoch,
+                        expected_tier: proof.receipt.tier,
+                        expected_proof_bundle_blake3: proof.proof_bundle_blake3,
+                        expected_wave_digest: proof.wave_digest,
+                    };
+                    if rpc_call_structured::<_, serde_json::Value>(
+                        &dir,
+                        SocketPlane::Client,
+                        rpc_kind::CMD_REVIEW_DECIDE,
+                        &req,
+                    )
+                    .is_ok()
+                    {
+                        approved.push(Uuid::from_bytes(unit.review_id).to_string());
+                    }
+                }
+            }
+            let val = serde_json::json!({ "approved_count": approved.len(), "approved": approved });
+            let human = format!("batch-approved {} review item(s)", approved.len());
+            print_or_json(&val, use_json, &human)
+        }
+        #[cfg(unix)]
+        ReviewAction::FreezeAutoclear {
+            reason,
+            scope,
+            state_dir,
+            json,
+        } => {
+            let use_json = json || global_json;
+            let scope_id = normalize_freeze_scope(&scope)?;
+            let req = ReviewFreezeReq {
+                scope_id: scope_id.clone(),
+                reason: validate_clean_text(&reason, "reason", 256)?,
+            };
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: serde_json::Value = rpc_call_structured(
+                &dir,
+                SocketPlane::Client,
+                rpc_kind::CMD_REVIEW_FREEZE_AUTOCLEAR,
+                &req,
+            )
+            .map_err(|e| e.to_string())?;
+            let human = format!("froze {scope_id}: reason={}", req.reason);
+            print_or_json(&resp, use_json, &human)
+        }
         #[cfg(not(unix))]
         _ => Err("srx review daemon RPC requires Unix domain sockets".to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod review_cli_tests {
+    use super::*;
+    use srx_proto::{
+        EvidenceRef, EvidenceRefKind, EvidenceRefStatus, ObligationKind, ProofObligation,
+        ReviewReceiptCard,
+    };
+
+    #[test]
+    fn disposition_and_scope_parsing_validate_inputs() {
+        assert_eq!(
+            parse_disposition_cli("fix-code", None, None),
+            Ok(ReviewDisposition::FixCode)
+        );
+        assert_eq!(
+            parse_disposition_cli("batch-approve", None, None),
+            Ok(ReviewDisposition::BatchApprove)
+        );
+        assert!(parse_disposition_cli("accept-risk", None, Some(10)).is_err());
+        assert!(parse_disposition_cli("accept-risk", Some("ok".to_owned()), None).is_err());
+        assert!(parse_disposition_cli("break-glass", None, None).is_err());
+        assert!(parse_disposition_cli("bogus", None, None).is_err());
+        assert_eq!(
+            normalize_freeze_scope("global"),
+            Ok("autoclear:global".to_owned())
+        );
+        assert_eq!(
+            normalize_freeze_scope("sharbh"),
+            Ok("autoclear:sharbh".to_owned())
+        );
+        assert!(normalize_freeze_scope("autoclear:").is_err());
+    }
+
+    #[test]
+    fn two_vocabulary_formatting_and_cleared_collapse() {
+        let resp = ReviewProofGetResp {
+            receipt: ReviewReceiptCard {
+                review_id: [0x11; 16],
+                tier: ReviewTier::AutoVerified,
+                trigger_sentence: "All mechanical checks passed.".to_owned(),
+                claim_proven: "Formatting only.".to_owned(),
+                unverified_assumptions: Vec::new(),
+                batch_approval_required: true,
+                policy_epoch: 1,
+                effective_frozen: false,
+            },
+            obligations: vec![ProofObligation {
+                obligation_id: [0x22; 16],
+                kind: ObligationKind::FormatOnly,
+                scope_symbol: "scip:a.rs#f".to_owned(),
+                satisfied: true,
+                evidence_refs: vec![EvidenceRef {
+                    kind: EvidenceRefKind::Lane0Mechanical,
+                    blake3_digest: [0x33; 32],
+                    producer_tier: 0,
+                    status: EvidenceRefStatus::Passed,
+                    counterfactual_diff_digest: None,
+                }],
+                assumption_summary: String::new(),
+            }],
+            walkthrough: None,
+            walkthrough_cas_blake3: None,
+            global_epoch: 1,
+            repo_epoch: 1,
+            proof_bundle_blake3: [0x44; 32],
+            wave_digest: [0x55; 32],
+        };
+
+        let dev_collapsed = format_proof_summary(&resp, false, false);
+        assert!(dev_collapsed.contains("review item"));
+        assert!(dev_collapsed.contains("Auto-Verified"));
+        assert!(dev_collapsed.contains("proof receipt"));
+        assert!(dev_collapsed.contains("collapsed"));
+        assert!(!dev_collapsed.contains("scip:a.rs#f"));
+
+        let dev_cleared = format_proof_summary(&resp, true, false);
+        assert!(dev_cleared.contains("scip:a.rs#f"));
+
+        let verb = format_proof_summary(&resp, true, true);
+        assert!(verb.contains("ReviewUnit"));
+        assert!(verb.contains("AutoVerified"));
+        assert!(verb.contains("ReviewReceiptCard"));
     }
 }

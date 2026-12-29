@@ -1835,6 +1835,31 @@ fn dispatch(
                 body: crate::ui::render_editor_island_page(cfg.egress, rel_path).into_bytes(),
             }
         }
+        ("GET", "/review") => handle_review_queue_get(req, cfg, auth, now_ns),
+        ("GET", path)
+            if path
+                .strip_prefix("/review/")
+                .is_some_and(|s| !s.is_empty() && !s.contains('/')) =>
+        {
+            let id_seg = path.strip_prefix("/review/").unwrap_or("");
+            handle_review_detail_get(id_seg, req, cfg, auth, now_ns)
+        }
+        ("POST", "/review/batch-approve") => handle_review_batch_approve_post(req, cfg, auth, now_ns),
+        ("POST", "/review/freeze-autoclear") => {
+            handle_review_freeze_post(req, cfg, auth, now_ns)
+        }
+        ("POST", path)
+            if path
+                .strip_prefix("/review/")
+                .and_then(|s| s.strip_suffix("/decide"))
+                .is_some_and(|s| !s.is_empty() && !s.contains('/')) =>
+        {
+            let id_seg = path
+                .strip_prefix("/review/")
+                .and_then(|s| s.strip_suffix("/decide"))
+                .unwrap_or("");
+            handle_review_decide_post(id_seg, req, cfg, auth, now_ns)
+        }
         ("GET", "/notes") => {
             let filter_q = req
                 .query
@@ -26095,6 +26120,487 @@ fn render_browser_page_response(
         headers: document_headers(),
         body: html.into_bytes(),
     }
+}
+
+fn resolve_review_session(
+    req: &HttpRequest,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> Result<(String, crate::security::WebSessionSummary, bool), WebError> {
+    let (token, used_bearer) = if let Some(tok) = crate::security::extract_session_cookie(&req.headers)
+    {
+        (tok.to_owned(), false)
+    } else if let Some(tok) = bearer_token(&req.headers) {
+        (tok.to_owned(), true)
+    } else {
+        return Err(WebError::Unauthorized(
+            "Authentication required for review routes.".to_owned(),
+        ));
+    };
+    let Some(session) = auth
+        .lock()
+        .ok()
+        .and_then(|mut a| a.get_session(&token, now_ns))
+    else {
+        return Err(WebError::Unauthorized(
+            "Session expired or invalid.".to_owned(),
+        ));
+    };
+    Ok((token, session, used_bearer))
+}
+
+fn require_review_operator(session: &crate::security::WebSessionSummary) -> Result<(), WebError> {
+    if session.role != "Operator" {
+        return Err(WebError::Forbidden(
+            "Only Operator sessions can mutate review state.".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn handle_review_queue_get(
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, used_bearer) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let repo_id = req
+        .query
+        .get("repo")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("default");
+    let (status, items) = match cfg.state_dir.as_deref() {
+        Some(state_dir) => {
+            let status_val = crate::daemon::frontier_daemon_call_json(
+                state_dir,
+                srx_proto::rpc_kind::CMD_REVIEW_QUEUE_STATUS,
+                &serde_json::json!({ "repo_id": repo_id }),
+            );
+            let status: srx_proto::ReviewQueueStatusResp = match status_val
+                .and_then(|v| serde_json::from_value(v).map_err(|e| WebError::BadRequest(e.to_string())))
+            {
+                Ok(s) => s,
+                Err(_) => srx_proto::ReviewQueueStatusResp {
+                    repo_id: repo_id.to_owned(),
+                    pending_human_count: 0,
+                    max_pending_human: srx_proto::MAX_PENDING_HUMAN_REVIEWS,
+                    dispatch_paused: false,
+                    global_epoch: 0,
+                    repo_epoch: 0,
+                    effective_frozen: false,
+                    auto_merge_allowed: false,
+                },
+            };
+            let mut items = Vec::new();
+            if let Ok(units_val) = crate::daemon::frontier_daemon_call_json(
+                state_dir,
+                srx_proto::rpc_kind::CMD_REVIEW_UNIT_LIST,
+                &serde_json::json!({ "task_id": null, "limit": 50 }),
+            ) && let Ok(units) = serde_json::from_value::<Vec<srx_proto::ReviewUnitSummary>>(units_val)
+            {
+                for unit in units {
+                    if let Ok(proof_val) = crate::daemon::frontier_daemon_call_json(
+                        state_dir,
+                        srx_proto::rpc_kind::CMD_REVIEW_PROOF_GET,
+                        &serde_json::json!({ "review_id": unit.review_id }),
+                    ) && let Ok(proof) = serde_json::from_value::<srx_proto::ReviewProofGetResp>(proof_val)
+                    {
+                        items.push(crate::review::ReviewQueueListItem {
+                            review_id: unit.review_id,
+                            change_id: unit.change_id,
+                            tier: proof.receipt.tier,
+                            trigger_sentence: proof.receipt.trigger_sentence,
+                            batch_approval_required: proof.receipt.batch_approval_required,
+                        });
+                    }
+                }
+            }
+            (status, items)
+        }
+        None => (
+            srx_proto::ReviewQueueStatusResp {
+                repo_id: repo_id.to_owned(),
+                pending_human_count: 0,
+                max_pending_human: srx_proto::MAX_PENDING_HUMAN_REVIEWS,
+                dispatch_paused: false,
+                global_epoch: 0,
+                repo_epoch: 0,
+                effective_frozen: false,
+                auto_merge_allowed: false,
+            },
+            Vec::new(),
+        ),
+    };
+    let csrf_token = match auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.mint_review_csrf_token(&token, now_ns))
+    {
+        Ok(tok) => tok,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let html = crate::review::render_review_queue_page(&crate::review::ReviewQueuePageModel {
+        status,
+        items,
+        csrf_token,
+        notice: req.query.get("notice").cloned(),
+        read_only: session.role != "Operator",
+    });
+    let mut headers = document_headers();
+    if used_bearer && let Ok(set_cookie) = crate::security::build_session_set_cookie_header(&token) {
+        headers.push(("Set-Cookie", set_cookie));
+    }
+    HttpResponse {
+        status: 200,
+        reason: "OK",
+        content_type: "text/html; charset=utf-8",
+        headers,
+        body: html.into_bytes(),
+    }
+}
+
+fn handle_review_detail_get(
+    id_seg: &str,
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, used_bearer) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let review_id = match crate::daemon::parse_frontier_hex_16(id_seg) {
+        Ok(id) => id,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let Some(state_dir) = cfg.state_dir.as_deref() else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("Daemon state unavailable.".to_owned()),
+        );
+    };
+    let proof_val = match crate::daemon::frontier_daemon_call_json(
+        state_dir,
+        srx_proto::rpc_kind::CMD_REVIEW_PROOF_GET,
+        &serde_json::json!({ "review_id": review_id }),
+    ) {
+        Ok(v) => v,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let proof: srx_proto::ReviewProofGetResp = match serde_json::from_value(proof_val) {
+        Ok(p) => p,
+        Err(e) => {
+            return HttpResponse::err_html(
+                cfg.egress,
+                &WebError::BadRequest(format!("Invalid proof response: {e}")),
+            );
+        }
+    };
+    let active_step = req
+        .query
+        .get("step")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(0);
+    let csrf_token = match auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.mint_review_csrf_token(&token, now_ns))
+    {
+        Ok(tok) => tok,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let html = crate::review::render_review_detail_page(&crate::review::ReviewDetailPageModel {
+        receipt: proof.receipt,
+        obligations: proof.obligations,
+        walkthrough: proof.walkthrough,
+        global_epoch: proof.global_epoch,
+        repo_epoch: proof.repo_epoch,
+        proof_bundle_blake3: proof.proof_bundle_blake3,
+        wave_digest: proof.wave_digest,
+        active_step,
+        csrf_token,
+        notice: req.query.get("notice").cloned(),
+        read_only: session.role != "Operator",
+    });
+    let mut headers = document_headers();
+    if used_bearer && let Ok(set_cookie) = crate::security::build_session_set_cookie_header(&token) {
+        headers.push(("Set-Cookie", set_cookie));
+    }
+    HttpResponse {
+        status: 200,
+        reason: "OK",
+        content_type: "text/html; charset=utf-8",
+        headers,
+        body: html.into_bytes(),
+    }
+}
+
+fn handle_review_batch_approve_post(
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, _) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    if let Err(err) = require_review_operator(&session) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let form = parse_form(&req.body);
+    let csrf = form.get("csrf_token").map(String::as_str).unwrap_or("");
+    if let Err(err) = auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.consume_review_csrf_token(&token, csrf, now_ns))
+    {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let Some(state_dir) = cfg.state_dir.as_deref() else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("Daemon state unavailable.".to_owned()),
+        );
+    };
+    if let Ok(units_val) = crate::daemon::frontier_daemon_call_json(
+        state_dir,
+        srx_proto::rpc_kind::CMD_REVIEW_UNIT_LIST,
+        &serde_json::json!({ "task_id": null, "limit": 200 }),
+    ) && let Ok(units) = serde_json::from_value::<Vec<srx_proto::ReviewUnitSummary>>(units_val)
+    {
+        for unit in units {
+            if let Ok(proof_val) = crate::daemon::frontier_daemon_call_json(
+                state_dir,
+                srx_proto::rpc_kind::CMD_REVIEW_PROOF_GET,
+                &serde_json::json!({ "review_id": unit.review_id }),
+            ) && let Ok(proof) = serde_json::from_value::<srx_proto::ReviewProofGetResp>(proof_val)
+                && proof.receipt.tier == srx_proto::ReviewTier::AutoVerified
+                && proof.receipt.batch_approval_required
+            {
+                let decide = srx_proto::ReviewDecideReq {
+                    review_id: unit.review_id,
+                    disposition: srx_proto::ReviewDisposition::BatchApprove,
+                    expected_global_epoch: proof.global_epoch,
+                    expected_repo_epoch: proof.repo_epoch,
+                    expected_tier: proof.receipt.tier,
+                    expected_proof_bundle_blake3: proof.proof_bundle_blake3,
+                    expected_wave_digest: proof.wave_digest,
+                };
+                if let Ok(val) = serde_json::to_value(decide) {
+                    let _ = crate::daemon::frontier_daemon_call_json(
+                        state_dir,
+                        srx_proto::rpc_kind::CMD_REVIEW_DECIDE,
+                        &val,
+                    );
+                }
+            }
+        }
+    }
+    HttpResponse::see_other("/review?notice=batch_approved")
+}
+
+fn handle_review_freeze_post(
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, _) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    if let Err(err) = require_review_operator(&session) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let form = parse_form(&req.body);
+    let csrf = form.get("csrf_token").map(String::as_str).unwrap_or("");
+    if let Err(err) = auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.consume_review_csrf_token(&token, csrf, now_ns))
+    {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let Some(state_dir) = cfg.state_dir.as_deref() else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("Daemon state unavailable.".to_owned()),
+        );
+    };
+    let raw_scope = form
+        .get("scope")
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("global");
+    let scope_id = if raw_scope == "global" || raw_scope == srx_proto::AUTOCLEAR_GLOBAL_SCOPE_ID {
+        srx_proto::AUTOCLEAR_GLOBAL_SCOPE_ID.to_owned()
+    } else if raw_scope.starts_with("autoclear:") {
+        raw_scope.to_owned()
+    } else {
+        format!("autoclear:{raw_scope}")
+    };
+    let reason = form
+        .get("reason")
+        .map(String::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let freeze_req = srx_proto::ReviewFreezeReq { scope_id, reason };
+    if let Err(msg) = freeze_req.validate() {
+        return HttpResponse::err_html(cfg.egress, &WebError::BadRequest(msg.to_owned()));
+    }
+    let payload = match serde_json::to_value(freeze_req) {
+        Ok(v) => v,
+        Err(e) => return HttpResponse::err_html(cfg.egress, &WebError::BadRequest(e.to_string())),
+    };
+    if let Err(err) = crate::daemon::frontier_daemon_call_json(
+        state_dir,
+        srx_proto::rpc_kind::CMD_REVIEW_FREEZE_AUTOCLEAR,
+        &payload,
+    ) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    HttpResponse::see_other("/review?notice=frozen")
+}
+
+fn handle_review_decide_post(
+    id_seg: &str,
+    req: &HttpRequest,
+    cfg: &WebSecurityConfig,
+    auth: &Mutex<WebAuthState>,
+    now_ns: i64,
+) -> HttpResponse {
+    let (token, session, _) = match resolve_review_session(req, auth, now_ns) {
+        Ok(res) => res,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    if let Err(err) = require_review_operator(&session) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let form = parse_form(&req.body);
+    let csrf = form.get("csrf_token").map(String::as_str).unwrap_or("");
+    if let Err(err) = auth
+        .lock()
+        .ok()
+        .ok_or_else(|| WebError::Forbidden("Auth state unavailable.".to_owned()))
+        .and_then(|mut a| a.consume_review_csrf_token(&token, csrf, now_ns))
+    {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    let review_id = match crate::daemon::parse_frontier_hex_16(id_seg) {
+        Ok(id) => id,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let Some(state_dir) = cfg.state_dir.as_deref() else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::Forbidden("Daemon state unavailable.".to_owned()),
+        );
+    };
+    let disp_kind = form
+        .get("disposition")
+        .map(String::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let reason = form
+        .get("reason")
+        .map(String::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let disposition = match disp_kind.as_str() {
+        "fix-code" | "fix_code" => srx_proto::ReviewDisposition::FixCode,
+        "batch-approve" | "batch_approve" => srx_proto::ReviewDisposition::BatchApprove,
+        "accept-risk" | "accept_risk" => {
+            let Some(exp) = form.get("expires_ns").and_then(|s| s.trim().parse::<i64>().ok()) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("AcceptRisk requires integer expires_ns.".to_owned()),
+                );
+            };
+            srx_proto::ReviewDisposition::AcceptRisk {
+                reason,
+                expires_ns: exp,
+            }
+        }
+        "break-glass" | "break_glass" => srx_proto::ReviewDisposition::BreakGlass { reason },
+        _ => {
+            return HttpResponse::err_html(
+                cfg.egress,
+                &WebError::BadRequest("Unknown review disposition.".to_owned()),
+            );
+        }
+    };
+    let expected_global_epoch = form
+        .get("expected_global_epoch")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    let expected_repo_epoch = form
+        .get("expected_repo_epoch")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    let Some(expected_tier) = form
+        .get("expected_tier")
+        .and_then(|s| srx_proto::ReviewTier::parse_str(s.trim()))
+    else {
+        return HttpResponse::err_html(
+            cfg.egress,
+            &WebError::BadRequest("Invalid expected_tier.".to_owned()),
+        );
+    };
+    let expected_proof_bundle_blake3 = match form
+        .get("expected_proof_bundle_blake3")
+        .ok_or_else(|| WebError::BadRequest("Missing expected_proof_bundle_blake3.".to_owned()))
+        .and_then(|s| crate::daemon::parse_frontier_hex_32(s))
+    {
+        Ok(d) => d,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let expected_wave_digest = match form
+        .get("expected_wave_digest")
+        .ok_or_else(|| WebError::BadRequest("Missing expected_wave_digest.".to_owned()))
+        .and_then(|s| crate::daemon::parse_frontier_hex_32(s))
+    {
+        Ok(d) => d,
+        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+    };
+    let decide_req = srx_proto::ReviewDecideReq {
+        review_id,
+        disposition,
+        expected_global_epoch,
+        expected_repo_epoch,
+        expected_tier,
+        expected_proof_bundle_blake3,
+        expected_wave_digest,
+    };
+    if let Err(msg) = decide_req.validate(Some(now_ns)) {
+        return HttpResponse::err_html(cfg.egress, &WebError::BadRequest(msg.to_owned()));
+    }
+    let payload = match serde_json::to_value(decide_req) {
+        Ok(v) => v,
+        Err(e) => return HttpResponse::err_html(cfg.egress, &WebError::BadRequest(e.to_string())),
+    };
+    if let Err(err) = crate::daemon::frontier_daemon_call_json(
+        state_dir,
+        srx_proto::rpc_kind::CMD_REVIEW_DECIDE,
+        &payload,
+    ) {
+        return HttpResponse::err_html(cfg.egress, &err);
+    }
+    HttpResponse::see_other(format!("/review/{id_seg}?notice=decided"))
 }
 
 fn bearer_token(headers: &BTreeMap<String, String>) -> Option<&str> {
