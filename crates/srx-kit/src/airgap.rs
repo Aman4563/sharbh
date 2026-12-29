@@ -183,11 +183,11 @@ impl ProximitySurfaceView {
             Some("gatt") | None => Some("gatt".to_owned()),
             Some(_) => None,
         };
-        if let Some(mode) = normalized {
+        if let (Some(mode), Some(min_queued)) = (normalized, control.checked_add(bulk)) {
             self.transport_mode = Some(mode);
             self.spool_control = control;
             self.spool_bulk = bulk;
-            self.spool_queued = queued.max(control.saturating_add(bulk));
+            self.spool_queued = queued.max(min_queued);
             self.spool_tombstones = tombstones;
         } else {
             self.transport_mode = None;
@@ -209,9 +209,8 @@ impl ProximitySurfaceView {
             Some("gatt") | None => "GATT",
             Some(_) => return None,
         };
-        let effective_queued = self
-            .spool_queued
-            .max(self.spool_control.saturating_add(self.spool_bulk));
+        let sum = self.spool_control.checked_add(self.spool_bulk)?;
+        let effective_queued = self.spool_queued.max(sum);
         Some(format!(
             "[BLE:{label}] q={effective_queued} ctrl={} bulk={} tomb={}",
             self.spool_control, self.spool_bulk, self.spool_tombstones
@@ -684,9 +683,10 @@ mod tests {
             5,
             2,
         );
-        let cleared_unknown = seeded
-            .clone()
-            .with_dtn_telemetry(Some("wifi_direct".to_owned()), 9, 4, 5, 2);
+        let cleared_unknown =
+            seeded
+                .clone()
+                .with_dtn_telemetry(Some("wifi_direct".to_owned()), 9, 4, 5, 2);
         assert_eq!(cleared_unknown.transport_mode, None);
         assert_eq!(cleared_unknown.spool_queued, 0);
         assert_eq!(cleared_unknown.spool_control, 0);
@@ -718,5 +718,19 @@ mod tests {
             mutated.dtn_spool_summary().as_deref(),
             Some("[BLE:L2CAP] q=7 ctrl=3 bulk=4 tomb=2")
         );
+
+        let cleared_overflow = super::ProximitySurfaceView::active(900, None)
+            .with_dtn_telemetry(Some("l2cap_coc".to_owned()), 9, 4, 5, 2)
+            .with_dtn_telemetry(Some("gatt".to_owned()), u32::MAX, u32::MAX, 1, 2);
+        assert_eq!(cleared_overflow.transport_mode, None);
+        assert_eq!(cleared_overflow.spool_queued, 0);
+        assert_eq!(cleared_overflow.spool_control, 0);
+        assert_eq!(cleared_overflow.spool_bulk, 0);
+        assert_eq!(cleared_overflow.spool_tombstones, 0);
+
+        mutated.spool_control = u32::MAX;
+        mutated.spool_bulk = 1;
+        mutated.spool_queued = u32::MAX;
+        assert_eq!(mutated.dtn_spool_summary(), None);
     }
 }
