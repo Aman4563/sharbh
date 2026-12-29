@@ -81,6 +81,20 @@ mod unix_roam_relay_tests {
         http_raw(port, &raw).await
     }
 
+    async fn http_post_with_surface(
+        port: u16,
+        path: &str,
+        token: &str,
+        surface: &str,
+        body: &str,
+    ) -> (String, String) {
+        let raw = format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nX-SRX-Surface: {surface}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        http_raw(port, &raw).await
+    }
+
     #[tokio::test]
     async fn live_relay_roam_plugins_docs_places_invites_handoff_and_guards() {
         let srxd_bin = find_srxd();
@@ -737,6 +751,41 @@ mod unix_roam_relay_tests {
             h.starts_with("HTTP/1.1 200 OK"),
             "read-mark failed: {h} {b}"
         );
+
+        // 19. TV kiosk read-only Roam POSTs succeed while mutating Roam POSTs return 403.
+        for (path, body) in [
+            ("/api/v1/roam/docs", "{}"),
+            (
+                "/api/v1/roam/presence",
+                r#"{"session_id":"default","member":null}"#,
+            ),
+            (
+                "/api/v1/roam/canvas",
+                r#"{"place_id":"global","author_id":"tv","action":"list","tool":0,"payload_json":"","is_tv_kiosk":true}"#,
+            ),
+        ] {
+            let (h, b) = http_post_with_surface(port, path, root_token, "tv-kiosk", body).await;
+            assert!(
+                h.starts_with("HTTP/1.1 200 OK"),
+                "kiosk read-only {path} failed: {h} {b}"
+            );
+        }
+        for (path, body) in [
+            (
+                "/api/v1/roam/presence",
+                r#"{"session_id":"default","member":{"principal_id":"tv-u","display_name":"TV","is_agent":false,"role":2,"last_seen_ns":0}}"#,
+            ),
+            (
+                "/api/v1/roam/plugins/toggle",
+                r#"{"name":"srx.canvas","enabled":false,"is_tv_kiosk":false}"#,
+            ),
+        ] {
+            let (h, b) = http_post_with_surface(port, path, root_token, "tv-kiosk", body).await;
+            assert!(
+                h.starts_with("HTTP/1.1 403 Forbidden"),
+                "kiosk mutation {path} must return 403: {h} {b}"
+            );
+        }
 
         shutdown.notify_waiters();
         let _ = srv.await;

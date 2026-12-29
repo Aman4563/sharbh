@@ -453,6 +453,19 @@ impl KernelStore {
                 "Invite links cannot grant Admin directly".to_owned(),
             ));
         }
+        let place_archived: Option<i64> = tx
+            .query_row(
+                "SELECT archived FROM roam_places WHERE place_id = ?1",
+                params![scope_place_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("redeem_roam_invite place check: {e}")))?;
+        if place_archived.is_some_and(|a| a != 0) {
+            return Err(KernelError::Storage(
+                "Cannot redeem invite for an archived Place".to_owned(),
+            ));
+        }
         tx.execute(
             "UPDATE roam_invites SET used_count = used_count + 1 WHERE invite_id = ?1",
             params![invite_id],
@@ -570,35 +583,58 @@ impl KernelStore {
         status: &str,
         now_ns: i64,
     ) -> Result<Option<RoamInboxItemDto>, KernelError> {
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| KernelError::Storage("lock poisoned".to_owned()))?;
-        conn.execute(
-            "UPDATE roam_inbox_requests SET status = ?2, resolved_ns = ?3 WHERE request_id = ?1",
+        let tx = conn
+            .transaction()
+            .map_err(|e| KernelError::Storage(format!("resolve_roam_inbox_request tx: {e}")))?;
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT status FROM roam_inbox_requests WHERE request_id = ?1",
+                params![request_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("resolve_roam_inbox_request select: {e}")))?;
+        let Some(cur_status) = existing else {
+            return Ok(None);
+        };
+        if cur_status != "pending" {
+            return Err(KernelError::Storage(format!(
+                "Inbox request '{request_id}' is already resolved ({cur_status})"
+            )));
+        }
+        tx.execute(
+            "UPDATE roam_inbox_requests SET status = ?2, resolved_ns = ?3 WHERE request_id = ?1 AND status = 'pending'",
             params![request_id, status, now_ns],
         )
         .map_err(|e| KernelError::Storage(format!("resolve_roam_inbox_request: {e}")))?;
-        conn.query_row(
-            "SELECT request_id, session_id, place_id, kind_u8, title, detail_json, status, created_ns, resolved_ns
-             FROM roam_inbox_requests WHERE request_id = ?1",
-            params![request_id],
-            |r| {
-                Ok(RoamInboxItemDto {
-                    request_id: r.get(0)?,
-                    session_id: r.get(1)?,
-                    place_id: r.get(2)?,
-                    kind: request_kind_from_u8(r.get::<_, u8>(3)?),
-                    title: r.get(4)?,
-                    detail_json: r.get(5)?,
-                    status: r.get(6)?,
-                    created_ns: r.get(7)?,
-                    resolved_ns: r.get(8)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(|e| KernelError::Storage(format!("resolve_roam_inbox fetch: {e}")))
+        let row = tx
+            .query_row(
+                "SELECT request_id, session_id, place_id, kind_u8, title, detail_json, status, created_ns, resolved_ns
+                 FROM roam_inbox_requests WHERE request_id = ?1",
+                params![request_id],
+                |r| {
+                    Ok(RoamInboxItemDto {
+                        request_id: r.get(0)?,
+                        session_id: r.get(1)?,
+                        place_id: r.get(2)?,
+                        kind: request_kind_from_u8(r.get::<_, u8>(3)?),
+                        title: r.get(4)?,
+                        detail_json: r.get(5)?,
+                        status: r.get(6)?,
+                        created_ns: r.get(7)?,
+                        resolved_ns: r.get(8)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("resolve_roam_inbox fetch: {e}")))?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("resolve_roam_inbox commit: {e}")))?;
+        Ok(row)
     }
 
     pub fn append_roam_canvas_op(&self, op: &RoamCanvasOpDto) -> Result<(), KernelError> {
@@ -636,7 +672,7 @@ impl KernelStore {
             .query_row(
                 "SELECT op_id FROM roam_canvas_ops
                  WHERE place_id = ?1 AND author_id = ?2 AND undone = 0
-                 ORDER BY created_ns DESC LIMIT 1",
+                 ORDER BY created_ns DESC, rowid DESC LIMIT 1",
                 params![place_id, author_id],
                 |r| r.get(0),
             )
@@ -857,27 +893,38 @@ impl KernelStore {
         let tx = conn
             .transaction()
             .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree tx: {e}")))?;
-        let all_edges: Vec<(String, Option<String>)> = {
+        let all_edges: Vec<(String, Option<String>, bool)> = {
             let mut stmt = tx
-                .prepare("SELECT place_id, parent_id FROM roam_places")
+                .prepare("SELECT place_id, parent_id, archived FROM roam_places")
                 .map_err(|e| {
                     KernelError::Storage(format!("archive_roam_place_subtree scan: {e}"))
                 })?;
-            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-                .map_err(|e| {
-                    KernelError::Storage(format!("archive_roam_place_subtree query: {e}"))
-                })?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree row: {e}")))?
+            stmt.query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0))
+            })
+            .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree query: {e}")))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| KernelError::Storage(format!("archive_roam_place_subtree row: {e}")))?
         };
-        if !all_edges.iter().any(|(id, _)| id == place_id) {
+        let Some((_, target_parent_opt, _)) = all_edges.iter().find(|(id, _, _)| id == place_id)
+        else {
             return Err(KernelError::Storage(format!("Unknown place: {place_id}")));
+        };
+        if restore
+            && let Some(parent_id) = target_parent_opt.as_deref()
+            && all_edges
+                .iter()
+                .any(|(id, _, is_arch)| id == parent_id && *is_arch)
+        {
+            return Err(KernelError::Storage(
+                "Cannot restore a Place whose parent is archived".to_owned(),
+            ));
         }
         let mut subtree = BTreeSet::new();
         subtree.insert(place_id.to_owned());
         loop {
             let before = subtree.len();
-            for (id, parent) in &all_edges {
+            for (id, parent, _) in &all_edges {
                 if let Some(p) = parent
                     && subtree.contains(p)
                 {

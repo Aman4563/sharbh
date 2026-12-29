@@ -385,3 +385,105 @@ fn search_escapes_like_wildcards_rejects_empty_and_move_rejects_archived_target(
     let _ = std::fs::remove_dir_all(&tmp);
     Ok(())
 }
+
+#[test]
+fn roam_store_enforces_restore_parent_archived_invite_replay_and_lifo_undo()
+-> Result<(), Box<dyn std::error::Error>> {
+    let tmp = std::env::temp_dir().join(format!("srx-roam-inv-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(&tmp)?;
+    let store = KernelStore::open_at(&tmp.join("srx-kernel.db"), 1_000)?;
+    for (id, parent, kind, title) in [
+        ("global", None, RoamPlaceKind::Global, "Global"),
+        ("p-parent", Some("global"), RoamPlaceKind::Project, "Parent"),
+        ("p-child", Some("p-parent"), RoamPlaceKind::Project, "Child"),
+    ] {
+        store.upsert_roam_place(
+            &RoamPlaceDto {
+                place_id: id.to_owned(),
+                parent_id: parent.map(str::to_owned),
+                kind,
+                title: title.to_owned(),
+                private_flag: false,
+                inherit_things: true,
+                pinned: false,
+                archived: false,
+                updated_ns: 10,
+            },
+            10,
+        )?;
+    }
+    store.create_roam_invite(
+        &RoamInviteDto {
+            invite_id: "inv-arch".to_owned(),
+            slug: "slug-arch".to_owned(),
+            scope_place_id: "p-child".to_owned(),
+            scope_thing_id: None,
+            role: RoamRole::Participant,
+            max_uses: 2,
+            used_count: 0,
+            expires_ns: 9_999,
+            revoked_ns: None,
+        },
+        10,
+    )?;
+    assert_eq!(store.archive_roam_place_subtree("p-parent", false, 20)?, 2);
+    assert!(
+        store
+            .redeem_roam_invite("slug-arch", "u1", "person", 30)
+            .is_err()
+    );
+    assert!(
+        store
+            .archive_roam_place_subtree("p-child", true, 30)
+            .is_err()
+    );
+    assert_eq!(store.archive_roam_place_subtree("p-parent", true, 40)?, 2);
+    let redeemed = store.redeem_roam_invite("slug-arch", "u1", "person", 50)?;
+    assert_eq!(redeemed.place_id, "p-child");
+
+    store.insert_roam_inbox_request(
+        &RoamInboxItemDto {
+            request_id: "req-replay".to_owned(),
+            session_id: "s1".to_owned(),
+            place_id: "global".to_owned(),
+            kind: RoamRequestKind::Elevation,
+            title: "Elevate".to_owned(),
+            detail_json: "{}".to_owned(),
+            status: "pending".to_owned(),
+            created_ns: 10,
+            resolved_ns: None,
+        },
+        10,
+    )?;
+    assert_eq!(
+        store
+            .resolve_roam_inbox_request("req-replay", "declined", 20)?
+            .map(|r| r.status),
+        Some("declined".to_owned())
+    );
+    assert!(
+        store
+            .resolve_roam_inbox_request("req-replay", "submitted", 30)
+            .is_err()
+    );
+
+    for op_id in ["op-a", "op-b"] {
+        store.append_roam_canvas_op(&RoamCanvasOpDto {
+            op_id: op_id.to_owned(),
+            place_id: "global".to_owned(),
+            author_id: "mira".to_owned(),
+            tool: RoamCanvasTool::Text,
+            payload_json: format!("{{\"text\":\"{op_id}\"}}"),
+            undone: false,
+            created_ns: 777,
+        })?;
+    }
+    assert!(store.undo_last_roam_canvas_op("global", "mira")?);
+    let ops = store.list_roam_canvas_ops("global", 10)?;
+    assert_eq!(ops.len(), 1);
+    assert_eq!(ops[0].op_id, "op-a");
+
+    drop(store);
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(())
+}

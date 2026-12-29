@@ -2063,10 +2063,37 @@ fn is_kiosk_surface(raw: &str) -> bool {
 }
 
 fn is_kiosk_readonly_post(req: &HttpRequest) -> bool {
-    if req.method != "POST" || req.path != "/api/v1/inbox/check" {
+    if req.method != "POST" {
         return false;
     }
-    serde_json::from_slice::<srx_proto::MailboxCheckReq>(&req.body).is_ok_and(|p| !p.mark_read)
+    match req.path.as_str() {
+        "/api/v1/inbox/check" => {
+            serde_json::from_slice::<srx_proto::MailboxCheckReq>(&req.body)
+                .is_ok_and(|p| !p.mark_read)
+        }
+        "/api/v1/roam/places/list" => {
+            req.body.is_empty()
+                || serde_json::from_slice::<srx_proto::RoamPlaceListReq>(&req.body).is_ok()
+        }
+        "/api/v1/roam/steps" | "/api/v1/roam/session-info" => {
+            serde_json::from_slice::<srx_proto::RoamStepsInfoReq>(&req.body).is_ok()
+        }
+        "/api/v1/roam/docs" => {
+            serde_json::from_slice::<srx_proto::RoamDocsReq>(&req.body).is_ok()
+        }
+        "/api/v1/roam/search" => {
+            serde_json::from_slice::<srx_proto::RoamSearchMessagesReq>(&req.body).is_ok()
+        }
+        "/api/v1/roam/presence" => {
+            serde_json::from_slice::<srx_proto::RoamPresenceSyncReq>(&req.body)
+                .is_ok_and(|p| p.member.is_none())
+        }
+        "/api/v1/roam/canvas" => {
+            serde_json::from_slice::<srx_proto::RoamCanvasOpReq>(&req.body)
+                .is_ok_and(|p| p.action.eq_ignore_ascii_case("list"))
+        }
+        _ => false,
+    }
 }
 
 fn is_kiosk_forbidden_get(path: &str) -> bool {
@@ -5912,6 +5939,68 @@ mod opencode_tests {
                     br#"{"run_id":"r1","recipient":"@all","mark_read":false}"#.to_vec(),
                 )),
                 "must reject {forbidden_path}"
+            );
+        }
+    }
+
+    #[test]
+    fn kiosk_readonly_post_allows_roam_reads_and_blocks_roam_mutations() {
+        for (path, body) in [
+            ("/api/v1/roam/steps", br#"{"session_id":"default"}"#.as_slice()),
+            (
+                "/api/v1/roam/session-info",
+                br#"{"session_id":"default"}"#.as_slice(),
+            ),
+            ("/api/v1/roam/docs", br#"{}"#.as_slice()),
+            ("/api/v1/roam/search", br#"{"query":"hi"}"#.as_slice()),
+            ("/api/v1/roam/places/list", br#"{}"#.as_slice()),
+            (
+                "/api/v1/roam/presence",
+                br#"{"session_id":"default","member":null}"#.as_slice(),
+            ),
+            (
+                "/api/v1/roam/canvas",
+                br#"{"place_id":"global","author_id":"tv","action":"list","tool":0,"payload_json":"","is_tv_kiosk":true}"#.as_slice(),
+            ),
+        ] {
+            assert!(
+                is_kiosk_readonly_post(&make_req("POST", path, body.to_vec())),
+                "must allow read-only {path}"
+            );
+        }
+        for (path, body) in [
+            (
+                "/api/v1/roam/presence",
+                br#"{"session_id":"default","member":{"principal_id":"u1","display_name":"U","is_agent":false,"role":2,"last_seen_ns":0}}"#.as_slice(),
+            ),
+            (
+                "/api/v1/roam/canvas",
+                br#"{"place_id":"global","author_id":"tv","action":"append","tool":0,"payload_json":"{}","is_tv_kiosk":true}"#.as_slice(),
+            ),
+            (
+                "/api/v1/roam/canvas",
+                br#"{"place_id":"global","author_id":"tv","action":"undo","tool":0,"payload_json":"","is_tv_kiosk":true}"#.as_slice(),
+            ),
+            ("/api/v1/roam/docs", b"not-json".as_slice()),
+            ("/api/v1/roam/search", b"not-json".as_slice()),
+            ("/api/v1/roam/places", br#"{}"#.as_slice()),
+            ("/api/v1/roam/places/move", br#"{}"#.as_slice()),
+            ("/api/v1/roam/places/archive", br#"{}"#.as_slice()),
+            ("/api/v1/roam/things", br#"{}"#.as_slice()),
+            ("/api/v1/roam/roles", br#"{}"#.as_slice()),
+            ("/api/v1/roam/invites", br#"{}"#.as_slice()),
+            ("/api/v1/roam/invites/revoke", br#"{}"#.as_slice()),
+            ("/api/v1/roam/invites/redeem", br#"{}"#.as_slice()),
+            ("/api/v1/roam/read-mark", br#"{}"#.as_slice()),
+            ("/api/v1/roam/inbox/respond", br#"{}"#.as_slice()),
+            ("/api/v1/roam/handoff", br#"{}"#.as_slice()),
+            ("/api/v1/roam/onboarding", br#"{}"#.as_slice()),
+            ("/api/v1/roam/plugins/toggle", br#"{}"#.as_slice()),
+            ("/api/v1/roam/plugins/apply", br#"{}"#.as_slice()),
+        ] {
+            assert!(
+                !is_kiosk_readonly_post(&make_req("POST", path, body.to_vec())),
+                "must reject {path}"
             );
         }
     }
