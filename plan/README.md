@@ -13,7 +13,7 @@ Run `cargo xtask backlog sync` after editing files under `plan/epics/` or `plan/
 ## Summary
 
 <!-- srx:plan:start:summary -->
-* **Epics:** 20 | **Tasks:** 61 (`46` done, `0` in progress, `0` in review, `0` blocked, `0` todo, `15` backlog, `0` cancelled)
+* **Epics:** 20 | **Tasks:** 61 (`52` done, `0` in progress, `0` in review, `0` blocked, `0` todo, `9` backlog, `0` cancelled)
 * **Next Ready Feature:** none
 <!-- srx:plan:end:summary -->
 
@@ -35,10 +35,10 @@ Run `cargo xtask backlog sync` after editing files under `plan/epics/` or `plan/
 | [`e-v01-antigravity`](./epics/e-v01-antigravity.md) | `backlog` | `p0` | `v0.2.0` | `1/1` | Antigravity ADE, IDE, and CLI Parity after v0.1.0 |
 | [`e-v01-opencode`](./epics/e-v01-opencode.md) | `backlog` | `p0` | `v0.2.0` | `3/3` | OpenCode, Desktop, and Mobile Parity after v0.1.0 |
 | [`e-v02-bots-dream`](./epics/e-v02-bots-dream.md) | `backlog` | `p1` | `v0.2.0` | `2/2` | Self-Hosted Bots and Offline Self-Refine Dream (srx-bots, srx-dream) |
-| [`e-v02-browser-design`](./epics/e-v02-browser-design.md) | `backlog` | `p1` | `v0.4.0` | `0/2` | Out-of-Process WebView and Design Mode (srx-webview, srx-design) |
+| [`e-v02-browser-design`](./epics/e-v02-browser-design.md) | `backlog` | `p1` | `v0.4.0` | `2/2` | Out-of-Process WebView and Design Mode (srx-webview, srx-design) |
 | [`e-v02-platform`](./epics/e-v02-platform.md) | `backlog` | `p1` | `v0.2.0` | `4/4` | v0.2.0 Schema v2, Semantic Call Graph, Multi-Forge, and Plan UI |
-| [`e-v03-collab-web`](./epics/e-v03-collab-web.md) | `backlog` | `p2` | `v0.3.0` | `1/3` | Team Collab, Schema v3, Web WASM, and TV Parity (srx-collab, srx-web) |
-| [`e-v04-debug-wasm`](./epics/e-v04-debug-wasm.md) | `backlog` | `p2` | `v0.4.0` | `0/2` | DAP Debugger and WASI 0.3 WASM Plugin Host (srx-debug, srx-wasm, srx-wit) |
+| [`e-v03-collab-web`](./epics/e-v03-collab-web.md) | `backlog` | `p2` | `v0.3.0` | `3/3` | Team Collab, Schema v3, Web WASM, and TV Parity (srx-collab, srx-web) |
+| [`e-v04-debug-wasm`](./epics/e-v04-debug-wasm.md) | `backlog` | `p2` | `v0.4.0` | `2/2` | DAP Debugger and WASI 0.3 WASM Plugin Host (srx-debug, srx-wasm, srx-wit) |
 | [`e-v04-remote-cluster`](./epics/e-v04-remote-cluster.md) | `backlog` | `p2` | `v0.4.0` | `1/3` | Remote Hosts, Cluster Scheduler, Telemetry, and Schema v4 |
 | [`e-v04-voice-computer`](./epics/e-v04-voice-computer.md) | `backlog` | `p2` | `v0.4.0` | `0/2` | Local Voice Dictation and Three-OS Computer Use (srx-voice, srx-computer) |
 | [`e-v10-ga-graduation`](./epics/e-v10-ga-graduation.md) | `backlog` | `p2` | `v1.0.0` | `0/4` | v1.0.0 General Availability Freeze, Fuzz, Miri, Soak, and Release Attestations |
@@ -56,10 +56,10 @@ flowchart TD
     n_t_crate_srx_agent["[DONE] Implement srx-agent loop, goal, btw, and compaction"]
     n_t_crate_srx_bots["[DONE] Implement srx-bots runtime, SOUL/MEMORY upkeep, HMAC webhooks, a"]
     n_t_crate_srx_cluster_telemetry["[BKLG] Implement srx-cluster K8sJobTarget and local-first srx-telemetry"]
-    n_t_crate_srx_collab["[BKLG] Implement srx-collab loro CRDT workspaces, SSHSIG COBs, and P2P "]
+    n_t_crate_srx_collab["[DONE] Implement srx-collab loro CRDT workspaces, SSHSIG COBs, and P2P "]
     n_t_crate_srx_computer["[BKLG] Implement srx-computer three-OS accessibility and verified emula"]
-    n_t_crate_srx_debug["[BKLG] Implement srx-debug DAP debugger, disassembly view, and probe st"]
-    n_t_crate_srx_design["[BKLG] Implement srx-design overlays, workspace source-map inspect, and"]
+    n_t_crate_srx_debug["[DONE] Implement srx-debug DAP debugger, disassembly view, and probe st"]
+    n_t_crate_srx_design["[DONE] Implement srx-design overlays, workspace source-map inspect, and"]
     n_t_crate_srx_dream["[DONE] Implement srx-dream offline self-refine worker with Bucket D adm"]
     n_t_crate_srx_editor["[DONE] Implement srx-editor rope buffer, diff, TokenStore, and search"]
     n_t_crate_srx_lint["[DONE] Implement pure-Rust ASD-STE100 Issue 9 linter in srx-lint"]
@@ -72,8 +72,8 @@ flowchart TD
     n_t_crate_srx_vcs["[DONE] Implement srx-vcs with gix reads, CoW worktrees, and ghost commi"]
     n_t_crate_srx_verify_index["[DONE] Implement srx-verify GA lanes"]
     n_t_crate_srx_voice["[BKLG] Implement srx-voice local dictation and TTS over srx-onnx"]
-    n_t_crate_srx_wasm_wit["[BKLG] Implement srx-wasm and srx-wit WASI 0.3 plugin host and Codemode"]
-    n_t_crate_srx_webview["[BKLG] Implement out-of-process srx-webview browser, PDF view, vault, a"]
+    n_t_crate_srx_wasm_wit["[DONE] Implement srx-wasm and srx-wit WASI 0.3 plugin host and Codemode"]
+    n_t_crate_srx_webview["[DONE] Implement out-of-process srx-webview browser, PDF view, vault, a"]
     n_t_def_004_cvc5_proofs["[DONE] Close DEF-004 with optional cvc5 Cedar formal policy proofs"]
     n_t_def_005_gpu_a11y_gates["[DONE] Close DEF-005 with real-GPU W1-W4, W5 Web, and AccessKit latency"]
     n_t_rscode_w1_editor_core["[DONE] Implement srx-editor undo history, find/replace, folding, bracke"]
@@ -167,12 +167,11 @@ Note: Mermaid DAG truncated to stay within 40 nodes and 32 KiB.
 | [`t-zed-wave7-live-parity`](./tasks/t-zed-wave7-live-parity.md) | `done` | `p0` | `e-cp0h-zed-parity` | `v0.2.0` | t-zed-wave6-delta | Live Zed Delta RPCs, GPUI, TUI, Web, Mobile, and design/zed.md |
 | [`t-zed-wave8-e2e-mobile-parity`](./tasks/t-zed-wave8-e2e-mobile-parity.md) | `done` | `p0` | `e-cp0h-zed-parity` | `v0.2.0` | t-zed-wave7-live-parity | Zed Delta Persistence, Live CLI/TUI/GPUI/Web RPCs, and Apple/Android Parity |
 | [`t-zed-wave9-ux-schemas-polish`](./tasks/t-zed-wave9-ux-schemas-polish.md) | `done` | `p0` | `e-cp0h-zed-parity` | `v0.2.0` | t-zed-wave8-e2e-mobile-parity | GPUI Delta Inspector Controls, Zero-JS Web Filters, and Zed/Delta JSON Schemas |
-| [`t-crate-srx-design`](./tasks/t-crate-srx-design.md) | `backlog` | `p1` | `e-v02-browser-design` | `v0.4.0` | t-crate-srx-webview | Implement srx-design overlays, workspace source-map inspect, and DOM scrubbing |
-| [`t-crate-srx-webview`](./tasks/t-crate-srx-webview.md) | `backlog` | `p1` | `e-v02-browser-design` | `v0.4.0` | t-v02-schema-v2-loop | Implement out-of-process srx-webview browser, PDF view, vault, and @eN refs |
 | [`t-rscode-w6-ui-debug-test-nb-ext`](./tasks/t-rscode-w6-ui-debug-test-nb-ext.md) | `backlog` | `p1` | `e-cp0g-rscode-parity` | `v0.2.0` | t-rscode-w4-tasks-i18n-trust, t-rscode-w5-ui-workbench-editor, t-crate-srx-debug, t-crate-srx-webview, t-crate-srx-wasm-wit | Wire DAP debug, Test Explorer, Notebooks, out-of-process Webview, and WASI plugins into srx-ui |
 | [`t-v10-fuzz-miri-suite`](./tasks/t-v10-fuzz-miri-suite.md) | `backlog` | `p1` | `e-v10-ga-graduation` | `v1.0.0` | t-cp0a-foundation, t-crate-srx-verify-index | Add fuzz harnesses for frame_codec, osc_parser, policy_eval, cas_ref and Miri checks |
 | [`t-v10-sbom-release-attest`](./tasks/t-v10-sbom-release-attest.md) | `backlog` | `p1` | `e-v10-ga-graduation` | `v1.0.0` | t-crate-srx-verify-index, t-crate-srx-cluster-telemetry | Wire CycloneDX 1.6 SBOM, cargo-about, and sigstore/DSSE release attestations |
 | [`t-crate-srx-bots`](./tasks/t-crate-srx-bots.md) | `done` | `p1` | `e-v02-bots-dream` | `v0.4.0` | t-v02-schema-v2-loop | Implement srx-bots runtime, SOUL/MEMORY upkeep, HMAC webhooks, and bridges |
+| [`t-crate-srx-design`](./tasks/t-crate-srx-design.md) | `done` | `p1` | `e-v02-browser-design` | `v0.4.0` | t-crate-srx-webview | Implement srx-design overlays, workspace source-map inspect, and DOM scrubbing |
 | [`t-crate-srx-dream`](./tasks/t-crate-srx-dream.md) | `done` | `p1` | `e-v02-bots-dream` | `v0.2.0` | t-crate-srx-verify-index, t-v02-schema-v2-loop | Implement srx-dream offline self-refine worker with Bucket D admission gates |
 | [`t-crate-srx-editor`](./tasks/t-crate-srx-editor.md) | `done` | `p1` | `e-cp0d-desktop` | `v0.1.0` | t-crate-srx-vcs | Implement srx-editor rope buffer, diff, TokenStore, and search |
 | [`t-crate-srx-lint`](./tasks/t-crate-srx-lint.md) | `done` | `p1` | `e-cp0c-selfhost` | `v0.0.x` | t-cp0b-sandbox-pty | Implement pure-Rust ASD-STE100 Issue 9 linter in srx-lint |
@@ -180,6 +179,7 @@ Note: Mermaid DAG truncated to stay within 40 nodes and 32 KiB.
 | [`t-crate-srx-mobile-relay`](./tasks/t-crate-srx-mobile-relay.md) | `done` | `p1` | `e-cp0e-mobile` | `v0.3.0` | t-crate-srx-ui | Implement srx-relay and srx-mobile E2EE companion |
 | [`t-crate-srx-ui`](./tasks/t-crate-srx-ui.md) | `done` | `p1` | `e-cp0d-desktop` | `v0.2.0` | t-crate-srx-editor, t-crate-srx-tui | Implement srx-ui gpui workbench, srx-kit, srx-icons, and srx-drive |
 | [`t-crate-srx-verify-index`](./tasks/t-crate-srx-verify-index.md) | `done` | `p1` | `e-cp0f-verify` | `v0.1.0` | t-crate-srx-agent, t-crate-srx-vcs | Implement srx-verify GA lanes |
+| [`t-crate-srx-webview`](./tasks/t-crate-srx-webview.md) | `done` | `p1` | `e-v02-browser-design` | `v0.4.0` | t-v02-schema-v2-loop | Implement out-of-process srx-webview browser, PDF view, vault, and @eN refs |
 | [`t-def-004-cvc5-proofs`](./tasks/t-def-004-cvc5-proofs.md) | `done` | `p1` | `e-def-gates` | `v0.1.0` | t-crate-srx-verify-index | Close DEF-004 with optional cvc5 Cedar formal policy proofs |
 | [`t-def-005-gpu-a11y-gates`](./tasks/t-def-005-gpu-a11y-gates.md) | `done` | `p1` | `e-def-gates` | `v0.2.0` | t-crate-srx-ui | Close DEF-005 with real-GPU W1-W4, W5 Web, and AccessKit latency gates |
 | [`t-rscode-w4-tasks-i18n-trust`](./tasks/t-rscode-w4-tasks-i18n-trust.md) | `done` | `p1` | `e-cp0g-rscode-parity` | `v0.2.0` | t-rscode-w3-workbench-kit | Implement Tasks runner, Output channels, Process Explorer, multi-root workspaces, profiles, trust, and i18n |
@@ -188,16 +188,16 @@ Note: Mermaid DAG truncated to stay within 40 nodes and 32 KiB.
 | [`t-v02-schema-v2-loop`](./tasks/t-v02-schema-v2-loop.md) | `done` | `p1` | `e-v02-platform` | `v0.2.0` | t-crate-srx-verify-index | Migrate srx-kernel.db to user_version 2 with unified /loop and usage parsers |
 | [`t-zed-wave4-collab-polish`](./tasks/t-zed-wave4-collab-polish.md) | `done` | `p1` | `e-cp0h-zed-parity` | `v0.2.0` | t-zed-wave2-tasks-git-ai, t-zed-wave3-dap-remote-wasm | Wire P2P loro CRDT editing, follow mode, channels, and iroh calls |
 | [`t-crate-srx-cluster-telemetry`](./tasks/t-crate-srx-cluster-telemetry.md) | `backlog` | `p2` | `e-v04-remote-cluster` | `v0.4.0` | t-crate-srx-remote | Implement srx-cluster K8sJobTarget and local-first srx-telemetry OTLP/SARIF |
-| [`t-crate-srx-collab`](./tasks/t-crate-srx-collab.md) | `backlog` | `p2` | `e-v03-collab-web` | `v0.2.0` | t-v03-schema-v3-sync | Implement srx-collab loro CRDT workspaces, SSHSIG COBs, and P2P sync |
 | [`t-crate-srx-computer`](./tasks/t-crate-srx-computer.md) | `backlog` | `p2` | `e-v04-voice-computer` | `v0.4.0` | t-v04-schema-v4-mdm | Implement srx-computer three-OS accessibility and verified emulator interop |
-| [`t-crate-srx-debug`](./tasks/t-crate-srx-debug.md) | `backlog` | `p2` | `e-v04-debug-wasm` | `v0.2.0` | t-v04-schema-v4-mdm | Implement srx-debug DAP debugger, disassembly view, and probe store |
 | [`t-crate-srx-remote`](./tasks/t-crate-srx-remote.md) | `backlog` | `p2` | `e-v04-remote-cluster` | `v0.3.0` | t-v04-schema-v4-mdm | Implement srx-remote SSH servers, WSL 2 vsock, cloud VMs, and federated dispatch |
 | [`t-crate-srx-voice`](./tasks/t-crate-srx-voice.md) | `backlog` | `p2` | `e-v04-voice-computer` | `v0.4.0` | t-v04-schema-v4-mdm | Implement srx-voice local dictation and TTS over srx-onnx |
-| [`t-crate-srx-wasm-wit`](./tasks/t-crate-srx-wasm-wit.md) | `backlog` | `p2` | `e-v04-debug-wasm` | `v0.4.0` | t-v04-schema-v4-mdm | Implement srx-wasm and srx-wit WASI 0.3 plugin host and Codemode chaining |
-| [`t-v03-web-tv-parity`](./tasks/t-v03-web-tv-parity.md) | `backlog` | `p2` | `e-v03-collab-web` | `v0.3.0` | t-v03-schema-v3-sync, t-v02-editor-plan-ui | Complete srx-web wasm32 client and 10-foot TV focus parity |
 | [`t-v10-schema-wire-freeze`](./tasks/t-v10-schema-wire-freeze.md) | `backlog` | `p2` | `e-v10-ga-graduation` | `v1.0.0` | t-crate-srx-debug, t-v10-fuzz-miri-suite, t-v10-sbom-release-attest, t-v10-soak-rss-harness | Freeze wire protocol 1.0 golden frames and primary SQLite schemas |
 | [`t-v10-soak-rss-harness`](./tasks/t-v10-soak-rss-harness.md) | `backlog` | `p2` | `e-v10-ga-graduation` | `v1.0.0` | t-crate-srx-collab, t-crate-srx-cluster-telemetry | Build deterministic multi-surface soak and RSS leak-slope harness |
+| [`t-crate-srx-collab`](./tasks/t-crate-srx-collab.md) | `done` | `p2` | `e-v03-collab-web` | `v0.2.0` | t-v03-schema-v3-sync | Implement srx-collab loro CRDT workspaces, SSHSIG COBs, and P2P sync |
+| [`t-crate-srx-debug`](./tasks/t-crate-srx-debug.md) | `done` | `p2` | `e-v04-debug-wasm` | `v0.2.0` | t-v04-schema-v4-mdm | Implement srx-debug DAP debugger, disassembly view, and probe store |
+| [`t-crate-srx-wasm-wit`](./tasks/t-crate-srx-wasm-wit.md) | `done` | `p2` | `e-v04-debug-wasm` | `v0.4.0` | t-v04-schema-v4-mdm | Implement srx-wasm and srx-wit WASI 0.3 plugin host and Codemode chaining |
 | [`t-v02-editor-plan-ui`](./tasks/t-v02-editor-plan-ui.md) | `done` | `p2` | `e-v02-platform` | `v0.2.0` | t-v02-index-vault-graph | Add interactive Plan DAG canvas, SCM swimlane, notebooks, and Test Explorer |
 | [`t-v03-schema-v3-sync`](./tasks/t-v03-schema-v3-sync.md) | `done` | `p2` | `e-v03-collab-web` | `v0.3.0` | t-v02-schema-v2-loop | Migrate srx-kernel.db to user_version 3 with sync_queue table |
+| [`t-v03-web-tv-parity`](./tasks/t-v03-web-tv-parity.md) | `done` | `p2` | `e-v03-collab-web` | `v0.3.0` | t-v03-schema-v3-sync, t-v02-editor-plan-ui | Complete srx-web wasm32 client and 10-foot TV focus parity |
 | [`t-v04-schema-v4-mdm`](./tasks/t-v04-schema-v4-mdm.md) | `done` | `p2` | `e-v04-remote-cluster` | `v0.4.0` | t-v03-schema-v3-sync | Migrate srx-kernel.db to user_version 4 with OrgMdm, tar archive, and updater |
 <!-- srx:plan:end:kanban -->
