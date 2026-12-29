@@ -527,6 +527,41 @@ struct CliVaultSettings {
     favorites: Vec<String>,
 }
 
+fn is_valid_cli_vault_dir_segment(raw: &str) -> bool {
+    let b = raw.as_bytes();
+    !b.is_empty()
+        && b.len() <= 64
+        && b[0].is_ascii_alphanumeric()
+        && b[1..]
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || *c == b'-' || *c == b'_')
+        && !matches!(
+            raw.to_ascii_uppercase().as_str(),
+            "CON"
+                | "PRN"
+                | "AUX"
+                | "NUL"
+                | "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
+        )
+}
+
 fn sanitize_cli_page_name(raw: &str) -> Option<String> {
     if raw.chars().any(srx_proto::is_invisible_or_control) {
         return None;
@@ -539,6 +574,8 @@ fn sanitize_cli_page_name(raw: &str) -> Option<String> {
         || trimmed.contains('\\')
         || trimmed.starts_with('/')
         || trimmed.ends_with('/')
+        || trimmed.contains('"')
+        || trimmed.contains('#')
         || trimmed.contains("[[")
         || trimmed.contains("]]")
         || trimmed.contains("][")
@@ -609,13 +646,23 @@ fn read_cli_vault_settings(vault_root: &Path) -> CliVaultSettings {
         if val.is_empty()
             || val.contains("..")
             || val.contains('\\')
-            || val.chars().any(char::is_control)
+            || val.chars().any(srx_proto::is_invisible_or_control)
         {
             continue;
         }
         match key {
-            "pages_directory" => settings.pages_dir = val.trim_matches('/').to_owned(),
-            "journals_directory" => settings.journals_dir = val.trim_matches('/').to_owned(),
+            "pages_directory" => {
+                let seg = val.trim_matches('/');
+                if is_valid_cli_vault_dir_segment(seg) {
+                    settings.pages_dir = seg.to_owned();
+                }
+            }
+            "journals_directory" => {
+                let seg = val.trim_matches('/');
+                if is_valid_cli_vault_dir_segment(seg) {
+                    settings.journals_dir = seg.to_owned();
+                }
+            }
             "preferred_format" => settings.is_org = val.eq_ignore_ascii_case("org"),
             "preferred_workflow" => {
                 let wf = val.to_ascii_lowercase();
@@ -624,6 +671,13 @@ fn read_cli_vault_settings(vault_root: &Path) -> CliVaultSettings {
             "default_home" => settings.default_home = sanitize_cli_page_name(val),
             _ => {}
         }
+    }
+    if settings
+        .pages_dir
+        .eq_ignore_ascii_case(&settings.journals_dir)
+    {
+        settings.pages_dir = "pages".to_owned();
+        settings.journals_dir = "journals".to_owned();
     }
     settings
 }
@@ -757,8 +811,14 @@ fn update_cli_vault_settings(
     pages_dir: Option<&str>,
     journals_dir: Option<&str>,
 ) -> Result<CliVaultSettings, String> {
+    let existing = read_cli_vault_settings(vault_root);
+    let mut final_pages = existing.pages_dir;
+    let mut final_journals = existing.journals_dir;
     let mut updates: Vec<(String, Option<String>)> = Vec::new();
     if let Some(fmt) = format {
+        if fmt.chars().any(srx_proto::is_invisible_or_control) {
+            return Err("format contains forbidden control or invisible characters".to_owned());
+        }
         let lower = fmt.trim().to_ascii_lowercase();
         if !matches!(lower.as_str(), "markdown" | "org") {
             return Err("format must be 'markdown' or 'org'".to_owned());
@@ -766,6 +826,9 @@ fn update_cli_vault_settings(
         updates.push(("preferred_format".to_owned(), Some(lower)));
     }
     if let Some(wf) = workflow {
+        if wf.chars().any(srx_proto::is_invisible_or_control) {
+            return Err("workflow contains forbidden control or invisible characters".to_owned());
+        }
         let lower = wf.trim().to_ascii_lowercase();
         let norm = match lower.as_str() {
             "todo" => "todo",
@@ -794,42 +857,36 @@ fn update_cli_vault_settings(
             }
         }
     }
-    let is_valid_dir = |raw: &str| {
-        let b = raw.as_bytes();
-        !b.is_empty()
-            && b.len() <= 64
-            && b[0].is_ascii_alphanumeric()
-            && b[1..]
-                .iter()
-                .all(|c| c.is_ascii_alphanumeric() || *c == b'-' || *c == b'_')
-    };
     if let Some(pd) = pages_dir {
-        let t = pd.trim();
-        if !is_valid_dir(t) {
+        if pd.chars().any(srx_proto::is_invisible_or_control) {
             return Err("invalid pages_directory segment".to_owned());
         }
+        let t = pd.trim();
+        if !is_valid_cli_vault_dir_segment(t) {
+            return Err("invalid pages_directory segment".to_owned());
+        }
+        final_pages = t.to_owned();
         updates.push(("pages_directory".to_owned(), Some(t.to_owned())));
     }
     if let Some(jd) = journals_dir {
-        let t = jd.trim();
-        if !is_valid_dir(t) {
+        if jd.chars().any(srx_proto::is_invisible_or_control) {
             return Err("invalid journals_directory segment".to_owned());
         }
+        let t = jd.trim();
+        if !is_valid_cli_vault_dir_segment(t) {
+            return Err("invalid journals_directory segment".to_owned());
+        }
+        final_journals = t.to_owned();
         updates.push(("journals_directory".to_owned(), Some(t.to_owned())));
     }
-
-    let srx_dir = vault_root.join(".srx");
-    match std::fs::symlink_metadata(&srx_dir) {
-        Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                return Err("refusing non-directory or symlink .srx path".to_owned());
-            }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::create_dir(&srx_dir).map_err(|err| format!("create .srx failed: {err}"))?;
-        }
-        Err(e) => return Err(format!("stat .srx failed: {e}")),
+    if final_pages.eq_ignore_ascii_case(&final_journals) {
+        return Err("pages_directory and journals_directory must differ".to_owned());
     }
+
+    use srx_sys::OsFs;
+    let srx_dir = vault_root.join(".srx");
+    let root = srx_sys::ensure_clean_dir(&srx_dir, "srx-config-dir")
+        .map_err(|e| format!("prepare .srx failed: {e}"))?;
     let cfg_path = srx_dir.join("logseq.toml");
     let raw = match std::fs::symlink_metadata(&cfg_path) {
         Ok(meta) => {
@@ -894,9 +951,6 @@ fn update_cli_vault_settings(
     let mut rendered = out_lines.join("\n");
     rendered.push('\n');
 
-    use srx_sys::OsFs;
-    let root = srx_sys::ensure_clean_dir(&srx_dir, "srx-config-dir")
-        .map_err(|e| format!("prepare .srx failed: {e}"))?;
     let file_name = cfg_path
         .file_name()
         .and_then(|s| s.to_str())
@@ -3108,17 +3162,38 @@ mod tests {
             "[outliner]\nfavorites = [\"arch\"]\n",
         );
         assert!(update_cli_vault_settings(&dir, Some("rst"), None, None, None, None).is_err());
-        assert!(
-            update_cli_vault_settings(
-                &dir,
-                None,
-                None,
-                Some(Some("ghp_123456789012345678901234567890123456")),
-                None,
-                None
-            )
-            .is_err()
+        assert!(update_cli_vault_settings(&dir, Some("\norg"), None, None, None, None).is_err());
+        assert!(update_cli_vault_settings(&dir, None, Some("now\t"), None, None, None).is_err());
+        let split_secret = format!(
+            "{}{}\u{200b}{}",
+            "ghp", "_", "123456789012345678901234567890123456"
         );
+        for bad_home in [
+            "ghp_123456789012345678901234567890123456",
+            split_secret.as_str(),
+            "Home\", evil = \"1",
+            "Home#comment",
+            "Home\u{202e}",
+        ] {
+            assert!(
+                update_cli_vault_settings(&dir, None, None, Some(Some(bad_home)), None, None)
+                    .is_err(),
+                "expected rejection for home={bad_home:?}"
+            );
+        }
+        for bad_dir in ["CON", "nul", "\npages", "pages\u{200b}"] {
+            assert!(
+                update_cli_vault_settings(&dir, None, None, None, Some(bad_dir), None).is_err()
+            );
+            assert!(
+                update_cli_vault_settings(&dir, None, None, None, None, Some(bad_dir)).is_err()
+            );
+        }
+        assert!(
+            update_cli_vault_settings(&dir, None, None, None, Some("notes"), Some("Notes"))
+                .is_err()
+        );
+        assert!(update_cli_vault_settings(&dir, None, None, None, Some("journals"), None).is_err());
         let rc = cmd_notes(
             NotesAction::Settings {
                 action: NotesSettingsCliAction::Set {
