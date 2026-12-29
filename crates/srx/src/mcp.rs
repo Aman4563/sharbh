@@ -162,6 +162,16 @@ pub enum McpAction {
         #[arg(long)]
         workspace: Option<PathBuf>,
     },
+    /// Serve app-control tools to external MCP clients over stdio or loopback StreamableHTTP.
+    ///
+    /// All options go to `srx-mcp listen`: `--egress airgap|lan|internet`,
+    /// `--allow-tool NAME` (repeatable), `--allow-mutations`, `--http 127.0.0.1:PORT`,
+    /// `--token-file PATH`, `--state-dir PATH`, and `--repo-root PATH`.
+    /// The default egress tier is `airgap`, which denies each tool call.
+    Listen {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Serve Sharbh tools, resources, and prompts as an inbound MCP 2025-11-25 stdio server.
     Serve {
         /// Caller identifier logged for audit (1..=128 chars, no control/bidi chars).
@@ -581,6 +591,43 @@ fn validate_app_control_path(path: &Path, label: &str) -> Result<String, String>
         return Err(format!("{label} must not contain parent traversal"));
     }
     Ok(raw.into_owned())
+}
+
+/// Builds the `srx-mcp listen` arguments and adds the daemon state directory if absent.
+fn build_listen_args(user: Vec<String>, default_dir: &Path) -> Vec<String> {
+    let mut args = vec!["listen".to_owned()];
+    if !user.iter().any(|a| a == "--state-dir") {
+        args.push("--state-dir".to_owned());
+        args.push(default_dir.to_string_lossy().into_owned());
+    }
+    args.extend(user);
+    args
+}
+
+/// Runs `srx-mcp listen`. On Unix it replaces this process, so a signal stops the listener.
+fn run_listen(user: Vec<String>) -> Result<ExitCode, String> {
+    let bin = srx_sys::resolve_helper_bin("srx-mcp")
+        .ok_or_else(|| "helper binary 'srx-mcp' not found next to srx".to_owned())?;
+    let mut cmd = std::process::Command::new(&bin);
+    for key in srx_sandbox_sys::PROVIDER_API_KEY_ENV {
+        cmd.env_remove(key);
+    }
+    cmd.args(build_listen_args(user, &default_state_dir()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        Err(format!("failed to launch 'srx-mcp': {}", cmd.exec()))
+    }
+    #[cfg(not(unix))]
+    {
+        let status = cmd
+            .status()
+            .map_err(|e| format!("failed to launch 'srx-mcp': {e}"))?;
+        Ok(status
+            .code()
+            .and_then(|c| u8::try_from(c).ok())
+            .map_or(ExitCode::FAILURE, ExitCode::from))
+    }
 }
 
 fn build_app_control_args(
@@ -1049,6 +1096,7 @@ pub fn cmd_mcp(action: McpAction) -> Result<ExitCode, String> {
                 .unwrap_or(1);
             Ok(ExitCode::from(code))
         }
+        McpAction::Listen { args } => run_listen(args),
         McpAction::Serve {
             caller_id,
             enable,
@@ -2661,6 +2709,20 @@ mod serve_ptc_tests {
         let m_resp: serde_json::Value = serde_json::from_slice(&mut_out)?;
         assert_eq!(m_resp["result"]["applied"], "write_patch");
         Ok(())
+    }
+
+    #[test]
+    fn build_listen_args_defaults_the_state_dir_and_keeps_an_explicit_one() {
+        let user = vec!["--egress".to_owned(), "lan".to_owned()];
+        assert_eq!(
+            build_listen_args(user, Path::new("/state")),
+            ["listen", "--state-dir", "/state", "--egress", "lan"]
+        );
+        let explicit = vec!["--state-dir".to_owned(), "/mine".to_owned()];
+        assert_eq!(
+            build_listen_args(explicit, Path::new("/state")),
+            ["listen", "--state-dir", "/mine"]
+        );
     }
 
     #[test]

@@ -10387,6 +10387,7 @@ version = "0.0.1"
 dependencies = [
  "async-trait",
  "blake3",
+ "getrandom 0.4.4",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -10394,6 +10395,7 @@ dependencies = [
  "srx-policy",
  "srx-proto",
  "srx-sandbox",
+ "srx-sandbox-sys",
  "srx-sys",
  "thiserror 2.0.21",
  "tokio",

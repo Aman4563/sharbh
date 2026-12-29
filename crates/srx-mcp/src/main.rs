@@ -13,6 +13,10 @@
 //!   JSON on stdout.
 
 //! - `app-control`: runs the first-party policy-gated app-control MCP server over stdio NDJSON.
+//! - `listen`: serves the same tools to external MCP clients over stdio or loopback
+//!   `StreamableHTTP`, with per-tool grants through `McpRouter`.
+
+mod listen;
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -70,7 +74,7 @@ fn scrub_bounded_stderr(raw: &str, max_bytes: usize) -> String {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(cmd) = args.first().map(String::as_str) else {
-        eprintln!("USAGE: srx-mcp <probe|call|app-control>");
+        eprintln!("USAGE: srx-mcp <probe|call|app-control|listen>");
         return ExitCode::FAILURE;
     };
     let res = match cmd {
@@ -85,6 +89,7 @@ fn main() -> ExitCode {
                  \x20 srx-mcp probe\n\
                  \x20 srx-mcp call\n\
                  \x20 srx-mcp app-control [--mode plan|explore|build] [--egress airgap|lan|internet] [--human-approved] [--state-dir <path>] [--repo-root <path>]\n\
+                 \x20 srx-mcp listen --state-dir <path> [--repo-root <path>] [--egress airgap|lan|internet] [--allow-tool <name>]... [--allow-mutations] [--http <loopback:port> --token-file <path>]\n\
                  Reads bounded JSON/NDJSON from stdin and writes JSON/NDJSON to stdout."
             );
             Ok(())
@@ -92,11 +97,12 @@ fn main() -> ExitCode {
         "probe" if args.len() == 1 => run_probe(),
         "call" if args.len() == 1 => run_call(),
         "app-control" => run_app_control(&args[1..]),
+        "listen" => listen::run_listen(&args[1..]),
         "probe" | "call" | "--version" | "-V" | "--help" | "-h" => {
             Err("srx-mcp accepts exactly one argument for this subcommand".to_owned())
         }
         other => Err(format!(
-            "unknown subcommand '{other}'; expected probe, call, or app-control"
+            "unknown subcommand '{other}'; expected probe, call, app-control, or listen"
         )),
     };
     match res {

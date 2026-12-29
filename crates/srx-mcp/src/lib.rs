@@ -9,9 +9,12 @@
 pub mod app_control;
 pub mod customizations;
 pub mod db;
+pub mod http;
+pub mod inbound;
 pub mod manager;
 pub mod plugin;
 pub mod policy;
+pub mod serve;
 pub mod skill;
 pub mod stdio;
 pub mod wire;
@@ -38,6 +41,8 @@ pub use db::{
     DbIntrospect, DbIntrospectError, DbObjectKind, DbObjectSummary, DbSchemaSnapshot,
     MAX_SQL_BYTES, ReadOnlyDbGuard,
 };
+pub use http::{LoopbackHttpServer, MCP_HTTP_PATH, generate_bearer_token};
+pub use inbound::InboundMcpServer;
 pub use manager::{
     DEFAULT_LINEAR_PERMIT_TTL_NS, MAX_STDERR_RING_BYTES, MAX_STREAMABLE_HTTP_MCP_BYTES,
     ManagedServerConfig, ManagedServerRecord, McpManager, McpTransportKind, ProcessReapRecord,
@@ -74,6 +79,7 @@ pub use policy::{
     compute_tool_fingerprint, estimate_tokens, format_tool_dts, is_blocked_mcp_env_key,
     scrub_mcp_json_value, scrub_mcp_text, validate_app_manifest, validate_launcher,
 };
+pub use serve::{ServedToolDef, ServedToolGate, ServedToolGateConfig};
 pub use skill::{
     InstallAuditPhase, InstallFaultPoint, InstalledSkillRecord, MAX_SINGLE_SKILL_STUB_TOKENS,
     MAX_SKILL_BUNDLE_FILES, MAX_SKILL_BUNDLE_TOTAL_BYTES, MAX_SKILL_DOC_BYTES,
