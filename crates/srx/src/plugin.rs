@@ -3318,6 +3318,9 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     serde_json::from_slice(&raw_bytes)
                         .map_err(|e| format!("invalid CRL gossip envelope JSON: {e}"))?;
                 let pubkey = decode_hex_32(&pubkey_hex)?;
+                if now_ns.is_some_and(|ts| ts <= 0) {
+                    return Err("--now-ns must be positive".to_owned());
+                }
                 let ts = now_ns.unwrap_or_else(now_unix_ns);
                 srx_kernel::collab::verify_plugin_crl_gossip(&env, &pubkey, ts)
                     .map_err(|e| format!("CRL gossip verification failed: {e}"))?;
@@ -3358,6 +3361,9 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                     serde_json::from_str(&raw_str)
                         .map_err(|e| format!("invalid CRL gossip envelope JSON: {e}"))?;
                 let pubkey = decode_hex_32(&pubkey_hex)?;
+                if now_ns.is_some_and(|ts| ts <= 0) {
+                    return Err("--now-ns must be positive".to_owned());
+                }
                 let ts = now_ns.unwrap_or_else(now_unix_ns);
                 srx_kernel::collab::verify_plugin_crl_gossip(&env, &pubkey, ts)
                     .map_err(|e| format!("CRL gossip verification failed: {e}"))?;
@@ -3392,15 +3398,15 @@ fn run_plugin(action: PluginAction, safe_mode: bool) -> Result<(), String> {
                 let existing = store
                     .get_plugin_tap(&env.tap_id)
                     .map_err(|e| e.to_string())?;
+                let trust_root_sha256 = resolve_crl_tap_trust_root(
+                    existing.as_ref().map(|t| t.trust_root_sha256.as_str()),
+                    &pubkey_hex,
+                )?;
                 if let Some(ref tap) = existing
                     && env.epoch <= tap.crl_epoch
                 {
                     return Err("crl gossip epoch rollback rejected".to_owned());
                 }
-                let trust_root_sha256 = resolve_crl_tap_trust_root(
-                    existing.as_ref().map(|t| t.trust_root_sha256.as_str()),
-                    &pubkey_hex,
-                )?;
                 let (root_v, snap_v, ts_v) = match existing {
                     Some(t) => (t.root_version, t.snapshot_version, t.timestamp_version),
                     None => (1, 1, 1),
@@ -4020,7 +4026,7 @@ fn resolve_crl_tap_trust_root(
         if existing.starts_with("sha256:") {
             return Ok(existing.to_owned());
         }
-        if existing != pk {
+        if !ct_eq_ascii_lower(existing, &pk) {
             return Err("crl gossip pubkey does not match pinned tap trust_root_sha256".to_owned());
         }
         return Ok(existing.to_owned());
@@ -4519,6 +4525,10 @@ mod tests {
         assert_eq!(
             resolve_crl_tap_trust_root(Some(&pk1), &pk1.to_ascii_uppercase()),
             Ok(pk1.clone())
+        );
+        assert_eq!(
+            resolve_crl_tap_trust_root(Some(&pk1.to_ascii_uppercase()), &pk1),
+            Ok(pk1.to_ascii_uppercase())
         );
         assert_eq!(
             resolve_crl_tap_trust_root(Some(&tuf_pin), &pk1),

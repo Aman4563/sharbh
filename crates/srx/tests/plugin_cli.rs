@@ -4035,3 +4035,167 @@ fn plugin_hub_wasi_enforces_require_sigstore_end_to_end() -> Result<(), Box<dyn 
     let _ = std::fs::remove_dir_all(&base);
     Ok(())
 }
+
+#[test]
+fn plugin_cli_crl_rejects_bad_clock_and_enforces_local_tofu_pin()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ed25519_dalek::SigningKey;
+    use srx_kernel::collab::{PluginCrlGossipEnvelope, sign_plugin_crl_gossip};
+
+    let base = temp_dir("crl-cli-parity");
+    let state_dir = base.join("state");
+    std::fs::create_dir_all(&state_dir)?;
+    let state_str = state_dir.to_str().ok_or("non-utf8 state_dir")?;
+
+    let hex_key = |k: &SigningKey| -> String {
+        k.verifying_key()
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let key_a = SigningKey::from_bytes(&[0x31; 32]);
+    let key_b = SigningKey::from_bytes(&[0x32; 32]);
+    let pub_a_hex = hex_key(&key_a);
+    let pub_b_hex = hex_key(&key_b);
+    let now_ns = 1_800_000_000_000_000_000i64;
+
+    let write_env =
+        |name: &str, epoch: u64, key: &SigningKey| -> Result<PathBuf, Box<dyn std::error::Error>> {
+            let mut env = PluginCrlGossipEnvelope {
+                tap_id: "hub-local".to_owned(),
+                epoch,
+                issued_ns: now_ns,
+                expires_ns: now_ns + 3_600 * 1_000_000_000,
+                revoked_plugin_ids: Vec::new(),
+                revoked_bundle_digests: Vec::new(),
+                revoked_signer_pins: Vec::new(),
+                signer_pubkey: [0u8; 32],
+                sshsig_armor: String::new(),
+            };
+            sign_plugin_crl_gossip(&mut env, key)?;
+            let path = base.join(name);
+            std::fs::write(&path, serde_json::to_vec(&env)?)?;
+            Ok(path)
+        };
+
+    let env_e1_a = write_env("crl-e1-a.json", 1, &key_a)?;
+    let env_e1_a_str = env_e1_a.to_str().ok_or("non-utf8 env_e1_a")?;
+
+    // Reject non-positive --now-ns on verify (0 and -1 via equals syntax for clap).
+    for bad_flag in ["--now-ns=0", "--now-ns=-1"] {
+        let out = Command::new(srx_bin())
+            .args([
+                "plugin",
+                "crl",
+                "verify",
+                env_e1_a_str,
+                "--pubkey-hex",
+                &pub_a_hex,
+                bad_flag,
+            ])
+            .output()?;
+        assert!(!out.status.success());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("--now-ns must be positive"),
+            "unexpected stderr for {bad_flag}: {stderr}"
+        );
+    }
+
+    // Reject non-positive --now-ns on ingest.
+    let ingest_bad_clock = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "crl",
+            "ingest",
+            env_e1_a_str,
+            "--pubkey-hex",
+            &pub_a_hex,
+            "--now-ns=0",
+            "--state-dir",
+            state_str,
+        ])
+        .output()?;
+    assert!(!ingest_bad_clock.status.success());
+    assert!(
+        String::from_utf8_lossy(&ingest_bad_clock.stderr).contains("--now-ns must be positive")
+    );
+
+    // First valid local ingest pins tap trust_root_sha256 to key A hex (TOFU).
+    let ingest_e1_a = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "crl",
+            "ingest",
+            env_e1_a_str,
+            "--pubkey-hex",
+            &pub_a_hex,
+            "--now-ns",
+            &(now_ns + 10).to_string(),
+            "--state-dir",
+            state_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        ingest_e1_a.status.success(),
+        "ingest e1 failed: {}",
+        String::from_utf8_lossy(&ingest_e1_a.stderr)
+    );
+    let e1_json: serde_json::Value = serde_json::from_slice(&ingest_e1_a.stdout)?;
+    assert_eq!(e1_json["epoch"], 1);
+
+    // Both same-epoch and higher-epoch envelopes from key B must fail on pin mismatch BEFORE rollback check.
+    for (fname, epoch) in [("crl-e1-b.json", 1u64), ("crl-e2-b.json", 2u64)] {
+        let env_b = write_env(fname, epoch, &key_b)?;
+        let out = Command::new(srx_bin())
+            .args([
+                "plugin",
+                "crl",
+                "ingest",
+                env_b.to_str().ok_or("non-utf8 env_b")?,
+                "--pubkey-hex",
+                &pub_b_hex,
+                "--now-ns",
+                &(now_ns + 15).to_string(),
+                "--state-dir",
+                state_str,
+            ])
+            .output()?;
+        assert!(!out.status.success());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("does not match pinned tap trust_root_sha256"),
+            "expected pin mismatch for {fname}, got: {stderr}"
+        );
+    }
+
+    // Valid key A (uppercase hex) advances epoch to 2.
+    let env_e2_a = write_env("crl-e2-a.json", 2, &key_a)?;
+    let ingest_e2_a = Command::new(srx_bin())
+        .args([
+            "plugin",
+            "crl",
+            "ingest",
+            env_e2_a.to_str().ok_or("non-utf8 env_e2_a")?,
+            "--pubkey-hex",
+            &pub_a_hex.to_ascii_uppercase(),
+            "--now-ns",
+            &(now_ns + 20).to_string(),
+            "--state-dir",
+            state_str,
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        ingest_e2_a.status.success(),
+        "ingest e2 failed: {}",
+        String::from_utf8_lossy(&ingest_e2_a.stderr)
+    );
+    let e2_json: serde_json::Value = serde_json::from_slice(&ingest_e2_a.stdout)?;
+    assert_eq!(e2_json["epoch"], 2);
+
+    let _ = std::fs::remove_dir_all(&base);
+    Ok(())
+}
