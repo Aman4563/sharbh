@@ -27,13 +27,13 @@ Sharbh derives its visual identity from **Sharabheshwara** (Sharabha), the mytho
 
 | Element | Visual Specification | Design Meaning |
 | :--- | :--- | :--- |
-| **Lion head and helmet-crown** | Roaring lion head with side tusks (`damstra`), three eyes, and a tall war-crown acting as a helmet (`Kirita-Mukuta`). | Sovereign strength of the immutable `srxd` kernel. |
-| **Crescent moon (`Chandra`)** | Upright glowing silver-white crescent moon anchored on the helmet-crown: viewer-left on `Shulni`, centered atop on `Sharbh`, viewer-right on `Prangri`. | Converging verification across left, center, and right wings. |
+| **Lion head and helmet-crown** | Roaring lion head with side tusks (`damstra`), three eyes, and a tall war-crown that serves as a helmet (`Kirita-Mukuta`). | Sovereign strength of the immutable `srxd` kernel. |
+| **Crescent moon (`Chandra`)** | Upright glowing silver-white crescent moon anchored on the helmet-crown: viewer-left on `Shulni`, centered atop on `Sharbh`, viewer-right on `Prangri`. | Unified verification across left, center, and right wings. |
 | **Ferocious neck cobra (`Naga` / `Vasuki`)** | Dark hooded cobra coiled around the neck and shoulders on all three pillars (`Sharbh`, `Prangri`, `Shulni`). `Prangri` wears no gold collar below it. | Guarded trust boundaries and fail-closed security gates. |
 | **Emerald and sapphire feathered wings** | Broad feathered wings on all three pillars and their four companions: emerald-green on `Shulni`, emerald left / sapphire right on `Sharbh`, hooked cosmic sapphire-blue on `Prangri`. | High-throughput parallel worker execution across both paths. |
 | **Eight arms and hands (`Ashtabhuja`)** | Four muscular arms on each side (`8` hands total) on all three pillars, fanned radially with zero shaft overlap. | Concurrent control across all planes and orthogonal security axes. |
-| **Lion-centaur lower body (`Ashtapada`)** | Full slightly sideways lion body with marbled emerald-green and cosmic sapphire-blue coat, `2` grounded hind legs, `6` raised weapon-bearing front lion legs, and one curved tufted tail. | Supernatural speed and grounded native execution across targets. |
-| **Sacred halo (`prabhamandala`)** | Blazing solar-eclipse hellfire halo behind `Sharbh` between twin erupting volcanoes. | Single calm, immutable kernel boundary. |
+| **Lion-centaur lower body (`Ashtapada`)** | Full slightly sideways lion body with marbled emerald-green and cosmic sapphire-blue coat, `2` grounded hind legs, `6` raised armed front lion legs, and one curved tufted tail. | Supernatural speed and grounded native execution across targets. |
+| **Sacred halo (`prabhamandala`)** | Blazing solar-eclipse hellfire halo behind `Sharbh` between twin active volcanoes. | Single calm, immutable kernel boundary. |
 
 ### 1.1 Sharbh Trika and Left/Right-Hand Path Iconography
 
@@ -53,13 +53,13 @@ Sharbh derives its visual identity from **Sharabheshwara** (Sharabha), the mytho
 * Equip every pillar with innovative, distinct arsenals across all `8` hands (and `Sharbh`'s `6` raised front lion legs): `Khatvanga`, `Urumi`, `Katar`, `Pata`, `Tomara`, `Bhindipala`, `Musala`, `Pinaka`, `Trishula`, `Parashu`, `Vajra`, `Ankusha`, `Pasha`, `Chakram`, `Khadga`, `Damaru`, and blazing `Kapala`.
 * Pass continuous limb-attachment QA: trace every arm from shoulder through elbow to wrist/hand (`8` arms) and every lion leg from chest or haunch through knee to paw (`8` legs on `Sharbh`), with zero detached forearms, crossing wrists, or floating weapons.
 
-> **Finalized artwork note:** All three harmonized Trika heroes (`Sharbh v1`, `Shulni Fresh v6`, `Prangri Fresh v7`), harmonized `trinity-banner.jpg`, and three `3:4` hellfire face cards (`brand/assets/face.jpg`) are finalized. Pillar-specific visual assets and drafts live inside `./prangri/brand/` (`Tantrh/prangri`) and `./shulni/brand/` (`Tantrh/shulni`). Sharbh and shared Trika drafts remain under `brand/drafts/`. Former `containment.jpg` is archived at `brand/drafts/containment_legacy.jpg`.
+> **Finalized artwork note:** All three harmonized Trika heroes (`Sharbh v1`, `Shulni Fresh v6`, `Prangri Fresh v7`), harmonized `trinity-banner.jpg`, and three `3:4` hellfire face cards (`brand/assets/face.jpg`) are finalized. Pillar-specific visual assets and drafts live inside `./prangri/brand/` (`Tantrh/prangri`) and `./shulni/brand/` (`Tantrh/shulni`). Sharbh and shared Trika drafts remain under `brand/drafts/`. The archive keeps former `containment.jpg` at `brand/drafts/containment_legacy.jpg`.
 
 ### Hard Prohibitions
 
 * Do not depict Sharabheshwara with fewer than eight hands or fewer than eight lion legs in full-body artwork.
 * Do not add animal mounts, lions, tigers, or chariots to `Prangri` or `Shulni` Trika v2 hero artwork.
-* Do not add side cloth or hip-wrapping panels to `Prangri`, `Shulni`, or companion crimson front V-flaps; do not add skirts to `Sharbh` or his winged lion-minotaurs.
+* Do not add side cloth or hip-wrap panels to `Prangri`, `Shulni`, or companion crimson front V-flaps; do not add skirts to `Sharbh` or his winged lion-minotaurs.
 * Do not depict Sharabheshwara with a bird head or a bird beak.
 * Do not place text, letters, logos, watermarks, or UI badges inside raster artwork.
 * Do not copy, trace, download, or redistribute third-party copyrighted artwork. Generate original first-party art only.
@@ -97,7 +97,7 @@ Store all `22` official Sharbh and shared Trika assets in `brand/assets/`. Store
 | Asset File | Format and Ratio | Register | Role | Sizing and Clear-Space Rule |
 | :--- | :--- | :--- | :--- | :--- |
 | `./assets/hero.jpg` | JPEG, `16:9` | `Register B` | `Sharbh` hero banner (marbled emerald/sapphire `8×8` winged lion-centaur amid twin volcanoes). | Full container width (`100%`). Dark frame only. |
-| `./assets/foundry-hero.jpg` | JPEG, `16:9` | `Register A` | Hybrid Wave 5 + Cobra 3D foundry render: obsidian-titanium monolith, frosted glass wings, Trishula on top, crescent moon, crystal cobra, and zero base. | Full container width (`100%`). Dark frame preferred. |
+| `./assets/foundry-hero.jpg` | JPEG, `1344×756` (`16:9`) | `Register A` | Hybrid Wave 5 + Cobra 3D foundry render: obsidian-titanium monolith, frosted glass wings, Trishula on top, crescent moon, crystal cobra, and zero base. | Full container width (`100%`). Dark frame preferred. |
 | `./assets/lockup-dark.svg` | SVG, `520×128` | `Register A` | Horizontal `Sharbh` wordmark lockup for dark backgrounds. | Keep `20%` clear-space margin. Do not stretch or recolor. |
 | `./assets/lockup-light.svg` | SVG, `520×128` | `Register A` | Horizontal `Sharbh` wordmark lockup for light backgrounds. | Keep `20%` clear-space margin. Do not stretch or recolor. |
 | `./assets/trinity-lockup-dark.svg` | SVG, `960×220` | `Register A` | Converging Trinity lockup (`Shulni · Sharbh · Prangri`) for dark backgrounds. | Keep `20%` clear-space margin. Do not crop any wing. |
@@ -107,7 +107,7 @@ Store all `22` official Sharbh and shared Trika assets in `brand/assets/`. Store
 | `./assets/social-banner.jpg` | JPEG, `16:9` | `Register A` | Minimalist triad icon social and OpenGraph banner. | Social card width (`1200×630` safe crop). |
 | `./assets/social-preview.png` | PNG, `1280×640` | `Register A` | GitHub repository social preview card and default `sharbh.dev` `og:image` / `twitter:image` (Hybrid Wave 5 + Cobra foundry render with matching squircle icon). | Upload in repository social settings. |
 | `./assets/emblem.jpg` | JPEG, `1:1` | `Register B` | Detailed `Sharbh` crest artwork and social cards. | Render at `96–160 px` with `20%` obsidian margin. |
-| `./assets/icon.jpg` | JPEG, `1:1` | `Register A` | Hybrid Wave 5 + Cobra app icon and `sharbh.dev` navbar mark (`brand/mark.svg` stays the favicon and vector mark). | Render at `16`, `32`, `64`, `112`, `128`, and `512 px`. |
+| `./assets/icon.jpg` | JPEG, `512×512` (`1:1`) | `Register A` | Hybrid Wave 5 + Cobra app icon and `sharbh.dev` navbar mark (`brand/assets/mark.svg` stays the favicon and vector mark). | Render at `16`, `32`, `64`, `112`, `128`, and `512 px`. |
 | `./assets/mark.svg` | SVG, `256×256` | `Register A` | Minimalist `Sharbh` geometric vector mark (Trishula, crescent, emerald left and sapphire right wing blades). | Scale cleanly at `16`, `24`, `32`, `64`, `128`, and `512 px`. |
 | `./assets/mono.svg` | SVG, `256×256` | `Register A` | Monochrome `currentColor` `Sharbh` tray, menu-bar, and CLI badge mark. | Transparent background with `20%` clear-space padding. |
 | `./assets/terminal-dark.svg` | SVG, `880×410` | `Register A` | `README.md` dark-theme terminal workflow preview (`v0.1.0` design target). | Use inside `<picture>` with `prefers-color-scheme: dark`. |
@@ -120,6 +120,8 @@ Store all `22` official Sharbh and shared Trika assets in `brand/assets/`. Store
 | `./assets/typography-light.svg` | SVG, `880×410` | `Register A` | Light-theme `Sharbh Nerd Font` specimen card (Normal, Mono, Symbols, PUA). | Use inside `<picture>` with `prefers-color-scheme: light`. |
 
 ### Monochrome Tray Variant
+
+[Asset Manifest](./manifest.yaml) locks all `12` Foundry assets: master (`1344×756`), icon (`512×512`), social preview (`1280×640`), avatar (`512×512`), banners (`1500×500`, `1584×396`, `2560×1440`, `1200×630`, `1500×500` Trinity lockup), and wallpapers (`2560×1440`, `3440×1440`, `1290×2796`).
 
 * Render `mono.svg` in `currentColor` for the macOS menu bar and Linux system tray.
 * Keep at least `20%` empty clear space around the outer silhouette.
@@ -135,7 +137,7 @@ Sharbh supersedes third-party **`Lucide`** (`ISC`) with a first-party, clean-roo
 
 * `55` Trinity icons (`1,430` B, `U+E900..=U+E936`): Brand, lifecycle, orthogonal axes, verification, voice, and plan task states.
 * `158` ADE UI icons (`3,724` B): Navigation, editor, Git, terminal, search, debug, theme, docs, arcade, and layout controls.
-* `100` File and Folder icons (`2,471` B): Clean-room geometric file-tree glyphs resolved by a zero-allocation, BiDi-demoting `FileIconResolver`.
+* `100` File and Folder icons (`2,471` B): Clean-room geometric file-tree glyphs resolved by a zero-allocation, BiDi-safe `FileIconResolver`.
 * `421` Nerd v3 compatibility glyphs (`7,530` unique B across `310` slices): Shared with `srx-font` for exact PUA parity.
 
 Do not mix third-party icon sets with different stroke weights, corner radii, or non-allowlisted licenses. `NOTICE` contains zero third-party UI icon attributions.
@@ -150,7 +152,7 @@ Do not mix third-party icon sets with different stroke weights, corner radii, or
 | `16 px` display | Status bar, file tree, inline badges | Compact rows and diagnostic tags (`1.25 px` on screen). |
 | `20 px` display | Tabs, pane headers, toolbars | Primary interactive controls (`1.375 px` on screen). |
 | `24 px` display | Activity rail, command palette | Top-level workspace navigation (`1.50 px` on screen). |
-| `48 dp` (`10-Foot` TV) | `srx-kit::tv` wallboard tiles, D-pad rail | Renders at `2.50 dp` on screen for 3 m viewing distance. |
+| `48 dp` (`10-Foot` TV) | `srx-kit::tv` wallboard tiles, D-pad rail | Renders at `2.50 dp` on screen for 3 m view distance. |
 
 ### Custom First-Party Sharbh Domain Icons
 
@@ -179,8 +181,8 @@ All custom domain glyphs live natively in the same `24×24 px` quarter-pixel IR 
 
 * Bind an ASD-STE100 `AccessKit` name and tooltip to every interactive or status icon.
 * Never encode status by color alone. Pair a unique silhouette, a color token, and a short text label.
-* Text tokens meet `>= 4.5:1` contrast across all `20` standard themes (`10` families) and `>= 7.0:1` across `hc-dark` and `hc-light` (`22` built-in themes total; `high-contrast-dark` and `high-contrast-light` stay deprecated aliases).
-* Under `reduced_motion`, replace spinning `loader-circle` with a static hourglass glyph and elapsed counter. Disable shimmer and morph transitions.
+* Text tokens meet `>= 4.5:1` contrast across all `22` standard themes (`11` families) and `>= 7.0:1` across `hc-dark` and `hc-light` (`24` built-in themes total; `high-contrast-dark` and `high-contrast-light` stay deprecated aliases).
+* Under `reduced_motion`, replace animated `loader-circle` with a static hourglass glyph and elapsed counter. Disable shimmer and morph transitions.
 * Flush `AccessKit` updates at `0 ms` for focus, typing, caret moves, and alerts. Throttle streaming badges to `10–15 Hz` per [ADR-0001](../adr/0001-ui.md).
 
 ---

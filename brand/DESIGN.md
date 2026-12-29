@@ -55,7 +55,7 @@ max_flash_hz: 3
 
 This document defines the visual grammar, semantic colors, typography rules, and security contracts for all six Sharbh surfaces: `srx` CLI, `srx-tui`, `srx-ui`, `srx-web`, `srx-mobile`, and `srx-kit::tv`.
 
-Sharbh uses a multi-file `schema_version = 2` source layout: `brand/tokens.toml` (manifest, families, anchors, ramps, 4 sealed `Safety Capsule` palettes, shared defaults, typography, spacing, radii, and motion) plus 12 files under `brand/themes/*.toml` (11 symmetric family files and `contrast.toml`). Zero-dependency `crates/srx-docgen` checks all files, updates the YAML front matter above, updates [ICONOGRAPHY.md](./ICONOGRAPHY.md) Section 2, and generates zero-relocation `.rodata` tables in `brand/generated/tokens.rs`.
+Sharbh uses a multi-file `schema_version = 2` source layout. `brand/tokens.toml` stores manifest metadata, families, anchors, ramps, 4 sealed `Safety Capsule` palettes, defaults, typography, spacing, radii, and motion. Twelve files under `brand/themes/*.toml` define 11 symmetric families and `contrast.toml`. Zero-dependency `tools/srx-docgen` checks all files and updates the YAML front matter above. It also updates [ICONOGRAPHY.md](./ICONOGRAPHY.md) Section 2 and generates `.rodata` tables in `brand/generated/tokens.rs`.
 
 Responsive breakpoints, TV safe areas, `AccessKit` cadence, and `OverlayDispatcher` rules stay in [surfaces.md](../specs/surfaces.md).
 
@@ -84,8 +84,8 @@ The brand system unites four pillars across independent `Tantrh` repositories (`
 | **`Shulni`** (Wing) | `Marakata` emerald obsidian | `shulni` / `sn` (`.sn`) | Emerald obsidian (`166°`), bright emerald, jade-teal; 4-anchor algebraic editorial. | External `Interop` language over frozen 20-role `SyntaxTokens`. |
 | **`Mandrh`** (Substrate) | `Padmaraga` + `Sphatika` alpenglow rose | `mandrh` / `mn` | Himalayan Alpenglow Rose (`345°`, `#181021` / `#F6E5F0`); alpenglow contrast. | Optional capability-isolated Agentic OS substrate (`ADR-0033`). |
 
-* **`Prangri` toolkit contract:** Consume `brand/tokens.toml` and `brand/themes/*.toml` via `From<Rgba8>`, enforce the 4 sealed `Safety Capsule` palettes, align to the `4 px` grid, and obey motion caps (`120/200 ms`, `<= 3 Hz`, `0 ms` reduced). Keep `pn` types out of `srx-kit`, `srx-tui`, `srx-mobile`, and `srx-web`.
-* **`Shulni` (`.sn`) syntax contract:** Bind future permissive `tree-sitter-shulini` captures strictly onto the 20 canonical `SyntaxTokens` roles (`keyword`, `keyword_control`, `type`, `type_builtin`, `function`, `function_builtin`, `string`, `string_escape`, `number`, `constant`, `comment`, `comment_doc`, `operator`, `punctuation`, `variable`, `variable_parameter`, `property`, `attribute`, `macro`, `tag`).
+* **`Prangri` toolkit contract:** Consume `brand/tokens.toml` and `brand/themes/*.toml` via `From<Rgba8>`. Enforce the 4 sealed `Safety Capsule` palettes, align to the `4 px` grid, and obey motion caps (`120/200 ms`, `<= 3 Hz`, `0 ms` reduced). Keep `pn` types out of `srx-kit`, `srx-tui`, `srx-mobile`, and `srx-web`.
+* **`Shulni` (`.sn`) syntax contract:** Bind future permissive `tree-sitter-shulini` captures strictly onto the 20 canonical `SyntaxTokens` roles. These roles are `keyword`, `keyword_control`, `type`, `type_builtin`, `function`, `function_builtin`, `string`, `string_escape`, `number`, `constant`, `comment`, `comment_doc`, `operator`, `punctuation`, `variable`, `variable_parameter`, `property`, `attribute`, `macro`, and `tag`.
 * **Aliases:** `sr*` maps to `sharbh*`; `shulini*` and `sn*` map to `shulni*`; `pratyangira*` and `pn*` map to `prangri*`. `bhairav*` stays in `[meta.deprecated_aliases]` and resolves to `shulni*`.
 
 ---
@@ -187,8 +187,8 @@ The official Sharbh brand typography uses four first-party `Apache-2.0` font fam
 
 * Repo-local `.srx/config.toml` files must not set `theme`, `fonts`, `theme.*`, `fonts.*`, `icons.theme`, `reduced_motion` relaxations, or `nerd-font` opt-ins (`INV-SURF-02`).
 * `<workspace>/DESIGN.md` stays isolated inside `v0.2.0` `srx-design` preview audits. It has zero conversion path into `ThemeSpec` (`VER-SURF-57`).
-* Four hoisted `SafetyCapsuleSet` statics (`SealedDark`, `SealedLight`, `SealedHcDark`, `SealedHcLight`) seal private chromatic fields (`bg`, `fg`, `border`, `outer_halo`, `outer_halo_px`, `scrim_min_alpha`). Per-theme `safety_capsule` overrides are rejected at build time.
-* `OrgMdm` locked `cvd-safe` cannot be disabled by CLI `--cvd-safe=false`. Explicit `hc-light` / `hc-dark` polarity stays preserved under `os_high_contrast && auto_hc`.
+* Four hoisted `SafetyCapsuleSet` statics (`SealedDark`, `SealedLight`, `SealedHcDark`, `SealedHcLight`) seal private chromatic fields (`bg`, `fg`, `border`, `outer_halo`, `outer_halo_px`, `scrim_min_alpha`). Build checks reject per-theme `safety_capsule` overrides.
+* CLI `--cvd-safe=false` cannot disable `OrgMdm` locked `cvd-safe`. Explicit `hc-light` / `hc-dark` polarity stays active under `os_high_contrast && auto_hc`.
 * In terminals, bracketed text markers (`[NON-REVERSIBLE]`, `[TAINTED]`), glyph silhouettes ([ICONOGRAPHY.md](./ICONOGRAPHY.md)), and bold or reverse attributes form the primary fail-closed guarantee.
 * Terminal output follows Axis 3: `NO_COLOR` or `TERM=dumb` > `TrueColor` > `ANSI-256` > `ANSI-16`. Zero SGR color codes emit under `NO_COLOR`.
 * `UiTelemetryEvent` and `srx doctor --json` record only built-in slugs and enums (`theme_family`, `theme_source`, `polarity`, `auto_polarity`, `capsule_variant`, `alias_resolved_from`) and never log raw OS font names or unknown strings.
