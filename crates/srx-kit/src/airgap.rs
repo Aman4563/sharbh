@@ -48,6 +48,47 @@ pub struct AirgapExportReceiptView {
     pub expires_in_secs: u64,
 }
 
+impl AirgapExportReceiptView {
+    /// Maximum allowed receipt TTL (`7 days`).
+    pub const MAX_EXPIRES_IN_SECS: u64 = 7 * 86_400;
+
+    fn is_safe_id_byte(b: u8) -> bool {
+        b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')
+    }
+
+    /// Validates fail-closed receipt fields matching `pn-seam::AirgapReceiptPrompt`.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.receipt_id.is_empty()
+            || self.receipt_id.len() > 64
+            || self.receipt_id == "."
+            || self.receipt_id == ".."
+            || self.receipt_id.starts_with('-')
+            || self.receipt_id.contains("..")
+        {
+            return Err("receipt_id must be 1..=64 safe ASCII bytes".to_owned());
+        }
+        if !self.receipt_id.bytes().all(Self::is_safe_id_byte) {
+            return Err("receipt_id contains invalid characters".to_owned());
+        }
+        if self.issuer_key_id.is_empty()
+            || self.issuer_key_id.len() > 128
+            || self.issuer_key_id == "."
+            || self.issuer_key_id == ".."
+            || self.issuer_key_id.starts_with('-')
+            || self.issuer_key_id.contains("..")
+        {
+            return Err("issuer_key_id must be 1..=128 safe ASCII bytes".to_owned());
+        }
+        if !self.issuer_key_id.bytes().all(Self::is_safe_id_byte) {
+            return Err("issuer_key_id contains invalid characters".to_owned());
+        }
+        if self.expires_in_secs == 0 || self.expires_in_secs > Self::MAX_EXPIRES_IN_SECS {
+            return Err("expires_in_secs must be within 1..=604800".to_owned());
+        }
+        Ok(())
+    }
+}
+
 /// Additive air-gap status payload rendered by desktop and SBC `StranglerSeam` shells.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -92,6 +133,48 @@ pub struct ProximityPairingSheetView {
     pub peer_short_fingerprint: String,
     pub session_ttl_secs: u64,
     pub foreground_manual_only: bool,
+}
+
+impl ProximityPairingSheetView {
+    /// Maximum allowed foreground pairing session TTL (`24 h`).
+    pub const MAX_TTL_SECS: u64 = 86_400;
+
+    /// Validates fail-closed pairing sheet invariants matching `pn-seam::ProximityPairingSheet`.
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.foreground_manual_only {
+            return Err("proximity pairing requires foreground manual mode".to_owned());
+        }
+        if self.session_ttl_secs == 0 || self.session_ttl_secs > Self::MAX_TTL_SECS {
+            return Err("proximity pairing session_ttl_secs must be within 1..=86400".to_owned());
+        }
+        if self
+            .peer_short_fingerprint
+            .chars()
+            .any(|c| c.is_control() || is_bidi_or_invisible(c))
+        {
+            return Err(
+                "peer_short_fingerprint contains control or invisible characters".to_owned(),
+            );
+        }
+        if self.peer_short_fingerprint.is_empty()
+            || self.peer_short_fingerprint.len() > 64
+            || self.peer_short_fingerprint != self.peer_short_fingerprint.trim()
+            || self.peer_short_fingerprint.starts_with('-')
+        {
+            return Err(
+                "peer_short_fingerprint must be 1..=64 trimmed printable ASCII bytes without leading dash"
+                    .to_owned(),
+            );
+        }
+        if !self
+            .peer_short_fingerprint
+            .bytes()
+            .all(|b| b.is_ascii_graphic() || b == b' ')
+        {
+            return Err("peer_short_fingerprint contains non-printable bytes".to_owned());
+        }
+        Ok(())
+    }
 }
 
 /// Additive proximity status payload rendered by desktop and SBC `StranglerSeam` shells.
@@ -139,7 +222,8 @@ impl ProximitySurfaceView {
         }
     }
 
-    fn is_active_posture_valid(&self) -> bool {
+    /// Returns `true` when proximity radio is active with valid `PairedTeamDtn` posture and TTL.
+    pub fn is_active_posture_valid(&self) -> bool {
         self.radio_active
             && self.posture == ProximityPosture::PairedTeamDtn
             && self.ttl_remaining_secs > 0
@@ -153,7 +237,7 @@ impl ProximitySurfaceView {
         self.spool_tombstones = 0;
     }
 
-    /// Validates proximity posture, TTL, transport mode, and DTN counter invariants fail-closed.
+    /// Validates proximity posture, TTL, transport mode, pairing sheet, and DTN counter invariants fail-closed.
     pub fn validate(&self) -> Result<(), String> {
         if !self.radio_active {
             if self.transport_mode.is_some()
@@ -164,6 +248,9 @@ impl ProximitySurfaceView {
                     != 0
             {
                 return Err("inactive proximity view must not carry DTN telemetry".to_owned());
+            }
+            if self.pairing_sheet.is_some() {
+                return Err("inactive proximity view must not carry pairing sheet".to_owned());
             }
             return Ok(());
         }
@@ -184,6 +271,9 @@ impl ProximitySurfaceView {
             .ok_or_else(|| "DTN counter overflow".to_owned())?;
         if self.spool_queued < sum {
             return Err("spool_queued < control + bulk".to_owned());
+        }
+        if let Some(ref sheet) = self.pairing_sheet {
+            sheet.validate()?;
         }
         Ok(())
     }
@@ -211,7 +301,7 @@ impl ProximitySurfaceView {
             hostname_exposure_warning: PROXIMITY_HOSTNAME_EXPOSURE_WARNING.to_owned(),
             controller_power_disclosure: PROXIMITY_CONTROLLER_POWER_DISCLOSURE.to_owned(),
             oversize_fallback_hint: PROXIMITY_OVERSIZE_FALLBACK_HINT.to_owned(),
-            pairing_sheet,
+            pairing_sheet: pairing_sheet.filter(|s| s.validate().is_ok()),
         }
     }
 
@@ -368,10 +458,24 @@ const fn is_bidi_or_invisible(ch: char) -> bool {
 }
 
 fn skip_csi_params(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
-    for c in chars.by_ref() {
-        if ('@'..='~').contains(&c) {
+    while let Some(&c) = chars.peek() {
+        if ('0'..='?').contains(&c) {
+            let _ = chars.next();
+        } else {
             break;
         }
+    }
+    while let Some(&c) = chars.peek() {
+        if ('!'..='/').contains(&c) {
+            let _ = chars.next();
+        } else {
+            break;
+        }
+    }
+    if let Some(&c) = chars.peek()
+        && ('@'..='~').contains(&c)
+    {
+        let _ = chars.next();
     }
 }
 
