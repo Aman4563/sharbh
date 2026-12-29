@@ -56,6 +56,28 @@ pub enum VerifyAction {
     PrReceipt(Box<crate::audit::VerifyPrReceiptArgs>),
     /// Run the preventive assurance gate (`SRX-ASSURE-05..08`) for commit/PR boundaries.
     Gate(Box<VerifyGateArgs>),
+    /// Evaluate 1..=8 isolated experiment worktree arms in parallel via srx-oracle.
+    Experiment {
+        #[arg(long)]
+        db: PathBuf,
+        #[arg(long)]
+        suite: String,
+        /// Repeatable `<arm_id>=<workspace_dir>` candidate arm entries (1..=8).
+        #[arg(long = "arm", required = true)]
+        arms: Vec<String>,
+        #[arg(long)]
+        cmd: String,
+        #[arg(long = "arg", allow_hyphen_values = true)]
+        args: Vec<String>,
+        #[arg(long)]
+        eval_utc: Option<String>,
+        #[arg(long)]
+        timeout_ms: Option<u64>,
+        #[arg(long)]
+        max_output_bytes: Option<u64>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// CLI arguments for `srx verify gate`.
@@ -128,6 +150,13 @@ pub enum RelayAction {
     H3Check {
         #[arg(long)]
         json: bool,
+    },
+    /// Validate FF-003 wildcard HTTPS preview routes fail-closed via srx-relay.
+    PreviewCheck {
+        #[arg(long)]
+        zone: String,
+        #[arg(long = "route")]
+        routes: Vec<String>,
     },
 }
 
@@ -258,6 +287,95 @@ pub fn cmd_index(action: IndexAction) -> Result<ExitCode, String> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_oracle_experiment_args(
+    db: &Path,
+    suite: &str,
+    arms: &[String],
+    cmd: &str,
+    cmd_args: &[String],
+    eval_utc: Option<&str>,
+    timeout_ms: Option<u64>,
+    max_output_bytes: Option<u64>,
+    json: bool,
+) -> Result<Vec<String>, String> {
+    let db_str = validate_cli_path_arg(db, "--db")?;
+    if suite.trim().is_empty() || suite.chars().any(srx_proto::is_invisible_or_control) {
+        return Err("invalid --suite identifier".to_owned());
+    }
+    if arms.is_empty() || arms.len() > 8 {
+        return Err("--arm count must be between 1 and 8".to_owned());
+    }
+    if cmd.trim().is_empty() || cmd.chars().any(srx_proto::is_invisible_or_control) {
+        return Err("invalid --cmd program".to_owned());
+    }
+    let mut out = vec![
+        "experiment".to_owned(),
+        "--db".to_owned(),
+        db_str,
+        "--suite".to_owned(),
+        suite.to_owned(),
+    ];
+    for arm in arms {
+        let Some((arm_id, dir)) = arm.split_once('=') else {
+            return Err(format!("invalid --arm '{arm}': expected <arm_id>=<dir>"));
+        };
+        if arm_id.trim().is_empty() || arm_id.chars().any(srx_proto::is_invisible_or_control) {
+            return Err(format!("invalid --arm id '{arm_id}'"));
+        }
+        let dir_clean = validate_cli_path_arg(Path::new(dir), "--arm dir")?;
+        out.push("--arm".to_owned());
+        out.push(format!("{arm_id}={dir_clean}"));
+    }
+    out.push("--cmd".to_owned());
+    out.push(cmd.to_owned());
+    for a in cmd_args {
+        out.push("--arg".to_owned());
+        out.push(a.clone());
+    }
+    if let Some(ts) = eval_utc {
+        out.push("--eval-utc".to_owned());
+        out.push(ts.to_owned());
+    }
+    if let Some(ms) = timeout_ms {
+        out.push("--timeout-ms".to_owned());
+        out.push(ms.to_string());
+    }
+    if let Some(bytes) = max_output_bytes {
+        out.push("--max-output-bytes".to_owned());
+        out.push(bytes.to_string());
+    }
+    if json {
+        out.push("--json".to_owned());
+    }
+    Ok(out)
+}
+
+fn build_relay_preview_check_args(zone: &str, routes: &[String]) -> Result<Vec<String>, String> {
+    if zone.trim().is_empty()
+        || zone != zone.trim()
+        || zone
+            .chars()
+            .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c))
+    {
+        return Err(format!("invalid --zone '{zone}'"));
+    }
+    if routes.len() > 64 {
+        return Err("too many --route entries (max 64)".to_owned());
+    }
+    let mut out = vec![
+        "serve".to_owned(),
+        "--preview-zone".to_owned(),
+        zone.to_owned(),
+    ];
+    for r in routes {
+        out.push("--preview-route".to_owned());
+        out.push(r.clone());
+    }
+    out.push("--dry-run".to_owned());
+    Ok(out)
+}
+
 pub fn cmd_verify(action: VerifyAction) -> Result<ExitCode, String> {
     match action {
         VerifyAction::Status { state_dir, json } => {
@@ -292,6 +410,30 @@ pub fn cmd_verify(action: VerifyAction) -> Result<ExitCode, String> {
         VerifyAction::Drill(args) => crate::drill::run_verify_drill(*args),
         VerifyAction::PrReceipt(args) => crate::audit::cmd_verify_pr_receipt(*args),
         VerifyAction::Gate(args) => run_verify_gate(*args),
+        VerifyAction::Experiment {
+            db,
+            suite,
+            arms,
+            cmd,
+            args,
+            eval_utc,
+            timeout_ms,
+            max_output_bytes,
+            json,
+        } => {
+            let cli_args = build_oracle_experiment_args(
+                &db,
+                &suite,
+                &arms,
+                &cmd,
+                &args,
+                eval_utc.as_deref(),
+                timeout_ms,
+                max_output_bytes,
+                json,
+            )?;
+            exec_sibling_helper("srx-oracle", &cli_args)
+        }
     }
 }
 
@@ -331,6 +473,10 @@ pub fn cmd_relay(action: RelayAction) -> Result<ExitCode, String> {
             if json {
                 args.push("--json".to_owned());
             }
+            exec_sibling_helper("srx-relay", &args)
+        }
+        RelayAction::PreviewCheck { zone, routes } => {
+            let args = build_relay_preview_check_args(&zone, &routes)?;
             exec_sibling_helper("srx-relay", &args)
         }
     }
@@ -982,5 +1128,67 @@ mod tests {
         })?;
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn oracle_experiment_and_relay_preview_check_arg_builders_validate_bounds() {
+        let exp = build_oracle_experiment_args(
+            Path::new("/tmp/oracle.db"),
+            "suite-1",
+            &["arm-a=/tmp/a".to_owned(), "arm-b=/tmp/b".to_owned()],
+            "/usr/bin/true",
+            &[],
+            None,
+            Some(5_000),
+            None,
+            true,
+        )
+        .unwrap_or_else(|e| panic!("exp args: {e}"));
+        assert_eq!(exp[0], "experiment");
+        assert!(exp.contains(&"--json".to_owned()));
+        assert!(exp.contains(&"arm-a=/tmp/a".to_owned()));
+
+        assert!(
+            build_oracle_experiment_args(
+                Path::new("../oracle.db"),
+                "s",
+                &["a=/tmp/a".to_owned()],
+                "true",
+                &[],
+                None,
+                None,
+                None,
+                false,
+            )
+            .is_err()
+        );
+        let too_many_arms: Vec<String> = (0..9).map(|i| format!("arm-{i}=/tmp/d{i}")).collect();
+        assert!(
+            build_oracle_experiment_args(
+                Path::new("/tmp/oracle.db"),
+                "s",
+                &too_many_arms,
+                "true",
+                &[],
+                None,
+                None,
+                None,
+                false,
+            )
+            .is_err()
+        );
+
+        let prev = build_relay_preview_check_args(
+            "preview.example.com",
+            &["f-0123456789abcdef01234567.preview.example.com=127.0.0.1:4443".to_owned()],
+        )
+        .unwrap_or_else(|e| panic!("prev args: {e}"));
+        assert_eq!(prev[0], "serve");
+        assert_eq!(prev.last().map(String::as_str), Some("--dry-run"));
+
+        let too_many_routes: Vec<String> = (0..65)
+            .map(|i| format!("f-{i:024x}.preview.example.com=127.0.0.1:4443"))
+            .collect();
+        assert!(build_relay_preview_check_args("preview.example.com", &too_many_routes).is_err());
     }
 }

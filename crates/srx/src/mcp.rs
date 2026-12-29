@@ -133,6 +133,18 @@ pub enum McpAction {
         #[arg(long)]
         json: bool,
     },
+    /// Serve the policy-gated first-party app-control MCP server over stdio NDJSON via srx-mcp.
+    AppControl {
+        /// Execution mode (`plan`, `explore`, or `build`; defaults fail-closed to `plan`).
+        #[arg(long, default_value = "plan")]
+        mode: String,
+        /// Egress tier (`airgap`, `lan`, or `internet`; defaults fail-closed to `airgap`).
+        #[arg(long, default_value = "airgap")]
+        egress: String,
+        /// Grant explicit human approval for mutating or privileged app-control tools.
+        #[arg(long)]
+        human_approved: bool,
+    },
     /// Serve opt-in inbound BYO MCP (search_tools, execute_code) over NDJSON stdin/stdout.
     ServePtc {
         /// Caller identifier logged for audit (1..=128 chars, no control/bidi chars).
@@ -509,6 +521,34 @@ fn write_entries_atomic(state_dir: &Path, entries: &[McpServerConfigEntry]) -> R
 }
 
 /// Dispatches `srx mcp` subcommands.
+fn build_app_control_args(
+    mode: &str,
+    egress: &str,
+    human_approved: bool,
+) -> Result<Vec<String>, String> {
+    if !matches!(mode, "plan" | "explore" | "build") {
+        return Err(format!(
+            "invalid --mode '{mode}'; expected plan, explore, or build"
+        ));
+    }
+    if !matches!(egress, "airgap" | "lan" | "internet") {
+        return Err(format!(
+            "invalid --egress '{egress}'; expected airgap, lan, or internet"
+        ));
+    }
+    let mut args = vec![
+        "app-control".to_owned(),
+        "--mode".to_owned(),
+        mode.to_owned(),
+        "--egress".to_owned(),
+        egress.to_owned(),
+    ];
+    if human_approved {
+        args.push("--human-approved".to_owned());
+    }
+    Ok(args)
+}
+
 pub fn cmd_mcp(action: McpAction) -> Result<ExitCode, String> {
     match action {
         McpAction::Status { state_dir, json } => {
@@ -907,6 +947,27 @@ pub fn cmd_mcp(action: McpAction) -> Result<ExitCode, String> {
                 },
             )?;
             Ok(ExitCode::SUCCESS)
+        }
+        McpAction::AppControl {
+            mode,
+            egress,
+            human_approved,
+        } => {
+            let args = build_app_control_args(&mode, &egress, human_approved)?;
+            let bin = srx_sys::resolve_helper_bin("srx-mcp")
+                .ok_or_else(|| "helper binary 'srx-mcp' not found next to srx".to_owned())?;
+            let status = std::process::Command::new(&bin)
+                .args(&args)
+                .status()
+                .map_err(|e| format!("failed to launch 'srx-mcp': {e}"))?;
+            if status.success() {
+                return Ok(ExitCode::SUCCESS);
+            }
+            let code = status
+                .code()
+                .and_then(|c| u8::try_from(c).ok())
+                .unwrap_or(1);
+            Ok(ExitCode::from(code))
         }
         McpAction::Serve {
             caller_id,
@@ -2517,5 +2578,31 @@ mod serve_ptc_tests {
         let m_resp: serde_json::Value = serde_json::from_slice(&mut_out)?;
         assert_eq!(m_resp["result"]["applied"], "write_patch");
         Ok(())
+    }
+
+    #[test]
+    fn build_app_control_args_validates_mode_and_egress() {
+        let ok = build_app_control_args("plan", "airgap", false)
+            .unwrap_or_else(|e| panic!("default args: {e}"));
+        assert_eq!(
+            ok,
+            vec!["app-control", "--mode", "plan", "--egress", "airgap"]
+        );
+
+        let approved = build_app_control_args("build", "lan", true)
+            .unwrap_or_else(|e| panic!("approved args: {e}"));
+        assert_eq!(
+            approved,
+            vec![
+                "app-control",
+                "--mode",
+                "build",
+                "--egress",
+                "lan",
+                "--human-approved"
+            ]
+        );
+        assert!(build_app_control_args("root", "airgap", false).is_err());
+        assert!(build_app_control_args("plan", "public", false).is_err());
     }
 }
