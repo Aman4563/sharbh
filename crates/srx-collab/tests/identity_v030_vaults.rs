@@ -352,6 +352,106 @@ fn vault4_merkle_quarantine_scrub_and_purge_tombstones() -> Result<(), Box<dyn s
             _
         ))
     ));
+
+    // Obfuscated secret patterns inside Vault 4 chunks fail with SecretLeakBlocked.
+    for obfuscated in [
+        "note: S\u{200B}RX-RK1-MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43UOV3HO6DZPI",
+        "key: srx-\u{200D}pqc-sk1:deadbeef",
+    ] {
+        let bad_chunk = HistoryMemoryChunk {
+            chunk_hash: compute_history_chunk_hash(Some(h), obfuscated),
+            merkle_parent: Some(h),
+            scrubbed_utf8: obfuscated.to_owned(),
+            quarantine: MemoryFactQuarantineState::Quarantined,
+        };
+        assert!(
+            matches!(
+                validate_and_scrub_history_chunk(&bad_chunk, &empty, true),
+                Err(IdentityError::Failure(
+                    IdentityFailureCode::SecretLeakBlocked,
+                    _
+                ))
+            ),
+            "expected obfuscated secret rejected for {obfuscated:?}"
+        );
+    }
+
+    // Non-positive purged_ns rejected by both sign and verify.
+    for bad_ts in [0, -1] {
+        assert!(sign_vault_purge_chunk([0x55u8; 32], 1, h, bad_ts, &desk_cert, &desk_sk).is_err());
+        let mut bad_purge = purge.clone();
+        bad_purge.purged_ns = bad_ts;
+        assert!(verify_vault_purge_chunk(&bad_purge, &desk_cert).is_err());
+    }
+
+    // Non-kiosk cert lacking Vault 4 mask cannot sign or verify purge tombstones.
+    let display_sk = SigningKey::from_bytes(&[0x77u8; 32]);
+    let display_cert = DeviceCert {
+        srx_id: [0x55u8; 32],
+        node_id: display_sk.verifying_key().to_bytes(),
+        device_label: "DisplayOnly".to_owned(),
+        surface_kind: SurfaceKind::DesktopGui,
+        vault_mask: VAULT_MASK_DISPLAY,
+        role: SignerRole::Operational,
+        issued_entry_hash: [3u8; 32],
+    };
+    assert!(matches!(
+        sign_vault_purge_chunk([0x55u8; 32], 1, h, 999, &display_cert, &display_sk),
+        Err(IdentityError::InvalidSignature(_))
+    ));
+    let mut forged_purge = sign_vault_purge_chunk(
+        [0x55u8; 32],
+        1,
+        h,
+        999,
+        &DeviceCert {
+            vault_mask: VAULT_MASK_ALL_V030,
+            ..display_cert.clone()
+        },
+        &display_sk,
+    )?;
+    forged_purge.signer_node_id = display_cert.node_id;
+    assert!(matches!(
+        verify_vault_purge_chunk(&forged_purge, &display_cert),
+        Err(IdentityError::InvalidSignature(_))
+    ));
+
+    // verify_vault_writer_sig rejects zero or duplicate recipient_id stanzas.
+    use srx_collab::{sign_vault_header, verify_vault_writer_sig};
+    use srx_proto::{IDENTITY_ENVELOPE_VER_V1, RecipientStanza, VaultEpochHeader, VaultId};
+
+    let mut zero_rec_hdr = VaultEpochHeader {
+        srx_id: [0x55u8; 32],
+        vault_id: VaultId::HistoryMemory,
+        vault_epoch: 1,
+        envelope_ver: IDENTITY_ENVELOPE_VER_V1,
+        writer_node_id: [0u8; 32],
+        writer_sig: [0u8; 64],
+        stanzas: vec![RecipientStanza {
+            recipient_id: [0u8; 32],
+            encap_pk: vec![1u8; 32],
+            wrapped_dek: vec![2u8; 60],
+        }],
+    };
+    sign_vault_header(&mut zero_rec_hdr, &desk_sk);
+    assert!(verify_vault_writer_sig(&zero_rec_hdr, &desk_cert).is_err());
+
+    let mut dup_rec_hdr = zero_rec_hdr;
+    dup_rec_hdr.stanzas = vec![
+        RecipientStanza {
+            recipient_id: [0xAA; 32],
+            encap_pk: vec![1u8; 32],
+            wrapped_dek: vec![2u8; 60],
+        },
+        RecipientStanza {
+            recipient_id: [0xAA; 32],
+            encap_pk: vec![3u8; 32],
+            wrapped_dek: vec![4u8; 60],
+        },
+    ];
+    sign_vault_header(&mut dup_rec_hdr, &desk_sk);
+    assert!(verify_vault_writer_sig(&dup_rec_hdr, &desk_cert).is_err());
+
     Ok(())
 }
 

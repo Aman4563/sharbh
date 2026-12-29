@@ -936,6 +936,19 @@ pub fn verify_vault_writer_sig(
             header.stanzas.len()
         )));
     }
+    let mut seen_recipients = BTreeSet::new();
+    for stanza in &header.stanzas {
+        if stanza.recipient_id == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "VaultEpochHeader stanza recipient_id must not be all-zero".to_owned(),
+            ));
+        }
+        if !seen_recipients.insert(stanza.recipient_id) {
+            return Err(IdentityError::InvalidInput(
+                "VaultEpochHeader contains duplicate recipient_id stanza".to_owned(),
+            ));
+        }
+    }
     if cert.srx_id != header.srx_id || cert.node_id != header.writer_node_id {
         return Err(IdentityError::InvalidSignature(
             "writer DeviceCert does not match VaultEpochHeader".to_owned(),
@@ -1268,6 +1281,12 @@ pub fn validate_and_scrub_history_chunk(
             "Vault 4 chunk hash is tombstoned by VaultPurgeChunk".to_owned(),
         ));
     }
+    if chunk.scrubbed_utf8.len() > MAX_VAULT_SNAPSHOT_BYTES {
+        return Err(IdentityError::InvalidInput(format!(
+            "Vault 4 chunk size {} exceeds {MAX_VAULT_SNAPSHOT_BYTES}",
+            chunk.scrubbed_utf8.len()
+        )));
+    }
     let expected_hash = compute_history_chunk_hash(chunk.merkle_parent, &chunk.scrubbed_utf8);
     if expected_hash.ct_eq(&chunk.chunk_hash).unwrap_u8() != 1 {
         return Err(IdentityError::InvalidInput(
@@ -1287,6 +1306,20 @@ pub fn validate_and_scrub_history_chunk(
         return Err(IdentityError::Failure(
             IdentityFailureCode::SecretLeakBlocked,
             "Vault 4 chunk contains unredacted secret pattern".to_owned(),
+        ));
+    }
+    let stripped: String = chunk
+        .scrubbed_utf8
+        .chars()
+        .filter(|c| !srx_proto::is_invisible_or_control(*c))
+        .collect();
+    if matches!(
+        matcher.scan(stripped.as_bytes()),
+        ScrubStatus::SecretFound { .. }
+    ) {
+        return Err(IdentityError::Failure(
+            IdentityFailureCode::SecretLeakBlocked,
+            "Vault 4 chunk contains obfuscated secret pattern".to_owned(),
         ));
     }
     #[cfg(feature = "vault-history-scrub")]
@@ -1335,6 +1368,16 @@ pub fn sign_vault_purge_chunk(
             "VaultPurgeChunk requires non-zero srx_id, chunk_hash, and vault_epoch".to_owned(),
         ));
     }
+    if purged_ns <= 0 {
+        return Err(IdentityError::InvalidInput(
+            "VaultPurgeChunk requires positive purged_ns".to_owned(),
+        ));
+    }
+    if signer_cert.vault_mask & srx_proto::VaultId::HistoryMemory.mask_bit() == 0 {
+        return Err(IdentityError::InvalidSignature(
+            "signer DeviceCert lacks permission for Vault 4 HistoryMemory".to_owned(),
+        ));
+    }
     let signer_node_id = signer_sk.verifying_key().to_bytes();
     if signer_cert.srx_id != srx_id || signer_cert.node_id != signer_node_id {
         return Err(IdentityError::InvalidSignature(
@@ -1368,6 +1411,16 @@ pub fn verify_vault_purge_chunk(
     if purge.srx_id == [0u8; 32] || purge.chunk_hash == [0u8; 32] || purge.vault_epoch == 0 {
         return Err(IdentityError::InvalidInput(
             "VaultPurgeChunk requires non-zero srx_id, chunk_hash, and vault_epoch".to_owned(),
+        ));
+    }
+    if purge.purged_ns <= 0 {
+        return Err(IdentityError::InvalidInput(
+            "VaultPurgeChunk requires positive purged_ns".to_owned(),
+        ));
+    }
+    if signer_cert.vault_mask & srx_proto::VaultId::HistoryMemory.mask_bit() == 0 {
+        return Err(IdentityError::InvalidSignature(
+            "signer DeviceCert lacks permission for Vault 4 HistoryMemory".to_owned(),
         ));
     }
     if signer_cert.srx_id != purge.srx_id || signer_cert.node_id != purge.signer_node_id {
