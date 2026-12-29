@@ -1135,6 +1135,36 @@ impl WebEditorIsland {
         Ok(count)
     }
 
+    /// Inverts all non-empty selected character spans across the active buffer.
+    pub fn invert_selection(&mut self) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .invert_selection(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Expands every selection to its enclosing contiguous paragraph.
+    pub fn expand_selection_to_paragraph(&mut self) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .expand_selection_to_paragraph(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Replaces each selection in ascending order with `start + i * step`.
+    pub fn insert_sequence(&mut self, start: i64, step: i64) -> Result<bool, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_insert_sequence_edits(&self.session.buffer, start, step)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_cursor_edits("editor.insert_sequence", edits, after, false)?;
+        Ok(true)
+    }
+
     /// Undoes the active transaction.
     pub fn undo(&mut self) -> Result<bool, WebError> {
         let changed = self
@@ -1936,6 +1966,26 @@ mod issue_1291_tests {
         assert!(island.toggle_bookmark(2));
         assert_eq!(island.select_all_bookmarks(), 2);
         assert_eq!(island.column_box_select(0, 1, 0, 4)?, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn wave5q_web_editor_island_invert_paragraph_sequence_and_ci_sort()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut island = WebEditorIsland::open_text("q.rs", "banana\nApple\ncherry\n\npara two\n");
+        set_cursors(&mut island, vec![sel(2, 2)]);
+        assert!(island.expand_selection_to_paragraph()?);
+        assert_eq!(anchors_and_heads(&island), vec![(0, 20)]);
+        assert!(island.invert_selection()?);
+        assert_eq!(anchors_and_heads(&island), vec![(20, 30)]);
+        set_cursors(&mut island, vec![sel(0, 20)]);
+        island.sort_lines(LinePermuteOp::SortAscIgnoreCase)?;
+        assert_eq!(island.text(), "\nApple\nbanana\ncherry\npara two\n");
+
+        let mut seq = WebEditorIsland::open_text("n.txt", "a\nb\nc\n");
+        set_cursors(&mut seq, vec![sel(0, 0), sel(2, 2), sel(4, 4)]);
+        assert!(seq.insert_sequence(1, 1)?);
+        assert_eq!(seq.text(), "1a\n2b\n3c\n");
         Ok(())
     }
 }

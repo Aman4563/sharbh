@@ -90,6 +90,9 @@ pub const CMD_EXPAND_SELECTION_TO_QUOTES: u32 = 38;
 pub const CMD_DELETE_WORD: u32 = 39;
 pub const CMD_EXTRACT_FIND_TARGET: u32 = 40;
 pub const CMD_SELECT_ALL_BOOKMARKS: u32 = 41;
+pub const CMD_INVERT_SELECTION: u32 = 42;
+pub const CMD_EXPAND_SELECTION_TO_PARAGRAPH: u32 = 43;
+pub const CMD_INSERT_SEQUENCE: u32 = 44;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1354,7 +1357,8 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     0 => LinePermuteOp::SortAsc,
                     1 => LinePermuteOp::SortDesc,
                     2 => LinePermuteOp::Reverse,
-                    _ => LinePermuteOp::Unique,
+                    3 => LinePermuteOp::Unique,
+                    _ => LinePermuteOp::SortAscIgnoreCase,
                 };
                 island
                     .sort_lines(op)
@@ -1482,6 +1486,27 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                 host.last_count = u32::try_from(island.select_all_bookmarks()).unwrap_or(u32::MAX);
                 Ok(None)
             }
+            CMD_INVERT_SELECTION => island
+                .invert_selection()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_EXPAND_SELECTION_TO_PARAGRAPH => island
+                .expand_selection_to_paragraph()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_INSERT_SEQUENCE => island
+                .insert_sequence(i64::from(arg), 1)
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
             _ => return RC_OUT_OF_RANGE,
         };
         match res {
@@ -2083,6 +2108,24 @@ mod tests {
             RC_OK
         );
         assert_eq!(srx_web_editor_last_count(), 2);
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave5q_wasm_abi_invert_paragraph_sequence_and_ci_sort() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let src = b"main.rsbanana\nApple\ncherry\n\npara two\n";
+        assert_eq!(wasm_abi_write_input(src), RC_OK);
+        assert_eq!(srx_web_editor_open(7, (src.len() - 7) as u32), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_EXPAND_SELECTION_TO_PARAGRAPH, 0),
+            RC_OK
+        );
+        assert_eq!(srx_web_editor_last_count(), 1);
+        assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, 4), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_INVERT_SELECTION, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_INSERT_SEQUENCE, 1), RC_OK);
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

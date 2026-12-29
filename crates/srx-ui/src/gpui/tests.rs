@@ -9849,3 +9849,188 @@ fn workbench_wave6_terminal_focus_return_cas_spill_and_approval_popover() {
     assert!(!view.approval_beacon_popover_open);
     assert!(view.approval_capsule_open);
 }
+
+#[test]
+fn gpui_sublime_wave5q_tab_index_cleanup_invert_paragraph_numbers_and_ci_sort()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5q-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(
+        dir.join("src/one.rs"),
+        "banana\nApple\ncherry\n\npara two\n",
+    )?;
+    std::fs::write(dir.join("src/two.rs"), "a\nb\nc\n")?;
+    std::fs::write(dir.join("src/three.rs"), "pub fn three() {}\n")?;
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.open_workspace_file("src/one.rs")?;
+    view.open_workspace_file("src/two.rs")?;
+    view.open_workspace_file("src/three.rs")?;
+    assert_eq!(view.open_tabs.len(), 3);
+
+    // 1. Primary+1, Primary+2, Primary+9 tab switching.
+    assert!(view.handle_key_input_full("1", None, true, false, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
+        Some("src/one.rs")
+    );
+    assert!(view.handle_key_input_full("2", None, true, false, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
+        Some("src/two.rs")
+    );
+    assert!(view.handle_key_input_full("9", None, true, false, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.as_str()),
+        Some("src/three.rs")
+    );
+
+    // 2. Close tabs to the right & reopen via Primary+Shift+T.
+    assert!(view.handle_key_input_full("1", None, true, false, false, false));
+    assert_eq!(view.close_tabs_to_right(), 2);
+    assert_eq!(view.open_tabs, vec!["src/one.rs"]);
+    assert!(view.handle_key_input_full("t", None, true, false, true, false));
+    assert_eq!(view.open_tabs.len(), 2);
+
+    // 3. Close unmodified tabs keeps dirty tab open.
+    view.open_workspace_file("src/one.rs")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.dirty = true;
+    }
+    view.workspace.sync_active_doc_into_map();
+    assert_eq!(view.close_unmodified_tabs(), 1);
+    assert_eq!(view.open_tabs, vec!["src/one.rs"]);
+
+    // 4. Paragraph expansion, invert selection, CI sort, descending sort.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(2),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(
+        view.execute_palette_action("editor: expand selection to paragraph")
+            .is_ok()
+    );
+    let doc_ref = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .ok_or("missing active doc")?;
+    let (ps, pe) = doc_ref.cursors.selections[0].ordered();
+    assert_eq!(
+        doc_ref
+            .buffer
+            .slice_utf8(doc_ref.buffer.char_to_byte(ps)?..doc_ref.buffer.char_to_byte(pe)?)?,
+        "banana\nApple\ncherry\n"
+    );
+
+    assert!(
+        view.execute_palette_action("editor: invert selection")
+            .is_ok()
+    );
+    let doc_ref = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .ok_or("missing active doc")?;
+    let (is, ie) = doc_ref.cursors.selections[0].ordered();
+    assert_eq!(
+        doc_ref
+            .buffer
+            .slice_utf8(doc_ref.buffer.char_to_byte(is)?..doc_ref.buffer.char_to_byte(ie)?)?,
+        "\npara two\n"
+    );
+
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(0),
+            head: srx_proto::CharOffset(20),
+            preferred_col: None,
+        });
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(
+        view.execute_palette_action("editor: sort lines case insensitive")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("Apple\n")
+    );
+    assert!(
+        view.execute_palette_action("editor: sort lines descending")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("cherry\n")
+    );
+
+    // 5. Insert sequential numbers across multi-cursor carets.
+    view.open_workspace_file("src/two.rs")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        let mut c = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(0),
+        ));
+        c.add_cursor(srx_editor::CursorSelection::caret(srx_proto::CharOffset(2)));
+        c.add_cursor(srx_editor::CursorSelection::caret(srx_proto::CharOffset(4)));
+        doc.cursors = c;
+    }
+    assert!(
+        view.execute_palette_action("editor: insert line numbers")
+            .is_ok()
+    );
+    let doc_ref = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .ok_or("missing active doc")?;
+    assert_eq!(
+        doc_ref
+            .buffer
+            .slice_utf8(srx_editor::ByteOffset(0)..doc_ref.buffer.len_bytes())?,
+        "1a\n2b\n3c\n"
+    );
+
+    // 6. TV kiosk blocks insert_sequence.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/two.rs")?;
+    assert!(matches!(
+        kiosk.insert_sequence(1, 1),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

@@ -584,6 +584,17 @@ impl SharbhDesktopView {
                     }
                     return true;
                 }
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+                    if !shift && !alt && self.active_input != InputTarget::TerminalLive =>
+                {
+                    let idx = lower_key
+                        .bytes()
+                        .next()
+                        .map_or(0, |b| usize::from(b.saturating_sub(b'1')));
+                    let res = self.select_tab_by_index(idx).map(|_| ());
+                    self.apply_action_status(res);
+                    return true;
+                }
                 _ => {}
             }
         }

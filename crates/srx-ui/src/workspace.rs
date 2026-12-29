@@ -1935,6 +1935,57 @@ impl EditorDocument {
         changed
     }
 
+    /// Inverts all non-empty selected character spans across the active buffer.
+    pub fn invert_selection(&mut self) -> Result<bool, SurfaceError> {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let changed = self
+            .cursors
+            .invert_selection(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        Ok(changed)
+    }
+
+    /// Expands every selection to its enclosing contiguous paragraph.
+    pub fn expand_selection_to_paragraph(&mut self) -> Result<bool, SurfaceError> {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let changed = self
+            .cursors
+            .expand_selection_to_paragraph(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        Ok(changed)
+    }
+
+    /// Replaces each selection in ascending order with `start + i * step`.
+    pub fn insert_sequence(
+        &mut self,
+        start: i64,
+        step: i64,
+        kiosk_tv: bool,
+    ) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_insert_sequence_edits(&self.buffer, start, step)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_cursor_edit_batch("editor.insert_sequence", edits, after)?;
+        Ok(true)
+    }
+
     /// Transforms case across all selections (or word under each empty caret).
     pub fn transform_case(
         &mut self,

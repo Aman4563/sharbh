@@ -319,6 +319,17 @@ impl SharbhDesktopView {
             ("Editor: Use Selection for Replace", "Cmd+Shift+E", "search"),
             ("Editor: Quick Find Under Cursor", "Cmd+Alt+G", "search"),
             ("Editor: Select All Bookmarks", "Alt+F2", "layers"),
+            ("Editor: Invert Selection", "Sublime", "code"),
+            ("Editor: Expand Selection to Paragraph", "Sublime", "list"),
+            (
+                "Editor: Insert Sequential Numbers (1..N)",
+                "Sublime",
+                "list",
+            ),
+            ("Editor: Sort Lines (Case Insensitive)", "Sublime", "list"),
+            ("Editor: Sort Lines Descending", "Sublime", "list"),
+            ("Editor: Close Tabs to the Right", "Tab", "x"),
+            ("Editor: Close Unmodified Tabs", "Tab", "x"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1203,6 +1214,34 @@ impl SharbhDesktopView {
             }
             "Editor: Select All Bookmarks" => {
                 let res = self.execute_palette_action("editor: select all bookmarks");
+                self.apply_action_status(res);
+            }
+            "Editor: Invert Selection" => {
+                let res = self.execute_palette_action("editor: invert selection");
+                self.apply_action_status(res);
+            }
+            "Editor: Expand Selection to Paragraph" => {
+                let res = self.execute_palette_action("editor: expand selection to paragraph");
+                self.apply_action_status(res);
+            }
+            "Editor: Insert Sequential Numbers (1..N)" => {
+                let res = self.execute_palette_action("editor: insert line numbers");
+                self.apply_action_status(res);
+            }
+            "Editor: Sort Lines (Case Insensitive)" => {
+                let res = self.execute_palette_action("editor: sort lines case insensitive");
+                self.apply_action_status(res);
+            }
+            "Editor: Sort Lines Descending" => {
+                let res = self.execute_palette_action("editor: sort lines descending");
+                self.apply_action_status(res);
+            }
+            "Editor: Close Tabs to the Right" => {
+                let res = self.execute_palette_action("editor: close tabs to right");
+                self.apply_action_status(res);
+            }
+            "Editor: Close Unmodified Tabs" => {
+                let res = self.execute_palette_action("editor: close unmodified tabs");
                 self.apply_action_status(res);
             }
             "Editor: Add Cursor Above" => {
@@ -2467,6 +2506,27 @@ impl SharbhDesktopView {
             }
             "editor: use selection for find" => {
                 let _ = self.use_selection_for_find()?;
+            }
+            "editor: invert selection" => {
+                let _ = self.invert_selection()?;
+            }
+            "editor: expand selection to paragraph" => {
+                let _ = self.expand_selection_to_paragraph()?;
+            }
+            "editor: insert line numbers" => {
+                let _ = self.insert_sequence(1, 1)?;
+            }
+            "editor: sort lines case insensitive" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortAscIgnoreCase)?;
+            }
+            "editor: sort lines descending" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortDesc)?;
+            }
+            "editor: close tabs to right" => {
+                let _ = self.close_tabs_to_right();
+            }
+            "editor: close unmodified tabs" => {
+                let _ = self.close_unmodified_tabs();
             }
             "editor: use selection for replace" => {
                 let _ = self.use_selection_for_replace()?;

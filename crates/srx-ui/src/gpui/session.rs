@@ -532,6 +532,77 @@ impl SharbhDesktopView {
         count
     }
 
+    /// Switches to the 0-based tab slot (`Primary+1`..`Primary+9`; slot 8 targets the last tab).
+    pub fn select_tab_by_index(&mut self, index: usize) -> Result<Option<String>, SurfaceError> {
+        if self.open_tabs.is_empty() {
+            return Ok(None);
+        }
+        let target_idx = if index == 8 && self.open_tabs.len() < 9 {
+            self.open_tabs.len() - 1
+        } else {
+            index
+        };
+        let Some(rel) = self.open_tabs.get(target_idx).cloned() else {
+            return Ok(None);
+        };
+        self.open_workspace_file(&rel)?;
+        self.status_message = format!("Switched to tab {}: {rel}.", target_idx + 1);
+        Ok(Some(rel))
+    }
+
+    /// Closes every tab strictly to the right of the active tab in `open_tabs`.
+    pub fn close_tabs_to_right(&mut self) -> usize {
+        let Some(active) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone())
+        else {
+            return 0;
+        };
+        let Some(pos) = self.open_tabs.iter().position(|p| p == &active) else {
+            return 0;
+        };
+        let to_close: Vec<String> = self.open_tabs.iter().skip(pos + 1).cloned().collect();
+        let count = to_close.len();
+        for rel in to_close {
+            self.close_editor_tab(&rel);
+        }
+        self.status_message = format!("Closed {count} tab(s) to the right.");
+        count
+    }
+
+    /// Closes every unmodified (clean) open tab while keeping dirty tabs open.
+    pub fn close_unmodified_tabs(&mut self) -> usize {
+        let active_dirty = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| (d.rel_path.as_str(), d.dirty));
+        let to_close: Vec<String> = self
+            .open_tabs
+            .iter()
+            .filter(|rel| {
+                if let Some((active_rel, dirty)) = active_dirty
+                    && active_rel == rel.as_str()
+                {
+                    return !dirty;
+                }
+                self.workspace
+                    .open_docs
+                    .get(rel.as_str())
+                    .is_some_and(|d| !d.dirty)
+            })
+            .cloned()
+            .collect();
+        let count = to_close.len();
+        for rel in to_close {
+            self.close_editor_tab(&rel);
+        }
+        self.status_message = format!("Closed {count} unmodified tab(s).");
+        count
+    }
+
     /// Moves the active tab left (`delta < 0`) or right (`delta > 0`) in `open_tabs`.
     pub fn move_active_tab(&mut self, delta: isize) -> bool {
         if self.open_tabs.len() <= 1 || delta == 0 {

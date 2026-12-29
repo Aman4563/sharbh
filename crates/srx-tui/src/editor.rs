@@ -732,6 +732,43 @@ impl TuiEditorState {
             .unwrap_or(false)
     }
 
+    /// Inverts all non-empty selected character spans across the active buffer.
+    pub fn invert_selection(&mut self) -> bool {
+        self.session
+            .cursors
+            .invert_selection(&self.session.buffer)
+            .unwrap_or(false)
+    }
+
+    /// Expands every selection to its enclosing contiguous paragraph.
+    pub fn expand_selection_to_paragraph(&mut self) -> bool {
+        self.session
+            .cursors
+            .expand_selection_to_paragraph(&self.session.buffer)
+            .unwrap_or(false)
+    }
+
+    /// Replaces each selection in ascending order with `start + i * step`.
+    pub fn insert_sequence(&mut self, start: i64, step: i64) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Sequence numbering blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_insert_sequence_edits(&self.session.buffer, start, step)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_line_op_edits("editor.insert_sequence", edits, after)?;
+        Ok(true)
+    }
+
     /// Expands every selection to the innermost enclosing matching quote pair.
     pub fn expand_selection_to_quotes(&mut self) -> bool {
         self.session
@@ -2079,6 +2116,23 @@ impl TuiEditorState {
             "editor.select_all_bookmarks" => {
                 let _ = self.select_all_bookmarks();
             }
+            "editor.invert_selection" => {
+                let _ = self.invert_selection();
+            }
+            "editor.expand_selection_to_paragraph" => {
+                let _ = self.expand_selection_to_paragraph();
+            }
+            "editor.insert_line_numbers" => {
+                let _ = self.insert_sequence(1, 1)?;
+            }
+            "editor.sort_lines_case_insensitive" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortAscIgnoreCase)?;
+            }
+            "editor.close_tabs_to_right"
+            | "editor.close_unmodified_tabs"
+            | "editor.select_tab_1" => {
+                self.status_message = format!("Requested {cmd_id}.");
+            }
             _ => return Ok(None),
         }
         Ok(Some(cmd_id))
@@ -2797,6 +2851,38 @@ ensure_newline_at_eof_on_save = true
         assert!(ed.toggle_bookmark(2));
         assert_eq!(ed.select_all_bookmarks(), 2);
         assert_eq!(ed.column_box_select(0, 1, 0, 4)?, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5q_invert_paragraph_numbers_and_ci_sort() -> Result<(), TuiError> {
+        let mut ed = TuiEditorState::open_text("main.rs", "banana\nApple\ncherry\n\npara two\n");
+        ed.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        assert!(ed.expand_selection_to_paragraph());
+        assert_eq!(
+            ed.session.cursors.selections[0].ordered(),
+            (CharOffset(0), CharOffset(20))
+        );
+        assert!(ed.invert_selection());
+        assert_eq!(
+            ed.session.cursors.selections[0].ordered(),
+            (CharOffset(20), CharOffset(30))
+        );
+        ed.session.cursors = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(20),
+            preferred_col: None,
+        });
+        ed.sort_lines(srx_editor::LinePermuteOp::SortAscIgnoreCase)?;
+        assert!(ed.text().starts_with("Apple\nbanana\ncherry\n"));
+
+        let mut seq = TuiEditorState::open_text("n.txt", "a\nb\nc\n");
+        let mut c = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        c.add_cursor(CursorSelection::caret(CharOffset(2)));
+        c.add_cursor(CursorSelection::caret(CharOffset(4)));
+        seq.session.cursors = c;
+        assert!(seq.insert_sequence(1, 1)?);
+        assert_eq!(seq.text(), "1a\n2b\n3c\n");
         Ok(())
     }
 }

@@ -645,6 +645,9 @@ impl SharbhDesktopView {
         self.status_message = match op {
             srx_editor::LinePermuteOp::SortAsc => "Sorted lines ascending.".to_owned(),
             srx_editor::LinePermuteOp::SortDesc => "Sorted lines descending.".to_owned(),
+            srx_editor::LinePermuteOp::SortAscIgnoreCase => {
+                "Sorted lines (case insensitive).".to_owned()
+            }
             srx_editor::LinePermuteOp::Reverse => "Reversed lines.".to_owned(),
             srx_editor::LinePermuteOp::Unique => "Removed duplicate lines.".to_owned(),
         };
@@ -1196,6 +1199,34 @@ impl SharbhDesktopView {
             }
             "editor.select_all_bookmarks" => {
                 let _ = self.select_all_bookmarks()?;
+                Ok(true)
+            }
+            "editor.invert_selection" => {
+                let _ = self.invert_selection()?;
+                Ok(true)
+            }
+            "editor.expand_selection_to_paragraph" => {
+                let _ = self.expand_selection_to_paragraph()?;
+                Ok(true)
+            }
+            "editor.insert_line_numbers" => {
+                let _ = self.insert_sequence(1, 1)?;
+                Ok(true)
+            }
+            "editor.sort_lines_case_insensitive" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortAscIgnoreCase)?;
+                Ok(true)
+            }
+            "editor.close_tabs_to_right" => {
+                let _ = self.close_tabs_to_right();
+                Ok(true)
+            }
+            "editor.close_unmodified_tabs" => {
+                let _ = self.close_unmodified_tabs();
+                Ok(true)
+            }
+            "editor.select_tab_1" => {
+                let _ = self.select_tab_by_index(0)?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -3527,5 +3558,45 @@ impl SharbhDesktopView {
         self.workspace.sync_active_doc_into_map();
         self.status_message = format!("Column box selected {count} line(s).");
         Ok(count)
+    }
+
+    /// Inverts all non-empty selected character spans across the active buffer.
+    pub fn invert_selection(&mut self) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(false);
+        };
+        let changed = doc.invert_selection()?;
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = "Inverted selection.".to_owned();
+        Ok(changed)
+    }
+
+    /// Expands every selection to its enclosing contiguous paragraph.
+    pub fn expand_selection_to_paragraph(&mut self) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(false);
+        };
+        let changed = doc.expand_selection_to_paragraph()?;
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = "Expanded selection to paragraph.".to_owned();
+        Ok(changed)
+    }
+
+    /// Replaces each selection in ascending order with `start + i * step`.
+    pub fn insert_sequence(&mut self, start: i64, step: i64) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let c = doc.insert_sequence(start, step, kiosk)?;
+            if c {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            c
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = "Inserted sequential numbers.".to_owned();
+        Ok(changed)
     }
 }
