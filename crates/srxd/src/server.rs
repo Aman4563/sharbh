@@ -2072,6 +2072,7 @@ async fn run_sync_rpc(
             let code = match err {
                 DaemonError::UnauthorizedPlane(_) => "unauthorized_plane",
                 DaemonError::BadRequest(_) => "bad_request",
+                DaemonError::ReviewQueuePaused { .. } => "review_queue_paused",
                 _ => "rpc_error",
             };
             send_err(out_tx, proto_ver, kind, orig_req_id, code, &err.to_string()).await;

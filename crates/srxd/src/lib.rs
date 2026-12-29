@@ -1079,6 +1079,12 @@ pub enum DaemonError {
     BadRequest(String),
     #[error("unauthorized plane for command {0:#06x}")]
     UnauthorizedPlane(u16),
+    #[error("ReviewQueuePaused: repo {repo_id} has {pending}/{max} pending human reviews")]
+    ReviewQueuePaused {
+        repo_id: String,
+        pending: u32,
+        max: u32,
+    },
 }
 
 /// Maximum number of resident liveness cache entries in `srxd` (`SRX-ASSURE-08`).
@@ -2268,6 +2274,14 @@ impl DaemonRuntime {
         });
         Ok(self.org_status_from_row(&fallback, now_ns))
     }
+
+    /// Capability tokens advertised inside `EXT_TAG_CAP_EXT_V2` (`ADR-0040`, `RFC-A`).
+    pub const DAEMON_EXT_CAPS_V2: &[&str] = &[
+        "review_v1",
+        "sdlc_v1",
+        "eval_wasm_v1",
+        srx_proto::EXT_CAP_REVIEW_PROOF_V1,
+    ];
 
     /// Capability bits currently implemented by `srxd`.
     ///
@@ -5026,6 +5040,26 @@ impl DaemonRuntime {
                 }
                 let req: srx_proto::ConflictCheckReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_review_conflicts_check(&req)?)
+            }
+            rpc_kind::CMD_REVIEW_PROOF_GET => {
+                let req: srx_proto::ReviewProofGetReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_review_proof_get(plane, &req)?)
+            }
+            rpc_kind::CMD_REVIEW_DECIDE => {
+                let req: srx_proto::ReviewDecideReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_review_decide(plane, "operator", &req)?)
+            }
+            rpc_kind::CMD_REVIEW_FREEZE_AUTOCLEAR => {
+                let req: srx_proto::ReviewFreezeReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_review_freeze_autoclear(plane, "operator", &req)?)
+            }
+            rpc_kind::CMD_REVIEW_QUEUE_STATUS => {
+                let req: crate::review::ReviewQueueStatusReq = if env.body_bytes.is_empty() {
+                    crate::review::ReviewQueueStatusReq::default()
+                } else {
+                    decode_json(&env.body_bytes)?
+                };
+                encode_json(&self.handle_review_queue_status(plane, &req)?)
             }
             rpc_kind::CMD_RECEIPT_FETCH => {
                 if plane == SocketPlane::Worker {

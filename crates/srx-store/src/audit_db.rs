@@ -12,8 +12,9 @@ use sha2::{Digest, Sha256};
 use srx_kernel::{
     AuditCategory, AuditEvent, AuditLedger, AuditOutboxEntry, BreakerConfig, BreakerKind,
     BreakerLedger, BreakerState, BreakerStatus, CampaignId, ChangeId, Generation, KernelError,
-    MicroUsd, OutboxSeq, Sha256Digest, SwarmComputeReceiptInput, SwarmVerifyReceiptInput, TaskId,
-    WorkerId, canonicalize_json_str, to_jcs,
+    LinearSecretMatcher, MicroUsd, OutboxSeq, SecretMatcher, Sha256Digest,
+    SwarmComputeReceiptInput, SwarmVerifyReceiptInput, TaskId, WorkerId, canonicalize_json_str,
+    to_jcs,
 };
 use std::path::Path;
 use std::sync::Mutex;
@@ -1295,6 +1296,78 @@ impl AuditStore {
         tx.commit()
             .map_err(|e| KernelError::Storage(format!("commit attestation tx: {e}")))?;
         Ok((seq, Sha256Digest(row_hash)))
+    }
+
+    /// Records one `SystemicFaultStreak` (`Open`) escape fault linked to an `AutoVerified` review.
+    pub fn record_review_escape_fault(
+        &self,
+        scope_id: &str,
+        review_id: &[u8; 16],
+        severity: &str,
+        reason: &str,
+        now_ns: i64,
+    ) -> Result<BreakerState, KernelError> {
+        require_clean_text("scope_id", scope_id)?;
+        if !scope_id.starts_with("autoclear:") || scope_id.len() > 128 {
+            return Err(KernelError::Storage(
+                "scope_id must start with 'autoclear:' and be <= 128 bytes".to_owned(),
+            ));
+        }
+        if !matches!(severity, "P0" | "P1") {
+            return Err(KernelError::Storage(
+                "escape fault severity must be P0 or P1".to_owned(),
+            ));
+        }
+        require_clean_text("reason", reason)?;
+        if reason.trim().is_empty() {
+            return Err(KernelError::Storage(
+                "escape fault reason must be non-empty".to_owned(),
+            ));
+        }
+        let scrubbed = LinearSecretMatcher::default().redact(reason).0;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin review_escape_fault tx: {e}")))?;
+        let (_, prev_val, prev_samples) =
+            Self::latest_breaker(&tx, scope_id, BreakerKind::SystemicFaultStreak)?
+                .unwrap_or((BreakerStatus::Closed, 0.0, 0));
+        let next = prev_val + 1.0;
+        let state = Self::append_breaker_event(
+            &tx,
+            scope_id,
+            BreakerKind::SystemicFaultStreak,
+            BreakerStatus::Open,
+            next,
+            1.0,
+            prev_samples + 1,
+            json!({
+                "review_id": Uuid::from_bytes(*review_id).to_string(),
+                "severity": severity,
+                "reason": scrubbed,
+            }),
+            now_ns,
+        )?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit review_escape_fault tx: {e}")))?;
+        Ok(state)
+    }
+
+    /// Counts open `SystemicFaultStreak` escape events recorded for `scope_id`.
+    pub fn count_review_escape_faults(&self, scope_id: &str) -> Result<u64, KernelError> {
+        require_clean_text("scope_id", scope_id)?;
+        let conn = self.lock()?;
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM breaker_events
+                 WHERE scope_id = ?1
+                   AND kind = 'SystemicFaultStreak'
+                   AND status = 'Open'",
+                params![scope_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| KernelError::Storage(format!("count_review_escape_faults: {e}")))?;
+        Ok(count.max(0) as u64)
     }
 
     /// Appends one hash-chained row into `tombstones`.

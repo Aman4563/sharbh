@@ -11328,7 +11328,16 @@ impl KernelStore {
                 "CAS mismatch: autoclear policy_epoch changed".to_owned(),
             ));
         }
-        if current.tier != expected_tier {
+        let expired_accept_risk = current.disposition.as_deref() == Some("AcceptRisk")
+            && current.expires_ns.is_some_and(|exp| exp <= now_ns);
+        let effective_tier = if expired_accept_risk
+            || (snap.effective_frozen && current.tier == ReviewTier::AutoVerified)
+        {
+            ReviewTier::WalkthroughRequired
+        } else {
+            current.tier
+        };
+        if effective_tier != expected_tier {
             return Err(KernelError::Storage(
                 "CAS mismatch: review tier changed".to_owned(),
             ));
@@ -11363,7 +11372,7 @@ impl KernelStore {
         tx.execute(
             "UPDATE review_unit_proofs
              SET disposition = ?1, disposition_reason = ?2, expires_ns = ?3,
-                 actor_id = ?4, audit_event_id = ?5, updated_ns = ?6
+                 actor_id = ?4, audit_event_id = ?5, updated_ns = ?6, tier = ?8
              WHERE review_id = ?7",
             params![
                 disposition.as_str(),
@@ -11373,6 +11382,7 @@ impl KernelStore {
                 event_id.as_bytes().as_slice(),
                 now_ns,
                 review_id.as_slice(),
+                effective_tier.as_str(),
             ],
         )
         .map_err(|e| KernelError::Storage(format!("update review_unit_proof disposition: {e}")))?;
@@ -11386,7 +11396,7 @@ impl KernelStore {
             review_id: Some(Uuid::from_bytes(*review_id).to_string()),
             scope_id: repo_scope,
             action: "decide".to_owned(),
-            tier: Some(current.tier.as_str().to_owned()),
+            tier: Some(effective_tier.as_str().to_owned()),
             disposition: Some(disposition.as_str().to_owned()),
             reason: disp_reason,
             global_epoch: snap.global_epoch,
@@ -11477,6 +11487,28 @@ impl KernelStore {
                 KernelError::Storage(format!("release_expired_review_proof_cas_pins: {e}"))
             })?;
         Ok(deleted)
+    }
+
+    /// Returns all distinct 32-byte digests currently pinned in `cas_pins`.
+    pub fn list_active_cas_pin_digests(
+        &self,
+    ) -> Result<std::collections::BTreeSet<[u8; 32]>, KernelError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT digest FROM cas_pins")
+            .map_err(|e| KernelError::Storage(format!("prepare list_active_cas_pin_digests: {e}")))?;
+        let iter = stmt
+            .query_map([], |r| r.get::<_, Vec<u8>>(0))
+            .map_err(|e| KernelError::Storage(format!("query list_active_cas_pin_digests: {e}")))?;
+        let mut out = std::collections::BTreeSet::new();
+        for item in iter {
+            let blob = item
+                .map_err(|e| KernelError::Storage(format!("row list_active_cas_pin_digests: {e}")))?;
+            if let Ok(arr) = <[u8; 32]>::try_from(blob.as_slice()) {
+                out.insert(arr);
+            }
+        }
+        Ok(out)
     }
 
     /// Inserts one dismissal record into `review_dismissed_feedback` (`ADR-0040`).

@@ -1,12 +1,24 @@
 //! ReviewUnit, ReceiptBlobV1 BLAKE3 CAS, and peer client telemetry handlers (`ADR-0040`).
 
 use crate::{DaemonError, DaemonRuntime};
-use srx_policy::{LinearSecretMatcher, SecretMatcher};
-use srx_proto::{
-    CasDigestReq, ClientTelemetryPush, ConflictCheckReq, DismissAck, DismissedFeedbackRecord,
-    ReceiptBlobV1, ReviewUnitIdReq, ReviewUnitListReq, ReviewUnitSummary, SemanticConflict,
-    is_invisible_or_control,
+use serde::{Deserialize, Serialize};
+use srx_sys::{OsClock, SystemClock};
+use srx_policy::{
+    ActionRisk, AgentMode, AutonomyMode, EgressTier, LinearSecretMatcher, PolicyContext,
+    PolicyRequest, PolicyVerdict, ReviewPolicyContext, SandboxTier, SecretMatcher, SessionId,
+    TrustRank,
 };
+use srx_proto::{
+    AUTOCLEAR_GLOBAL_SCOPE_ID, CasDigestReq, ClientTelemetryPush, ConflictCheckReq, DismissAck,
+    DismissedFeedbackRecord, GraphCompleteness, MAX_PENDING_HUMAN_REVIEWS,
+    MAX_TRIGGER_SENTENCE_BYTES, ObligationKind, ProofObligation, ReceiptBlobV1, ReviewDecideReq,
+    ReviewDisposition, ReviewFreezeReq, ReviewProofGetReq, ReviewProofGetResp,
+    ReviewQueueStatusResp, ReviewReceiptCard, ReviewTier, ReviewUnitIdReq, ReviewUnitListReq,
+    ReviewUnitSummary, SemanticConflict, SocketPlane, SurfaceKind, WalkthroughPayload,
+    is_invisible_or_control, rpc_kind,
+};
+use srx_store::ReviewUnitProofRow;
+use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,10 +26,82 @@ use uuid::Uuid;
 
 /// Maximum serialized byte length allowed for one `ReceiptBlobV1` (`4 MiB`).
 pub const MAX_RECEIPT_BLOB_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum serialized byte length allowed for one `ReviewProofBundleV1` (`2 MiB`).
+pub const MAX_REVIEW_PROOF_BUNDLE_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum serialized byte length allowed for one persisted `WalkthroughPayload` (`64 KiB`).
+pub const MAX_WALKTHROUGH_BLOB_BYTES: usize = 64 * 1024;
 /// Maximum tail entries accepted in one [`ClientTelemetryPush`].
 pub const MAX_TELEMETRY_TAIL_ENTRIES: usize = 64;
 /// Maximum aggregate byte length of scrubbed `fault_ring_tail` entries (`4 KiB`).
 pub const MAX_TELEMETRY_TAIL_BYTES: usize = 4 * 1024;
+/// Maximum total bytes retained inside `review-cas` before quota GC evicts unpinned files (`2 GiB`).
+pub const REVIEW_CAS_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Rolling cone-overlap window (`7` days in nanoseconds).
+pub const REVIEW_CONE_WINDOW_NS: i64 = 7 * 86_400 * 1_000_000_000;
+/// Minimum active UTC days required before cohort shadow soak passes.
+pub const SHADOW_SOAK_MIN_DAYS: u64 = 30;
+/// Minimum merged review items per `ObligationKind` cohort before shadow soak passes.
+pub const SHADOW_SOAK_MIN_MERGED_PER_COHORT: u64 = 500;
+
+/// Stored proof bundle payload pinned by `review_unit_proofs.proof_bundle_cas_blake3` (`RFC-A`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewProofBundleV1 {
+    pub obligations: Vec<ProofObligation>,
+    pub claim_proven: String,
+    pub unverified_assumptions: Vec<String>,
+    pub symbol_cone: Vec<String>,
+    pub walkthrough: Option<WalkthroughPayload>,
+}
+
+/// Request DTO for `CMD_REVIEW_QUEUE_STATUS` (`0x0DDD`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewQueueStatusReq {
+    #[serde(default)]
+    pub repo_id: String,
+}
+
+/// Response DTO for `CMD_REVIEW_DECIDE` (`0x0DDA`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewDecideResp {
+    pub review_id: [u8; 16],
+    pub audit_event_id: [u8; 16],
+    pub disposition: String,
+    pub updated_ns: i64,
+}
+
+/// Response DTO for `CMD_REVIEW_FREEZE_AUTOCLEAR` (`0x0DDB`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewFreezeResp {
+    pub scope_id: String,
+    pub audit_event_id: [u8; 16],
+    pub global_epoch: u64,
+    pub repo_epoch: u64,
+    pub freeze_epoch: u64,
+    pub effective_frozen: bool,
+}
+
+/// Stored risk flags joined monotonically across overlapping symbol cones (`RFC-A`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConeRiskFlags {
+    pub touches_protected_root: bool,
+    pub graph_completeness: GraphCompleteness,
+    pub assertions_dropped: bool,
+    pub obligation_kind: ObligationKind,
+    pub tier: ReviewTier,
+}
+
+/// Summary emitted by [`DaemonRuntime::gc_review_cas`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewCasGcReport {
+    pub pins_released: usize,
+    pub files_evicted: usize,
+    pub bytes_evicted: u64,
+    pub bytes_remaining: u64,
+}
 
 fn hex_lower_32(bytes: &[u8; 32]) -> String {
     let mut out = String::with_capacity(64);
@@ -140,6 +224,258 @@ pub fn read_receipt_blob(
     }
     serde_json::from_slice(&bytes)
         .map_err(|e| DaemonError::Io(format!("decode ReceiptBlobV1 failed: {e}")))
+}
+
+fn write_cas_json_bytes(
+    state_dir: &Path,
+    bytes: &[u8],
+    max_bytes: usize,
+    label: &str,
+) -> Result<[u8; 32], DaemonError> {
+    if bytes.len() > max_bytes {
+        return Err(DaemonError::BadRequest(format!(
+            "{label} exceeds {max_bytes} bytes"
+        )));
+    }
+    let digest = *blake3::hash(bytes).as_bytes();
+    let dir = receipt_cas_dir(state_dir);
+    ensure_safe_cas_dir(&dir)?;
+    let dst = dir.join(format!("{}.json", hex_lower_32(&digest)));
+    if fs::symlink_metadata(&dst).is_ok() {
+        return Ok(digest);
+    }
+    let tmp = dir.join(format!(".tmp-{}.json", Uuid::now_v7()));
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts
+        .open(&tmp)
+        .map_err(|e| DaemonError::Io(format!("create temp {label} failed: {e}")))?;
+    file.write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            DaemonError::Io(format!("write temp {label} failed: {e}"))
+        })?;
+    drop(file);
+    fs::rename(&tmp, &dst).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        DaemonError::Io(format!("rename {label} failed: {e}"))
+    })?;
+    Ok(digest)
+}
+
+fn read_cas_json_bytes(
+    state_dir: &Path,
+    digest: &[u8; 32],
+    max_bytes: usize,
+    label: &str,
+) -> Result<Vec<u8>, DaemonError> {
+    let dir = receipt_cas_dir(state_dir);
+    ensure_safe_cas_dir(&dir)?;
+    let path = dir.join(format!("{}.json", hex_lower_32(digest)));
+    let meta = fs::symlink_metadata(&path)
+        .map_err(|e| DaemonError::Io(format!("stat {label} failed: {e}")))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(DaemonError::Policy(format!(
+            "{label} path must be a regular non-symlink file"
+        )));
+    }
+    if meta.len() > max_bytes as u64 {
+        return Err(DaemonError::BadRequest(format!(
+            "{label} exceeds {max_bytes} bytes"
+        )));
+    }
+    let bytes =
+        fs::read(&path).map_err(|e| DaemonError::Io(format!("read {label} failed: {e}")))?;
+    let actual = *blake3::hash(&bytes).as_bytes();
+    if actual != *digest {
+        return Err(DaemonError::Policy(format!(
+            "{label} BLAKE3 integrity mismatch"
+        )));
+    }
+    Ok(bytes)
+}
+
+/// Validates and atomically writes a [`ReviewProofBundleV1`] into `review-cas`.
+pub fn write_review_proof_bundle(
+    state_dir: &Path,
+    bundle: &ReviewProofBundleV1,
+) -> Result<[u8; 32], DaemonError> {
+    for ob in &bundle.obligations {
+        ob.validate()
+            .map_err(|msg| DaemonError::BadRequest(msg.to_owned()))?;
+    }
+    if let Some(ref w) = bundle.walkthrough {
+        w.validate()
+            .map_err(|msg| DaemonError::BadRequest(msg.to_owned()))?;
+    }
+    let bytes = serde_json::to_vec(bundle).map_err(|e| {
+        DaemonError::BadRequest(format!("serialize ReviewProofBundleV1 failed: {e}"))
+    })?;
+    write_cas_json_bytes(
+        state_dir,
+        &bytes,
+        MAX_REVIEW_PROOF_BUNDLE_BYTES,
+        "ReviewProofBundleV1",
+    )
+}
+
+/// Reads and verifies a [`ReviewProofBundleV1`] from `review-cas`.
+pub fn read_review_proof_bundle(
+    state_dir: &Path,
+    digest: &[u8; 32],
+) -> Result<ReviewProofBundleV1, DaemonError> {
+    let bytes = read_cas_json_bytes(
+        state_dir,
+        digest,
+        MAX_REVIEW_PROOF_BUNDLE_BYTES,
+        "ReviewProofBundleV1",
+    )?;
+    let bundle: ReviewProofBundleV1 = serde_json::from_slice(&bytes)
+        .map_err(|e| DaemonError::Io(format!("decode ReviewProofBundleV1 failed: {e}")))?;
+    for ob in &bundle.obligations {
+        ob.validate()
+            .map_err(|msg| DaemonError::Policy(msg.to_owned()))?;
+    }
+    if let Some(ref w) = bundle.walkthrough {
+        w.validate()
+            .map_err(|msg| DaemonError::Policy(msg.to_owned()))?;
+    }
+    Ok(bundle)
+}
+
+/// Validates and atomically writes a [`WalkthroughPayload`] into `review-cas`.
+pub fn write_walkthrough_blob(
+    state_dir: &Path,
+    payload: &WalkthroughPayload,
+) -> Result<[u8; 32], DaemonError> {
+    payload
+        .validate()
+        .map_err(|msg| DaemonError::BadRequest(msg.to_owned()))?;
+    let bytes = serde_json::to_vec(payload).map_err(|e| {
+        DaemonError::BadRequest(format!("serialize WalkthroughPayload failed: {e}"))
+    })?;
+    write_cas_json_bytes(
+        state_dir,
+        &bytes,
+        MAX_WALKTHROUGH_BLOB_BYTES,
+        "WalkthroughPayload",
+    )
+}
+
+/// Reads and verifies a [`WalkthroughPayload`] from `review-cas`.
+pub fn read_walkthrough_blob(
+    state_dir: &Path,
+    digest: &[u8; 32],
+) -> Result<WalkthroughPayload, DaemonError> {
+    let bytes = read_cas_json_bytes(
+        state_dir,
+        digest,
+        MAX_WALKTHROUGH_BLOB_BYTES,
+        "WalkthroughPayload",
+    )?;
+    let payload: WalkthroughPayload = serde_json::from_slice(&bytes)
+        .map_err(|e| DaemonError::Io(format!("decode WalkthroughPayload failed: {e}")))?;
+    payload
+        .validate()
+        .map_err(|msg| DaemonError::Policy(msg.to_owned()))?;
+    Ok(payload)
+}
+
+/// Monotone `max_risk` lattice join across a review item and overlapping peer symbol cones.
+///
+/// Never lowers `base.tier`. Any non-empty overlap or escalated risk flag yields
+/// [`ReviewTier::WalkthroughRequired`].
+pub fn monotone_join_review_tier(
+    base: &ConeRiskFlags,
+    overlapping_peers: &[ConeRiskFlags],
+) -> ReviewTier {
+    if !overlapping_peers.is_empty() {
+        return ReviewTier::WalkthroughRequired;
+    }
+    let escalated = std::iter::once(base).any(|f| {
+        f.touches_protected_root
+            || f.assertions_dropped
+            || f.graph_completeness != GraphCompleteness::Exact
+    });
+    if escalated {
+        return ReviewTier::WalkthroughRequired;
+    }
+    std::iter::once(base)
+        .chain(overlapping_peers.iter())
+        .map(|f| f.tier)
+        .max()
+        .unwrap_or(base.tier)
+}
+
+/// Computes a deterministic read-time `wave_digest` over recent proofs and unresolved conflicts.
+pub fn compute_wave_digest(
+    recent: &[ReviewUnitProofRow],
+    unresolved_conflicts: &[SemanticConflict],
+) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"srx.review.wave/v1\0");
+
+    let mut proof_rows: Vec<&ReviewUnitProofRow> = recent.iter().collect();
+    proof_rows.sort_by_key(|r| r.review_id);
+    for r in proof_rows {
+        hasher.update(&r.review_id);
+        hasher.update(r.repo_id.as_bytes());
+        hasher.update(r.obligation_kind.as_str().as_bytes());
+        hasher.update(r.tier.as_str().as_bytes());
+        hasher.update(&[u8::from(r.touches_protected_root)]);
+        hasher.update(r.graph_completeness.as_str().as_bytes());
+        hasher.update(&[u8::from(r.assertions_dropped)]);
+        hasher.update(&r.proof_bundle_cas_blake3);
+        hasher.update(&r.updated_ns.to_le_bytes());
+        if let Some(ref disp) = r.disposition {
+            hasher.update(disp.as_bytes());
+        }
+        hasher.update(&[0xFF]);
+    }
+
+    let mut conflicts: Vec<&SemanticConflict> = unresolved_conflicts.iter().collect();
+    conflicts.sort_by_key(|c| c.conflict_id);
+    for c in conflicts {
+        hasher.update(&c.conflict_id);
+        hasher.update(c.worktree_a.as_bytes());
+        hasher.update(c.worktree_b.as_bytes());
+        hasher.update(c.symbol_key.as_bytes());
+        hasher.update(c.severity.as_str().as_bytes());
+        hasher.update(c.completeness.as_str().as_bytes());
+        hasher.update(&[0xFE]);
+    }
+
+    *hasher.finalize().as_bytes()
+}
+
+fn parse_hex_digest_filename(name: &str) -> Option<[u8; 32]> {
+    let stem = name.strip_suffix(".json")?;
+    if stem.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (idx, chunk) in stem.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let s = std::str::from_utf8(chunk.as_slice()).ok()?;
+        out[idx] = u8::from_str_radix(s, 16).ok()?;
+    }
+    Some(out)
+}
+
+fn truncate_trigger(raw: &str) -> String {
+    if raw.len() <= MAX_TRIGGER_SENTENCE_BYTES {
+        return raw.to_owned();
+    }
+    let mut end = MAX_TRIGGER_SENTENCE_BYTES;
+    while end > 0 && !raw.is_char_boundary(end) {
+        end -= 1;
+    }
+    raw[..end].to_owned()
 }
 
 impl DaemonRuntime {
@@ -283,5 +619,646 @@ impl DaemonRuntime {
             .map_err(|_| DaemonError::Store("client_telemetry mutex poisoned".to_owned()))?;
         map.insert(sanitized.peer_id.clone(), sanitized);
         Ok(())
+    }
+
+    /// Persists one `review_unit_proofs` row and pins its CAS digests in `cas_pins` (`RFC-A`).
+    pub fn record_review_unit_proof(
+        &self,
+        row: &ReviewUnitProofRow,
+        pin_cas_ns: Option<i64>,
+    ) -> Result<(), DaemonError> {
+        let db = self
+            .kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Store("kernel_db mutex poisoned".to_owned()))?;
+        db.upsert_review_unit_proof(row, pin_cas_ns)
+            .map_err(|e| DaemonError::Store(e.to_string()))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn evaluate_review_cedar(
+        &self,
+        principal_type: &str,
+        principal_id: &str,
+        surface: SurfaceKind,
+        peer_role: &str,
+        action: &str,
+        repo_id: &str,
+        review_ctx: &ReviewPolicyContext,
+        now_ns: i64,
+    ) -> Result<bool, DaemonError> {
+        let policy = self
+            .policy
+            .read()
+            .map_err(|_| DaemonError::Policy("policy engine lock poisoned".to_owned()))?;
+        let req = PolicyRequest {
+            principal_type: principal_type.to_owned(),
+            principal_id: principal_id.to_owned(),
+            action: action.to_owned(),
+            resource_type: "Repo".to_owned(),
+            resource_id: repo_id.to_owned(),
+            context: PolicyContext {
+                session_id: SessionId([0x01; 16]),
+                autonomy_mode: AutonomyMode::SupervisedWave,
+                sandbox_tier: SandboxTier::Tier2OsSandbox,
+                egress_tier: EgressTier::AirgapLocal,
+                agent_mode: AgentMode::Build,
+                tainted_by_untrusted_read: false,
+                action_consumes_tainted_input: false,
+                target_is_pinned_llm_provider: false,
+                source_trust_rank: TrustRank::OperatorSigned,
+                action_risk: ActionRisk::LocalStateWrite,
+                human_approved: true,
+                hardware_biometric_verified: false,
+                voice_confirmed: false,
+                has_verified_tier3_override: false,
+                pinned_allowlist_match: true,
+                room_shared: false,
+                scrubbed_clean: true,
+                surface_kind: surface,
+                peer_role: peer_role.to_owned(),
+                peer_verified: true,
+                peer_revoked: false,
+                target_url_scheme: None,
+                target_url_host: None,
+                target_url_path: None,
+                expected_source_digest: None,
+                declassification: None,
+            },
+        };
+        let decision = policy
+            .evaluate_with_review_attrs(&req, review_ctx, now_ns)
+            .map_err(|e| DaemonError::Policy(e.to_string()))?;
+        Ok(decision.verdict == PolicyVerdict::Permit)
+    }
+
+    /// Enforces WIP backpressure (`MAX_PENDING_HUMAN_REVIEWS = 5`), exempting active `FixCode` items.
+    pub fn check_review_dispatch_gate(
+        &self,
+        repo_id: &str,
+        remediation_review_id: Option<[u8; 16]>,
+        now_ns: i64,
+    ) -> Result<(), DaemonError> {
+        let db = self
+            .kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Store("kernel_db mutex poisoned".to_owned()))?;
+        if let Some(ref rid) = remediation_review_id
+            && let Some(row) = db
+                .get_review_unit_proof(rid)
+                .map_err(|e| DaemonError::Store(e.to_string()))?
+            && row.repo_id == repo_id
+            && row.disposition.as_deref() == Some("FixCode")
+        {
+            return Ok(());
+        }
+        let pending = db
+            .count_pending_human_reviews(repo_id, true, now_ns)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        if pending >= MAX_PENDING_HUMAN_REVIEWS {
+            return Err(DaemonError::ReviewQueuePaused {
+                repo_id: repo_id.to_owned(),
+                pending,
+                max: MAX_PENDING_HUMAN_REVIEWS,
+            });
+        }
+        Ok(())
+    }
+
+    /// Handles `CMD_REVIEW_PROOF_GET` (`0x0DD9`).
+    pub fn handle_review_proof_get(
+        &self,
+        plane: SocketPlane,
+        req: &ReviewProofGetReq,
+    ) -> Result<ReviewProofGetResp, DaemonError> {
+        if plane == SocketPlane::Worker {
+            return Err(DaemonError::UnauthorizedPlane(
+                rpc_kind::CMD_REVIEW_PROOF_GET,
+            ));
+        }
+        let now_ns = SystemClock.now_ns();
+        let since_ns = now_ns.saturating_sub(REVIEW_CONE_WINDOW_NS);
+
+        // Read kernel_db snapshot first, then audit_db, then release both locks before CAS I/O.
+        let (row, snap, recent, unresolved, cohorts) = {
+            let db = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db mutex poisoned".to_owned()))?;
+            let row = db
+                .get_review_unit_proof(&req.review_id)
+                .map_err(|e| DaemonError::Store(e.to_string()))?
+                .ok_or_else(|| DaemonError::BadRequest("review_unit_proof not found".to_owned()))?;
+            let snap = db
+                .get_effective_autoclear_state(&row.repo_id)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            let recent = db
+                .list_recent_review_proofs(&row.repo_id, since_ns, 256)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            let unresolved = db
+                .list_unresolved_conflicts(256)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            let cohorts = db
+                .query_cohort_shadow_soak(&row.repo_id)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            (row, snap, recent, unresolved, cohorts)
+        };
+
+        let escape_faults = {
+            let audit = self
+                .audit_db
+                .lock()
+                .map_err(|_| DaemonError::Store("audit_db mutex poisoned".to_owned()))?;
+            let repo_faults = audit
+                .count_review_escape_faults(&format!("autoclear:{}", row.repo_id))
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            let global_faults = audit
+                .count_review_escape_faults(AUTOCLEAR_GLOBAL_SCOPE_ID)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            repo_faults.saturating_add(global_faults)
+        };
+
+        let wave_digest = compute_wave_digest(&recent, &unresolved);
+
+        let bundle = read_review_proof_bundle(&self.config.state_dir, &row.proof_bundle_cas_blake3)?;
+        let walkthrough = match row.walkthrough_cas_blake3 {
+            Some(ref digest) => Some(read_walkthrough_blob(&self.config.state_dir, digest)?),
+            None => bundle.walkthrough.clone(),
+        };
+
+        let base_flags = ConeRiskFlags {
+            touches_protected_root: row.touches_protected_root,
+            graph_completeness: row.graph_completeness,
+            assertions_dropped: row.assertions_dropped,
+            obligation_kind: row.obligation_kind,
+            tier: row.tier,
+        };
+        let mut peer_flags = Vec::new();
+        if !unresolved.is_empty() {
+            peer_flags.push(ConeRiskFlags {
+                touches_protected_root: false,
+                graph_completeness: GraphCompleteness::Partial,
+                assertions_dropped: false,
+                obligation_kind: row.obligation_kind,
+                tier: ReviewTier::WalkthroughRequired,
+            });
+        }
+        let mut effective_tier = monotone_join_review_tier(&base_flags, &peer_flags);
+        let mut trigger_sentence = row.trigger_sentence.clone();
+
+        let expired_accept_risk = row.disposition.as_deref() == Some("AcceptRisk")
+            && row.expires_ns.is_some_and(|exp| exp <= now_ns);
+        if expired_accept_risk {
+            effective_tier = ReviewTier::WalkthroughRequired;
+            trigger_sentence =
+                "Accepted risk expired; item returned to walkthrough review.".to_owned();
+        } else if snap.effective_frozen && effective_tier == ReviewTier::AutoVerified {
+            effective_tier = ReviewTier::WalkthroughRequired;
+            trigger_sentence = "Auto-clear is frozen by policy; walkthrough required.".to_owned();
+        } else if !unresolved.is_empty() && row.tier != ReviewTier::WalkthroughRequired {
+            trigger_sentence =
+                "Unresolved semantic conflict overlaps the review symbol cone.".to_owned();
+        }
+
+        let soak_passed = escape_faults == 0
+            && !cohorts.is_empty()
+            && cohorts.iter().all(|c| {
+                c.distinct_utc_days >= SHADOW_SOAK_MIN_DAYS
+                    && c.merged_count >= SHADOW_SOAK_MIN_MERGED_PER_COHORT
+            });
+        let batch_approval_required = !soak_passed && effective_tier == ReviewTier::AutoVerified;
+
+        let receipt = ReviewReceiptCard {
+            review_id: row.review_id,
+            tier: effective_tier,
+            trigger_sentence: truncate_trigger(&trigger_sentence),
+            claim_proven: bundle.claim_proven,
+            unverified_assumptions: bundle.unverified_assumptions,
+            batch_approval_required,
+            policy_epoch: snap.repo_epoch,
+            effective_frozen: snap.effective_frozen,
+        };
+        receipt
+            .validate()
+            .map_err(|msg| DaemonError::Policy(msg.to_owned()))?;
+
+        Ok(ReviewProofGetResp {
+            receipt,
+            obligations: bundle.obligations,
+            walkthrough,
+            walkthrough_cas_blake3: row.walkthrough_cas_blake3,
+            global_epoch: snap.global_epoch,
+            repo_epoch: snap.repo_epoch,
+            proof_bundle_blake3: row.proof_bundle_cas_blake3,
+            wave_digest,
+        })
+    }
+
+    /// Handles `CMD_REVIEW_DECIDE` (`0x0DDA`).
+    pub fn handle_review_decide(
+        &self,
+        plane: SocketPlane,
+        actor_id: &str,
+        req: &ReviewDecideReq,
+    ) -> Result<ReviewDecideResp, DaemonError> {
+        if plane == SocketPlane::Worker {
+            return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_REVIEW_DECIDE));
+        }
+        let is_break_glass = matches!(req.disposition, ReviewDisposition::BreakGlass { .. });
+        if is_break_glass && plane != SocketPlane::Admin {
+            return Err(DaemonError::UnauthorizedPlane(rpc_kind::CMD_REVIEW_DECIDE));
+        }
+        let now_ns = SystemClock.now_ns();
+        req.validate(Some(now_ns))
+            .map_err(|msg| DaemonError::BadRequest(msg.to_owned()))?;
+
+        let (repo_id, graph_completeness) = {
+            let db = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db mutex poisoned".to_owned()))?;
+            let row = db
+                .get_review_unit_proof(&req.review_id)
+                .map_err(|e| DaemonError::Store(e.to_string()))?
+                .ok_or_else(|| DaemonError::BadRequest("review_unit_proof not found".to_owned()))?;
+            (row.repo_id, row.graph_completeness)
+        };
+        let action = if is_break_glass {
+            "BreakGlassReview"
+        } else {
+            "DecideReview"
+        };
+        let review_ctx = ReviewPolicyContext {
+            frozen: false,
+            soak_passed: false,
+            evidence_bucket: "Deterministic".to_owned(),
+            graph_completeness: graph_completeness.as_str().to_owned(),
+        };
+        let permitted = self.evaluate_review_cedar(
+            "User",
+            actor_id,
+            SurfaceKind::Cli,
+            "",
+            action,
+            &repo_id,
+            &review_ctx,
+            now_ns,
+        )?;
+        if !permitted {
+            return Err(DaemonError::Policy(format!(
+                "Cedar policy denied {action} for {actor_id}"
+            )));
+        }
+
+        let since_ns = now_ns.saturating_sub(REVIEW_CONE_WINDOW_NS);
+        let db = self
+            .kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Store("kernel_db mutex poisoned".to_owned()))?;
+        let recent = db
+            .list_recent_review_proofs(&repo_id, since_ns, 256)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        let unresolved = db
+            .list_unresolved_conflicts(256)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        let wave_digest = compute_wave_digest(&recent, &unresolved);
+        if wave_digest != req.expected_wave_digest {
+            return Err(DaemonError::BadRequest(
+                "CAS mismatch: wave_digest changed".to_owned(),
+            ));
+        }
+        let event_id = db
+            .decide_review_unit_cas_and_enqueue_audit(
+                &req.review_id,
+                &req.disposition,
+                actor_id,
+                req.expected_global_epoch,
+                req.expected_repo_epoch,
+                req.expected_tier,
+                &req.expected_proof_bundle_blake3,
+                now_ns,
+            )
+            .map_err(|e| {
+                let msg = e.to_string();
+                if msg.contains("CAS mismatch") {
+                    DaemonError::BadRequest(msg)
+                } else {
+                    DaemonError::Store(msg)
+                }
+            })?;
+        Ok(ReviewDecideResp {
+            review_id: req.review_id,
+            audit_event_id: *event_id.as_bytes(),
+            disposition: req.disposition.as_str().to_owned(),
+            updated_ns: now_ns,
+        })
+    }
+
+    /// Handles `CMD_REVIEW_FREEZE_AUTOCLEAR` (`0x0DDB`) on `Lane::Control`.
+    pub fn handle_review_freeze_autoclear(
+        &self,
+        plane: SocketPlane,
+        actor_id: &str,
+        req: &ReviewFreezeReq,
+    ) -> Result<ReviewFreezeResp, DaemonError> {
+        if plane == SocketPlane::Worker {
+            return Err(DaemonError::UnauthorizedPlane(
+                rpc_kind::CMD_REVIEW_FREEZE_AUTOCLEAR,
+            ));
+        }
+        req.validate()
+            .map_err(|msg| DaemonError::BadRequest(msg.to_owned()))?;
+        let now_ns = SystemClock.now_ns();
+        let review_ctx = ReviewPolicyContext {
+            frozen: true,
+            soak_passed: false,
+            evidence_bucket: "Deterministic".to_owned(),
+            graph_completeness: "Exact".to_owned(),
+        };
+        let repo_id = req
+            .scope_id
+            .strip_prefix("autoclear:")
+            .unwrap_or(&req.scope_id);
+        let permitted = self.evaluate_review_cedar(
+            "User",
+            actor_id,
+            SurfaceKind::Cli,
+            "",
+            "FreezeAutoclear",
+            repo_id,
+            &review_ctx,
+            now_ns,
+        )?;
+        if !permitted {
+            return Err(DaemonError::Policy(format!(
+                "Cedar policy denied FreezeAutoclear for {actor_id}"
+            )));
+        }
+        let db = self
+            .kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Store("kernel_db mutex poisoned".to_owned()))?;
+        let (snap, event_id) = db
+            .freeze_autoclear_and_enqueue_audit(&req.scope_id, actor_id, &req.reason, now_ns)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        Ok(ReviewFreezeResp {
+            scope_id: req.scope_id.clone(),
+            audit_event_id: *event_id.as_bytes(),
+            global_epoch: snap.global_epoch,
+            repo_epoch: snap.repo_epoch,
+            freeze_epoch: snap.freeze_epoch,
+            effective_frozen: snap.effective_frozen,
+        })
+    }
+
+    /// Handles `CMD_REVIEW_QUEUE_STATUS` (`0x0DDD`).
+    pub fn handle_review_queue_status(
+        &self,
+        plane: SocketPlane,
+        req: &ReviewQueueStatusReq,
+    ) -> Result<ReviewQueueStatusResp, DaemonError> {
+        if plane == SocketPlane::Worker {
+            return Err(DaemonError::UnauthorizedPlane(
+                rpc_kind::CMD_REVIEW_QUEUE_STATUS,
+            ));
+        }
+        let repo_id = if req.repo_id.trim().is_empty() {
+            "default"
+        } else {
+            req.repo_id.trim()
+        };
+        let now_ns = SystemClock.now_ns();
+        let (pending_human_count, snap) = {
+            let db = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db mutex poisoned".to_owned()))?;
+            let count = db
+                .count_pending_human_reviews(repo_id, true, now_ns)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            let snap = db
+                .get_effective_autoclear_state(repo_id)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            (count, snap)
+        };
+        let review_ctx = ReviewPolicyContext {
+            frozen: snap.effective_frozen,
+            soak_passed: false,
+            evidence_bucket: "Deterministic".to_owned(),
+            graph_completeness: "Exact".to_owned(),
+        };
+        let auto_merge_allowed = self.evaluate_review_cedar(
+            "User",
+            "operator",
+            SurfaceKind::Cli,
+            "",
+            "AutoMergeReview",
+            repo_id,
+            &review_ctx,
+            now_ns,
+        )?;
+        Ok(ReviewQueueStatusResp {
+            repo_id: repo_id.to_owned(),
+            pending_human_count,
+            max_pending_human: MAX_PENDING_HUMAN_REVIEWS,
+            dispatch_paused: pending_human_count >= MAX_PENDING_HUMAN_REVIEWS,
+            global_epoch: snap.global_epoch,
+            repo_epoch: snap.repo_epoch,
+            effective_frozen: snap.effective_frozen,
+            auto_merge_allowed,
+        })
+    }
+
+    /// Records a P0/P1 escape linked to an `AutoVerified` review, tripping `SystemicFaultStreak` and freezing autoclear.
+    pub fn record_review_escape_incident(
+        &self,
+        repo_id: &str,
+        review_id: [u8; 16],
+        severity: &str,
+        reason: &str,
+        actor_id: &str,
+    ) -> Result<ReviewFreezeResp, DaemonError> {
+        let now_ns = SystemClock.now_ns();
+        let scope_id = format!("autoclear:{repo_id}");
+        let exists_auto_verified = {
+            let db = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db mutex poisoned".to_owned()))?;
+            db.get_review_unit_proof(&review_id)
+                .map_err(|e| DaemonError::Store(e.to_string()))?
+                .is_some_and(|r| r.repo_id == repo_id && r.tier == ReviewTier::AutoVerified)
+        };
+        if !exists_auto_verified {
+            return Err(DaemonError::BadRequest(
+                "review_id must exist as an AutoVerified row in repo_id".to_owned(),
+            ));
+        }
+        {
+            let audit = self
+                .audit_db
+                .lock()
+                .map_err(|_| DaemonError::Store("audit_db mutex poisoned".to_owned()))?;
+            audit
+                .record_review_escape_fault(&scope_id, &review_id, severity, reason, now_ns)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+        }
+        let db = self
+            .kernel_db
+            .lock()
+            .map_err(|_| DaemonError::Store("kernel_db mutex poisoned".to_owned()))?;
+        let (snap, event_id) = db
+            .freeze_autoclear_and_enqueue_audit(&scope_id, actor_id, reason, now_ns)
+            .map_err(|e| DaemonError::Store(e.to_string()))?;
+        Ok(ReviewFreezeResp {
+            scope_id,
+            audit_event_id: *event_id.as_bytes(),
+            global_epoch: snap.global_epoch,
+            repo_epoch: snap.repo_epoch,
+            freeze_epoch: snap.freeze_epoch,
+            effective_frozen: snap.effective_frozen,
+        })
+    }
+
+    /// Releases expired `review_unit_proof` pins and evicts oldest unpinned `review-cas` blobs above `max_bytes`.
+    pub fn gc_review_cas(
+        &self,
+        now_ns: i64,
+        max_bytes: u64,
+    ) -> Result<ReviewCasGcReport, DaemonError> {
+        let (pins_released, active_pins): (usize, BTreeSet<[u8; 32]>) = {
+            let db = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db mutex poisoned".to_owned()))?;
+            let released = db
+                .release_expired_review_proof_cas_pins(now_ns)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            let active = db
+                .list_active_cas_pin_digests()
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            (released, active)
+        };
+        let dir = receipt_cas_dir(&self.config.state_dir);
+        ensure_safe_cas_dir(&dir)?;
+        let mut total_bytes = 0u64;
+        let mut candidates: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+        for entry in fs::read_dir(&dir)
+            .map_err(|e| DaemonError::Io(format!("read review-cas dir failed: {e}")))?
+        {
+            let entry =
+                entry.map_err(|e| DaemonError::Io(format!("read review-cas entry failed: {e}")))?;
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str.starts_with(".tmp-") {
+                continue;
+            }
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path)
+                .map_err(|e| DaemonError::Io(format!("stat review-cas entry failed: {e}")))?;
+            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                continue;
+            }
+            let size = meta.len();
+            total_bytes = total_bytes.saturating_add(size);
+            if let Some(digest) = parse_hex_digest_filename(&name_str)
+                && !active_pins.contains(&digest)
+            {
+                let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                candidates.push((modified, size, path));
+            }
+        }
+        candidates.sort_by_key(|(mtime, _, path)| (*mtime, path.clone()));
+        let mut files_evicted = 0usize;
+        let mut bytes_evicted = 0u64;
+        for (_, size, path) in candidates {
+            if total_bytes <= max_bytes {
+                break;
+            }
+            if fs::remove_file(&path).is_ok() {
+                total_bytes = total_bytes.saturating_sub(size);
+                bytes_evicted = bytes_evicted.saturating_add(size);
+                files_evicted += 1;
+            }
+        }
+        Ok(ReviewCasGcReport {
+            pins_released,
+            files_evicted,
+            bytes_evicted,
+            bytes_remaining: total_bytes,
+        })
+    }
+
+    /// Builds a redacted offline forensic JSON bundle for `srx diag incident <review_id>`.
+    pub fn build_incident_forensic_bundle(
+        &self,
+        review_id: [u8; 16],
+    ) -> Result<serde_json::Value, DaemonError> {
+        let matcher = LinearSecretMatcher::default();
+        let (row, snap) = {
+            let db = self
+                .kernel_db
+                .lock()
+                .map_err(|_| DaemonError::Store("kernel_db mutex poisoned".to_owned()))?;
+            let row = db
+                .get_review_unit_proof(&review_id)
+                .map_err(|e| DaemonError::Store(e.to_string()))?
+                .ok_or_else(|| DaemonError::BadRequest("review_unit_proof not found".to_owned()))?;
+            let snap = db
+                .get_effective_autoclear_state(&row.repo_id)
+                .map_err(|e| DaemonError::Store(e.to_string()))?;
+            (row, snap)
+        };
+        let escape_faults = {
+            let audit = self
+                .audit_db
+                .lock()
+                .map_err(|_| DaemonError::Store("audit_db mutex poisoned".to_owned()))?;
+            audit
+                .count_review_escape_faults(&format!("autoclear:{}", row.repo_id))
+                .map_err(|e| DaemonError::Store(e.to_string()))?
+        };
+        let proof_bundle = match read_review_proof_bundle(
+            &self.config.state_dir,
+            &row.proof_bundle_cas_blake3,
+        ) {
+            Ok(b) => serde_json::to_value(b).unwrap_or(serde_json::Value::Null),
+            Err(_) => {
+                serde_json::json!({ "status": "CasEvicted", "digest": hex_lower_32(&row.proof_bundle_cas_blake3) })
+            }
+        };
+        let walkthrough = match row.walkthrough_cas_blake3 {
+            Some(ref d) => match read_walkthrough_blob(&self.config.state_dir, d) {
+                Ok(w) => serde_json::to_value(w).unwrap_or(serde_json::Value::Null),
+                Err(_) => serde_json::json!({ "status": "CasEvicted", "digest": hex_lower_32(d) }),
+            },
+            None => serde_json::Value::Null,
+        };
+        let raw = serde_json::json!({
+            "schema": "srx.diag.incident/v1",
+            "review_id": Uuid::from_bytes(row.review_id).to_string(),
+            "repo_id": row.repo_id,
+            "obligation_kind": row.obligation_kind.as_str(),
+            "tier": row.tier.as_str(),
+            "trigger_sentence": matcher.redact(&row.trigger_sentence).0,
+            "graph_completeness": row.graph_completeness.as_str(),
+            "disposition": row.disposition,
+            "disposition_reason": row.disposition_reason.as_deref().map(|r| matcher.redact(r).0),
+            "proof_bundle_blake3": hex_lower_32(&row.proof_bundle_cas_blake3),
+            "proof_bundle": proof_bundle,
+            "walkthrough": walkthrough,
+            "autoclear": {
+                "global_epoch": snap.global_epoch,
+                "repo_epoch": snap.repo_epoch,
+                "freeze_epoch": snap.freeze_epoch,
+                "effective_frozen": snap.effective_frozen,
+            },
+            "systemic_fault_streak_open": escape_faults,
+        });
+        let redacted_str = matcher
+            .redact(&serde_json::to_string(&raw).unwrap_or_else(|_| "{}".to_owned()))
+            .0;
+        serde_json::from_str(&redacted_str)
+            .map_err(|e| DaemonError::Io(format!("re-parse redacted incident bundle: {e}")))
     }
 }
