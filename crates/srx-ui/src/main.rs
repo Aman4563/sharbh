@@ -475,6 +475,7 @@ fn run_with_args(args: &[String]) -> Result<(), String> {
             let _ = shell.record_frame_time_us(frame_us, now_ms);
         }
         let elapsed_ms = start.elapsed().as_millis();
+        let frame0_us = samples_us.first().copied().unwrap_or(0);
         samples_us.sort_unstable();
         let pct_us = |pct: usize| -> u64 {
             if samples_us.is_empty() {
@@ -493,6 +494,15 @@ fn run_with_args(args: &[String]) -> Result<(), String> {
         let backdrop = shell.host_snapshot.backdrop_mode.as_str();
         let webviews = shell.webview_count();
         let rss_bytes = srx_sys::detect_self_rss_bytes();
+        let pss_bytes = srx_sys::detect_self_pss_kib().map(|k| k.saturating_mul(1024));
+        let mut dormant_pacer = srx_kit::AdaptiveFramePacer::new();
+        for sec in 0..60u64 {
+            let _ = dormant_pacer.should_wake(
+                sec.saturating_mul(1_000_000),
+                srx_kit::PacingTier::Dormant0Hz,
+            );
+        }
+        let dormant_idle_wakeups = dormant_pacer.wake_count;
         if as_json {
             let payload = serde_json::json!({
                 "frames": frames,
@@ -500,6 +510,7 @@ fn run_with_args(args: &[String]) -> Result<(), String> {
                 "fidelity": fidelity,
                 "backdrop": backdrop,
                 "elapsed_ms": elapsed_ms,
+                "frame0_us": frame0_us,
                 "p50_us": p50_us,
                 "p95_us": p95_us,
                 "p99_us": p99_us,
@@ -508,13 +519,16 @@ fn run_with_args(args: &[String]) -> Result<(), String> {
                 "transitions": transitions,
                 "webviews": webviews,
                 "rss_bytes": rss_bytes,
+                "pss_bytes": pss_bytes,
+                "dormant_idle_wakeups": dormant_idle_wakeups,
             });
             println!("{payload}");
         } else {
             println!(
-                "srx-ui bench: frames={frames} theme={} elapsed_ms={elapsed_ms} webviews={webviews} fidelity={fidelity} backdrop={backdrop} p50_us={p50_us} p95_us={p95_us} p99_us={p99_us} rss_bytes={}",
+                "srx-ui bench: frames={frames} theme={} elapsed_ms={elapsed_ms} webviews={webviews} fidelity={fidelity} backdrop={backdrop} frame0_us={frame0_us} p50_us={p50_us} p95_us={p95_us} p99_us={p99_us} rss_bytes={} pss_bytes={} dormant_idle_wakeups={dormant_idle_wakeups}",
                 theme_id.slug(),
                 rss_bytes.unwrap_or(0),
+                pss_bytes.or(rss_bytes).unwrap_or(0),
             );
         }
         return Ok(());

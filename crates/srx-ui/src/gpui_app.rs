@@ -276,6 +276,8 @@ pub struct SharbhDesktopView {
     pub last_submitted_prompt: Option<String>,
     pub pending_secret_override: bool,
     pub tab_overflow_open: bool,
+    pub approval_beacon_popover_open: bool,
+    pub(crate) terminal_prior_input: InputTarget,
     pub(crate) monotonic_origin: std::time::Instant,
     pub(crate) user_surface_config_path: Option<PathBuf>,
     pub(crate) chat_backend_driver: Option<std::sync::Arc<crate::daemon::LiveDaemonBackendDriver>>,
@@ -787,6 +789,8 @@ impl SharbhDesktopView {
             last_submitted_prompt: None,
             pending_secret_override: false,
             tab_overflow_open: false,
+            approval_beacon_popover_open: false,
+            terminal_prior_input: InputTarget::None,
             monotonic_origin: std::time::Instant::now(),
             user_surface_config_path,
             chat_backend_driver: None,
@@ -1352,6 +1356,199 @@ impl Render for SharbhDesktopView {
                         cx,
                     )),
             );
+        }
+        let horizontal_autohide_overlay = self.shell.layout.mode == WorkspaceMode::ThreadFirst
+            && self.tab_strip.orientation == srx_kit::TabStripOrientation::Horizontal
+            && self.tab_strip.visibility == srx_kit::TabStripVisibility::AutoHide
+            && self.tab_strip.revealed
+            && !self.shell.is_kiosk_tv();
+        if horizontal_autohide_overlay {
+            let (h_tabs, h_active_idx) = crate::gpui::tabs::build_top_bar_tabs(&self.oc);
+            middle = middle.child(
+                div()
+                    .id("workbench-autohide-h-backdrop")
+                    .debug_selector(|| "workbench-autohide-h-backdrop".to_owned())
+                    .absolute()
+                    .inset_0()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let _ = this.tab_strip.dismiss_reveal();
+                        cx.notify();
+                    })),
+            );
+            let mut strip = div()
+                .id("workbench-autohide-horizontal-overlay")
+                .debug_selector(|| "workbench-autohide-horizontal-overlay".to_owned())
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .px_3()
+                .py_1p5()
+                .bg(crate::gpui::tokens::rgba8(chrome.bg_elevated))
+                .border_b_1()
+                .border_color(crate::gpui::tokens::rgba8(sash_line))
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1();
+            for (idx, (sid, label)) in h_tabs.into_iter().enumerate() {
+                let is_active = idx == h_active_idx;
+                let click_sid = sid.clone();
+                strip = strip.child(
+                    div()
+                        .id(SharedString::from(format!("wb-autohide-h-tab-{idx}")))
+                        .debug_selector(move || format!("wb-autohide-h-tab-{idx}"))
+                        .px_2()
+                        .py_1()
+                        .rounded(px(6.0))
+                        .when(is_active, |el| {
+                            el.bg(crate::gpui::tokens::rgba8(chrome.bg_selection))
+                        })
+                        .hover(|s| s.bg(crate::gpui::tokens::rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(crate::gpui::tokens::rgba8(if is_active {
+                            chrome.accent_primary
+                        } else {
+                            chrome.fg_primary
+                        }))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !click_sid.is_empty() {
+                                this.oc_switch_session(click_sid.clone());
+                            }
+                            let _ = this.tab_strip.dismiss_reveal();
+                            cx.notify();
+                        }))
+                        .child(SharedString::from(label)),
+                );
+            }
+            strip = strip.child(
+                div()
+                    .id("wb-autohide-h-new")
+                    .debug_selector(|| "wb-autohide-h-new".to_owned())
+                    .px_2()
+                    .py_1()
+                    .rounded(px(6.0))
+                    .hover(|s| s.bg(crate::gpui::tokens::rgba8(chrome.bg_hover)))
+                    .text_xs()
+                    .text_color(crate::gpui::tokens::rgba8(chrome.fg_secondary))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.oc_create_session();
+                        let _ = this.tab_strip.dismiss_reveal();
+                        cx.notify();
+                    }))
+                    .child("+"),
+            );
+            middle = middle.child(strip);
+        }
+        if self.approval_beacon_popover_open
+            && !self.approval_capsule_open
+            && !self.shell.is_kiosk_tv()
+        {
+            let live = self.shell.live_state();
+            let pending = live
+                .pending_approval_count
+                .saturating_add(live.open_gate_count);
+            let jump_sid = self
+                .oc
+                .active_session_id
+                .clone()
+                .or_else(|| self.oc.sessions.first().map(|s| s.session_id.clone()));
+            let mut pop = div()
+                .id("workbench-approval-popover")
+                .debug_selector(|| "workbench-approval-popover".to_owned())
+                .absolute()
+                .top_1()
+                .right_3()
+                .min_w(px(240.0))
+                .max_w(px(340.0))
+                .p_2()
+                .rounded(px(8.0))
+                .bg(crate::gpui::tokens::rgba8(chrome.bg_elevated))
+                .border_1()
+                .border_color(crate::gpui::tokens::rgba8(chrome.status_warn))
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(crate::gpui::tokens::rgba8(chrome.fg_primary))
+                        .child(format!("{pending} pending approval(s)")),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(crate::gpui::tokens::rgba8(chrome.fg_muted))
+                        .child(format!(
+                            "{} approval(s) · {} gate(s)",
+                            live.pending_approval_count, live.open_gate_count
+                        )),
+                );
+            let mut actions = div().flex().flex_row().flex_wrap().items_center().gap_1();
+            if let Some(sid) = jump_sid {
+                actions = actions.child(
+                    div()
+                        .id("wb-approval-jump-session")
+                        .debug_selector(|| "wb-approval-jump-session".to_owned())
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(6.0))
+                        .bg(crate::gpui::tokens::rgba8(chrome.bg_recessed))
+                        .hover(|s| s.bg(crate::gpui::tokens::rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(crate::gpui::tokens::rgba8(chrome.fg_primary))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.oc_switch_session(sid.clone());
+                            this.approval_beacon_popover_open = false;
+                            cx.notify();
+                        }))
+                        .child("Jump to Session"),
+                );
+            }
+            actions = actions
+                .child(
+                    div()
+                        .id("wb-approval-open-capsule")
+                        .debug_selector(|| "wb-approval-open-capsule".to_owned())
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(6.0))
+                        .bg(crate::gpui::tokens::rgba8(chrome.status_warn))
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(crate::gpui::tokens::rgba8(chrome.bg_canvas))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.approval_beacon_popover_open = false;
+                            this.open_approval_capsule();
+                            cx.notify();
+                        }))
+                        .child("SafetyCapsule (Alt+A)"),
+                )
+                .child(
+                    div()
+                        .id("wb-approval-popover-close")
+                        .debug_selector(|| "wb-approval-popover-close".to_owned())
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded(px(6.0))
+                        .hover(|s| s.bg(crate::gpui::tokens::rgba8(chrome.bg_hover)))
+                        .text_xs()
+                        .text_color(crate::gpui::tokens::rgba8(chrome.fg_muted))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.approval_beacon_popover_open = false;
+                            cx.notify();
+                        }))
+                        .child("Close"),
+                );
+            pop = pop.child(actions);
+            middle = middle.child(pop);
         }
         if self.tab_overflow_open
             && self.shell.layout.mode == WorkspaceMode::ThreadFirst

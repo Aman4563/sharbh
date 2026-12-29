@@ -4344,6 +4344,8 @@ fn workbench_wave5_code_copy_onboarding_error_banner_autohide_overlay_and_overfl
     view.update(vcx, |v, cx| {
         v.tab_strip.revealed = false;
         v.tab_strip
+            .set_visibility(srx_kit::TabStripVisibility::Pinned);
+        v.tab_strip
             .set_orientation(srx_kit::TabStripOrientation::Horizontal);
         v.oc.sessions = (0..6)
             .map(|i| seed_session(&format!("ov-{i}"), &format!("Session {i}"), false))
@@ -4605,4 +4607,148 @@ fn prangri_m3b_batch8_presenters_render_in_settings() {
     );
     assert_non_zero_bounds(inbox, "notification-center:report-alerts-inbox");
     assert_horiz_contained(inbox, card, "notification-center:report-alerts-inbox");
+}
+
+#[test]
+fn workbench_wave6_horizontal_autohide_overlay_approval_popover_and_tool_cas_badge() {
+    fn seed_session(id: &str, title: &str) -> srx_proto::ChatSessionRecord {
+        srx_proto::ChatSessionRecord {
+            session_id: id.to_owned(),
+            parent_session_id: None,
+            repo_id: "sharbh".to_owned(),
+            title: title.to_owned(),
+            agent_mode: "Build".to_owned(),
+            autonomy_mode: "Manual".to_owned(),
+            sandbox_tier: "Standard".to_owned(),
+            egress_tier: "AirgapLocal".to_owned(),
+            tainted: false,
+            archived: false,
+            created_ns: 0,
+            updated_ns: 0,
+            worktree_id: None,
+            terminal_session_id: None,
+            browser_profile_id: None,
+        }
+    }
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+
+    // 1. Horizontal AutoHide reveals matte overlay without shifting center-stage.
+    view.update(vcx, |v, cx| {
+        v.shell.layout.mode = srx_kit::WorkspaceMode::ThreadFirst;
+        v.sidebar_collapsed = true;
+        v.inspector_open = false;
+        v.terminal_drawer_open = false;
+        v.tab_strip
+            .set_orientation(srx_kit::TabStripOrientation::Horizontal);
+        v.tab_strip
+            .set_visibility(srx_kit::TabStripVisibility::AutoHide);
+        v.tab_strip.dismiss_reveal();
+        v.oc.sessions = vec![
+            seed_session("h-0", "Primary"),
+            seed_session("h-1", "Secondary"),
+        ];
+        v.oc.active_session_id = Some("h-0".to_owned());
+        cx.notify();
+    });
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+
+    let pill = must_some(
+        vcx.debug_bounds("top-bar-autohide-pill"),
+        "top-bar-autohide-pill",
+    );
+    assert!(
+        vcx.debug_bounds("workbench-autohide-horizontal-overlay")
+            .is_none()
+    );
+    let center_before = must_some(vcx.debug_bounds("center-stage"), "center-stage before");
+
+    vcx.simulate_click(bounds_center(pill), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(
+        vcx.debug_bounds("workbench-autohide-horizontal-overlay")
+            .is_some()
+    );
+    let center_after = must_some(vcx.debug_bounds("center-stage"), "center-stage after");
+    assert_eq!(center_before.origin.x, center_after.origin.x);
+    assert_eq!(center_before.origin.y, center_after.origin.y);
+
+    let tab1 = must_some(
+        vcx.debug_bounds("wb-autohide-h-tab-1"),
+        "wb-autohide-h-tab-1",
+    );
+    vcx.simulate_click(bounds_center(tab1), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.active_session_id.as_deref(), Some("h-1"));
+        assert!(!v.tab_strip.revealed);
+    });
+
+    // 2. Approval Beacon opens non-destructive queue popover; button escalates to SafetyCapsule.
+    view.update(vcx, |v, cx| {
+        v.active_input = srx_ui::gpui_app::InputTarget::ChatComposer;
+        let mut live = v.shell.live_state().clone();
+        live.pending_approval_count = 1;
+        v.apply_daemon_snapshot(live);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    let beacon = must_some(
+        vcx.debug_bounds("top-bar-approval-beacon"),
+        "top-bar-approval-beacon",
+    );
+    vcx.simulate_click(bounds_center(beacon), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("workbench-approval-popover").is_some());
+    view.read_with(vcx, |v, _| {
+        assert!(v.approval_beacon_popover_open);
+        assert!(!v.approval_capsule_open);
+        assert_eq!(v.active_input, srx_ui::gpui_app::InputTarget::ChatComposer);
+    });
+    let open_capsule = must_some(
+        vcx.debug_bounds("wb-approval-open-capsule"),
+        "wb-approval-open-capsule",
+    );
+    vcx.simulate_click(bounds_center(open_capsule), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert!(!v.approval_beacon_popover_open);
+        assert!(v.approval_capsule_open);
+    });
+
+    // 3. Spilled ToolRow renders clickable CAS digest pill that copies the full digest.
+    let digest = "blake3:0123456789abcdef0123456789abcdef";
+    let mut cas_row_id = 0u64;
+    view.update(vcx, |v, cx| {
+        v.approval_capsule_open = false;
+        cas_row_id = v.chat_timeline.push_tool_output_with_cas(
+            "Tool shell",
+            "[spilled to CAS: 12288 B]",
+            Some(digest.to_owned()),
+            12_288,
+        );
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert_eq!(cas_row_id, 1);
+    let cas_pill = must_some(
+        vcx.debug_bounds("workbench-md-tool-cas-1"),
+        "workbench-md-tool-cas-1",
+    );
+    vcx.simulate_click(bounds_center(cas_pill), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()),
+        Some(digest.to_owned())
+    );
 }

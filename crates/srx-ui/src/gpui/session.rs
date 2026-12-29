@@ -791,6 +791,7 @@ impl SharbhDesktopView {
         let t0 = std::time::Instant::now();
         let was_open = self.terminal_drawer_open;
         if !self.terminal_drawer_open {
+            self.terminal_prior_input = self.active_input;
             self.push_focus_frame(PartRegion::MainStage, self.current_drawer_tool());
             self.terminal_drawer_open = true;
             if self.shell.live_state().connected && self.selected_session.is_none() {
@@ -799,12 +800,14 @@ impl SharbhDesktopView {
             self.active_input = InputTarget::TerminalLive;
             self.status_message = "Terminal focused.".to_owned();
         } else if self.active_input != InputTarget::TerminalLive {
+            self.terminal_prior_input = self.active_input;
             self.active_input = InputTarget::TerminalLive;
             self.status_message = "Terminal focused.".to_owned();
         } else {
             self.terminal_drawer_open = false;
             let _ = self.restore_focus_frame();
-            self.active_input = InputTarget::None;
+            self.active_input = self.terminal_prior_input;
+            self.terminal_prior_input = InputTarget::None;
             self.status_message = "Terminal hidden.".to_owned();
         }
         self.mark_region_dirty(PartRegion::TerminalDock);

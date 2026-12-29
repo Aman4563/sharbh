@@ -9775,3 +9775,65 @@ fn gpui_sublime_wave5p_delete_word_slurp_find_bookmarks_and_column_select()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn workbench_wave6_terminal_focus_return_cas_spill_and_approval_popover() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    // 1. ThreadFirst: opening and closing terminal restores ChatComposer focus.
+    view.shell.layout.mode = WorkspaceMode::ThreadFirst;
+    view.active_input = InputTarget::ChatComposer;
+    view.toggle_terminal_drawer();
+    assert!(view.terminal_drawer_open);
+    assert_eq!(view.active_input, InputTarget::TerminalLive);
+    view.toggle_terminal_drawer();
+    assert!(!view.terminal_drawer_open);
+    assert_eq!(view.active_input, InputTarget::ChatComposer);
+
+    // 2. IdeFull: opening and closing terminal restores EditorCanvas focus.
+    view.shell.layout.mode = WorkspaceMode::IdeFull;
+    view.active_input = InputTarget::EditorCanvas;
+    view.toggle_terminal_drawer();
+    assert_eq!(view.active_input, InputTarget::TerminalLive);
+    view.toggle_terminal_drawer();
+    assert_eq!(view.active_input, InputTarget::EditorCanvas);
+
+    // 3. Spilled ToolCallOutput retains cas_digest and total_bytes in chat_timeline.
+    view.chat_stream.push_event(
+        srx_proto::ChatStreamEvent {
+            seq: 1,
+            session_id: "s-cas".to_owned(),
+            turn_id: "t-cas".to_owned(),
+            trust_tier: srx_proto::BackendTrustTier::NativeLocal,
+            kind: srx_proto::ChatStreamEventKind::ToolCallOutput {
+                call_id: "call-1".to_owned(),
+                inline_output: None,
+                cas_digest: Some("blake3:abcdef1234567890".to_owned()),
+                total_bytes: 8_192,
+            },
+        },
+        0,
+    );
+    let _ = view.drain_chat_stream_into_timeline();
+    match view.chat_timeline.block_at(0) {
+        Some(crate::gpui::markdown::MarkdownBlock::ToolRow {
+            cas_digest,
+            total_bytes,
+            ..
+        }) => {
+            assert_eq!(cas_digest.as_deref(), Some("blake3:abcdef1234567890"));
+            assert_eq!(*total_bytes, 8_192);
+        }
+        other => panic!("expected ToolRow, got {other:?}"),
+    }
+
+    // 4. approval_beacon_popover_open clears on close_overlays() and open_approval_capsule().
+    view.approval_beacon_popover_open = true;
+    view.close_overlays();
+    assert!(!view.approval_beacon_popover_open);
+
+    view.approval_beacon_popover_open = true;
+    view.open_approval_capsule();
+    assert!(!view.approval_beacon_popover_open);
+    assert!(view.approval_capsule_open);
+}

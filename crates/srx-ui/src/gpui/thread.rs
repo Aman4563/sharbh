@@ -637,10 +637,44 @@ fn render_workbench_markdown_timeline(
                 id,
                 title,
                 output,
+                cas_digest,
+                total_bytes,
                 expanded,
             } => {
                 let row_id = *id;
                 let marker = if *expanded { "▾" } else { "▸" };
+                let cas_pill = cas_digest
+                    .as_ref()
+                    .filter(|_| !view.shell.is_kiosk_tv())
+                    .map(|digest| {
+                        let short: String = digest.chars().take(12).collect();
+                        let label = format!("CAS {short}… · {total_bytes} B");
+                        let copy_digest = digest.clone();
+                        div()
+                            .id(SharedString::from(format!(
+                                "workbench-md-tool-cas-{row_id}"
+                            )))
+                            .debug_selector(move || format!("workbench-md-tool-cas-{row_id}"))
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded(px(chip_r))
+                            .bg(rgba8(chrome.bg_recessed))
+                            .border_1()
+                            .border_color(rgba8(border))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    copy_digest.clone(),
+                                ));
+                                this.status_message = "Copied CAS digest to clipboard.".to_owned();
+                                cx.stop_propagation();
+                                cx.notify();
+                            }))
+                            .child(label)
+                    });
                 div()
                     .id(SharedString::from(format!("workbench-md-toggle-{row_id}")))
                     .debug_selector(move || format!("workbench-md-toggle-{row_id}"))
@@ -659,10 +693,19 @@ fn render_workbench_markdown_timeline(
                     }))
                     .child(
                         div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba8(chrome.accent_primary))
-                            .child(format!("{marker} {title}")),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .child(format!("{marker} {title}")),
+                            )
+                            .when_some(cas_pill, |row, pill| row.child(pill)),
                     )
                     .when(*expanded, |el| {
                         el.child(

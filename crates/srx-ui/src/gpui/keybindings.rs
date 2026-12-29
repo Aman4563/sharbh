@@ -1735,6 +1735,7 @@ impl SharbhDesktopView {
         match lower_key.as_str() {
             "escape" => {
                 self.tab_overflow_open = false;
+                self.approval_beacon_popover_open = false;
                 match self.active_input {
                     InputTarget::OrcaTaskTitle => self.orca_close_task_composer(),
                     InputTarget::OrcaGateQuestion => self.orca_close_gate_composer(),

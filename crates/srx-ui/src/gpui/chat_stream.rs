@@ -190,15 +190,18 @@ impl SharbhDesktopView {
                 ChatStreamEventKind::ToolCallOutput {
                     call_id,
                     inline_output,
+                    cas_digest,
                     total_bytes,
-                    ..
                 } => {
                     let body = inline_output
                         .clone()
                         .unwrap_or_else(|| format!("[spilled to CAS: {total_bytes} B]"));
-                    let _ = self
-                        .chat_timeline
-                        .push_tool_output(format!("Tool {call_id}"), body);
+                    let _ = self.chat_timeline.push_tool_output_with_cas(
+                        format!("Tool {call_id}"),
+                        body,
+                        cas_digest.clone(),
+                        *total_bytes,
+                    );
                 }
                 ChatStreamEventKind::TurnCompleted { .. } => {
                     self.chat_composer_model.set_streaming(false);

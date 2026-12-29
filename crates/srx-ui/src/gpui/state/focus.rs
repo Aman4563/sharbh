@@ -780,6 +780,7 @@ impl SharbhDesktopView {
         self.settings_open = false;
         self.morph_popover_open = false;
         self.identity_popover_open = false;
+        self.approval_beacon_popover_open = false;
         if self.quota_panel.popover_open {
             self.quota_panel.popover_open = false;
             self.persist_quota_panel();
@@ -819,6 +820,7 @@ impl SharbhDesktopView {
         self.palette_open = false;
         self.morph_popover_open = false;
         self.identity_popover_open = false;
+        self.approval_beacon_popover_open = false;
         if self.quota_panel.popover_open {
             self.quota_panel.popover_open = false;
             self.persist_quota_panel();
@@ -853,6 +855,7 @@ impl SharbhDesktopView {
         self.palette_open = false;
         self.settings_open = false;
         self.identity_popover_open = false;
+        self.approval_beacon_popover_open = false;
         if self.quota_panel.popover_open {
             self.quota_panel.popover_open = false;
             self.persist_quota_panel();
@@ -1184,6 +1187,7 @@ impl SharbhDesktopView {
     /// Never dismisses a sealed `OverlayKind::ApprovalCard` (`VER-SURF-27`).
     pub fn close_overlays(&mut self) {
         self.tab_overflow_open = false;
+        self.approval_beacon_popover_open = false;
         if self.palette_open
             || self.settings_open
             || self.morph_popover_open
@@ -1367,6 +1371,7 @@ impl SharbhDesktopView {
         self.settings_open = false;
         self.morph_popover_open = false;
         self.identity_popover_open = false;
+        self.approval_beacon_popover_open = false;
         if self.quota_panel.popover_open {
             self.quota_panel.popover_open = false;
             self.persist_quota_panel();

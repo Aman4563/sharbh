@@ -197,7 +197,41 @@ pub fn render_integrated_top_bar(
     let kiosk = view.shell.is_kiosk_tv();
 
     let mut tabs_row = div().flex().flex_row().items_center().gap_1().min_w_0();
-    if layout.collapsed_to_pill {
+    if orientation == TabStripOrientation::Horizontal
+        && view.tab_strip.visibility == TabStripVisibility::AutoHide
+        && !kiosk
+    {
+        let active_label = tabs
+            .get(active_idx)
+            .map(|(_, label)| label.as_str())
+            .unwrap_or("Session");
+        tabs_row = tabs_row.child(
+            div()
+                .id("top-bar-autohide-pill")
+                .debug_selector(|| "top-bar-autohide-pill".to_owned())
+                .px_2()
+                .py_1()
+                .rounded(px(6.0))
+                .bg(rgba8(chrome.bg_elevated))
+                .border_1()
+                .border_color(rgba8(border))
+                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgba8(chrome.fg_primary))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let _ = this
+                        .tab_strip
+                        .toggle_reveal(TabStripRevealTrigger::Keyboard);
+                    cx.notify();
+                }))
+                .child(SharedString::from(format!(
+                    "{active_label} ({})",
+                    tabs.len()
+                ))),
+        );
+    } else if layout.collapsed_to_pill {
         let active_label = tabs
             .get(active_idx)
             .map(|(_, label)| label.as_str())
@@ -329,6 +363,7 @@ pub fn render_integrated_top_bar(
             el.child(
                 div()
                     .id("top-bar-approval-beacon")
+                    .debug_selector(|| "top-bar-approval-beacon".to_owned())
                     .px_2()
                     .py_1()
                     .rounded(px(6.0))
@@ -338,7 +373,7 @@ pub fn render_integrated_top_bar(
                     .text_color(rgba8(chrome.bg_canvas))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_approval_capsule();
+                        this.approval_beacon_popover_open = !this.approval_beacon_popover_open;
                         cx.notify();
                     }))
                     .child(format!("{pending} pending")),

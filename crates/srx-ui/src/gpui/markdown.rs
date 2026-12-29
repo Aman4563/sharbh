@@ -91,6 +91,8 @@ pub enum MarkdownBlock {
         id: u64,
         title: String,
         output: String,
+        cas_digest: Option<String>,
+        total_bytes: u64,
         expanded: bool,
     },
 }
@@ -147,12 +149,27 @@ impl IncrementalMarkdownDoc {
 
     /// Appends a collapsible tool-output row to the sealed timeline and returns its id.
     pub fn push_tool_output(&mut self, title: impl Into<String>, output: impl Into<String>) -> u64 {
+        let output_str = output.into();
+        let total_bytes = u64::try_from(output_str.len()).unwrap_or(u64::MAX);
+        self.push_tool_output_with_cas(title, output_str, None, total_bytes)
+    }
+
+    /// Appends a collapsible tool-output row with optional CAS spill metadata.
+    pub fn push_tool_output_with_cas(
+        &mut self,
+        title: impl Into<String>,
+        output: impl Into<String>,
+        cas_digest: Option<String>,
+        total_bytes: u64,
+    ) -> u64 {
         let id = self.next_row_id;
         self.next_row_id = self.next_row_id.saturating_add(1);
         self.sealed_blocks.push(MarkdownBlock::ToolRow {
             id,
             title: strip_bidi_controls(&title.into()),
             output: strip_bidi_controls(&output.into()),
+            cas_digest: cas_digest.map(|d| strip_bidi_controls(&d)),
+            total_bytes,
             expanded: false,
         });
         id
