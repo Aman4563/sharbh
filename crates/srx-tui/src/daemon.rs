@@ -16,14 +16,14 @@ use srx_proto::{
     PdfAnnotationListResp, PdfAnnotationUpsertReq, PdfAnnotationUpsertResp, PendingApprovalRecord,
     PlanListResponse, PlanMutationOp, PlanMutationResponse, PlanProposalApplyRequest,
     PlanProposalApplyResponse, PlanProposalBatch, PlanProposeRequest, PlanProposeResponse,
-    RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq,
-    SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SrsDueListReq,
-    SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp, SwarmEventSubscribeRequest,
-    SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord, TaskUpdateReq, VerifySelfTestResp,
-    VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq,
-    WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerStartReq,
-    WorktreeCardState, WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp,
-    WorktreeRecord, WorktreeRemoveReq,
+    ProtocolSurfaceSnapshotResp, ProtocolSurfaceState, RelayProbeResp, RelayStatusResp,
+    RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp,
+    SessionSpawnReq, SessionWriteReq, SrsDueListReq, SrsDueListResp, SrsRecordReviewReq,
+    SrsRecordReviewResp, SwarmEventSubscribeRequest, SwarmPushEvent, TaskCreateReq, TaskListReq,
+    TaskRecord, TaskUpdateReq, VerifySelfTestResp, VerifyStatusResp, WhiteboardLoadReq,
+    WhiteboardLoadResp, WhiteboardPatchReq, WhiteboardPatchResp, WorkDispatchRequest,
+    WorkDispatchResponse, WorkerDoneReq, WorkerStartReq, WorktreeCardState, WorktreeCardUpdateReq,
+    WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord, WorktreeRemoveReq,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -35,13 +35,14 @@ use srx_proto::{
     CMD_ID_PROFILE_LIST, CMD_ID_STATUS, CMD_INDEX_STATUS, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
     CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
     CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT,
-    CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST,
-    CMD_RUN_UPDATE, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN,
-    CMD_SESSION_WRITE, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_TASK_CREATE, CMD_TASK_LIST,
-    CMD_TASK_UPDATE, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD,
-    CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKTREE_CREATE,
-    CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST, CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD,
-    GateListReq, LocalRpcClient, McpProbeReq, SocketPlane, rpc_kind,
+    CMD_PING, CMD_PLAN_GRAPH, CMD_PROTOCOL_SURFACE_GET, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
+    CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SESSION_KILL, CMD_SESSION_LIST,
+    CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SRS_DUE_LIST,
+    CMD_SRS_RECORD_REVIEW, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_VERIFY_SELF_TEST,
+    CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE,
+    CMD_WORKER_START, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
+    CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, GateListReq, LocalRpcClient, McpProbeReq,
+    SocketPlane, rpc_kind,
 };
 use std::path::{Path, PathBuf};
 
@@ -1444,6 +1445,11 @@ impl DaemonBridge {
         {
             scrub_mcp_status(&mut mcp, app);
             app.worker_diag.mcp_status = Some(mcp);
+        }
+        if let Ok(bytes) = client.call_raw(CMD_PROTOCOL_SURFACE_GET, Vec::new())
+            && let Ok(snap) = serde_json::from_slice::<ProtocolSurfaceSnapshotResp>(&bytes)
+        {
+            app.apply_protocol_surface_snapshot(snap.state);
         }
         if let Ok(body) = serde_json::to_vec(&McpGrantsListReq::default())
             && let Ok(bytes) = client.call_raw(CMD_MCP_GRANTS_LIST, body)
@@ -3645,6 +3651,20 @@ impl DaemonBridge {
 
     #[cfg(not(unix))]
     pub fn mcp_status(&self) -> Result<McpStatusResp, String> {
+        Err("live UDS TUI client requires Unix".to_owned())
+    }
+
+    /// Queries `CMD_PROTOCOL_SURFACE_GET` (`0x0360`) from `srxd`'s `client.sock`.
+    #[cfg(unix)]
+    pub fn protocol_surface(&self) -> Result<ProtocolSurfaceSnapshotResp, String> {
+        let resp: ProtocolSurfaceSnapshotResp = self.call_empty_json(CMD_PROTOCOL_SURFACE_GET)?;
+        Ok(ProtocolSurfaceSnapshotResp {
+            state: ProtocolSurfaceState::sanitized_from(resp.state),
+        })
+    }
+
+    #[cfg(not(unix))]
+    pub fn protocol_surface(&self) -> Result<ProtocolSurfaceSnapshotResp, String> {
         Err("live UDS TUI client requires Unix".to_owned())
     }
 

@@ -481,3 +481,190 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
     assert_eq!(report["missing"], 0);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn protocols_surface_cli_uds_roundtrip() -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixListener;
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!("sp{}-{}", std::process::id(), stamp % 100_000));
+    fs::create_dir_all(&dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+        .map_err(|e| format!("chmod state dir: {e}"))?;
+    let sock_path = dir.join("client.sock");
+    let listener = UnixListener::bind(&sock_path).map_err(|e| format!("bind client.sock: {e}"))?;
+    std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600))
+        .map_err(|e| format!("chmod client.sock: {e}"))?;
+
+    let server = std::thread::spawn(move || -> Result<(), String> {
+        let mut state = srx_proto::ProtocolSurfaceState::default();
+        for _ in 0..3 {
+            let (mut stream, _) = listener
+                .accept()
+                .map_err(|e| format!("accept client.sock: {e}"))?;
+            let mut recv_seq = srx_proto::StreamSeqTracker::new();
+            let (_hdr, _hello) = srx_proto::ipc::read_wire_frame(&mut stream, true, &mut recv_seq)
+                .map_err(|e| format!("read ClientHello: {e}"))?;
+            let sh = srx_proto::ServerHello {
+                negotiated: srx_proto::ProtoVersion::CURRENT,
+                daemon_nonce: [0x5a; 32],
+                requires_reconnect_mac: false,
+                session_caps: 0,
+            };
+            let sh_body =
+                postcard::to_allocvec(&sh).map_err(|e| format!("encode ServerHello: {e}"))?;
+            let sh_env = srx_proto::RpcEnvelope {
+                proto_version: srx_proto::ProtoVersion::CURRENT,
+                kind: srx_proto::ipc::KIND_SERVER_HELLO,
+                body_bytes: sh_body,
+                ext_bytes: Vec::new(),
+            };
+            srx_proto::ipc::write_wire_frame(
+                &mut stream,
+                srx_proto::SocketPlane::Client,
+                srx_proto::FrameFlags::empty(),
+                0,
+                &sh_env,
+                true,
+            )
+            .map_err(|e| format!("write ServerHello: {e}"))?;
+            let (_hdr, _ready) = srx_proto::ipc::read_wire_frame(&mut stream, true, &mut recv_seq)
+                .map_err(|e| format!("read Ready: {e}"))?;
+
+            let (_hdr, req_env) = srx_proto::ipc::read_wire_frame(&mut stream, true, &mut recv_seq)
+                .map_err(|e| format!("read rpc request: {e}"))?;
+            match req_env.kind {
+                srx_proto::CMD_PROTOCOL_SURFACE_INGEST => {
+                    let req: srx_proto::ProtocolSurfaceIngestReq =
+                        serde_json::from_slice(&req_env.body_bytes)
+                            .map_err(|e| format!("decode ingest: {e}"))?;
+                    if let Some(task) = req.a2a_task {
+                        state.apply_a2a_task(task);
+                    }
+                    if let Some(ev) = req.ag_ui_event {
+                        state.apply_ag_ui_event(ev);
+                    }
+                    if let Some(diag) = req.lsp_diag {
+                        state.apply_lsp_diag(diag);
+                    }
+                }
+                srx_proto::CMD_PROTOCOL_SURFACE_GET => {}
+                srx_proto::CMD_PROTOCOL_SURFACE_CLEAR_LSP => {
+                    let req: srx_proto::ProtocolSurfaceClearLspReq =
+                        serde_json::from_slice(&req_env.body_bytes)
+                            .map_err(|e| format!("decode clear-lsp: {e}"))?;
+                    state.clear_lsp_uri(&req.uri);
+                }
+                other => return Err(format!("unexpected opcode {other:#x}")),
+            }
+            let resp = srx_proto::ProtocolSurfaceSnapshotResp {
+                state: state.clone(),
+            };
+            let body = serde_json::to_vec(&resp).map_err(|e| format!("encode resp: {e}"))?;
+            let resp_env = srx_proto::RpcEnvelope {
+                proto_version: srx_proto::ProtoVersion::CURRENT,
+                kind: req_env.kind,
+                body_bytes: body,
+                ext_bytes: Vec::new(),
+            };
+            srx_proto::ipc::write_wire_frame(
+                &mut stream,
+                srx_proto::SocketPlane::Client,
+                srx_proto::FrameFlags::empty(),
+                1,
+                &resp_env,
+                true,
+            )
+            .map_err(|e| format!("write rpc resp: {e}"))?;
+        }
+        Ok(())
+    });
+
+    let dir_str = dir.to_string_lossy().into_owned();
+    let ingest_out = Command::new(srx_bin())
+        .args([
+            "protocols",
+            "ingest",
+            "--state-dir",
+            &dir_str,
+            "--a2a-id",
+            "t-\u{202e}1",
+            "--a2a-summary",
+            "ok",
+            "--lsp-uri",
+            "file:///a.rs",
+            "--lsp-message",
+            "warn",
+            "--json",
+        ])
+        .output()
+        .map_err(|e| format!("run protocols ingest: {e}"))?;
+    assert!(
+        ingest_out.status.success(),
+        "ingest failed: stderr={}",
+        String::from_utf8_lossy(&ingest_out.stderr)
+    );
+    let ingested: Value = serde_json::from_slice(&ingest_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(ingested["state"]["a2a_tasks"][0]["id"], "t-1");
+    assert_eq!(ingested["state"]["a2a_tasks"][0]["trust_rank"], 0);
+    assert_eq!(
+        ingested["state"]["lsp_diags"].as_array().map(Vec::len),
+        Some(1)
+    );
+
+    let surface_out = Command::new(srx_bin())
+        .args(["protocols", "surface", "--state-dir", &dir_str, "--json"])
+        .output()
+        .map_err(|e| format!("run protocols surface: {e}"))?;
+    assert!(
+        surface_out.status.success(),
+        "surface failed: stderr={}",
+        String::from_utf8_lossy(&surface_out.stderr)
+    );
+    let surface: Value = serde_json::from_slice(&surface_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(
+        surface["state"]["a2a_tasks"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(
+        surface["state"]["lsp_diags"].as_array().map(Vec::len),
+        Some(1)
+    );
+
+    let clear_out = Command::new(srx_bin())
+        .args([
+            "protocols",
+            "clear-lsp",
+            "--state-dir",
+            &dir_str,
+            "--uri",
+            "file:///a.rs",
+            "--json",
+        ])
+        .output()
+        .map_err(|e| format!("run protocols clear-lsp: {e}"))?;
+    assert!(
+        clear_out.status.success(),
+        "clear-lsp failed: stderr={}",
+        String::from_utf8_lossy(&clear_out.stderr)
+    );
+    let cleared: Value = serde_json::from_slice(&clear_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(
+        cleared["state"]["lsp_diags"].as_array().map(Vec::len),
+        Some(0)
+    );
+    assert_eq!(
+        cleared["state"]["a2a_tasks"].as_array().map(Vec::len),
+        Some(1)
+    );
+
+    server
+        .join()
+        .map_err(|_| "mock UDS server panicked".to_owned())??;
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

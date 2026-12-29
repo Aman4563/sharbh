@@ -69,8 +69,9 @@ use crate::ui::{
     DeltaWebSummary, PolicyProbeInput, TvWallboardView, WorkspaceView, build_app_css,
     build_icons_sprite_svg, build_theme_css, parse_theme_css_route, render_delta_thread_page,
     render_error_page, render_marketplace_page_for_tap, render_pairing_page,
-    render_plugin_catalog_html, render_sandboxed_plugin_iframe_html, render_slug_page,
-    render_tv_wallboard, render_workspace_page_for_view,
+    render_plugin_catalog_html, render_protocol_events_card_html,
+    render_sandboxed_plugin_iframe_html, render_slug_page, render_tv_wallboard,
+    render_workspace_page_for_view,
 };
 use crate::workspace::{
     WorkspaceDiffView, WorkspaceEntry, WorkspacePlanBoard, WorkspaceSearchHit,
@@ -1316,7 +1317,11 @@ fn render_ws_html_with_browser(
         notice,
         browser_snapshot,
     };
-    HttpResponse::html(200, render_workspace_page_for_view(&view, "threads"))
+    let html = inject_protocol_events_if_present(
+        render_workspace_page_for_view(&view, "threads"),
+        &daemon.protocol_surface,
+    );
+    HttpResponse::html(200, html)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1363,7 +1368,31 @@ fn render_ws_html_for_view(
         notice,
         browser_snapshot: None,
     };
-    HttpResponse::html(200, render_workspace_page_for_view(&view, active_view))
+    let html = inject_protocol_events_if_present(
+        render_workspace_page_for_view(&view, active_view),
+        &daemon.protocol_surface,
+    );
+    HttpResponse::html(200, html)
+}
+
+fn inject_protocol_events_if_present(
+    html: String,
+    state: &srx_proto::ProtocolSurfaceState,
+) -> String {
+    if state.a2a_tasks.is_empty() && state.ag_ui_events.is_empty() && state.lsp_diags.is_empty() {
+        return html;
+    }
+    let clean = srx_proto::ProtocolSurfaceState::sanitized_from(state.clone());
+    let card = render_protocol_events_card_html(&clean);
+    if let Some(pos) = html.rfind("</main>") {
+        let mut out = String::with_capacity(html.len() + card.len());
+        out.push_str(&html[..pos]);
+        out.push_str(&card);
+        out.push_str(&html[pos..]);
+        out
+    } else {
+        format!("{html}{card}")
+    }
 }
 
 const WORKSPACE_STRIPPED_APPEARANCE_KEYS: &[&str] = &[
@@ -25051,6 +25080,35 @@ impl WebServer {
 #[cfg(test)]
 mod editor_web_tests {
     use super::*;
+
+    #[test]
+    fn inject_protocol_events_noop_when_empty_and_escapes_when_present() {
+        let base = "<main><p>ok</p></main>".to_owned();
+        let empty = srx_proto::ProtocolSurfaceState::default();
+        assert_eq!(
+            inject_protocol_events_if_present(base.clone(), &empty),
+            base
+        );
+
+        let mut state = srx_proto::ProtocolSurfaceState::default();
+        state.a2a_tasks.push(srx_proto::A2aTaskSummary {
+            id: "a2a-1".to_owned(),
+            context_id: "ctx".to_owned(),
+            status: srx_proto::A2aTaskStatus::Working,
+            trust_rank: srx_proto::TrustRank::OperatorSigned,
+            summary: "<script>alert(1)</script>".to_owned(),
+        });
+        let injected = inject_protocol_events_if_present(base, &state);
+        assert!(injected.contains("<section class=\"card\" id=\"protocol-events\">"));
+        assert!(injected.contains("UntrustedExternal"));
+        assert!(!injected.contains("<script>alert(1)</script>"));
+        assert!(injected.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        let card_pos = injected
+            .find("id=\"protocol-events\"")
+            .unwrap_or(usize::MAX);
+        let main_end = injected.rfind("</main>").unwrap_or(0);
+        assert!(card_pos < main_end);
+    }
 
     #[test]
     fn editor_island_route_and_hot_exit_omit_secrets() {

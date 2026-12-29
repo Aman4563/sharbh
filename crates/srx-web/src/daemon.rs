@@ -482,6 +482,7 @@ pub struct DaemonSnapshot {
     pub relay_status: Option<RelayStatusResp>,
     pub mcp_status: Option<McpStatusResp>,
     pub mcp_grants: Vec<McpGrantDto>,
+    pub protocol_surface: srx_proto::ProtocolSurfaceState,
     pub gates: Vec<GateRecord>,
     pub tasks: Vec<TaskRecord>,
     pub paired_devices: Vec<PairedDeviceRecord>,
@@ -1162,39 +1163,39 @@ mod unix {
         CMD_INDEX_STATUS, CMD_LEARN_APPLY, CMD_LEARN_DRAFT, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND,
         CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST, CMD_MCP_PROBE, CMD_MCP_REVOKE,
         CMD_MCP_STATUS, CMD_MEDIA_RENDER_PREVIEW, CMD_MEDIA_STAT_RANGE, CMD_PAIR_APPROVE,
-        CMD_PAIR_CREATE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING, CMD_RELAY_PROBE,
-        CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE,
-        CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE,
-        CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN,
-        CMD_SESSION_WRITE, CMD_SETTINGS_GET, CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL,
-        CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE, CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE,
-        CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE, CMD_THREAD_CHECKPOINT_CREATE,
-        CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE,
-        CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH,
-        CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS,
-        CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART, CMD_WORKER_DONE, CMD_WORKER_START,
-        CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
-        CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD,
-        ChatCompactReq, ChatCompactResp, ChatInboxCancelReq, ChatPromptReq, ChatPromptResp,
-        ChatRevertReq, ChatRevertResp, ChatSessionCreateReq, ChatSessionDetailResp,
-        ChatSessionExportResp, ChatSessionIdReq, ChatSessionListReq, ChatSessionMoveReq,
-        ChatSessionRecord, ChatSessionUpdateReq, CustomizationListResp, DesignOverlayStateResp,
-        DesignOverlayToggleReq, DesignSourcemapResolveReq, DesignSourcemapResolveResp,
-        DiffCommentAddReq, DiffCommentListReq, DiffCommentRecord, DiffCommentResolveReq,
-        DiffCommentResolveResp, DispatchRecord, GateCreateReq, GateListReq, GateRecord,
-        GateResolveReq, GateResolveResp, IndexStatusResp, LearnApplyReq, LearnApplyResp,
-        LearnDraftReq, LearnDraftResp, LiveSessionInfo, LocalRpcClient, MachineManageReq,
-        MachineRecord, MailboxCheckReq, MailboxMessage, MailboxSendReq, McpCallReq, McpCallResp,
-        McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp,
-        McpRevokeReq, McpRevokeResp, McpStatusResp, MediaRenderPreviewReq, MediaRenderPreviewResp,
-        MediaStatRangeReq, MediaStatRangeResp, PairApproveReq, PairCreateReq, PairRevokeReq,
-        PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PinSyncResp, PlanGetRequest,
-        PlanGetResponse, PlanListResponse, PlanMutationOp, PlanMutationResponse,
-        PluginUiSlotActionReq, PluginUiSlotActionResp, RelayProbeResp, RelayStatusResp,
-        RunCreateReq, RunRecord, RunUpdateReq, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord,
-        ScheduleToggleReq, SessionForkReq, SessionForkResp, SessionKillReq, SessionReadReq,
-        SessionReadResp, SessionSpawnReq, SessionWriteReq, SocketPlane, SubagentDto,
-        SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp,
+        CMD_PAIR_CREATE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PING, CMD_PROTOCOL_SURFACE_GET,
+        CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE,
+        CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE, CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW,
+        CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK, CMD_SESSION_KILL, CMD_SESSION_LIST,
+        CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_SETTINGS_GET,
+        CMD_SETTINGS_UPDATE, CMD_SUBAGENT_KILL, CMD_SUBAGENT_LIST, CMD_SUBAGENT_MESSAGE,
+        CMD_SUBAGENT_SPAWN, CMD_TASK_CREATE, CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_THREAD_ARCHIVE,
+        CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
+        CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
+        CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
+        CMD_VERIFY_STATUS, CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART, CMD_WORKER_DONE,
+        CMD_WORKER_START, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
+        CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE,
+        CMD_WORKTREE_UPDATE_CARD, ChatCompactReq, ChatCompactResp, ChatInboxCancelReq,
+        ChatPromptReq, ChatPromptResp, ChatRevertReq, ChatRevertResp, ChatSessionCreateReq,
+        ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq, ChatSessionListReq,
+        ChatSessionMoveReq, ChatSessionRecord, ChatSessionUpdateReq, CustomizationListResp,
+        DesignOverlayStateResp, DesignOverlayToggleReq, DesignSourcemapResolveReq,
+        DesignSourcemapResolveResp, DiffCommentAddReq, DiffCommentListReq, DiffCommentRecord,
+        DiffCommentResolveReq, DiffCommentResolveResp, DispatchRecord, GateCreateReq, GateListReq,
+        GateRecord, GateResolveReq, GateResolveResp, IndexStatusResp, LearnApplyReq,
+        LearnApplyResp, LearnDraftReq, LearnDraftResp, LiveSessionInfo, LocalRpcClient,
+        MachineManageReq, MachineRecord, MailboxCheckReq, MailboxMessage, MailboxSendReq,
+        McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp,
+        McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
+        MediaRenderPreviewReq, MediaRenderPreviewResp, MediaStatRangeReq, MediaStatRangeResp,
+        PairApproveReq, PairCreateReq, PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord,
+        PinSyncReq, PinSyncResp, PlanGetRequest, PlanGetResponse, PlanListResponse, PlanMutationOp,
+        PlanMutationResponse, PluginUiSlotActionReq, PluginUiSlotActionResp, RelayProbeResp,
+        RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, ScheduleCreateReq, ScheduleIdReq,
+        ScheduleRecord, ScheduleToggleReq, SessionForkReq, SessionForkResp, SessionKillReq,
+        SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SocketPlane,
+        SubagentDto, SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp,
         SubagentSpawnReq, TaskCreateReq, TaskListReq, TaskRecord, TaskUpdateReq, ThreadArchiveReq,
         ThreadCheckpointCreateReq, ThreadCheckpointListReq, ThreadCheckpointRecord,
         ThreadCheckpointRevertReq, ThreadCheckpointRevertResp, ThreadCreateReq, ThreadHandoffReq,
@@ -1433,6 +1434,13 @@ mod unix {
                 resp.grants
             })
             .unwrap_or_default();
+        let protocol_surface = call_json::<srx_proto::ProtocolSurfaceSnapshotResp>(
+            &mut client,
+            CMD_PROTOCOL_SURFACE_GET,
+            &[],
+        )
+        .map(|resp| srx_proto::ProtocolSurfaceState::sanitized_from(resp.state))
+        .unwrap_or_default();
         let mut gates = Vec::new();
         for run in &runs {
             if gates.len() >= MAX_DAEMON_ITEMS {
@@ -1719,6 +1727,7 @@ mod unix {
             relay_status,
             mcp_status,
             mcp_grants,
+            protocol_surface,
             gates,
             tasks,
             paired_devices,
@@ -2753,6 +2762,16 @@ mod unix {
         let mut client = connect(state_dir)?;
         let mut resp: McpStatusResp = call_json(&mut client, CMD_MCP_STATUS, &[])?;
         sanitize_mcp_status(&mut resp);
+        Ok(resp)
+    }
+
+    pub fn query_protocol_surface(
+        state_dir: &Path,
+    ) -> Result<srx_proto::ProtocolSurfaceSnapshotResp, WebError> {
+        let mut client = connect(state_dir)?;
+        let mut resp: srx_proto::ProtocolSurfaceSnapshotResp =
+            call_json(&mut client, CMD_PROTOCOL_SURFACE_GET, &[])?;
+        resp.state = srx_proto::ProtocolSurfaceState::sanitized_from(resp.state);
         Ok(resp)
     }
 
@@ -5075,6 +5094,23 @@ pub fn query_daemon_mcp_status(state_dir: &Path) -> Result<McpStatusResp, WebErr
     #[cfg(unix)]
     {
         unix::query_mcp_status(state_dir)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = state_dir;
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Queries live sanitized protocol surface state (`CMD_PROTOCOL_SURFACE_GET`) from `srxd`.
+pub fn query_daemon_protocol_surface(
+    state_dir: &Path,
+) -> Result<srx_proto::ProtocolSurfaceSnapshotResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::query_protocol_surface(state_dir)
     }
     #[cfg(not(unix))]
     {

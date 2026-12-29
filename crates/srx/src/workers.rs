@@ -212,6 +212,32 @@ pub enum ProtocolsAction {
         #[arg(long)]
         json: bool,
     },
+    /// Ingest a sanitized A2A task, AG-UI event, or LSP diagnostic into srxd.
+    Ingest {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        a2a_id: Option<String>,
+        #[arg(long)]
+        a2a_summary: Option<String>,
+        #[arg(long)]
+        ag_ui_run: Option<String>,
+        #[arg(long)]
+        lsp_uri: Option<String>,
+        #[arg(long)]
+        lsp_message: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Clear projected LSP diagnostics for a URI inside srxd.
+    ClearLsp {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        uri: String,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 const PROTOCOL_HELPER_BINS: &[&str] = &[
@@ -735,6 +761,70 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
                 &dir,
                 SocketPlane::Client,
                 srx_proto::CMD_PROTOCOL_SURFACE_GET,
+            )?;
+            let human = format_protocol_surface_summary(&resp.state);
+            emit_worker_output(&resp, json, &human)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        ProtocolsAction::Ingest {
+            state_dir,
+            a2a_id,
+            a2a_summary,
+            ag_ui_run,
+            lsp_uri,
+            lsp_message,
+            json,
+        } => {
+            if a2a_id.is_none() && ag_ui_run.is_none() && lsp_uri.is_none() {
+                return Err(
+                    "srx protocols ingest requires at least one of --a2a-id, --ag-ui-run, or --lsp-uri"
+                        .to_owned(),
+                );
+            }
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let req = srx_proto::ProtocolSurfaceIngestReq {
+                a2a_task: a2a_id.map(|id| srx_proto::A2aTaskSummary {
+                    id,
+                    context_id: "cli".to_owned(),
+                    status: srx_proto::A2aTaskStatus::Submitted,
+                    trust_rank: srx_proto::TrustRank::UntrustedExternal,
+                    summary: a2a_summary.unwrap_or_default(),
+                }),
+                ag_ui_event: ag_ui_run.map(|run_id| srx_proto::AgUiSurfaceEvent::RunStarted {
+                    thread_id: "cli".to_owned(),
+                    run_id,
+                }),
+                lsp_diag: lsp_uri.map(|uri| srx_proto::LspDiagSummary {
+                    uri,
+                    line: 0,
+                    character: 0,
+                    severity: 2,
+                    code: None,
+                    message: lsp_message.unwrap_or_default(),
+                }),
+            };
+            let resp: srx_proto::ProtocolSurfaceSnapshotResp = crate::client::rpc_call(
+                &dir,
+                SocketPlane::Client,
+                srx_proto::CMD_PROTOCOL_SURFACE_INGEST,
+                &req,
+            )?;
+            let human = format_protocol_surface_summary(&resp.state);
+            emit_worker_output(&resp, json, &human)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        ProtocolsAction::ClearLsp {
+            state_dir,
+            uri,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let req = srx_proto::ProtocolSurfaceClearLspReq { uri };
+            let resp: srx_proto::ProtocolSurfaceSnapshotResp = crate::client::rpc_call(
+                &dir,
+                SocketPlane::Client,
+                srx_proto::CMD_PROTOCOL_SURFACE_CLEAR_LSP,
+                &req,
             )?;
             let human = format_protocol_surface_summary(&resp.state);
             emit_worker_output(&resp, json, &human)?;

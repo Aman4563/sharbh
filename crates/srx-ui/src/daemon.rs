@@ -17,15 +17,17 @@ use srx_proto::{
     PdfAnnotationListReq, PdfAnnotationListResp, PdfAnnotationUpsertReq, PdfAnnotationUpsertResp,
     PendingApprovalRecord, PlanGetRequest, PlanGetResponse, PlanListResponse, PlanMutationOp,
     PlanMutationResponse, PlanProposalApplyRequest, PlanProposalApplyResponse, PlanProposeRequest,
-    PlanProposeResponse, ProtoVersion, RelayProbeResp, RelayStatusResp, RunCreateReq, RunRecord,
-    RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp, SessionReadV2Req,
-    SessionReadV2Resp, SessionResizeReq, SessionSpawnReq, SessionWriteReq, SrsDueListReq,
-    SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp, SwarmEventSubscribeRequest,
-    SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord, TaskUpdateReq, VerifySelfTestResp,
-    VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq,
-    WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerListReq,
-    WorkerStartReq, WorktreeApplyPatchReq, WorktreeApplyPatchResp, WorktreeCardUpdateReq,
-    WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord, WorktreeRemoveReq,
+    PlanProposeResponse, ProtoVersion, ProtocolSurfaceClearLspReq, ProtocolSurfaceIngestReq,
+    ProtocolSurfaceSnapshotResp, ProtocolSurfaceState, RelayProbeResp, RelayStatusResp,
+    RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp,
+    SessionReadV2Req, SessionReadV2Resp, SessionResizeReq, SessionSpawnReq, SessionWriteReq,
+    SrsDueListReq, SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp,
+    SwarmEventSubscribeRequest, SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord,
+    TaskUpdateReq, VerifySelfTestResp, VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp,
+    WhiteboardPatchReq, WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse,
+    WorkerDoneReq, WorkerListReq, WorkerStartReq, WorktreeApplyPatchReq, WorktreeApplyPatchResp,
+    WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord,
+    WorktreeRemoveReq,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -41,7 +43,8 @@ use srx_proto::{
     CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST,
     CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_PAIR_APPROVE,
     CMD_PAIR_CREATE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PDF_ANNOTATION_LIST,
-    CMD_PDF_ANNOTATION_UPSERT, CMD_PING, CMD_PLAN_GRAPH, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
+    CMD_PDF_ANNOTATION_UPSERT, CMD_PING, CMD_PLAN_GRAPH, CMD_PROTOCOL_SURFACE_CLEAR_LSP,
+    CMD_PROTOCOL_SURFACE_GET, CMD_PROTOCOL_SURFACE_INGEST, CMD_RELAY_PROBE, CMD_RELAY_STATUS,
     CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SCHEDULE_CREATE, CMD_SCHEDULE_DELETE,
     CMD_SCHEDULE_LIST, CMD_SCHEDULE_RUN_NOW, CMD_SCHEDULE_TOGGLE, CMD_SESSION_FORK,
     CMD_SESSION_KILL, CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_READ_V2, CMD_SESSION_RESIZE,
@@ -1365,6 +1368,9 @@ pub enum DesktopLiveAction {
     McpGrant(McpGrantReq),
     McpRevoke(McpRevokeReq),
     McpCall(McpCallReq),
+    ProtocolSurfaceGet,
+    ProtocolSurfaceIngest(ProtocolSurfaceIngestReq),
+    ProtocolSurfaceClearLsp(ProtocolSurfaceClearLspReq),
     UsageSummary,
     ScheduleList,
     ScheduleCreate(srx_proto::ScheduleCreateReq),
@@ -1472,6 +1478,8 @@ impl DesktopLiveAction {
             | Self::McpGrant(_)
             | Self::McpRevoke(_)
             | Self::McpCall(_)
+            | Self::ProtocolSurfaceIngest(_)
+            | Self::ProtocolSurfaceClearLsp(_)
             | Self::ScheduleCreate(_)
             | Self::ScheduleDelete(_)
             | Self::ScheduleToggle(_)
@@ -1520,7 +1528,8 @@ impl DesktopLiveAction {
             | Self::SrsDueList(_)
             | Self::GraphForceLayout(_)
             | Self::WhiteboardLoad(_)
-            | Self::PdfAnnotationList(_) => false,
+            | Self::PdfAnnotationList(_)
+            | Self::ProtocolSurfaceGet => false,
         }
     }
 
@@ -1881,6 +1890,7 @@ pub enum DesktopLiveResult {
     McpGrant(McpGrantDto),
     McpRevoke(McpRevokeResp),
     McpCall(McpCallResp),
+    ProtocolSurface(ProtocolSurfaceSnapshotResp),
     UsageSummary(srx_proto::UsageSummaryResp),
     Schedules(Vec<srx_proto::ScheduleRecord>),
     Schedule(srx_proto::ScheduleRecord),
@@ -3035,6 +3045,24 @@ fn execute_on_client(
             CMD_MCP_CALL,
             &req,
         )?)),
+        DesktopLiveAction::ProtocolSurfaceGet => {
+            let mut resp: ProtocolSurfaceSnapshotResp =
+                call_empty(client, CMD_PROTOCOL_SURFACE_GET)?;
+            resp.state = ProtocolSurfaceState::sanitized_from(resp.state);
+            Ok(DesktopLiveResult::ProtocolSurface(resp))
+        }
+        DesktopLiveAction::ProtocolSurfaceIngest(req) => {
+            let mut resp: ProtocolSurfaceSnapshotResp =
+                call_json(client, CMD_PROTOCOL_SURFACE_INGEST, &req)?;
+            resp.state = ProtocolSurfaceState::sanitized_from(resp.state);
+            Ok(DesktopLiveResult::ProtocolSurface(resp))
+        }
+        DesktopLiveAction::ProtocolSurfaceClearLsp(req) => {
+            let mut resp: ProtocolSurfaceSnapshotResp =
+                call_json(client, CMD_PROTOCOL_SURFACE_CLEAR_LSP, &req)?;
+            resp.state = ProtocolSurfaceState::sanitized_from(resp.state);
+            Ok(DesktopLiveResult::ProtocolSurface(resp))
+        }
         DesktopLiveAction::UsageSummary => Ok(DesktopLiveResult::UsageSummary(call_empty(
             client,
             CMD_USAGE_SUMMARY,
