@@ -2877,6 +2877,74 @@ public enum QuotaFormatting {
             .map { " · earliest reset in \($0)" } ?? ""
         return "All \(pool.accounts.count) accounts unavailable\(breakdown)\(etaSuffix)"
     }
+
+    public struct QuotaRotationNotice: Equatable, Sendable {
+        public let provider: String
+        public let fromAccountFp: String
+        public let fromLabel: String
+        public let toAccountFp: String
+        public let toLabel: String
+        public let trigger: String
+
+        public init(
+            provider: String,
+            fromAccountFp: String,
+            fromLabel: String,
+            toAccountFp: String,
+            toLabel: String,
+            trigger: String
+        ) {
+            self.provider = provider
+            self.fromAccountFp = fromAccountFp
+            self.fromLabel = fromLabel
+            self.toAccountFp = toAccountFp
+            self.toLabel = toLabel
+            self.trigger = trigger
+        }
+    }
+
+    public static func detectRotation(
+        previous: (provider: String, fp: String, label: String)?,
+        summary: QuotaSummaryDto,
+        pool: PoolStatusDto?
+    ) -> (notice: QuotaRotationNotice?, nextActive: (provider: String, fp: String, label: String)?) {
+        guard let fp = summary.activeAccountFp, !fp.isEmpty else {
+            return (nil, previous)
+        }
+        let provider = summary.activeProvider ?? "provider"
+        let label = pool?.accounts.first { $0.accountFp == fp }?.handleLabel ?? fp
+        var notice: QuotaRotationNotice?
+        if let prev = previous, prev.fp != fp {
+            let prevAcct = pool?.accounts.first { $0.accountFp == prev.fp }
+            let trigger: String
+            if let acct = prevAcct {
+                if let reason = acct.reasonCode, !reason.isEmpty {
+                    trigger = reason
+                } else if acct.status == "quarantined" {
+                    trigger = "403 permanent quarantine"
+                } else if acct.status == "reauth_required" || acct.status == "auth_expired" {
+                    trigger = "401 re-auth required"
+                } else if acct.status == "cooldown" {
+                    trigger = "rate-limit cooldown"
+                } else if acct.draining {
+                    trigger = "soft-cap draining"
+                } else {
+                    trigger = "pool rotation"
+                }
+            } else {
+                trigger = "pool rotation"
+            }
+            notice = QuotaRotationNotice(
+                provider: prev.provider,
+                fromAccountFp: prev.fp,
+                fromLabel: prev.label,
+                toAccountFp: fp,
+                toLabel: label,
+                trigger: trigger
+            )
+        }
+        return (notice, (provider: provider, fp: fp, label: label))
+    }
 }
 
 /// Worktree file entry returned by `GET /api/v1/files` or `POST /api/v1/files/list`.

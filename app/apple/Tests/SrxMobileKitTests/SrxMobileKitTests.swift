@@ -1365,6 +1365,21 @@ final class SrxMobileKitTests: XCTestCase {
         let reauthExhausted = QuotaFormatting.poolExhaustionSummary(pool: reauthPool, summary: nil, nowNs: nowNs)
         XCTAssertTrue(reauthExhausted?.contains("1 re-auth") == true)
 
+        let rotPoolJson = """
+        {"quota_revision":8,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"auth_expired","draining":false,"reason_code":null,"consecutive_faults":1,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000},{"account_fp":"bbbbbbbbbbbb","provider":"openai","handle_label":"backup","auth_kind":"oauth","trust_ring":"org_zdr","status":"healthy","draining":false,"reason_code":null,"consecutive_faults":0,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000}]}
+        """.data(using: .utf8)!
+        let rotPool = try JSONDecoder().decode(PoolStatusDto.self, from: rotPoolJson)
+        let rotSummaryJson = """
+        {"quota_revision":8,"active_provider":"openai","active_account_fp":"bbbbbbbbbbbb","quarantined_accounts":0,"draining_accounts":0,"windows":[]}
+        """.data(using: .utf8)!
+        let rotSummary = try JSONDecoder().decode(QuotaSummaryDto.self, from: rotSummaryJson)
+        let seed = QuotaFormatting.detectRotation(previous: nil, summary: q, pool: rotPool)
+        XCTAssertNil(seed.notice)
+        let rotated = QuotaFormatting.detectRotation(previous: seed.nextActive, summary: rotSummary, pool: rotPool)
+        XCTAssertEqual(rotated.notice?.fromAccountFp, "a1b2c3d4e5f6")
+        XCTAssertEqual(rotated.notice?.toAccountFp, "bbbbbbbbbbbb")
+        XCTAssertEqual(rotated.notice?.trigger, "401 re-auth required")
+
         let kiosk = GatewayClient(baseUrl: "http://127.0.0.1:7840", token: "tok", tvKiosk: true)
         do {
             _ = try await kiosk.runPoolAction(action: "drain", provider: "openai", accountFp: "a1b2c3d4e5f6")

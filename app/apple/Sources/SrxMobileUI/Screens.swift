@@ -3033,6 +3033,28 @@ struct QuotaScreen: View {
             }
 
             Section("Account Pool") {
+                if let notice = store.quotaRotationNotice {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Rotated \(notice.fromLabel) -> \(notice.toLabel) (\(notice.trigger))")
+                            .font(.caption.bold())
+                            .foregroundStyle(Color(srxHex: palette.warningHex))
+                        HStack(spacing: 8) {
+                            if !store.client.tvKiosk {
+                                Button("Pin Back") {
+                                    Task { await store.pinBackRotatedQuotaAccount() }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .frame(minHeight: minTarget)
+                            }
+                            Button("Dismiss") {
+                                store.dismissQuotaRotationNotice()
+                            }
+                            .buttonStyle(.bordered)
+                            .frame(minHeight: minTarget)
+                        }
+                    }
+                    .frame(minHeight: minTarget, alignment: .leading)
+                }
                 if let pool = store.poolStatus {
                     if let exhausted = QuotaFormatting.poolExhaustionSummary(
                         pool: pool,

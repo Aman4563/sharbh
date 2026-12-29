@@ -191,6 +191,7 @@ fun SharbhApp(
     approvals: List<PendingApprovalRecord>,
     daemonConnected: Boolean,
     onApproveBiometric: (String, Boolean) -> Unit,
+    quotaRefreshSeq: Int = 0,
     pairs: List<PairedDeviceRecord> = emptyList(),
     planItems: List<PlanListItem> = emptyList(),
     planMermaid: String = "",
@@ -513,7 +514,7 @@ fun SharbhApp(
                             },
                             onError = { localBanner = it },
                         )
-                        "Quota" -> QuotaScreen(sheetMod, client)
+                        "Quota" -> QuotaScreen(sheetMod, client, quotaRefreshSeq)
                         "Roadmap" -> RoadmapScreen(sheetMod, client, planItems, planMermaid, swarmEvents)
                         "ADE" -> AdeScreen(sheetMod, client)
                         "Pair" -> PairScreen(
@@ -5045,13 +5046,29 @@ private fun MediaPreviewSheet(
 private fun QuotaScreen(
     modifier: Modifier,
     client: GatewayClient,
+    quotaRefreshSeq: Int = 0,
 ) {
     var quotaSummary by remember { mutableStateOf<QuotaSummaryDto?>(null) }
     var poolStatus by remember { mutableStateOf<PoolStatusDto?>(null) }
+    var lastActiveAccount by remember { mutableStateOf<dev.sharbh.app.net.QuotaFormatting.QuotaActiveRef?>(null) }
+    var rotationNotice by remember { mutableStateOf<dev.sharbh.app.net.QuotaFormatting.QuotaRotationNotice?>(null) }
     var reloadTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reloadTick) {
-        quotaSummary = runCatching { client.fetchQuotaSummary() }.getOrNull()
-        poolStatus = runCatching { client.fetchPoolStatus() }.getOrNull()
+    LaunchedEffect(reloadTick, quotaRefreshSeq) {
+        val nextQuota = runCatching { client.fetchQuotaSummary() }.getOrNull()
+        val nextPool = runCatching { client.fetchPoolStatus() }.getOrNull()
+        quotaSummary = nextQuota
+        poolStatus = nextPool
+        if (nextQuota != null) {
+            val (notice, nextRef) = dev.sharbh.app.net.QuotaFormatting.detectRotation(
+                previous = lastActiveAccount,
+                summary = nextQuota,
+                pool = nextPool,
+            )
+            lastActiveAccount = nextRef
+            if (notice != null) {
+                rotationNotice = notice
+            }
+        }
     }
     val nowNs = dev.sharbh.app.net.QuotaFormatting.currentNowNs(poolStatus, quotaSummary)
     LazyColumn(modifier = modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -5100,6 +5117,36 @@ private fun QuotaScreen(
             }
         }
         item { Text("Account Pool", style = MaterialTheme.typography.titleMedium) }
+        val notice = rotationNotice
+        if (notice != null) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "Rotated ${notice.fromLabel} -> ${notice.toLabel} (${notice.trigger})",
+                            color = MaterialTheme.colorScheme.tertiary,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!client.tvKiosk) {
+                                Button(
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                    onClick = {
+                                        runCatching { client.runPoolAction("switch", notice.provider, notice.fromAccountFp) }
+                                        rotationNotice = null
+                                        reloadTick += 1
+                                    },
+                                ) { Text("Pin Back") }
+                            }
+                            OutlinedButton(
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                                onClick = { rotationNotice = null },
+                            ) { Text("Dismiss") }
+                        }
+                    }
+                }
+            }
+        }
         val pool = poolStatus
         if (pool == null) {
             item { Text("No pool accounts synced.", style = MaterialTheme.typography.bodySmall) }

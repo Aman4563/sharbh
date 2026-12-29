@@ -80,6 +80,8 @@ public final class SharbhStore: ObservableObject {
     @Published public var deltaSnapshot: DeltaSnapshotResponse?
     @Published public var quotaSummary: QuotaSummaryDto?
     @Published public var poolStatus: PoolStatusDto?
+    @Published public var quotaRotationNotice: QuotaFormatting.QuotaRotationNotice?
+    private var lastActiveQuotaAccount: (provider: String, fp: String, label: String)?
     @Published public var workspaceFiles: [WorkspaceFileListItemDto] = []
     @Published public var statusBanner: String?
     @Published public var terminalPausedForBackground: Bool = false
@@ -1366,6 +1368,31 @@ public final class SharbhStore: ObservableObject {
         } catch {
             statusBanner = "Pool status unavailable: \(error.localizedDescription)"
         }
+        if let q = quotaSummary {
+            let detected = QuotaFormatting.detectRotation(
+                previous: lastActiveQuotaAccount,
+                summary: q,
+                pool: poolStatus
+            )
+            lastActiveQuotaAccount = detected.nextActive
+            if let notice = detected.notice {
+                quotaRotationNotice = notice
+            }
+        }
+    }
+
+    public func dismissQuotaRotationNotice() {
+        quotaRotationNotice = nil
+    }
+
+    public func pinBackRotatedQuotaAccount() async {
+        guard !client.tvKiosk, let notice = quotaRotationNotice else { return }
+        await runPoolAction(
+            action: "switch",
+            provider: notice.provider,
+            accountFp: notice.fromAccountFp
+        )
+        quotaRotationNotice = nil
     }
 
     public func runPoolAction(

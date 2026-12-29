@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
@@ -66,6 +67,7 @@ class MainActivity : FragmentActivity() {
     private var planMermaid by mutableStateOf("")
     private var swarmEvents by mutableStateOf<List<SwarmEventRecord>>(emptyList())
     private var daemonConnected by mutableStateOf(false)
+    private var quotaRefreshSeq by mutableIntStateOf(0)
     private var morphTelemetry by mutableStateOf(SrxMorphTelemetry())
     private var morphMode by mutableStateOf<SrxMorphSliderMode>(SrxMorphSliderMode.Auto)
 
@@ -127,6 +129,7 @@ class MainActivity : FragmentActivity() {
                 planMermaid = planMermaid,
                 swarmEvents = swarmEvents,
                 daemonConnected = daemonConnected,
+                quotaRefreshSeq = quotaRefreshSeq,
                 morphTelemetry = morphTelemetry,
                 initialMorphMode = morphMode,
                 onPersistMorphMode = { next ->
@@ -305,8 +308,11 @@ class MainActivity : FragmentActivity() {
                                 when (ev) {
                                     is MobileEvent.ApprovalReady,
                                     is MobileEvent.SessionDeltaBatch,
-                                    is MobileEvent.QuotaRevisionChanged,
                                     -> needsRefresh = true
+                                    is MobileEvent.QuotaRevisionChanged -> {
+                                        needsRefresh = true
+                                        mainHandler.post { quotaRefreshSeq += 1 }
+                                    }
                                     is MobileEvent.NetworkResetRequired -> {
                                         mainHandler.post { statusBanner = "Network changed; reconnecting stream" }
                                     }

@@ -1145,6 +1145,23 @@ class GatewayAndThemeTest {
         val reauthExhausted = dev.sharbh.app.net.QuotaFormatting.poolExhaustionSummary(reauthPool, null, nowNs)
         assertTrue(reauthExhausted?.contains("1 re-auth") == true)
 
+        val rotPool = dev.sharbh.app.net.PoolStatusDto.fromJson(
+            JSONObject(
+                """{"quota_revision":8,"accounts":[{"account_fp":"a1b2c3d4e5f6","provider":"openai","handle_label":"work","auth_kind":"oauth","trust_ring":"org_zdr","status":"auth_expired","draining":false,"reason_code":null,"consecutive_faults":1,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000},{"account_fp":"bbbbbbbbbbbb","provider":"openai","handle_label":"backup","auth_kind":"oauth","trust_ring":"org_zdr","status":"healthy","draining":false,"reason_code":null,"consecutive_faults":0,"weight":100,"token_epoch":1,"cooldown_until_ns":null,"updated_ns":1000000000}]}""",
+            ),
+        )
+        val rotSummary = dev.sharbh.app.net.QuotaSummaryDto.fromJson(
+            JSONObject(
+                """{"quota_revision":8,"active_provider":"openai","active_account_fp":"bbbbbbbbbbbb","quarantined_accounts":0,"draining_accounts":0,"windows":[]}""",
+            ),
+        )
+        val (seedNotice, seedRef) = dev.sharbh.app.net.QuotaFormatting.detectRotation(null, q, rotPool)
+        assertEquals(null, seedNotice)
+        val (rotNotice, _) = dev.sharbh.app.net.QuotaFormatting.detectRotation(seedRef, rotSummary, rotPool)
+        assertEquals("a1b2c3d4e5f6", rotNotice?.fromAccountFp)
+        assertEquals("bbbbbbbbbbbb", rotNotice?.toAccountFp)
+        assertEquals("401 re-auth required", rotNotice?.trigger)
+
         val kiosk = GatewayClient(baseUrl = "http://127.0.0.1:7840", token = "tok", tvKiosk = true)
         assertThrows(IllegalStateException::class.java) {
             kiosk.runPoolAction("drain", "openai", "a1b2c3d4e5f6")

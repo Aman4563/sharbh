@@ -2626,6 +2626,57 @@ object QuotaFormatting {
             ?: ""
         return "All ${pool.accounts.size} accounts unavailable$breakdown$etaSuffix"
     }
+
+    data class QuotaActiveRef(
+        val provider: String,
+        val fp: String,
+        val label: String,
+    )
+
+    data class QuotaRotationNotice(
+        val provider: String,
+        val fromAccountFp: String,
+        val fromLabel: String,
+        val toAccountFp: String,
+        val toLabel: String,
+        val trigger: String,
+    )
+
+    fun detectRotation(
+        previous: QuotaActiveRef?,
+        summary: QuotaSummaryDto,
+        pool: PoolStatusDto?,
+    ): Pair<QuotaRotationNotice?, QuotaActiveRef?> {
+        val fp = summary.activeAccountFp?.takeIf { it.isNotEmpty() } ?: return Pair(null, previous)
+        val provider = summary.activeProvider ?: "provider"
+        val label = pool?.accounts?.firstOrNull { it.accountFp == fp }?.handleLabel ?: fp
+        val notice = if (previous != null && previous.fp != fp) {
+            val prevAcct = pool?.accounts?.firstOrNull { it.accountFp == previous.fp }
+            val trigger = if (prevAcct != null) {
+                when {
+                    !prevAcct.reasonCode.isNullOrEmpty() -> prevAcct.reasonCode
+                    prevAcct.status == "quarantined" -> "403 permanent quarantine"
+                    prevAcct.status == "reauth_required" || prevAcct.status == "auth_expired" -> "401 re-auth required"
+                    prevAcct.status == "cooldown" -> "rate-limit cooldown"
+                    prevAcct.draining -> "soft-cap draining"
+                    else -> "pool rotation"
+                }
+            } else {
+                "pool rotation"
+            }
+            QuotaRotationNotice(
+                provider = previous.provider,
+                fromAccountFp = previous.fp,
+                fromLabel = previous.label,
+                toAccountFp = fp,
+                toLabel = label,
+                trigger = trigger,
+            )
+        } else {
+            null
+        }
+        return Pair(notice, QuotaActiveRef(provider = provider, fp = fp, label = label))
+    }
 }
 
 data class WorkspaceFileListItemDto(
