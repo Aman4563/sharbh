@@ -10,29 +10,32 @@ use crate::ddl::{
     KERNEL_V9_USER_VERSION, KERNEL_V10_DDL, KERNEL_V10_USER_VERSION, KERNEL_V11_DDL,
     KERNEL_V11_USER_VERSION, KERNEL_V12_DDL, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
     KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_USER_VERSION, KERNEL_V15_DDL,
-    KERNEL_V15_USER_VERSION, apply_pragmas, is_invisible_format, open_db_nofollow,
+    KERNEL_V15_USER_VERSION, KERNEL_V16_DDL, KERNEL_V16_USER_VERSION, apply_pragmas,
+    is_invisible_format, open_db_nofollow,
     open_db_read_only_nofollow, prepare_db_and_sidecars_0600, verify_sidecars_0600_lstat,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
 use srx_kernel::{
-    AuditOutboxEntry, ByteOffset, CampaignId, ChangeId, CheckpointCoordinator, CheckpointId,
-    CheckpointPhase, ConflictPolicy, ContentDigest, DagEdge, DagNode, DagStore, EdgeKind,
-    EffectClass, GcReport, Generation, HolisticCheckpoint, IdempotencyKey, IdempotencyOutcome,
-    KernelError, LeaseId, LeaseOrigin, LeaseRecord, LeaseState, MAX_SYNC_QUEUE_LIST_LIMIT,
-    MicroUsd, NodeKind, NodeState, Oid, OutboxSeq, PluginFaultRecord, PortLease, PortLeaseRegistry,
-    PressureLevel, RepoHashAlgo, ResourceGrant, ResourceLeaseBroker, ResourcePriority,
-    ResourceRequest, ReworkPolicy, Sha256Digest, SlotDecision, SyncQueueEnqueueOutcome,
-    SyncQueueEntry, SyncQueueState, SyncQueueStore, TaskId, TaskLeaseStore, TaskSubmission,
-    WORKER_ID_UI_EFFECTS, WorkerHealth, WorkerId, WorkerState, advance_loop_generation,
-    apply_plugin_fault, apply_worker_crash, conflict_policy_as_str, has_cycle,
-    parse_conflict_policy, to_jcs, validate_plugin_transition, validate_sync_queue_entry,
-    validate_workspace_env_ref,
+    AuditCategory, AuditOutboxEntry, ByteOffset, CampaignId, ChangeId, CheckpointCoordinator,
+    CheckpointId, CheckpointPhase, ConflictPolicy, ContentDigest, DagEdge, DagNode, DagStore,
+    EdgeKind, EffectClass, GcReport, Generation, HolisticCheckpoint, IdempotencyKey,
+    IdempotencyOutcome, KernelError, LeaseId, LeaseOrigin, LeaseRecord, LeaseState,
+    MAX_SYNC_QUEUE_LIST_LIMIT, MicroUsd, NodeKind, NodeState, Oid, OutboxSeq, PluginFaultRecord,
+    PortLease, PortLeaseRegistry, PressureLevel, REVIEW_PROOF_EXT_SCHEMA_VER, RepoHashAlgo,
+    ResourceGrant, ResourceLeaseBroker, ResourcePriority, ResourceRequest, ReviewProofExtV1,
+    ReworkPolicy, Sha256Digest, SlotDecision, SyncQueueEnqueueOutcome, SyncQueueEntry,
+    SyncQueueState, SyncQueueStore, TaskId, TaskLeaseStore, TaskSubmission, WORKER_ID_UI_EFFECTS,
+    WorkerHealth, WorkerId, WorkerState, advance_loop_generation, apply_plugin_fault,
+    apply_worker_crash, conflict_policy_as_str, has_cycle, parse_conflict_policy, to_jcs,
+    validate_plugin_transition, validate_sync_queue_entry, validate_workspace_env_ref,
 };
 use srx_kernel::{LinearSecretMatcher, SecretMatcher};
 use srx_proto::{
-    ConflictSeverity, ConflictState, ConflictTier, DismissedFeedbackRecord, EvalStatus,
-    GraphCompleteness, PlanItemId, PlanOverlayMismatch, PluginCrlState, PluginLifecycleState,
+    AUTOCLEAR_GLOBAL_SCOPE_ID, ConflictSeverity, ConflictState, ConflictTier,
+    DismissedFeedbackRecord, EvalStatus, GraphCompleteness, MAX_DISPOSITION_REASON_BYTES,
+    MAX_TRIGGER_SENTENCE_BYTES, ObligationKind, PlanItemId, PlanOverlayMismatch, PluginCrlState,
+    PluginLifecycleState, ReviewDisposition, ReviewTier,
     PluginRevocationTargetKind, ReplayExecMode, ReplayTurnRecordV2, ReviewUnitSummary,
     SemanticConflict, ShadowOutboxEntry, ShadowOutboxState, TrustRank,
 };
@@ -203,6 +206,49 @@ pub struct LocalUsageTotals {
 pub const REVIEW_UNIT_CAS_OWNER_KIND: &str = "review_unit";
 /// `cas_pins.owner_kind` label used for `eval_runs` report CAS blobs (`ADR-0040`).
 pub const EVAL_RUN_CAS_OWNER_KIND: &str = "eval_run";
+/// `cas_pins.owner_kind` label used for `review_unit_proofs` CAS blobs (`RFC-A`).
+pub const REVIEW_UNIT_PROOF_CAS_OWNER_KIND: &str = "review_unit_proof";
+
+/// Persisted proof-carrying metadata row (`review_unit_proofs`, `KERNEL_V16_DDL`, `RFC-A`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewUnitProofRow {
+    pub review_id: [u8; 16],
+    pub repo_id: String,
+    pub obligation_kind: ObligationKind,
+    pub tier: ReviewTier,
+    pub trigger_sentence: String,
+    pub touches_protected_root: bool,
+    pub graph_completeness: GraphCompleteness,
+    pub assertions_dropped: bool,
+    pub proof_bundle_cas_blake3: [u8; 32],
+    pub walkthrough_cas_blake3: Option<[u8; 32]>,
+    pub policy_epoch: u64,
+    pub disposition: Option<String>,
+    pub disposition_reason: Option<String>,
+    pub expires_ns: Option<i64>,
+    pub actor_id: Option<String>,
+    pub audit_event_id: Option<[u8; 16]>,
+    pub updated_ns: i64,
+}
+
+/// Effective dual-scope autoclear state read from `org_policy_state` (`RFC-A`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AutoclearStateSnapshot {
+    pub global_epoch: u64,
+    pub repo_epoch: u64,
+    pub global_frozen: bool,
+    pub repo_frozen: bool,
+    pub effective_frozen: bool,
+    pub freeze_epoch: u64,
+}
+
+/// Read-only shadow-soak cohort summary aggregated across `review_unit_proofs` (`RFC-A`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CohortSoakRow {
+    pub obligation_kind: ObligationKind,
+    pub merged_count: u64,
+    pub distinct_utc_days: u64,
+}
 
 /// Persisted evaluation run row (`eval_runs`, `user_version = 15`, `ADR-0040`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -608,6 +654,22 @@ impl KernelStore {
                             ))
                         })?;
                 }
+                let backup_file = std::fs::OpenOptions::new()
+                    .read(true)
+                    .open(&backup_path)
+                    .map_err(|e| {
+                        KernelError::Storage(format!(
+                            "open backup {} for fsync failed: {e}",
+                            backup_path.display()
+                        ))
+                    })?;
+                backup_file.sync_all().map_err(|e| {
+                    KernelError::Storage(format!(
+                        "sync backup {} failed: {e}",
+                        backup_path.display()
+                    ))
+                })?;
+                drop(backup_file);
                 backup_path_created = Some(backup_path);
             }
 
@@ -659,7 +721,7 @@ impl KernelStore {
                     }
                     if live_ver == 0 {
                         conn.execute_batch(&format!(
-                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\n{KERNEL_V11_DDL}\n{KERNEL_V12_DDL}\n{KERNEL_V13_DDL}\n{KERNEL_V14_DDL}\n{KERNEL_V15_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
+                            "{KERNEL_V1_DDL}\n{KERNEL_V2_DDL}\n{KERNEL_V2_SINGLE_HEAVY_GPU_INDEX_DDL}\n{KERNEL_V3_DDL}\n{KERNEL_V4_DDL}\n{KERNEL_V5_DDL}\n{KERNEL_V6_DDL}\n{KERNEL_V7_DDL}\n{KERNEL_V8_DDL}\n{KERNEL_V9_DDL}\n{KERNEL_V10_DDL}\n{KERNEL_V11_DDL}\n{KERNEL_V12_DDL}\n{KERNEL_V13_DDL}\n{KERNEL_V14_DDL}\n{KERNEL_V15_DDL}\n{KERNEL_V16_DDL}\nPRAGMA user_version = {KERNEL_SCHEMA_VERSION};"
                         ))
                         .map_err(|e| {
                             KernelError::Storage(format!("kernel v15 init failed: {e}"))
@@ -1679,6 +1741,65 @@ impl KernelStore {
                                 conn,
                                 backup_path_created,
                                 KernelError::Storage(format!("kernel v14->v15 commit failed: {e}")),
+                            );
+                        }
+                    }
+                    Err(e) => return restore_backup(conn, backup_path_created, e),
+                }
+            }
+            if current_ver < KERNEL_V16_USER_VERSION {
+                if let Err(e) = conn.execute_batch("BEGIN IMMEDIATE;") {
+                    return restore_backup(
+                        conn,
+                        backup_path_created,
+                        KernelError::Storage(format!("kernel v15->v16 begin failed: {e}")),
+                    );
+                }
+                let result = (|| -> Result<(), KernelError> {
+                    let live_ver: u32 = conn
+                        .pragma_query_value(None, "user_version", |row| row.get(0))
+                        .map_err(|e| {
+                            KernelError::Storage(format!("read user_version failed: {e}"))
+                        })?;
+                    if live_ver > KERNEL_SCHEMA_VERSION {
+                        return Err(KernelError::Storage(format!(
+                            "unsupported future user_version {live_ver} (max {KERNEL_SCHEMA_VERSION})"
+                        )));
+                    }
+                    if live_ver == KERNEL_V15_USER_VERSION {
+                        conn.execute_batch(&format!(
+                            "{KERNEL_V16_DDL}\nPRAGMA user_version = {KERNEL_V16_USER_VERSION};"
+                        ))
+                        .map_err(|e| {
+                            KernelError::Storage(format!("kernel v15->v16 ddl failed: {e}"))
+                        })?;
+                        if let Some(ref bpath) = backup_path_created {
+                            let bstr = bpath.to_string_lossy().into_owned();
+                            conn.execute(
+                                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                params![MIGRATION_BACKUP_PATH_KEY, bstr],
+                            )
+                            .map_err(|e| {
+                                KernelError::Storage(format!("store migration backup path: {e}"))
+                            })?;
+                            conn.execute(
+                                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?1, ?2)",
+                                params![MIGRATION_COMPLETED_NS_KEY, now_ns.to_string()],
+                            )
+                            .map_err(|e| {
+                                KernelError::Storage(format!("store migration completed_ns: {e}"))
+                            })?;
+                        }
+                    }
+                    Ok(())
+                })();
+                match result {
+                    Ok(()) => {
+                        if let Err(e) = conn.execute_batch("COMMIT;") {
+                            return restore_backup(
+                                conn,
+                                backup_path_created,
+                                KernelError::Storage(format!("kernel v15->v16 commit failed: {e}")),
                             );
                         }
                     }
@@ -10553,6 +10674,484 @@ impl KernelStore {
         Ok(out)
     }
 
+    /// Upserts one `review_unit_proofs` row and pins its CAS digests in `cas_pins` (`RFC-A`).
+    pub fn upsert_review_unit_proof(
+        &self,
+        row: &ReviewUnitProofRow,
+        pin_cas_ns: Option<i64>,
+    ) -> Result<(), KernelError> {
+        require_clean_text("repo_id", &row.repo_id)?;
+        require_clean_text("trigger_sentence", &row.trigger_sentence)?;
+        if row.trigger_sentence.len() > MAX_TRIGGER_SENTENCE_BYTES {
+            return Err(KernelError::Storage(
+                "trigger_sentence exceeds MAX_TRIGGER_SENTENCE_BYTES".to_owned(),
+            ));
+        }
+        if row.policy_epoch < 1 {
+            return Err(KernelError::Storage("policy_epoch must be >= 1".to_owned()));
+        }
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin upsert_review_unit_proof tx: {e}")))?;
+        tx.execute(
+            "INSERT INTO review_unit_proofs (
+                review_id, repo_id, obligation_kind, tier, trigger_sentence,
+                touches_protected_root, graph_completeness, assertions_dropped,
+                proof_bundle_cas_blake3, walkthrough_cas_blake3, policy_epoch,
+                disposition, disposition_reason, expires_ns, actor_id, audit_event_id, updated_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+             ON CONFLICT(review_id) DO UPDATE SET
+                repo_id = excluded.repo_id,
+                obligation_kind = excluded.obligation_kind,
+                tier = excluded.tier,
+                trigger_sentence = excluded.trigger_sentence,
+                touches_protected_root = excluded.touches_protected_root,
+                graph_completeness = excluded.graph_completeness,
+                assertions_dropped = excluded.assertions_dropped,
+                proof_bundle_cas_blake3 = excluded.proof_bundle_cas_blake3,
+                walkthrough_cas_blake3 = excluded.walkthrough_cas_blake3,
+                policy_epoch = excluded.policy_epoch,
+                disposition = excluded.disposition,
+                disposition_reason = excluded.disposition_reason,
+                expires_ns = excluded.expires_ns,
+                actor_id = excluded.actor_id,
+                audit_event_id = excluded.audit_event_id,
+                updated_ns = excluded.updated_ns",
+            params![
+                row.review_id.as_slice(),
+                row.repo_id,
+                row.obligation_kind.as_str(),
+                row.tier.as_str(),
+                row.trigger_sentence,
+                i64::from(row.touches_protected_root),
+                row.graph_completeness.as_str(),
+                i64::from(row.assertions_dropped),
+                row.proof_bundle_cas_blake3.as_slice(),
+                row.walkthrough_cas_blake3.as_ref().map(|d| d.as_slice()),
+                row.policy_epoch as i64,
+                row.disposition,
+                row.disposition_reason,
+                row.expires_ns,
+                row.actor_id,
+                row.audit_event_id.as_ref().map(|id| id.as_slice()),
+                row.updated_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("upsert_review_unit_proof: {e}")))?;
+        if let Some(pin_ns) = pin_cas_ns {
+            tx.execute(
+                "INSERT INTO cas_pins (digest, owner_kind, owner_id, pinned_ns)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(digest, owner_kind, owner_id) DO UPDATE SET pinned_ns = excluded.pinned_ns",
+                params![
+                    row.proof_bundle_cas_blake3.as_slice(),
+                    REVIEW_UNIT_PROOF_CAS_OWNER_KIND,
+                    row.review_id.as_slice(),
+                    pin_ns,
+                ],
+            )
+            .map_err(|e| KernelError::Storage(format!("pin proof_bundle cas: {e}")))?;
+            if let Some(ref w_digest) = row.walkthrough_cas_blake3 {
+                tx.execute(
+                    "INSERT INTO cas_pins (digest, owner_kind, owner_id, pinned_ns)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(digest, owner_kind, owner_id) DO UPDATE SET pinned_ns = excluded.pinned_ns",
+                    params![
+                        w_digest.as_slice(),
+                        REVIEW_UNIT_PROOF_CAS_OWNER_KIND,
+                        row.review_id.as_slice(),
+                        pin_ns,
+                    ],
+                )
+                .map_err(|e| KernelError::Storage(format!("pin walkthrough cas: {e}")))?;
+            }
+        }
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit upsert_review_unit_proof tx: {e}")))?;
+        Ok(())
+    }
+
+    /// Loads one `review_unit_proofs` row by `review_id`.
+    pub fn get_review_unit_proof(
+        &self,
+        review_id: &[u8; 16],
+    ) -> Result<Option<ReviewUnitProofRow>, KernelError> {
+        let conn = self.lock()?;
+        let row = conn
+            .query_row(
+                "SELECT review_id, repo_id, obligation_kind, tier, trigger_sentence,
+                        touches_protected_root, graph_completeness, assertions_dropped,
+                        proof_bundle_cas_blake3, walkthrough_cas_blake3, policy_epoch,
+                        disposition, disposition_reason, expires_ns, actor_id,
+                        audit_event_id, updated_ns
+                 FROM review_unit_proofs WHERE review_id = ?1",
+                params![review_id.as_slice()],
+                map_review_unit_proof_row,
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("get_review_unit_proof: {e}")))?;
+        row.map(decode_review_unit_proof_row).transpose()
+    }
+
+    /// Lists recent `review_unit_proofs` rows for `repo_id` within `[since_ns, +inf)` (bounded).
+    pub fn list_recent_review_proofs(
+        &self,
+        repo_id: &str,
+        since_ns: i64,
+        limit: usize,
+    ) -> Result<Vec<ReviewUnitProofRow>, KernelError> {
+        require_clean_text("repo_id", repo_id)?;
+        let capped = i64::try_from(limit.min(256)).unwrap_or(256);
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT review_id, repo_id, obligation_kind, tier, trigger_sentence,
+                        touches_protected_root, graph_completeness, assertions_dropped,
+                        proof_bundle_cas_blake3, walkthrough_cas_blake3, policy_epoch,
+                        disposition, disposition_reason, expires_ns, actor_id,
+                        audit_event_id, updated_ns
+                 FROM review_unit_proofs
+                 WHERE repo_id = ?1 AND updated_ns >= ?2
+                 ORDER BY updated_ns DESC
+                 LIMIT ?3",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare list_recent_review_proofs: {e}")))?;
+        let iter = stmt
+            .query_map(params![repo_id, since_ns, capped], map_review_unit_proof_row)
+            .map_err(|e| KernelError::Storage(format!("query list_recent_review_proofs: {e}")))?;
+        let mut out = Vec::new();
+        for item in iter {
+            let tuple =
+                item.map_err(|e| KernelError::Storage(format!("row list_recent_review_proofs: {e}")))?;
+            out.push(decode_review_unit_proof_row(tuple)?);
+        }
+        Ok(out)
+    }
+
+    /// Counts open human review items (plus expired `AcceptRisk` rows at `now_ns`).
+    pub fn count_pending_human_reviews(
+        &self,
+        repo_id: &str,
+        include_shadow_auto_verified: bool,
+        now_ns: i64,
+    ) -> Result<u32, KernelError> {
+        require_clean_text("repo_id", repo_id)?;
+        let conn = self.lock()?;
+        let count: i64 = if include_shadow_auto_verified {
+            conn.query_row(
+                "SELECT COUNT(*) FROM review_unit_proofs
+                 WHERE repo_id = ?1
+                   AND (disposition IS NULL OR (disposition = 'AcceptRisk' AND expires_ns <= ?2))",
+                params![repo_id, now_ns],
+                |r| r.get(0),
+            )
+        } else {
+            conn.query_row(
+                "SELECT COUNT(*) FROM review_unit_proofs
+                 WHERE repo_id = ?1
+                   AND tier <> 'AutoVerified'
+                   AND (disposition IS NULL OR (disposition = 'AcceptRisk' AND expires_ns <= ?2))",
+                params![repo_id, now_ns],
+                |r| r.get(0),
+            )
+        }
+        .map_err(|e| KernelError::Storage(format!("count_pending_human_reviews: {e}")))?;
+        Ok(u32::try_from(count.max(0)).unwrap_or(u32::MAX))
+    }
+
+    /// Reads dual-scope autoclear epoch and sticky freeze flags from `org_policy_state`.
+    pub fn get_effective_autoclear_state(
+        &self,
+        repo_id: &str,
+    ) -> Result<AutoclearStateSnapshot, KernelError> {
+        require_clean_text("repo_id", repo_id)?;
+        let repo_scope = format!("autoclear:{repo_id}");
+        validate_id_128("repo_scope", &repo_scope)?;
+        let conn = self.lock()?;
+        read_effective_autoclear_state(&conn, &repo_scope)
+    }
+
+    /// Freezes autoclear state in `org_policy_state` and enqueues `audit_outbox` atomically.
+    pub fn freeze_autoclear_and_enqueue_audit(
+        &self,
+        scope_id: &str,
+        actor: &str,
+        reason: &str,
+        now_ns: i64,
+    ) -> Result<(AutoclearStateSnapshot, Uuid), KernelError> {
+        validate_id_128("scope_id", scope_id)?;
+        if !scope_id.starts_with("autoclear:") {
+            return Err(KernelError::Storage(
+                "scope_id must start with 'autoclear:'".to_owned(),
+            ));
+        }
+        require_clean_text("actor", actor)?;
+        require_clean_text("reason", reason)?;
+        let scrubbed_reason = LinearSecretMatcher::default().redact(reason).0;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin freeze_autoclear tx: {e}")))?;
+        let existing: Option<(i64, i64)> = tx
+            .query_row(
+                "SELECT policy_epoch, freeze_epoch FROM org_policy_state WHERE org_scope = ?1",
+                params![scope_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read autoclear state: {e}")))?;
+        let (next_policy_epoch, next_freeze_epoch) = match existing {
+            Some((pe, fe)) => (pe.max(1).saturating_add(1), fe.max(0).saturating_add(1)),
+            None => (1, 1),
+        };
+        tx.execute(
+            "INSERT INTO org_policy_state (
+                org_scope, signer_set_epoch, policy_epoch, not_after_ns, max_wall_ns,
+                elapsed_wall_ns, freeze_active, freeze_epoch, updated_ns
+             ) VALUES (?1, 0, ?2, ?3, 0, 0, 1, ?4, ?5)
+             ON CONFLICT(org_scope) DO UPDATE SET
+                policy_epoch = excluded.policy_epoch,
+                freeze_active = 1,
+                freeze_epoch = excluded.freeze_epoch,
+                updated_ns = excluded.updated_ns",
+            params![
+                scope_id,
+                next_policy_epoch,
+                i64::MAX,
+                next_freeze_epoch,
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("upsert autoclear freeze: {e}")))?;
+        let repo_scope = if scope_id == AUTOCLEAR_GLOBAL_SCOPE_ID {
+            AUTOCLEAR_GLOBAL_SCOPE_ID
+        } else {
+            scope_id
+        };
+        let snap = read_effective_autoclear_state(&tx, repo_scope)?;
+        let event_id = Uuid::now_v7();
+        let ext = ReviewProofExtV1 {
+            schema_ver: REVIEW_PROOF_EXT_SCHEMA_VER,
+            review_id: None,
+            scope_id: scope_id.to_owned(),
+            action: "freeze_autoclear".to_owned(),
+            tier: None,
+            disposition: None,
+            reason: Some(scrubbed_reason),
+            global_epoch: snap.global_epoch,
+            repo_epoch: snap.repo_epoch,
+            frozen: true,
+            proof_bundle_blake3: None,
+            expires_ns: None,
+        };
+        let payload_jcs = ext.merge_into_ext_jcs("{}")?;
+        tx.execute(
+            "INSERT INTO audit_outbox (event_id, category, actor, payload_jcs, created_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                event_id.as_bytes().as_slice(),
+                audit_category_name(AuditCategory::OperatorOverride),
+                actor,
+                payload_jcs,
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("enqueue freeze audit_outbox: {e}")))?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit freeze_autoclear tx: {e}")))?;
+        Ok((snap, event_id))
+    }
+
+    /// Applies one disposition with optimistic CAS preconditions and enqueues `audit_outbox`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn decide_review_unit_cas_and_enqueue_audit(
+        &self,
+        review_id: &[u8; 16],
+        disposition: &ReviewDisposition,
+        actor: &str,
+        expected_global_epoch: u64,
+        expected_repo_epoch: u64,
+        expected_tier: ReviewTier,
+        expected_proof_bundle_blake3: &[u8; 32],
+        now_ns: i64,
+    ) -> Result<Uuid, KernelError> {
+        require_clean_text("actor", actor)?;
+        disposition
+            .validate(Some(now_ns))
+            .map_err(|msg| KernelError::Storage(msg.to_owned()))?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin decide_review_unit tx: {e}")))?;
+        let current = tx
+            .query_row(
+                "SELECT review_id, repo_id, obligation_kind, tier, trigger_sentence,
+                        touches_protected_root, graph_completeness, assertions_dropped,
+                        proof_bundle_cas_blake3, walkthrough_cas_blake3, policy_epoch,
+                        disposition, disposition_reason, expires_ns, actor_id,
+                        audit_event_id, updated_ns
+                 FROM review_unit_proofs WHERE review_id = ?1",
+                params![review_id.as_slice()],
+                map_review_unit_proof_row,
+            )
+            .optional()
+            .map_err(|e| KernelError::Storage(format!("read review_unit_proof: {e}")))?
+            .map(decode_review_unit_proof_row)
+            .transpose()?
+            .ok_or_else(|| KernelError::Storage("review_unit_proof not found".to_owned()))?;
+        let repo_scope = format!("autoclear:{}", current.repo_id);
+        let snap = read_effective_autoclear_state(&tx, &repo_scope)?;
+        if snap.global_epoch != expected_global_epoch || snap.repo_epoch != expected_repo_epoch {
+            return Err(KernelError::Storage(
+                "CAS mismatch: autoclear policy_epoch changed".to_owned(),
+            ));
+        }
+        if current.tier != expected_tier {
+            return Err(KernelError::Storage(
+                "CAS mismatch: review tier changed".to_owned(),
+            ));
+        }
+        if &current.proof_bundle_cas_blake3 != expected_proof_bundle_blake3 {
+            return Err(KernelError::Storage(
+                "CAS mismatch: proof_bundle_cas_blake3 changed".to_owned(),
+            ));
+        }
+        let (disp_reason, expires_ns) = match disposition {
+            ReviewDisposition::FixCode | ReviewDisposition::BatchApprove => (None, None),
+            ReviewDisposition::AcceptRisk { reason, expires_ns } => {
+                let scrubbed = LinearSecretMatcher::default().redact(reason).0;
+                if scrubbed.len() > MAX_DISPOSITION_REASON_BYTES {
+                    return Err(KernelError::Storage(
+                        "disposition_reason exceeds MAX_DISPOSITION_REASON_BYTES".to_owned(),
+                    ));
+                }
+                (Some(scrubbed), Some(*expires_ns))
+            }
+            ReviewDisposition::BreakGlass { reason } => {
+                let scrubbed = LinearSecretMatcher::default().redact(reason).0;
+                if scrubbed.len() > MAX_DISPOSITION_REASON_BYTES {
+                    return Err(KernelError::Storage(
+                        "disposition_reason exceeds MAX_DISPOSITION_REASON_BYTES".to_owned(),
+                    ));
+                }
+                (Some(scrubbed), None)
+            }
+        };
+        let event_id = Uuid::now_v7();
+        tx.execute(
+            "UPDATE review_unit_proofs
+             SET disposition = ?1, disposition_reason = ?2, expires_ns = ?3,
+                 actor_id = ?4, audit_event_id = ?5, updated_ns = ?6
+             WHERE review_id = ?7",
+            params![
+                disposition.as_str(),
+                disp_reason,
+                expires_ns,
+                actor,
+                event_id.as_bytes().as_slice(),
+                now_ns,
+                review_id.as_slice(),
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("update review_unit_proof disposition: {e}")))?;
+        let category = if matches!(disposition, ReviewDisposition::BreakGlass { .. }) {
+            AuditCategory::OperatorOverride
+        } else {
+            AuditCategory::PolicyDecision
+        };
+        let ext = ReviewProofExtV1 {
+            schema_ver: REVIEW_PROOF_EXT_SCHEMA_VER,
+            review_id: Some(Uuid::from_bytes(*review_id).to_string()),
+            scope_id: repo_scope,
+            action: "decide".to_owned(),
+            tier: Some(current.tier.as_str().to_owned()),
+            disposition: Some(disposition.as_str().to_owned()),
+            reason: disp_reason,
+            global_epoch: snap.global_epoch,
+            repo_epoch: snap.repo_epoch,
+            frozen: snap.effective_frozen,
+            proof_bundle_blake3: Some(hex_lower(&current.proof_bundle_cas_blake3)),
+            expires_ns,
+        };
+        let payload_jcs = ext.merge_into_ext_jcs("{}")?;
+        tx.execute(
+            "INSERT INTO audit_outbox (event_id, category, actor, payload_jcs, created_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                event_id.as_bytes().as_slice(),
+                audit_category_name(category),
+                actor,
+                payload_jcs,
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("enqueue decide audit_outbox: {e}")))?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit decide_review_unit tx: {e}")))?;
+        Ok(event_id)
+    }
+
+    /// Computes read-only shadow-soak counts grouped by `obligation_kind` (`RFC-A`).
+    pub fn query_cohort_shadow_soak(&self, repo_id: &str) -> Result<Vec<CohortSoakRow>, KernelError> {
+        require_clean_text("repo_id", repo_id)?;
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT obligation_kind, COUNT(*), COUNT(DISTINCT CAST(updated_ns / 86400000000000 AS INTEGER))
+                 FROM review_unit_proofs
+                 WHERE repo_id = ?1 AND disposition IS NOT NULL
+                 GROUP BY obligation_kind
+                 ORDER BY obligation_kind ASC",
+            )
+            .map_err(|e| KernelError::Storage(format!("prepare query_cohort_shadow_soak: {e}")))?;
+        let iter = stmt
+            .query_map(params![repo_id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(|e| KernelError::Storage(format!("query query_cohort_shadow_soak: {e}")))?;
+        let mut out = Vec::new();
+        for item in iter {
+            let (kind_s, count, days) =
+                item.map_err(|e| KernelError::Storage(format!("row query_cohort_shadow_soak: {e}")))?;
+            let obligation_kind = ObligationKind::parse_str(&kind_s)
+                .ok_or_else(|| KernelError::Storage(format!("invalid obligation_kind: {kind_s}")))?;
+            out.push(CohortSoakRow {
+                obligation_kind,
+                merged_count: count.max(0) as u64,
+                distinct_utc_days: days.max(0) as u64,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Releases `cas_pins` for terminal `review_unit_proofs` older than retention TTLs (`RFC-A`).
+    pub fn release_expired_review_proof_cas_pins(&self, now_ns: i64) -> Result<usize, KernelError> {
+        const AUTO_VERIFIED_TTL_NS: i64 = 30 * 86_400 * 1_000_000_000;
+        const WALKTHROUGH_TTL_NS: i64 = 90 * 86_400 * 1_000_000_000;
+        let auto_cutoff = now_ns.saturating_sub(AUTO_VERIFIED_TTL_NS);
+        let walk_cutoff = now_ns.saturating_sub(WALKTHROUGH_TTL_NS);
+        let conn = self.lock()?;
+        let deleted = conn
+            .execute(
+                "DELETE FROM cas_pins
+                 WHERE owner_kind = ?1
+                   AND owner_id IN (
+                       SELECT review_id FROM review_unit_proofs
+                       WHERE disposition IS NOT NULL
+                         AND ((tier = 'AutoVerified' AND updated_ns <= ?2)
+                              OR (tier <> 'AutoVerified' AND updated_ns <= ?3))
+                   )",
+                params![REVIEW_UNIT_PROOF_CAS_OWNER_KIND, auto_cutoff, walk_cutoff],
+            )
+            .map_err(|e| KernelError::Storage(format!("release_expired_review_proof_cas_pins: {e}")))?;
+        Ok(deleted)
+    }
+
     /// Inserts one dismissal record into `review_dismissed_feedback` (`ADR-0040`).
     ///
     /// Enforces `UNIQUE(repo_id, rule_or_finding_id, symbol_fingerprint)` strictly.
@@ -10933,6 +11532,159 @@ fn decode_review_unit_row(t: ReviewUnitTuple) -> Result<ReviewUnitSummary, Kerne
         graph_completeness,
         updated_ns,
     })
+}
+
+type ReviewUnitProofTuple = (
+    Vec<u8>,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    String,
+    i64,
+    Vec<u8>,
+    Option<Vec<u8>>,
+    i64,
+    Option<String>,
+    Option<String>,
+    Option<i64>,
+    Option<String>,
+    Option<Vec<u8>>,
+    i64,
+);
+
+fn map_review_unit_proof_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewUnitProofTuple> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+        r.get(6)?,
+        r.get(7)?,
+        r.get(8)?,
+        r.get(9)?,
+        r.get(10)?,
+        r.get(11)?,
+        r.get(12)?,
+        r.get(13)?,
+        r.get(14)?,
+        r.get(15)?,
+        r.get(16)?,
+    ))
+}
+
+fn decode_review_unit_proof_row(t: ReviewUnitProofTuple) -> Result<ReviewUnitProofRow, KernelError> {
+    let (
+        rev_v,
+        repo_id,
+        kind_s,
+        tier_s,
+        trigger_sentence,
+        prot_i,
+        gc_s,
+        dropped_i,
+        bundle_v,
+        walk_v,
+        policy_epoch_i,
+        disposition,
+        disposition_reason,
+        expires_ns,
+        actor_id,
+        audit_v,
+        updated_ns,
+    ) = t;
+    let obligation_kind = ObligationKind::parse_str(&kind_s)
+        .ok_or_else(|| KernelError::Storage(format!("invalid obligation_kind: {kind_s}")))?;
+    let tier = ReviewTier::parse_str(&tier_s)
+        .ok_or_else(|| KernelError::Storage(format!("invalid tier: {tier_s}")))?;
+    let graph_completeness = GraphCompleteness::parse_str(&gc_s)
+        .ok_or_else(|| KernelError::Storage(format!("invalid graph_completeness: {gc_s}")))?;
+    let walkthrough_cas_blake3 = match walk_v {
+        Some(b) => Some(bytes_to_32(&b)?),
+        None => None,
+    };
+    let audit_event_id = match audit_v {
+        Some(b) => Some(
+            b.try_into()
+                .map_err(|_| KernelError::Storage("corrupt audit_event_id length".to_owned()))?,
+        ),
+        None => None,
+    };
+    Ok(ReviewUnitProofRow {
+        review_id: rev_v
+            .try_into()
+            .map_err(|_| KernelError::Storage("corrupt review_id length".to_owned()))?,
+        repo_id,
+        obligation_kind,
+        tier,
+        trigger_sentence,
+        touches_protected_root: prot_i != 0,
+        graph_completeness,
+        assertions_dropped: dropped_i != 0,
+        proof_bundle_cas_blake3: bytes_to_32(&bundle_v)?,
+        walkthrough_cas_blake3,
+        policy_epoch: policy_epoch_i.max(1) as u64,
+        disposition,
+        disposition_reason,
+        expires_ns,
+        actor_id,
+        audit_event_id,
+        updated_ns,
+    })
+}
+
+fn read_effective_autoclear_state(
+    conn: &Connection,
+    repo_scope: &str,
+) -> Result<AutoclearStateSnapshot, KernelError> {
+    let global: Option<(i64, i64, i64)> = conn
+        .query_row(
+            "SELECT policy_epoch, freeze_active, freeze_epoch FROM org_policy_state WHERE org_scope = ?1",
+            params![AUTOCLEAR_GLOBAL_SCOPE_ID],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(|e| KernelError::Storage(format!("read global autoclear state: {e}")))?;
+    let repo: Option<(i64, i64, i64)> = if repo_scope == AUTOCLEAR_GLOBAL_SCOPE_ID {
+        global
+    } else {
+        conn.query_row(
+            "SELECT policy_epoch, freeze_active, freeze_epoch FROM org_policy_state WHERE org_scope = ?1",
+            params![repo_scope],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(|e| KernelError::Storage(format!("read repo autoclear state: {e}")))?
+    };
+    let (global_epoch, global_frozen, global_freeze_epoch) = match global {
+        Some((pe, fa, fe)) => (pe.max(1) as u64, fa != 0, fe.max(0) as u64),
+        None => (1, false, 0),
+    };
+    let (repo_epoch, repo_frozen, repo_freeze_epoch) = match repo {
+        Some((pe, fa, fe)) => (pe.max(1) as u64, fa != 0, fe.max(0) as u64),
+        None => (1, false, 0),
+    };
+    Ok(AutoclearStateSnapshot {
+        global_epoch,
+        repo_epoch,
+        global_frozen,
+        repo_frozen,
+        effective_frozen: global_frozen || repo_frozen,
+        freeze_epoch: global_freeze_epoch.max(repo_freeze_epoch),
+    })
+}
+
+fn hex_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
 }
 
 type EvalRunTuple = (

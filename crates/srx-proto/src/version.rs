@@ -270,6 +270,9 @@ pub const EXT_TAG_ASSURANCE_CARD: u16 = 0x0008;
 /// Non-critical extension TLV tag carrying a length-prefixed UTF-8 capability token list (`ADR-0040`).
 pub const EXT_TAG_CAP_EXT_V2: u16 = 0x0009;
 
+/// UTF-8 capability token negotiated inside `EXT_TAG_CAP_EXT_V2` for proof-carrying review units (`RFC-A`).
+pub const EXT_CAP_REVIEW_PROOF_V1: &str = "review_proof_v1";
+
 /// Maximum number of capability tokens inside one `EXT_TAG_CAP_EXT_V2` payload.
 pub const CAP_EXT_V2_MAX_TOKENS: usize = 64;
 
@@ -728,7 +731,13 @@ pub mod rpc_kind {
     pub const CMD_EVAL_RUN_STATUS: u16 = 0x0DD6;
     pub const CMD_EVAL_RUN_COMPARE: u16 = 0x0DD7;
     pub const CMD_CLIENT_TELEMETRY_PUSH: u16 = 0x0DD8;
-    // 0x0DD9..=0x0DDF reserved.
+    // Proof-carrying ReviewUnit RPCs (`RFC-A`, `design/review.md`).
+    pub const CMD_REVIEW_PROOF_GET: u16 = 0x0DD9;
+    pub const CMD_REVIEW_DECIDE: u16 = 0x0DDA;
+    pub const CMD_REVIEW_FREEZE_AUTOCLEAR: u16 = 0x0DDB;
+    // 0x0DDC intentionally unassigned; bounded WalkthroughPayload returns inline in 0x0DD9.
+    pub const CMD_REVIEW_QUEUE_STATUS: u16 = 0x0DDD;
+    // 0x0DDE..=0x0DDF reserved.
     pub const REVIEW_RANGE_END: u16 = 0x0DDF;
     // Two-way SDLC connector RPCs (`ADR-0040`, `0x0DE0..=0x0DEF`).
     pub const SDLC_RANGE_START: u16 = 0x0DE0;

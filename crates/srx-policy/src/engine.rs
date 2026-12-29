@@ -210,6 +210,22 @@ pub struct BrowserTakeoverPolicyContext {
     pub takeover_active: bool,
 }
 
+/// Sidecar proof-carrying review attributes (`RFC-A`, `design/review.md`).
+///
+/// Kept outside [`PolicyContext`] so existing callers and struct literals remain unchanged.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewPolicyContext {
+    #[serde(default)]
+    pub frozen: bool,
+    #[serde(default)]
+    pub soak_passed: bool,
+    #[serde(default)]
+    pub evidence_bucket: String,
+    #[serde(default)]
+    pub graph_completeness: String,
+}
+
 fn validate_browser_tier_attr(raw: Option<&str>) -> Result<&str, PolicyError> {
     match raw {
         None | Some("") => Ok(""),
@@ -909,6 +925,7 @@ impl CedarPolicyEngine {
         bot_profile: &BotProfilePolicyContext,
         space: &SpacePolicyContext,
         browser: &BrowserTakeoverPolicyContext,
+        review: &ReviewPolicyContext,
     ) -> Result<Context, PolicyError> {
         let active_slug =
             validate_bot_profile_slug_attr(bot_profile.active_profile_slug.as_deref())?;
@@ -1105,6 +1122,22 @@ impl CedarPolicyEngine {
                 "browserTakeoverActive".to_owned(),
                 RestrictedExpression::new_bool(browser.takeover_active),
             ),
+            (
+                "reviewFrozen".to_owned(),
+                RestrictedExpression::new_bool(review.frozen),
+            ),
+            (
+                "reviewSoakPassed".to_owned(),
+                RestrictedExpression::new_bool(review.soak_passed),
+            ),
+            (
+                "reviewEvidenceBucket".to_owned(),
+                RestrictedExpression::new_string(review.evidence_bucket.clone()),
+            ),
+            (
+                "reviewGraphCompleteness".to_owned(),
+                RestrictedExpression::new_string(review.graph_completeness.clone()),
+            ),
         ]);
 
         Context::from_pairs(ctx_map).map_err(|e| PolicyError::EntityParse(e.to_string()))
@@ -1131,6 +1164,7 @@ impl CedarPolicyEngine {
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
             now_ns,
         )
     }
@@ -1153,6 +1187,7 @@ impl CedarPolicyEngine {
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
             now_ns,
         )
     }
@@ -1175,6 +1210,7 @@ impl CedarPolicyEngine {
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
             now_ns,
         )
     }
@@ -1200,6 +1236,7 @@ impl CedarPolicyEngine {
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
             now_ns,
         )
     }
@@ -1222,6 +1259,7 @@ impl CedarPolicyEngine {
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
             now_ns,
         )
     }
@@ -1244,6 +1282,7 @@ impl CedarPolicyEngine {
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
             now_ns,
         )
     }
@@ -1266,6 +1305,7 @@ impl CedarPolicyEngine {
             bot_profile,
             &SpacePolicyContext::default(),
             &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
             now_ns,
         )
     }
@@ -1288,6 +1328,7 @@ impl CedarPolicyEngine {
             &BotProfilePolicyContext::default(),
             space,
             &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
             now_ns,
         )
     }
@@ -1310,6 +1351,30 @@ impl CedarPolicyEngine {
             &BotProfilePolicyContext::default(),
             &SpacePolicyContext::default(),
             browser,
+            &ReviewPolicyContext::default(),
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with sidecar proof-carrying review attributes (`RFC-A`).
+    pub fn evaluate_with_review_attrs(
+        &self,
+        request: &PolicyRequest,
+        review: &ReviewPolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            None,
+            &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
+            review,
             now_ns,
         )
     }
@@ -1327,6 +1392,7 @@ impl CedarPolicyEngine {
         bot_profile: &BotProfilePolicyContext,
         space: &SpacePolicyContext,
         browser: &BrowserTakeoverPolicyContext,
+        review: &ReviewPolicyContext,
         now_ns: i64,
     ) -> Result<PolicyDecision, PolicyError> {
         validate_mesh_context(mesh)?;
@@ -1364,6 +1430,7 @@ impl CedarPolicyEngine {
             bot_profile,
             space,
             browser,
+            review,
         )?;
 
         let cedar_req = Request::new(p_uid, a_uid, r_uid, context, Some(&self.schema))

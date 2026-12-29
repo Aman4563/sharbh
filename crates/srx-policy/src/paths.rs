@@ -121,6 +121,51 @@ pub fn is_protected_path(rel_path: &str) -> bool {
     )
 }
 
+/// Returns `true` when `rel_path` matches a protected path for `RFC-A` review elevation.
+///
+/// Covers everything in [`is_protected_path`] plus `Cargo.lock`, DDL/migration files, `auth`
+/// path segments, and security-critical Track A crate roots (`design/review.md`).
+pub fn is_review_protected_path(rel_path: &str) -> bool {
+    if is_protected_path(rel_path) {
+        return true;
+    }
+    let mut normalized = rel_path;
+    while let Some(rest) = normalized
+        .strip_prefix("./")
+        .or_else(|| normalized.strip_prefix('/'))
+    {
+        normalized = rest;
+    }
+    let lower = normalized.to_ascii_lowercase();
+    let segments: Vec<&str> = lower.split('/').collect();
+    let last = segments.last().copied().unwrap_or("");
+    if matches!(last, "cargo.lock" | "ddl.rs") {
+        return true;
+    }
+    if segments
+        .iter()
+        .any(|seg| matches!(*seg, "migrations" | "auth"))
+    {
+        return true;
+    }
+    const REVIEW_PROTECTED_CRATES: &[&str] = &[
+        "srx-policy",
+        "srx-sandbox",
+        "srx-proto",
+        "srx-store",
+        "srx-vcs",
+        "srxd",
+        "srx-verify",
+        "srx-oracle",
+        "srx-kernel",
+        "srx-sys",
+        "srx-web",
+    ];
+    segments.len() >= 2
+        && segments[0] == "crates"
+        && REVIEW_PROTECTED_CRATES.contains(&segments[1])
+}
+
 /// Returns `true` when `rel_path` is a safe relative path confined inside a File Graph vault.
 ///
 /// Rejects traversal (`..`), absolute paths, backslashes, drive prefixes, control/Bidi chars,

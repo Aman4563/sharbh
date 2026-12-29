@@ -46,6 +46,10 @@ namespace Srx {
         browserTier: String,
         browserOriginAllowlisted: Bool,
         browserTakeoverActive: Bool,
+        reviewFrozen: Bool,
+        reviewSoakPassed: Bool,
+        reviewEvidenceBucket: String,
+        reviewGraphCompleteness: String,
     };
 
     entity User;
@@ -163,6 +167,12 @@ namespace Srx {
     action BindFederation appliesTo {
         principal: [User, Peer],
         resource: [Peer],
+        context: SecurityContext
+    };
+
+    action AutoMergeReview, DecideReview, BreakGlassReview, FreezeAutoclear appliesTo {
+        principal: [User, Agent, Worker, Plugin, Peer],
+        resource: [Repo, File],
         context: SecurityContext
     };
 }

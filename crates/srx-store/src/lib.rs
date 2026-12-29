@@ -34,6 +34,7 @@ pub use ddl::{
     KERNEL_V12_DDL, KERNEL_V12_TABLE_COUNT, KERNEL_V12_USER_VERSION, KERNEL_V13_DDL,
     KERNEL_V13_TABLE_COUNT, KERNEL_V13_USER_VERSION, KERNEL_V14_DDL, KERNEL_V14_TABLE_COUNT,
     KERNEL_V14_USER_VERSION, KERNEL_V15_DDL, KERNEL_V15_TABLE_COUNT, KERNEL_V15_USER_VERSION,
+    KERNEL_V16_DDL, KERNEL_V16_TABLE_COUNT, KERNEL_V16_USER_VERSION,
     open_db_nofollow, prepare_db_and_sidecars_0600, store_custody_fence_contention_total,
     verify_sidecars_0600_lstat,
 };
@@ -44,18 +45,20 @@ pub use identity_db::{
     resolve_profile_state_dir, validate_profile_slug,
 };
 pub use kernel_db::{
-    BotMemoryIndexRecord, BotTriggerRecord, CacheLedgerRecord, CloudLeaseRecord,
-    ConsumedReceiptRecord, DebugHypothesisRecord, DebugProbeRecord, DiffAnnotationRow,
-    EVAL_RUN_CAS_OWNER_KIND, EvalRunRow, FileEditIntentRecord, HYPERPLAN_CAS_PIN_TTL_NS,
-    HubTapSyncReport, ImportedTranscriptManifestRecord, KernelStore, LlmAccountQuotaRow,
-    LlmAccountRefRow, LlmPoolHydrationRow, LocalAutomationRecord, LocalUsageEventRecord,
-    LocalUsageTotals, MIGRATION_BACKUP_HOLD_NS, OrgPolicyStateRow, PTC_CHECKPOINT_CAS_OWNER_KIND,
+    AutoclearStateSnapshot, BotMemoryIndexRecord, BotTriggerRecord, CacheLedgerRecord,
+    CloudLeaseRecord, CohortSoakRow, ConsumedReceiptRecord, DebugHypothesisRecord,
+    DebugProbeRecord, DiffAnnotationRow, EVAL_RUN_CAS_OWNER_KIND, EvalRunRow,
+    FileEditIntentRecord, HYPERPLAN_CAS_PIN_TTL_NS, HubTapSyncReport,
+    ImportedTranscriptManifestRecord, KernelStore, LlmAccountQuotaRow, LlmAccountRefRow,
+    LlmPoolHydrationRow, LocalAutomationRecord, LocalUsageEventRecord, LocalUsageTotals,
+    MIGRATION_BACKUP_HOLD_NS, OrgPolicyStateRow, PTC_CHECKPOINT_CAS_OWNER_KIND,
     PTC_PREIMAGE_CAS_OWNER_KIND, PairedDeviceRow, PlanExecLinkRecord, PluginHealthRecord,
     PluginInstalledRecord, PluginReconcileReport, PluginRepoApprovalRecord, PluginRevocationRecord,
     PluginTapRecord, PtcCheckpointRow, QuarantineImportRecord, REVIEW_UNIT_CAS_OWNER_KIND,
-    ResourceGrantRow, STAGING_ORPHAN_TTL_NS, SessionInboxRow, SessionNodeRow, SessionRow,
-    ThreadPinRow, UnifiedLoopRunRecord, WorktreeLeaseRow, WorktreeReapReport,
-    migration_backup_path, migration_backup_path_for,
+    REVIEW_UNIT_PROOF_CAS_OWNER_KIND, ResourceGrantRow, ReviewUnitProofRow,
+    STAGING_ORPHAN_TTL_NS, SessionInboxRow, SessionNodeRow, SessionRow, ThreadPinRow,
+    UnifiedLoopRunRecord, WorktreeLeaseRow, WorktreeReapReport, migration_backup_path,
+    migration_backup_path_for,
 };
 pub use outbox::{MAX_OUTBOX_DRAIN_BATCH, SqliteOutboxRelay};
 pub use spaces_db::{SPACES_V1_DDL, SPACES_V1_USER_VERSION, SpacesStore};

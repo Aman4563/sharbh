@@ -2794,6 +2794,9 @@ fn normalize_ext_jcs(raw: &str) -> Result<String, KernelError> {
     if canonical.contains(srx_kernel::ASSURANCE_EXT_JCS_KEY) {
         srx_kernel::AssuranceExtV1::extract_from_ext_jcs(&canonical)?;
     }
+    if canonical.contains(srx_kernel::REVIEW_PROOF_EXT_JCS_KEY) {
+        srx_kernel::ReviewProofExtV1::extract_from_ext_jcs(&canonical)?;
+    }
     Ok(canonical)
 }
 
@@ -2839,7 +2842,9 @@ type RawAuditRowWithExt = (
 
 impl AuditLedger for AuditStore {
     fn append_idempotent(&self, entry: &AuditOutboxEntry) -> Result<AuditEvent, KernelError> {
-        self.append_event_with_ext(entry, "{}")
+        let ext_jcs = srx_kernel::ReviewProofExtV1::extract_from_payload_jcs(&entry.payload_jcs)?
+            .unwrap_or_else(|| "{}".to_owned());
+        self.append_event_with_ext(entry, &ext_jcs)
     }
 
     fn verify_chain(&self, from_seq: u64, to_seq: Option<u64>) -> Result<u64, KernelError> {

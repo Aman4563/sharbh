@@ -425,8 +425,11 @@ pub const KERNEL_V14_USER_VERSION: u32 = 14;
 /// `srx-kernel.db` schema version for review units, dismissed feedback, semantic conflicts, and eval runs (`ADR-0040`).
 pub const KERNEL_V15_USER_VERSION: u32 = 15;
 
-/// Active `srx-kernel.db` schema version (`user_version = 15`).
-pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V15_USER_VERSION;
+/// `srx-kernel.db` schema version for proof-carrying review units (`RFC-A`, `design/review.md`).
+pub const KERNEL_V16_USER_VERSION: u32 = 16;
+
+/// Active `srx-kernel.db` schema version (`user_version = 16`).
+pub const KERNEL_SCHEMA_VERSION: u32 = KERNEL_V16_USER_VERSION;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 2` (`46 + 6`).
 pub const KERNEL_V2_TABLE_COUNT: usize = 52;
@@ -469,6 +472,9 @@ pub const KERNEL_V14_TABLE_COUNT: usize = 80;
 
 /// Expected total user table count in `srx-kernel.db` at `user_version = 15` (`80 + 4`).
 pub const KERNEL_V15_TABLE_COUNT: usize = 84;
+
+/// Expected total user table count in `srx-kernel.db` at `user_version = 16` (`84 + 1`).
+pub const KERNEL_V16_TABLE_COUNT: usize = 85;
 
 /// `v1 -> v2` `ALTER TABLE` statements and additive `v0.2.0` `STRICT` tables.
 pub const KERNEL_V2_DDL: &str = r#"
@@ -1057,6 +1063,55 @@ CREATE TABLE IF NOT EXISTS eval_runs (
     status TEXT NOT NULL CHECK (status IN ('Queued','Running','PausedCap','Completed','Failed')),
     created_ns INTEGER NOT NULL
 ) STRICT;
+"#;
+
+/// `v15 -> v16` proof-carrying `ReviewUnit` companion table and autoclear epoch trigger (`RFC-A`).
+///
+/// Reuses `org_policy_state` (`KERNEL_V8_DDL`) under `org_scope = 'autoclear:global'` or
+/// `'autoclear:<repo_id>'`. Does not modify `review_units` so `N-1` readers remain intact.
+pub const KERNEL_V16_DDL: &str = r#"
+CREATE TABLE review_unit_proofs (
+    review_id BLOB PRIMARY KEY CHECK (length(review_id) = 16) REFERENCES review_units(review_id) ON DELETE CASCADE,
+    repo_id TEXT NOT NULL,
+    obligation_kind TEXT NOT NULL CHECK (obligation_kind IN ('FormatOnly','DocsOnly','ScipExactRename','DeterministicCheck','FormalProof')),
+    tier TEXT NOT NULL CHECK (tier IN ('AutoVerified','StandardReview','WalkthroughRequired')),
+    trigger_sentence TEXT NOT NULL CHECK (length(trigger_sentence) <= 256),
+    touches_protected_root INTEGER NOT NULL DEFAULT 0 CHECK (touches_protected_root IN (0, 1)),
+    graph_completeness TEXT NOT NULL CHECK (graph_completeness IN ('Exact','Partial','Truncated','UnsupportedLang')),
+    assertions_dropped INTEGER NOT NULL DEFAULT 0 CHECK (assertions_dropped IN (0, 1)),
+    proof_bundle_cas_blake3 BLOB NOT NULL CHECK (length(proof_bundle_cas_blake3) = 32),
+    walkthrough_cas_blake3 BLOB NULL CHECK (walkthrough_cas_blake3 IS NULL OR length(walkthrough_cas_blake3) = 32),
+    policy_epoch INTEGER NOT NULL CHECK (policy_epoch >= 1),
+    disposition TEXT NULL CHECK (disposition IS NULL OR disposition IN ('FixCode','AcceptRisk','BatchApprove','BreakGlass')),
+    disposition_reason TEXT NULL CHECK (disposition_reason IS NULL OR length(disposition_reason) <= 1024),
+    expires_ns INTEGER NULL,
+    actor_id TEXT NULL,
+    audit_event_id BLOB NULL CHECK (audit_event_id IS NULL OR length(audit_event_id) = 16),
+    updated_ns INTEGER NOT NULL,
+    CHECK (
+        disposition NOT IN ('AcceptRisk','BreakGlass')
+        OR (disposition_reason IS NOT NULL AND length(trim(disposition_reason)) > 0)
+    ),
+    CHECK (
+        disposition <> 'AcceptRisk'
+        OR (expires_ns IS NOT NULL AND expires_ns > updated_ns AND expires_ns <= updated_ns + 2592000000000000)
+    )
+) STRICT;
+
+CREATE INDEX idx_review_unit_proofs_open
+    ON review_unit_proofs(repo_id, tier, updated_ns)
+    WHERE disposition IS NULL;
+
+CREATE INDEX idx_review_unit_proofs_recent
+    ON review_unit_proofs(repo_id, updated_ns);
+
+CREATE TRIGGER trg_org_policy_state_autoclear_monotonic
+BEFORE UPDATE ON org_policy_state
+WHEN OLD.org_scope LIKE 'autoclear:%'
+ AND (NEW.policy_epoch < OLD.policy_epoch OR NEW.freeze_epoch < OLD.freeze_epoch)
+BEGIN
+    SELECT RAISE(ABORT, 'srx-kernel.db org_policy_state autoclear epochs are monotonic');
+END;
 "#;
 
 /// Opens connection pragmas mandated by `specs/kernel.md` Section 3.1.

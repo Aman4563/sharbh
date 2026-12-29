@@ -408,6 +408,203 @@ impl FinOpsExtV1 {
     }
 }
 
+/// JSON namespace key for versioned proof-carrying review audit metadata (`RFC-A`).
+pub const REVIEW_PROOF_EXT_JCS_KEY: &str = "srx_review_proof_v1";
+/// Supported schema version for [`ReviewProofExtV1`].
+pub const REVIEW_PROOF_EXT_SCHEMA_VER: u32 = 1;
+/// Maximum serialized byte size of the `"srx_review_proof_v1"` entry (`16 KiB`).
+pub const MAX_REVIEW_PROOF_EXT_JCS_BYTES: usize = 16 * 1024;
+const MAX_REVIEW_PROOF_REASON_BYTES: usize = 1024;
+const MAX_REVIEW_PROOF_SCOPE_BYTES: usize = 128;
+
+/// Namespaced `"srx_review_proof_v1"` payload persisted in `audit_events.ext_jcs` (`RFC-A`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewProofExtV1 {
+    pub schema_ver: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_id: Option<String>,
+    pub scope_id: String,
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disposition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub global_epoch: u64,
+    pub repo_epoch: u64,
+    pub frozen: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof_bundle_blake3: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_ns: Option<i64>,
+}
+
+fn validate_review_proof_text(field: &str, raw: &str, max_bytes: usize) -> Result<(), KernelError> {
+    if raw.trim().is_empty() {
+        return Err(KernelError::Storage(format!(
+            "srx_review_proof_v1 {field} must be non-empty"
+        )));
+    }
+    if raw.len() > max_bytes {
+        return Err(KernelError::Storage(format!(
+            "srx_review_proof_v1 {field} exceeds {max_bytes} bytes"
+        )));
+    }
+    if raw
+        .chars()
+        .any(|c| (c.is_control() && c != '\n' && c != '\t') || crate::is_invisible_format(c))
+    {
+        return Err(KernelError::Storage(format!(
+            "srx_review_proof_v1 {field} contains forbidden control or invisible characters"
+        )));
+    }
+    Ok(())
+}
+
+impl ReviewProofExtV1 {
+    /// Validates field bounds, canonical lowercase UUID/BLAKE3 hex, and action enum.
+    pub fn validate(&self) -> Result<(), KernelError> {
+        if self.schema_ver != REVIEW_PROOF_EXT_SCHEMA_VER {
+            return Err(KernelError::Storage(format!(
+                "srx_review_proof_v1 schema_ver must equal {REVIEW_PROOF_EXT_SCHEMA_VER}"
+            )));
+        }
+        if !matches!(self.action.as_str(), "decide" | "freeze_autoclear") {
+            return Err(KernelError::Storage(format!(
+                "invalid srx_review_proof_v1 action '{}'",
+                self.action
+            )));
+        }
+        validate_review_proof_text("scope_id", &self.scope_id, MAX_REVIEW_PROOF_SCOPE_BYTES)?;
+        if !self.scope_id.starts_with("autoclear:") {
+            return Err(KernelError::Storage(
+                "srx_review_proof_v1 scope_id must start with 'autoclear:'".to_owned(),
+            ));
+        }
+        if let Some(rid) = &self.review_id
+            && (!rid
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || b == b'-')
+                || Uuid::parse_str(rid).is_err())
+        {
+            return Err(KernelError::Storage(
+                "srx_review_proof_v1 review_id must be a lowercase canonical UUID".to_owned(),
+            ));
+        }
+        if let Some(tier) = &self.tier
+            && !matches!(
+                tier.as_str(),
+                "AutoVerified" | "StandardReview" | "WalkthroughRequired"
+            )
+        {
+            return Err(KernelError::Storage(format!(
+                "invalid srx_review_proof_v1 tier '{tier}'"
+            )));
+        }
+        if let Some(disp) = &self.disposition
+            && !matches!(
+                disp.as_str(),
+                "FixCode" | "AcceptRisk" | "BatchApprove" | "BreakGlass"
+            )
+        {
+            return Err(KernelError::Storage(format!(
+                "invalid srx_review_proof_v1 disposition '{disp}'"
+            )));
+        }
+        if let Some(reason) = &self.reason {
+            validate_review_proof_text("reason", reason, MAX_REVIEW_PROOF_REASON_BYTES)?;
+        }
+        if let Some(hex) = &self.proof_bundle_blake3
+            && (hex.len() != 64
+                || !hex
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        {
+            return Err(KernelError::Storage(
+                "srx_review_proof_v1 proof_bundle_blake3 must be 64 lowercase hex chars".to_owned(),
+            ));
+        }
+        let encoded = crate::to_jcs(&serde_json::to_value(self).map_err(|e| {
+            KernelError::Storage(format!("serialize srx_review_proof_v1: {e}"))
+        })?)?;
+        if encoded.len() > MAX_REVIEW_PROOF_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "srx_review_proof_v1 exceeds {MAX_REVIEW_PROOF_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Merges `"srx_review_proof_v1"` into an existing `ext_jcs` object and returns canonical JCS.
+    pub fn merge_into_ext_jcs(&self, existing_ext_jcs: &str) -> Result<String, KernelError> {
+        self.validate()?;
+        let trimmed = existing_ext_jcs.trim();
+        let mut obj = if trimmed.is_empty() {
+            serde_json::Map::new()
+        } else {
+            let parsed: serde_json::Value = serde_json::from_str(trimmed)
+                .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+            match parsed {
+                serde_json::Value::Object(map) => map,
+                _ => {
+                    return Err(KernelError::Storage(
+                        "ext_jcs must be a JSON object".to_owned(),
+                    ));
+                }
+            }
+        };
+        let val = serde_json::to_value(self)
+            .map_err(|e| KernelError::Storage(format!("serialize srx_review_proof_v1: {e}")))?;
+        obj.insert(REVIEW_PROOF_EXT_JCS_KEY.to_owned(), val);
+        let canonical = crate::to_jcs(&serde_json::Value::Object(obj))?;
+        if canonical.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        Ok(canonical)
+    }
+
+    /// Extracts and validates `"srx_review_proof_v1"` if present in an `ext_jcs` JSON object.
+    pub fn extract_from_ext_jcs(ext_jcs: &str) -> Result<Option<Self>, KernelError> {
+        let trimmed = ext_jcs.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        if trimmed.len() > MAX_COMPUTE_EXT_JCS_BYTES {
+            return Err(KernelError::Storage(format!(
+                "ext_jcs exceeds {MAX_COMPUTE_EXT_JCS_BYTES} bytes"
+            )));
+        }
+        let parsed: serde_json::Value = serde_json::from_str(trimmed)
+            .map_err(|e| KernelError::Storage(format!("invalid ext_jcs JSON: {e}")))?;
+        let Some(map) = parsed.as_object() else {
+            return Err(KernelError::Storage(
+                "ext_jcs must be a JSON object".to_owned(),
+            ));
+        };
+        let Some(raw) = map.get(REVIEW_PROOF_EXT_JCS_KEY) else {
+            return Ok(None);
+        };
+        let ext: Self = serde_json::from_value(raw.clone())
+            .map_err(|e| KernelError::Storage(format!("invalid srx_review_proof_v1: {e}")))?;
+        ext.validate()?;
+        Ok(Some(ext))
+    }
+
+    /// Extracts `"srx_review_proof_v1"` from an `audit_outbox.payload_jcs` JSON object.
+    ///
+    /// Returns canonical `{"srx_review_proof_v1":{...}}` when present, or `Ok(None)`.
+    pub fn extract_from_payload_jcs(payload_jcs: &str) -> Result<Option<String>, KernelError> {
+        let Some(ext) = Self::extract_from_ext_jcs(payload_jcs)? else {
+            return Ok(None);
+        };
+        Ok(Some(ext.merge_into_ext_jcs("{}")?))
+    }
+}
+
 /// JSON namespace key for versioned assurance metadata inside `ext_jcs` (`SRX-ASSURE-08`).
 pub const ASSURANCE_EXT_JCS_KEY: &str = "srx_assure_v1";
 /// Supported schema version for [`AssuranceExtV1`].
@@ -642,6 +839,45 @@ mod assurance_tests {
             ..bad_ctrl
         };
         assert!(bad_outcome.validate().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn review_proof_ext_merge_extract_and_payload_jcs() -> Result<(), KernelError> {
+        let rid = Uuid::now_v7().to_string();
+        let ext = ReviewProofExtV1 {
+            schema_ver: REVIEW_PROOF_EXT_SCHEMA_VER,
+            review_id: Some(rid),
+            scope_id: "autoclear:sharbh".to_owned(),
+            action: "decide".to_owned(),
+            tier: Some("WalkthroughRequired".to_owned()),
+            disposition: Some("AcceptRisk".to_owned()),
+            reason: Some("Approved with 7d TTL".to_owned()),
+            global_epoch: 1,
+            repo_epoch: 2,
+            frozen: false,
+            proof_bundle_blake3: Some("c".repeat(64)),
+            expires_ns: Some(9_000_000_000),
+        };
+        let payload = ext.merge_into_ext_jcs(r#"{"note":"ok"}"#)?;
+        let extracted_json = ReviewProofExtV1::extract_from_payload_jcs(&payload)?
+            .unwrap_or_else(|| panic!("expected srx_review_proof_v1"));
+        assert_eq!(
+            ReviewProofExtV1::extract_from_ext_jcs(&extracted_json)?,
+            Some(ext.clone())
+        );
+        assert_eq!(
+            ReviewProofExtV1::extract_from_payload_jcs(r#"{"note":"plain"}"#)?,
+            None
+        );
+
+        let mut bad_scope = ext.clone();
+        bad_scope.scope_id = "other:scope".to_owned();
+        assert!(bad_scope.validate().is_err());
+
+        let mut bad_hex = ext;
+        bad_hex.proof_bundle_blake3 = Some("ABCDEF".to_owned());
+        assert!(bad_hex.validate().is_err());
         Ok(())
     }
 }

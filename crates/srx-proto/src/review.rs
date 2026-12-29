@@ -365,3 +365,595 @@ pub struct ClientTelemetryPush {
     pub fault_ring_tail: Vec<String>,
     pub recorded_ns: i64,
 }
+
+// ============================================================================
+// RFC-A (`B3-Review`) proof-carrying ReviewUnit DTOs (`design/review.md`).
+// ============================================================================
+
+/// Maximum UTF-8 byte length of a `ReviewReceiptCard::trigger_sentence`.
+pub const MAX_TRIGGER_SENTENCE_BYTES: usize = 256;
+/// Maximum UTF-8 byte length of a `ReviewReceiptCard::claim_proven`.
+pub const MAX_CLAIM_PROVEN_BYTES: usize = 256;
+/// Maximum UTF-8 byte length of a `ReviewDisposition` reason string.
+pub const MAX_DISPOSITION_REASON_BYTES: usize = 1024;
+/// Maximum number of entries in `ReviewReceiptCard::unverified_assumptions`.
+pub const MAX_ASSUMPTION_ITEMS: usize = 8;
+/// Maximum UTF-8 byte length of one entry in `unverified_assumptions`.
+pub const MAX_ASSUMPTION_ITEM_BYTES: usize = 160;
+/// Maximum number of `EvidenceRef` entries attached to one `ProofObligation`.
+pub const MAX_EVIDENCE_REFS: usize = 32;
+/// Maximum number of causal milestone lines inside `CounterexampleCard::state_steps`.
+pub const MAX_WALKTHROUGH_STEPS: usize = 5;
+/// Maximum UTF-8 byte length of any single string field in a `WalkthroughPayload`.
+pub const MAX_WALKTHROUGH_FIELD_BYTES: usize = 4096;
+/// Maximum total UTF-8 byte length across all fields in a `WalkthroughPayload`.
+pub const MAX_WALKTHROUGH_TOTAL_BYTES: usize = 32 * 1024;
+/// Maximum UTF-8 byte length of `ReviewFreezeReq::reason`.
+pub const MAX_FREEZE_REASON_BYTES: usize = 256;
+/// Maximum `AcceptRisk` time-to-live in nanoseconds (`30` days).
+pub const MAX_ACCEPT_RISK_TTL_NS: i64 = 30 * 86_400 * 1_000_000_000;
+/// Pending human review load limit (`>= 5` pause new dispatch, `< 5` resume).
+pub const MAX_PENDING_HUMAN_REVIEWS: u32 = 5;
+/// Canonical `org_policy_state.org_scope` for global review auto-clear freeze state.
+pub const AUTOCLEAR_GLOBAL_SCOPE_ID: &str = "autoclear:global";
+
+fn validate_bounded_text(
+    raw: &str,
+    max_bytes: usize,
+    allow_empty: bool,
+    err_empty: &'static str,
+    err_too_long: &'static str,
+    err_chars: &'static str,
+) -> Result<(), &'static str> {
+    if !allow_empty && raw.trim().is_empty() {
+        return Err(err_empty);
+    }
+    if raw.len() > max_bytes {
+        return Err(err_too_long);
+    }
+    if raw
+        .chars()
+        .any(|c| (c.is_control() && c != '\n' && c != '\t') || crate::is_invisible_format(c))
+    {
+        return Err(err_chars);
+    }
+    Ok(())
+}
+
+/// Proof obligation category aligned with `KERNEL_V16_DDL` (`review_unit_proofs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ObligationKind {
+    FormatOnly,
+    DocsOnly,
+    ScipExactRename,
+    DeterministicCheck,
+    FormalProof,
+}
+
+impl ObligationKind {
+    /// Returns the canonical SQLite `CHECK` label.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::FormatOnly => "FormatOnly",
+            Self::DocsOnly => "DocsOnly",
+            Self::ScipExactRename => "ScipExactRename",
+            Self::DeterministicCheck => "DeterministicCheck",
+            Self::FormalProof => "FormalProof",
+        }
+    }
+
+    /// Parses a stored SQLite label into [`Self`].
+    pub fn parse_str(raw: &str) -> Option<Self> {
+        match raw {
+            "FormatOnly" => Some(Self::FormatOnly),
+            "DocsOnly" => Some(Self::DocsOnly),
+            "ScipExactRename" => Some(Self::ScipExactRename),
+            "DeterministicCheck" => Some(Self::DeterministicCheck),
+            "FormalProof" => Some(Self::FormalProof),
+            _ => None,
+        }
+    }
+}
+
+/// Origin category for one [`EvidenceRef`] entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum EvidenceRefKind {
+    Lane0Mechanical,
+    ScipGraph,
+    FormalProof,
+    DeterministicWitness,
+    ContractCheck,
+    CounterfactualReplay,
+}
+
+impl EvidenceRefKind {
+    /// Returns the canonical string label.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Lane0Mechanical => "Lane0Mechanical",
+            Self::ScipGraph => "ScipGraph",
+            Self::FormalProof => "FormalProof",
+            Self::DeterministicWitness => "DeterministicWitness",
+            Self::ContractCheck => "ContractCheck",
+            Self::CounterfactualReplay => "CounterfactualReplay",
+        }
+    }
+
+    /// Parses a canonical string label into [`Self`].
+    pub fn parse_str(raw: &str) -> Option<Self> {
+        match raw {
+            "Lane0Mechanical" => Some(Self::Lane0Mechanical),
+            "ScipGraph" => Some(Self::ScipGraph),
+            "FormalProof" => Some(Self::FormalProof),
+            "DeterministicWitness" => Some(Self::DeterministicWitness),
+            "ContractCheck" => Some(Self::ContractCheck),
+            "CounterfactualReplay" => Some(Self::CounterfactualReplay),
+            _ => None,
+        }
+    }
+}
+
+/// Verification status of one [`EvidenceRef`] entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum EvidenceRefStatus {
+    Passed,
+    Failed,
+    CounterexampleFound,
+    Incomplete,
+    Pending,
+}
+
+impl EvidenceRefStatus {
+    /// Returns the canonical string label.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Passed => "Passed",
+            Self::Failed => "Failed",
+            Self::CounterexampleFound => "CounterexampleFound",
+            Self::Incomplete => "Incomplete",
+            Self::Pending => "Pending",
+        }
+    }
+
+    /// Parses a canonical string label into [`Self`].
+    pub fn parse_str(raw: &str) -> Option<Self> {
+        match raw {
+            "Passed" => Some(Self::Passed),
+            "Failed" => Some(Self::Failed),
+            "CounterexampleFound" => Some(Self::CounterexampleFound),
+            "Incomplete" => Some(Self::Incomplete),
+            "Pending" => Some(Self::Pending),
+            _ => None,
+        }
+    }
+}
+
+/// Shared `L0` evidence pointer (`RFC-A`, `RFC-B`, `RFC-C1`, `RFC-C2`, Pillar 4).
+///
+/// `counterfactual_diff_digest` ships upfront because Sharbh RPC uses positional `postcard`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EvidenceRef {
+    pub kind: EvidenceRefKind,
+    pub blake3_digest: [u8; 32],
+    pub producer_tier: u8,
+    pub status: EvidenceRefStatus,
+    #[serde(default)]
+    pub counterfactual_diff_digest: Option<[u8; 32]>,
+}
+
+/// One typed proof obligation attached to a `ReviewUnit`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProofObligation {
+    pub obligation_id: [u8; 16],
+    pub kind: ObligationKind,
+    pub scope_symbol: String,
+    pub satisfied: bool,
+    pub evidence_refs: Vec<EvidenceRef>,
+    pub assumption_summary: String,
+}
+
+impl ProofObligation {
+    /// Validates `evidence_refs` bounds and text cleanliness.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.evidence_refs.len() > MAX_EVIDENCE_REFS {
+            return Err("evidence_refs exceeds MAX_EVIDENCE_REFS");
+        }
+        validate_bounded_text(
+            &self.scope_symbol,
+            MAX_TRIGGER_SENTENCE_BYTES,
+            false,
+            "scope_symbol must be non-empty",
+            "scope_symbol exceeds MAX_TRIGGER_SENTENCE_BYTES",
+            "scope_symbol contains forbidden control or invisible characters",
+        )?;
+        validate_bounded_text(
+            &self.assumption_summary,
+            MAX_TRIGGER_SENTENCE_BYTES,
+            true,
+            "",
+            "assumption_summary exceeds MAX_TRIGGER_SENTENCE_BYTES",
+            "assumption_summary contains forbidden control or invisible characters",
+        )
+    }
+}
+
+/// Discrete explainable review risk tier aligned with `KERNEL_V16_DDL`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ReviewTier {
+    AutoVerified,
+    StandardReview,
+    WalkthroughRequired,
+}
+
+impl ReviewTier {
+    /// Returns the canonical SQLite `CHECK` label.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::AutoVerified => "AutoVerified",
+            Self::StandardReview => "StandardReview",
+            Self::WalkthroughRequired => "WalkthroughRequired",
+        }
+    }
+
+    /// Parses a stored SQLite label into [`Self`].
+    pub fn parse_str(raw: &str) -> Option<Self> {
+        match raw {
+            "AutoVerified" => Some(Self::AutoVerified),
+            "StandardReview" => Some(Self::StandardReview),
+            "WalkthroughRequired" => Some(Self::WalkthroughRequired),
+            _ => None,
+        }
+    }
+}
+
+/// Explicit human disposition recorded via `CMD_REVIEW_DECIDE` (`RFC-A` Phase A1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum ReviewDisposition {
+    FixCode,
+    AcceptRisk { reason: String, expires_ns: i64 },
+    BatchApprove,
+    BreakGlass { reason: String },
+}
+
+impl ReviewDisposition {
+    /// Returns the canonical SQLite `CHECK` label.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::FixCode => "FixCode",
+            Self::AcceptRisk { .. } => "AcceptRisk",
+            Self::BatchApprove => "BatchApprove",
+            Self::BreakGlass { .. } => "BreakGlass",
+        }
+    }
+
+    /// Validates reason bounds and `AcceptRisk` TTL invariants.
+    pub fn validate(&self, now_ns: Option<i64>) -> Result<(), &'static str> {
+        match self {
+            Self::FixCode | Self::BatchApprove => Ok(()),
+            Self::AcceptRisk { reason, expires_ns } => {
+                validate_bounded_text(
+                    reason,
+                    MAX_DISPOSITION_REASON_BYTES,
+                    false,
+                    "AcceptRisk reason must be non-empty",
+                    "AcceptRisk reason exceeds MAX_DISPOSITION_REASON_BYTES",
+                    "AcceptRisk reason contains forbidden control or invisible characters",
+                )?;
+                if let Some(now) = now_ns {
+                    if *expires_ns <= now {
+                        return Err("AcceptRisk expires_ns must be in the future");
+                    }
+                    if expires_ns.saturating_sub(now) > MAX_ACCEPT_RISK_TTL_NS {
+                        return Err("AcceptRisk expires_ns exceeds 30-day maximum TTL");
+                    }
+                }
+                Ok(())
+            }
+            Self::BreakGlass { reason } => validate_bounded_text(
+                reason,
+                MAX_DISPOSITION_REASON_BYTES,
+                false,
+                "BreakGlass reason must be non-empty",
+                "BreakGlass reason exceeds MAX_DISPOSITION_REASON_BYTES",
+                "BreakGlass reason contains forbidden control or invisible characters",
+            ),
+        }
+    }
+}
+
+/// Compact `1–2` line proof receipt shown for every review item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewReceiptCard {
+    pub review_id: [u8; 16],
+    pub tier: ReviewTier,
+    pub trigger_sentence: String,
+    pub claim_proven: String,
+    pub unverified_assumptions: Vec<String>,
+    pub batch_approval_required: bool,
+    pub policy_epoch: u64,
+    pub effective_frozen: bool,
+}
+
+impl ReviewReceiptCard {
+    /// Validates receipt byte lengths and item counts.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        validate_bounded_text(
+            &self.trigger_sentence,
+            MAX_TRIGGER_SENTENCE_BYTES,
+            false,
+            "trigger_sentence must be non-empty",
+            "trigger_sentence exceeds MAX_TRIGGER_SENTENCE_BYTES",
+            "trigger_sentence contains forbidden control or invisible characters",
+        )?;
+        validate_bounded_text(
+            &self.claim_proven,
+            MAX_CLAIM_PROVEN_BYTES,
+            true,
+            "",
+            "claim_proven exceeds MAX_CLAIM_PROVEN_BYTES",
+            "claim_proven contains forbidden control or invisible characters",
+        )?;
+        if self.unverified_assumptions.len() > MAX_ASSUMPTION_ITEMS {
+            return Err("unverified_assumptions exceeds MAX_ASSUMPTION_ITEMS");
+        }
+        for item in &self.unverified_assumptions {
+            validate_bounded_text(
+                item,
+                MAX_ASSUMPTION_ITEM_BYTES,
+                false,
+                "unverified_assumptions item must be non-empty",
+                "unverified_assumptions item exceeds MAX_ASSUMPTION_ITEM_BYTES",
+                "unverified_assumptions item contains forbidden control or invisible characters",
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// Deterministic `< 30 s` failure walkthrough grounded in a `Bucket::Deterministic` witness.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CounterexampleCard {
+    pub card_id: [u8; 16],
+    pub concrete_input: String,
+    pub state_steps: Vec<String>,
+    pub expected: String,
+    pub actual: String,
+    pub replay_argv: Vec<String>,
+    pub anchor_digest: [u8; 32],
+}
+
+impl CounterexampleCard {
+    /// Returns the summed UTF-8 byte length across all string fields.
+    pub fn total_text_bytes(&self) -> usize {
+        self.concrete_input
+            .len()
+            .saturating_add(self.expected.len())
+            .saturating_add(self.actual.len())
+            .saturating_add(self.state_steps.iter().map(String::len).sum::<usize>())
+            .saturating_add(self.replay_argv.iter().map(String::len).sum::<usize>())
+    }
+
+    /// Validates step count, per-field caps, total byte cap, and clean characters.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.state_steps.len() > MAX_WALKTHROUGH_STEPS {
+            return Err("state_steps exceeds MAX_WALKTHROUGH_STEPS (5)");
+        }
+        validate_bounded_text(
+            &self.concrete_input,
+            MAX_WALKTHROUGH_FIELD_BYTES,
+            false,
+            "concrete_input must be non-empty",
+            "concrete_input exceeds MAX_WALKTHROUGH_FIELD_BYTES",
+            "concrete_input contains forbidden control or invisible characters",
+        )?;
+        validate_bounded_text(
+            &self.expected,
+            MAX_WALKTHROUGH_FIELD_BYTES,
+            true,
+            "",
+            "expected exceeds MAX_WALKTHROUGH_FIELD_BYTES",
+            "expected contains forbidden control or invisible characters",
+        )?;
+        validate_bounded_text(
+            &self.actual,
+            MAX_WALKTHROUGH_FIELD_BYTES,
+            true,
+            "",
+            "actual exceeds MAX_WALKTHROUGH_FIELD_BYTES",
+            "actual contains forbidden control or invisible characters",
+        )?;
+        for step in &self.state_steps {
+            validate_bounded_text(
+                step,
+                MAX_WALKTHROUGH_FIELD_BYTES,
+                false,
+                "state_steps entry must be non-empty",
+                "state_steps entry exceeds MAX_WALKTHROUGH_FIELD_BYTES",
+                "state_steps entry contains forbidden control or invisible characters",
+            )?;
+        }
+        for arg in &self.replay_argv {
+            validate_bounded_text(
+                arg,
+                MAX_WALKTHROUGH_FIELD_BYTES,
+                false,
+                "replay_argv entry must be non-empty",
+                "replay_argv entry exceeds MAX_WALKTHROUGH_FIELD_BYTES",
+                "replay_argv entry contains forbidden control or invisible characters",
+            )?;
+        }
+        if self.total_text_bytes() > MAX_WALKTHROUGH_TOTAL_BYTES {
+            return Err("CounterexampleCard exceeds MAX_WALKTHROUGH_TOTAL_BYTES");
+        }
+        Ok(())
+    }
+}
+
+/// Inline walkthrough payload returned in `ReviewProofGetResp` (`CMD_REVIEW_PROOF_GET`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum WalkthroughPayload {
+    Counterexample(CounterexampleCard),
+    EscalationPath {
+        entry_symbol: String,
+        protected_root: Option<String>,
+        call_chain_summary: String,
+        missing_edge_reason: String,
+    },
+}
+
+impl WalkthroughPayload {
+    /// Validates payload size caps and clean character invariants.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::Counterexample(card) => card.validate(),
+            Self::EscalationPath {
+                entry_symbol,
+                protected_root,
+                call_chain_summary,
+                missing_edge_reason,
+            } => {
+                validate_bounded_text(
+                    entry_symbol,
+                    MAX_WALKTHROUGH_FIELD_BYTES,
+                    false,
+                    "entry_symbol must be non-empty",
+                    "entry_symbol exceeds MAX_WALKTHROUGH_FIELD_BYTES",
+                    "entry_symbol contains forbidden control or invisible characters",
+                )?;
+                if let Some(root) = protected_root {
+                    validate_bounded_text(
+                        root,
+                        MAX_WALKTHROUGH_FIELD_BYTES,
+                        false,
+                        "protected_root must be non-empty",
+                        "protected_root exceeds MAX_WALKTHROUGH_FIELD_BYTES",
+                        "protected_root contains forbidden control or invisible characters",
+                    )?;
+                }
+                validate_bounded_text(
+                    call_chain_summary,
+                    MAX_WALKTHROUGH_FIELD_BYTES,
+                    true,
+                    "",
+                    "call_chain_summary exceeds MAX_WALKTHROUGH_FIELD_BYTES",
+                    "call_chain_summary contains forbidden control or invisible characters",
+                )?;
+                validate_bounded_text(
+                    missing_edge_reason,
+                    MAX_WALKTHROUGH_FIELD_BYTES,
+                    false,
+                    "missing_edge_reason must be non-empty",
+                    "missing_edge_reason exceeds MAX_WALKTHROUGH_FIELD_BYTES",
+                    "missing_edge_reason contains forbidden control or invisible characters",
+                )?;
+                let total = entry_symbol
+                    .len()
+                    .saturating_add(protected_root.as_ref().map_or(0, String::len))
+                    .saturating_add(call_chain_summary.len())
+                    .saturating_add(missing_edge_reason.len());
+                if total > MAX_WALKTHROUGH_TOTAL_BYTES {
+                    return Err("EscalationPath exceeds MAX_WALKTHROUGH_TOTAL_BYTES");
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Request DTO for `CMD_REVIEW_PROOF_GET` (`0x0DD9`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewProofGetReq {
+    pub review_id: [u8; 16],
+}
+
+/// Response DTO for `CMD_REVIEW_PROOF_GET` (`0x0DD9`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewProofGetResp {
+    pub receipt: ReviewReceiptCard,
+    pub obligations: Vec<ProofObligation>,
+    pub walkthrough: Option<WalkthroughPayload>,
+    pub walkthrough_cas_blake3: Option<[u8; 32]>,
+    pub global_epoch: u64,
+    pub repo_epoch: u64,
+    pub proof_bundle_blake3: [u8; 32],
+    pub wave_digest: [u8; 32],
+}
+
+/// Request DTO for `CMD_REVIEW_DECIDE` (`0x0DDA`) carrying optimistic CAS preconditions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewDecideReq {
+    pub review_id: [u8; 16],
+    pub disposition: ReviewDisposition,
+    pub expected_global_epoch: u64,
+    pub expected_repo_epoch: u64,
+    pub expected_tier: ReviewTier,
+    pub expected_proof_bundle_blake3: [u8; 32],
+    pub expected_wave_digest: [u8; 32],
+}
+
+impl ReviewDecideReq {
+    /// Validates disposition fields and optional `AcceptRisk` TTL bound.
+    pub fn validate(&self, now_ns: Option<i64>) -> Result<(), &'static str> {
+        self.disposition.validate(now_ns)
+    }
+}
+
+/// Request DTO for `CMD_REVIEW_FREEZE_AUTOCLEAR` (`0x0DDB`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewFreezeReq {
+    pub scope_id: String,
+    pub reason: String,
+}
+
+impl ReviewFreezeReq {
+    /// Validates canonical `autoclear:` scope and bounded non-empty reason text.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.scope_id != AUTOCLEAR_GLOBAL_SCOPE_ID
+            && !self
+                .scope_id
+                .strip_prefix("autoclear:")
+                .is_some_and(|rest| !rest.is_empty() && rest.len() <= 118)
+        {
+            return Err("scope_id must be autoclear:global or autoclear:<repo_id>");
+        }
+        if self
+            .scope_id
+            .chars()
+            .any(|c| c.is_control() || crate::is_invisible_format(c))
+        {
+            return Err("scope_id contains forbidden control or invisible characters");
+        }
+        validate_bounded_text(
+            &self.reason,
+            MAX_FREEZE_REASON_BYTES,
+            false,
+            "freeze reason must be non-empty",
+            "freeze reason exceeds MAX_FREEZE_REASON_BYTES",
+            "freeze reason contains forbidden control or invisible characters",
+        )
+    }
+}
+
+/// Response DTO for `CMD_REVIEW_QUEUE_STATUS` (`0x0DDD`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewQueueStatusResp {
+    pub repo_id: String,
+    pub pending_human_count: u32,
+    pub max_pending_human: u32,
+    pub dispatch_paused: bool,
+    pub global_epoch: u64,
+    pub repo_epoch: u64,
+    pub effective_frozen: bool,
+    pub auto_merge_allowed: bool,
+}

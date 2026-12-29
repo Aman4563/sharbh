@@ -42,7 +42,7 @@ pub use engine::{
     CEDAR_BASELINE_POLICIES_SRC, CEDAR_SCHEMA_SRC, CedarPolicyEngine, IdentityPolicyContext,
     MAX_CEDAR_POLICY_SOURCE_BYTES, MAX_COMBINED_OVERLAY_BYTES, MeshPolicyContext,
     ParsedCedarPolicyMeta, PluginEntityAttrs, PolicyContext, PolicyDecision, PolicyEngine,
-    PolicyError, PolicyRequest, PolicyVerdict, SpacePolicyContext,
+    PolicyError, PolicyRequest, PolicyVerdict, ReviewPolicyContext, SpacePolicyContext,
     canonical_declassification_bytes, inspect_cedar_policies, verify_declassification_receipt,
     verify_session_tier_override,
 };
@@ -82,8 +82,8 @@ pub use local_rules::{
 pub use paths::{
     ActorPrincipal, FileMeta, PathCheckFs, PathPolicyError, TRANSIENT_GIT_RELPATH_ALLOWLIST,
     is_allowlisted_transient_git_relpath, is_blob_pointer_path, is_protected_path,
-    is_protected_write_path, is_safe_vault_rel_path, is_sensitive_search_path,
-    validate_linked_worktree_gitfile,
+    is_protected_write_path, is_review_protected_path, is_safe_vault_rel_path,
+    is_sensitive_search_path, validate_linked_worktree_gitfile,
 };
 pub use quorum::{
     ALLOWED_FREEZE_SCOPES, MAX_ORG_MDM_V2_CEDAR_BYTES, MAX_ORG_SCOPE_BYTES, MAX_PRICING_OVERRIDES,

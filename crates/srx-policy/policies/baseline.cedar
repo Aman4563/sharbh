@@ -742,6 +742,46 @@ forbid (
     (principal.surfaceKind == "TvKiosk" || principal.role == "KioskViewer")
 };
 
+// Invariant 20a (RFC-A Phase A1): Unconditionally forbid AutoMergeReview until post-soak Phase A2.
+@id("inv-review-1-forbid-automerge-phase-a1")
+forbid (
+    principal,
+    action == Srx::Action::"AutoMergeReview",
+    resource
+);
+
+// Invariant 20b (RFC-A Phase A1): Forbid non-human principals from mutating review state or freeze.
+@id("inv-review-2-forbid-nonhuman-mutations")
+forbid (
+    principal,
+    action in [
+        Srx::Action::"DecideReview",
+        Srx::Action::"BreakGlassReview",
+        Srx::Action::"FreezeAutoclear"
+    ],
+    resource
+) when {
+    principal is Srx::Agent ||
+    principal is Srx::Worker ||
+    principal is Srx::Plugin
+};
+
+// Invariant 20c (RFC-A Phase A1): Forbid read-only or kiosk peers from mutating review state or freeze.
+@id("inv-review-3-forbid-readonly-peer-mutations")
+forbid (
+    principal is Srx::Peer,
+    action in [
+        Srx::Action::"DecideReview",
+        Srx::Action::"BreakGlassReview",
+        Srx::Action::"FreezeAutoclear"
+    ],
+    resource
+) when {
+    principal.surfaceKind == "TvKiosk" ||
+    principal.role == "KioskViewer" ||
+    principal.role == "Observer"
+};
+
 // Baseline permit allowing safe operations unless a forbid invariant fires.
 @id("base-permit-safe-defaults")
 permit (

@@ -4,12 +4,16 @@
 //! Wire contract tests for `ADR-0040` `EXT_TAG_CAP_EXT_V2`, review, eval, and SDLC DTOs.
 
 use srx_proto::{
-    CAP_EXT_V2_MAX_BYTES, CAP_EXT_V2_MAX_TOKENS, ConflictSeverity, ConflictState, ConflictTier,
-    DismissedFeedbackRecord, EXT_TAG_ASSURANCE_CARD, EXT_TAG_CAP_EXT_V2, EvalRunReport,
-    EvalRunSpec, EvalStatus, GraphCompleteness, IntentGroup, IntentSource, ReceiptBlobV1,
-    ReplayExecMode, ReviewUnitSummary, ScrubbedCmd, SdlcProviderKind, SdlcSyncCursor,
-    SdlcWebhookEnvelope, SemanticConflict, SyncModeKind, TestSummary, decode_cap_ext_v2,
-    encode_cap_ext_v2, rpc_kind,
+    AUTOCLEAR_GLOBAL_SCOPE_ID, CAP_EXT_V2_MAX_BYTES, CAP_EXT_V2_MAX_TOKENS, ConflictSeverity,
+    ConflictState, ConflictTier, CounterexampleCard, DismissedFeedbackRecord,
+    EXT_CAP_REVIEW_PROOF_V1, EXT_TAG_ASSURANCE_CARD, EXT_TAG_CAP_EXT_V2, EvalRunReport,
+    EvalRunSpec, EvalStatus, EvidenceRef, EvidenceRefKind, EvidenceRefStatus, GraphCompleteness,
+    IntentGroup, IntentSource, MAX_ACCEPT_RISK_TTL_NS, MAX_PENDING_HUMAN_REVIEWS,
+    MAX_WALKTHROUGH_STEPS, ObligationKind, ProofObligation, ReceiptBlobV1, ReplayExecMode,
+    ReviewDecideReq, ReviewDisposition, ReviewFreezeReq, ReviewProofGetReq, ReviewProofGetResp,
+    ReviewQueueStatusResp, ReviewReceiptCard, ReviewTier, ReviewUnitSummary, ScrubbedCmd,
+    SdlcProviderKind, SdlcSyncCursor, SdlcWebhookEnvelope, SemanticConflict, SyncModeKind,
+    TestSummary, WalkthroughPayload, decode_cap_ext_v2, encode_cap_ext_v2, rpc_kind,
 };
 
 #[test]
@@ -68,7 +72,141 @@ fn convergence_opcode_ranges_are_disjoint() {
         assert!(rpc_kind::REVIEW_RANGE_END < rpc_kind::SDLC_RANGE_START);
         assert!(rpc_kind::SDLC_RANGE_END < 0x0DF0);
         assert!(0x0DFF < rpc_kind::DRIVE_RANGE_START);
+        assert!(rpc_kind::CMD_REVIEW_PROOF_GET == 0x0DD9);
+        assert!(rpc_kind::CMD_REVIEW_DECIDE == 0x0DDA);
+        assert!(rpc_kind::CMD_REVIEW_FREEZE_AUTOCLEAR == 0x0DDB);
+        assert!(rpc_kind::CMD_REVIEW_QUEUE_STATUS == 0x0DDD);
+        // 0x0DDC stays unassigned.
+        assert!(rpc_kind::CMD_REVIEW_FREEZE_AUTOCLEAR + 2 == rpc_kind::CMD_REVIEW_QUEUE_STATUS);
     };
+}
+
+#[test]
+fn review_proof_cap_token_and_dtos_round_trip() -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(EXT_CAP_REVIEW_PROOF_V1, "review_proof_v1");
+    let encoded = encode_cap_ext_v2(&["review_v1", EXT_CAP_REVIEW_PROOF_V1])?;
+    assert!(decode_cap_ext_v2(&encoded)?.contains(&EXT_CAP_REVIEW_PROOF_V1.to_owned()));
+
+    let evidence = EvidenceRef {
+        kind: EvidenceRefKind::Lane0Mechanical,
+        blake3_digest: [0xAB; 32],
+        producer_tier: 0,
+        status: EvidenceRefStatus::Passed,
+        counterfactual_diff_digest: Some([0xCD; 32]),
+    };
+    let obligation = ProofObligation {
+        obligation_id: [0x01; 16],
+        kind: ObligationKind::ScipExactRename,
+        scope_symbol: "srx_proto::review::ReviewTier".to_owned(),
+        satisfied: true,
+        evidence_refs: vec![evidence],
+        assumption_summary: "Exact SCIP graph".to_owned(),
+    };
+    obligation.validate()?;
+
+    let receipt = ReviewReceiptCard {
+        review_id: [0x02; 16],
+        tier: ReviewTier::AutoVerified,
+        trigger_sentence: "Mechanical rename across 14 files.".to_owned(),
+        claim_proven: "Behavior preserved across exact callers.".to_owned(),
+        unverified_assumptions: vec!["No dynamic reflection".to_owned()],
+        batch_approval_required: true,
+        policy_epoch: 1,
+        effective_frozen: false,
+    };
+    receipt.validate()?;
+
+    let card = CounterexampleCard {
+        card_id: [0x03; 16],
+        concrete_input: "limit=0".to_owned(),
+        state_steps: vec!["step 1".to_owned(), "step 2".to_owned()],
+        expected: "Err(InvalidLimit)".to_owned(),
+        actual: "Ok(0)".to_owned(),
+        replay_argv: vec!["srx".to_owned(), "review".to_owned()],
+        anchor_digest: [0xEF; 32],
+    };
+    let walkthrough = WalkthroughPayload::Counterexample(card.clone());
+    walkthrough.validate()?;
+
+    // Rejects >5 causal milestone steps.
+    let mut bad_card = card;
+    bad_card.state_steps = vec!["s".to_owned(); MAX_WALKTHROUGH_STEPS + 1];
+    assert!(bad_card.validate().is_err());
+
+    let get_req = ReviewProofGetReq {
+        review_id: [0x02; 16],
+    };
+    let get_resp = ReviewProofGetResp {
+        receipt,
+        obligations: vec![obligation],
+        walkthrough: Some(walkthrough),
+        walkthrough_cas_blake3: Some([0x44; 32]),
+        global_epoch: 1,
+        repo_epoch: 2,
+        proof_bundle_blake3: [0x55; 32],
+        wave_digest: [0x66; 32],
+    };
+    let decide_req = ReviewDecideReq {
+        review_id: [0x02; 16],
+        disposition: ReviewDisposition::AcceptRisk {
+            reason: "Bounded fallback approved".to_owned(),
+            expires_ns: 1_000 + MAX_ACCEPT_RISK_TTL_NS,
+        },
+        expected_global_epoch: 1,
+        expected_repo_epoch: 2,
+        expected_tier: ReviewTier::WalkthroughRequired,
+        expected_proof_bundle_blake3: [0x55; 32],
+        expected_wave_digest: [0x66; 32],
+    };
+    decide_req.validate(Some(1_000))?;
+    assert!(decide_req.validate(Some(0)).is_err()); // TTL > 30d
+
+    let freeze_req = ReviewFreezeReq {
+        scope_id: AUTOCLEAR_GLOBAL_SCOPE_ID.to_owned(),
+        reason: "INC-42".to_owned(),
+    };
+    freeze_req.validate()?;
+    assert!(
+        ReviewFreezeReq {
+            scope_id: "invalid:scope".to_owned(),
+            reason: "INC-42".to_owned(),
+        }
+        .validate()
+        .is_err()
+    );
+
+    let queue_resp = ReviewQueueStatusResp {
+        repo_id: "sharbh".to_owned(),
+        pending_human_count: MAX_PENDING_HUMAN_REVIEWS,
+        max_pending_human: MAX_PENDING_HUMAN_REVIEWS,
+        dispatch_paused: true,
+        global_epoch: 1,
+        repo_epoch: 2,
+        effective_frozen: true,
+        auto_merge_allowed: false,
+    };
+
+    assert_eq!(
+        serde_json::from_str::<ReviewProofGetReq>(&serde_json::to_string(&get_req)?)?,
+        get_req
+    );
+    assert_eq!(
+        postcard::from_bytes::<ReviewProofGetResp>(&postcard::to_allocvec(&get_resp)?)?,
+        get_resp
+    );
+    assert_eq!(
+        postcard::from_bytes::<ReviewDecideReq>(&postcard::to_allocvec(&decide_req)?)?,
+        decide_req
+    );
+    assert_eq!(
+        postcard::from_bytes::<ReviewFreezeReq>(&postcard::to_allocvec(&freeze_req)?)?,
+        freeze_req
+    );
+    assert_eq!(
+        postcard::from_bytes::<ReviewQueueStatusResp>(&postcard::to_allocvec(&queue_resp)?)?,
+        queue_resp
+    );
+    Ok(())
 }
 
 #[test]
