@@ -688,13 +688,11 @@ fn drawer_pill(
         .px(px(pad_x))
         .py(px(pad_y.min(4.0)))
         .rounded(px(radius_px))
-        .bg(if active {
-            rgba8(chrome.bg_selection)
-        } else {
-            rgba8(chrome.bg_elevated)
+        .when(active, |el| {
+            el.bg(rgba8(chrome.bg_selection))
+                .border_1()
+                .border_color(rgba8(border))
         })
-        .border_1()
-        .border_color(rgba8(border))
         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
         .text_xs()
         .when(active, |el| el.font_weight(FontWeight::SEMIBOLD))

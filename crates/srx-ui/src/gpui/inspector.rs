@@ -112,11 +112,7 @@ pub fn render_inspector(
                 .px(px(row_px))
                 .py(px(row_py))
                 .rounded(px(morph_chip_radius_px(intent)))
-                .bg(rgba8(if active {
-                    chrome.bg_selection
-                } else {
-                    chrome.bg_recessed
-                }))
+                .when(active, |el| el.bg(rgba8(chrome.bg_selection)))
                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                 .text_xs()
                 .when(active, |el| el.font_weight(FontWeight::SEMIBOLD))
@@ -668,8 +664,6 @@ fn render_diff_body(
                         .py_1()
                         .rounded(px(chip_r))
                         .bg(rgba8(chrome.bg_recessed))
-                        .border_1()
-                        .border_color(rgba8(border))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_xs()
                         .text_color(rgba8(chrome.fg_secondary))
@@ -691,8 +685,6 @@ fn render_diff_body(
                         .py_1()
                         .rounded(px(chip_r))
                         .bg(rgba8(chrome.bg_recessed))
-                        .border_1()
-                        .border_color(rgba8(border))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_xs()
                         .text_color(rgba8(chrome.fg_secondary))
@@ -716,8 +708,6 @@ fn render_diff_body(
                         } else {
                             chrome.bg_recessed
                         }))
-                        .border_1()
-                        .border_color(rgba8(border))
                         .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_xs()
                         .text_color(rgba8(if view.oc.diff_comment_composer_open {

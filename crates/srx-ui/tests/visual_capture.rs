@@ -10,13 +10,15 @@
 
 use gpui::{AppContext, HeadlessAppContext, px, size};
 use srx_icons::theme::ThemeId;
-use srx_kit::{TabStripOrientation, TabStripVisibility, WorkspaceMode};
+use srx_kit::{
+    TabStripOrientation, TabStripRevealTrigger, TabStripVisibility, ToolId, WorkspaceMode,
+};
 use srx_proto::{
     BackendTrustTier, ChatBackendEntry, ChatSessionRecord, EgressTier, WorktreeCardState,
     WorktreeRecord,
 };
 use srx_ui::daemon::DesktopLiveState;
-use srx_ui::gpui_app::SharbhDesktopView;
+use srx_ui::gpui_app::{ReviewSubTab, SettingsSection, SharbhDesktopView};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,12 +40,57 @@ fn make_temp_workspace(tag: &str) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir.join("design")).map_err(|e| format!("create design dir: {e}"))?;
     std::fs::write(
         dir.join("crates/srx-ui/src/gpui/tabs.rs"),
-        "pub fn solve_tabs() {}\n",
+        concat!(
+            "//! Integrated top bar and swipeable session strip controller.\n",
+            "\n",
+            "use srx_kit::{ChromeLayoutInput, ChromeLayoutSolver, TabStripOrientation};\n",
+            "\n",
+            "pub const DEFAULT_TOP_BAR_HEIGHT_PX: f32 = 40.0;\n",
+            "pub const MIN_DRAG_CORRIDOR_PX: f32 = 80.0;\n",
+            "\n",
+            "/// Solves visible tab count, pill collapse state, and drag corridor width.\n",
+            "pub fn solve_tabs(viewport_w: f32, rail_w: f32, tab_count: usize) -> usize {\n",
+            "    let right_chrome = 560.0;\n",
+            "    let available = (viewport_w - rail_w - right_chrome).max(0.0);\n",
+            "    if tab_count == 0 || available < 160.0 {\n",
+            "        return 0;\n",
+            "    }\n",
+            "    let per_tab = 140.0;\n",
+            "    let max_visible = (available / per_tab).floor() as usize;\n",
+            "    max_visible.min(tab_count).max(1)\n",
+            "}\n",
+            "\n",
+            "pub fn layout_summary(orientation: TabStripOrientation, tabs: usize) -> &'static str {\n",
+            "    match (orientation, tabs) {\n",
+            "        (TabStripOrientation::Vertical, _) => \"vertical-rail\",\n",
+            "        (TabStripOrientation::Horizontal, 0) => \"empty\",\n",
+            "        (TabStripOrientation::Horizontal, _) => \"horizontal-strip\",\n",
+            "    }\n",
+            "}\n",
+        ),
     )
     .map_err(|e| format!("write tabs.rs: {e}"))?;
     std::fs::write(
         dir.join("crates/srx-ui/src/gpui/thread.rs"),
-        "pub fn render_thread_stage() {}\n",
+        concat!(
+            "//! Centered reading-column thread stage with incremental Markdown.\n",
+            "\n",
+            "use gpui::{Styled, div, px};\n",
+            "\n",
+            "pub const READING_COLUMN_MAX_W_PX: f32 = 760.0;\n",
+            "\n",
+            "pub fn reading_column_width(viewport_w: f32) -> f32 {\n",
+            "    viewport_w.min(READING_COLUMN_MAX_W_PX)\n",
+            "}\n",
+            "\n",
+            "pub fn should_show_starter_chips(cards: usize, nodes: usize, blocks: usize) -> bool {\n",
+            "    cards <= 1 && nodes == 0 && blocks == 0\n",
+            "}\n",
+            "\n",
+            "pub fn render_placeholder() -> gpui::Div {\n",
+            "    div().w_full().max_w(px(READING_COLUMN_MAX_W_PX)).mx_auto()\n",
+            "}\n",
+        ),
     )
     .map_err(|e| format!("write thread.rs: {e}"))?;
     std::fs::write(
@@ -378,7 +425,117 @@ fn main() -> Result<(), String> {
         },
     )?;
 
+    let _ = capture_frame(
+        &mut cx,
+        "ide-code-terminal",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            view.shell.layout.mode = WorkspaceMode::IdeFull;
+            view.sidebar_collapsed = false;
+            view.inspector_open = false;
+            view.terminal_drawer_open = true;
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            let _ = view.open_workspace_file("crates/srx-ui/src/gpui/thread.rs");
+            let _ = view.open_workspace_file("crates/srx-ui/src/gpui/tabs.rs");
+        },
+    )?;
+
+    let _ = capture_frame(
+        &mut cx,
+        "ide-code-terminal-light",
+        ThemeId::SharbhLight,
+        workspace.clone(),
+        |view| {
+            view.shell.layout.mode = WorkspaceMode::IdeFull;
+            view.sidebar_collapsed = false;
+            view.inspector_open = false;
+            view.terminal_drawer_open = true;
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            let _ = view.open_workspace_file("crates/srx-ui/src/gpui/thread.rs");
+            let _ = view.open_workspace_file("crates/srx-ui/src/gpui/tabs.rs");
+        },
+    )?;
+
+    let _ = capture_frame(
+        &mut cx,
+        "thread-inspector-diff",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            view.sidebar_collapsed = true;
+            view.tab_strip
+                .set_orientation(TabStripOrientation::Horizontal);
+            view.tab_strip.set_visibility(TabStripVisibility::Pinned);
+            view.inspector_open = true;
+            view.active_drawer_tool = ToolId::Review;
+            view.review_sub_tab = ReviewSubTab::Diff;
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+            seed_rich_timeline(view);
+        },
+    )?;
+
+    let _ = capture_frame(
+        &mut cx,
+        "overlay-palette",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            view.sidebar_collapsed = true;
+            view.tab_strip
+                .set_orientation(TabStripOrientation::Horizontal);
+            view.tab_strip.set_visibility(TabStripVisibility::Pinned);
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+            seed_rich_timeline(view);
+            view.open_palette();
+        },
+    )?;
+
+    let _ = capture_frame(
+        &mut cx,
+        "overlay-settings",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            view.sidebar_collapsed = true;
+            view.tab_strip
+                .set_orientation(TabStripOrientation::Horizontal);
+            view.tab_strip.set_visibility(TabStripVisibility::Pinned);
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+            seed_rich_timeline(view);
+            view.open_settings_section(SettingsSection::Appearance);
+        },
+    )?;
+
+    let _ = capture_frame(
+        &mut cx,
+        "thread-autohide-vertical",
+        ThemeId::SharbhDark,
+        workspace.clone(),
+        |view| {
+            view.sidebar_collapsed = true;
+            view.tab_strip
+                .set_orientation(TabStripOrientation::Vertical);
+            view.tab_strip.set_visibility(TabStripVisibility::AutoHide);
+            let _ = view
+                .tab_strip
+                .toggle_reveal(TabStripRevealTrigger::TwoFingerSwipe);
+            seed_worktrees(view, &workspace);
+            seed_sessions(view);
+            seed_backends(view);
+            seed_rich_timeline(view);
+        },
+    )?;
+
     let _ = std::fs::remove_dir_all(&workspace);
-    println!("visual_capture: 6/6 Metal screenshots verified.");
+    println!("visual_capture: 12/12 Metal screenshots verified.");
     Ok(())
 }

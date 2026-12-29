@@ -210,13 +210,10 @@ pub fn render_code_pane(
                 .px_2()
                 .py_1()
                 .rounded(px(chip_r))
-                .bg(rgba8(if is_active {
-                    chrome.bg_canvas
-                } else {
-                    chrome.bg_recessed
-                }))
                 .when(is_active, |el| {
-                    el.border_b_2().border_color(rgba8(chrome.accent_primary))
+                    el.bg(rgba8(chrome.bg_canvas))
+                        .border_b_2()
+                        .border_color(rgba8(chrome.accent_primary))
                 })
                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                 .text_xs()
@@ -1922,11 +1919,13 @@ pub fn render_code_pane(
                 })
                 .collect();
 
-            let side_strip = if view.minimap_visible || view.outline_visible {
+            let show_minimap =
+                view.minimap_visible && (!view.terminal_drawer_open || view.terminal_maximized);
+            let side_strip = if show_minimap || view.outline_visible {
                 let mut strip = div()
                     .flex()
                     .flex_col()
-                    .w(px(140.0))
+                    .w(px(116.0))
                     .flex_shrink_0()
                     .p_2()
                     .gap_1()
@@ -1968,7 +1967,7 @@ pub fn render_code_pane(
                         );
                     }
                 }
-                if view.minimap_visible {
+                if show_minimap {
                     strip = strip.child(
                         div()
                             .text_xs()

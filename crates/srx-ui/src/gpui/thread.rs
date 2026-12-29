@@ -821,6 +821,13 @@ pub fn render_thread_stage(
         );
     }
     for card in view.oc.thread_cards.iter().skip(skip_cards) {
+        let is_default_welcome_stub = total_cards == 1
+            && card.turn_id == 1
+            && card.title == "Sharbh ADE Ready"
+            && (view.chat_timeline.block_count() > 0 || !view.oc.nodes.is_empty());
+        if is_default_welcome_stub {
+            continue;
+        }
         feed = feed.child(render_thread_card(view, card, pad, cx));
     }
     if !view.oc.nodes.is_empty() {

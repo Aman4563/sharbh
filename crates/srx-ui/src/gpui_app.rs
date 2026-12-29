@@ -1266,8 +1266,6 @@ impl Render for SharbhDesktopView {
             && self.tab_strip.orientation == srx_kit::TabStripOrientation::Vertical
             && self.tab_strip.visibility == srx_kit::TabStripVisibility::AutoHide
             && self.tab_strip.revealed
-            && !self.sidebar_collapsed
-            && !clamped_docks.rail_collapsed
             && !self.shell.is_kiosk_tv();
         let show_left_rail = if self.shell.layout.mode == WorkspaceMode::ThreadFirst {
             match self.tab_strip.orientation {
@@ -1339,18 +1337,34 @@ impl Render for SharbhDesktopView {
                 visibility: self.tab_strip.visibility,
             });
             if chrome_layout.use_slide_over {
+                let use_scrim = !theme_id.is_high_contrast()
+                    && theme_id != srx_icons::community::ThemeRef::Builtin(ThemeId::ShunyaDark);
                 middle = middle.child(
                     div()
                         .id("workbench-autohide-backdrop")
                         .debug_selector(|| "workbench-autohide-backdrop".to_owned())
                         .absolute()
                         .inset_0()
+                        .when(use_scrim, |el| {
+                            el.bg(gpui::Rgba {
+                                r: 0.0,
+                                g: 0.0,
+                                b: 0.0,
+                                a: 0.28,
+                            })
+                        })
                         .on_click(cx.listener(|this, _, _, cx| {
                             let _ = this.tab_strip.dismiss_reveal();
                             cx.notify();
                         })),
                 );
             }
+            let overlay_rail_px = if clamped_docks.rail_px > 0 {
+                clamped_docks.rail_px as f32
+            } else {
+                self.rail_width_px
+                    .max(srx_kit::DESKTOP_DEFAULT_RAIL_WIDTH_PX as f32)
+            };
             middle = middle.child(
                 div()
                     .id("workbench-autohide-rail-overlay")
@@ -1362,11 +1376,7 @@ impl Render for SharbhDesktopView {
                     .bg(crate::gpui::tokens::rgba8(chrome.bg_elevated))
                     .border_r_1()
                     .border_color(crate::gpui::tokens::rgba8(sash_line))
-                    .child(crate::gpui::rail::render_rail(
-                        self,
-                        clamped_docks.rail_px as f32,
-                        cx,
-                    )),
+                    .child(crate::gpui::rail::render_rail(self, overlay_rail_px, cx)),
             );
         }
         let horizontal_autohide_overlay = self.shell.layout.mode == WorkspaceMode::ThreadFirst

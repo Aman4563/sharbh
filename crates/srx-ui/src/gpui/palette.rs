@@ -58,15 +58,11 @@ pub fn render_palette(
                 .items_center()
                 .justify_between()
                 .px_3()
-                .py_2()
+                .py_1p5()
                 .rounded(px(row_r))
-                .bg(rgba8(if is_sel {
-                    chrome.bg_selection
-                } else {
-                    chrome.bg_overlay
-                }))
+                .when(is_sel, |el| el.bg(rgba8(chrome.bg_selection)))
                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                .text_xs()
+                .text_sm()
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.execute_palette_index(idx);
@@ -93,7 +89,12 @@ pub fn render_palette(
                                 .child(label.clone()),
                         ),
                 )
-                .child(div().text_color(rgba8(chrome.fg_muted)).child(hint.clone())),
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgba8(chrome.fg_muted))
+                        .child(hint.clone()),
+                ),
         );
     }
 
@@ -106,7 +107,7 @@ pub fn render_palette(
         .px_4()
         .py_3()
         .border_b_1()
-        .border_color(rgba8(chrome.focus_ring))
+        .border_color(rgba8(chrome_border_ref(theme_id, chrome)))
         .child(icon("search", 14.0, chrome.accent_primary))
         .child(
             div().flex_1().min_w_0().text_sm().child(
@@ -126,6 +127,10 @@ pub fn render_palette(
         )
         .child(
             div()
+                .px_1p5()
+                .py_0p5()
+                .rounded(px(4.0))
+                .bg(rgba8(chrome.bg_recessed))
                 .text_xs()
                 .text_color(rgba8(chrome.fg_muted))
                 .child("ESC"),
@@ -218,14 +223,10 @@ pub fn render_settings(
                 .px_3()
                 .py_2()
                 .rounded(px(card_r))
-                .bg(rgba8(if active {
-                    chrome.bg_selection
-                } else {
-                    chrome.bg_overlay
-                }))
+                .when(active, |el| el.bg(rgba8(chrome.bg_selection)))
                 .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                 .text_xs()
-                .when(active, |el| el.font_weight(FontWeight::SEMIBOLD))
+                .when(active, |el| el.font_weight(FontWeight::MEDIUM))
                 .text_color(rgba8(if active {
                     chrome.accent_primary
                 } else {
@@ -1697,11 +1698,11 @@ pub fn render_settings(
                         .bg(rgba8(if active {
                             chrome.accent_primary
                         } else {
-                            chrome.bg_elevated
+                            chrome.bg_recessed
                         }))
-                        .border_1()
-                        .border_color(rgba8(chrome.border_subtle))
+                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                         .text_xs()
+                        .when(active, |el| el.font_weight(FontWeight::MEDIUM))
                         .text_color(rgba8(if active {
                             chrome.accent_on_primary
                         } else {
@@ -3975,7 +3976,7 @@ pub fn render_settings(
                 .px_4()
                 .py_2()
                 .border_b_1()
-                .border_color(rgba8(chrome.focus_ring))
+                .border_color(rgba8(border))
                 .bg(rgba8(chrome.bg_canvas))
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| {
