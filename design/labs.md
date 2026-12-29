@@ -3,7 +3,7 @@
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-28
 * **Version:** `0.0.1`
-* **Status:** Implemented (Stage 1 & Stage 2 Complete; 144 Verified SharbhLabs Snapshots Across Tracks 1–4; Tantrh Cleanup Complete)
+* **Status:** Implemented (All Stages Complete; 233 Verified SharbhLabs Snapshots Across Tracks 1–16; 233 Offline Bundles; Kernel Read-Deny & Multi-Runtime Hooks Active)
 * **Standard:** ASD-STE100 Issue 9
 * **References:** [Design Index](./README.md) | [Sovereignty Defense](./sovereignty.md) | [P-01 Clean-Room](../principles/cleanroom.md) | [ADR-0019](../adr/0019-licensing.md) | [ADR-0023](../adr/0023-benchmarks.md) | [ADR-0033](../adr/0033-mandrh.md) | [Dossier Catalog](../dossiers/README.md) | [Workspace Rules](../AGENTS.md)
 
@@ -13,7 +13,7 @@
 
 This design defines the Room A reference corpus in the `SharbhLabs` GitHub organization and its boundary against `Tantrh/sharbh`. **Room A** is the isolated workspace for competitor source inspection. **Room B** is the clean-room `Tantrh/sharbh` implementation workspace.
 
-`SharbhLabs` holds zero-commit public forks of `144` active open-source tools across Tracks `1` to `4` of [dossiers/README.md](../dossiers/README.md) plus `12` UI/toolkit mirrors. Initial targets are `opencode`, `rscode`, `zed`, and `orca`. One standalone index repository (`SharbhLabs/corpus`) tracks these forks in `manifest.yaml` with zero `.gitmodules`.
+`SharbhLabs` holds zero-commit public forks of `233` active open-source tools across Tracks `1` to `16` of [dossiers/README.md](../dossiers/README.md) plus `12` UI/toolkit mirrors. Initial targets are `opencode`, `rscode`, `zed`, and `orca`. One standalone index repository (`SharbhLabs/corpus`) tracks these forks in `manifest.yaml` with zero `.gitmodules`.
 
 `Tantrh/sharbh` stays decoupled from `SharbhLabs`. It preserves [ADR-0019](../adr/0019-licensing.md) and its six-submodule HTTPS allowlist (`shulni`, `prangri`, `mandrh`, `gateway`, `hub`, `catalog` per [ADR-0033](../adr/0033-mandrh.md)). All Sharbh components remain pure-Rust rewrites that inspect only observable Room A behavior. Zero code, prompts, templates, or verbatim schemas cross from `SharbhLabs` or Room A checkouts into `sharbh`. Under [design/sovereignty.md](./sovereignty.md) Section 3.1, single-operator Room A/B separation provides procedural hygiene, not legal clean-room immunity.
 
@@ -25,7 +25,7 @@ This design defines the Room A reference corpus in the `SharbhLabs` GitHub organ
 | `D2` | `Tantrh` cleanup | Exclude all `12` first-party `Tantrh` repos; replace third-party rival forks with fresh upstream forks and delete old forks. |
 | `D3` | Sync and isolation | Standalone `SharbhLabs/corpus` (`manifest.yaml` + 3-command `labs-sync`), ephemeral `SRX_ROOM_A_DIR`, and `deny.toml` `allow-git = []` check. |
 | `D4` | Zone 2 reconciliation | Zero code reuse from Room A; keep `ADR-0019` Zone 2 open strictly to audited `crates.io` or canonical permissive patches. |
-| `D5` | Corpus taxonomy | Mirror all active, non-archived, OSI-licensed individual GitHub repos across Tracks `1` to `4` (`144` total; `permissive` or `copyleft` tier). |
+| `D5` | Corpus taxonomy | Mirror all active, non-archived, OSI-licensed individual GitHub repos across Tracks `1` to `4` and `Supersede` repos in Tracks `5` to `16` (`233` total). |
 
 ### Document Scope Split
 
@@ -74,7 +74,7 @@ Sharbh tracks external tools in [dossiers/README.md](../dossiers/README.md). Arc
 ## Open Questions
 
 * **`OQ-L1` (Closed — `Tantrh` inventory review):** Audited via `gh api /orgs/Tantrh/repos` on `2026-12-28` (`24` repos total): `12` first-party repos (`first-party-exclude`, including `tantrh`) and `12` third-party forks (`disposable-refork`, all `ahead_by == 0`, zero archived). Snapshot saved to `$SRX_ROOM_A_DIR/tantrh-inventory-2026-12-28.json`.
-* **`OQ-L2` (Closed — Full Track 1–4 expansion):** Expanded `SharbhLabs/corpus/manifest.yaml` from `25` initial snapshots to `144` verified active snapshots (`119` added: Track `1` `+29`, Track `2` `+44`, Track `3` `+9`, Track `4` `+37`; `5` skipped: `openkodo`, `openclaw`, `vscode-copilot-agent`, `kimi-code-cli`, `every-code`; `0` failed).
+* **`OQ-L2` (Closed — Full Tracks 1–16 expansion):** Expanded `SharbhLabs/corpus/manifest.yaml` to `233` verified active snapshots (`144` from Tracks `1`–`4` plus `89` `Supersede` repos from Tracks `5`–`16`; `7` skipped total; `0` failed).
 
 ---
 
@@ -164,7 +164,7 @@ Do not call `POST /repos/Tantrh/{repo}/transfer` for third-party rival forks. Ze
 
 #### 3.1 Corpus Taxonomy and Two-Axis Intake Contract (`D5`)
 
-* **Track scope:** Mirror all active, non-archived, OSI-licensed individual GitHub repositories across Tracks `1` to `4` in [dossiers/README.md](../dossiers/README.md): Agentic Terminals (`1`), Multi-Agent Orchestrators (`2`), Code Editors and IDEs (`3`), and Terminal Agents (`4`), plus `12` UI/toolkit mirrors. Exclude proprietary tools, grouped clusters, archived repos, truncated GitHub trees, and fork-network duplicates.
+* **Track scope:** Mirror all active, non-archived, OSI-licensed individual GitHub repositories across Tracks `1` to `4` and `Supersede` repositories across Tracks `5` to `16` in [dossiers/README.md](../dossiers/README.md), plus `12` UI/toolkit mirrors (`233` total). Exclude proprietary tools, grouped clusters, archived repos, truncated GitHub trees, and fork-network duplicates.
 * **Activity rule:** An entry is `active` if it is non-archived and has at least one upstream commit or release within `12` months.
 * **Two-axis license contract:**
   1. *Room A manifest tier (`license_tier`):* Strictly `permissive` (`MIT`, `Apache-2.0`, `BSD-*`, `ISC`) or `copyleft` (`GPL-*`, `AGPL-*`, `LGPL-*`, `MPL-*`, `EPL-*`). Multi-licensed tools declare their strictest public tier: `zed` is `copyleft` (`crates/gpui` is `Apache-2.0`, while the editor is `GPL-3.0-or-later` and collab is `AGPL-3.0-or-later`); `orca` is `permissive` (`MIT`, private `cloud/` connectors excluded); `rscode` is `permissive` (`Apache-2.0`, preserves VS Code `MIT` `NOTICE.txt`).
@@ -300,7 +300,7 @@ Local directory layout under `SRX_ROOM_A_DIR`:
 
 ## Future Improvements
 
-* **Kernel read-deny sandbox and multi-runtime `srx-flow` stdin hooks:** Wrap Room B agent launches in a macOS Seatbelt or `srx-sandbox` profile denying `file-read*` on `SRX_ROOM_A_DIR`, and add bounded stdin JSON parsing plus exit-code-`2` propagation across `srx-flow` and `srx-xtask`.
+None — all Phase `1` and Phase `2` hardening items (`labs-sync bundle` + `SWHID`, `vendor/PROVENANCE.yaml`, macOS Seatbelt `SRX_ROOM_A_DIR` read-deny, and multi-runtime `srx-flow` stdin hooks with exit-code-`2` propagation) are complete.
 
 ---
 
@@ -356,6 +356,13 @@ Execution runs in two stages: Stage `1` locks down `SharbhLabs`, builds `SharbhL
   * Added `labs-sync intake` and raw license blob deduplication (`--allow-escape-sequences` for SHA-256-only raw fetches) in `SharbhLabs/corpus` (`b5859e2`, `11/11` tests, `clippy -D warnings`).
   * Processed `124` non-proprietary, OSI-licensed individual GitHub repos across Tracks `1` to `4` (`119` added: Track `1` `+29`, Track `2` `+44`, Track `3` `+9`, Track `4` `+37`; `5` skipped: `openkodo` and `every-code` fork-network collisions, `openclaw` truncated tree, `vscode-copilot-agent` and `kimi-code-cli` archived; `0` failed).
   * Full `labs-sync sync --all --verify --json` exited `0` (`"ok":true,"count":144`, zero drift, `ahead_by=0`, `branches=1`, `actions_enabled=false`, `has_issues=false`, `357` core API calls used).
+* **Kernel read-deny sandbox and multi-runtime `srx-flow` stdin hooks (Complete):**
+  * Landed `Tantrh/sharbh` commit `6330f14f5`: added `generate_sbpl_profile_with_deny_reads` and `generate_room_b_agent_sbpl_profile` in `crates/srx-sandbox-sys/src/sbpl.rs`, `--room-b-wrap`/`--room-a-deny` in `crates/srx-sandbox/src/bin/srx_jail.rs`, live macOS Seatbelt `EPERM` test, `run_tool_exit_code` in `tools/srx-xtask/src/dispatch.rs`, `HookPayload`/`parse_hook_payload_full`/`eval_hook_guard_with_room_a` in `tools/srx-flow/src/guard.rs`, and read-tool matchers across `.agents/hooks.yaml`, `.claude/settings.json`, `.gemini/settings.json`, and `.codex/hooks.json`.
+  * Verified `srx-flow` (`clippy -D warnings`, `50/50` tests), `srx-sandbox-sys` + `srx-sandbox`, `srx-xtask` (`195/195` lib tests, `validate`, `docs check`), and live `HOOK_EXIT=2` on `cargo xtask flow hook-guard --runtime claude`.
+* **Tracks 5–16 `Supersede` expansion and full offline bundle archival (Complete):**
+  * Expanded `SharbhLabs/corpus` (`4da305f`, `11/11` tests, `clippy -D warnings`) with `89` active OSI-licensed `Supersede` repos from Tracks `5`–`16` (`2` skipped archived: `get-shit-done`, `agentapi`; `0` failed), transient TCP timeout retry, and resumable `labs-sync bundle --all [--force]`.
+  * Full `labs-sync sync --all --verify --json` exited `0` (`"ok":true,"count":233`, zero drift, `ahead_by=0`, `branches=1`, `actions_enabled=false`, `has_issues=false`, `4,064/5,000` API calls remaining).
+  * Full `labs-sync bundle --all --json` exited `0` (`233/233` verified unshallowed Git bundles + `.bundle.sha256` sidecars with `swh:1:rev:<pinned_sha>`, `1` skipped existing `vizia`, `0` failed, `42G` total in `$SRX_ROOM_A_DIR/bundles/`, `121G` free disk remaining).
 
 ---
 
