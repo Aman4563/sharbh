@@ -924,12 +924,12 @@ fn crdt_enforces_key_value_ops_cap_atomicity_and_since_version()
     let op_capped = LocalCrdtStore::new();
     for i in 0..MAX_OPS_PER_DOC {
         let mut id = [0u8; 32];
-        id[..8].copy_from_slice(&(i as u64).to_le_bytes());
+        id[..8].copy_from_slice(&((i + 1) as u64).to_le_bytes());
         op_capped.apply_op(
             "full",
             CrdtOp {
                 op_id: id,
-                lamport: i as u64,
+                lamport: (i + 1) as u64,
                 peer_id: [1u8; 32],
                 key: "k".to_owned(),
                 value: Some("v".to_owned()),
@@ -939,13 +939,13 @@ fn crdt_enforces_key_value_ops_cap_atomicity_and_since_version()
         )?;
     }
     let mut overflow_id = [0u8; 32];
-    overflow_id[..8].copy_from_slice(&(MAX_OPS_PER_DOC as u64).to_le_bytes());
+    overflow_id[..8].copy_from_slice(&((MAX_OPS_PER_DOC + 1) as u64).to_le_bytes());
     assert!(matches!(
         op_capped.apply_op(
             "full",
             CrdtOp {
                 op_id: overflow_id,
-                lamport: MAX_OPS_PER_DOC as u64,
+                lamport: (MAX_OPS_PER_DOC + 1) as u64,
                 peer_id: [1u8; 32],
                 key: "k".to_owned(),
                 value: Some("v".to_owned()),
