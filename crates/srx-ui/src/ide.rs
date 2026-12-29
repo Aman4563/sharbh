@@ -257,6 +257,23 @@ impl QuickDiffGutter {
     pub fn marks(&self) -> &BTreeMap<u32, QuickDiffMark> {
         &self.marks
     }
+
+    /// Returns sorted `1`-based start lines of each contiguous marked hunk.
+    pub fn hunk_start_lines(&self) -> Vec<u32> {
+        let mut starts = Vec::new();
+        let mut prev_line: Option<u32> = None;
+        for (&line, &mark) in &self.marks {
+            let is_new_hunk = match prev_line {
+                None => true,
+                Some(prev) => line > prev.saturating_add(1) || mark == QuickDiffMark::Deleted,
+            };
+            if is_new_hunk {
+                starts.push(line);
+            }
+            prev_line = Some(line);
+        }
+        starts
+    }
 }
 
 /// View mode toggle for single-file vs multi-file diff review (`FF-151`).
@@ -791,6 +808,47 @@ impl IdeBufferSession {
             return false;
         };
         doc.resolve_conflict(conflict_id, resolution)
+    }
+
+    /// Returns the base (`HEAD`) snapshot text used for Quick Diff calculations.
+    pub fn base_snapshot(&self) -> &str {
+        &self.base_snapshot
+    }
+
+    /// Reverts the single diff hunk covering `line_1based` back to `base_snapshot`.
+    pub fn revert_hunk_at_line(&mut self, current_text: &str, line_1based: usize) -> Option<String> {
+        let report = compute_line_diff(&self.base_snapshot, current_text);
+        let target = u32::try_from(line_1based).unwrap_or(u32::MAX);
+        let hunk = report.hunks.iter().find(|h| {
+            if h.new_count == 0 {
+                h.new_start.max(1) == target || h.new_start == target
+            } else {
+                target >= h.new_start && target < h.new_start.saturating_add(h.new_count)
+            }
+        })?;
+        let new_lines: Vec<&str> = current_text.lines().collect();
+        let has_trailing_nl = current_text.ends_with('\n') || self.base_snapshot.ends_with('\n');
+        let start = (hunk.new_start.saturating_sub(1) as usize).min(new_lines.len());
+        let end = start
+            .saturating_add(hunk.new_count as usize)
+            .min(new_lines.len());
+        let restored: Vec<&str> = hunk
+            .lines
+            .iter()
+            .filter(|l| l.op == DiffOp::Delete)
+            .map(|l| l.text.as_str())
+            .collect();
+        let mut out_lines: Vec<&str> =
+            Vec::with_capacity(new_lines.len().saturating_add(restored.len()));
+        out_lines.extend_from_slice(&new_lines[..start]);
+        out_lines.extend_from_slice(&restored);
+        out_lines.extend_from_slice(&new_lines[end..]);
+        let mut reverted = out_lines.join("\n");
+        if has_trailing_nl && !out_lines.is_empty() {
+            reverted.push('\n');
+        }
+        self.quick_diff = QuickDiffGutter::compute(&self.base_snapshot, &reverted);
+        Some(reverted)
     }
 
     /// Recomputes Quick Diff gutter against `base_text`.

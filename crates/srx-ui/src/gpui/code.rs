@@ -373,9 +373,38 @@ pub fn render_code_pane(
                         .when(quick_diff_count > 0, |el| {
                             el.child(
                                 div()
+                                    .id("code-btn-quick-diff")
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
                                     .text_color(rgba8(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let res =
+                                            this.execute_palette_action("editor: next git hunk");
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
                                     .child(format!("±{quick_diff_count}")),
                             )
+                            .when(!kiosk, |el| {
+                                el.child(
+                                    div()
+                                        .id("code-btn-revert-hunk")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.fg_secondary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this
+                                                .execute_palette_action("editor: revert git hunk");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Revert Hunk"),
+                                )
+                            })
                         })
                         .when(conflict_count > 0, |el| {
                             el.child(

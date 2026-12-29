@@ -168,6 +168,9 @@ impl SharbhDesktopView {
             ("Editor: Resolve Conflict (Ours)", "Merge", "check"),
             ("Editor: Resolve Conflict (Theirs)", "Merge", "check"),
             ("Editor: Resolve Conflict (Both)", "Merge", "check"),
+            ("Git: Next Hunk", "F7", "git-branch"),
+            ("Git: Previous Hunk", "Shift+F7", "git-branch"),
+            ("Git: Revert Hunk at Cursor", "Git", "history"),
             ("LSP: Start Language Server", "LSP", "cpu"),
             ("LSP: Hover", "K", "eye"),
             ("LSP: Go to Definition", "F12", "arrow-right"),
@@ -732,6 +735,18 @@ impl SharbhDesktopView {
             }
             "Editor: Resolve Conflict (Both)" => {
                 let res = self.execute_palette_action("editor: resolve conflict both");
+                self.apply_action_status(res);
+            }
+            "Git: Next Hunk" => {
+                let res = self.execute_palette_action("editor: next git hunk");
+                self.apply_action_status(res);
+            }
+            "Git: Previous Hunk" => {
+                let res = self.execute_palette_action("editor: prev git hunk");
+                self.apply_action_status(res);
+            }
+            "Git: Revert Hunk at Cursor" => {
+                let res = self.execute_palette_action("editor: revert git hunk");
                 self.apply_action_status(res);
             }
             "LSP: Start Language Server" => {
@@ -4363,6 +4378,15 @@ impl SharbhDesktopView {
                     "No unresolved merge conflicts.".to_owned()
                 };
             }
+            "editor: next git hunk" => {
+                self.jump_to_git_hunk(true)?;
+            }
+            "editor: prev git hunk" => {
+                self.jump_to_git_hunk(false)?;
+            }
+            "editor: revert git hunk" => {
+                self.revert_git_hunk_at_cursor()?;
+            }
             "lsp: start server" => {
                 if kiosk {
                     return Err(SurfaceError::TvKioskReadOnly);
@@ -6695,6 +6719,106 @@ impl SharbhDesktopView {
             });
         }
         self.status_message = format!("Resolved review comment #{comment_id}.");
+        Ok(())
+    }
+
+    /// Jumps to the next or previous Git Quick Diff hunk in the active document (read-only).
+    pub fn jump_to_git_hunk(&mut self, forward: bool) -> Result<(), SurfaceError> {
+        let Some((rel_path, cur_line_1based)) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| (d.rel_path.clone(), d.cursor_line.saturating_add(1)))
+        else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let hunk_starts = self
+            .shell
+            .ide()
+            .buffers
+            .get(&rel_path)
+            .map(|b| b.quick_diff.hunk_start_lines())
+            .unwrap_or_default();
+        if hunk_starts.is_empty() {
+            self.status_message = "No Git diff hunks in active document.".to_owned();
+            return Ok(());
+        }
+        let cur = u32::try_from(cur_line_1based).unwrap_or(u32::MAX);
+        let target_idx = if forward {
+            hunk_starts.iter().position(|&ln| ln > cur).unwrap_or(0)
+        } else {
+            hunk_starts
+                .iter()
+                .rposition(|&ln| ln < cur)
+                .unwrap_or(hunk_starts.len() - 1)
+        };
+        let target_1based = hunk_starts[target_idx];
+        self.select_editor_line(target_1based.saturating_sub(1) as usize)?;
+        self.status_message = format!(
+            "Git hunk {}/{} at {rel_path}:{target_1based}.",
+            target_idx + 1,
+            hunk_starts.len()
+        );
+        Ok(())
+    }
+
+    /// Reverts the single Git Quick Diff hunk at the active cursor line.
+    pub fn revert_git_hunk_at_cursor(&mut self) -> Result<(), SurfaceError> {
+        if self.shell.is_kiosk_tv() {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some((rel_path, line_1based, current_text)) =
+            self.workspace.active_doc.as_ref().map(|d| {
+                let text = d
+                    .buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .unwrap_or_default();
+                (d.rel_path.clone(), d.cursor_line.saturating_add(1), text)
+            })
+        else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let Some(reverted) = self
+            .shell
+            .ide_mut()
+            .buffers
+            .get_mut(&rel_path)
+            .and_then(|b| b.revert_hunk_at_line(&current_text, line_1based))
+        else {
+            return Err(SurfaceError::Platform(format!(
+                "no Git hunk at {rel_path}:{line_1based}"
+            )));
+        };
+        if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.buffer = srx_editor::RopeBuffer::from_str(&reverted);
+            doc.dirty = self
+                .shell
+                .ide()
+                .buffers
+                .get(&rel_path)
+                .is_some_and(|b| b.base_snapshot() != reverted);
+            doc.refresh_derived();
+            doc.cursor_line = doc.cursor_line.min(doc.line_count().saturating_sub(1));
+        }
+        let _ = self.zed_collab.on_local_edit();
+        let author = UiDeltaAuthor::Human("local-peer".to_owned());
+        let _ = self.zed_delta.record_edit_op(
+            author.clone(),
+            &rel_path,
+            line_1based,
+            line_1based,
+            0,
+            "Reverted Git hunk",
+            false,
+        );
+        self.sync_delta_record_op(&author, &rel_path, line_1based, line_1based, 0, "Reverted Git hunk");
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Reverted Git hunk at {rel_path}:{line_1based}.");
         Ok(())
     }
 

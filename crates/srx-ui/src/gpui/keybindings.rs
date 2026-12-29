@@ -785,6 +785,20 @@ impl SharbhDesktopView {
                 self.apply_action_status(res);
                 return true;
             }
+            if (!mod_primary && !shift && !alt && lower_key == "f7")
+                || (!mod_primary && !shift && alt && lower_key == "f5")
+            {
+                let res = self.execute_palette_action("editor: next git hunk");
+                self.apply_action_status(res);
+                return true;
+            }
+            if (!mod_primary && shift && !alt && lower_key == "f7")
+                || (!mod_primary && shift && alt && lower_key == "f5")
+            {
+                let res = self.execute_palette_action("editor: prev git hunk");
+                self.apply_action_status(res);
+                return true;
+            }
             if !mod_primary && !shift && !alt && lower_key == "f8" {
                 let res = self.execute_palette_action("lsp: next diagnostic");
                 self.apply_action_status(res);

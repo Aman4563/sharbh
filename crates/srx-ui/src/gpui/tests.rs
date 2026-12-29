@@ -10039,3 +10039,125 @@ fn gpui_sublime_wave5q_tab_index_cleanup_invert_paragraph_numbers_and_ci_sort()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn zed_phase31_git_quick_diff_hunk_navigation_and_revert() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-ui-zed-p31a-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let base = "line1\nline2\nline3\nline4\nline5\n";
+    let modified = "line1\nLINE2_MOD\nline3\nline4\nline5\nline6_added\n";
+    let _ = std::fs::write(dir.join("demo.rs"), modified);
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("demo.rs").is_ok());
+
+    let mut buf = crate::ide::IdeBufferSession::new("demo.rs", modified);
+    buf.update_quick_diff(base);
+    view.shell
+        .ide_mut()
+        .buffers
+        .insert("demo.rs".to_owned(), buf);
+
+    // 1. F7 / Alt+F5 advance across hunks and wrap; Shift+F7 / Shift+Alt+F5 step back.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursor_line = 0;
+    }
+    assert!(view.handle_key_input_full("f7", None, false, false, false, false));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(1)
+    );
+    assert!(view.handle_key_input_full("f5", None, false, false, false, true));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(5)
+    );
+    // Wrap forward to hunk 1 (line 2 -> index 1).
+    assert!(view.handle_key_input_full("f7", None, false, false, false, false));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(1)
+    );
+    // Shift+F7 wraps backward to hunk 2 (line 6 -> index 5).
+    assert!(view.handle_key_input_full("f7", None, false, false, true, false));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(5)
+    );
+    // Shift+Alt+F5 steps back to hunk 1 (line 2 -> index 1).
+    assert!(view.handle_key_input_full("f5", None, false, false, true, true));
+    assert_eq!(
+        view.workspace.active_doc.as_ref().map(|d| d.cursor_line),
+        Some(1)
+    );
+
+    // 2. Reverting hunk 1 restores only line2 and keeps line6_added intact.
+    let ops_before = view.zed_delta.ops().len();
+    assert!(view.execute_palette_action("editor: revert git hunk").is_ok());
+    let text_after = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| {
+            d.buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok()
+        })
+        .unwrap_or_default();
+    assert_eq!(
+        text_after,
+        "line1\nline2\nline3\nline4\nline5\nline6_added\n"
+    );
+    assert!(view.zed_delta.ops().len() > ops_before);
+    assert_eq!(
+        view.shell
+            .ide()
+            .buffers
+            .get("demo.rs")
+            .map(|b| b.quick_diff.hunk_start_lines()),
+        Some(vec![6])
+    );
+
+    // 3. Pure deletion hunk restores deleted lines cleanly.
+    let mut del_buf = crate::ide::IdeBufferSession::new("del.rs", "a\nc\n");
+    del_buf.update_quick_diff("a\nb\nc\n");
+    let restored = del_buf.revert_hunk_at_line("a\nc\n", 2);
+    assert_eq!(restored.as_deref(), Some("a\nb\nc\n"));
+    assert!(del_buf.quick_diff.marks().is_empty());
+
+    // 4. TV kiosk permits read-only jump_to_git_hunk but blocks revert.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(kiosk.open_workspace_file("demo.rs").is_ok());
+    let mut kbuf = crate::ide::IdeBufferSession::new("demo.rs", modified);
+    kbuf.update_quick_diff(base);
+    kiosk
+        .shell
+        .ide_mut()
+        .buffers
+        .insert("demo.rs".to_owned(), kbuf);
+    assert!(kiosk.jump_to_git_hunk(true).is_ok());
+    assert!(matches!(
+        kiosk.execute_palette_action("editor: revert git hunk"),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
