@@ -1400,7 +1400,7 @@ mod browser_url_policy_tests {
     fn adr0034_security_guards_reject_fillers_and_tag_chars() {
         assert!(contains_bidi_control("a\u{202E}b"));
         assert!(!contains_bidi_control("clean"));
-        let guard = DropPasteGuard::default();
+        let guard = DropPasteGuard;
         assert!(guard.validate_path("docs/\u{3164}file.txt").is_err());
         assert!(guard.validate_path("docs/\u{E0001}file.txt").is_err());
     }
