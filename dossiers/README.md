@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1141 (7 manual source-level audits + 1134 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 681 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1149 (7 manual source-level audits + 1142 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 689 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 464 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1352,3 +1352,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | OpenTelemetry Weaver | [weaver](./weaver/README.md) | Open-source, **Apache-2.0** *(Rust OTel schema validation and codegen CLI; pin >= v0.29.0)* | **Interop** |
 | KubeVirt Containerized Data Importer (CDI) | [cdi](./cdi/README.md) | Open-source, **Apache-2.0** *(Declarative VM disk import controller for KubeVirt)* | **Interop** |
 | Istio ztunnel | [ztunnel](./ztunnel/README.md) | Open-source, **Apache-2.0** *(Pure-Rust L4 HBONE mTLS node proxy for Istio Ambient)* | **Interop** |
+| Apache Iggy | [iggy](./iggy/README.md) | Open-source, **Apache-2.0** *(Pure-Rust compio/io-uring message streaming broker)* | **Interop** |
+| Arroyo | [arroyo](./arroyo/README.md) | Open-source, **Apache-2.0** and **MIT** *(Pure-Rust DataFusion/Arrow SQL streaming engine)* | **Interop** |
+| Linkerd2 Proxy | [linkerd2-proxy](./linkerd2-proxy/README.md) | Open-source, **Apache-2.0** *(Pure-Rust Kubernetes service-mesh sidecar micro-proxy)* | **Interop** |
+| regclient | [regclient](./regclient/README.md) | Open-source, **Apache-2.0** *(OCI registry CLI suite regctl/regsync/regbot; pin >= v0.12.1)* | **Interop** |
+| Chainloop | [chainloop](./chainloop/README.md) | Open-source, **Apache-2.0** *(Supply-chain attestation control plane; pin >= v1.136.1)* | **Interop** |
+| Poutine | [poutine](./poutine/README.md) | Open-source, **Apache-2.0** *(Static CI/CD workflow security scanner for GHA and GitLab)* | **Interop** |
+| OPA Regal | [regal](./regal/README.md) | Open-source, **Apache-2.0** *(Open Policy Agent Rego linter and LSP server)* | **Interop** |
+| Tekton Chains | [tekton-chains](./tekton-chains/README.md) | Open-source, **Apache-2.0** *(Out-of-band SLSA/in-toto signing controller for Tekton)* | **Interop** |

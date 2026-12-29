@@ -333,6 +333,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `heptio/sonobuoy` | [sonobuoy](./sonobuoy/README.md) | Transferred to `vmware-tanzu/sonobuoy` (verified 2026-12-29) |
 | `kubernetes-sigs/seccomp-operator` | [security-profiles-operator](./security-profiles-operator/README.md) | Transferred to `kubernetes-sigs/security-profiles-operator` (verified 2026-12-29) |
 | `envoyproxy/ai-gateway` | [agent-router](./agent-router/README.md) | Transferred to `theagentrouter/agent-router` (verified 2026-12-29) |
+| `iggy-rs/iggy` | [iggy](./iggy/README.md) | Transferred to `apache/iggy` (verified 2026-12-29) |
+| `StyraInc/regal` | [regal](./regal/README.md) | Transferred to `open-policy-agent/regal` (verified 2026-12-29) |
 
 ---
 

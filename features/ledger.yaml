@@ -708,6 +708,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: arroyo
+    name: Arroyo
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source dual permissive, Apache-2.0 (LICENSE-APACHE) and MIT (LICENSE-MIT) verified"
+    dossier_path: dossiers/arroyo/README.md
+    local_checkout: null
+    upstream_repo: ArroyoSystems/arroyo
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: artemis
     name: ARTEMIS (Stanford Trinity)
     track: "Section 6. Security, Vulnerability & Code-Review Agentic Harnesses"
@@ -1712,6 +1724,18 @@ sources:
     dossier_path: dossiers/cert-manager-csi-driver/README.md
     local_checkout: null
     upstream_repo: cert-manager/csi-driver
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: chainloop
+    name: Chainloop
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE.md verified)"
+    dossier_path: dossiers/chainloop/README.md
+    local_checkout: null
+    upstream_repo: chainloop-dev/chainloop
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -5520,6 +5544,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: iggy
+    name: Apache Iggy
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/iggy/README.md
+    local_checkout: null
+    upstream_repo: iggy-rs/iggy
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: ik-llama-cpp
     name: ik_llama.cpp
     track: Section 8A. Local LLM Inference Engines
@@ -7268,6 +7304,18 @@ sources:
     dossier_path: dossiers/linkerd2/README.md
     local_checkout: null
     upstream_repo: linkerd/linkerd2
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: linkerd2-proxy
+    name: Linkerd2 Proxy
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/linkerd2-proxy/README.md
+    local_checkout: null
+    upstream_repo: linkerd/linkerd2-proxy
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -10140,6 +10188,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: poutine
+    name: Poutine
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/poutine/README.md
+    local_checkout: null
+    upstream_repo: boostsecurityio/poutine
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: pr-agent-qodo
     name: PR-Agent / Qodo
     track: "Section 6. Security, Vulnerability & Code-Review Agentic Harnesses"
@@ -10665,6 +10725,30 @@ sources:
     local_checkout: null
     upstream_repo: redpanda-data/redpanda
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: regal
+    name: OPA Regal
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/regal/README.md
+    local_checkout: null
+    upstream_repo: open-policy-agent/regal
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: regclient
+    name: regclient
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/regclient/README.md
+    local_checkout: null
+    upstream_repo: regclient/regclient
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -12188,6 +12272,18 @@ sources:
     dossier_path: dossiers/tekton/README.md
     local_checkout: null
     upstream_repo: tektoncd/pipeline
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: tekton-chains
+    name: Tekton Chains
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/tekton-chains/README.md
+    local_checkout: null
+    upstream_repo: tektoncd/chains
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -32133,6 +32229,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 76a34e2a1038d3ef
+  - id: FEAT-ARROYO-001
+    kind: feature
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Distributed Rust stream SQL engine (Cargo.toml, crates/)"
+    summary: Executes stateful streaming SQL pipelines across worker clusters without JVM garbage-collection overhead.
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 05b77eee59271c86
+  - id: FEAT-ARROYO-002
+    kind: feature
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Apache DataFusion planner (datafusion =54.1.0)
+    summary: Compiles SQL queries into optimized vectorized physical execution plans using pinned datafusion =54.1.0.
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 718f656472b93a6f
+  - id: FEAT-ARROYO-003
+    kind: feature
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Apache Arrow columnar memory (arrow =58.4.0, arrow-array, arrow-schema)"
+    summary: Represents streaming batches in zero-copy columnar layout with arrow-ord and arrow-json (=58.4.0) helpers.
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fad32de5a85429bc
+  - id: FEAT-ARROYO-004
+    kind: feature
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Compressed gRPC control plane (tonic 0.14, zstd, tls-ring, tls-native-roots)"
+    summary: Exchanges cluster control and checkpoint metadata securely with zstd compression and rustls/ring TLS.
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 187a8a220d705fa8
+  - id: FEAT-ARROYO-005
+    kind: feature
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Protobuf & browser RPC layers (tonic-prost 0.14, tonic-web 0.14, tonic-reflection 0.14)"
+    summary: Exposes typed gRPC services directly to web dashboards and CLI clients.
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 87f5ea93f831cd68
+  - id: FEAT-ARROYO-006
+    kind: feature
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "HTTP service middleware (axum 0.7, tower 0.5, tower-http 0.6)"
+    summary: Hosts REST endpoints and API middleware cleanly in async Rust.
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 56ebfa45dfac37c7
+  - id: FEAT-ARROYO-007
+    kind: feature
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Cloudflare Basin Pipelines GA (v0.16.0)
+    summary: "v0.16.0 (2026-11-17) delivered over 140 PRs focused on scalability, reliability, and performance powering Cloudflare Basin Pipelines GA."
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 16395f89df22bf5d
+  - id: FEAT-ARROYO-008
+    kind: feature
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Long annual stabilization cycle (v0.15.0 -> v0.16.0)
+    summary: Nearly one year of hardening separates v0.15.0 (2025-12-01) from v0.16.0 (2026-11-17).
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f916816fab5d227e
+  - id: FEAT-ARROYO-009
+    kind: feature
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dual permissive license (LICENSE-APACHE, LICENSE-MIT)"
+    summary: "Allows integration under Apache-2.0 terms compatible with Sharbh's clean-room boundary."
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2cfa43a012e2b31
+  - id: FEAT-ARROYO-010
+    kind: feature
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Governance note
+    summary: "Lacks a root SECURITY.md despite strong production scale (5,115 stars, 408 forks)."
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: efb51ff4262dab27
+  - id: FEAT-ARROYO-011
+    kind: feature
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime minimal and treats Arroyo strictly as an optional external streaming SQL Interop engine (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 48328cbd9e0c7ab5
+  - id: FEAT-ARROYO-012
+    kind: feature
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Production-proven Apache-2.0 and MIT Rust streaming SQL engine (5,115 stars, 408 forks,..."
+    summary: "Production-proven Apache-2.0 and MIT Rust streaming SQL engine (5,115 stars, 408 forks, v0.16.0 with >140 PRs powering Cloudflare Basin Pipelines GA) using datafusion =54.1.0, a..."
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 12ce3de9871afbbb
   - id: FEAT-ARTEMIS-001
     kind: feature
     source_slug: artemis
@@ -57993,6 +58329,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: eabe843c10f506b9
+  - id: FEAT-CHAINLOOP-001
+    kind: feature
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Declarative attestation control plane (internal/, pkg/, deployment/)"
+    summary: "Collects CI/CD build evidence, SBOMs, and provenance contracts into a central control plane with Helm/Dagger integration (#3931)."
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0f5fde9c17baa415
+  - id: FEAT-CHAINLOOP-002
+    kind: feature
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Content-Addressable Storage (CAS) integrity fix (GHSA-8995-6m99-47hx, 1.110.0)"
+    summary: "Fixed CAS accepting and storing unverified artifact content under a client-declared digest (>= 0.19.0, < 1.110.0)."
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e43a1a3c58742ac6
+  - id: FEAT-CHAINLOOP-003
+    kind: feature
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CLI download traversal fix (GHSA-64vg-hxvc-w3p6, 1.136.1)"
+    summary: Fixed 2026-12-23 medium advisory where CLI artifact download wrote outside the target directory via uploader-controlled filenames (< 1.136.1).
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2afd049f82247f02
+  - id: FEAT-CHAINLOOP-004
+    kind: feature
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Org-scope workflow disclosure fix (GHSA-hjc7-j8v3-8gh2, 1.135.0)"
+    summary: Prevented org-wide workflow contracts from disclosing workflow/project names outside caller scope (<= 1.134.0).
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f73cdc92088d394
+  - id: FEAT-CHAINLOOP-005
+    kind: feature
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: "GUAC & webhook SSRF fixes (GHSA-xcqr-9fwx-gv9q, GHSA-223g-m8gr-wcch)"
+    summary: Fixed GUAC integration SSRF + arbitrary file read (< 1.122.1) and Discord/Slack/Webhook/Dependency-Track SSRF (<= v1.108.6).
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cb0b97cebef6d20e
+  - id: FEAT-CHAINLOOP-006
+    kind: feature
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Token Optimization
+    title: "Control-plane auth & SQLi fixes (GHSA-5qpp-8hxx-86g3, GHSA-9hxx-q7q2-867j, GHSA-738p-x9..."
+    summary: "Closed project robot-token org escalation (1.105.5), OIDC open-redirect token leak (1.105.4), cross-org security settings tampering (1.105.3), and JSON-path SQLi in WorkflowServ..."
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2eb2ae791bad3c0
+  - id: FEAT-CHAINLOOP-007
+    kind: feature
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CUE & Rego DoS fixes (GHSA-vm9j-jr3m-xmvm, GHSA-3236-333m-wqvw)"
+    summary: Bounded uncancellable CUE evaluation (1.103.0) and Rego policy CPU exhaustion (1.106.0).
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 679a67a5bf16f4a8
+  - id: FEAT-CHAINLOOP-008
+    kind: feature
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Terminal and Multiplexer
+    title: "Empty-bundle verify fix (GHSA-j8r9-hqr8-pmx9, v1.108.3)"
+    summary: Fixed attestation verify exiting 0 when bundles carried no verification material (<= v1.108.2).
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f21c5020b10398e3
+  - id: FEAT-CHAINLOOP-009
+    kind: feature
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dispatcher crash & debug endpoint fixes (GHSA-w842-26w8-87qx, GHSA-56vp-2wh3-7vc9 / CVE..."
+    summary: Addressed cancelled attestation Store crashes (<= 1.118.1) and public unauthenticated Go debug endpoints (< 1.102.1).
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 851562ed89cbdbf9
+  - id: FEAT-CHAINLOOP-010
+    kind: feature
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Authorization & docs hygiene (GHSA-xwp6-rm65-j8pp, docs/, SECURITY.md)"
+    summary: Remediated authorization check (< 1.108.4) with rapid weekly v1.142–v1.143 releases.
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f4507db4bfc40663
+  - id: FEAT-CHAINLOOP-011
+    kind: feature
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and treats Apache-2.0 Chainloop strictly as an optional external attestation Interop platform hard-gated at >= v1.136.1 (prefer v1.143.0+...
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 33a7c604c1e3d7cc
+  - id: FEAT-CHAINLOOP-012
+    kind: feature
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active Apache-2.0 supply-chain control plane (633 stars, 74 forks, v1.143.0, pushed 202..."
+    summary: "Active Apache-2.0 supply-chain control plane (633 stars, 74 forks, v1.143.0, pushed 2026-12-29) built on go 1.27.5 with Helm/Dagger packaging (#3931), SECURITY.md, and rapid pat..."
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L199
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eae6c542aa7ede26
   - id: FEAT-CHAINSAW-001
     kind: feature
     source_slug: chainsaw
@@ -150713,6 +151289,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e8483775e10cec23
+  - id: FEAT-IGGY-001
+    kind: feature
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Pure-Rust streaming broker (Cargo.toml, rust-version = \"1.95\")"
+    summary: "Implements persistent, partitioned message streaming directly in Rust as an Apache Incubating alternative to JVM brokers."
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L39
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 95e05b7e6f5b8bed
+  - id: FEAT-IGGY-002
+    kind: feature
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Completion-based io_uring runtime (compio 0.19.2, compio-buf 0.8.3, io-uring 0.7.15)"
+    summary: Replaces epoll-style async overhead with thread-per-core completion I/O for low-latency disk and network writes.
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L40
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 65c580235821c1b1
+  - id: FEAT-IGGY-003
+    kind: feature
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-protocol transport (compio-quic 0.8.2, compio-ws 0.4.0)"
+    summary: "Supports TCP, QUIC, WebSocket, and HTTP endpoints inside a single server binary."
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L41
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 67e9b379926caef9
+  - id: FEAT-IGGY-004
+    kind: feature
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "TLS-terminated HTTP server (axum 0.8.9, axum-server 0.9.2, tls-rustls)"
+    summary: Serves control and ingestion REST endpoints using pure-Rust rustls termination.
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L42
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4562569105722ec5
+  - id: FEAT-IGGY-005
+    kind: feature
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Modern Hyper core (hyper 1.12.0, hyper-util 0.1.21)"
+    summary: Uses hyper 1.12.0 server helpers for HTTP/1 and HTTP/2 connection pooling.
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L43
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6d8fa8383cfbf5a7
+  - id: FEAT-IGGY-006
+    kind: feature
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Ergonomic CLI & shell completions (clap 4.6.7, clap_complete 4.6.11)"
+    summary: Generates shell completions and structured CLI commands across server and client workflows.
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L44
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cbe9bb898d8c6e01
+  - id: FEAT-IGGY-007
+    kind: feature
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Native OpenTelemetry export (opentelemetry 0.33.1, opentelemetry-appender-tracing 0.33.1)"
+    summary: Emits distributed traces and structured log telemetry cleanly over OTLP.
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L45
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 50053a4cb51a206a
+  - id: FEAT-IGGY-008
+    kind: feature
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container packaging (Dockerfile, docs/)"
+    summary: Ships reproducible container definitions alongside Apache documentation at iggy.apache.org.
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L46
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 22d0bbd74a0a7f0e
+  - id: FEAT-IGGY-009
+    kind: feature
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Zero-JVM footprint advantage
+    summary: Avoids garbage-collection pause spikes compared with Kafka or Pulsar deployments.
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L47
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 169e2a4f39ab4282
+  - id: FEAT-IGGY-010
+    kind: feature
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Governance continuity (SECURITY.md, iggy-rs/iggy)"
+    summary: Tracks formal Apache Incubating disclosure policy after migrating from iggy-rs/iggy.
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L48
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8bf246e1635a825b
+  - id: FEAT-IGGY-011
+    kind: feature
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its local-first runtime lightweight and treats Apache-2.0 Apache Iggy strictly as an optional external message-streaming Interop broker (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L49
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2ca75c280efbad65
+  - id: FEAT-IGGY-012
+    kind: feature
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "High-velocity Apache-2.0 Apache Incubating Rust streaming broker (5,485 stars, 587 fork..."
+    summary: "High-velocity Apache-2.0 Apache Incubating Rust streaming broker (5,485 stars, 587 forks, server-0.10.0, pushed 2026-12-29) built on compio 0.19.2, io-uring 0.7.15, compio-quic ..."
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L200
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3c066b013ebd470c
   - id: FEAT-IK-LLAMA-CPP-001
     kind: feature
     source_slug: ik-llama-cpp
@@ -188833,6 +189649,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: b9ef11e7ae113be7
+  - id: FEAT-LINKERD2-PROXY-001
+    kind: feature
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Purpose-built Rust mesh micro-proxy (Cargo.toml, edition = \"2021\")"
+    summary: "Replaces general-purpose Envoy sidecars with a minimal, memory-safe Rust proxy tailored strictly for Linkerd Kubernetes traffic."
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 10dc8de454bfa107
+  - id: FEAT-LINKERD2-PROXY-002
+    kind: feature
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Composable middleware (tower 0.5, tower-service 0.3, tower-test 0.4)"
+    summary: "Structures load balancing, retries, timeouts, and policy enforcement as typed async Tower service stacks."
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 44001d3751ca6da4
+  - id: FEAT-LINKERD2-PROXY-003
+    kind: feature
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Modern HTTP engine (hyper 1)
+    summary: "Handles HTTP/1.1, HTTP/2, and gRPC proxying with low latency and small memory footprint."
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 21637203178b3099
+  - id: FEAT-LINKERD2-PROXY-004
+    kind: feature
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Control-plane xDS/gRPC (tonic 0.14, tonic-prost 0.14, tonic-prost-build 0.14)"
+    summary: "Streams destination discovery, traffic policies, and identity configurations cleanly from Linkerd controllers."
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 08aa6782b812e59b
+  - id: FEAT-LINKERD2-PROXY-005
+    kind: feature
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Pure-Rust mTLS transport (tokio-rustls 0.26, rustls-webpki 0.103.13, rustls-pki-types 1..."
+    summary: Terminates automatic workload mTLS without C/C++ OpenSSL memory-safety hazards.
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5060f07a9d4e9823
+  - id: FEAT-LINKERD2-PROXY-006
+    kind: feature
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Negotiated crypto telemetry (#4696, release/v2.381.0)"
+    summary: Adds labels for negotiated cryptographic parameters inside meshtls metrics so SREs audit cipher suites live.
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5fd378b005e5facf
+  - id: FEAT-LINKERD2-PROXY-007
+    kind: feature
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Case-insensitive SNI matching (#4690, release/v2.381.0)"
+    summary: Aligns tls-route SNI matching with RFC case-insensitive hostname semantics.
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6d87751a92db8817
+  - id: FEAT-LINKERD2-PROXY-008
+    kind: feature
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Weekly release cadence (v2.378–v2.381)
+    summary: "Ships frequent focused patches (2026-12-11, 12-16, 12-17, 12-23) keeping dependencies current."
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72b30a9f21ec3e00
+  - id: FEAT-LINKERD2-PROXY-009
+    kind: feature
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CNCF Graduated governance (DCO, GOVERNANCE.md, MAINTAINERS.md)"
+    summary: Maintains 0 open issues (tracked centrally in parent linkerd/linkerd2) and strict DCO sign-off.
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6a3bde3f836afb6b
+  - id: FEAT-LINKERD2-PROXY-010
+    kind: feature
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Container packaging (Dockerfile, docs/)"
+    summary: Publishes reproducible proxy images and architecture documentation for Linkerd deployments.
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b7d847f7b8c1ac56
+  - id: FEAT-LINKERD2-PROXY-011
+    kind: feature
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh studies its tower/hyper/rustls discipline while keeping Apache-2.0 linkerd2-proxy strictly as an optional external mesh Interop sidecar (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 99f81836bc7bb16d
+  - id: FEAT-LINKERD2-PROXY-012
+    kind: feature
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Battle-tested Apache-2.0 CNCF Graduated Rust sidecar (2,157 stars, 312 forks, release/v..."
+    summary: "Battle-tested Apache-2.0 CNCF Graduated Rust sidecar (2,157 stars, 312 forks, release/v2.381.0, pushed 2026-12-28) combining hyper 1, tower 0.5, tonic 0.14, tokio-rustls 0.26, r..."
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L198
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5a83497ee43dcfdc
   - id: FEAT-LINUX-LANDLOCK-SECCOMPILER-001
     kind: feature
     source_slug: linux-landlock-seccompiler
@@ -261253,6 +262309,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ee3b57d19531a0bb
+  - id: FEAT-POUTINE-001
+    kind: feature
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Static CI/CD pipeline analyzer (cmd/)
+    summary: "Scans GitHub Actions and GitLab CI YAML definitions for supply-chain misconfigurations, injection sinks, and unsafe trigger patterns without executing workflows."
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L38
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cab182edae5497ec
+  - id: FEAT-POUTINE-002
+    kind: feature
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Pure-Go CLI distribution (go 1.26.0, github.com/boostsecurityio/poutine)"
+    summary: Compiles into a portable single binary suitable for local pre-commit checks and CI gates.
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b40d9c8bbbac2fdb
+  - id: FEAT-POUTINE-003
+    kind: feature
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Regex compilation optimization (IsValidGitURL, #446)"
+    summary: Hoisted SCP git URL regex compilation to package level in v1.1.7 to cut repeated formatter allocations.
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 37a721da39cc7909
+  - id: FEAT-POUTINE-004
+    kind: feature
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Module hygiene (#441)
+    summary: Cleaned go.mod dependencies via go mod tidy inside v1.1.7.
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7b6dad6503e92791
+  - id: FEAT-POUTINE-005
+    kind: feature
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Workflow poisoning detection
+    summary: "Identifies pull_request_target checkouts, unpinned third-party actions, and untrusted script interpolations across CI graphs."
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 18879aaef2966257
+  - id: FEAT-POUTINE-006
+    kind: feature
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: GitHub Actions & GitLab CI coverage
+    summary: Targets the two most widely adopted CI workflow formats through declarative rule evaluation.
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6bbe28e440078d0a
+  - id: FEAT-POUTINE-007
+    kind: feature
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Formatter output support (formatters/)
+    summary: Emits machine-readable findings ready for CI gating and srx-verify ingestion.
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fca6f0cec6900ddc
+  - id: FEAT-POUTINE-008
+    kind: feature
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Container packaging (Dockerfile)
+    summary: Ships ready-to-run scanner images for ephemeral CI pipeline jobs.
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e1de962f183566a3
+  - id: FEAT-POUTINE-009
+    kind: feature
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Maintainer governance (MAINTAINERS.md, docs/)"
+    summary: Tracks lightweight project stewardship with only 9 open issues.
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 02d82f92c7d8c4b2
+  - id: FEAT-POUTINE-010
+    kind: feature
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing disclosure doc note
+    summary: Lacks a root SECURITY.md file inside boostsecurityio/poutine.
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 03a67870281b2bca
+  - id: FEAT-POUTINE-011
+    kind: feature
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and treats Apache-2.0 Poutine strictly as an optional external CI-security Interop linter (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0d2a94f412f7884d
+  - id: FEAT-POUTINE-012
+    kind: feature
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Focused Apache-2.0 static CI/CD workflow scanner (555 stars, 48 forks, 9 open issues, v..."
+    summary: "Focused Apache-2.0 static CI/CD workflow scanner (555 stars, 48 forks, 9 open issues, v1.1.7) supporting GitHub Actions and GitLab CI on go 1.26.0, regex hoisting (#446), MAINTA..."
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 581782d89c1390c6
   - id: FEAT-PR-AGENT-QODO-001
     kind: feature
     source_slug: pr-agent-qodo
@@ -272793,6 +274089,486 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: f949792f55476af8
+  - id: FEAT-REGAL-001
+    kind: feature
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Rego linter & rule engine (main.go, cmd/, pkg/)"
+    summary: "Executes static quality, style, and correctness rules across Open Policy Agent Rego bundles; v0.45.0 added five new linter rules."
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L39
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bde600acfa866ada
+  - id: FEAT-REGAL-002
+    kind: feature
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Built-in Rego LSP server (internal/)
+    summary: "Provides IDE features including find references, rename references, and go-to-definition implemented directly in Rego (v0.45.0)."
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L40
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7c57958cf9bc3b5b
+  - id: FEAT-REGAL-003
+    kind: feature
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "OPA v1.23.3 foundation (#2147, #2160, #2216, #2235, #2236)"
+    summary: Embeds current open-policy-agent/opa v1.23.3 parser and evaluator engines for semantic accuracy.
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L41
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0a7a40a864ad93e9
+  - id: FEAT-REGAL-004
+    kind: feature
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Go 1.27.0 toolchain (#2111)
+    summary: Upgraded v0.45.0 builds to Go 1.27 keeping stdlib fixes and performance current.
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L42
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6c7dc6e0d352fd7c
+  - id: FEAT-REGAL-005
+    kind: feature
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Platform change (#2133)
+    summary: "Removed macOS Intel prebuilt binaries starting in v0.45.0, focusing macOS distribution on Apple Silicon."
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L43
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c0fb8c6ba96db74a
+  - id: FEAT-REGAL-006
+    kind: feature
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Self-hosted Rego rules
+    summary: "Evaluates Regal's own lint and LSP navigation queries using Rego itself, showcasing OPA dogfooding."
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L44
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c5d5bd57ea0e375d
+  - id: FEAT-REGAL-007
+    kind: feature
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Repo ownership transfer (StyraInc/regal -> open-policy-agent/regal)
+    summary: Moved directly under the CNCF Open Policy Agent GitHub organization.
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L45
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fc48c1b7cc97c9b8
+  - id: FEAT-REGAL-008
+    kind: feature
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Documentation layout (docs/)
+    summary: "Publishes rule documentation, custom rule authoring guides, and LSP integration instructions."
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L46
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 08e78b69ea4c8bf9
+  - id: FEAT-REGAL-009
+    kind: feature
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Reusable Go packages (pkg/)
+    summary: Exposes linter APIs for embedding inside external policy CI pipelines.
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L47
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7da9ddc2ae71286a
+  - id: FEAT-REGAL-010
+    kind: feature
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh uses cedar-policy as native Foundation internally and treats Apache-2.0 OPA Regal strictly as an optional external Rego lint/LSP Interop tool (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L48
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9c65830af4aff800
+  - id: FEAT-REGAL-011
+    kind: feature
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active Apache-2.0 CNCF Open Policy Agent tool (419 stars, 77 forks, v0.45.0, pushed 202..."
+    summary: "Active Apache-2.0 CNCF Open Policy Agent tool (419 stars, 77 forks, v0.45.0, pushed 2026-12-29) combining Go 1.27.0 (#2111), OPA v1.23.3 (#2147), five new lint rules, Rego LSP f..."
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L197
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d46d3c1e0896d833
+  - id: FEAT-REGCLIENT-001
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-binary OCI toolkit (cmd/)
+    summary: "Splits client workflows into regctl for ad-hoc inspection/copy/artifact ops, regsync for declarative mirroring, and regbot for automated lifecycle policies."
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L38
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2f5421ac7be2e31
+  - id: FEAT-REGCLIENT-002
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Go registry SDK (github.com/regclient/regclient, go 1.26.0)"
+    summary: "Exposes reusable packages under pkg/ and config/ for HTTP registry clients, manifest manipulation, and authentication helpers."
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 67d43ff6734fcd7e
+  - id: FEAT-REGCLIENT-003
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: OCI artifact retrieval (regctl artifact get)
+    summary: "Downloads arbitrary OCI artifacts and referrers; v0.12.1 patches Windows path traversal (GHSA-58fq-2q7p-8m99, #1166)."
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f898afb93b74b2fe
+  - id: FEAT-REGCLIENT-004
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Content-digest verification (regctl blob get)
+    summary: "Verifies SHA digests when streaming blobs and reading files; v0.12.1 closes skipped checks in v0.12.0 (GHSA-v82w-3cq3-mx3g, #1166), and v0.12.0 closed GHSA-crjm-8q87-52pp."
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 92348afdf7b8a5cc
+  - id: FEAT-REGCLIENT-005
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Declarative mirroring statistics (regsync, #1165)"
+    summary: "Copies multi-arch manifests, tags, and referrers across registries with rate limits and added sync summary metrics in v0.12.1."
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d08fc52dc6534204
+  - id: FEAT-REGCLIENT-006
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External blob-store credential isolation
+    summary: "Prevents registry authorization headers from leaking to external redirect targets, fixing GHSA-qvqc-4c52-x6qp / CVE-2026-49349 in v0.11.5."
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6af2a6f1bca0b0bc
+  - id: FEAT-REGCLIENT-007
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Pinned manifest digest enforcement
+    summary: "Validates explicitly pinned digests during manifest fetch, fixing GHSA-qv35-3gw6-8q4j / CVE-2025-24882 in v0.7.1."
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a93212417967ce9b
+  - id: FEAT-REGCLIENT-008
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Scripted garbage collection and retention (regbot)
+    summary: "Evaluates user-defined automation policies against tags, signatures, and manifests for registry hygiene."
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 35a45fa858b6c6c7
+  - id: FEAT-REGCLIENT-009
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Diagnostics and retry guidance (v0.12.1)
+    summary: Adds curl retry hints and Windows path handling fixes across internal/ and cmd/ utilities.
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 54681edd3f395f75
+  - id: FEAT-REGCLIENT-010
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Root vulnerability policy (SECURITY.md)
+    summary: Provides structured security reporting with fast patch turnaround (v0.12.1 shipped same day as GHSA-58fq-2q7p-8m99 and GHSA-v82w-3cq3-mx3g).
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L47
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6aa7f7284c3a625f
+  - id: FEAT-REGCLIENT-011
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Platform-neutral OCI layout handling
+    summary: Reads and writes local OCI image layouts (ocidir://) without requiring a local Docker daemon.
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L48
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 79def57a5ad00616
+  - id: FEAT-REGCLIENT-012
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and invokes Apache-2.0 regclient strictly as an optional external OCI-registry Interop tool (ADR-0008) gated at >= v0.12.1.
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L49
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3d243a7d81e1a516
+  - id: FEAT-REGCLIENT-013
+    kind: feature
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Mature Apache-2.0 daemonless OCI toolkit (2,006 stars, 138 forks, 19 open issues, v0.12..."
+    summary: "Mature Apache-2.0 daemonless OCI toolkit (2,006 stars, 138 forks, 19 open issues, v0.12.1) shipping regctl, regsync, and regbot on go 1.26.0, root SECURITY.md, #1165 sync stats,..."
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L202
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 61f68935a8ad1371
   - id: FEAT-REKOR-001
     kind: feature
     source_slug: rekor
@@ -310973,6 +312749,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d49fd084fa9949c0
+  - id: FEAT-TEKTON-CHAINS-001
+    kind: feature
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Out-of-band CI observation (cmd/, internal/)"
+    summary: Watches completed Tekton TaskRun and PipelineRun objects via Kubernetes APIs so workload build steps never touch signing private keys.
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L39
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 772dec8bd42e94f4
+  - id: FEAT-TEKTON-CHAINS-002
+    kind: feature
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: SLSA & in-toto provenance generation (pkg/)
+    summary: "Emits signed provenance attestations capturing build inputs, parameters, and output artifact digests."
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L40
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eee3eb1791aac7e6
+  - id: FEAT-TEKTON-CHAINS-003
+    kind: feature
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Declarative Kubernetes install (config/, release.yaml)"
+    summary: Ships versioned release.yaml manifests via infra.tekton.dev for repeatable cluster deployment (v0.30.0–v0.30.4).
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L41
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d56f36396447f69c
+  - id: FEAT-TEKTON-CHAINS-004
+    kind: feature
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dual-branch patch cadence (v0.30.4 & v0.29.13)
+    summary: Publishes rapid security/maintenance patches simultaneously across v0.29 and v0.30 release lines.
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L42
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 15b9677215586ba2
+  - id: FEAT-TEKTON-CHAINS-005
+    kind: feature
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Current Go toolchain (go 1.27.4)
+    summary: Keeps stdlib security updates current across controller container builds.
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L43
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f3e6e75e394d0657
+  - id: FEAT-TEKTON-CHAINS-006
+    kind: feature
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Zero-trust key isolation
+    summary: "Separates build execution namespaces from Chains signing keys, reducing supply-chain blast radius if a build container is compromised."
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L44
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 764257f266ac8e9e
+  - id: FEAT-TEKTON-CHAINS-007
+    kind: feature
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multiple attestation storage targets
+    summary: "Supports publishing signatures and attestations to OCI registries, transparency logs, or Tekton status annotations."
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L45
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ddff347add1a9d94
+  - id: FEAT-TEKTON-CHAINS-008
+    kind: feature
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Repository docs & examples (docs/, examples/)"
+    summary: "Bundles version-pinned guides matching each release tag (v0.30.0/docs, v0.30.0/examples)."
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L46
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0277964b1ed8db6d
+  - id: FEAT-TEKTON-CHAINS-009
+    kind: feature
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Ecosystem alignment
+    summary: "Pairs naturally with tekton, cosign, rekor, and policy-controller admission gates."
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L47
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7b427e3e691a32c6
+  - id: FEAT-TEKTON-CHAINS-010
+    kind: feature
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Governance note
+    summary: Maintains 171 forks under Tekton/CDF stewardship while lacking a root SECURITY.md.
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L48
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f96889feb4867f9f
+  - id: FEAT-TEKTON-CHAINS-011
+    kind: feature
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and treats Apache-2.0 Tekton Chains strictly as an optional external Kubernetes CI-signing Interop controller (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L49
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6588043823320add
+  - id: FEAT-TEKTON-CHAINS-012
+    kind: feature
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dependable Apache-2.0 Tekton SLSA/in-toto signing controller (279 stars, 171 forks, v0...."
+    summary: "Dependable Apache-2.0 Tekton SLSA/in-toto signing controller (279 stars, 171 forks, v0.30.4, pushed 2026-12-28) built on go 1.27.4 with out-of-band key isolation, rapid dual-bra..."
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L199
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5a974d33b045f05a
   - id: FEAT-TELEPORT-001
     kind: feature
     source_slug: teleport
@@ -356693,6 +358709,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 1e9c2c366025526d
+  - id: PAIN-ARROYO-001
+    kind: pain-point
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Rust Arrow/DataFusion efficiency vs. ecosystem breadth
+    summary: "Avoids Apache Flink JVM overhead, yet ships fewer legacy enterprise connectors than Flink."
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: feb218515c05e0c9
+  - id: PAIN-ARROYO-002
+    kind: pain-point
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exact version pins (=)
+    summary: Pinning arrow =58.4.0 and datafusion =54.1.0 keeps stable builds while delaying independent transitive upgrades.
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7d23ebdc780f9757
+  - id: PAIN-ARROYO-003
+    kind: pain-point
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded crate
+    summary: Kept strictly out-of-process to avoid pulling DataFusion/Arrow compile weight into Sharbh (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2b99148d782a849c
+  - id: PAIN-ARROYO-004
+    kind: pain-point
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Publishing 5,000+ star infrastructure repos without a root SECURITY.md."
+    summary: "Publishing 5,000+ star infrastructure repos without a root SECURITY.md."
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fca8f2d23ea69c04
+  - id: PAIN-ARROYO-005
+    kind: pain-point
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Holding back fixes inside year-long gaps between release tags.
+    summary: Holding back fixes inside year-long gaps between release tags.
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0affd91c5f184389
+  - id: PAIN-ARROYO-006
+    kind: pain-point
+    source_slug: arroyo
+    source_name: Arroyo
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Embedding heavy analytics/streaming engines inside a local-first developer ADE.
+    summary: Embedding heavy analytics/streaming engines inside a local-first developer ADE.
+    origin: dossier
+    origin_ref: dossiers/arroyo/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e5e0d611c31338e9
   - id: PAIN-ARTEMIS-001
     kind: pain-point
     source_slug: artemis
@@ -371273,6 +373409,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 9c4b6bd6352c12c4
+  - id: PAIN-CHAINLOOP-001
+    kind: pain-point
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: All-in-one attestation hub vs. huge security surface
+    summary: "Bundling CAS, OIDC, GUAC, webhooks, Rego, CUE, and SQL multi-tenancy created 15 advisories in six months."
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 52a6920a2389a6eb
+  - id: PAIN-CHAINLOOP-002
+    kind: pain-point
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Rapid release tempo
+    summary: Shipping v1.143.0 within weeks helps patch bugs fast but demands automated upgrade pipelines.
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ec335271e5e6d349
+  - id: PAIN-CHAINLOOP-003
+    kind: pain-point
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust workspace (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L108
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7df18200e24c498a
+  - id: PAIN-CHAINLOOP-004
+    kind: pain-point
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Storing content under unverified client-declared hashes (GHSA-8995-6m99-47hx).
+    summary: Storing content under unverified client-declared hashes (GHSA-8995-6m99-47hx).
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0361064f16872e68
+  - id: PAIN-CHAINLOOP-005
+    kind: pain-point
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing verify commands to exit 0 when verification material is missing (GHSA-j8r9-hqr...
+    summary: Allowing verify commands to exit 0 when verification material is missing (GHSA-j8r9-hqr8-pmx9).
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c01d66f2ef0991ef
+  - id: PAIN-CHAINLOOP-006
+    kind: pain-point
+    source_slug: chainloop
+    source_name: Chainloop
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Exposing unauthenticated debug endpoints or unbounded policy evaluators (CVE-2026-6993,..."
+    summary: "Exposing unauthenticated debug endpoints or unbounded policy evaluators (CVE-2026-6993, GHSA-vm9j-jr3m-xmvm)."
+    origin: dossier
+    origin_ref: dossiers/chainloop/README.md#L211
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d8fd34866552c1c7
   - id: PAIN-CHAINSAW-001
     kind: pain-point
     source_slug: chainsaw
@@ -421453,6 +423709,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: eacd204399d30b1d
+  - id: PAIN-IGGY-001
+    kind: pain-point
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: io_uring performance vs. kernel floor
+    summary: "Completion-based compio/io-uring unlocks strong Linux throughput, yet older kernels or restricted container seccomp profiles can block io_uring syscalls."
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L107
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ac462f057ebb7caf
+  - id: PAIN-IGGY-002
+    kind: pain-point
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Young ecosystem vs. Kafka incumbents
+    summary: Fewer third-party connectors exist relative to mature JVM streaming platforms.
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L108
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aa1a102f946f19d3
+  - id: PAIN-IGGY-003
+    kind: pain-point
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded crate
+    summary: "Kept strictly out-of-process from Sharbh's local-first ADE (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L109
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c5c70ea367a73084
+  - id: PAIN-IGGY-004
+    kind: pain-point
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Requiring io_uring syscalls without fallback on locked-down container sandboxes.
+    summary: Requiring io_uring syscalls without fallback on locked-down container sandboxes.
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L210
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1663014d81600c72
+  - id: PAIN-IGGY-005
+    kind: pain-point
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping pre-1.0 brokers without explicit retention and protocol-version pinning.
+    summary: Shipping pre-1.0 brokers without explicit retention and protocol-version pinning.
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L211
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f2430d43727bdb4
+  - id: PAIN-IGGY-006
+    kind: pain-point
+    source_slug: iggy
+    source_name: Apache Iggy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Bundling external broker daemons inside a lightweight developer ADE.
+    summary: Bundling external broker daemons inside a lightweight developer ADE.
+    origin: dossier
+    origin_ref: dossiers/iggy/README.md#L212
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 364cd24a4dea10e1
   - id: PAIN-IK-LLAMA-CPP-001
     kind: pain-point
     source_slug: ik-llama-cpp
@@ -441713,6 +444089,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 21930399c73615da
+  - id: PAIN-LINKERD2-PROXY-001
+    kind: pain-point
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Per-pod isolation vs. fleet RAM
+    summary: "Dedicated sidecars avoid ztunnel-style shared-node blast radius, yet multiply pod container counts and restart cycles during upgrades."
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eef3da9f28d60ddd
+  - id: PAIN-LINKERD2-PROXY-002
+    kind: pain-point
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Linkerd-only coupling
+    summary: Optimized exclusively for Linkerd control planes rather than general-purpose Envoy xDS consumers.
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e21a004f014d7522
+  - id: PAIN-LINKERD2-PROXY-003
+    kind: pain-point
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded crate
+    summary: "Kept strictly out-of-process from Sharbh's local-first ADE (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L107
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 674ba4952bcedc48
+  - id: PAIN-LINKERD2-PROXY-004
+    kind: pain-point
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Requiring full pod rolling restarts to ship routine proxy security patches.
+    summary: Requiring full pod rolling restarts to ship routine proxy security patches.
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7fec735c795b5d6e
+  - id: PAIN-LINKERD2-PROXY-005
+    kind: pain-point
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Omitting a root SECURITY.md file inside core proxy repositories.
+    summary: Omitting a root SECURITY.md file inside core proxy repositories.
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4e8ba89f88a88064
+  - id: PAIN-LINKERD2-PROXY-006
+    kind: pain-point
+    source_slug: linkerd2-proxy
+    source_name: Linkerd2 Proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Matching TLS SNI hostnames case-sensitively (#4690).
+    summary: Matching TLS SNI hostnames case-sensitively (#4690).
+    origin: dossier
+    origin_ref: dossiers/linkerd2-proxy/README.md#L210
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 689489d95ea2769c
   - id: PAIN-LINUX-LANDLOCK-SECCOMPILER-001
     kind: pain-point
     source_slug: linux-landlock-seccompiler
@@ -480973,6 +483469,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 608a2f22774c5943
+  - id: PAIN-POUTINE-001
+    kind: pain-point
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Static CI linting vs. runtime protection
+    summary: "Catches pipeline bugs cheaply before merge, but cannot detect runtime secret leaks or compromised external runners."
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 77e8f3ee39ea7bff
+  - id: PAIN-POUTINE-002
+    kind: pain-point
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Focused CI scope
+    summary: Targets GitHub Actions and GitLab CI; excludes other CI orchestrators like Tekton or Jenkins.
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 557e4fc15e97b19f
+  - id: PAIN-POUTINE-003
+    kind: pain-point
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust workspace (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fed4262f76cab7e1
+  - id: PAIN-POUTINE-004
+    kind: pain-point
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Treating static workflow lints as substitutes for strict runner isolation and secret sc...
+    summary: Treating static workflow lints as substitutes for strict runner isolation and secret scoping.
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b3510537617f4df3
+  - id: PAIN-POUTINE-005
+    kind: pain-point
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing root SECURITY.md disclosure policy in security tooling.
+    summary: Missing root SECURITY.md disclosure policy in security tooling.
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c0ff54560ad5b66b
+  - id: PAIN-POUTINE-006
+    kind: pain-point
+    source_slug: poutine
+    source_name: Poutine
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing untrusted repositories to override scanner suppression configs silently.
+    summary: Allowing untrusted repositories to override scanner suppression configs silently.
+    origin: dossier
+    origin_ref: dossiers/poutine/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4b482c7a857e585c
   - id: PAIN-PR-AGENT-QODO-001
     kind: pain-point
     source_slug: pr-agent-qodo
@@ -486953,6 +489569,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 33a38da215e5b1c0
+  - id: PAIN-REGAL-001
+    kind: pain-point
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Self-hosted Rego rules vs. raw Go speed
+    summary: "Implementing LSP features in Rego maximizes dogfooding and extensibility, but can trade off peak latency on very large policy trees."
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L104
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: eebc4ce52ccb0356
+  - id: PAIN-REGAL-002
+    kind: pain-point
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Rego-only scope
+    summary: Does not cover Cedar (cedar-policy) or non-OPA policy languages.
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L105
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dcc850cb0f625f46
+  - id: PAIN-REGAL-003
+    kind: pain-point
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: External Interop vs. embedded runtime
+    summary: Sharbh keeps cedar-policy native and invokes regal strictly out-of-process (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L106
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d3a37a24468d3582
+  - id: PAIN-REGAL-004
+    kind: pain-point
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dropping platform build targets silently without migration guidance inside CI templates.
+    summary: Dropping platform build targets silently without migration guidance inside CI templates.
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L207
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2e22bf13455b52ac
+  - id: PAIN-REGAL-005
+    kind: pain-point
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Running un-sandboxed editor LSP servers over untrusted repository rule plugins.
+    summary: Running un-sandboxed editor LSP servers over untrusted repository rule plugins.
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L208
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d88faa2da3ae772b
+  - id: PAIN-REGAL-006
+    kind: pain-point
+    source_slug: regal
+    source_name: OPA Regal
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing root SECURITY.md disclosure policies on active CNCF subprojects.
+    summary: Missing root SECURITY.md disclosure policies on active CNCF subprojects.
+    origin: dossier
+    origin_ref: dossiers/regal/README.md#L209
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 333b35faa75ae9e4
+  - id: PAIN-REGCLIENT-001
+    kind: pain-point
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Daemonless Go CLI vs. full image builder
+    summary: "Covers OCI inspection, mirroring, and retention cleanly without replacing BuildKit or container runtimes."
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L109
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: dde20f140c6b9f32
+  - id: PAIN-REGCLIENT-002
+    kind: pain-point
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Single-purpose scripting (regbot) vs. general policy engines
+    summary: "Expressive automation inside one tool, though teams often pair it with OPA/Rego or chainloop."
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L110
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 16331e48e77a5ead
+  - id: PAIN-REGCLIENT-003
+    kind: pain-point
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust workspace (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L111
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f9ef27d753492930
+  - id: PAIN-REGCLIENT-004
+    kind: pain-point
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Optional or skipped content-digest verification paths when fetching blobs or pinned man...
+    summary: Optional or skipped content-digest verification paths when fetching blobs or pinned manifests.
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L212
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8de4a3649ffd17cd
+  - id: PAIN-REGCLIENT-005
+    kind: pain-point
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Forwarding registry authorization headers across redirects to untrusted external blob s...
+    summary: Forwarding registry authorization headers across redirects to untrusted external blob stores.
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L213
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d4943177e0049846
+  - id: PAIN-REGCLIENT-006
+    kind: pain-point
+    source_slug: regclient
+    source_name: regclient
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Extracting artifact archives onto host filesystems without strict path-traversal canoni...
+    summary: Extracting artifact archives onto host filesystems without strict path-traversal canonicalization.
+    origin: dossier
+    origin_ref: dossiers/regclient/README.md#L214
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f10a226a478acdff
   - id: PAIN-REKOR-001
     kind: pain-point
     source_slug: rekor
@@ -507813,6 +510669,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3b65b99bc9ef50fa
+  - id: PAIN-TEKTON-CHAINS-001
+    kind: pain-point
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Out-of-band signing vs. Tekton coupling
+    summary: "Cleanly isolates keys from build steps, yet couples provenance generation to Tekton CRD schemas and cluster operations."
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L106
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 507b613e9bf7682e
+  - id: PAIN-TEKTON-CHAINS-002
+    kind: pain-point
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Fast patch volume
+    summary: Frequent v0.29.x / v0.30.x point releases require automated GitOps bumps to stay current.
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L107
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 90ca4b77936964d6
+  - id: PAIN-TEKTON-CHAINS-003
+    kind: pain-point
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust workspace (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L108
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 352b61938b2c3eed
+  - id: PAIN-TEKTON-CHAINS-004
+    kind: pain-point
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on mutable image tags instead of immutable digests in attestation results.
+    summary: Relying on mutable image tags instead of immutable digests in attestation results.
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L209
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72adde028750c030
+  - id: PAIN-TEKTON-CHAINS-005
+    kind: pain-point
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing root SECURITY.md disclosure policy on signing controllers.
+    summary: Missing root SECURITY.md disclosure policy on signing controllers.
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L210
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9cb3c1d4fe64b7bd
+  - id: PAIN-TEKTON-CHAINS-006
+    kind: pain-point
+    source_slug: tekton-chains
+    source_name: Tekton Chains
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Coupling local signing workflows to cluster-only Tekton CRDs.
+    summary: Coupling local signing workflows to cluster-only Tekton CRDs.
+    origin: dossier
+    origin_ref: dossiers/tekton-chains/README.md#L211
+    sharbh_owner: unassigned
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bb0950a7ff3fbafd
   - id: PAIN-TELEPORT-001
     kind: pain-point
     source_slug: teleport
