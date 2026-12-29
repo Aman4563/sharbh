@@ -510,6 +510,65 @@ impl TuiZedDeltaState {
                 self.workspace_trusted = true;
                 Ok("[zed] workspace marked trusted".to_owned())
             }
+            "revoke-trust" => {
+                if kiosk {
+                    return Err("TV kiosk is read-only".to_owned());
+                }
+                self.workspace_trusted = false;
+                Ok("[zed] workspace trust revoked".to_owned())
+            }
+            "snippets" => {
+                let query = parts.next();
+                match query {
+                    None => {
+                        if self.snippets.entries().is_empty() {
+                            return Ok("[zed] snippets: none".to_owned());
+                        }
+                        let list = self
+                            .snippets
+                            .entries()
+                            .iter()
+                            .take(8)
+                            .map(|e| {
+                                let pfx = e
+                                    .prefixes
+                                    .first()
+                                    .map(|s| scrub_text(s, 24))
+                                    .unwrap_or_default();
+                                let name = scrub_text(&e.name, 48);
+                                if pfx.is_empty() {
+                                    name
+                                } else {
+                                    format!("{pfx} ({name})")
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        Ok(format!("[zed] snippets: {list}"))
+                    }
+                    Some(raw_q) => {
+                        let q = raw_q.trim();
+                        let entry = self
+                            .snippets
+                            .find_by_prefix(q)
+                            .or_else(|| {
+                                self.snippets
+                                    .entries()
+                                    .iter()
+                                    .find(|e| e.name.eq_ignore_ascii_case(q))
+                            })
+                            .ok_or_else(|| {
+                                format!("unknown snippet: {}", scrub_text(q, 64))
+                            })?;
+                        let expanded = srx_editor::parse_and_expand_snippet(&entry.body);
+                        Ok(format!(
+                            "[zed] snippet {}: {}",
+                            scrub_text(&entry.name, 64),
+                            scrub_text(&expanded.text, 256)
+                        ))
+                    }
+                }
+            }
             "task" => {
                 if kiosk {
                     return Err("TV kiosk is read-only".to_owned());
@@ -699,6 +758,52 @@ impl TuiZedDeltaState {
                 };
                 c.resolved = true;
                 Ok(format!("[delta] resolved comment #{id}"))
+            }
+            "worktrees" => {
+                let list = self
+                    .worktrees
+                    .values()
+                    .take(12)
+                    .map(|w| {
+                        let marker = if w.id == self.active_worktree_id {
+                            "*"
+                        } else {
+                            ""
+                        };
+                        format!(
+                            "{marker}{} ({}, head=#{})",
+                            w.id,
+                            scrub_text(&w.name, 48),
+                            w.head_op_id
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                Ok(format!("[delta] worktrees: {list}"))
+            }
+            "comments" => {
+                let include_resolved = matches!(parts.next(), Some("all"));
+                let rows = self
+                    .comments
+                    .iter()
+                    .filter(|c| include_resolved || !c.resolved)
+                    .take(8)
+                    .map(|c| {
+                        format!(
+                            "#{} [{}] {}:{} {}",
+                            c.id,
+                            if c.resolved { "resolved" } else { "open" },
+                            c.file_path,
+                            c.line_1based,
+                            scrub_text(&c.body, 80)
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                if rows.is_empty() {
+                    Ok("[delta] no matching comments".to_owned())
+                } else {
+                    Ok(format!("[delta] comments: {}", rows.join(" | ")))
+                }
             }
             "share" => {
                 if kiosk {
@@ -893,5 +998,56 @@ mod tests {
                 "expected rejection for {bad}"
             );
         }
+    }
+
+    #[test]
+    fn tui_zed_phase36_snippets_revoke_trust_worktrees_and_comments() {
+        let mut st = TuiZedDeltaState::default();
+        // Snippets: empty -> populated -> expand by prefix -> unknown error -> kiosk safe.
+        assert_eq!(
+            st.run_zed_command("snippets", true),
+            Ok("[zed] snippets: none".to_owned())
+        );
+        st.snippets.add(srx_kit::ZedSnippetEntry {
+            name: "Trace Info".to_owned(),
+            prefixes: vec!["log".to_owned()],
+            body: "tracing::info!(\"${1:msg}\");".to_owned(),
+            description: None,
+        });
+        assert!(
+            st.run_zed_command("snippets", true)
+                .unwrap_or_default()
+                .contains("log (Trace Info)")
+        );
+        assert!(
+            st.run_zed_command("snippets log", true)
+                .unwrap_or_default()
+                .contains("tracing::info!(\"msg\");")
+        );
+        assert!(st.run_zed_command("snippets missing", false).is_err());
+
+        // Trust grant -> task allowed -> revoke-trust -> task blocked; kiosk rejects revoke.
+        assert!(st.run_zed_command("trust", false).is_ok());
+        assert!(st.run_zed_command("task", false).is_ok());
+        assert!(st.run_zed_command("revoke-trust", true).is_err());
+        assert!(st.run_zed_command("revoke-trust", false).is_ok());
+        assert!(st.run_zed_command("task", false).is_err());
+
+        // Worktrees list marks active worktree with `*` and works in kiosk.
+        assert!(st.run_delta_command("fork exp", false).is_ok());
+        let wts = st.run_delta_command("worktrees", true).unwrap_or_default();
+        assert!(wts.contains("*vwt-"), "expected active marker: {wts}");
+        assert!(st.run_delta_command("switch vwt-main", false).is_ok());
+        let wts2 = st.run_delta_command("worktrees", true).unwrap_or_default();
+        assert!(wts2.contains("*vwt-main"), "expected main active: {wts2}");
+
+        // Comments default to open only; `all` includes resolved; kiosk safe.
+        assert!(st.run_delta_command("comment src/lib.rs:3 check", false).is_ok());
+        assert!(st.run_delta_command("comment src/lib.rs:5 fixed", false).is_ok());
+        assert!(st.run_delta_command("resolve 2", false).is_ok());
+        let open = st.run_delta_command("comments", true).unwrap_or_default();
+        assert!(open.contains("check") && !open.contains("fixed"), "got: {open}");
+        let all = st.run_delta_command("comments all", true).unwrap_or_default();
+        assert!(all.contains("check") && all.contains("fixed"), "got: {all}");
     }
 }
