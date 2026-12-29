@@ -9,7 +9,7 @@ use std::path::Path;
 
 pub const SITE_CSS: &str = include_str!("../assets/tokens.css");
 pub const STUDIO_CSS: &str = include_str!("../assets/studio.css");
-pub const NX_CSS: &str = include_str!("../assets/nx.css");
+pub const NX_CSS: &str = pn_web::NX_COMPONENTS_CSS;
 pub const ARCADE_CSS: &str = include_str!("../assets/arcade.css");
 pub const FLAGSHIP_CSS: &str = include_str!("../assets/flagship.css");
 pub const PITCH_CSS: &str = include_str!("../assets/pitch.css");
