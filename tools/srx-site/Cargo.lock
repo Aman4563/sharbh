@@ -126,43 +126,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
-name = "pn-core"
-version = "0.0.1"
-source = "git+https://github.com/Tantrh/prangri?rev=47c807a4e1e42a71b0c456c65eef19261c6c6dc7#47c807a4e1e42a71b0c456c65eef19261c6c6dc7"
-
-[[package]]
-name = "pn-layout"
-version = "0.0.1"
-source = "git+https://github.com/Tantrh/prangri?rev=47c807a4e1e42a71b0c456c65eef19261c6c6dc7#47c807a4e1e42a71b0c456c65eef19261c6c6dc7"
-dependencies = [
- "pn-core",
-]
-
-[[package]]
-name = "pn-render"
-version = "0.0.1"
-source = "git+https://github.com/Tantrh/prangri?rev=47c807a4e1e42a71b0c456c65eef19261c6c6dc7#47c807a4e1e42a71b0c456c65eef19261c6c6dc7"
-dependencies = [
- "pn-core",
- "pn-sbc",
-]
-
-[[package]]
-name = "pn-sbc"
-version = "0.0.1"
-source = "git+https://github.com/Tantrh/prangri?rev=47c807a4e1e42a71b0c456c65eef19261c6c6dc7#47c807a4e1e42a71b0c456c65eef19261c6c6dc7"
-
-[[package]]
-name = "pn-web"
-version = "0.0.1"
-source = "git+https://github.com/Tantrh/prangri?rev=47c807a4e1e42a71b0c456c65eef19261c6c6dc7#47c807a4e1e42a71b0c456c65eef19261c6c6dc7"
-dependencies = [
- "pn-core",
- "pn-layout",
- "pn-render",
-]
-
-[[package]]
 name = "pulldown-cmark"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -295,7 +258,6 @@ name = "srx-site"
 version = "0.0.1"
 dependencies = [
  "flate2",
- "pn-web",
  "pulldown-cmark",
  "rustls",
  "rustls-native-certs",

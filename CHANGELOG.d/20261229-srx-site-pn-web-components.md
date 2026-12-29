@@ -1,3 +1,3 @@
 section: Changed
-* Replace duplicated `tools/srx-site/src/nx.rs` and `tools/srx-site/assets/nx.css` with canonical `pn-web::components` and `pn_web::NX_COMPONENTS_CSS` pinned from Prangri UI (`Tantrh/prangri@990738df`).
-* Allow `https://github.com/Tantrh/prangri` under `[sources].allow-git` in `deny.toml`.
+* Inline the zero-JS `nx.rs` and `assets/nx.css` website component kit inside `tools/srx-site/` (matching `Tantrh/prangri@47c807a4`) with zero git dependencies.
+* Restore `allow-git = []` under `[sources]` in `deny.toml` to keep the strict zero-git `K-INV-15a` wall.
