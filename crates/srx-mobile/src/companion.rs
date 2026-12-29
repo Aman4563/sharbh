@@ -2308,11 +2308,15 @@ impl MobileDtnSpoolQueue {
 
     /// Removes expired envelopes and returns the number evicted.
     pub fn evict_expired(&mut self, now_ns: i64) -> usize {
+        if now_ns <= 0 {
+            return 0;
+        }
         let before = self.items.len();
         let mut kept = VecDeque::with_capacity(self.items.len());
         let mut new_total = 0usize;
-        for item in self.items.drain(..) {
+        for mut item in self.items.drain(..) {
             if item.expires_ns <= now_ns {
+                item.payload.zeroize();
                 self.seen_ids.remove(&item.envelope_id);
             } else {
                 new_total = new_total.saturating_add(item.payload.len());
@@ -2386,6 +2390,9 @@ impl MobileDtnSpoolQueue {
 
     /// Evicts expired envelopes and pops the earliest `Control` (`<= 4 KiB`) item ahead of `Bulk`.
     pub fn pop_next_prioritized(&mut self, now_ns: i64) -> Option<MobileDtnSpoolItem> {
+        if now_ns <= 0 {
+            return None;
+        }
         let _ = self.evict_expired(now_ns);
         let idx = self
             .items
@@ -6355,5 +6362,44 @@ mod sse_and_escape_tests {
                 Err(e) => panic!("serialization failed: {e}"),
             }
         }
+    }
+
+    #[test]
+    fn mobile_dtn_spool_queue_rejects_non_positive_clock_in_evict_and_pop()
+    -> Result<(), MobileError> {
+        let mut q = MobileDtnSpoolQueue::default();
+        let now = 1_000i64;
+        q.enqueue(
+            MobileDtnSpoolItem {
+                envelope_id: [0x11u8; 16],
+                payload: vec![0xAAu8; 5_000],
+                expires_ns: now + 100,
+            },
+            EgressTier::LanVpnMesh,
+            now,
+        )?;
+        q.enqueue(
+            MobileDtnSpoolItem {
+                envelope_id: [0x22u8; 16],
+                payload: vec![0xBBu8; 256],
+                expires_ns: now + 500,
+            },
+            EgressTier::LanVpnMesh,
+            now,
+        )?;
+
+        assert_eq!(q.evict_expired(0), 0);
+        assert_eq!(q.evict_expired(-1), 0);
+        assert_eq!(q.pop_next_prioritized(0), None);
+        assert_eq!(q.pop_next_prioritized(-1), None);
+        assert_eq!(q.control_and_bulk_counts(), (1, 1));
+
+        let popped = q
+            .pop_next_prioritized(now + 10)
+            .unwrap_or_else(|| panic!("expected control item"));
+        assert_eq!(popped.envelope_id, [0x22u8; 16]);
+        assert_eq!(q.evict_expired(now + 100), 1);
+        assert_eq!(q.control_and_bulk_counts(), (0, 0));
+        Ok(())
     }
 }
