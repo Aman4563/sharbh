@@ -1152,15 +1152,18 @@ pub fn build_all_variants() -> Result<Vec<BuiltVariant>, String> {
 /// Renders deterministic TOML manifest for `brand/fonts/sharbh/MANIFEST.toml`.
 #[must_use]
 pub fn render_manifest_toml(variants: &[BuiltVariant]) -> String {
+    render_manifest_toml_with_spdx(variants, "Apache-2.0")
+}
+
+/// Renders deterministic TOML manifest for desktop fonts with explicit SPDX identifier.
+#[must_use]
+pub fn render_manifest_toml_with_spdx(variants: &[BuiltVariant], spdx: &str) -> String {
     let version = env!("CARGO_PKG_VERSION");
     let mut out = String::new();
+    let _ = writeln!(out, "# Sharbh Nerd Font build manifest.");
     let _ = writeln!(
         out,
-        "# Sharbh clean-room Apache-2.0 Nerd Font build manifest."
-    );
-    let _ = writeln!(
-        out,
-        "# Generated deterministically by `cargo xtask font sync-manifest`."
+        "# Generated deterministically by `cargo xtask font`."
     );
     let _ = writeln!(
         out,
@@ -1168,12 +1171,17 @@ pub fn render_manifest_toml(variants: &[BuiltVariant]) -> String {
     );
     let _ = writeln!(out, "schema_version = 1");
     let _ = writeln!(out, "version = \"{version}\"");
-    let _ = writeln!(out, "spdx = \"Apache-2.0\"");
+    let _ = writeln!(out, "spdx = \"{spdx}\"");
     let _ = writeln!(out, "generator = \"tools/srx-font\"");
     let _ = writeln!(out, "sharbh_pua_range = \"U+E900..=U+E936\"");
     let _ = writeln!(out, "variant_count = {}", variants.len());
 
     for v in variants {
+        let variant_spdx = if spdx == "Apache-2.0" || !v.spec.include_latin || v.spec.family == "Sharbh Nerd Font" {
+            "Apache-2.0"
+        } else {
+            "BSD-3-Clause"
+        };
         let _ = writeln!(out);
         let _ = writeln!(out, "[[fonts]]");
         let _ = writeln!(out, "file = \"{}\"", v.spec.filename);
@@ -1195,7 +1203,7 @@ pub fn render_manifest_toml(variants: &[BuiltVariant]) -> String {
         let _ = writeln!(out, "gpos_lookups = {}", v.audit.gpos_lookup_count);
         let _ = writeln!(out, "has_kern = {}", v.audit.has_kern);
         let _ = writeln!(out, "kern_pairs = {}", v.audit.kern_pair_count);
-        let _ = writeln!(out, "spdx = \"Apache-2.0\"");
+        let _ = writeln!(out, "spdx = \"{variant_spdx}\"");
         let _ = writeln!(out, "bytes = {}", v.audit.byte_len);
         let _ = writeln!(out, "glyphs = {}", v.audit.glyph_count);
         let _ = writeln!(out, "codepoints = {}", v.audit.codepoint_count);
@@ -1543,6 +1551,7 @@ pub const WEB_SUBSET_SPECS: &[WebSubsetSpec] = &[
 pub struct BuiltWebSubset {
     pub spec: WebSubsetSpec,
     pub variant: FontVariantSpec,
+    pub unicode_range: &'static str,
     pub bytes: Vec<u8>,
     pub audit: FontAuditReport,
 }
@@ -1552,6 +1561,26 @@ pub struct BuiltWebSubset {
 /// # Errors
 /// Returns an error if the parent variant is unknown or SFNT verification fails.
 pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
+    build_web_subset_inner(sub, true, sub.slice.unicode_range())
+}
+
+/// Builds a compact `Scripts` slice containing Devanagari + blackboard/math only (omitting
+/// Latin-Ext, Greek, and Euro so foundry Roboto/Go Mono own those codepoints cleanly).
+///
+/// # Errors
+/// Returns an error if the parent variant is unknown or SFNT verification fails.
+pub(crate) fn build_foundry_scripts_subset(
+    sub: WebSubsetSpec,
+    unicode_range: &'static str,
+) -> Result<BuiltWebSubset, String> {
+    build_web_subset_inner(sub, false, unicode_range)
+}
+
+fn build_web_subset_inner(
+    sub: WebSubsetSpec,
+    include_latin_greek_euro: bool,
+    unicode_range: &'static str,
+) -> Result<BuiltWebSubset, String> {
     let variant = *FONT_VARIANTS
         .iter()
         .find(|v| v.filename == sub.variant_filename)
@@ -1665,7 +1694,15 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
                 build_extended_scripts(variant.weight, variant.style, variant.metric_mode)
             };
             for g in ext_scripts {
-                push_base_or_mark(g, &mut glyphs, &mut cp_to_gid, &mut gdef_classes);
+                let keep = include_latin_greek_euro
+                    || g.codepoints.iter().any(|&cp| {
+                        (0x0391..=0x03C9).contains(&cp)
+                            || matches!(cp, 0x2102 | 0x2115 | 0x211A | 0x211D | 0x2124)
+                            || (0x2200..=0x22FF).contains(&cp)
+                    });
+                if keep {
+                    push_base_or_mark(g, &mut glyphs, &mut cp_to_gid, &mut gdef_classes);
+                }
             }
             let deva_glyphs = if is_medium {
                 crate::devanagari::build_devanagari_interpolated(
@@ -2003,6 +2040,7 @@ pub fn build_web_subset(sub: WebSubsetSpec) -> Result<BuiltWebSubset, String> {
     Ok(BuiltWebSubset {
         spec: sub,
         variant,
+        unicode_range,
         bytes,
         audit,
     })
@@ -2023,19 +2061,22 @@ pub fn build_all_web_subsets() -> Result<Vec<BuiltWebSubset>, String> {
 /// Renders deterministic `web-manifest.toml` consumed by `srx-site --fonts-dir`.
 #[must_use]
 pub fn render_web_manifest_toml(subsets: &[BuiltWebSubset]) -> String {
+    render_web_manifest_toml_with_spdx(subsets, "Apache-2.0")
+}
+
+/// Renders deterministic `web-manifest.toml` with explicit SPDX attribution string.
+#[must_use]
+pub fn render_web_manifest_toml_with_spdx(subsets: &[BuiltWebSubset], spdx: &str) -> String {
     let version = env!("CARGO_PKG_VERSION");
     let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "# Sharbh clean-room Apache-2.0 webfont subset manifest."
-    );
+    let _ = writeln!(out, "# Sharbh webfont subset manifest.");
     let _ = writeln!(
         out,
         "# Generated deterministically by `cargo xtask font web-subset`."
     );
     let _ = writeln!(out, "schema_version = 1");
     let _ = writeln!(out, "version = \"{version}\"");
-    let _ = writeln!(out, "spdx = \"Apache-2.0\"");
+    let _ = writeln!(out, "spdx = \"{spdx}\"");
     let _ = writeln!(out, "subset_count = {}", subsets.len());
 
     for s in subsets {
@@ -2057,7 +2098,7 @@ pub fn render_web_manifest_toml(subsets: &[BuiltWebSubset]) -> String {
         );
         let _ = writeln!(out, "style = \"{style}\"");
         let _ = writeln!(out, "slice = \"{}\"", s.spec.slice.slug());
-        let _ = writeln!(out, "unicode_range = \"{}\"", s.spec.slice.unicode_range());
+        let _ = writeln!(out, "unicode_range = \"{}\"", s.unicode_range);
         let _ = writeln!(out, "bytes = {}", s.audit.byte_len);
         let _ = writeln!(out, "glyphs = {}", s.audit.glyph_count);
         let _ = writeln!(out, "sha256 = \"{}\"", s.audit.sha256);

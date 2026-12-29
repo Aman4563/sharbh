@@ -6,6 +6,7 @@
 pub mod devanagari;
 #[path = "../../../crates/srx-icons/src/file_icons.rs"]
 pub mod file_icons;
+pub mod foundry;
 pub mod hinting;
 pub mod icon_preview;
 #[path = "../../../crates/srx-icons/src/ir.rs"]
@@ -37,6 +38,12 @@ pub use devanagari::{
     build_devanagari_repha_mark,
 };
 pub use file_icons::{FILE_ICON_SPECS, FileIcon, FileIconSpec, total_file_vector_bytes};
+pub use foundry::{
+    FOUNDRY_ASSETS, FOUNDRY_LATIN_UNICODE_RANGE, FOUNDRY_SCRIPTS_UNICODE_RANGE, FOUNDRY_SPDX,
+    FoundryAssetSpec, FoundryBundle, FoundryPatchOpts, build_all_variants_with_foundry,
+    build_all_web_subsets_with_foundry, fetch_foundry_assets, foundry_latin_codepoints,
+    subset_and_patch_foundry_ttf,
+};
 pub use hinting::{BytecodeStats, HintMetrics, verify_y_only_bytecode};
 pub use icon_preview::render_icon_preview_html;
 pub use ir::{
@@ -56,8 +63,9 @@ pub use patch::{
 };
 pub use scripts::build_extended_scripts;
 pub use sfnt::{
-    BaseAnchorSpec, FontAuditReport, FontMetadata, GsubChainRule, GsubTables, KernPair,
-    MarkAnchorSpec, MarkMarkAnchorSpec, build_ttf, build_ttf_full, build_ttf_with_gsub, verify_ttf,
+    BaseAnchorSpec, FontAuditReport, FontMetadata, FontVerifyMode, GsubChainRule, GsubTables,
+    KernPair, MarkAnchorSpec, MarkMarkAnchorSpec, build_ttf, build_ttf_full, build_ttf_with_gsub,
+    verify_foundry_ttf, verify_ttf, verify_ttf_with_mode,
 };
 pub use specimen::render_specimen_html;
 pub use svg::{IconWidthMode, compile_ir_icon};
@@ -66,5 +74,6 @@ pub use ui_icons::{UI_ICON_SPECS, UiIcon, UiIconSpec, total_ui_vector_bytes};
 pub use variants::{
     BuiltVariant, BuiltWebSubset, FONT_VARIANTS, FontVariantSpec, WEB_SUBSET_SPECS, WebSubsetSlice,
     WebSubsetSpec, build_all_variants, build_all_web_subsets, build_variant, build_web_subset,
-    parse_manifest_hashes, render_manifest_toml, render_web_manifest_toml,
+    parse_manifest_hashes, render_manifest_toml, render_manifest_toml_with_spdx,
+    render_web_manifest_toml, render_web_manifest_toml_with_spdx,
 };

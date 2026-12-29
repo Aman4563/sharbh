@@ -43,7 +43,7 @@ pub struct PatchedGoSuite {
 }
 
 /// Strips all non-ASCII-alphanumeric bytes and caps filename stems to 48 characters.
-fn sanitize_filename_stem(raw: &str, fallback: &str) -> String {
+pub(crate) fn sanitize_filename_stem(raw: &str, fallback: &str) -> String {
     let cleaned: String = raw
         .chars()
         .filter(char::is_ascii_alphanumeric)
@@ -57,7 +57,7 @@ fn sanitize_filename_stem(raw: &str, fallback: &str) -> String {
 }
 
 /// Strips terminal escapes, control chars, and bidi controls; collapses whitespace; caps at 64 chars.
-fn sanitize_display_name(raw: &str, fallback: &str) -> String {
+pub(crate) fn sanitize_display_name(raw: &str, fallback: &str) -> String {
     let stripped = sanitize_terminal_display(raw);
     let collapsed = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
     let capped: String = collapsed.chars().take(64).collect();
@@ -253,7 +253,7 @@ fn patch_single(
     let mut head = table_slice(base_ttf, &tables, b"head")?.to_vec();
     let mut hhea = table_slice(base_ttf, &tables, b"hhea")?.to_vec();
     let mut maxp = table_slice(base_ttf, &tables, b"maxp")?.to_vec();
-    let os2 = table_slice(base_ttf, &tables, b"OS/2")?.to_vec();
+    let mut os2 = table_slice(base_ttf, &tables, b"OS/2")?.to_vec();
     let base_name = table_slice(base_ttf, &tables, b"name")?;
     let base_cmap = table_slice(base_ttf, &tables, b"cmap")?;
     let base_hmtx = table_slice(base_ttf, &tables, b"hmtx")?;
@@ -371,6 +371,20 @@ fn patch_single(
         .map(|(a, _)| *a)
         .max()
         .unwrap_or(cell_adv);
+    let mut head_x_min = i16::from_be_bytes([head[36], head[37]]);
+    let mut head_y_min = i16::from_be_bytes([head[38], head[39]]);
+    let mut head_x_max = i16::from_be_bytes([head[40], head[41]]);
+    let mut head_y_max = i16::from_be_bytes([head[42], head[43]]);
+    let mut max_points = if maxp.len() >= 8 {
+        read_u16(&maxp, 6)?
+    } else {
+        0
+    };
+    let mut max_contours = if maxp.len() >= 10 {
+        read_u16(&maxp, 8)?
+    } else {
+        0
+    };
 
     for mut icon in icons {
         let new_gid = u16::try_from(raw_glyphs.len())
@@ -389,6 +403,17 @@ fn patch_single(
             ((f64::from(orig_adv) * scale).round() as u16).max(cell_adv / 2)
         };
         let b = icon.outline.bbox();
+        let non_empty_contours = icon.outline.contours.iter().filter(|c| !c.0.is_empty());
+        let contour_count = non_empty_contours.clone().count();
+        let point_count: usize = non_empty_contours.map(|c| c.0.len()).sum();
+        if contour_count > 0 {
+            head_x_min = head_x_min.min(b.x_min);
+            head_y_min = head_y_min.min(b.y_min);
+            head_x_max = head_x_max.max(b.x_max);
+            head_y_max = head_y_max.max(b.y_max);
+            max_points = max_points.max(u16::try_from(point_count).unwrap_or(u16::MAX));
+            max_contours = max_contours.max(u16::try_from(contour_count).unwrap_or(u16::MAX));
+        }
         let encoded = encode_simple_glyph_raw(&icon.outline)?;
         raw_glyphs.push(encoded);
         hmtx_entries.push((scaled_adv, b.x_min));
@@ -426,12 +451,31 @@ fn patch_single(
 
     let total_glyphs = u16::try_from(raw_glyphs.len())
         .map_err(|_| "Patched glyph count exceeds u16::MAX.".to_owned())?;
+    head[36..38].copy_from_slice(&head_x_min.to_be_bytes());
+    head[38..40].copy_from_slice(&head_y_min.to_be_bytes());
+    head[40..42].copy_from_slice(&head_x_max.to_be_bytes());
+    head[42..44].copy_from_slice(&head_y_max.to_be_bytes());
     head[50..52].copy_from_slice(&1u16.to_be_bytes()); // long loca
     head[20..28].copy_from_slice(&0i64.to_be_bytes()); // deterministic created
     head[28..36].copy_from_slice(&0i64.to_be_bytes()); // deterministic modified
     hhea[10..12].copy_from_slice(&max_adv.to_be_bytes());
     hhea[34..36].copy_from_slice(&total_glyphs.to_be_bytes());
     maxp[4..6].copy_from_slice(&total_glyphs.to_be_bytes());
+    if maxp.len() >= 10 {
+        maxp[6..8].copy_from_slice(&max_points.to_be_bytes());
+        maxp[8..10].copy_from_slice(&max_contours.to_be_bytes());
+    }
+    if os2.len() >= 68
+        && let (Some(&first_cp), Some(&last_cp)) = (
+            cmap_map.keys().next(),
+            cmap_map.keys().rfind(|&&cp| cp <= 0xFFFF),
+        )
+    {
+        let first_u16 = u16::try_from(first_cp.min(0xFFFF)).unwrap_or(0);
+        let last_u16 = u16::try_from(last_cp.min(0xFFFF)).unwrap_or(0xFFFF);
+        os2[64..66].copy_from_slice(&first_u16.to_be_bytes());
+        os2[66..68].copy_from_slice(&last_u16.to_be_bytes());
+    }
 
     // Set post format 3.0 (no glyph names table drift) while preserving italicAngle, underline metrics, and isFixedPitch.
     let orig_fixed = read_u32(&post, 12).unwrap_or(0);
@@ -458,7 +502,9 @@ fn patch_single(
         (*b"name", new_name),
         (*b"post", new_post),
     ];
-    for pass_tag in [*b"GSUB", *b"GPOS", *b"kern"] {
+    for pass_tag in [
+        *b"GDEF", *b"GSUB", *b"GPOS", *b"kern", *b"cvt ", *b"fpgm", *b"prep", *b"gasp",
+    ] {
         if let Ok(slice) = table_slice(base_ttf, &tables, &pass_tag) {
             out_tables.push((pass_tag, slice.to_vec()));
         }
@@ -467,7 +513,9 @@ fn patch_single(
     Ok(assemble_sfnt(&mut out_tables))
 }
 
-fn encode_simple_glyph_raw(outline: &crate::outline::GlyphOutline) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_simple_glyph_raw(
+    outline: &crate::outline::GlyphOutline,
+) -> Result<Vec<u8>, String> {
     let non_empty: Vec<&crate::outline::Contour> = outline
         .contours
         .iter()
@@ -538,7 +586,7 @@ fn encode_simple_glyph_raw(outline: &crate::outline::GlyphOutline) -> Result<Vec
     Ok(buf)
 }
 
-fn encode_patched_cmap(map: &BTreeMap<u32, u16>) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_patched_cmap(map: &BTreeMap<u32, u16>) -> Result<Vec<u8>, String> {
     let bmp: Vec<(u16, u16)> = map
         .iter()
         .filter(|&(&cp, _)| cp <= 0xFFFE)
@@ -671,7 +719,7 @@ fn encode_patched_cmap(map: &BTreeMap<u32, u16>) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
-fn rewrite_patched_name(
+pub(crate) fn rewrite_patched_name(
     base_name: &[u8],
     new_family: &str,
     subfamily: &str,

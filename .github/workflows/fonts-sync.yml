@@ -29,8 +29,17 @@ jobs:
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
+      - name: Cache pinned permissive foundry fonts (Roboto v2.138 + Go Mono)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/foundry-fonts
+          key: foundry-fonts-${{ hashFiles('tools/srx-font/src/foundry.rs') }}
+
+      - name: Fetch and SHA-256-verify pinned foundry fonts
+        run: SRX_NO_PREBUILT=1 cargo xtask font fetch-foundry --out-dir target/foundry-fonts
+
       - name: Build Sharbh Nerd Font web subsets
-        run: SRX_NO_PREBUILT=1 cargo xtask font web-subset --out-dir target/web-fonts
+        run: SRX_NO_PREBUILT=1 cargo xtask font web-subset --foundry-dir target/foundry-fonts --out-dir target/web-fonts
 
       - name: Upload webfont subsets artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

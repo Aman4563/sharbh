@@ -54,6 +54,17 @@ Selective upstream attribution (clean-room / permissive ports):
 - pulldown-cmark 0.13.x (https://github.com/pulldown-cmark/pulldown-cmark,
   MIT): pure-Rust CommonMark parser used in crates/srx-ui with
   default-features = false for incremental thread Markdown rendering.
+- Roboto v2.138 (https://github.com/googlefonts/roboto-2, commit
+  ab4876f650a4aeb9b661c83fee47f908c739bb70, Apache-2.0, Copyright Google Inc.,
+  designed by Christian Robertson): fetched at build/CI time with SHA-256
+  verification (zero font binaries committed in Git), subsetted in place, and
+  patched with Sharbh icons and Devanagari by tools/srx-font for
+  Sharbh Nerd Font (UI Sans).
+- Go Mono (https://github.com/golang/image, commit
+  eae7e8f60254a10df19f06d97f8ea61e95408f32, BSD-3-Clause, Copyright Bigelow &
+  Holmes Inc.): fetched at build/CI time with SHA-256 verification (zero font
+  binaries committed in Git), subsetted in place, and patched with Sharbh icons
+  and Devanagari by tools/srx-font for Sharbh Mono Nerd Font.
 
 Community Theme Palettes (brand/community/*.toml, all MIT License):
 - Ayu (https://github.com/ayu-theme/ayu-colors):

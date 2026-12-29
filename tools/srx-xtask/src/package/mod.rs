@@ -322,21 +322,46 @@ pub fn stage_desktop_sidecar_fonts(repo_root: &Path, dst_dir: &Path) -> Result<u
     }
     fs::create_dir_all(dst_dir).map_err(|e| format!("Cannot create {}: {e}", dst_dir.display()))?;
     let dst_str = dst_dir.to_string_lossy().into_owned();
-    crate::dispatch::run_tool(
-        repo_root,
-        "srx-font",
-        "tools/srx-font",
-        &["build".to_owned(), "--out-dir".to_owned(), dst_str],
-    )?;
-    let manifest_src = repo_root.join("brand/fonts/sharbh/MANIFEST.toml");
-    if manifest_src.is_file() {
+    let foundry_dir = env::var("SRX_FOUNDRY_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    if let Some(dir) = foundry_dir {
         crate::dispatch::run_tool(
             repo_root,
             "srx-font",
             "tools/srx-font",
-            &["check".to_owned()],
+            &[
+                "build".to_owned(),
+                "--out-dir".to_owned(),
+                dst_str,
+                "--foundry-dir".to_owned(),
+                dir,
+                "--write-manifest".to_owned(),
+            ],
         )?;
-        copy_file(&manifest_src, &dst_dir.join("MANIFEST.toml"))?;
+        if !dst_dir.join("MANIFEST.toml").is_file() {
+            return Err(format!(
+                "Missing generated foundry MANIFEST.toml in {}",
+                dst_dir.display()
+            ));
+        }
+    } else {
+        crate::dispatch::run_tool(
+            repo_root,
+            "srx-font",
+            "tools/srx-font",
+            &["build".to_owned(), "--out-dir".to_owned(), dst_str],
+        )?;
+        let manifest_src = repo_root.join("brand/fonts/sharbh/MANIFEST.toml");
+        if manifest_src.is_file() {
+            crate::dispatch::run_tool(
+                repo_root,
+                "srx-font",
+                "tools/srx-font",
+                &["check".to_owned()],
+            )?;
+            copy_file(&manifest_src, &dst_dir.join("MANIFEST.toml"))?;
+        }
     }
     for file in DESKTOP_SIDECAR_FONT_FILES {
         let path = dst_dir.join(file);

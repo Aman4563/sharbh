@@ -1,10 +1,12 @@
 use srx_font::sfnt::sanitize_terminal_display;
 use srx_font::{
-    FILE_ICON_SPECS, GO_SIDECAR_FILES, IconStyle, IconWidthMode, NERD_V3_COMPAT_VECTORS,
-    OpticalSize, SHARBH_PUA_START, TRINITY_VECTORS, UI_ICON_SPECS, build_all_variants,
-    build_all_web_subsets, compile_ir_icon, parse_manifest_hashes, patch_go_suite, patch_ttf_pair,
-    render_android_vector_drawable, render_icon_preview_html, render_manifest_toml,
-    render_specimen_html, render_svg, render_web_manifest_toml, total_file_vector_bytes,
+    FILE_ICON_SPECS, FOUNDRY_SPDX, GO_SIDECAR_FILES, IconStyle, IconWidthMode,
+    NERD_V3_COMPAT_VECTORS, OpticalSize, SHARBH_PUA_START, TRINITY_VECTORS, UI_ICON_SPECS,
+    build_all_variants, build_all_variants_with_foundry, build_all_web_subsets,
+    build_all_web_subsets_with_foundry, compile_ir_icon, fetch_foundry_assets,
+    parse_manifest_hashes, patch_go_suite, patch_ttf_pair, render_android_vector_drawable,
+    render_icon_preview_html, render_manifest_toml, render_manifest_toml_with_spdx,
+    render_specimen_html, render_svg, render_web_manifest_toml_with_spdx, total_file_vector_bytes,
     total_trinity_vector_bytes, total_ui_vector_bytes, unique_nerd_vector_bytes, validate_bytecode,
     verify_ttf,
 };
@@ -240,7 +242,13 @@ fn print_usage() {
     println!("Usage: srx-font <command> [options]");
     println!("Commands:");
     println!(
-        "  build [--out-dir <dir>]                       Build and verify all 14 Apache-2.0 Nerd Font TTFs"
+        "  fetch-foundry [--out-dir <dir>]               Download and SHA-256-verify Roboto + Go Mono"
+    );
+    println!(
+        "  build [--out-dir <dir>] [--foundry-dir <dir>] [--write-manifest]"
+    );
+    println!(
+        "                                                Build and verify all 14 Nerd Font TTFs"
     );
     println!("  sync-manifest [--out-dir <dir>] [--manifest <path>]");
     println!(
@@ -257,13 +265,16 @@ fn print_usage() {
     );
     println!("  inspect <path.ttf>                            Print SFNT audit report");
     println!(
-        "  install [--dir <path>]                        Build and install all 14 TTFs locally"
+        "  install [--dir <path>] [--foundry-dir <dir>]  Build and install all 14 TTFs locally"
     );
     println!(
         "  specimen [--out <path.html> | --out-dir <dir>]\n                                                Generate offline HTML specimen page"
     );
     println!(
-        "  web-subset [--out-dir <dir>]                  Build 21 compact SFNT webfont slices + web-manifest.toml"
+        "  web-subset [--out-dir <dir>] [--foundry-dir <dir>]"
+    );
+    println!(
+        "                                                Build 23 compact SFNT webfont slices + web-manifest.toml"
     );
     println!(
         "  icons check                                   Validate all 734 Trinity, UI, File, and Nerd v3 IR icons"
@@ -293,6 +304,18 @@ fn find_arg_value(args: &[String], flag: &str) -> Result<Option<String>, String>
     Ok(None)
 }
 
+fn resolve_foundry_dir(args: &[String]) -> Result<Option<PathBuf>, String> {
+    if let Some(explicit) = find_arg_value(args, "--foundry-dir")? {
+        return Ok(Some(PathBuf::from(explicit)));
+    }
+    if let Ok(env_dir) = env::var("SRX_FOUNDRY_DIR")
+        && !env_dir.trim().is_empty()
+    {
+        return Ok(Some(PathBuf::from(env_dir)));
+    }
+    Ok(None)
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some(cmd) = args.first().map(String::as_str) else {
@@ -305,11 +328,20 @@ fn run() -> Result<(), String> {
             print_usage();
             Ok(())
         }
+        "fetch-foundry" => {
+            let out_dir = PathBuf::from(
+                find_arg_value(rest, "--out-dir")?
+                    .unwrap_or_else(|| "target/foundry-fonts".to_owned()),
+            );
+            cmd_fetch_foundry(&out_dir)
+        }
         "build" => {
             let out_dir = PathBuf::from(
                 find_arg_value(rest, "--out-dir")?.unwrap_or_else(|| "dist/fonts".to_owned()),
             );
-            cmd_build(&out_dir)
+            let foundry_dir = resolve_foundry_dir(rest)?;
+            let write_manifest = rest.iter().any(|a| a == "--write-manifest");
+            cmd_build(&out_dir, foundry_dir.as_deref(), write_manifest)
         }
         "sync-manifest" => {
             let out_dir = PathBuf::from(
@@ -355,7 +387,8 @@ fn run() -> Result<(), String> {
                 Some(custom) => PathBuf::from(custom),
                 None => default_user_font_dir()?,
             };
-            cmd_install(&dir)
+            let foundry_dir = resolve_foundry_dir(rest)?;
+            cmd_install(&dir, foundry_dir.as_deref())
         }
         "specimen" => {
             let out_path = if let Some(explicit) = find_arg_value(rest, "--out")? {
@@ -371,7 +404,8 @@ fn run() -> Result<(), String> {
             let out_dir = PathBuf::from(
                 find_arg_value(rest, "--out-dir")?.unwrap_or_else(|| "dist/web-fonts".to_owned()),
             );
-            cmd_web_subset(&out_dir)
+            let foundry_dir = resolve_foundry_dir(rest)?;
+            cmd_web_subset(&out_dir, foundry_dir.as_deref())
         }
         "icons" => cmd_icons(rest),
         other => {
@@ -381,11 +415,24 @@ fn run() -> Result<(), String> {
     }
 }
 
-fn cmd_web_subset(out_dir: &Path) -> Result<(), String> {
-    fs::create_dir_all(out_dir).map_err(|e| format!("Cannot create {}: {e}", out_dir.display()))?;
-    let subsets = build_all_web_subsets()?;
+fn cmd_fetch_foundry(out_dir: &Path) -> Result<(), String> {
     println!(
-        "Built and verified {} Apache-2.0 webfont SFNT slices into {}:",
+        "Fetching and SHA-256-verifying pinned Roboto v2.138 + Go Mono assets into {}:",
+        out_dir.display()
+    );
+    fetch_foundry_assets(out_dir)
+}
+
+fn cmd_web_subset(out_dir: &Path, foundry_dir: Option<&Path>) -> Result<(), String> {
+    fs::create_dir_all(out_dir).map_err(|e| format!("Cannot create {}: {e}", out_dir.display()))?;
+    let (subsets, spdx) = if let Some(dir) = foundry_dir {
+        (build_all_web_subsets_with_foundry(dir)?, FOUNDRY_SPDX)
+    } else {
+        (build_all_web_subsets()?, "Apache-2.0")
+    };
+    let total_bytes: usize = subsets.iter().map(|s| s.audit.byte_len).sum();
+    println!(
+        "Built and verified {} {spdx} webfont SFNT slices ({total_bytes} B raw) into {}:",
         subsets.len(),
         out_dir.display()
     );
@@ -394,23 +441,31 @@ fn cmd_web_subset(out_dir: &Path) -> Result<(), String> {
         let path = out_dir.join(s.spec.filename);
         write_regular_nofollow(&path, &s.bytes)?;
         println!(
-            "  {:<44} {:>7} B  {:>3} glyphs  sha256={}",
+            "  {:<44} {:>7} B  {:>4} glyphs  sha256={}",
             s.spec.filename,
             s.audit.byte_len,
             s.audit.glyph_count,
             &s.audit.sha256[..16]
         );
     }
-    let manifest_toml = render_web_manifest_toml(&subsets);
+    let manifest_toml = render_web_manifest_toml_with_spdx(&subsets, spdx);
     write_regular_nofollow(&out_dir.join("web-manifest.toml"), manifest_toml.as_bytes())?;
     Ok(())
 }
 
-fn cmd_build(out_dir: &Path) -> Result<(), String> {
+fn cmd_build(
+    out_dir: &Path,
+    foundry_dir: Option<&Path>,
+    write_manifest: bool,
+) -> Result<(), String> {
     fs::create_dir_all(out_dir).map_err(|e| format!("Cannot create {}: {e}", out_dir.display()))?;
-    let variants = build_all_variants()?;
+    let (variants, spdx) = if let Some(dir) = foundry_dir {
+        (build_all_variants_with_foundry(dir)?, FOUNDRY_SPDX)
+    } else {
+        (build_all_variants()?, "Apache-2.0")
+    };
     println!(
-        "Built and verified {} Apache-2.0 Nerd Font binaries into {}:",
+        "Built and verified {} {spdx} Nerd Font binaries into {}:",
         variants.len(),
         out_dir.display()
     );
@@ -418,7 +473,7 @@ fn cmd_build(out_dir: &Path) -> Result<(), String> {
         let path = out_dir.join(v.spec.filename);
         write_regular_nofollow(&path, &v.bytes)?;
         println!(
-            "  {:<38} {:>7} B  {:>3} glyphs  fixed={}  gsub={}  sha256={}",
+            "  {:<38} {:>7} B  {:>4} glyphs  fixed={}  gsub={}  sha256={}",
             v.spec.filename,
             v.audit.byte_len,
             v.audit.glyph_count,
@@ -426,6 +481,10 @@ fn cmd_build(out_dir: &Path) -> Result<(), String> {
             v.audit.has_gsub,
             &v.audit.sha256[..16]
         );
+    }
+    if write_manifest {
+        let manifest_toml = render_manifest_toml_with_spdx(&variants, spdx);
+        write_regular_nofollow(&out_dir.join("MANIFEST.toml"), manifest_toml.as_bytes())?;
     }
     Ok(())
 }
@@ -636,17 +695,23 @@ fn cmd_inspect(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_install(target_dir: &Path) -> Result<(), String> {
-    cmd_build(Path::new("dist/fonts"))?;
+fn cmd_install(target_dir: &Path, foundry_dir: Option<&Path>) -> Result<(), String> {
+    let dist_dir = Path::new("dist/fonts");
+    fs::create_dir_all(dist_dir)
+        .map_err(|e| format!("Cannot create {}: {e}", dist_dir.display()))?;
     fs::create_dir_all(target_dir)
         .map_err(|e| format!("Cannot create {}: {e}", target_dir.display()))?;
-    let variants = build_all_variants()?;
+    let (variants, spdx) = if let Some(dir) = foundry_dir {
+        (build_all_variants_with_foundry(dir)?, FOUNDRY_SPDX)
+    } else {
+        (build_all_variants()?, "Apache-2.0")
+    };
     for v in &variants {
-        let dst = target_dir.join(v.spec.filename);
-        write_regular_nofollow(&dst, &v.bytes)?;
+        write_regular_nofollow(&dist_dir.join(v.spec.filename), &v.bytes)?;
+        write_regular_nofollow(&target_dir.join(v.spec.filename), &v.bytes)?;
     }
     println!(
-        "Installed {} fonts to {}.",
+        "Installed {} {spdx} fonts to {}.",
         variants.len(),
         target_dir.display()
     );

@@ -247,9 +247,19 @@ jobs:
           SRX_NO_PREBUILT=1 cargo xtask flagship build --out-dir target/flagship
           SRX_NO_PREBUILT=1 cargo xtask flagship check --out-dir target/flagship
 
+      - name: Cache pinned permissive foundry fonts (Roboto v2.138 + Go Mono)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/foundry-fonts
+          key: foundry-fonts-${{ hashFiles('tools/srx-font/src/foundry.rs') }}
+
+      - name: Fetch and SHA-256-verify pinned foundry fonts
+        shell: bash
+        run: SRX_NO_PREBUILT=1 cargo xtask font fetch-foundry --out-dir target/foundry-fonts
+
       - name: Build Sharbh Nerd Font web subsets
         shell: bash
-        run: SRX_NO_PREBUILT=1 cargo xtask font web-subset --out-dir target/web-fonts
+        run: SRX_NO_PREBUILT=1 cargo xtask font web-subset --foundry-dir target/foundry-fonts --out-dir target/web-fonts
 
       - name: Verify Sharbh brand manifest and derived assets
         shell: bash

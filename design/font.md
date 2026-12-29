@@ -11,7 +11,7 @@
 
 ## 1. Purpose and Scope
 
-Sharbh ships a first-party, clean-room `Apache-2.0` Nerd Font suite built in pure Rust (`crates/srx-font`). The suite generates both **Normal** (proportional UI sans) and **Mono** (fixed-width coding monospace) TrueType (`.ttf`) fonts. It also emits standalone `Symbols` fallback fonts and provides a pure-Rust `.ttf` patcher for permissive base fonts such as `BSD-3-Clause` `Go` and `Go Mono`.
+Sharbh ships a pure-Rust Nerd Font suite in `tools/srx-font`. Under the activated [ADR-0012](../adr/0012-font.md) Exit Trigger, builds with `--foundry-dir` fetch SHA-256-pinned `Apache-2.0` `Roboto v2.138` (UI Sans) and `BSD-3-Clause` `Go Mono` (Coding Mono). Pure-Rust empty-glyph subsetting keeps foundry TrueType hinting (`cvt `, `fpgm`, `prep`, `gasp`), `GDEF`, and `GPOS` kerning. Clean-room `Apache-2.0` Rust still supplies Devanagari (`U+0900..=U+097F`) and Sharbh `Symbols` (`U+E900..=U+E936`, Powerline, Nerd v3 PUA). Offline builds without `--foundry-dir` keep the deterministic procedural baseline for tests.
 
 Core rules govern this suite:
 
