@@ -2248,6 +2248,7 @@ main { padding-block: var(--srx-main-pad) var(--srx-section-gap); }
 .carousel-slide--compact { flex: 0 0 clamp(15.5rem, 23vw, 18.5rem); scroll-snap-align: start; }
 .carousel-slide:hover { transform: translateY(-3px); border-color: var(--srx-accent); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34); }
 .carousel-slide .carousel-media { border-radius: 0; }
+.carousel-slide .carousel-media.register-b-frame { border: 0; padding: 0; border-radius: 0; }
 .carousel-media { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--srx-band); border-radius: 0; }
 .carousel-media--square { aspect-ratio: 1 / 1; }
 .carousel-media::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to top, rgba(4, 9, 14, 0.52) 0%, transparent 44%); }
