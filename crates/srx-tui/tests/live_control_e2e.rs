@@ -1589,8 +1589,15 @@ done\n",
             "expected switch confirmation in chat: {:?}",
             app.chat_lines
         );
+        // Post-action refresh updates active account and rotation notice immediately without waiting for sync_into.
+        assert_eq!(
+            app.quota_summary
+                .as_ref()
+                .and_then(|q| q.active_account_fp.as_deref()),
+            Some(backup_fp.as_str()),
+            "expected immediate quota_summary refresh after /accounts switch"
+        );
 
-        assert!(bridge.sync_into(&mut app));
         let expected_rot = format!("[quota] rotated openai/{work_fp} -> openai/{backup_fp}");
         assert!(
             app.chat_lines.iter().any(|l| l.contains(&expected_rot)),

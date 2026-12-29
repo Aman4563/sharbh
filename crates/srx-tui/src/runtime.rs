@@ -4899,10 +4899,15 @@ pub fn dispatch_submitted_line(
                             surface_kind: None,
                         };
                         match b.pool_action(&req) {
-                            Ok(r) => app.push_chat_line(&format!(
-                                "[accounts] ok={} {} {} rev={} ({})",
-                                r.ok, r.action, r.account_fp, r.quota_revision, r.detail
-                            )),
+                            Ok(r) => {
+                                app.push_chat_line(&format!(
+                                    "[accounts] ok={} {} {} rev={} ({})",
+                                    r.ok, r.action, r.account_fp, r.quota_revision, r.detail
+                                ));
+                                if let Ok((q, p)) = b.quota_and_pool() {
+                                    app.observe_quota_pool(q, Some(p));
+                                }
+                            }
                             Err(e) => app.push_chat_line(&format!("[accounts] {e}")),
                         }
                     } else {
