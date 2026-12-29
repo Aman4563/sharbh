@@ -1,0 +1,427 @@
+//! Broker-side OAuth refresh grant (`C-02`): local TLS token server plus test CA only.
+
+#![cfg(feature = "proxy")]
+#![forbid(unsafe_code)]
+
+use rcgen::{
+    BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, PKCS_ECDSA_P256_SHA256,
+};
+use rustls::pki_types::PrivateKeyDer;
+use srx_proto::EgressTier;
+use srx_sandbox::oauth_refresh::{
+    OAUTH_TOKEN_ENDPOINT_ALLOWLIST, OAuthRefreshError, OAuthRefreshRequest, refresh_oauth_tokens,
+    refresh_oauth_tokens_exclusive,
+};
+use srx_sandbox::proxy_server::build_rustls_client_config;
+use srx_sandbox_sys::{InMemoryKeychainStore, KeychainRef, KeychainStore};
+use std::io::Write;
+use std::net::SocketAddr;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+const ACCESS_REF: &str = "keychain://sharbh/oauth-access";
+const REFRESH_REF: &str = "keychain://sharbh/oauth-refresh";
+const TOKEN_URL: &str = "https://auth.example.com/oauth/token";
+const ALLOW: &[&str] = &[TOKEN_URL];
+
+struct TestPki {
+    server: Arc<rustls::ServerConfig>,
+    client: Arc<rustls::ClientConfig>,
+}
+
+fn test_pki(name: &str) -> Result<TestPki, Box<dyn std::error::Error>> {
+    let mut ca_params = CertificateParams::new(Vec::<String>::new())?;
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca_params
+        .distinguished_name
+        .push(DnType::CommonName, "srx-test-ca");
+    let ca_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
+    let ca_cert = ca_params.self_signed(&ca_key)?;
+    let issuer = Issuer::new(ca_params, ca_key);
+    let leaf_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
+    let leaf = CertificateParams::new(vec![name.to_owned()])?.signed_by(&leaf_key, &issuer)?;
+
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let server = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
+        .with_safe_default_protocol_versions()?
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![leaf.der().clone()],
+            PrivateKeyDer::try_from(leaf_key.serialize_der())?,
+        )?;
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(ca_cert.der().clone())?;
+    let client = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(TestPki {
+        server: Arc::new(server),
+        client: Arc::new(client),
+    })
+}
+
+/// One-connection TLS token endpoint answering with `status`, `extra` headers, and `body`.
+async fn token_server(
+    server: Arc<rustls::ServerConfig>,
+    status: &'static str,
+    extra: &'static str,
+    body: &'static str,
+) -> Result<(SocketAddr, Arc<Mutex<String>>), Box<dyn std::error::Error>> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let seen = Arc::new(Mutex::new(String::new()));
+    let seen_task = Arc::clone(&seen);
+    tokio::spawn(async move {
+        let Ok((tcp, _)) = listener.accept().await else {
+            return;
+        };
+        let Ok(mut tls) = tokio_rustls::TlsAcceptor::from(server).accept(tcp).await else {
+            return;
+        };
+        let mut req = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let Ok(n) = tls.read(&mut buf).await else {
+                return;
+            };
+            if n == 0 {
+                break;
+            }
+            req.extend_from_slice(&buf[..n]);
+            let text = String::from_utf8_lossy(&req);
+            let Some((head, sent)) = text.split_once("\r\n\r\n") else {
+                continue;
+            };
+            let want = head
+                .lines()
+                .filter_map(|l| l.split_once(':'))
+                .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+                .and_then(|(_, v)| v.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if sent.len() >= want {
+                break;
+            }
+        }
+        *seen_task.lock().unwrap_or_else(|e| e.into_inner()) =
+            String::from_utf8_lossy(&req).into_owned();
+        let resp = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = tls.write_all(resp.as_bytes()).await;
+        let _ = tls.shutdown().await;
+    });
+    Ok((addr, seen))
+}
+
+fn request() -> OAuthRefreshRequest {
+    OAuthRefreshRequest {
+        refresh_ref: REFRESH_REF.to_owned(),
+        egress_tier: EgressTier::InternetRelay,
+        allow_lan_rfc1918: false,
+    }
+}
+
+fn record(token_url: &str, refresh: &str, access_ref: &str) -> String {
+    serde_json::json!({
+        "token_url": token_url,
+        "client_id": "srx-cli",
+        "access_ref": access_ref,
+        "refresh_token": refresh,
+    })
+    .to_string()
+}
+
+fn seeded_store(
+    token_url: &str,
+    access_ref: &str,
+) -> Result<InMemoryKeychainStore, Box<dyn std::error::Error>> {
+    let store = InMemoryKeychainStore::new();
+    store.write_secret(&KeychainRef::parse(ACCESS_REF)?, "old-access")?;
+    store.write_secret(
+        &KeychainRef::parse(REFRESH_REF)?,
+        &record(token_url, "old-refresh+/=&x", access_ref),
+    )?;
+    Ok(store)
+}
+
+fn read(store: &InMemoryKeychainStore, uri: &str) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(store
+        .read_secret(&KeychainRef::parse(uri)?)?
+        .as_str()
+        .to_owned())
+}
+
+fn stored_refresh(store: &InMemoryKeychainStore) -> Result<String, Box<dyn std::error::Error>> {
+    let value: serde_json::Value = serde_json::from_str(&read(store, REFRESH_REF)?)?;
+    Ok(value["refresh_token"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned())
+}
+
+fn assert_untouched(store: &InMemoryKeychainStore) -> TestResult {
+    assert_eq!(read(store, ACCESS_REF)?, "old-access");
+    assert_eq!(stored_refresh(store)?, "old-refresh+/=&x");
+    Ok(())
+}
+
+#[tokio::test]
+async fn refresh_grant_rotates_both_tokens_in_the_broker_store() -> TestResult {
+    let pki = test_pki("auth.example.com")?;
+    let (addr, seen) = token_server(
+        pki.server,
+        "200 OK",
+        "",
+        r#"{"access_token":"new-access","refresh_token":"new-refresh","token_type":"Bearer","expires_in":3600}"#,
+    )
+    .await?;
+    let store = seeded_store(TOKEN_URL, ACCESS_REF)?;
+
+    refresh_oauth_tokens(&request(), ALLOW, &store, pki.client, Some(addr)).await?;
+
+    assert_eq!(read(&store, ACCESS_REF)?, "new-access");
+    assert_eq!(stored_refresh(&store)?, "new-refresh");
+    let sent = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert!(sent.starts_with("POST /oauth/token HTTP/1.1\r\n"), "{sent}");
+    let lower = sent.to_ascii_lowercase();
+    assert!(lower.contains("host: auth.example.com\r\n"));
+    assert!(lower.contains("content-type: application/x-www-form-urlencoded\r\n"));
+    assert!(sent.ends_with(
+        "grant_type=refresh_token&refresh_token=old-refresh%2B%2F%3D%26x&client_id=srx-cli"
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn response_without_new_refresh_token_keeps_the_old_one() -> TestResult {
+    let pki = test_pki("auth.example.com")?;
+    let (addr, _seen) =
+        token_server(pki.server, "200 OK", "", r#"{"access_token":"new-access"}"#).await?;
+    let store = seeded_store(TOKEN_URL, ACCESS_REF)?;
+
+    refresh_oauth_tokens(&request(), ALLOW, &store, pki.client, Some(addr)).await?;
+
+    assert_eq!(read(&store, ACCESS_REF)?, "new-access");
+    assert_eq!(stored_refresh(&store)?, "old-refresh+/=&x");
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_grant_is_rejected_and_keeps_stored_tokens() -> TestResult {
+    let pki = test_pki("auth.example.com")?;
+    let (addr, _seen) = token_server(
+        pki.server,
+        "400 Bad Request",
+        "",
+        r#"{"error":"invalid_grant"}"#,
+    )
+    .await?;
+    let store = seeded_store(TOKEN_URL, ACCESS_REF)?;
+
+    let res = refresh_oauth_tokens(&request(), ALLOW, &store, pki.client, Some(addr)).await;
+
+    assert!(
+        matches!(res, Err(OAuthRefreshError::Rejected { status: 400 })),
+        "{res:?}"
+    );
+    assert_untouched(&store)
+}
+
+#[tokio::test]
+async fn redirects_are_not_followed() -> TestResult {
+    let pki = test_pki("auth.example.com")?;
+    let (addr, _seen) = token_server(
+        pki.server,
+        "307 Temporary Redirect",
+        "Location: https://evil.example.net/token\r\n",
+        "",
+    )
+    .await?;
+    let store = seeded_store(TOKEN_URL, ACCESS_REF)?;
+
+    let res = refresh_oauth_tokens(&request(), ALLOW, &store, pki.client, Some(addr)).await;
+
+    assert!(matches!(res, Err(OAuthRefreshError::Failed(_))), "{res:?}");
+    assert_untouched(&store)
+}
+
+#[tokio::test]
+async fn untrusted_certificate_or_unlisted_endpoint_sends_nothing() -> TestResult {
+    let pki = test_pki("auth.example.com")?;
+    let (addr, seen) = token_server(pki.server, "200 OK", "", "{}").await?;
+    let store = seeded_store("https://evil.example.net/token", ACCESS_REF)?;
+    let unlisted = refresh_oauth_tokens(
+        &request(),
+        ALLOW,
+        &store,
+        Arc::clone(&pki.client),
+        Some(addr),
+    )
+    .await;
+    assert!(
+        matches!(unlisted, Err(OAuthRefreshError::Failed(_))),
+        "{unlisted:?}"
+    );
+
+    let store = seeded_store(TOKEN_URL, ACCESS_REF)?;
+    let webpki_only = Arc::new(build_rustls_client_config()?);
+    let untrusted = refresh_oauth_tokens(&request(), ALLOW, &store, webpki_only, Some(addr)).await;
+    assert!(
+        matches!(untrusted, Err(OAuthRefreshError::Failed(_))),
+        "{untrusted:?}"
+    );
+    assert!(seen.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+    assert_untouched(&store)
+}
+
+#[tokio::test]
+async fn airgap_plaintext_and_self_overwrite_are_refused_before_connecting() -> TestResult {
+    let pki = test_pki("auth.example.com")?;
+    let (addr, seen) = token_server(pki.server, "200 OK", "", "{}").await?;
+    let mut airgap = request();
+    airgap.egress_tier = EgressTier::AirgapLocal;
+    let plain_url = "http://auth.example.com/oauth/token";
+    let cases = [
+        (airgap, seeded_store(TOKEN_URL, ACCESS_REF)?, ALLOW),
+        (
+            request(),
+            seeded_store(plain_url, ACCESS_REF)?,
+            &[plain_url][..],
+        ),
+        (request(), seeded_store(TOKEN_URL, REFRESH_REF)?, ALLOW),
+    ];
+
+    for (req, store, allow) in cases {
+        let res =
+            refresh_oauth_tokens(&req, allow, &store, Arc::clone(&pki.client), Some(addr)).await;
+        assert!(matches!(res, Err(OAuthRefreshError::Failed(_))), "{res:?}");
+        assert_untouched(&store)?;
+    }
+    assert!(seen.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn errors_never_carry_token_bytes() -> TestResult {
+    let pki = test_pki("auth.example.com")?;
+    let (addr, _seen) = token_server(
+        pki.server,
+        "200 OK",
+        "",
+        r#"{"access_token":["leak-canary-token"]}"#,
+    )
+    .await?;
+    let store = seeded_store(TOKEN_URL, ACCESS_REF)?;
+
+    let res = refresh_oauth_tokens(&request(), ALLOW, &store, pki.client, Some(addr)).await;
+
+    let Err(err) = res else {
+        return Err("malformed token response must fail".into());
+    };
+    let shown = format!("{err} {err:?}");
+    assert!(!shown.contains("leak-canary-token"), "{shown}");
+    assert!(!shown.contains("old-refresh"), "{shown}");
+    Ok(())
+}
+
+#[test]
+fn built_in_allowlist_is_https_only() {
+    assert!(!OAUTH_TOKEN_ENDPOINT_ALLOWLIST.is_empty());
+    for url in OAUTH_TOKEN_ENDPOINT_ALLOWLIST {
+        assert!(url.starts_with("https://"), "{url}");
+    }
+}
+
+#[test]
+fn proxy_binary_reads_the_spec_from_stdin_and_enforces_airgap() -> TestResult {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_srx-proxy"))
+        .arg("--oauth-refresh-stdin")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .ok_or("no child stdin")?
+        .write_all(br#"{"refresh_ref":"keychain://sharbh-test/absent","egress_tier":0}"#)?;
+
+    let out = child.wait_with_output()?;
+
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("airgap"), "{stderr}");
+    Ok(())
+}
+
+fn scratch_lock_dir(tag: &str) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    Ok(std::env::temp_dir().join(format!("srx-oauth-{tag}-{}-{nanos}", std::process::id())))
+}
+
+/// Two brokers for one record must not both present the same rotating refresh token.
+#[tokio::test]
+async fn concurrent_refreshes_submit_the_refresh_token_once() -> TestResult {
+    let pki = test_pki("auth.example.com")?;
+    // The token server accepts one connection only.
+    let (addr, seen) = token_server(
+        pki.server,
+        "200 OK",
+        "",
+        r#"{"access_token":"new-access","refresh_token":"new-refresh"}"#,
+    )
+    .await?;
+    let store = seeded_store(TOKEN_URL, ACCESS_REF)?;
+    let locks = scratch_lock_dir("concurrent")?;
+    let req = request();
+    let run = || {
+        refresh_oauth_tokens_exclusive(
+            &locks,
+            &req,
+            ALLOW,
+            &store,
+            Arc::clone(&pki.client),
+            Some(addr),
+        )
+    };
+
+    let (first, second) = tokio::join!(run(), run());
+    let _ = std::fs::remove_dir_all(&locks);
+
+    first?;
+    second?;
+    assert_eq!(read(&store, ACCESS_REF)?, "new-access");
+    assert_eq!(stored_refresh(&store)?, "new-refresh");
+    let sent = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert!(sent.contains("refresh_token=old-refresh"), "{sent}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn rotated_refresh_token_is_kept_when_the_access_token_is_unusable() -> TestResult {
+    let pki = test_pki("auth.example.com")?;
+    let (addr, _seen) = token_server(
+        pki.server,
+        "200 OK",
+        "",
+        r#"{"refresh_token":"new-refresh"}"#,
+    )
+    .await?;
+    let store = seeded_store(TOKEN_URL, ACCESS_REF)?;
+
+    let res = refresh_oauth_tokens(&request(), ALLOW, &store, pki.client, Some(addr)).await;
+
+    assert!(matches!(res, Err(OAuthRefreshError::Failed(_))), "{res:?}");
+    assert_eq!(read(&store, ACCESS_REF)?, "old-access");
+    assert_eq!(stored_refresh(&store)?, "new-refresh");
+    Ok(())
+}

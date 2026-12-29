@@ -44,7 +44,7 @@ fn print_help() {
         "  srx-llm recommend [--use-case <coding|edit-predict|general|reasoning>] [--ctx <tokens>] [--budget-mib <mib>] [--bandwidth-gbs <gbs>] [--kv-quant <f16|q8_0|q4_0>] [--idle] [--limit <n>] [--json]"
     );
     println!(
-        "  srx-llm serve --worker-sock <path> --weight-cache-quota-gib <n> --engine <interop|local-infer> --standard-profile <local-only|hybrid> --egress-tier <airgap-local|lan-vpn-mesh|internet-relay> [--kv-quant <f16|q8_0|q4_0>] [--org-roots <path>] [--pricing-card <path> [--min-pricing-epoch <n>]] [--spend-lease <path>] [--cost-center <id>]"
+        "  srx-llm serve --worker-sock <path> --weight-cache-quota-gib <n> --engine <interop|local-infer> --standard-profile <local-only|hybrid> --egress-tier <airgap-local|lan-vpn-mesh|internet-relay> [--kv-quant <f16|q8_0|q4_0>] [--org-roots <path>] [--pricing-card <path> [--min-pricing-epoch <n>]] [--spend-lease <path>] [--cost-center <id>] [--oauth-accounts <path>] [--proxy-bin <path>]"
     );
     println!(
         "  srx-llm serve-stage --gguf <path> --stage-index <n> --stage-count <n> --start-layer <n> --end-layer <n> --tensor-sock <path> [--group-size <n>] [--device <cpu|metal>] [--max-ctx <n>] [--kv-quant <f16|q8_0|q4_0>] [--ring]"
@@ -1320,16 +1320,14 @@ fn parse_proc_vmhwm_mib(text: &str) -> Option<f64> {
 #[cfg(unix)]
 mod serve_impl {
     use super::*;
-    use async_trait::async_trait;
     use sha2::{Digest, Sha256};
     use srx_llm::{
         AccountSyncMeta, AmberBackpressureController, AuthKind, LeaseRevoke, LeaseRevokeAck,
-        LlmError, PoolSyncSink, PoolSyncUpdate, QuotaPolicy, QuotaSnapshot, QuotaTracker,
-        QuotaWindowKind, RateLimitHeaders, RouteDecision, RouterState, RuntimeClass,
-        SrxdWorkerClient, StickyCredentialPool, TokenRefresher, WeightCasStore, WorkerFrame,
-        WorkerInferReq, default_weights_dir, encode_req_id, estimate_model_mib, extract_req_id,
-        extract_trace_ctx, parse_limit_kind, quota_key, quota_window_kind_wire, select_route,
-        verify_model,
+        LlmError, PoolSyncSink, PoolSyncUpdate, ProxyTokenRefresher, QuotaPolicy, QuotaSnapshot,
+        QuotaTracker, QuotaWindowKind, RateLimitHeaders, RouteDecision, RouterState, RuntimeClass,
+        SrxdWorkerClient, StickyCredentialPool, WeightCasStore, WorkerFrame, WorkerInferReq,
+        default_weights_dir, encode_req_id, estimate_model_mib, extract_req_id, extract_trace_ctx,
+        parse_limit_kind, quota_key, quota_window_kind_wire, select_route, verify_model,
     };
     use srx_proto::rpc_kind::{
         CMD_AUDIT_ENVELOPE, CMD_LEASE_RELEASE, CMD_LEASE_REQUEST, CMD_LLM_CANCEL,
@@ -1349,15 +1347,6 @@ mod serve_impl {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
-    struct NoopRefresher;
-
-    #[async_trait]
-    impl TokenRefresher for NoopRefresher {
-        async fn refresh(&self, _account: &AccountHandle) -> Result<(), LlmError> {
-            Err(LlmError::PermissionDenied { status: 401 })
-        }
-    }
 
     struct DaemonPoolSync {
         client: SrxdWorkerClient,
@@ -1910,6 +1899,14 @@ mod serve_impl {
             None => srx_llm::fit::KvQuantMode::F16,
         };
         let finops_cfg = parse_serve_finops_config(args)?;
+        let oauth_refresher = Arc::new(
+            ProxyTokenRefresher::from_files(
+                parse_flag_val(args, "--oauth-accounts")?.map(std::path::Path::new),
+                parse_flag_val(args, "--proxy-bin")?.map(std::path::Path::new),
+                egress_ceiling,
+            )
+            .map_err(|e| e.to_string())?,
+        );
 
         let (client, mut inbound_rx) = SrxdWorkerClient::connect(&worker_sock)
             .await
@@ -1925,7 +1922,7 @@ mod serve_impl {
             .await
             .map_err(|e| e.to_string())?;
 
-        let pool = Arc::new(StickyCredentialPool::new(Arc::new(NoopRefresher)));
+        let pool = Arc::new(StickyCredentialPool::new(oauth_refresher.clone()));
         let quota = Arc::new(QuotaTracker::new(QuotaPolicy::default()));
         let _ = pool
             .add_account_with_kind(
@@ -1950,6 +1947,8 @@ mod serve_impl {
         if pool_epoch.load(std::sync::atomic::Ordering::Acquire) == 0 {
             pool_epoch.store(1, std::sync::atomic::Ordering::Release);
         }
+        // After hydration: re-registration sets the OAuth kind and keeps restored quarantine.
+        oauth_refresher.register(&pool).await;
         // Attach the daemon sync sink after hydration so startup restore does not echo writes.
         pool.set_sync_sink(Arc::new(DaemonPoolSync {
             client: client.clone(),
@@ -3903,8 +3902,19 @@ mod serve_impl {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use async_trait::async_trait;
         use srx_llm::LlmUsage;
+        use srx_llm::TokenRefresher;
         use srx_proto::CacheMissReason;
+
+        struct NoopRefresher;
+
+        #[async_trait]
+        impl TokenRefresher for NoopRefresher {
+            async fn refresh(&self, _account: &AccountHandle) -> Result<(), LlmError> {
+                Err(LlmError::PermissionDenied { status: 401 })
+            }
+        }
 
         #[test]
         fn llama_slot_for_intent_isolates_edit_predict_from_foreground() {

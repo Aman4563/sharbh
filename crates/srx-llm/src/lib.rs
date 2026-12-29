@@ -24,6 +24,7 @@ pub mod pool;
 pub mod probe;
 pub mod ptc_grammar;
 pub mod quota;
+pub mod refresh;
 pub mod router;
 pub mod speculative;
 pub mod sse;
@@ -123,6 +124,9 @@ pub use quota::{
     MAX_QUOTA_KEY_BYTES, MAX_QUOTA_WINDOW_MS, QuotaDecision, QuotaPolicy, QuotaSnapshot,
     QuotaSource, QuotaTracker, QuotaWindow, RateLimitHeaders, parse_duration_ms, parse_limit_kind,
     parse_quota_window_ms, parse_reset_delay_ms, quota_key, quota_window_kind_wire,
+};
+pub use refresh::{
+    OAuthAccount, ProxyTokenRefresher, RefreshOutcome, RefreshRunner, SrxProxyRunner,
 };
 pub use router::{
     CacheSwitchEstimate, DEFAULT_CACHE_WRITE_SURCHARGE_BPS, DEFAULT_CACHED_INPUT_DISCOUNT_BPS,

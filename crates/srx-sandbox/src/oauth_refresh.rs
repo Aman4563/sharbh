@@ -1,0 +1,344 @@
+//! Broker-side OAuth 2.0 refresh grant (`RFC 6749` section 6, rotation per `RFC 9700`).
+//!
+//! Only `srx-proxy` runs this code. The caller names a keychain record and nothing else:
+//! the token endpoint, client id, and access-token slot come from that record. Tokens never
+//! enter argv, the environment, output, or error text. Redirects are never followed.
+
+use crate::proxy_server::{connect_pinned_tls_to_addr, dial_pinned_outbound_tls};
+use crate::{SandboxError, parse_broker_secret_ref};
+use bytes::Bytes;
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::Request;
+use hyper_util::rt::TokioIo;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use srx_proto::EgressTier;
+use srx_sandbox_sys::{KeychainRef, KeychainStore};
+use std::fs::TryLockError;
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+/// Token endpoints that may receive a refresh token. Matching is exact.
+pub const OAUTH_TOKEN_ENDPOINT_ALLOWLIST: &[&str] = &[
+    "https://auth.openai.com/oauth/token",
+    "https://console.anthropic.com/v1/oauth/token",
+    "https://oauth2.googleapis.com/token",
+    "https://github.com/login/oauth/access_token",
+];
+
+/// Total deadline, below the credential pool refresh timeout of ten seconds.
+const GRANT_TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_TOKEN_RESPONSE_BYTES: usize = 64 * 1024;
+const LOCK_POLL: Duration = Duration::from_millis(50);
+
+/// Refresh instruction read from stdin. It contains no secret.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OAuthRefreshRequest {
+    /// `keychain://` reference of the stored refresh record.
+    pub refresh_ref: String,
+    #[serde(default = "airgap")]
+    pub egress_tier: EgressTier,
+    #[serde(default)]
+    pub allow_lan_rfc1918: bool,
+}
+
+fn airgap() -> EgressTier {
+    EgressTier::AirgapLocal
+}
+
+/// Keychain record stored at [`OAuthRefreshRequest::refresh_ref`].
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RefreshRecord {
+    token_url: String,
+    client_id: String,
+    access_ref: String,
+    refresh_token: String,
+}
+
+impl Drop for RefreshRecord {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.refresh_token);
+    }
+}
+
+#[derive(Deserialize)]
+struct TokenResponse {
+    #[serde(default)]
+    access_token: String,
+    #[serde(default)]
+    refresh_token: Option<String>,
+}
+
+/// Why a refresh did not happen. No variant carries token bytes.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum OAuthRefreshError {
+    /// The authorization server refused the grant. The account needs a new login.
+    #[error("authorization server rejected the refresh grant with HTTP {status}")]
+    Rejected { status: u16 },
+    /// Policy, network, or storage fault.
+    #[error("oauth refresh failed: {0}")]
+    Failed(&'static str),
+}
+
+use OAuthRefreshError::Failed;
+
+struct TokenEndpoint {
+    host: String,
+    port: u16,
+    path: String,
+}
+
+fn parse_endpoint(url: &str) -> Result<TokenEndpoint, OAuthRefreshError> {
+    let bad = || Failed("token endpoint is not a valid https URL");
+    let rest = url.strip_prefix("https://").ok_or_else(bad)?;
+    if !rest.bytes().all(|b| b.is_ascii_graphic()) || rest.contains(['@', '#', '\\']) {
+        return Err(bad());
+    }
+    let at = rest.find('/').ok_or_else(bad)?;
+    let (authority, path) = rest.split_at(at);
+    let (host, port) = match authority.split_once(':') {
+        Some((host, port)) => (host, port.parse::<u16>().map_err(|_| bad())?),
+        None => (authority, 443),
+    };
+    if host.is_empty() || port == 0 {
+        return Err(bad());
+    }
+    Ok(TokenEndpoint {
+        host: host.to_ascii_lowercase(),
+        port,
+        path: path.to_owned(),
+    })
+}
+
+fn keychain_ref(raw: &str) -> Result<KeychainRef, OAuthRefreshError> {
+    parse_broker_secret_ref(raw)
+        .ok()
+        .and_then(|_| KeychainRef::parse(raw).ok())
+        .ok_or(Failed("secret reference must use keychain://"))
+}
+
+fn form_encode_into(out: &mut Vec<u8>, raw: &str) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    for &b in raw.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b);
+        } else {
+            out.extend_from_slice(&[b'%', HEX[usize::from(b >> 4)], HEX[usize::from(b & 0x0f)]]);
+        }
+    }
+}
+
+fn check_egress(request: &OAuthRefreshRequest) -> Result<(), OAuthRefreshError> {
+    if request.egress_tier == EgressTier::AirgapLocal {
+        return Err(Failed("egress blocked in airgap_local"));
+    }
+    if request.allow_lan_rfc1918 && request.egress_tier != EgressTier::LanVpnMesh {
+        return Err(Failed("allow_lan_rfc1918 requires the lan_vpn_mesh tier"));
+    }
+    Ok(())
+}
+
+fn read_record(
+    store: &dyn KeychainStore,
+    reference: &KeychainRef,
+) -> Result<Zeroizing<String>, OAuthRefreshError> {
+    store
+        .read_secret(reference)
+        .map_err(|_| Failed("refresh record is not in the keychain"))
+}
+
+/// Takes the advisory lock that serializes brokers for one refresh record.
+async fn lock_record(
+    lock_dir: &Path,
+    reference: &KeychainRef,
+) -> Result<std::fs::File, OAuthRefreshError> {
+    let unusable = |_| Failed("cannot create the refresh lock");
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        builder.mode(0o700);
+        options.mode(0o600);
+    }
+    builder.create(lock_dir).map_err(unusable)?;
+    let name: String = Sha256::digest(reference.to_uri().as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let file = options
+        .open(lock_dir.join(format!("oauth-{name}.lock")))
+        .map_err(unusable)?;
+    let deadline = Instant::now() + GRANT_TIMEOUT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                tokio::time::sleep(LOCK_POLL).await;
+            }
+            Err(_) => return Err(Failed("another refresh of this record holds the lock")),
+        }
+    }
+}
+
+/// [`refresh_oauth_tokens`] serialized across processes for one refresh record.
+///
+/// A rotating refresh token must reach the server once: a second use can revoke the grant.
+/// A caller that waited for the lock and finds the record changed does not repeat the grant.
+pub async fn refresh_oauth_tokens_exclusive(
+    lock_dir: &Path,
+    request: &OAuthRefreshRequest,
+    allowed_endpoints: &[&str],
+    store: &dyn KeychainStore,
+    tls_config: Arc<rustls::ClientConfig>,
+    tls_override_addr: Option<SocketAddr>,
+) -> Result<(), OAuthRefreshError> {
+    check_egress(request)?;
+    let refresh_ref = keychain_ref(&request.refresh_ref)?;
+    let before = read_record(store, &refresh_ref)?;
+    let _lock = lock_record(lock_dir, &refresh_ref).await?;
+    if *read_record(store, &refresh_ref)? != *before {
+        return Ok(());
+    }
+    refresh_oauth_tokens(
+        request,
+        allowed_endpoints,
+        store,
+        tls_config,
+        tls_override_addr,
+    )
+    .await
+}
+
+/// Refreshes the tokens named by `request` and stores the rotated values in `store`.
+///
+/// `tls_override_addr` dials a fixed address for tests; certificate checks still apply.
+pub async fn refresh_oauth_tokens(
+    request: &OAuthRefreshRequest,
+    allowed_endpoints: &[&str],
+    store: &dyn KeychainStore,
+    tls_config: Arc<rustls::ClientConfig>,
+    tls_override_addr: Option<SocketAddr>,
+) -> Result<(), OAuthRefreshError> {
+    check_egress(request)?;
+    let refresh_ref = keychain_ref(&request.refresh_ref)?;
+    let stored = read_record(store, &refresh_ref)?;
+    let mut record: RefreshRecord = serde_json::from_str(&stored)
+        .map_err(|_| Failed("refresh record is not a valid OAuth record"))?;
+    if !allowed_endpoints.contains(&record.token_url.as_str()) {
+        return Err(Failed("token endpoint is not on the allowlist"));
+    }
+    let endpoint = parse_endpoint(&record.token_url)?;
+    let access_ref = keychain_ref(&record.access_ref)?;
+    if access_ref.to_uri() == refresh_ref.to_uri() {
+        return Err(Failed("access and refresh references must differ"));
+    }
+    if record.refresh_token.is_empty() || record.client_id.is_empty() {
+        return Err(Failed("refresh record is incomplete"));
+    }
+
+    let tokens = tokio::time::timeout(
+        GRANT_TIMEOUT,
+        post_grant(request, &endpoint, &record, tls_config, tls_override_addr),
+    )
+    .await
+    .map_err(|_| Failed("token endpoint timed out"))??;
+    let access_token = Zeroizing::new(tokens.access_token);
+
+    // Persist the rotated refresh token before any other check: the old one may be revoked.
+    if let Some(next) = tokens.refresh_token.filter(|t| !t.is_empty()) {
+        zeroize::Zeroize::zeroize(&mut record.refresh_token);
+        record.refresh_token = next;
+        let updated = Zeroizing::new(
+            serde_json::to_string(&record).map_err(|_| Failed("record encoding failed"))?,
+        );
+        store
+            .write_secret(&refresh_ref, &updated)
+            .map_err(|_| Failed("cannot store the rotated refresh token"))?;
+    }
+    if access_token.is_empty() || access_token.bytes().any(|b| !b.is_ascii_graphic()) {
+        return Err(Failed("token response has no usable access token"));
+    }
+    store
+        .write_secret(&access_ref, &access_token)
+        .map_err(|_| Failed("cannot store the access token"))
+}
+
+async fn post_grant(
+    request: &OAuthRefreshRequest,
+    endpoint: &TokenEndpoint,
+    record: &RefreshRecord,
+    tls_config: Arc<rustls::ClientConfig>,
+    tls_override_addr: Option<SocketAddr>,
+) -> Result<TokenResponse, OAuthRefreshError> {
+    let dialed: Result<_, SandboxError> = match tls_override_addr {
+        Some(addr) => connect_pinned_tls_to_addr(addr, &endpoint.host, tls_config).await,
+        None => {
+            dial_pinned_outbound_tls(
+                &endpoint.host,
+                endpoint.port,
+                request.egress_tier,
+                request.allow_lan_rfc1918,
+                tls_config,
+            )
+            .await
+        }
+    };
+    let stream = dialed
+        .map_err(|_| Failed("cannot open a verified TLS connection to the token endpoint"))?;
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+        .await
+        .map_err(|_| Failed("token endpoint HTTP handshake failed"))?;
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+
+    let mut form = Zeroizing::new(Vec::with_capacity(
+        64 + record.refresh_token.len() * 3 + record.client_id.len() * 3,
+    ));
+    form.extend_from_slice(b"grant_type=refresh_token&refresh_token=");
+    form_encode_into(&mut form, &record.refresh_token);
+    form.extend_from_slice(b"&client_id=");
+    form_encode_into(&mut form, &record.client_id);
+    let host = if endpoint.port == 443 {
+        endpoint.host.clone()
+    } else {
+        format!("{}:{}", endpoint.host, endpoint.port)
+    };
+    let outbound = Request::post(endpoint.path.as_str())
+        .header(hyper::header::HOST, host)
+        .header(
+            hyper::header::CONTENT_TYPE,
+            "application/x-www-form-urlencoded",
+        )
+        .header(hyper::header::ACCEPT, "application/json")
+        .header(hyper::header::CONNECTION, "close")
+        .body(Full::new(Bytes::from_owner(form)))
+        .map_err(|_| Failed("cannot build the token request"))?;
+    let response = sender
+        .send_request(outbound)
+        .await
+        .map_err(|_| Failed("token request failed"))?;
+    let status = response.status().as_u16();
+    if matches!(status, 400 | 401 | 403) {
+        return Err(OAuthRefreshError::Rejected { status });
+    }
+    if status != 200 {
+        return Err(Failed("token endpoint returned an unexpected status"));
+    }
+    let body = Limited::new(response.into_body(), MAX_TOKEN_RESPONSE_BYTES)
+        .collect()
+        .await
+        .map_err(|_| Failed("token response is unreadable or too large"))?
+        .to_bytes();
+    // The parser error is dropped on purpose: it can quote token bytes.
+    serde_json::from_slice(&body).map_err(|_| Failed("token response is not valid JSON"))
+}

@@ -6,7 +6,13 @@
 use serde::Deserialize;
 use srx_proto::EgressTier;
 use srx_sandbox::kdf::{MIN_KDF_ITERATIONS, MIN_KDF_PARALLELISM, derive_sync};
-use srx_sandbox::proxy_server::{ProxyRunConfig, decode_hex_32, run_proxy_with_options};
+use srx_sandbox::oauth_refresh::{
+    OAUTH_TOKEN_ENDPOINT_ALLOWLIST, OAuthRefreshError, OAuthRefreshRequest,
+    refresh_oauth_tokens_exclusive,
+};
+use srx_sandbox::proxy_server::{
+    ProxyRunConfig, build_rustls_client_config, decode_hex_32, run_proxy_with_options,
+};
 use srx_sandbox::{
     BrokerSecretResolver, ChainedBrokerResolver, HubDownloadPolicy, HubDownloadTarget,
     HubFetchTarget, InMemoryBrokerResolver, MAX_MIRROR_REDIRECTS, MIN_KDF_MEMORY_KIB,
@@ -25,6 +31,7 @@ use zeroize::Zeroizing;
 
 const MAX_PROXY_CONFIG_BYTES: usize = 256 * 1024;
 const MAX_BROKER_STDIN_BYTES: usize = 64 * 1024;
+const MAX_REFRESH_REQUEST_BYTES: u64 = 4 * 1024;
 
 use srx_proto::is_invisible_or_control as is_bidi_or_invisible_control;
 
@@ -114,6 +121,7 @@ fn print_help() {
     #[cfg(feature = "oci-fetch")]
     println!("  srx-proxy --oci-pull-json <path> [--pqc-strict-tls]");
     println!("  srx-proxy --kdf-helper");
+    println!("  srx-proxy --oauth-refresh-stdin");
     println!("  srx-proxy --keychain-set <keychain://service/account>");
     println!("  srx-proxy --keychain-delete <keychain://service/account>");
     println!("  srx-proxy --version");
@@ -124,6 +132,7 @@ enum ProxyMode {
     Help,
     Version,
     KdfHelper,
+    OAuthRefresh,
     KeychainSet {
         uri: String,
     },
@@ -148,6 +157,12 @@ enum ProxyMode {
 }
 
 fn parse_proxy_args(args: &[String]) -> Result<ProxyMode, String> {
+    if args.iter().any(|a| a == "--oauth-refresh-stdin") {
+        if args.len() != 1 {
+            return Err("--oauth-refresh-stdin must be invoked alone".to_owned());
+        }
+        return Ok(ProxyMode::OAuthRefresh);
+    }
     let mut help = false;
     let mut version = false;
     let mut kdf_helper = false;
@@ -794,6 +809,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         ProxyMode::KdfHelper => return run_kdf_helper(),
+        ProxyMode::OAuthRefresh => return run_oauth_refresh(),
         ProxyMode::KeychainSet { uri } => {
             let store = OsKeychainStore::new();
             match run_keychain_set_with_store(&uri, std::io::stdin().lock(), &store) {
@@ -1200,6 +1216,57 @@ fn run_kdf_helper() -> ExitCode {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+/// Runs one OAuth refresh grant. Exit `2` means the server rejected the grant.
+fn run_oauth_refresh() -> ExitCode {
+    let mut raw = Vec::new();
+    if std::io::stdin()
+        .take(MAX_REFRESH_REQUEST_BYTES)
+        .read_to_end(&mut raw)
+        .is_err()
+    {
+        eprintln!("ERROR: cannot read the refresh request from stdin.");
+        return ExitCode::FAILURE;
+    }
+    // The parser error is dropped: it can quote whatever was piped in.
+    let Ok(request) = serde_json::from_slice::<OAuthRefreshRequest>(&raw) else {
+        eprintln!("ERROR: stdin is not a valid OAuth refresh request.");
+        return ExitCode::FAILURE;
+    };
+    let Ok(tls_config) = build_rustls_client_config() else {
+        eprintln!("ERROR: TLS initialization failed.");
+        return ExitCode::FAILURE;
+    };
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        eprintln!("ERROR: runtime init failed.");
+        return ExitCode::FAILURE;
+    };
+    let Some(home) = std::env::home_dir() else {
+        eprintln!("ERROR: no home directory for the refresh lock.");
+        return ExitCode::FAILURE;
+    };
+    let store = OsKeychainStore::new();
+    match runtime.block_on(refresh_oauth_tokens_exclusive(
+        &home.join(".srx").join("locks"),
+        &request,
+        OAUTH_TOKEN_ENDPOINT_ALLOWLIST,
+        &store,
+        Arc::new(tls_config),
+        None,
+    )) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("ERROR: {err}.");
+            match err {
+                OAuthRefreshError::Rejected { .. } => ExitCode::from(2),
+                _ => ExitCode::FAILURE,
+            }
+        }
+    }
 }
 
 fn run_keychain_set_with_store<R: Read, S: KeychainStore>(

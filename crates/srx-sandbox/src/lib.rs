@@ -10,6 +10,8 @@ pub mod hub_download;
 #[cfg(feature = "proxy")]
 pub mod kdf;
 pub mod oauth;
+#[cfg(feature = "proxy")]
+pub mod oauth_refresh;
 #[cfg(feature = "oci-fetch")]
 pub mod oci;
 #[cfg(feature = "pqc-tls")]
