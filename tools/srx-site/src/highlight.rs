@@ -74,6 +74,90 @@ fn push_span(out: &mut String, cls: &str, text: &str) {
     out.push_str("</span>");
 }
 
+fn consume_rust_char_literal(chars: &[char], start: usize) -> Option<usize> {
+    let first = *chars.get(start + 1)?;
+    if first == '\\' {
+        let esc = *chars.get(start + 2)?;
+        match esc {
+            'x' => {
+                let d1 = *chars.get(start + 3)?;
+                let d2 = *chars.get(start + 4)?;
+                let close = *chars.get(start + 5)?;
+                (d1.is_ascii_hexdigit() && d2.is_ascii_hexdigit() && close == '\'')
+                    .then_some(start + 6)
+            }
+            'u' => {
+                if chars.get(start + 3) != Some(&'{') {
+                    return None;
+                }
+                let mut i = start + 4;
+                let mut digits = 0usize;
+                let mut closed = false;
+                while i < chars.len() {
+                    let c = chars[i];
+                    i += 1;
+                    if c == '}' {
+                        closed = true;
+                        break;
+                    }
+                    if c.is_ascii_hexdigit() {
+                        digits += 1;
+                    } else if c != '_' {
+                        return None;
+                    }
+                    if digits > 6 {
+                        return None;
+                    }
+                }
+                (closed && digits > 0 && chars.get(i) == Some(&'\'')).then_some(i + 1)
+            }
+            _ => (chars.get(start + 3) == Some(&'\'')).then_some(start + 4),
+        }
+    } else if first != '\'' && chars.get(start + 2) == Some(&'\'') {
+        Some(start + 3)
+    } else {
+        None
+    }
+}
+
+fn find_yaml_colon(line: &str) -> Option<usize> {
+    let mut in_quote: Option<char> = None;
+    let mut escaped = false;
+    let mut iter = line.char_indices().peekable();
+    while let Some((idx, ch)) = iter.next() {
+        if let Some(q) = in_quote {
+            if q == '"' {
+                if escaped {
+                    escaped = false;
+                    continue;
+                }
+                if ch == '\\' {
+                    escaped = true;
+                    continue;
+                }
+            }
+            if ch == q {
+                in_quote = None;
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            in_quote = Some(ch);
+            continue;
+        }
+        if ch == '#' && (idx == 0 || line[..idx].ends_with([' ', '\t'])) {
+            return None;
+        }
+        if ch == ':' {
+            let next_ok = iter.peek().is_none_or(|&(_, nc)| nc == ' ' || nc == '\t');
+            if next_ok && !line[..idx].trim().is_empty() {
+                return Some(idx);
+            }
+        }
+    }
+    None
+}
+
 fn highlight_rust(code: &str) -> String {
     const KWS: &[&str] = &[
         "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
@@ -104,14 +188,22 @@ fn highlight_rust(code: &str) -> String {
             push_span(&mut out, "syn-cmt", &slice(&chars, start, i));
             continue;
         }
-        // Block comment
+        // Block comment (nested)
         if ch == '/' && i + 1 < chars.len() && chars[i + 1] == '*' {
             let start = i;
             i += 2;
-            while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
-                i += 1;
+            let mut depth = 1usize;
+            while i < chars.len() && depth > 0 {
+                if i + 1 < chars.len() && chars[i] == '/' && chars[i + 1] == '*' {
+                    depth += 1;
+                    i += 2;
+                } else if i + 1 < chars.len() && chars[i] == '*' && chars[i + 1] == '/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
             }
-            i = (i + 2).min(chars.len());
             push_span(&mut out, "syn-cmt", &slice(&chars, start, i));
             continue;
         }
@@ -153,6 +245,14 @@ fn highlight_rust(code: &str) -> String {
                 i += 1;
             }
             push_span(&mut out, "syn-str", &slice(&chars, start, i));
+            continue;
+        }
+        // Character literal (not lifetime)
+        if ch == '\''
+            && let Some(end) = consume_rust_char_literal(&chars, i)
+        {
+            push_span(&mut out, "syn-str", &slice(&chars, i, end));
+            i = end;
             continue;
         }
         // Number literal
@@ -324,7 +424,9 @@ fn highlight_yaml(code: &str) -> String {
         out.push_str(indent);
         if trimmed.starts_with('#') {
             push_span(&mut out, "syn-cmt", trimmed);
-        } else if let Some((k, v)) = trimmed.split_once(':') {
+        } else if let Some(pos) = find_yaml_colon(trimmed) {
+            let k = &trimmed[..pos];
+            let v = &trimmed[pos + 1..];
             if let Some(rest_key) = k.strip_prefix("- ") {
                 push_span(&mut out, "syn-op", "- ");
                 push_span(&mut out, "syn-prop", rest_key);
@@ -435,23 +537,55 @@ fn highlight_shell(code: &str, has_prompt: bool) -> String {
 }
 
 fn highlight_shell_tokens(out: &mut String, line: &str) {
-    for (idx, part) in line.split(' ').enumerate() {
-        if idx > 0 {
-            out.push(' ');
+    let chars: Vec<char> = line.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] == ' ' || chars[i] == '\t' {
+            out.push(chars[i]);
+            i += 1;
+            continue;
         }
+        if chars[i] == '#' {
+            push_span(out, "syn-cmt", &slice(&chars, i, chars.len()));
+            break;
+        }
+        let start = i;
+        let mut in_quote: Option<char> = None;
+        while i < chars.len() {
+            let ch = chars[i];
+            if let Some(q) = in_quote {
+                if q == '"' && ch == '\\' && i + 1 < chars.len() {
+                    i += 2;
+                    continue;
+                }
+                i += 1;
+                if ch == q {
+                    in_quote = None;
+                }
+                continue;
+            }
+            if ch == ' ' || ch == '\t' {
+                break;
+            }
+            if ch == '"' || ch == '\'' {
+                in_quote = Some(ch);
+            }
+            i += 1;
+        }
+        let part = slice(&chars, start, i);
         if part.starts_with('-') && part.len() > 1 {
-            push_span(out, "syn-prop", part);
+            push_span(out, "syn-prop", &part);
         } else if part.starts_with('"') || part.starts_with('\'') {
-            push_span(out, "syn-str", part);
+            push_span(out, "syn-str", &part);
         } else if matches!(
-            part,
+            part.as_str(),
             "srx" | "srxd" | "cargo" | "git" | "gh" | "rustup" | "python3" | "sudo"
         ) {
-            push_span(out, "syn-fn", part);
-        } else if matches!(part, "&&" | "||" | "|" | ">" | ">>") {
-            push_span(out, "syn-op", part);
+            push_span(out, "syn-fn", &part);
+        } else if matches!(part.as_str(), "&&" | "||" | "|" | ">" | ">>") {
+            push_span(out, "syn-op", &part);
         } else {
-            out.push_str(&html_escape(part));
+            out.push_str(&html_escape(&part));
         }
     }
 }
@@ -500,4 +634,35 @@ fn highlight_scalar(out: &mut String, val: &str) {
 
 fn slice(chars: &[char], start: usize, end: usize) -> String {
     chars[start..end].iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::highlight_code;
+
+    #[test]
+    fn highlights_nested_rust_comments_char_literals_yaml_urls_and_shell_quotes() {
+        let nested = highlight_code("rust", "/* outer /* inner */ still comment */ let x = 1;");
+        assert!(
+            nested.contains("<span class=\"syn-cmt\">/* outer /* inner */ still comment */</span>")
+        );
+        assert!(nested.contains("<span class=\"syn-kw\">let</span>"));
+
+        let ch = highlight_code("rust", r#"let q = '"'; let n = 42; let s: &'static str;"#);
+        assert!(ch.contains("<span class=\"syn-str\">&#39;&quot;&#39;</span>"));
+        assert!(ch.contains("<span class=\"syn-num\">42</span>"));
+        assert!(!ch.contains("<span class=\"syn-str\">&#39;static</span>"));
+
+        let yaml_list = highlight_code("yaml", "- https://example.org");
+        assert!(!yaml_list.contains("<span class=\"syn-prop\">https</span>"));
+        assert!(yaml_list.contains("https://example.org"));
+
+        let yaml_kv = highlight_code("yaml", "url: https://example.org");
+        assert!(yaml_kv.contains("<span class=\"syn-prop\">url</span>"));
+        assert!(yaml_kv.contains("https://example.org"));
+
+        let sh = highlight_code("sh", r#"srx run --msg "hello world" 'a b'"#);
+        assert!(sh.contains("<span class=\"syn-str\">&quot;hello world&quot;</span>"));
+        assert!(sh.contains("<span class=\"syn-str\">&#39;a b&#39;</span>"));
+    }
 }

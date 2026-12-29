@@ -2,6 +2,63 @@ use crate::ingest::{ContainCatalog, ContainScenario};
 use crate::markdown::html_escape;
 use crate::theme::icon;
 
+fn sanitize_dom_token(raw: &str, fallback: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .take(64)
+        .collect();
+    if cleaned.is_empty() {
+        fallback.to_owned()
+    } else {
+        cleaned
+    }
+}
+
+fn safe_href(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('\\')
+        || trimmed.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{034F}'
+                        | '\u{061C}'
+                        | '\u{115F}'..='\u{1160}'
+                        | '\u{17B4}'..='\u{17B5}'
+                        | '\u{180E}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{2028}'..='\u{202E}'
+                        | '\u{2060}'..='\u{2069}'
+                        | '\u{3164}'
+                        | '\u{FE00}'..='\u{FE0F}'
+                        | '\u{FEFF}'
+                        | '\u{FFA0}'
+                        | '\u{E0000}'..='\u{E007F}'
+                        | '\u{E0100}'..='\u{E01EF}'
+                )
+        })
+    {
+        return "#".to_owned();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let is_safe_relative =
+        (trimmed.starts_with('/') && !trimmed.starts_with("//") && !trimmed.starts_with("/\\"))
+            || trimmed.starts_with("./")
+            || trimmed.starts_with("../");
+    if is_safe_relative
+        || trimmed.starts_with('#')
+        || lower.starts_with("https://")
+        || lower.starts_with("http://")
+    {
+        html_escape(trimmed)
+    } else {
+        "#".to_owned()
+    }
+}
+
 fn render_scenario_nav(
     catalog: &ContainCatalog,
     active_slug: Option<&str>,
@@ -20,7 +77,7 @@ fn render_scenario_nav(
     };
     out.push_str(&format!(
         "<a class=\"{idx_cls}\" href=\"{}\"{idx_current}>Overview</a>",
-        html_escape(&href("/contain/"))
+        safe_href(&href("/contain/"))
     ));
     for sc in &catalog.scenarios {
         let is_active = active_slug == Some(sc.slug.as_str());
@@ -36,7 +93,7 @@ fn render_scenario_nav(
         };
         out.push_str(&format!(
             "<a class=\"{cls}\" href=\"{}\"{current}>{}</a>",
-            html_escape(&href(&format!("/contain/{}/", sc.slug))),
+            safe_href(&href(&format!("/contain/{}/", sc.slug))),
             html_escape(&sc.rung0_title)
         ));
     }
@@ -53,11 +110,12 @@ fn render_stage(catalog: &ContainCatalog, sc: &ContainScenario, id_prefix: &str)
     } else {
         "Undo (cp_1 -> cp_0)"
     };
-    let name = format!("{id_prefix}-beat");
-    let id_b1 = format!("{id_prefix}-b1");
-    let id_b2 = format!("{id_prefix}-b2");
-    let id_undo = format!("{id_prefix}-undo");
-    let id_ctrl = format!("{id_prefix}-ctrl");
+    let safe_prefix = sanitize_dom_token(id_prefix, "stage");
+    let name = format!("{safe_prefix}-beat");
+    let id_b1 = format!("{safe_prefix}-b1");
+    let id_b2 = format!("{safe_prefix}-b2");
+    let id_undo = format!("{safe_prefix}-undo");
+    let id_ctrl = format!("{safe_prefix}-ctrl");
 
     format!(
         "<fieldset class=\"contain-stage\">\n\
@@ -208,14 +266,14 @@ Notice: {}",
         html_escape(&catalog.normal_control.expected_verdict_label),
         html_escape(&ctrl_ids),
         html_escape(&sc.replay_cmd),
-        html_escape(links.proof),
-        html_escape(links.morph),
-        html_escape(links.diligence),
-        html_escape(links.pilot),
+        safe_href(links.proof),
+        safe_href(links.morph),
+        safe_href(links.diligence),
+        safe_href(links.pilot),
         icon("shield"),
         html_escape(&card_text),
-        html_escape(card_png_url),
-        html_escape(&sc.slug),
+        safe_href(card_png_url),
+        sanitize_dom_token(&sc.slug, "scenario"),
         icon("download"),
         html_escape(&catalog.disclaimer),
     )
@@ -236,7 +294,7 @@ pub fn render_contain_index(
 <h3>{}</h3>\
 <p class=\"muted\">{}</p>\
 </div><span class=\"card-foot\">Open Permalink {}</span></a>\n",
-            html_escape(&href(&format!("/contain/{}/", sc.slug))),
+            safe_href(&href(&format!("/contain/{}/", sc.slug))),
             html_escape(&sc.id),
             html_escape(&sc.primary_rule_id),
             html_escape(&sc.rung0_title),
@@ -267,7 +325,7 @@ pub fn render_contain_index(
         .map(|u| {
             format!(
                 " <a class=\"btn\" href=\"{}\">Open Offline Receipt Verifier</a>",
-                html_escape(u)
+                safe_href(u)
             )
         })
         .unwrap_or_default();
@@ -312,7 +370,7 @@ pub fn render_contain_index(
         .map(|u| {
             format!(
                 "<a class=\"btn btn-primary\" href=\"{}\">Offline Receipt Verifier</a> ",
-                html_escape(u)
+                safe_href(u)
             )
         })
         .unwrap_or_default();
@@ -321,7 +379,7 @@ pub fn render_contain_index(
         .map(|u| {
             format!(
                 "<a class=\"btn\" href=\"{}\">Developer Proof Studio</a> ",
-                html_escape(u)
+                safe_href(u)
             )
         })
         .unwrap_or_default();
@@ -354,12 +412,12 @@ pub fn render_contain_index(
 </section>\n\
 <p class=\"muted\">Need hardware display fidelity specs (<code>F0</code>&ndash;<code>F4</code>)? Read <a href=\"{}\">Adaptive Fidelity Design</a>. Audit your repository offline with <code>srx scan --path .</code>, preview tighten-only policy baselines with <code>srx init --dry-run</code>, and preview fail-closed agent confinement with <code>srx wrap --dry-run -- claude</code>. Generate signed host containment proofs with <code>srx demo</code> (alias for <code>srx verify drill</code>) per <a href=\"{}\">Containment Proof Design</a>. Review the <a href=\"{}\">90-Second Diligence Brief</a> or run the offline <a href=\"{}\">15-Minute Pilot Kit</a>.</p>\n",
         featured.unwrap_or_default(),
-        html_escape(links.showcase),
-        html_escape(links.play),
-        html_escape(links.morph),
-        html_escape(links.proof),
-        html_escape(links.diligence),
-        html_escape(links.pilot),
+        safe_href(links.showcase),
+        safe_href(links.play),
+        safe_href(links.morph),
+        safe_href(links.proof),
+        safe_href(links.diligence),
+        safe_href(links.pilot),
     )
 }
 
@@ -386,4 +444,102 @@ pub fn render_contain_scenario(
         render_stage(catalog, sc, &prefix),
         render_xray_and_card(catalog, sc, links, card_png_url),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ContainLinks, render_contain_scenario, safe_href, sanitize_dom_token};
+    use crate::ingest::{ContainCatalog, ContainControl, ContainScenario, ContainStep};
+
+    fn sample_step(label: &str) -> ContainStep {
+        ContainStep {
+            label: label.to_owned(),
+            checkpoint_kind: "cas".to_owned(),
+            checkpoint_transition: "cp_0 -> cp_1".to_owned(),
+            summary: "summary".to_owned(),
+            action: "act".to_owned(),
+            resource_type: "file".to_owned(),
+            resource_id: "r1".to_owned(),
+            expected_verdict_label: "Permit".to_owned(),
+            expected_policy_ids: vec!["p1".to_owned()],
+        }
+    }
+
+    #[test]
+    fn sanitize_dom_token_and_safe_href_block_injection() {
+        assert_eq!(
+            sanitize_dom_token(r#"sc-" onclick="alert(1)"#, "fallback"),
+            "sc-onclickalert1"
+        );
+        assert_eq!(sanitize_dom_token("!!!", "stage"), "stage");
+
+        for ok in [
+            "/contain/",
+            "./a",
+            "../b",
+            "#sec",
+            "https://sharbh.dev/x",
+            "http://127.0.0.1:8080/",
+        ] {
+            assert_eq!(safe_href(ok), ok, "expected safe href: {ok}");
+        }
+        for bad in [
+            "javascript:alert(1)",
+            "data:text/html,<script>",
+            "vbscript:x",
+            "//evil.example",
+            r"/\evil",
+            "https://sharbh.dev/\u{202E}x",
+            "https://sharbh.dev/\u{E0041}x",
+            "https://sharbh.dev/\nx",
+            "https://sharbh.dev/a\\b",
+        ] {
+            assert_eq!(safe_href(bad), "#", "expected blocked href: {bad:?}");
+        }
+
+        let sc = ContainScenario {
+            id: "S1".to_owned(),
+            slug: r#"evil" onclick="x"#.to_owned(),
+            rung0_title: "Title".to_owned(),
+            rung0_summary: "Sum".to_owned(),
+            og_title: "OG".to_owned(),
+            og_description: "OG".to_owned(),
+            unprotected_outcome: "bad".to_owned(),
+            undo_summary: "undo".to_owned(),
+            replay_cmd: "srx demo".to_owned(),
+            primary_rule_id: "R1".to_owned(),
+            beat1: sample_step("b1"),
+            beat2: sample_step("b2"),
+        };
+        let cat = ContainCatalog {
+            schema: "v1".to_owned(),
+            disclaimer: "sim".to_owned(),
+            normal_control: ContainControl {
+                label: "ctrl".to_owned(),
+                summary: "sum".to_owned(),
+                action: "act".to_owned(),
+                resource_type: "file".to_owned(),
+                resource_id: "r0".to_owned(),
+                expected_verdict_label: "Permit".to_owned(),
+                expected_policy_ids: vec!["p0".to_owned()],
+            },
+            scenarios: vec![sc.clone()],
+        };
+        let links = ContainLinks {
+            proof: "javascript:alert(1)",
+            morph: "data:text/html,hi",
+            diligence: "//evil.example/d",
+            pilot: "vbscript:1",
+            replay: Some("javascript:r"),
+            studio: Some("data:s"),
+            showcase: "//evil.example/s",
+            play: r"/\evil",
+        };
+        let html = render_contain_scenario(&cat, &sc, &|p| p.to_owned(), &links, "javascript:png");
+        assert!(!html.contains(r#"onclick="x""#));
+        assert!(!html.contains("javascript:"));
+        assert!(!html.contains("data:text/html"));
+        assert!(!html.contains("vbscript:"));
+        assert!(!html.contains(r#"href="//evil"#));
+    }
 }

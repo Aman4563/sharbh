@@ -151,6 +151,8 @@ pub fn render_subtrack_heatmap_svg(
 
 /// Hard node cap matching `srx-kit` `PlanBoardModel` (`VER-SURF-60`).
 pub const MAX_MERMAID_NODES: usize = 250;
+/// Hard edge cap preventing quadratic fanout DoS (`VER-SURF-60`).
+pub const MAX_MERMAID_EDGES: usize = 2_000;
 /// Hard byte cap for Mermaid DAG source (`32 KiB`, `VER-SURF-60`).
 pub const MAX_MERMAID_BYTES: usize = 32 * 1024;
 
@@ -171,6 +173,28 @@ pub fn rects_overlap(a: LayoutRect, b: LayoutRect) -> bool {
         && a.y.saturating_add(a.h) > b.y
 }
 
+fn is_forbidden_mermaid_char(c: char) -> bool {
+    (c.is_control() && c != '\t')
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{E0000}'..='\u{E007F}'
+                | '\u{E0100}'..='\u{E01EF}'
+        )
+}
+
 /// Strips dangerous Mermaid directives (`click`, `href`, `%%{init}%%`, URLs, raw HTML) (`VER-SURF-60`).
 /// Returns `None` if `raw` exceeds `MAX_MERMAID_BYTES`.
 pub fn sanitize_mermaid_block(raw: &str) -> Option<String> {
@@ -179,18 +203,7 @@ pub fn sanitize_mermaid_block(raw: &str) -> Option<String> {
     }
     let mut kept = Vec::new();
     for line in raw.lines() {
-        if line.chars().any(|c| {
-            (c.is_control() && c != '\t')
-                || matches!(
-                    c,
-                    '\u{202A}'..='\u{202E}'
-                        | '\u{2066}'..='\u{2069}'
-                        | '\u{200E}'
-                        | '\u{200F}'
-                        | '\u{061C}'
-                        | '\u{FEFF}'
-                )
-        }) {
+        if line.chars().any(is_forbidden_mermaid_char) {
             continue;
         }
         let trimmed = line.trim();
@@ -308,6 +321,9 @@ pub fn compile_mermaid_layout(src: &str) -> Option<(Vec<LayoutRect>, String)> {
             // Standalone node declaration (e.g., P4["Plane 04: Six Surfaces"]).
             for part in split_fanout(segments[0].1) {
                 let _ = upsert_node_tracked(&mut nodes, part, &mut subgraphs, &sg_stack);
+                if nodes.len() > MAX_MERMAID_NODES {
+                    return None;
+                }
             }
             continue;
         }
@@ -318,6 +334,9 @@ pub fn compile_mermaid_layout(src: &str) -> Option<(Vec<LayoutRect>, String)> {
             let mut cur_group = Vec::new();
             for part in split_fanout(cleaned) {
                 if let Some(id) = upsert_node_tracked(&mut nodes, part, &mut subgraphs, &sg_stack) {
+                    if nodes.len() > MAX_MERMAID_NODES {
+                        return None;
+                    }
                     cur_group.push(id);
                 }
             }
@@ -325,6 +344,9 @@ pub fn compile_mermaid_layout(src: &str) -> Option<(Vec<LayoutRect>, String)> {
                 let dashed = *sep == "-.->";
                 for &from in &prev_group {
                     for &to in &cur_group {
+                        if edges.len() >= MAX_MERMAID_EDGES {
+                            return None;
+                        }
                         edges.push(FlowEdge {
                             from,
                             to,
@@ -749,7 +771,8 @@ fn split_edge_segments(line: &str) -> Vec<(&'static str, &str)> {
                 }
             }
         }
-        i += 1;
+        let ch_len = line[i..].chars().next().map_or(1, char::len_utf8);
+        i += ch_len;
     }
     out.push((pending_sep, line[start..].trim()));
     out
@@ -1083,5 +1106,42 @@ mod tests {
             min_x, 24,
             "leftmost node must sit at pad=24 with no empty columns"
         );
+    }
+
+    #[test]
+    fn mermaid_handles_utf8_caps_fanout_and_blocks_invisibles() {
+        let utf8 = "flowchart LR\nA[\"Café → 🦀\"] --> B[\"日本語\"]\n";
+        let Some((rects, svg)) = compile_mermaid_layout(utf8) else {
+            panic!("utf8 flowchart should compile");
+        };
+        assert_eq!(rects.len(), 2);
+        assert!(svg.contains("Café → 🦀"));
+        assert!(svg.contains("日本語"));
+
+        let lhs = (0..60)
+            .map(|i| format!("L{i}"))
+            .collect::<Vec<_>>()
+            .join(" & ");
+        let rhs = (0..60)
+            .map(|i| format!("R{i}"))
+            .collect::<Vec<_>>()
+            .join(" & ");
+        let fanout = format!("flowchart TD\n{lhs} --> {rhs}\n");
+        assert!(compile_mermaid_layout(&fanout).is_none());
+
+        let dirty = "flowchart TD\n\
+A[\"tag\u{E0041}\"] --> B[\"ok\"]\n\
+C[\"hf\u{3164}\"] --> B\n\
+D[\"zw\u{200B}\"] --> B\n\
+E[\"vs\u{FE0F}\"] --> B\n\
+F[\"bd\u{202E}\"] --> B\n\
+G[\"clean\"] --> H[\"node\"]\n";
+        let clean = super::sanitize_mermaid_block(dirty).unwrap_or_default();
+        assert!(!clean.contains("tag"));
+        assert!(!clean.contains("hf"));
+        assert!(!clean.contains("zw"));
+        assert!(!clean.contains("vs"));
+        assert!(!clean.contains("bd"));
+        assert!(clean.contains("G[\"clean\"] --> H[\"node\"]"));
     }
 }
