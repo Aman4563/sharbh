@@ -938,6 +938,17 @@ pub struct ProximitySackReceiver {
     buffers: Vec<Option<Vec<u8>>>,
 }
 
+impl Drop for ProximitySackReceiver {
+    fn drop(&mut self) {
+        for slot in &mut self.buffers {
+            if let Some(buf) = slot.as_mut() {
+                buf.zeroize();
+            }
+        }
+        self.sack_bits.zeroize();
+    }
+}
+
 impl ProximitySackReceiver {
     /// Creates a bounded receiver for `manifest`.
     pub fn new(manifest: ChunkTransferManifest) -> Result<Self, CollabError> {
@@ -1512,6 +1523,11 @@ pub fn seal_xwing_proximity_mailbox(
     let mut nonce_bytes = [0u8; 12];
     rng.fill(&mut nonce_bytes)
         .map_err(|_| CollabError::Transport("CSPRNG failure generating X-Wing nonce".into()))?;
+    if nonce_bytes == [0u8; 12] {
+        return Err(CollabError::Transport(
+            "CSPRNG returned zero X-Wing nonce".into(),
+        ));
+    }
     let key_bytes = derive_xwing_aead_key(&xwing_ss, &nonce_bytes, &envelope_id)?;
     let unbound = UnboundKey::new(&CHACHA20_POLY1305, key_bytes.as_ref())
         .map_err(|_| CollabError::Transport("AEAD key init failed".into()))?;
@@ -1526,12 +1542,12 @@ pub fn seal_xwing_proximity_mailbox(
         &recipient.x25519_pk,
         &sender_ed25519_pk,
     );
-    let mut in_out = padded;
+    let mut in_out = Zeroizing::new(padded);
     aead_key
         .seal_in_place_append_tag(
             Nonce::assume_unique_for_key(nonce_bytes),
             Aad::from(aad.as_slice()),
-            &mut in_out,
+            &mut *in_out,
         )
         .map_err(|_| CollabError::Transport("X-Wing AEAD seal failed".into()))?;
 
@@ -1543,7 +1559,7 @@ pub fn seal_xwing_proximity_mailbox(
         mlkem768_ct,
         sender_ephemeral_x25519: ephemeral_pk,
         nonce: nonce_bytes,
-        ciphertext: in_out,
+        ciphertext: std::mem::take(&mut *in_out),
         sender_ed25519_pk,
         sender_sig: vec![0u8; 64],
     };
@@ -1597,6 +1613,14 @@ pub fn open_xwing_proximity_mailbox(
             "invalid ML-KEM-768 ciphertext length".into(),
         ));
     }
+    if mailbox.mlkem768_ct.iter().fold(0u8, |acc, &b| acc | b) == 0 {
+        return Err(CollabError::Transport(
+            "all-zero ML-KEM-768 ciphertext rejected".into(),
+        ));
+    }
+    if mailbox.nonce == [0u8; 12] {
+        return Err(CollabError::Transport("zero X-Wing nonce rejected".into()));
+    }
     if mailbox.sender_ephemeral_x25519 == [0u8; 32] {
         return Err(CollabError::Transport(
             "zero ephemeral X25519 key rejected".into(),
@@ -1628,6 +1652,11 @@ pub fn open_xwing_proximity_mailbox(
             .map_err(|_| CollabError::SignatureInvalid {
                 op_id_hex: hex_encode(&mailbox.envelope_id),
             })?;
+    if sig_arr.iter().fold(0u8, |acc, &b| acc | b) == 0 {
+        return Err(CollabError::SignatureInvalid {
+            op_id_hex: hex_encode(&mailbox.envelope_id),
+        });
+    }
     let sig = Signature::from_bytes(&sig_arr);
     vk.verify_strict(&xwing_sig_transcript(mailbox), &sig)
         .map_err(|_| CollabError::SignatureInvalid {
@@ -3464,13 +3493,49 @@ mod tests {
             Err(CollabError::SignatureInvalid { .. })
         ));
 
-        let mut weak_sender = base_box;
+        let mut weak_sender = base_box.clone();
         weak_sender.sender_ed25519_pk = [0u8; 32];
         weak_sender.sender_ed25519_pk[0] = 1;
         assert!(matches!(
             open_xwing_proximity_mailbox(&weak_sender, &recipient_sk, now_ns, &mut seen),
             Err(CollabError::SignatureInvalid { .. })
         ));
+
+        let mut zero_nonce = base_box.clone();
+        zero_nonce.nonce = [0u8; 12];
+        assert!(matches!(
+            open_xwing_proximity_mailbox(&zero_nonce, &recipient_sk, now_ns, &mut seen),
+            Err(CollabError::Transport(_))
+        ));
+
+        let mut zero_ct = base_box.clone();
+        zero_ct.mlkem768_ct = vec![0u8; srx_sandbox_sys::pqc::PQC_MLKEM768_CT_BYTES];
+        assert!(matches!(
+            open_xwing_proximity_mailbox(&zero_ct, &recipient_sk, now_ns, &mut seen),
+            Err(CollabError::Transport(_))
+        ));
+
+        let mut zero_sig = base_box;
+        zero_sig.sender_sig = vec![0u8; 64];
+        assert!(matches!(
+            open_xwing_proximity_mailbox(&zero_sig, &recipient_sk, now_ns, &mut seen),
+            Err(CollabError::SignatureInvalid { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn sack_receiver_accepts_verified_leaf_and_drops_cleanly() -> Result<(), CollabError> {
+        let transfer =
+            build_chunked_transfer([0x33u8; 16], b"sack-zeroize-test", LeafChunkSize::Kib1)?;
+        let mut receiver = ProximitySackReceiver::new(transfer.manifest)?;
+        let mut rollup = ProximityAuditRollup::default();
+        assert_eq!(
+            receiver.accept_leaf(0, &transfer.leaves[0], &mut rollup)?,
+            true
+        );
+        assert!(receiver.is_complete());
+        drop(receiver);
         Ok(())
     }
 
