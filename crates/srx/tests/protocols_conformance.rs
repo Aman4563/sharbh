@@ -492,6 +492,7 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
         "srx-relay",
         "srx-webview",
         "srx-wasm",
+        "srx-telemetry",
     ] {
         if require_sibling(bin)?.is_none() {
             return Ok(());
@@ -521,13 +522,28 @@ fn protocols_status_and_check_all_workers_live() -> Result<(), String> {
     );
     let report: Value = serde_json::from_slice(&check_out.stdout).map_err(|e| e.to_string())?;
     assert_eq!(report["ok"], true);
-    assert_eq!(report["passed"], 8);
+    assert_eq!(report["passed"], 9);
     assert_eq!(report["failed"], 0);
     assert_eq!(report["missing"], 0);
     assert_eq!(report["checks"]["git3_reftable"]["status"], "pass");
     assert_eq!(report["checks"]["wasi_03"]["status"], "pass");
     assert_eq!(report["checks"]["acp_bidir"]["status"], "pass");
     assert_eq!(report["checks"]["sarif_21"]["status"], "pass");
+    assert_eq!(report["checks"]["otlp"]["status"], "pass");
+
+    let otlp_out = Command::new(srx_bin())
+        .args(["protocols", "otlp-check", "--json"])
+        .output()
+        .map_err(|e| format!("run otlp-check: {e}"))?;
+    assert!(
+        otlp_out.status.success(),
+        "otlp-check failed: stderr={}",
+        String::from_utf8_lossy(&otlp_out.stderr)
+    );
+    let otlp_json: Value = serde_json::from_slice(&otlp_out.stdout).map_err(|e| e.to_string())?;
+    assert_eq!(otlp_json["status"], "ok");
+    assert_eq!(otlp_json["opt_in_enforced"], true);
+    assert_eq!(otlp_json["scrubbed"], true);
 
     let sarif_out = Command::new(srx_bin())
         .args(["protocols", "sarif-check", "--json"])
@@ -1489,5 +1505,92 @@ fn acp_client_drives_live_srx_acp_server_and_projects_ag_ui() -> Result<(), Stri
         .join()
         .map_err(|_| "mock UDS server panicked".to_owned())??;
     let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn dap_stdio_ipc_worker_enforces_fail_closed_session_and_eval_guards() -> Result<(), String> {
+    let Some(bin) = require_sibling("srx-debug-worker")? else {
+        return Ok(());
+    };
+    let dir = temp_dir("dap-ipc")?;
+    let mut child = Command::new(bin)
+        .args(["--stdio-ipc", "--workspace"])
+        .arg(&dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawn srx-debug-worker: {e}"))?;
+
+    {
+        let stdin = child
+            .stdin
+            .as_mut()
+            .ok_or_else(|| "missing srx-debug-worker stdin".to_owned())?;
+        let eval_req = srx_proto::DapEvaluateReq {
+            session_id: "no-such-session".to_owned(),
+            expression: "os.system('id')".to_owned(),
+            frame_id: None,
+            context: None,
+            approval_granted: false,
+        };
+        let eval_env = srx_proto::RpcEnvelope {
+            proto_version: srx_proto::ProtoVersion::CURRENT,
+            kind: srx_proto::CMD_DAP_EVALUATE,
+            ext_bytes: Vec::new(),
+            body_bytes: serde_json::to_vec(&eval_req).map_err(|e| e.to_string())?,
+        };
+        let stop_req = srx_proto::DapStopReq {
+            session_id: "no-such-session".to_owned(),
+        };
+        let stop_env = srx_proto::RpcEnvelope {
+            proto_version: srx_proto::ProtoVersion::CURRENT,
+            kind: srx_proto::CMD_DAP_STOP,
+            ext_bytes: Vec::new(),
+            body_bytes: serde_json::to_vec(&stop_req).map_err(|e| e.to_string())?,
+        };
+        for (seq, env) in [(0u64, &eval_env), (1u64, &stop_env)] {
+            let wire = srx_proto::encode_worker_frame(srx_proto::FrameFlags::empty(), seq, env)
+                .map_err(|e| format!("encode_worker_frame: {e}"))?;
+            stdin
+                .write_all(&wire)
+                .map_err(|e| format!("write dap worker frame: {e}"))?;
+        }
+        stdin.flush().map_err(|e| e.to_string())?;
+    }
+    drop(child.stdin.take());
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("wait srx-debug-worker: {e}"))?;
+    let _ = fs::remove_dir_all(&dir);
+    assert!(
+        out.status.success(),
+        "srx-debug-worker exited non-zero: stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let mut offset = 0usize;
+    let mut seq = srx_proto::StreamSeqTracker::new();
+    let mut replies = Vec::new();
+    while offset < out.stdout.len() {
+        let hdr = srx_proto::decode_worker_frame_header(&out.stdout[offset..])
+            .map_err(|e| format!("decode dap header: {e}"))?;
+        let total = srx_proto::FRAME_HEADER_LEN
+            .checked_add(hdr.payload_len as usize)
+            .ok_or_else(|| "dap frame length overflow".to_owned())?;
+        let (_h, env) =
+            srx_proto::decode_worker_frame(&out.stdout[offset..offset + total], &mut seq)
+                .map_err(|e| format!("decode dap frame: {e}"))?;
+        replies.push(env);
+        offset += total;
+    }
+    assert_eq!(replies.len(), 2);
+    assert_eq!(replies[0].kind, srx_proto::CMD_DAP_WORKER_ERROR);
+    assert_eq!(replies[1].kind, srx_proto::CMD_DAP_STOP);
+    let stop_resp: srx_proto::DapStopResp =
+        serde_json::from_slice(&replies[1].body_bytes).map_err(|e| e.to_string())?;
+    assert_eq!(stop_resp.session_id, "no-such-session");
+    assert!(stop_resp.stopped);
     Ok(())
 }

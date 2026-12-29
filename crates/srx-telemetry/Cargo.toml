@@ -8,6 +8,10 @@ repository.workspace = true
 authors.workspace = true
 description = "Local-first Two-Class telemetry ring, rotating JSONL rollups, opt-in OTLP mapping, and SARIF 2.1.0 export."
 
+[[bin]]
+name = "srx-telemetry"
+path = "src/main.rs"
+
 [lints]
 workspace = true
 

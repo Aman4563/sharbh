@@ -308,6 +308,11 @@ pub enum ProtocolsAction {
         #[arg(long)]
         json: bool,
     },
+    /// Verify opt-in OTLP semconv-genai-dev mapping and secret scrubbing via srx-telemetry.
+    OtlpCheck {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 const PROTOCOL_HELPER_BINS: &[&str] = &[
@@ -318,6 +323,7 @@ const PROTOCOL_HELPER_BINS: &[&str] = &[
     "srx-webview",
     "srx-mcp",
     "srx-wasm",
+    "srx-telemetry",
 ];
 
 fn validate_cli_path_arg(path: &Path, label: &str) -> Result<String, String> {
@@ -1036,6 +1042,7 @@ fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String
         ("h3_wt", "srx-relay", &["h3-check", "--json"]),
         ("mcp_ui", "srx-webview", &["--self-test"]),
         ("wasi_03", "srx-wasm", &["wasi-check", "--json"]),
+        ("otlp", "srx-telemetry", &["otlp-check", "--json"]),
     ];
     let mut checks = serde_json::Map::new();
     let mut passed = 0usize;
@@ -1387,6 +1394,13 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
             );
             print_or_json(&val, json, &human)?;
             Ok(ExitCode::SUCCESS)
+        }
+        ProtocolsAction::OtlpCheck { json } => {
+            let mut args = vec!["otlp-check".to_owned()];
+            if json {
+                args.push("--json".to_owned());
+            }
+            exec_sibling_helper("srx-telemetry", &args)
         }
     }
 }
