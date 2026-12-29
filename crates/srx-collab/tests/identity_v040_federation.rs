@@ -936,8 +936,47 @@ fn oidc_did_web_rfc8628_and_xwing_v2_hardening() {
         zero_stanza.recipient_id = [0u8; 32];
         let zero_env = make_env(2, vec![zero_stanza], vec![0u8; 32]);
         assert!(open_vault_snapshot_v2_xwing(&zero_env, &cert, recipient_id, &kp, 1, 2).is_err());
-        let dup_env = make_env(2, vec![stanza.clone(), stanza], vec![0u8; 32]);
+        let dup_env = make_env(2, vec![stanza.clone(), stanza.clone()], vec![0u8; 32]);
         assert!(open_vault_snapshot_v2_xwing(&dup_env, &cert, recipient_id, &kp, 1, 2).is_err());
+
+        // All-zero X-Wing recipient key components rejected on seal.
+        let mut zero_pk_x = vec![0x42u8; 1216];
+        zero_pk_x[1184..].fill(0);
+        let mut zero_ek = vec![0u8; 1216];
+        zero_ek[1184..].fill(0x42);
+        for bad_pk in [vec![0u8; 1216], zero_pk_x, zero_ek] {
+            assert!(matches!(
+                seal_vault_snapshot_v2_xwing(
+                    srx_id,
+                    VaultId::Secrets,
+                    1,
+                    &cert,
+                    &writer_sk,
+                    &[(recipient_id, bad_pk)],
+                    b"ok"
+                ),
+                Err(IdentityError::InvalidInput(_))
+            ));
+        }
+
+        // All-zero ct_x or ct_m rejected on open even with a valid writer signature.
+        let mut zero_ct_x = stanza.clone();
+        zero_ct_x.encap_pk = vec![0x42u8; 1120];
+        zero_ct_x.encap_pk[1088..].fill(0);
+        let mut zero_ct_m = stanza;
+        zero_ct_m.encap_pk = vec![0u8; 1120];
+        zero_ct_m.encap_pk[1088..].fill(0x42);
+        for bad_stanza in [zero_ct_x, zero_ct_m] {
+            let mut env = make_env(2, vec![bad_stanza], vec![0u8; 32]);
+            srx_collab::sign_vault_header(&mut env.header, &writer_sk);
+            assert!(matches!(
+                open_vault_snapshot_v2_xwing(&env, &cert, recipient_id, &kp, 1, 2),
+                Err(IdentityError::Failure(
+                    IdentityFailureCode::AeadTagMismatch,
+                    _
+                ))
+            ));
+        }
     }
 }
 

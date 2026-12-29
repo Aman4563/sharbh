@@ -1714,6 +1714,12 @@ mod envelope {
             })?;
         let mut dek = Zeroizing::new([0u8; 32]);
         dek.copy_from_slice(plain);
+        if *dek == [0u8; 32] {
+            return Err(IdentityError::Failure(
+                IdentityFailureCode::AeadTagMismatch,
+                "unwrapped vault DEK must not be all-zero".to_owned(),
+            ));
+        }
         Ok(dek)
     }
 
@@ -1756,6 +1762,11 @@ mod envelope {
         let mut dek = Zeroizing::new([0u8; 32]);
         rng.fill(dek.as_mut())
             .map_err(|_| IdentityError::InvalidInput("CSPRNG DEK failure".to_owned()))?;
+        if *dek == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "CSPRNG produced all-zero DEK".to_owned(),
+            ));
+        }
         let stanzas = wrap_dek_for_recipients(srx_id, vault_id, vault_epoch, &dek, recipients)?;
         let mut header = VaultEpochHeader {
             srx_id,
@@ -1867,6 +1878,67 @@ mod envelope {
                 )
             })?;
         Ok(plain.to_vec())
+    }
+
+    #[cfg(test)]
+    mod zero_dek_tests {
+        use super::*;
+
+        #[test]
+        fn unwrap_dek_rejects_authenticated_all_zero_dek() {
+            let srx_id = [0x11u8; 32];
+            let recipient_id = [0x22u8; 32];
+            let recipient_key = X25519Key::from_secret_bytes([0x33u8; 32]);
+            let ephem_key = X25519Key::from_secret_bytes([0x44u8; 32]);
+            let ephem_pk = ephem_key.public_key();
+            let recipient_pk = recipient_key.public_key();
+            let shared = ephem_key
+                .agree_x25519(&recipient_pk)
+                .unwrap_or_else(|e| panic!("agree: {e}"));
+            let wrap_key = derive_wrap_key(
+                &shared,
+                &srx_id,
+                VaultId::Workspace,
+                1,
+                &ephem_pk,
+                &recipient_pk,
+            )
+            .unwrap_or_else(|e| panic!("wrap key: {e}"));
+            let unbound = UnboundKey::new(&CHACHA20_POLY1305, wrap_key.as_ref())
+                .unwrap_or_else(|_| panic!("unbound"));
+            let aead = LessSafeKey::new(unbound);
+            let nonce = [0x55u8; 12];
+            let mut buf = Zeroizing::new(vec![0u8; 32]);
+            aead.seal_in_place_append_tag(
+                Nonce::assume_unique_for_key(nonce),
+                Aad::from(recipient_id.as_slice()),
+                &mut *buf,
+            )
+            .unwrap_or_else(|_| panic!("seal"));
+            let mut wrapped_dek = Vec::with_capacity(12 + buf.len());
+            wrapped_dek.extend_from_slice(&nonce);
+            wrapped_dek.extend_from_slice(&buf);
+            let stanza = RecipientStanza {
+                recipient_id,
+                encap_pk: ephem_pk.to_vec(),
+                wrapped_dek,
+            };
+            let res = unwrap_dek_for_recipient(
+                srx_id,
+                VaultId::Workspace,
+                1,
+                recipient_id,
+                &recipient_key,
+                &[stanza],
+            );
+            assert!(matches!(
+                res,
+                Err(IdentityError::Failure(
+                    IdentityFailureCode::AeadTagMismatch,
+                    _
+                ))
+            ));
+        }
     }
 }
 
@@ -2825,6 +2897,11 @@ mod pqc_v2 {
         let mut dek = Zeroizing::new([0u8; 32]);
         rng.fill(dek.as_mut())
             .map_err(|_| IdentityError::InvalidInput("CSPRNG DEK failure".to_owned()))?;
+        if *dek == [0u8; 32] {
+            return Err(IdentityError::InvalidInput(
+                "CSPRNG produced all-zero DEK".to_owned(),
+            ));
+        }
         let mut seen = BTreeSet::new();
         let mut stanzas = Vec::with_capacity(recipients.len());
         for (recipient_id, recipient_pk) in recipients {
@@ -2839,9 +2916,19 @@ mod pqc_v2 {
                 )));
             }
             let ek_slice = &recipient_pk[..PQC_MLKEM768_EK_BYTES];
+            if ek_slice.iter().all(|&b| b == 0) {
+                return Err(IdentityError::InvalidInput(
+                    "X-Wing recipient ML-KEM encapsulation key must not be all-zero".to_owned(),
+                ));
+            }
             let pk_x: [u8; 32] = recipient_pk[PQC_MLKEM768_EK_BYTES..]
                 .try_into()
                 .map_err(|_| IdentityError::InvalidInput("invalid x25519 pk slice".to_owned()))?;
+            if pk_x == [0u8; 32] {
+                return Err(IdentityError::InvalidInput(
+                    "X-Wing recipient X25519 public key must not be all-zero".to_owned(),
+                ));
+            }
             let mut mlkem_rand = Zeroizing::new([0u8; 32]);
             rng.fill(mlkem_rand.as_mut())
                 .map_err(|_| IdentityError::InvalidInput("CSPRNG mlkem seed failure".to_owned()))?;
@@ -3019,6 +3106,12 @@ mod pqc_v2 {
                     "invalid ct_x".to_owned(),
                 )
             })?;
+        if ct_m.iter().all(|&b| b == 0) || ct_x == [0u8; 32] {
+            return Err(IdentityError::Failure(
+                IdentityFailureCode::AeadTagMismatch,
+                "invalid all-zero X-Wing ciphertext".to_owned(),
+            ));
+        }
         let pk_x = recipient_key.x25519.public_key();
         let ss_m = mlkem768_decapsulate(&recipient_key.mlkem_dk, ct_m)
             .map_err(|e| IdentityError::InvalidInput(format!("ML-KEM decap failed: {e}")))?;
@@ -3056,6 +3149,12 @@ mod pqc_v2 {
                     "X-Wing DEK stanza AEAD authentication failed".to_owned(),
                 )
             })?;
+        if plain_dek.len() != 32 || plain_dek.iter().all(|&b| b == 0) {
+            return Err(IdentityError::Failure(
+                IdentityFailureCode::AeadTagMismatch,
+                "unwrapped X-Wing vault DEK must not be all-zero".to_owned(),
+            ));
+        }
         let unbound_p = UnboundKey::new(&CHACHA20_POLY1305, plain_dek)
             .map_err(|_| IdentityError::InvalidInput("AEAD key init failed".to_owned()))?;
         let key_p = LessSafeKey::new(unbound_p);
