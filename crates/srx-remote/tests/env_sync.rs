@@ -612,5 +612,101 @@ fn cli_env_sync_state_dir_multi_run_add_diff_update_and_remove() {
             .contains("unset LOG_FMT")
     );
 
+    // env-list prints metadata & keys only, never raw values.
+    let list1 = run(&["env-list", "--state-dir", &dir_str, "--json"]);
+    assert_eq!(list1["target_count"].as_u64(), Some(1));
+    assert_eq!(list1["targets"][0]["target_id"].as_str(), Some("node-1"));
+    assert_eq!(
+        list1["targets"][0]["keys"],
+        serde_json::json!(["APP_ENV"])
+    );
+    assert!(
+        !list1.to_string().contains("prod"),
+        "env-list leaked raw env value: {list1}"
+    );
+
+    // env-clear removes target and persists empty store.
+    let cleared = run(&[
+        "env-clear",
+        "--state-dir",
+        &dir_str,
+        "--target",
+        "node-1",
+        "--json",
+    ]);
+    assert_eq!(cleared["cleared"].as_bool(), Some(true));
+    assert_eq!(cleared["remaining_targets"].as_u64(), Some(0));
+
+    let list2 = run(&["env-list", "--state-dir", &dir_str, "--json"]);
+    assert_eq!(list2["target_count"].as_u64(), Some(0));
+
+    let second_clear = Command::new(bin)
+        .args([
+            "env-clear",
+            "--state-dir",
+            &dir_str,
+            "--target",
+            "node-1",
+            "--json",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn second clear: {e}"));
+    assert!(
+        !second_clear.status.success(),
+        "second env-clear must fail closed"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn env_sync_list_and_clear_target_roundtrip() {
+    let dir = temp_state_dir("list-clear-lib");
+    let policy = SshEnvSyncPolicy::with_allowed_keys(["APP_ENV"], false)
+        .unwrap_or_else(|e| panic!("policy: {e}"));
+    let mut entries = BTreeMap::new();
+    entries.insert("APP_ENV".to_owned(), "dev".to_owned());
+    let desired = SshEnvSnapshot::from_entries(entries, &policy)
+        .unwrap_or_else(|e| panic!("desired: {e}"));
+    let syncer = TransactionalSshEnvSyncer::new();
+    for (id, epoch) in [("alpha", 10), ("beta", 20)] {
+        let plan = SshEnvSyncPlan::build(id, &SshEnvSnapshot::empty(), &desired, &policy, epoch)
+            .unwrap_or_else(|e| panic!("plan {id}: {e}"));
+        let _ = syncer
+            .apply_with_rollback(&plan, &policy)
+            .unwrap_or_else(|e| panic!("apply {id}: {e}"));
+    }
+    syncer
+        .save_state_dir(&dir)
+        .unwrap_or_else(|e| panic!("save: {e}"));
+
+    let listed = syncer
+        .list_targets()
+        .unwrap_or_else(|e| panic!("list: {e}"));
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[0].0, "alpha");
+    assert_eq!(listed[1].0, "beta");
+
+    assert!(
+        syncer
+            .clear_target("alpha")
+            .unwrap_or_else(|e| panic!("clear alpha: {e}"))
+    );
+    assert!(
+        !syncer
+            .clear_target("alpha")
+            .unwrap_or_else(|e| panic!("clear alpha again: {e}"))
+    );
+    syncer
+        .save_state_dir(&dir)
+        .unwrap_or_else(|e| panic!("resave: {e}"));
+
+    let reloaded = TransactionalSshEnvSyncer::load_state_dir(&dir)
+        .unwrap_or_else(|e| panic!("reload: {e}"));
+    let remaining = reloaded
+        .list_targets()
+        .unwrap_or_else(|e| panic!("list remaining: {e}"));
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].0, "beta");
     let _ = std::fs::remove_dir_all(&dir);
 }

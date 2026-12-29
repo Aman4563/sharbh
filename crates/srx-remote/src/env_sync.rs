@@ -663,6 +663,29 @@ impl TransactionalSshEnvSyncer {
             .unwrap_or_else(|| (SshEnvSnapshot::empty(), 0)))
     }
 
+    /// Returns all persisted `(target_id, snapshot, epoch_ns)` entries in deterministic order.
+    pub fn list_targets(&self) -> Result<Vec<(String, SshEnvSnapshot, i64)>, RemoteError> {
+        let st = self
+            .state
+            .lock()
+            .map_err(|_| RemoteError::Storage("env syncer lock poisoned".to_owned()))?;
+        Ok(st
+            .targets
+            .iter()
+            .map(|(id, (snap, epoch_ns))| (id.clone(), snap.clone(), *epoch_ns))
+            .collect())
+    }
+
+    /// Removes persisted state for `target_id`, returning `true` if an entry existed.
+    pub fn clear_target(&self, target_id: &str) -> Result<bool, RemoteError> {
+        validate_cli_identifier("target_id", target_id, 128)?;
+        let mut st = self
+            .state
+            .lock()
+            .map_err(|_| RemoteError::Storage("env syncer lock poisoned".to_owned()))?;
+        Ok(st.targets.remove(target_id).is_some())
+    }
+
     /// Applies `plan` atomically under `policy`, rolling back if the post-apply probe fails.
     pub fn apply_with_rollback(
         &self,

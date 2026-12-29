@@ -25,6 +25,8 @@ fn print_help() {
     println!(
         "  srx-remote env-sync --target <id> --allow <KEY>... [--set KEY=VAL]... [--allow-remove] [--apply] [--state-dir <path>] [--json]"
     );
+    println!("  srx-remote env-list --state-dir <path> [--target <id>] [--json]");
+    println!("  srx-remote env-clear --state-dir <path> --target <id> [--json]");
     println!(
         "  srx-remote forward-check --host-id <id> --zone <base_domain> --cert-san <*.base_domain> --cert-sha256 <hex64> --cert-not-after-ns <i64> --port <u16> [--ttl-secs <u64>] [--egress airgap|lan|internet] [--state-dir <path>] [--json]"
     );
@@ -484,6 +486,124 @@ fn cmd_forward_revoke(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn cmd_env_list(args: &[String]) -> Result<ExitCode, String> {
+    let mut state_dir: Option<PathBuf> = None;
+    let mut target_filter: Option<String> = None;
+    let mut as_json = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--state-dir" => {
+                let raw = next_flag(args, &mut i, "--state-dir")?;
+                set_once(&mut state_dir, parse_state_dir_flag(raw)?, "--state-dir")?;
+            }
+            "--target" => {
+                let raw = next_flag(args, &mut i, "--target")?;
+                if raw.trim().is_empty()
+                    || raw != raw.trim()
+                    || raw.starts_with('-')
+                    || raw.chars().any(srx_proto::is_invisible_or_control)
+                {
+                    return Err(format!("invalid --target '{raw}'"));
+                }
+                set_once(&mut target_filter, raw.to_owned(), "--target")?;
+            }
+            "--json" => as_json = true,
+            other => return Err(format!("unknown env-list option: {other}")),
+        }
+        i += 1;
+    }
+    let dir = state_dir.ok_or_else(|| "missing required --state-dir <path>".to_owned())?;
+    let syncer = TransactionalSshEnvSyncer::load_state_dir(&dir).map_err(|e| e.to_string())?;
+    let all = syncer.list_targets().map_err(|e| e.to_string())?;
+    let filtered: Vec<_> = all
+        .into_iter()
+        .filter(|(id, _, _)| target_filter.as_deref().is_none_or(|want| id == want))
+        .collect();
+    if as_json {
+        let targets: Vec<serde_json::Value> = filtered
+            .iter()
+            .map(|(id, snap, epoch_ns)| {
+                let keys: Vec<&str> = snap.entries.keys().map(String::as_str).collect();
+                serde_json::json!({
+                    "target_id": id,
+                    "epoch_ns": epoch_ns,
+                    "digest_sha256_hex": hex_encode(&snap.digest_sha256),
+                    "var_count": snap.entries.len(),
+                    "keys": keys,
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({
+                "target_count": targets.len(),
+                "targets": targets,
+            })
+        );
+    } else {
+        println!("srx-remote env-list: targets={}", filtered.len());
+        for (id, snap, epoch_ns) in &filtered {
+            let keys: Vec<&str> = snap.entries.keys().map(String::as_str).collect();
+            println!(
+                "  {} vars={} epoch_ns={} digest={} keys={}",
+                id,
+                snap.entries.len(),
+                epoch_ns,
+                hex_encode(&snap.digest_sha256),
+                keys.join(",")
+            );
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_env_clear(args: &[String]) -> Result<ExitCode, String> {
+    let mut state_dir: Option<PathBuf> = None;
+    let mut target: Option<String> = None;
+    let mut as_json = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--state-dir" => {
+                let raw = next_flag(args, &mut i, "--state-dir")?;
+                set_once(&mut state_dir, parse_state_dir_flag(raw)?, "--state-dir")?;
+            }
+            "--target" => set_once(
+                &mut target,
+                next_flag(args, &mut i, "--target")?.to_owned(),
+                "--target",
+            )?,
+            "--json" => as_json = true,
+            other => return Err(format!("unknown env-clear option: {other}")),
+        }
+        i += 1;
+    }
+    let dir = state_dir.ok_or_else(|| "missing required --state-dir <path>".to_owned())?;
+    let target_id = target.ok_or_else(|| "missing required --target <id>".to_owned())?;
+    let syncer = TransactionalSshEnvSyncer::load_state_dir(&dir).map_err(|e| e.to_string())?;
+    if !syncer.clear_target(&target_id).map_err(|e| e.to_string())? {
+        return Err(format!("env-sync target not found: '{target_id}'"));
+    }
+    syncer.save_state_dir(&dir).map_err(|e| e.to_string())?;
+    let remaining_targets = syncer.list_targets().map_err(|e| e.to_string())?.len();
+    if as_json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "cleared": true,
+                "target_id": target_id,
+                "remaining_targets": remaining_targets,
+            })
+        );
+    } else {
+        println!(
+            "srx-remote env-clear: cleared={target_id} remaining_targets={remaining_targets}"
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let res = match args.first().map(String::as_str) {
@@ -496,11 +616,13 @@ fn main() -> ExitCode {
             Ok(ExitCode::SUCCESS)
         }
         Some("env-sync") => cmd_env_sync(&args[1..]),
+        Some("env-list") => cmd_env_list(&args[1..]),
+        Some("env-clear") => cmd_env_clear(&args[1..]),
         Some("forward-check") => cmd_forward_check(&args[1..]),
         Some("forward-list") => cmd_forward_list(&args[1..]),
         Some("forward-revoke") => cmd_forward_revoke(&args[1..]),
         Some(other) => Err(format!(
-            "unknown subcommand '{other}'; expected env-sync, forward-check, forward-list, or forward-revoke"
+            "unknown subcommand '{other}'; expected env-sync, env-list, env-clear, forward-check, forward-list, or forward-revoke"
         )),
     };
     match res {
