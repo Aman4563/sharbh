@@ -267,14 +267,12 @@ enum WebhookCliAction {
     },
 }
 
-use srx_proto::unicode::is_bidi_override;
-
 fn read_regular_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
     if path.as_os_str().is_empty()
         || path
             .to_string_lossy()
             .chars()
-            .any(|c| c == '\0' || c.is_control() || is_bidi_override(c))
+            .any(srx_proto::is_invisible_or_control)
     {
         return Err(format!(
             "path '{}' is empty or contains control/BiDi characters",
@@ -1289,4 +1287,25 @@ fn run(action: BotsAction) -> ExitCode {
 
 fn main() -> ExitCode {
     run(Cli::parse().action)
+}
+
+#[cfg(test)]
+mod adr0034_tests {
+    use super::read_regular_bounded;
+    use std::path::Path;
+
+    #[test]
+    fn adr0034_bots_read_regular_bounded_rejects_fillers_and_tag_chars() {
+        for bad in [
+            "/tmp/a\u{3164}b",
+            "/tmp/a\u{FFA0}b",
+            "/tmp/a\u{2028}b",
+            "/tmp/a\u{E0001}b",
+        ] {
+            assert!(
+                read_regular_bounded(Path::new(bad), 1024).is_err(),
+                "expected reject for {bad:?}"
+            );
+        }
+    }
 }

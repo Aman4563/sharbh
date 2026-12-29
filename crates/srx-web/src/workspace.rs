@@ -14,10 +14,6 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-pub(crate) const fn is_bidi_override(ch: char) -> bool {
-    srx_proto::is_bidi_override(ch)
-}
-
 pub(crate) fn open_regular_nofollow(path: &Path) -> std::io::Result<fs::File> {
     let meta = fs::symlink_metadata(path)?;
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {

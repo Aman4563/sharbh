@@ -227,11 +227,12 @@ pub(crate) fn is_bidi_override(c: char) -> bool {
             | '\u{17B4}'..='\u{17B5}'
             | '\u{180E}'
             | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
+            | '\u{2028}'..='\u{202E}'
             | '\u{2060}'..='\u{206F}'
             | '\u{3164}'
             | '\u{FEFF}'
             | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
             | '\u{E0000}'..='\u{E007F}'
     )
 }
@@ -848,5 +849,31 @@ mod tests {
         }
         assert!(super::validate_git_ref("refs/heads/main").is_ok());
         assert!(super::validate_meta_value("ok\u{E0061}", "owner").is_err());
+    }
+
+    #[test]
+    fn adr0034_flow_worktree_covers_separators_and_interlinear() {
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{061C}',
+            '\u{17B4}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{2060}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{FFFB}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                super::is_bidi_override(ch),
+                "flow worktree guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!super::is_bidi_override('a'));
     }
 }

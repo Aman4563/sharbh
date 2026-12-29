@@ -254,19 +254,7 @@ fn normalize_lexical_abs(path: &Path) -> PathBuf {
 const MAX_HOOK_PAYLOAD_DEPTH: usize = 16;
 
 fn is_invisible_or_control(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{115F}'
-                | '\u{1160}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{3164}'
-                | '\u{FEFF}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-        )
+    c.is_control() || crate::worktree::is_bidi_override(c)
 }
 
 fn canonicalize_with_ancestor_fallback(path: &Path) -> Option<PathBuf> {
@@ -1715,5 +1703,31 @@ mod guard_walk_tests {
         assert!(parsed_deep.target.is_none());
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn adr0034_flow_guard_covers_canonical_invisible_ranges() {
+        for ch in [
+            '\u{00AD}',
+            '\u{034F}',
+            '\u{061C}',
+            '\u{17B4}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{2060}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{FFF9}',
+            '\u{FFFB}',
+            '\u{E0001}',
+        ] {
+            assert!(
+                super::is_invisible_or_control(ch),
+                "flow guard missed U+{:04X}",
+                ch as u32
+            );
+        }
+        assert!(!super::is_invisible_or_control('a'));
     }
 }

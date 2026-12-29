@@ -486,12 +486,9 @@ fn validate_pending_edit_token(raw: &str, field: &str, max_bytes: usize) -> Resu
     if raw.is_empty()
         || raw.trim() != raw
         || raw.len() > max_bytes
-        || raw.chars().any(|c| {
-            c.is_control()
-                || c.is_whitespace()
-                || srx_proto::is_bidi_override(c)
-                || srx_proto::is_invisible_format(c)
-        })
+        || raw
+            .chars()
+            .any(|c| srx_proto::is_invisible_or_control(c) || c.is_whitespace())
     {
         return Err(WebError::BadRequest(format!(
             "Invalid {field}: must be non-empty, <= {max_bytes} bytes, and free of whitespace, control, or BiDi characters."
@@ -540,7 +537,6 @@ impl PendingEditStore {
         }
         if edited_patch.chars().any(|c| {
             (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-                || srx_proto::is_bidi_override(c)
                 || srx_proto::is_invisible_format(c)
         }) {
             return Err(WebError::UnprocessableEntity(
@@ -653,11 +649,7 @@ impl PendingEditStore {
         validate_pending_edit_token(expected_trimmed, "expected_digest_hex", 256)?;
         if let Some(raw_receipt) = step_up_receipt_hex
             && (raw_receipt.len() > 4096
-                || raw_receipt.chars().any(|c| {
-                    c.is_control()
-                        || srx_proto::is_bidi_override(c)
-                        || srx_proto::is_invisible_format(c)
-                }))
+                || raw_receipt.chars().any(srx_proto::is_invisible_or_control))
         {
             return Err(WebError::BadRequest(
                 "Invalid step_up_receipt_hex.".to_owned(),
@@ -1205,7 +1197,7 @@ impl WebAuthState {
     ) {
         let scrub = |raw: &str| -> String {
             raw.chars()
-                .filter(|&c| !c.is_control() && !crate::workspace::is_bidi_override(c))
+                .filter(|&c| !srx_proto::is_invisible_or_control(c))
                 .take(160)
                 .collect()
         };
@@ -1533,5 +1525,23 @@ mod tests {
             panic!("replay must fail");
         };
         assert_eq!(replay.http_status(), 409);
+    }
+
+    #[test]
+    fn adr0034_web_security_record_audit_strips_fillers_and_tag_chars() {
+        let mut auth = WebAuthState::default();
+        auth.record_audit(
+            1,
+            "k\u{180E}1",
+            "op\u{3164}r",
+            "t\u{FFA0}\u{FFF9}\u{E0061}v",
+            "ok\u{202E}!",
+        );
+        let events = auth.recent_audit(1);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, "k1");
+        assert_eq!(events[0].actor_role, "opr");
+        assert_eq!(events[0].target, "tv");
+        assert_eq!(events[0].verdict, "ok!");
     }
 }
