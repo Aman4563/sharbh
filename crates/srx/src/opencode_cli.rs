@@ -2790,35 +2790,83 @@ fn has_unsafe_cli_char(s: &str) -> bool {
         .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
 }
 
+fn cli_contains_secret(s: &str) -> bool {
+    use srx_policy::{LinearSecretMatcher, ScrubStatus, SecretMatcher as _};
+    matches!(
+        LinearSecretMatcher::new().scan(s.as_bytes()),
+        ScrubStatus::SecretFound { .. }
+    )
+}
+
+fn is_valid_cli_machine_host(host: &str) -> bool {
+    if host.is_empty() || host.chars().count() > 253 || host.starts_with('-') {
+        return false;
+    }
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return true;
+    }
+    if let Some(inner) = host.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        return inner.parse::<std::net::Ipv6Addr>().is_ok();
+    }
+    !host.contains("..")
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+fn is_safe_cli_rel_path(path: &str) -> bool {
+    if path.is_empty()
+        || path.chars().count() > 512
+        || path.starts_with('/')
+        || path.contains('\\')
+        || path.contains(':')
+    {
+        return false;
+    }
+    !path
+        .split('/')
+        .any(|seg| seg.is_empty() || seg == "." || seg == ".." || seg.ends_with(['.', ' ']))
+}
 fn validate_cli_machine_add(
     label: &str,
     transport: &str,
     host: &str,
     user: Option<&str>,
 ) -> Result<(String, String, String, Option<String>), String> {
-    let label = label.trim();
-    let transport = transport.trim().to_ascii_lowercase();
-    let host = host.trim();
-    let user = user.map(str::trim).filter(|u| !u.is_empty());
     if has_unsafe_cli_char(label)
-        || has_unsafe_cli_char(&transport)
+        || has_unsafe_cli_char(transport)
         || has_unsafe_cli_char(host)
         || user.is_some_and(has_unsafe_cli_char)
     {
         return Err("Machine fields must not contain control or invisible characters.".to_owned());
     }
+    let label = label.trim();
+    let transport = transport.trim().to_ascii_lowercase();
+    let host = host.trim();
+    let user = user.map(str::trim).filter(|u| !u.is_empty());
     if label.is_empty() || label.chars().count() > 64 || label.starts_with('-') {
         return Err("Machine label must be 1..=64 chars and not start with '-'.".to_owned());
     }
     if !matches!(transport.as_str(), "ssh" | "wsl" | "relay" | "iroh") {
         return Err("Machine transport must be ssh, wsl, relay, or iroh.".to_owned());
     }
-    if host.is_empty()
-        || host.chars().count() > 253
-        || host.starts_with('-')
-        || host.chars().any(char::is_whitespace)
+    if cli_contains_secret(label)
+        || cli_contains_secret(host)
+        || user.is_some_and(cli_contains_secret)
     {
+        return Err("Machine fields must not contain raw secrets.".to_owned());
+    }
+    if !is_valid_cli_machine_host(host) {
         return Err("Machine host is invalid.".to_owned());
+    }
+    if let Some(u) = user
+        && (u.chars().count() > 64
+            || u.starts_with('-')
+            || !u
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')))
+    {
+        return Err("Machine user is invalid.".to_owned());
     }
     Ok((
         label.to_owned(),
@@ -2829,21 +2877,30 @@ fn validate_cli_machine_add(
 }
 
 fn validate_cli_machine_remove(target: &str) -> Result<String, String> {
+    if has_unsafe_cli_char(target) {
+        return Err("Machine remove target is invalid.".to_owned());
+    }
     let target = target.trim();
-    if target.is_empty() || target.chars().count() > 64 || has_unsafe_cli_char(target) {
+    if target.is_empty() || target.chars().count() > 64 {
         return Err("Machine remove target is invalid.".to_owned());
     }
     Ok(target.to_owned())
 }
 
 fn validate_cli_session_move_target(target: &str) -> Result<String, String> {
+    if has_unsafe_cli_char(target) {
+        return Err("Target repository id is invalid.".to_owned());
+    }
     let target = target.trim();
     if target.is_empty()
+        || target == "."
         || target.chars().count() > 128
         || target.starts_with('-')
         || target.contains("..")
+        || target.contains('/')
+        || target.contains('\\')
+        || target.contains(':')
         || target.chars().any(char::is_whitespace)
-        || has_unsafe_cli_char(target)
     {
         return Err("Target repository id is invalid.".to_owned());
     }
@@ -2873,14 +2930,11 @@ fn validate_cli_diff_comment_add(
     body: &str,
 ) -> Result<DiffCommentAddReq, String> {
     use srx_policy::{LinearSecretMatcher, SecretMatcher as _};
+    if has_unsafe_cli_char(file) || has_unsafe_cli_char(content_hash) {
+        return Err("Diff comment metadata contains invalid characters.".to_owned());
+    }
     let clean_path = file.trim();
-    if clean_path.is_empty()
-        || clean_path.chars().count() > 512
-        || clean_path.starts_with('/')
-        || clean_path.contains('\\')
-        || clean_path.contains("..")
-        || has_unsafe_cli_char(clean_path)
-    {
+    if !is_safe_cli_rel_path(clean_path) {
         return Err("Diff comment path must be a safe relative path.".to_owned());
     }
     if line_start == 0 || line_end < line_start {
@@ -2905,13 +2959,22 @@ fn validate_cli_diff_comment_add(
     if clean_body.is_empty() {
         return Err("Diff comment body cannot be empty.".to_owned());
     }
+    if clean_body.chars().count() > 4096 {
+        return Err("Diff comment body must be 1..=4096 chars.".to_owned());
+    }
     let raw_hash = content_hash.trim();
+    if cli_contains_secret(clean_path)
+        || cli_contains_secret(&clean_author)
+        || cli_contains_secret(raw_hash)
+    {
+        return Err("Diff comment metadata must not contain raw secrets.".to_owned());
+    }
     let final_hash = if raw_hash.is_empty() {
         srx_policy::hub::sha256_hex_lower(
             format!("{clean_path}:{line_start}:{clean_body}").as_bytes(),
         )
-    } else if has_unsafe_cli_char(raw_hash) {
-        return Err("Diff comment content_hash contains invalid characters.".to_owned());
+    } else if raw_hash.chars().count() > 128 || raw_hash.chars().any(char::is_whitespace) {
+        return Err("Diff comment content_hash is invalid.".to_owned());
     } else {
         raw_hash.to_owned()
     };
@@ -3223,5 +3286,44 @@ mod tests {
         );
         assert!(super::validate_cli_diff_comment_add("src/lib.rs", "", 0, 1, "r", "bad").is_err());
         assert!(super::validate_cli_diff_comment_add("src/lib.rs", "", 5, 2, "r", "bad").is_err());
+    }
+    #[test]
+    fn wave23_cli_validators_block_pretrim_controls_secrets_and_injection() {
+        // Pre-trim control/newline bypasses rejected.
+        assert!(super::validate_cli_machine_add("box\r\n", "ssh", "box.local", None).is_err());
+        assert!(super::validate_cli_machine_remove("m1\n").is_err());
+        assert!(super::validate_cli_session_move_target("repo\r").is_err());
+        assert!(
+            super::validate_cli_diff_comment_add("src/lib.rs\r\n", "", 1, 1, "r", "ok").is_err()
+        );
+        // SSH user option smuggling, host metacharacters, and raw secrets rejected.
+        assert!(
+            super::validate_cli_machine_add("box", "ssh", "box.local", Some("-oProxyCommand=id"))
+                .is_err()
+        );
+        assert!(super::validate_cli_machine_add("box", "ssh", "user@box.local;id", None).is_err());
+        assert!(
+            super::validate_cli_machine_add(
+                "box",
+                "ssh",
+                "ghp_123456789012345678901234567890123456",
+                None
+            )
+            .is_err()
+        );
+        // Session move target blocks path separators, drive colon, and dot.
+        for bad in ["a/b", "a:b", "."] {
+            assert!(
+                super::validate_cli_session_move_target(bad).is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
+        // Diff comment blocks empty segments, drive prefix, and oversized body.
+        assert!(super::validate_cli_diff_comment_add("src//lib.rs", "", 1, 1, "r", "ok").is_err());
+        assert!(super::validate_cli_diff_comment_add("C:foo.rs", "", 1, 1, "r", "ok").is_err());
+        let big = "x".repeat(4097);
+        assert!(super::validate_cli_diff_comment_add("src/lib.rs", "", 1, 1, "r", &big).is_err());
+        // Valid bracketed IPv6 and safe username remain accepted.
+        assert!(super::validate_cli_machine_add("v6", "ssh", "[::1]", Some("dev_01")).is_ok());
     }
 }

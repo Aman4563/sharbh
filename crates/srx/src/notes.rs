@@ -2756,6 +2756,13 @@ fn compute_cli_page_property_op(
     key: &str,
     value: Option<&str>,
 ) -> Result<OutlinerPatchOp, String> {
+    if key.chars().any(srx_proto::is_invisible_or_control)
+        || value.is_some_and(|v| v.chars().any(srx_proto::is_invisible_or_control))
+    {
+        return Err(
+            "property key or value contains forbidden control or invisible characters".to_owned(),
+        );
+    }
     let key_t = key.trim();
     let kbytes = key_t.as_bytes();
     if kbytes.is_empty()
@@ -3504,6 +3511,18 @@ mod tests {
             )
             .is_err()
         );
+        // BiDi/zero-width-split secrets, ANSI escapes, and pre-trim control chars fail closed.
+        assert!(
+            compute_cli_page_property_op(
+                md,
+                false,
+                "tok",
+                Some("ghp_\u{200b}123456789012345678901234567890123456")
+            )
+            .is_err()
+        );
+        assert!(compute_cli_page_property_op(md, false, "alias", Some("\x1b[31mred")).is_err());
+        assert!(compute_cli_page_property_op(md, false, "alias\x07", Some("ok")).is_err());
         let op1 = compute_cli_page_property_op(md, false, "alias", Some("mvp"))
             .unwrap_or_else(|e| panic!("md upsert: {e}"));
         let md1 = apply(md, op1);
