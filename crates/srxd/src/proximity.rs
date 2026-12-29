@@ -705,21 +705,31 @@ impl ProximitySupervisor {
                 should_stop: true,
             };
         }
-        if let Some(mode) = req.transport_mode.as_deref() {
-            if !matches!(mode, "gatt" | "l2cap_coc") {
+        let next_transport = match req.transport_mode.as_deref() {
+            Some("gatt") => Some("gatt"),
+            Some("l2cap_coc") => Some("l2cap_coc"),
+            None => None,
+            Some(_) => {
                 return ProximityWorkerSyncResp {
                     accepted: false,
                     remaining_ttl_secs: 0,
                     should_stop: true,
                 };
             }
+        };
+        let Some(min_queued) = req.spool_control.checked_add(req.spool_bulk) else {
+            return ProximityWorkerSyncResp {
+                accepted: false,
+                remaining_ttl_secs: 0,
+                should_stop: true,
+            };
+        };
+        if let Some(mode) = next_transport {
             sess.transport_mode = mode.to_owned();
         }
         sess.spool_control = req.spool_control;
         sess.spool_bulk = req.spool_bulk;
-        sess.spool_queued = req
-            .spool_queued
-            .max(req.spool_control.saturating_add(req.spool_bulk));
+        sess.spool_queued = req.spool_queued.max(min_queued);
         sess.spool_tombstones = req.spool_tombstones;
         let session_id = sess.session_id.clone();
         let ttl_secs = sess.ttl_secs;
@@ -948,6 +958,70 @@ mod tests {
                 Some("invalid peer_short_fingerprint")
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn record_worker_sync_rejects_u32_spool_counter_overflow_without_mutating_session()
+    -> Result<(), String> {
+        let mut sup = ProximitySupervisor::new();
+        let now_mono = Instant::now();
+        let now_wall = 1_700_000_000_000_000_000i64;
+        let enabled = sup.enable(EgressTier::LanVpnMesh, 600, now_mono, now_wall, None)?;
+        let session_id = enabled
+            .session_id
+            .ok_or_else(|| "missing session_id".to_owned())?;
+
+        let ok_resp = sup.record_worker_sync(
+            EgressTier::LanVpnMesh,
+            &ProximityWorkerSyncReq {
+                session_id: session_id.clone(),
+                frames_sent: 1,
+                frames_received: 1,
+                bytes_synced: 512,
+                leaves_verified: 1,
+                peer_errors: 0,
+                transport_mode: Some("gatt".to_owned()),
+                spool_queued: 3,
+                spool_control: 1,
+                spool_bulk: 2,
+                spool_tombstones: 4,
+            },
+            now_mono,
+            now_wall,
+            None,
+        );
+        assert!(ok_resp.accepted);
+        assert!(!ok_resp.should_stop);
+
+        let bad_resp = sup.record_worker_sync(
+            EgressTier::LanVpnMesh,
+            &ProximityWorkerSyncReq {
+                session_id,
+                frames_sent: 2,
+                frames_received: 2,
+                bytes_synced: 1024,
+                leaves_verified: 2,
+                peer_errors: 0,
+                transport_mode: Some("l2cap_coc".to_owned()),
+                spool_queued: u32::MAX,
+                spool_control: u32::MAX,
+                spool_bulk: 1,
+                spool_tombstones: 9,
+            },
+            now_mono,
+            now_wall,
+            None,
+        );
+        assert!(!bad_resp.accepted);
+        assert!(bad_resp.should_stop);
+
+        let st = sup.status(now_mono, now_wall);
+        assert_eq!(st.transport_mode.as_deref(), Some("gatt"));
+        assert_eq!(st.spool_queued, 3);
+        assert_eq!(st.spool_control, 1);
+        assert_eq!(st.spool_bulk, 2);
+        assert_eq!(st.spool_tombstones, 4);
         Ok(())
     }
 }
