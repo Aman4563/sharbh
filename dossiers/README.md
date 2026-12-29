@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1133 (7 manual source-level audits + 1126 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 673 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1141 (7 manual source-level audits + 1134 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 681 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1344,3 +1344,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Security Profiles Operator | [security-profiles-operator](./security-profiles-operator/README.md) | Open-source, **Apache-2.0** *(Kubernetes seccomp, SELinux, and AppArmor operator)* | **Interop** |
 | OpenTelemetry eBPF Instrumentation (OBI) | [opentelemetry-ebpf-instrumentation](./opentelemetry-ebpf-instrumentation/README.md) | Open-source, **Apache-2.0** *(Zero-code eBPF OTel auto-instrumentation; pin >= v0.9.0)* | **Interop** |
 | Sigstore Policy Controller | [policy-controller](./policy-controller/README.md) | Open-source, **Apache-2.0** *(Kubernetes Sigstore admission webhook; pin >= v0.15.1)* | **Interop** |
+| Agent Router | [agent-router](./agent-router/README.md) | Open-source, **Apache-2.0** *(Envoy AI and MCP gateway; pin >= v1.2.1)* | **Interop** |
+| Ceph-CSI | [ceph-csi](./ceph-csi/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI drivers for Ceph RBD, CephFS, and NVMe-oF)* | **Interop** |
+| containerd runwasi | [runwasi](./runwasi/README.md) | Open-source, **Apache-2.0** *(Pure-Rust containerd WASI shims; pin >= v0.6.1)* | **Interop** |
+| SOCI Snapshotter | [soci-snapshotter](./soci-snapshotter/README.md) | Open-source, **Apache-2.0** *(AWS Seekable OCI lazy-loading snapshotter for containerd)* | **Interop** |
+| Falcosidekick | [falcosidekick](./falcosidekick/README.md) | Open-source, **Apache-2.0** *(Falco runtime alert fan-out daemon; pin >= 2.35.1)* | **Interop** |
+| OpenTelemetry Weaver | [weaver](./weaver/README.md) | Open-source, **Apache-2.0** *(Rust OTel schema validation and codegen CLI; pin >= v0.29.0)* | **Interop** |
+| KubeVirt Containerized Data Importer (CDI) | [cdi](./cdi/README.md) | Open-source, **Apache-2.0** *(Declarative VM disk import controller for KubeVirt)* | **Interop** |
+| Istio ztunnel | [ztunnel](./ztunnel/README.md) | Open-source, **Apache-2.0** *(Pure-Rust L4 HBONE mTLS node proxy for Istio Ambient)* | **Interop** |
