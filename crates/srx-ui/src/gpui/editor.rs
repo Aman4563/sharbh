@@ -657,6 +657,7 @@ impl SharbhDesktopView {
             srx_editor::LinePermuteOp::RemoveEmpty => "Removed empty lines.".to_owned(),
             srx_editor::LinePermuteOp::SortNatural => "Sorted lines (natural).".to_owned(),
             srx_editor::LinePermuteOp::CollapseBlank => "Collapsed blank lines.".to_owned(),
+            srx_editor::LinePermuteOp::SortLength => "Sorted lines by length.".to_owned(),
         };
         Ok(())
     }
@@ -1339,6 +1340,31 @@ impl SharbhDesktopView {
                 self.set_ruler_column(None);
                 Ok(true)
             }
+            "editor.evaluate_arithmetic" => {
+                let _ = self.evaluate_arithmetic(None)?;
+                Ok(true)
+            }
+            "editor.unwrap_paragraph" => self.apply_sublime_buffer_transform("unwrap_paragraph"),
+            "editor.sort_lines_by_length" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortLength)?;
+                Ok(true)
+            }
+            "editor.trim_leading_whitespace" => {
+                let _ = self.trim_leading_whitespace()?;
+                Ok(true)
+            }
+            "editor.pop_last_cursor" => {
+                let _ = self.pop_last_cursor();
+                Ok(true)
+            }
+            "file.copy_filename" => {
+                let _ = self.copy_active_file_name()?;
+                Ok(true)
+            }
+            "file.copy_relative_path" => {
+                let _ = self.copy_active_file_path(true)?;
+                Ok(true)
+            }
             _ => Ok(false),
         }
     }
@@ -1378,6 +1404,7 @@ impl SharbhDesktopView {
         let edits = match op {
             "reindent" => srx_editor::reindent_edits(&doc.buffer, range, &indent_unit),
             "wrap_paragraph" => srx_editor::wrap_paragraph_edits(&doc.buffer, range, wrap_width),
+            "unwrap_paragraph" => srx_editor::unwrap_paragraph_edits(&doc.buffer, range),
             "permute_lines" => srx_editor::permute_lines_edits(
                 &doc.buffer,
                 range,
@@ -3978,5 +4005,102 @@ impl SharbhDesktopView {
                 self.status_message = "Rulers cleared.".to_owned();
             }
         }
+    }
+
+    /// Evaluates arithmetic expressions across selections or substitutes `x` and cursor index `i`.
+    pub fn evaluate_arithmetic(
+        &mut self,
+        override_expr: Option<&str>,
+    ) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let c = doc.evaluate_arithmetic(override_expr, kiosk)?;
+            if c {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            c
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if changed {
+            "Evaluated arithmetic expression.".to_owned()
+        } else {
+            "No valid arithmetic expression.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Strips leading spaces and tabs from every line in the active document.
+    pub fn trim_leading_whitespace(&mut self) -> Result<usize, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let count = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let n = doc.trim_leading_whitespace(kiosk)?;
+            if n > 0 {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            n
+        } else {
+            0
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = format!("Trimmed leading whitespace on {count} line(s).");
+        Ok(count)
+    }
+
+    /// Removes the most recently added secondary cursor.
+    pub fn pop_last_cursor(&mut self) -> bool {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return false;
+        };
+        let popped = doc.pop_last_cursor();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if popped {
+            "Removed last cursor.".to_owned()
+        } else {
+            "Only one cursor active.".to_owned()
+        };
+        popped
+    }
+
+    /// Copies the active document's basename into clipboard history after secret scan.
+    pub fn copy_active_file_name(&mut self) -> Result<String, SurfaceError> {
+        let Some(rel_path) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone())
+        else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        let name = rel_path
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&rel_path)
+            .to_owned();
+        let matcher = srx_policy::LinearSecretMatcher::default();
+        if let srx_policy::ScrubStatus::SecretFound { .. } =
+            srx_policy::SecretMatcher::scan(&matcher, name.as_bytes())
+        {
+            return Err(SurfaceError::SecretBlocked);
+        }
+        let payload = srx_editor::CopyCutPayload {
+            text: name.clone(),
+            whole_line: false,
+        };
+        self.editor_clipboard = Some(payload.clone());
+        self.push_clipboard_history(payload);
+        self.status_message = format!("Copied filename {name}.");
+        Ok(name)
     }
 }

@@ -11147,7 +11147,10 @@ fn zed_phase33_split_pane_focus_cycling_and_primary_k_arrows() {
     assert!(view.open_workspace_file("a.rs").is_ok());
 
     // 1. Split right & down -> 3 panes; attach b.rs tab to pane 2.
-    assert!(view.execute_palette_action("workspace: split right").is_ok());
+    assert!(
+        view.execute_palette_action("workspace: split right")
+            .is_ok()
+    );
     let p2 = view.workspace.splits.focused_pane_id;
     if let Some(pane) = view.workspace.splits.focused_pane_mut() {
         pane.tabs.push(srx_kit::EditorTabItem {
@@ -11258,12 +11261,18 @@ fn zed_phase33_multi_diff_toggle_file_timeline_and_scm_graph_filter() {
         view.shell.ide().multi_diff.layout,
         crate::ide::DiffViewLayout::SingleFile
     );
-    assert!(view.execute_palette_action("diff: toggle multi-file").is_ok());
+    assert!(
+        view.execute_palette_action("diff: toggle multi-file")
+            .is_ok()
+    );
     assert_eq!(
         view.shell.ide().multi_diff.layout,
         crate::ide::DiffViewLayout::MultiFile
     );
-    assert!(view.execute_palette_action("diff: toggle multi-file").is_ok());
+    assert!(
+        view.execute_palette_action("diff: toggle multi-file")
+            .is_ok()
+    );
     assert_eq!(
         view.shell.ide().multi_diff.layout,
         crate::ide::DiffViewLayout::SingleFile
@@ -11329,9 +11338,181 @@ fn zed_phase33_multi_diff_toggle_file_timeline_and_scm_graph_filter() {
         false,
     );
     assert!(kiosk.open_workspace_file("main.rs").is_ok());
-    assert!(kiosk.execute_palette_action("diff: toggle multi-file").is_ok());
+    assert!(
+        kiosk
+            .execute_palette_action("diff: toggle multi-file")
+            .is_ok()
+    );
     assert!(kiosk.execute_palette_action("timeline: refresh").is_ok());
     assert!(kiosk.execute_palette_action("scm: filter graph").is_ok());
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gpui_sublime_wave5t_arithmetic_unwrap_sort_length_trim_pop_cursor_and_copy()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5t-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/demo.rs"), "(12 + 30) / 2")?;
+    std::fs::write(
+        dir.join("src/para.txt"),
+        "one two\nthree   four\n\nfive\nsix\n",
+    )?;
+    std::fs::write(dir.join("src/len.txt"), "bb\na\nccc\naa\n")?;
+    std::fs::write(dir.join("src/trim.txt"), "  alpha\n\tbeta\ngamma\n")?;
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.open_workspace_file("src/demo.rs")?;
+
+    // 1. Evaluate inline arithmetic expression and multi-cursor formula.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(0),
+            head: doc.buffer.len_chars(),
+            preferred_col: None,
+        });
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(
+        view.execute_palette_action("editor: evaluate arithmetic")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("21")
+    );
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.buffer = srx_editor::RopeBuffer::from_str("10\n20\n30");
+        let mut c = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(0),
+            head: srx_proto::CharOffset(2),
+            preferred_col: None,
+        });
+        c.add_cursor(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(3),
+            head: srx_proto::CharOffset(5),
+            preferred_col: None,
+        });
+        c.add_cursor(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(6),
+            head: srx_proto::CharOffset(8),
+            preferred_col: None,
+        });
+        doc.cursors = c;
+    }
+    assert!(view.evaluate_arithmetic(Some("x * 2 + i"))?);
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("20\n41\n62")
+    );
+
+    // 2. Pop last cursor drops secondary cursor cleanly.
+    assert!(
+        view.execute_palette_action("editor: pop last cursor")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections.len()),
+        Some(2)
+    );
+
+    // 3. Copy file name and relative path.
+    assert_eq!(view.copy_active_file_name()?, "demo.rs");
+    assert_eq!(view.copy_active_file_path(true)?, "src/demo.rs");
+
+    // 4. Unwrap paragraph, sort by length, trim leading whitespace.
+    view.open_workspace_file("src/para.txt")?;
+    assert!(
+        view.execute_palette_action("editor: unwrap paragraph")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("one two three four\n\nfive six\n")
+    );
+    view.open_workspace_file("src/len.txt")?;
+    assert!(
+        view.execute_palette_action("editor: sort lines by length")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("a\naa\nbb\nccc\n")
+    );
+    view.open_workspace_file("src/trim.txt")?;
+    assert!(
+        view.execute_palette_action("editor: trim leading whitespace")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("alpha\nbeta\ngamma\n")
+    );
+
+    // 5. TV kiosk blocks evaluate_arithmetic and trim_leading_whitespace.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/demo.rs")?;
+    assert!(matches!(
+        kiosk.evaluate_arithmetic(None),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.trim_leading_whitespace(),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
 }

@@ -365,6 +365,13 @@ impl SharbhDesktopView {
             ("View: Ruler 100", "Sublime", "layout"),
             ("View: Ruler 120", "Sublime", "layout"),
             ("View: Ruler Off", "Sublime", "x"),
+            ("Editor: Evaluate Arithmetic", "Sublime", "code"),
+            ("Editor: Unwrap Paragraph", "Sublime", "code"),
+            ("Editor: Sort Lines by Length", "Sublime", "list"),
+            ("Editor: Trim Leading Whitespace", "Sublime", "trash"),
+            ("Editor: Remove Last Cursor", "Sublime", "minus"),
+            ("File: Copy File Name", "File", "file"),
+            ("File: Copy Relative Path", "File", "file"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1403,6 +1410,34 @@ impl SharbhDesktopView {
             }
             "View: Ruler Off" => {
                 let res = self.execute_palette_action("view: ruler off");
+                self.apply_action_status(res);
+            }
+            "Editor: Evaluate Arithmetic" => {
+                let res = self.execute_palette_action("editor: evaluate arithmetic");
+                self.apply_action_status(res);
+            }
+            "Editor: Unwrap Paragraph" => {
+                let res = self.execute_palette_action("editor: unwrap paragraph");
+                self.apply_action_status(res);
+            }
+            "Editor: Sort Lines by Length" => {
+                let res = self.execute_palette_action("editor: sort lines by length");
+                self.apply_action_status(res);
+            }
+            "Editor: Trim Leading Whitespace" => {
+                let res = self.execute_palette_action("editor: trim leading whitespace");
+                self.apply_action_status(res);
+            }
+            "Editor: Remove Last Cursor" => {
+                let res = self.execute_palette_action("editor: pop last cursor");
+                self.apply_action_status(res);
+            }
+            "File: Copy File Name" => {
+                let res = self.execute_palette_action("file: copy filename");
+                self.apply_action_status(res);
+            }
+            "File: Copy Relative Path" => {
+                let res = self.execute_palette_action("file: copy relative path");
                 self.apply_action_status(res);
             }
             "Editor: Convert to snake_case" => {
@@ -2799,6 +2834,27 @@ impl SharbhDesktopView {
             }
             "view: ruler off" => {
                 self.set_ruler_column(None);
+            }
+            "editor: evaluate arithmetic" => {
+                let _ = self.evaluate_arithmetic(None)?;
+            }
+            "editor: unwrap paragraph" => {
+                let _ = self.dispatch_sublime_command_id("editor.unwrap_paragraph")?;
+            }
+            "editor: sort lines by length" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortLength)?;
+            }
+            "editor: trim leading whitespace" => {
+                let _ = self.trim_leading_whitespace()?;
+            }
+            "editor: pop last cursor" => {
+                let _ = self.pop_last_cursor();
+            }
+            "file: copy filename" => {
+                let _ = self.copy_active_file_name()?;
+            }
+            "file: copy relative path" => {
+                let _ = self.copy_active_file_path(true)?;
             }
             "editor: snake case" => {
                 self.transform_case(srx_editor::CaseTransform::Snake)?;
@@ -7317,8 +7373,7 @@ impl SharbhDesktopView {
             .timeline
             .rebuild(git_entries, &local_history);
         let count = self.shell.ide().timeline.entries().len();
-        self.status_message =
-            format!("File timeline refreshed: {count} entry(s) for {rel_path}.");
+        self.status_message = format!("File timeline refreshed: {count} entry(s) for {rel_path}.");
         Ok(count)
     }
 

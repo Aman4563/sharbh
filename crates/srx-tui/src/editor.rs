@@ -1103,6 +1103,59 @@ impl TuiEditorState {
         Ok(true)
     }
 
+    /// Evaluates arithmetic expressions across selections or substitutes `x` and cursor index `i`.
+    pub fn evaluate_arithmetic(&mut self, override_expr: Option<&str>) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Arithmetic blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let Some((edits, after)) = self
+            .session
+            .cursors
+            .build_arithmetic_edits(&self.session.buffer, override_expr)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?
+        else {
+            return Ok(false);
+        };
+        self.apply_line_op_edits("editor.evaluate_arithmetic", edits, after)?;
+        Ok(true)
+    }
+
+    /// Strips leading spaces and tabs from every line.
+    pub fn trim_leading_whitespace(&mut self) -> Result<usize, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Trim leading whitespace blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let edits =
+            srx_editor::build_trim_leading_whitespace_edits(&self.session.buffer).map_err(|e| {
+                TuiError::EditorError {
+                    detail: e.to_string(),
+                }
+            })?;
+        let count = edits.len();
+        if count > 0 {
+            let after = self.session.cursors.clone();
+            self.apply_line_op_edits("editor.trim_leading_whitespace", edits, after)?;
+        }
+        Ok(count)
+    }
+
+    /// Removes the most recently added secondary cursor.
+    pub fn pop_last_cursor(&mut self) -> bool {
+        let popped = self.session.cursors.pop_last_cursor();
+        self.status_message = if popped {
+            "Removed last cursor.".to_owned()
+        } else {
+            "Only one cursor active.".to_owned()
+        };
+        popped
+    }
+
     /// Expands each selection progressively across enclosing HTML/XML/JSX tags.
     pub fn expand_selection_to_tag(&mut self) -> bool {
         self.session
@@ -2288,7 +2341,10 @@ impl TuiEditorState {
             "find.in_files" => {
                 self.status_message = "Workspace find requested.".to_owned();
             }
-            "editor.reindent" | "editor.wrap_paragraph" | "editor.permute_lines" => {
+            "editor.reindent"
+            | "editor.wrap_paragraph"
+            | "editor.unwrap_paragraph"
+            | "editor.permute_lines" => {
                 if self.is_large_file_mode() {
                     return Err(TuiError::EditorError {
                         detail: "Buffer transform blocked in read-only LargeFileMode.".to_owned(),
@@ -2308,12 +2364,16 @@ impl TuiEditorState {
                     })
                     .unwrap_or_else(|| ByteOffset(0)..self.session.buffer.len_bytes());
                 let wrap_width = self.active_wrap_width();
+                let indent_unit = self.indentation.indent_unit();
                 let edits = match cmd_id.as_str() {
                     "editor.reindent" => {
-                        srx_editor::reindent_edits(&self.session.buffer, range, "    ")
+                        srx_editor::reindent_edits(&self.session.buffer, range, &indent_unit)
                     }
                     "editor.wrap_paragraph" => {
                         srx_editor::wrap_paragraph_edits(&self.session.buffer, range, wrap_width)
+                    }
+                    "editor.unwrap_paragraph" => {
+                        srx_editor::unwrap_paragraph_edits(&self.session.buffer, range)
                     }
                     _ => srx_editor::permute_lines_edits(
                         &self.session.buffer,
@@ -2554,6 +2614,51 @@ impl TuiEditorState {
             }
             "view.ruler_off" => {
                 self.set_ruler_column(None);
+            }
+            "editor.evaluate_arithmetic" => {
+                let _ = self.evaluate_arithmetic(None)?;
+            }
+            "editor.sort_lines_by_length" => {
+                self.sort_lines(srx_editor::LinePermuteOp::SortLength)?;
+            }
+            "editor.trim_leading_whitespace" => {
+                let _ = self.trim_leading_whitespace()?;
+            }
+            "editor.pop_last_cursor" => {
+                let _ = self.pop_last_cursor();
+            }
+            "file.copy_filename" => {
+                let name = self
+                    .rel_path
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(&self.rel_path)
+                    .to_owned();
+                let matcher = LinearSecretMatcher::default();
+                if let ScrubStatus::SecretFound { .. } = matcher.scan(name.as_bytes()) {
+                    return Err(TuiError::EditorError {
+                        detail: "Copy blocked: secret token detected.".to_owned(),
+                    });
+                }
+                self.clipboard = Some(srx_editor::CopyCutPayload {
+                    text: name.clone(),
+                    whole_line: false,
+                });
+                self.status_message = format!("Copied filename {name}.");
+            }
+            "file.copy_relative_path" => {
+                let rel = self.rel_path.clone();
+                let matcher = LinearSecretMatcher::default();
+                if let ScrubStatus::SecretFound { .. } = matcher.scan(rel.as_bytes()) {
+                    return Err(TuiError::EditorError {
+                        detail: "Copy blocked: secret token detected.".to_owned(),
+                    });
+                }
+                self.clipboard = Some(srx_editor::CopyCutPayload {
+                    text: rel.clone(),
+                    whole_line: false,
+                });
+                self.status_message = format!("Copied path {rel}.");
             }
             "editor.close_tabs_to_right"
             | "editor.close_tabs_to_left"
@@ -3472,6 +3577,63 @@ ensure_newline_at_eof_on_save = true
         assert!(r.text().lines().all(|l| l.chars().count() <= 40));
         r.set_ruler_column(None);
         assert!(r.rulers.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5t_arithmetic_unwrap_sort_length_trim_pop_and_reindent()
+    -> Result<(), TuiError> {
+        let mut ar = TuiEditorState::open_text("a.txt", "10\n20\n30");
+        let mut c = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(2),
+            preferred_col: None,
+        });
+        c.add_cursor(CursorSelection {
+            anchor: CharOffset(3),
+            head: CharOffset(5),
+            preferred_col: None,
+        });
+        c.add_cursor(CursorSelection {
+            anchor: CharOffset(6),
+            head: CharOffset(8),
+            preferred_col: None,
+        });
+        ar.session.cursors = c;
+        assert!(ar.evaluate_arithmetic(Some("x * 2 + i"))?);
+        assert_eq!(ar.text(), "20\n41\n62");
+        assert!(ar.pop_last_cursor());
+        assert_eq!(ar.session.cursors.selections.len(), 2);
+
+        let mut p = TuiEditorState::open_text("p.txt", "one two\nthree   four\n\nfive\nsix\n");
+        let _ = p.import_sublime_keymap(
+            r#"[{"keys":["alt+u"],"command":"unwrap_lines"},{"keys":["alt+r"],"command":"reindent"}]"#,
+        )?;
+        assert_eq!(
+            p.dispatch_imported_sublime_chord("alt+u")?,
+            Some("editor.unwrap_paragraph".to_owned())
+        );
+        assert_eq!(p.text(), "one two three four\n\nfive six\n");
+
+        let mut ind = TuiEditorState::open_text("src/ind.rs", "fn a() {\nlet x=1;\n}\n");
+        ind.indentation = srx_editor::IndentationStyle {
+            use_spaces: true,
+            tab_size: 2,
+        };
+        let _ = ind.import_sublime_keymap(r#"[{"keys":["alt+r"],"command":"reindent"}]"#)?;
+        assert_eq!(
+            ind.dispatch_imported_sublime_chord("alt+r")?,
+            Some("editor.reindent".to_owned())
+        );
+        assert_eq!(ind.text(), "fn a() {\n  let x=1;\n}\n");
+
+        let mut len = TuiEditorState::open_text("l.txt", "bb\na\nccc\naa\n");
+        len.sort_lines(srx_editor::LinePermuteOp::SortLength)?;
+        assert_eq!(len.text(), "a\naa\nbb\nccc\n");
+
+        let mut trim = TuiEditorState::open_text("t.txt", "  alpha\n\tbeta\ngamma\n");
+        assert_eq!(trim.trim_leading_whitespace()?, 2);
+        assert_eq!(trim.text(), "alpha\nbeta\ngamma\n");
         Ok(())
     }
 }

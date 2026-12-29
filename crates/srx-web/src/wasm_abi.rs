@@ -107,6 +107,10 @@ pub const CMD_ALIGN_CURSORS: u32 = 55;
 pub const CMD_INCREMENT_NUMBER: u32 = 56;
 pub const CMD_SET_RULER: u32 = 57;
 pub const CMD_WRAP_PARAGRAPH: u32 = 58;
+pub const CMD_EVALUATE_ARITHMETIC: u32 = 59;
+pub const CMD_UNWRAP_PARAGRAPH: u32 = 60;
+pub const CMD_TRIM_LEADING_WHITESPACE: u32 = 61;
+pub const CMD_POP_LAST_CURSOR: u32 = 62;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1262,6 +1266,11 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                 return RC_EDIT_FAILED;
             }
             Some(text)
+        } else if cmd_id == CMD_EVALUATE_ARITHMETIC && arg > 0 {
+            match slice_checked_utf8(&host.in_buf, 0, arg) {
+                Ok(s) => Some(s.to_owned()),
+                Err(rc) => return rc,
+            }
         } else {
             None
         };
@@ -1381,6 +1390,7 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     5 => LinePermuteOp::RemoveEmpty,
                     6 => LinePermuteOp::SortNatural,
                     7 => LinePermuteOp::CollapseBlank,
+                    8 => LinePermuteOp::SortLength,
                     _ => LinePermuteOp::SortAscIgnoreCase,
                 };
                 island
@@ -1612,6 +1622,31 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     None
                 })
                 .map_err(|e| e.to_string()),
+            CMD_EVALUATE_ARITHMETIC => island
+                .evaluate_arithmetic(paste_text.as_deref())
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_UNWRAP_PARAGRAPH => island
+                .unwrap_paragraph()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_TRIM_LEADING_WHITESPACE => island
+                .trim_leading_whitespace()
+                .map(|n| {
+                    host.last_count = u32::try_from(n).unwrap_or(u32::MAX);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_POP_LAST_CURSOR => {
+                host.last_count = u32::from(island.pop_last_cursor());
+                Ok(None)
+            }
             _ => return RC_OUT_OF_RANGE,
         };
         match res {
@@ -2286,6 +2321,32 @@ mod tests {
         assert_eq!(srx_web_editor_exec_command(CMD_WRAP_PARAGRAPH, 0), RC_OK);
         assert_eq!(srx_web_editor_exec_command(CMD_SET_RULER, 0), RC_OK);
         assert_eq!(srx_web_editor_last_count(), 0);
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave5t_wasm_abi_arithmetic_unwrap_sort_length_trim_and_pop() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let src = b"t.txt  bb\n  a\n\n  ccc\n";
+        assert_eq!(wasm_abi_write_input(src), RC_OK);
+        assert_eq!(srx_web_editor_open(5, (src.len() - 5) as u32), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_TRIM_LEADING_WHITESPACE, 0),
+            RC_OK
+        );
+        assert_eq!(srx_web_editor_last_count(), 3);
+        assert_eq!(srx_web_editor_exec_command(CMD_UNWRAP_PARAGRAPH, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, 8), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_POP_LAST_CURSOR, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SELECT_ALL, 0), RC_OK);
+        let expr = b"10 + 32";
+        assert_eq!(wasm_abi_write_input(expr), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_EVALUATE_ARITHMETIC, expr.len() as u32),
+            RC_OK
+        );
+        assert_eq!(srx_web_editor_last_count(), 1);
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

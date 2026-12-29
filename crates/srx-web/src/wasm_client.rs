@@ -1358,6 +1358,71 @@ impl WebEditorIsland {
         Ok(true)
     }
 
+    /// Evaluates arithmetic expressions across selections or substitutes `x` and cursor index `i`.
+    pub fn evaluate_arithmetic(&mut self, override_expr: Option<&str>) -> Result<bool, WebError> {
+        let Some((edits, after)) = self
+            .session
+            .cursors
+            .build_arithmetic_edits(&self.session.buffer, override_expr)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        self.apply_cursor_edits("editor.evaluate_arithmetic", edits, after, false)?;
+        Ok(true)
+    }
+
+    /// Joins soft-wrapped lines inside paragraphs while preserving blank separator lines.
+    pub fn unwrap_paragraph(&mut self) -> Result<bool, WebError> {
+        let range = self
+            .session
+            .cursors
+            .selections
+            .get(self.session.cursors.primary)
+            .filter(|sel| !sel.is_empty())
+            .and_then(|sel| {
+                let (s, e) = sel.ordered();
+                let sb = self.session.buffer.char_to_byte(s).ok()?;
+                let eb = self.session.buffer.char_to_byte(e).ok()?;
+                Some(sb..eb)
+            })
+            .unwrap_or_else(|| ByteOffset(0)..self.session.buffer.len_bytes());
+        let edits = srx_editor::unwrap_paragraph_edits(&self.session.buffer, range)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        let changed = edits.iter().any(|edit| {
+            self.session
+                .buffer
+                .slice_utf8(edit.range.clone())
+                .ok()
+                .as_deref()
+                != Some(edit.replacement.as_str())
+        });
+        if changed {
+            let after =
+                map_cursors_through_edits(&self.session.buffer, &self.session.cursors, &edits);
+            self.apply_cursor_edits("editor.unwrap_paragraph", edits, after, false)?;
+        }
+        Ok(changed)
+    }
+
+    /// Strips leading ASCII spaces and tabs from every line in the buffer.
+    pub fn trim_leading_whitespace(&mut self) -> Result<usize, WebError> {
+        let edits = srx_editor::build_trim_leading_whitespace_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        let count = edits.len();
+        if count > 0 {
+            let after =
+                map_cursors_through_edits(&self.session.buffer, &self.session.cursors, &edits);
+            self.apply_cursor_edits("editor.trim_leading_whitespace", edits, after, false)?;
+        }
+        Ok(count)
+    }
+
+    /// Removes the most recently added secondary cursor.
+    pub fn pop_last_cursor(&mut self) -> bool {
+        self.session.cursors.pop_last_cursor()
+    }
+
     /// Undoes the active transaction.
     pub fn undo(&mut self) -> Result<bool, WebError> {
         let changed = self
@@ -2305,6 +2370,30 @@ mod issue_1291_tests {
         assert!(r.text().lines().all(|l| l.chars().count() <= 40));
         r.set_ruler_column(None);
         assert!(r.rulers.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn wave5t_web_editor_island_arithmetic_unwrap_sort_length_trim_and_pop()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut ar = WebEditorIsland::open_text("a.txt", "10\n20\n30");
+        set_cursors(&mut ar, vec![sel(0, 2), sel(3, 5), sel(6, 8)]);
+        assert!(ar.evaluate_arithmetic(Some("x * 2 + i"))?);
+        assert_eq!(ar.text(), "20\n41\n62");
+        assert!(ar.pop_last_cursor());
+        assert_eq!(ar.session.cursors.selections.len(), 2);
+
+        let mut p = WebEditorIsland::open_text("p.txt", "one two\nthree   four\n\nfive\nsix\n");
+        assert!(p.unwrap_paragraph()?);
+        assert_eq!(p.text(), "one two three four\n\nfive six\n");
+
+        let mut len = WebEditorIsland::open_text("l.txt", "bb\na\nccc\naa\n");
+        len.sort_lines(LinePermuteOp::SortLength)?;
+        assert_eq!(len.text(), "a\naa\nbb\nccc\n");
+
+        let mut trim = WebEditorIsland::open_text("t.txt", "  alpha\n\tbeta\ngamma\n");
+        assert_eq!(trim.trim_leading_whitespace()?, 2);
+        assert_eq!(trim.text(), "alpha\nbeta\ngamma\n");
         Ok(())
     }
 }

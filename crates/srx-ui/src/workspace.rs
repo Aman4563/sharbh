@@ -2158,6 +2158,55 @@ impl EditorDocument {
         Ok(true)
     }
 
+    /// Evaluates arithmetic expressions across selections or substitutes `x` and cursor index `i`.
+    pub fn evaluate_arithmetic(
+        &mut self,
+        override_expr: Option<&str>,
+        kiosk_tv: bool,
+    ) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let Some((edits, after)) = self
+            .cursors
+            .build_arithmetic_edits(&self.buffer, override_expr)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        self.apply_cursor_edit_batch("editor.evaluate_arithmetic", edits, after)?;
+        Ok(true)
+    }
+
+    /// Strips leading spaces and tabs from every line in the buffer.
+    pub fn trim_leading_whitespace(&mut self, kiosk_tv: bool) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let edits = srx_editor::build_trim_leading_whitespace_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        let count = edits.len();
+        if count > 0 {
+            self.push_soft_undo();
+            let after = map_cursors_after_edits(&self.buffer, &self.cursors, &edits);
+            self.apply_cursor_edit_batch("editor.trim_leading_whitespace", edits, after)?;
+        }
+        Ok(count)
+    }
+
+    /// Removes the most recently added secondary cursor.
+    pub fn pop_last_cursor(&mut self) -> bool {
+        self.sync_single_caret_if_line_col_moved();
+        let popped = self.cursors.pop_last_cursor();
+        if popped {
+            self.sync_cursor_line_col_from_state();
+        }
+        popped
+    }
+
     /// Transforms case across all selections (or word under each empty caret).
     pub fn transform_case(
         &mut self,
