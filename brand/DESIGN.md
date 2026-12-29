@@ -2,7 +2,7 @@
 # GENERATED FROM brand/tokens.toml + brand/themes/*.toml
 schema_version: 2
 version: "0.0.1"
-tokens_schema_sha256: "0cf87f2be2640b669dc85870bda6d64ebd5fc390a4cb0bfd61cdbb4c2d19a25d"
+tokens_schema_sha256: "2fb17b1d0c195e21149080030887c483f3bb1b84a5575ff42f7360630ba03833"
 default_family: "sharbh"
 default_theme: "sharbh-dark"
 family_count: 11

@@ -847,3 +847,79 @@ fn manikya_commit_1a_validators_and_frontmatter_work() -> Result<(), Box<dyn std
     );
     Ok(())
 }
+
+#[test]
+fn optional_chrome_extension_keys_validate_and_fail_closed() {
+    use srx_docgen::check::Severity;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (manifest, entries) = load_live_brand_sources(&root);
+    let refs: Vec<(&str, &str)> = entries
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let parsed = parse_brand_tokens(&manifest, &refs)
+        .unwrap_or_else(|e| panic!("live brand tokens must parse cleanly: {e:?}"));
+    let errs: Vec<_> = parsed
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(
+        errs.is_empty(),
+        "live brand tokens must have zero Severity::Error diagnostics: {errs:?}"
+    );
+    for slug in ["prangri-dark", "prangri-light"] {
+        let theme = parsed
+            .themes
+            .get(slug)
+            .unwrap_or_else(|| panic!("missing theme {slug}"));
+        for key in [
+            "bg_active",
+            "border_strong",
+            "accent_hover",
+            "accent_active",
+        ] {
+            assert!(
+                theme.chrome.contains_key(key),
+                "expected optional chrome color key '{key}' in {slug}"
+            );
+        }
+        assert!(
+            theme.chrome_alpha.contains_key("bg_active_alpha"),
+            "expected optional chrome alpha key 'bg_active_alpha' in {slug}"
+        );
+    }
+
+    let mutate_prangri = |from: &str, to: &str| -> Result<(), Vec<_>> {
+        let mut mutated = entries.clone();
+        let mut replaced = false;
+        for (rel, body) in &mut mutated {
+            if rel.ends_with("/prangri.toml") && body.contains(from) {
+                *body = body.replacen(from, to, 1);
+                replaced = true;
+            }
+        }
+        assert!(
+            replaced,
+            "fixture pattern not found in prangri.toml: {from}"
+        );
+        let mrefs: Vec<(&str, &str)> = mutated
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        parse_brand_tokens(&manifest, &mrefs).map(|_| ())
+    };
+
+    assert!(
+        mutate_prangri("bg_active = \"#235777\"", "bg_active = \"not-a-color\"").is_err(),
+        "malformed bg_active color must fail closed"
+    );
+    assert!(
+        mutate_prangri("bg_active_alpha = 0.50", "bg_active_alpha = 1.50").is_err(),
+        "out-of-range bg_active_alpha must fail closed"
+    );
+    assert!(
+        mutate_prangri("bg_active_alpha = 0.50\n", "").is_err(),
+        "unpaired bg_active without bg_active_alpha must fail closed"
+    );
+}

@@ -2,7 +2,7 @@
 // Zero-relocation .rodata tables, no_std-friendly Rust library.
 
 /// SHA-256 of LF-normalized `brand/tokens.toml` + sorted `brand/themes/*.toml`.
-pub const TOKENS_SCHEMA_SHA256: &str = "0cf87f2be2640b669dc85870bda6d64ebd5fc390a4cb0bfd61cdbb4c2d19a25d";
+pub const TOKENS_SCHEMA_SHA256: &str = "2fb17b1d0c195e21149080030887c483f3bb1b84a5575ff42f7360630ba03833";
 
 pub const FAMILY_COUNT: usize = 11;
 pub const THEME_COUNT: usize = 24;
@@ -2110,10 +2110,10 @@ pub static CHROME: [ChromeTokens; THEME_COUNT * 2] = [
         focus_ring_outer: Rgba8::rgb(5, 25, 37),
         accent_primary: Rgba8::rgb(237, 156, 10),
         accent_on_primary: Rgba8::rgb(5, 25, 37),
-        status_pass: Rgba8::rgb(56, 189, 248),
-        status_warn: Rgba8::rgb(253, 230, 138),
-        status_fail: Rgba8::rgb(248, 113, 113),
-        status_info: Rgba8::rgb(196, 181, 253),
+        status_pass: Rgba8::rgb(56, 232, 255),
+        status_warn: Rgba8::rgb(254, 240, 138),
+        status_fail: Rgba8::rgb(251, 113, 133),
+        status_info: Rgba8::rgb(167, 139, 250),
         mermaid_bg: Rgba8::rgb(11, 36, 53),
         mermaid_fg: Rgba8::rgb(235, 243, 249),
         mermaid_edge: Rgba8::rgb(108, 127, 138),
@@ -2164,10 +2164,10 @@ pub static CHROME: [ChromeTokens; THEME_COUNT * 2] = [
         focus_ring_outer: Rgba8::rgb(228, 244, 255),
         accent_primary: Rgba8::rgb(127, 86, 0),
         accent_on_primary: Rgba8::rgb(255, 255, 255),
-        status_pass: Rgba8::rgb(7, 89, 133),
-        status_warn: Rgba8::rgb(120, 53, 15),
-        status_fail: Rgba8::rgb(153, 27, 27),
-        status_info: Rgba8::rgb(91, 33, 182),
+        status_pass: Rgba8::rgb(20, 90, 210),
+        status_warn: Rgba8::rgb(96, 64, 0),
+        status_fail: Rgba8::rgb(180, 21, 120),
+        status_info: Rgba8::rgb(45, 5, 78),
         mermaid_bg: Rgba8::rgb(201, 227, 245),
         mermaid_fg: Rgba8::rgb(13, 23, 30),
         mermaid_edge: Rgba8::rgb(75, 89, 97),

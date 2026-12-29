@@ -147,6 +147,15 @@ const CHROME_COLOR_KEYS: &[&str] = &[
 
 const CHROME_ALPHA_KEYS: &[&str] = &["bg_hover_alpha", "bg_selection_alpha"];
 
+const CHROME_OPTIONAL_COLOR_KEYS: &[&str] = &[
+    "bg_active",
+    "border_strong",
+    "accent_hover",
+    "accent_active",
+];
+
+const CHROME_OPTIONAL_ALPHA_KEYS: &[&str] = &["bg_active_alpha"];
+
 const SAFETY_COLOR_KEYS: &[&str] = &[
     "outer_halo",
     "cedar_bg",
@@ -2817,9 +2826,11 @@ pub fn parse_brand_tokens(
             if let Some(tbl) = ttables.get(&chrome_sec) {
                 let mut allowed = Vec::from(CHROME_COLOR_KEYS);
                 allowed.extend_from_slice(CHROME_ALPHA_KEYS);
+                allowed.extend_from_slice(CHROME_OPTIONAL_COLOR_KEYS);
+                allowed.extend_from_slice(CHROME_OPTIONAL_ALPHA_KEYS);
                 check_allowed_keys(tfile, &chrome_sec, tbl, &allowed, &mut errors);
             }
-            let chrome = resolve_color_map(
+            let mut chrome = resolve_color_map(
                 tfile,
                 &ttables,
                 &chrome_sec,
@@ -2837,6 +2848,53 @@ pub fn parse_brand_tokens(
                     if let Some(v) = get_float(tfile, &chrome_sec, tbl, k, &mut errors) {
                         chrome_alpha.insert((*k).to_owned(), v);
                     }
+                }
+                for k in CHROME_OPTIONAL_COLOR_KEYS {
+                    if tbl.contains_key(*k)
+                        && let Some((raw, l)) = get_str(tfile, &chrome_sec, tbl, k, &mut errors)
+                    {
+                        let mut visited = HashSet::new();
+                        match resolve_color_ref(
+                            tfile,
+                            &raw,
+                            l,
+                            &anchors_oklch,
+                            &anchors_hex,
+                            &ramps,
+                            &mut visited,
+                        ) {
+                            Ok(rc) => {
+                                chrome.insert((*k).to_owned(), rc);
+                            }
+                            Err(e) => errors.push(e),
+                        }
+                    }
+                }
+                for k in CHROME_OPTIONAL_ALPHA_KEYS {
+                    if tbl.contains_key(*k)
+                        && let Some(v) = get_float(tfile, &chrome_sec, tbl, k, &mut errors)
+                    {
+                        if v.is_finite() && (0.0..=1.0).contains(&v) {
+                            chrome_alpha.insert((*k).to_owned(), v);
+                        } else {
+                            let line = tbl.get(*k).map(TomlVal::line).unwrap_or(1);
+                            errors.push(perr(
+                                tfile,
+                                line,
+                                format!("`{chrome_sec}.{k}` must be in [0.0, 1.0], got {v}"),
+                            ));
+                        }
+                    }
+                }
+                if chrome.contains_key("bg_active") != chrome_alpha.contains_key("bg_active_alpha")
+                {
+                    errors.push(perr(
+                        tfile,
+                        1,
+                        format!(
+                            "{chrome_sec}: `bg_active` and `bg_active_alpha` must be declared together"
+                        ),
+                    ));
                 }
             }
 
@@ -3308,6 +3366,30 @@ fn run_audits(tokens: &BrandTokens) -> Vec<TokenDiagnostic> {
                 t.contrast_floor,
             );
         }
+        for key in ["accent_hover", "accent_active"] {
+            if let Some(col) = t.chrome.get(key) {
+                check_pair(
+                    &mut diags,
+                    slug,
+                    key,
+                    col,
+                    "bg_canvas",
+                    bg_canvas.rgb,
+                    t.graphics_floor,
+                );
+                if let Some(fg) = t.chrome.get("accent_on_primary") {
+                    check_pair(
+                        &mut diags,
+                        slug,
+                        "accent_on_primary",
+                        fg,
+                        key,
+                        col.rgb,
+                        t.contrast_floor,
+                    );
+                }
+            }
+        }
         if let Some(fg) = t.chrome.get("fg_disabled") {
             check_pair(
                 &mut diags,
@@ -3319,7 +3401,7 @@ fn run_audits(tokens: &BrandTokens) -> Vec<TokenDiagnostic> {
                 t.disabled_floor,
             );
         }
-        for key in ["border_subtle", "border_default"] {
+        for key in ["border_subtle", "border_default", "border_strong"] {
             if let Some(border) = t.chrome.get(key) {
                 check_pair(
                     &mut diags,
@@ -3396,7 +3478,7 @@ fn run_audits(tokens: &BrandTokens) -> Vec<TokenDiagnostic> {
             }
         }
 
-        // Alpha-blended hover and selection surfaces
+        // Alpha-blended hover, active, and selection surfaces
         if let (Some(hover), Some(alpha), Some(fg)) = (
             t.chrome.get("bg_hover"),
             t.chrome_alpha.get("bg_hover_alpha"),
@@ -3409,6 +3491,22 @@ fn run_audits(tokens: &BrandTokens) -> Vec<TokenDiagnostic> {
                 "fg_primary",
                 fg,
                 "blend(bg_hover,bg_canvas)",
+                comp,
+                t.contrast_floor,
+            );
+        }
+        if let (Some(active), Some(alpha), Some(fg)) = (
+            t.chrome.get("bg_active"),
+            t.chrome_alpha.get("bg_active_alpha"),
+            t.chrome.get("fg_primary"),
+        ) {
+            let comp = blend_srgb(active.rgb, *alpha, bg_canvas.rgb);
+            check_pair(
+                &mut diags,
+                slug,
+                "fg_primary",
+                fg,
+                "blend(bg_active,bg_canvas)",
                 comp,
                 t.contrast_floor,
             );
