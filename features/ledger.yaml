@@ -3612,6 +3612,30 @@ sources:
     last_checked_ref: null
     last_release_tag: v0.2.0
     last_polled_at: 2026-12-20
+  - slug: eks-node-viewer
+    name: EKS Node Viewer
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE and NOTICE verified)"
+    dossier_path: dossiers/eks-node-viewer/README.md
+    local_checkout: null
+    upstream_repo: awslabs/eks-node-viewer
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: eksctl
+    name: eksctl
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE adds Copyright 2018 Weaveworks / Copyright 2023 The eksctl Authors above ..."
+    dossier_path: dossiers/eksctl/README.md
+    local_checkout: null
+    upstream_repo: eksctl-io/eksctl
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: elasticsearch
     name: Elasticsearch
     track: "Section 10. Database, Schema, Migration & Data-Engineering Agents (Domain B)"
@@ -5900,6 +5924,18 @@ sources:
     dossier_path: dossiers/kagent/README.md
     local_checkout: null
     upstream_repo: kagent-dev/kagent
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: kaito
+    name: KAITO (Kubernetes AI Toolchain Operator)
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified; GitHub API reports NOASSERTION)"
+    dossier_path: dossiers/kaito/README.md
+    local_checkout: null
+    upstream_repo: kaito-project/kaito
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -9192,6 +9228,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: operator-lifecycle-manager
+    name: Operator Lifecycle Manager (OLM v0)
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/operator-lifecycle-manager/README.md
+    local_checkout: null
+    upstream_repo: operator-framework/operator-lifecycle-manager
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: operator-sdk
     name: Operator SDK
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -10032,6 +10080,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: pwru
+    name: pwru
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: Mixed — Apache-2.0 userspace (LICENSE) + GPL-2.0-only OR BSD-2-Clause eBPF kernel code (bpf/kprobe_pwru.c). Zero eBPF...
+    dossier_path: dossiers/pwru/README.md
+    local_checkout: null
+    upstream_repo: cilium/pwru
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: pydantic-ai
     name: Pydantic AI
     track: Section 8B. Rust Agent SDKs & Cross-Language Frameworks
@@ -10413,6 +10473,18 @@ sources:
     local_checkout: null
     upstream_repo: restatedev/restate
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: retina
+    name: Retina
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE verified)"
+    dossier_path: dossiers/retina/README.md
+    local_checkout: null
+    upstream_repo: microsoft/retina
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -11700,6 +11772,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: tanka
+    name: Grafana Tanka
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/tanka/README.md
+    local_checkout: null
+    upstream_repo: grafana/tanka
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: tantivy
     name: Tantivy
     track: "Section 16A. Collaboration, Native VCS/Git 3.0, Indexing & Open Protocols"
@@ -12000,6 +12084,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v0.81.0
     last_polled_at: 2026-12-20
+  - slug: tracee
+    name: Tracee
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Mixed — Apache-2.0 userspace (LICENSE, NOTICE) + GPL-2.0 eBPF kernel program (pkg/ebpf/c/tracee.bpf.c declares SPDX-L..."
+    dossier_path: dossiers/tracee/README.md
+    local_checkout: null
+    upstream_repo: aquasecurity/tracee
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: trae
     name: Trae (ByteDance)
     track: Section 3. Code Editors & Full IDEs
@@ -105233,6 +105329,326 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 8393bf799ea2683d
+  - id: FEAT-EKS-NODE-VIEWER-001
+    kind: feature
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Requests vs. allocatable capacity (README.md, pkg/model)"
+    summary: Visualizes scheduled pod resource requests vs. node allocatable capacity dynamically — explicitly does *not* display actual live pod CPU/memory utilization.
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2b97617d7644b84f
+  - id: FEAT-EKS-NODE-VIEWER-002
+    kind: feature
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Karpenter consolidation UX (v0.6.0+)
+    summary: "Built originally at AWS to demonstrate Karpenter node consolidation, supporting NodeClaim views and karpenter.sh/disruption cordon taint states."
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e8ab4b798b486be3
+  - id: FEAT-EKS-NODE-VIEWER-003
+    kind: feature
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: AWS EC2 & Pricing lookup (pkg/aws)
+    summary: Calls aws-sdk-go-v2/service/ec2 and aws-sdk-go-v2/service/pricing to show estimated hourly node costs when AWS credentials are available.
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6db84230e2bdc75a
+  - id: FEAT-EKS-NODE-VIEWER-004
+    kind: feature
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: BubbleTea terminal rendering (bubbletea v1.3.10)
+    summary: "Renders live progress bars, node statuses, and cost summaries using Charm Bracelet terminal widgets (bubbles, lipgloss)."
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8e703bb66cb6de51
+  - id: FEAT-EKS-NODE-VIEWER-005
+    kind: feature
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Embedded attribution (cmd/eks-node-viewer/main.go)
+    summary: Uses //go:embed ATTRIBUTION.md to expose third-party attributions directly from the binary.
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 172d52a7cf958911
+  - id: FEAT-EKS-NODE-VIEWER-006
+    kind: feature
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Read-only cluster visibility
+    summary: Watches Kubernetes node and pod state via pkg/client without mutating cluster objects.
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fb0c36aa7db59b60
+  - id: FEAT-EKS-NODE-VIEWER-007
+    kind: feature
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh builds its own native Rust TUI (ratatui / srx-tui) and classifies Apache-2.0 EKS Node Viewer strictly as an optional external AWS/Karpenter capacity-visualization Interop...
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L45
+    sharbh_owner: srx-tui
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 855a03cd339468da
+  - id: FEAT-EKS-NODE-VIEWER-008
+    kind: feature
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a clean, zero-agent Apache-2.0 TUI (1,650 stars, 156 forks) for visualizing Karp..."
+    summary: "Offers a clean, zero-agent Apache-2.0 TUI (1,650 stars, 156 forks) for visualizing Karpenter NodeClaim consolidation, karpenter.sh/disruption taints, requests vs. allocatable ca..."
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L195
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0dbe1b85205a01c6
+  - id: FEAT-EKSCTL-001
+    kind: feature
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Declarative CloudFormation cluster provisioning (eksctl create cluster)
+    summary: "Translates CLI flags or YAML ClusterConfig specs into AWS CloudFormation stacks managing VPCs, subnets, control planes, IAM roles, and nodegroups."
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e351f11e0a2ab2fe
+  - id: FEAT-EKSCTL-002
+    kind: feature
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: EKS Auto Mode (v0.195.0+)
+    summary: "Supports managed automation for compute, storage, and networking inside Amazon EKS clusters (userdocs/src/usage/auto-mode.md)."
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8ef45c9cf6bad60d
+  - id: FEAT-EKSCTL-003
+    kind: feature
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: EKS Hybrid Nodes
+    summary: Extends EKS cluster management onto on-premises and edge infrastructure using customer-managed hardware.
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 01186c13983d3a73
+  - id: FEAT-EKSCTL-004
+    kind: feature
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Well-known IAM & Pod Identity policies (v0.233.0–v0.234.0)
+    summary: "Automates IAM Workload Identity pod identity associations (#8938), AWS Load Balancer Controller quota policy permissions (ec2:ValidateSecurityGroupQuotasForInterface, #8929), an..."
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d775f9412f30cb33
+  - id: FEAT-EKSCTL-005
+    kind: feature
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: OS image currency (v0.233.0)
+    summary: Added support for AmazonLinux2027 (#8920) alongside EC2 instance selector integration (amazon-ec2-instance-selector/v3 v3.1.3).
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6ee76c075e0a13f3
+  - id: FEAT-EKSCTL-006
+    kind: feature
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Fast Go toolchain cadence
+    summary: Tracks go 1.27.3 and aws-sdk-go-v2 v1.49.0 with frequent minor releases.
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 815ceb4da096523d
+  - id: FEAT-EKSCTL-007
+    kind: feature
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 eksctl strictly as an optional external AWS EKS provisioning Interop CLI (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31e42faf3617facf
+  - id: FEAT-EKSCTL-008
+    kind: feature
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 Amazon EKS CLI (v0.234.0, 5,221 stars, 1,510 forks) on g..."
+    summary: "Offers the official Apache-2.0 Amazon EKS CLI (v0.234.0, 5,221 stars, 1,510 forks) on go 1.27.3 with EKS Auto Mode, Hybrid Nodes, Pod Identity associations, AmazonLinux2027 supp..."
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L195
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4de6f867a378fd11
   - id: FEAT-ELASTICSEARCH-001
     kind: feature
     source_slug: elasticsearch
@@ -159933,6 +160349,166 @@ items:
     approved_at: 2026-12-20
     decision_note: Deferred optional Interop capability; Sharbh invokes external targets out-of-process.
     fingerprint: 1dcee59cd6f604bb
+  - id: FEAT-KAITO-001
+    kind: feature
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-cloud GPU provisioning (karpenter-provider-azure, karpenter-provider-aws)"
+    summary: Automates GPU node scaling across Azure and AWS using Karpenter APIs (v1.10.x) aligned with model workspace requirements.
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 412c3928aaf4484c
+  - id: FEAT-KAITO-002
+    kind: feature
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "vLLM model serving (README.md, presets/)"
+    summary: Supports running all vLLM-supported models in Kubernetes through declarative presets and workspace CRDs.
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 87e35cd594f7a166
+  - id: FEAT-KAITO-003
+    kind: feature
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: BYO object-storage model weights (v0.13.0)
+    summary: Adds a custom preset for object-storage weights with reference-model hints and asset prefetching across Ray nodes.
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 14235e127a4fff8b
+  - id: FEAT-KAITO-004
+    kind: feature
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Model download hardening (v0.13.1)
+    summary: Pinned modelmirror filelock (#2622) to fix model download failures in concurrent startup paths.
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 52aeb51b06f4ea35
+  - id: FEAT-KAITO-005
+    kind: feature
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Guardrail streaming utilities (kaito-guardrail-core-v0.1.1)
+    summary: Ships shared scanners and SSE/OpenAI streaming utilities as a separate versioned module.
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fcde2bbfba797bbe
+  - id: FEAT-KAITO-006
+    kind: feature
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Flux API integration (fluxcd/helm-controller/api, source-controller/api)"
+    summary: Integrates cleanly with declarative GitOps packaging alongside charts/ and plugins/.
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c3edc3047ce4f5d7
+  - id: FEAT-KAITO-007
+    kind: feature
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh runs local-first Rust inference (mistral.rs / llguidance) and classifies Apache-2.0 KAITO strictly as an optional external Kubernetes LLM-serving Interop operator (ADR-00...
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98db1e78d67106e1
+  - id: FEAT-KAITO-008
+    kind: feature
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a rapidly moving Apache-2.0 Kubernetes AI operator (v0.13.1, 1,057 stars, 215 fo..."
+    summary: "Offers a rapidly moving Apache-2.0 Kubernetes AI operator (v0.13.1, 1,057 stars, 215 forks) supporting all vLLM models, AWS/Azure Karpenter provisioning, BYO object-storage weig..."
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ee008a26dd248e76
   - id: FEAT-KAKU-001
     kind: feature
     source_slug: kaku
@@ -239353,6 +239929,146 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e841a1c0f64a1b95
+  - id: FEAT-OPERATOR-LIFECYCLE-MANAGER-001
+    kind: feature
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: SAT-based dependency resolution (go-air/gini v1.0.4)
+    summary: Computes compatible operator version sets across catalogs using a Boolean satisfiability solver and semantic version constraints (blang/semver/v4).
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 43274781a9b5e612
+  - id: FEAT-OPERATOR-LIFECYCLE-MANAGER-002
+    kind: feature
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Operator installation & upgrade orchestration (pkg/, cmd/)"
+    summary: "Manages operator bundles, CRDs, RBAC, and rolling upgrades inside Kubernetes clusters via declarative subscriptions and catalogs."
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 634e5d7551d9c437
+  - id: FEAT-OPERATOR-LIFECYCLE-MANAGER-003
+    kind: feature
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Vendored Go build (vendor/)
+    summary: Pins dependency versions (go 1.26.5) and ships release tarballs/manifests through goreleaser and install.sh.
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cae5bf256729094f
+  - id: FEAT-OPERATOR-LIFECYCLE-MANAGER-004
+    kind: feature
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Maintenance-mode posture
+    summary: Receives periodic dependency bumps (v0.43.0–v0.46.0) and critical fixes only; zero new architectural features accepted.
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ebd93d6c8cebe892
+  - id: FEAT-OPERATOR-LIFECYCLE-MANAGER-005
+    kind: feature
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Migration target (OLM v1)
+    summary: Upstream recommends evaluating operator-framework/operator-controller for new greenfield deployments to avoid v0 architectural limits.
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8fd9465c6cb582c8
+  - id: FEAT-OPERATOR-LIFECYCLE-MANAGER-006
+    kind: feature
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 OLM v0 strictly as an optional external legacy Kubernetes operator-management Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 992e98cb8269346e
+  - id: FEAT-OPERATOR-LIFECYCLE-MANAGER-007
+    kind: feature
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a battle-tested Apache-2.0 operator lifecycle manager (v0.46.0, 1,865 stars, 591..."
+    summary: "Offers a battle-tested Apache-2.0 operator lifecycle manager (v0.46.0, 1,865 stars, 591 forks, 1 open issue) with SAT-based dependency resolution (go-air/gini), vendored go 1.26..."
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L193
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 51a92a05e81ccb6e
   - id: FEAT-OPERATOR-SDK-001
     kind: feature
     source_slug: operator-sdk
@@ -259793,6 +260509,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 53286f04c650d0e9
+  - id: FEAT-PWRU-001
+    kind: feature
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Kernel packet-path tracing (bpf/kprobe_pwru.c)
+    summary: Attaches eBPF kprobes and kprobe-multi hooks (cilium/ebpf v0.22.0) to follow packets across Linux networking functions and expose where packets are dropped.
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 57c823def824ab7b
+  - id: FEAT-PWRU-002
+    kind: feature
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "pcap/libpcap-style filtering (libpcap/, cloudflare/cbpfc)"
+    summary: Compiles familiar pcap expressions directly into eBPF filter bytecode for low-overhead selective tracing.
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0ce4aa1e3bbf0a51
+  - id: FEAT-PWRU-003
+    kind: feature
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Custom SKB and XDP metadata (v1.0.10)
+    summary: Allows operators to choose exact kernel struct fields via --output-skb-metadata and --output-xdp-metadata (#509).
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 279999b96e368cd6
+  - id: FEAT-PWRU-004
+    kind: feature
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: BPF map operation tracing (v1.0.11)
+    summary: "Supports --filter-track-bpf-helpers --output-bpfmap (#453, #632) to debug XDP/TC eBPF datapath state transitions."
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6a65331f0b22b61b
+  - id: FEAT-PWRU-005
+    kind: feature
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Drop-reason visibility (v1.0.9)
+    summary: Captures sk_skb_reason_drop() codes alongside XDP libpcap filter fixes.
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 65e465fa504adaee
+  - id: FEAT-PWRU-006
+    kind: feature
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Kernel & debugfs requirements
+    summary: "Needs Linux kernel >= 5.3 (>= 5.9 for --output-skb, >= 5.18 for --backend=kprobe-multi) and optional /sys/kernel/debug (debugfs)."
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 28e5c79eb8de31d4
+  - id: FEAT-PWRU-007
+    kind: feature
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies pwru strictly as an optional external Linux kernel networking diagnostics Interop CLI (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 23afc1b2d569c5a5
+  - id: FEAT-PWRU-008
+    kind: feature
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Offers a top-tier Apache-2.0 userspace (BSD-2-Clause option on BPF) kernel packet debug...
+    summary: "Offers a top-tier Apache-2.0 userspace (BSD-2-Clause option on BPF) kernel packet debugger (v1.0.12, 3,872 stars, 233 forks) with libpcap filters, sk_skb_reason_drop(), SKB/XDP ..."
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c4ddf406d705771d
   - id: FEAT-PYDANTIC-AI-001
     kind: feature
     source_slug: pydantic-ai
@@ -268793,6 +269669,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 0ac6eaf4ac4fd94f
+  - id: FEAT-RETINA-001
+    kind: feature
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Cloud-agnostic eBPF observability (controller/, operator/, crd/)"
+    summary: "Collects customizable network health, drop, DNS, and application-connectivity telemetry across Linux and Windows Kubernetes nodes without mandating a specific CNI."
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 981c47bda9bc096e
+  - id: FEAT-RETINA-002
+    kind: feature
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-backend telemetry export
+    summary: "Exports Prometheus metrics, Azure Monitor telemetry, and visualizations for Grafana or Azure Log Analytics."
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d01101b4a89a6d8c
+  - id: FEAT-RETINA-003
+    kind: feature
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Zero-TTL pod series cleanup (v1.3.6)
+    summary: Deletes zero-TTL pod series immediately on pod deletion (#2994) to curb stale Prometheus cardinality.
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 75eb916fbe8ccfa4
+  - id: FEAT-RETINA-004
+    kind: feature
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Packet capture workflows (captureworkload/)
+    summary: "Triggered on demand via kubectl-retina CLI with path-traversal hardening (v1.3.3 validated download host paths against base directory, #2974)."
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4941c06d7971906b
+  - id: FEAT-RETINA-005
+    kind: feature
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Windows Server 2025 & dual-stack (v1.3.4)
+    summary: "Added Windows Server 2025 container builds (#2975), Windows-only endpoints reusing cilium-operator identities (#2957), and dual-stack CiliumEndpoints (#2958)."
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 77a69dbfac98a1d1
+  - id: FEAT-RETINA-006
+    kind: feature
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Error-message hygiene (v1.3.3)
+    summary: Trims URLs from upload errors (#2971) to prevent leaking presigned storage URLs into logs.
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d6524ca88a2ca2e7
+  - id: FEAT-RETINA-007
+    kind: feature
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies MIT Retina strictly as an optional external Kubernetes network observability Interop platform (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e886ee0c18b7d152
+  - id: FEAT-RETINA-008
+    kind: feature
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers an active MIT CNI-agnostic eBPF network observability platform (v1.3.6, 3,201 st..."
+    summary: "Offers an active MIT CNI-agnostic eBPF network observability platform (v1.3.6, 3,201 stars, 318 forks) with Windows Server 2025 support, zero-TTL series pruning, v1.3.5 CVE fixe..."
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a2f09aa3a13c06f6
   - id: FEAT-REX-001
     kind: feature
     source_slug: rex
@@ -301613,6 +302649,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 63de1facbe3ce994
+  - id: FEAT-TANKA-001
+    kind: feature
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Jsonnet configuration model (pkg/, internal/)"
+    summary: "Replaces verbose raw YAML with composable, reusable Jsonnet libraries that evaluate deterministically into Kubernetes manifests."
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: efba99608a4b3bbb
+  - id: FEAT-TANKA-002
+    kind: feature
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Environment diff and apply (tk diff, tk apply, tk show)"
+    summary: "Computes live cluster diffs before mutating resources, reducing blind kubectl apply mistakes."
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f5aa1f399019b42
+  - id: FEAT-TANKA-003
+    kind: feature
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Safer garbage collection (tk prune, v0.40.0)"
+    summary: Skips owner-controlled and explicitly ignored resources (#2225) so pruning does not delete controller-managed child objects.
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 69b0a00627412497
+  - id: FEAT-TANKA-004
+    kind: feature
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Git-backed library sharing
+    summary: Imports reusable Jsonnet packages cleanly across teams and repositories.
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5653d68a1a3eba53
+  - id: FEAT-TANKA-005
+    kind: feature
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Rapid security release automation (release-please)
+    summary: "Shipped four releases in four weeks across 2026-10–2026-11 updating Go 1.27.4, CA certs, and docs lockfiles (undici, zod)."
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1537ba9c280b8f03
+  - id: FEAT-TANKA-006
+    kind: feature
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Governance maturity
+    summary: "Maintains GOVERNANCE.md, ADOPTERS.md, MAINTAINERS.md, and SECURITY.md under Grafana Labs."
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9262c4467541661d
+  - id: FEAT-TANKA-007
+    kind: feature
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Grafana Tanka strictly as an optional external Kubernetes configuration Interop CLI (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f2d9fafbf5f8d940
+  - id: FEAT-TANKA-008
+    kind: feature
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a well-governed Apache-2.0 Jsonnet Kubernetes CLI (v0.40.2, 2,692 stars, 197 for..."
+    summary: "Offers a well-governed Apache-2.0 Jsonnet Kubernetes CLI (v0.40.2, 2,692 stars, 197 forks) with Go 1.27.4 security updates, CA cert refreshes, owner-safe tk prune (v0.40.0), GOV..."
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 25b74b3740d8feab
   - id: FEAT-TANTIVY-001
     kind: feature
     source_slug: tantivy
@@ -307873,6 +309069,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 7a873e0e9c11685f
+  - id: FEAT-TRACEE-001
+    kind: feature
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "eBPF syscall & LSM event capture (pkg/ebpf/c/tracee.bpf.c, embedded-ebpf.go)"
+    summary: Attaches eBPF probes inside Linux kernels to emit factual system-activity events and runtime forensics with minimal app instrumentation.
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 855cf5e9ce093473
+  - id: FEAT-TRACEE-002
+    kind: feature
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Behavioral detectors & signatures (detectors/, signatures/)"
+    summary: Evaluates captured event streams against threat-detection rules to flag suspicious behavioral patterns.
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f28396ca68fc11a2
+  - id: FEAT-TRACEE-003
+    kind: feature
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Embedded LSM capability probe (embedded-lsmsupport.go)
+    summary: Checks Linux Security Module (LSM) BPF availability at startup before enabling LSM hooks.
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b6ab739481b21a3a
+  - id: FEAT-TRACEE-004
+    kind: feature
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Container-aware enrichment (containerd/v2 v2.3.5)
+    summary: Correlates host kernel events with container metadata and Kubernetes workload context.
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fb597bceb014b0fa
+  - id: FEAT-TRACEE-005
+    kind: feature
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "CEL filtering & forwarding (cel-go v0.29.0, fluent-forward-go)"
+    summary: Supports flexible event filtering and structured forwarding to SIEM or log pipelines.
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 10283e7bc7b33ea6
+  - id: FEAT-TRACEE-006
+    kind: feature
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Strict copyleft isolation
+    summary: "Because tracee.bpf.c is GPL-2.0, Sharbh treats Tracee purely as an out-of-process external Linux runtime-security Interop daemon (matching falco and tetragon)."
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d863098d8bf783e8
+  - id: FEAT-TRACEE-007
+    kind: feature
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust (Apache-2.0) and classifies Tracee strictly as an optional external runtime-security Interop daemon (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7a8da2e75776e8c5
+  - id: FEAT-TRACEE-008
+    kind: feature
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a widely adopted Linux eBPF runtime security and forensics daemon (v0.24.1, 4,72..."
+    summary: "Offers a widely adopted Linux eBPF runtime security and forensics daemon (v0.24.1, 4,720 stars, 527 forks) with LSM probes, container metadata enrichment, CEL filtering, Fluent ..."
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L195
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 909c15a04f0afc2c
   - id: FEAT-TRAE-001
     kind: feature
     source_slug: trae
@@ -388433,6 +389789,246 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: a5efeb76d46655eb
+  - id: PAIN-EKS-NODE-VIEWER-001
+    kind: pain-point
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Requests TUI vs. metrics-server / Prometheus
+    summary: "Displays scheduling bin-packing instantly with zero metrics pipeline, but cannot expose actual CPU throttling or memory leaks."
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L102
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bf62b973a0a96e30
+  - id: PAIN-EKS-NODE-VIEWER-002
+    kind: pain-point
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: AWS pricing coupling
+    summary: Cost estimates rely on AWS EC2/Pricing APIs; non-AWS clusters lose cost estimation.
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 79f2ab8f25f2e957
+  - id: PAIN-EKS-NODE-VIEWER-003
+    kind: pain-point
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. native Rust TUI
+    summary: Sharbh keeps its own pure-Rust terminal UX and leaves eks-node-viewer strictly external (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 467b7e24ffea115b
+  - id: PAIN-EKS-NODE-VIEWER-004
+    kind: pain-point
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Letting release tags fall ~20 months behind main security dependency updates.
+    summary: Letting release tags fall ~20 months behind main security dependency updates.
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L205
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1ba0e1bb4f4f9b70
+  - id: PAIN-EKS-NODE-VIEWER-005
+    kind: pain-point
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Omitting clear UI labeling between scheduled requests and measured runtime usage.
+    summary: Omitting clear UI labeling between scheduled requests and measured runtime usage.
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f487f70a6479813c
+  - id: PAIN-EKS-NODE-VIEWER-006
+    kind: pain-point
+    source_slug: eks-node-viewer
+    source_name: EKS Node Viewer
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing root SECURITY.md disclosure policy.
+    summary: Missing root SECURITY.md disclosure policy.
+    origin: dossier
+    origin_ref: dossiers/eks-node-viewer/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9239aba1aa584b47
+  - id: PAIN-EKSCTL-001
+    kind: pain-point
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: CloudFormation wrapper vs. Terraform/OpenTofu
+    summary: "eksctl accelerates EKS bootstrapping with strong AWS-maintained defaults, while Terraform/OpenTofu handle multi-cloud state and cross-service dependency graphs better."
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L102
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2c9ae374825c46a
+  - id: PAIN-EKSCTL-002
+    kind: pain-point
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: AWS EKS lock-in
+    summary: "Targets Amazon EKS exclusively; cannot manage GKE, AKS, or bare-metal clusters."
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 016f0f4b9e63975a
+  - id: PAIN-EKSCTL-003
+    kind: pain-point
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: af1f1e33074457f1
+  - id: PAIN-EKSCTL-004
+    kind: pain-point
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Requiring permanent broad admin IAM keys on developer workstations.
+    summary: Requiring permanent broad admin IAM keys on developer workstations.
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L205
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8bea9785e9f0d87d
+  - id: PAIN-EKSCTL-005
+    kind: pain-point
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Coupling cloud-provider CloudFormation logic inside Sharbh's pure-Rust core runtime."
+    summary: "Coupling cloud-provider CloudFormation logic inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5a9b74ba7fa5a28b
+  - id: PAIN-EKSCTL-006
+    kind: pain-point
+    source_slug: eksctl
+    source_name: eksctl
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Carrying stale tap references (weaveworks/homebrew-tap) past upstream deprecation.
+    summary: Carrying stale tap references (weaveworks/homebrew-tap) past upstream deprecation.
+    origin: dossier
+    origin_ref: dossiers/eksctl/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2dd7cafccbeb0b20
   - id: PAIN-ELASTICSEARCH-001
     kind: pain-point
     source_slug: elasticsearch
@@ -417653,6 +419249,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: f588a5a9ffe7e837
+  - id: PAIN-KAITO-001
+    kind: pain-point
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: KAITO vs. standalone vLLM / local mistral.rs
+    summary: "KAITO automates Kubernetes GPU node provisioning and Ray prefetching for cluster-scale inference, whereas Sharbh's local pure-Rust inference avoids cloud GPU orchestration overh..."
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 348980b1d441d56d
+  - id: PAIN-KAITO-002
+    kind: pain-point
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Multi-component stack
+    summary: "Combines Go operator controllers, Python/vLLM runtime (pyproject.toml), and Karpenter cloud providers."
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c197c7f6d47d962a
+  - id: PAIN-KAITO-003
+    kind: pain-point
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2c174213e7221fdd
+  - id: PAIN-KAITO-004
+    kind: pain-point
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Requiring Python/vLLM and multi-cloud Karpenter controllers for simple local developer ...
+    summary: Requiring Python/vLLM and multi-cloud Karpenter controllers for simple local developer inference.
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1b2bd5dfe66fc707
+  - id: PAIN-KAITO-005
+    kind: pain-point
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Loading unpinned external model weights without digest verification.
+    summary: Loading unpinned external model weights without digest verification.
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: edcc77213f50dbcb
+  - id: PAIN-KAITO-006
+    kind: pain-point
+    source_slug: kaito
+    source_name: KAITO (Kubernetes AI Toolchain Operator)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing unrestricted GPU autoscaling without hard budget ceilings.
+    summary: Allowing unrestricted GPU autoscaling without hard budget ceilings.
+    origin: dossier
+    origin_ref: dossiers/kaito/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 18fe820e67a67661
   - id: PAIN-KAKU-001
     kind: pain-point
     source_slug: kaku
@@ -459893,6 +461609,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 9bce5a853b9f4e24
+  - id: PAIN-OPERATOR-LIFECYCLE-MANAGER-001
+    kind: pain-point
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: SAT resolver vs. Helm/GitOps
+    summary: "Automated dependency resolution simplifies multi-operator upgrades on OpenShift/Kubernetes, but adds opaque failure states compared to explicit Helm or GitOps manifests."
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L100
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 93e1f0bcf19563d0
+  - id: PAIN-OPERATOR-LIFECYCLE-MANAGER-002
+    kind: pain-point
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Maintenance mode (v0) vs. OLM v1
+    summary: Upstream itself directs future architectural work to operator-framework/operator-controller.
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L101
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 680c39314e156c23
+  - id: PAIN-OPERATOR-LIFECYCLE-MANAGER-003
+    kind: pain-point
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L102
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e563b8aa71db9332
+  - id: PAIN-OPERATOR-LIFECYCLE-MANAGER-004
+    kind: pain-point
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Adopting a maintenance-mode controller as the foundation for greenfield clusters.
+    summary: Adopting a maintenance-mode controller as the foundation for greenfield clusters.
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L203
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 389d902cc9035167
+  - id: PAIN-OPERATOR-LIFECYCLE-MANAGER-005
+    kind: pain-point
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing untrusted catalogs to trigger automatic cluster-admin CRD/RBAC mutations.
+    summary: Allowing untrusted catalogs to trigger automatic cluster-admin CRD/RBAC mutations.
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L204
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8d566bfb8696d3de
+  - id: PAIN-OPERATOR-LIFECYCLE-MANAGER-006
+    kind: pain-point
+    source_slug: operator-lifecycle-manager
+    source_name: Operator Lifecycle Manager (OLM v0)
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing root SECURITY.md disclosure policy.
+    summary: Missing root SECURITY.md disclosure policy.
+    origin: dossier
+    origin_ref: dossiers/operator-lifecycle-manager/README.md#L205
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 01dd64bad2551189
   - id: PAIN-OPERATOR-SDK-001
     kind: pain-point
     source_slug: operator-sdk
@@ -471513,6 +473349,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 49f534eaa697b277
+  - id: PAIN-PWRU-001
+    kind: pain-point
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: pwru vs. Retina vs. tcpdump
+    summary: tcpdump captures payloads at interfaces while pwru reveals exact kernel drop functions; retina runs continuously as a fleet-wide observability DaemonSet.
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 560fbb4a670e135a
+  - id: PAIN-PWRU-002
+    kind: pain-point
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: On-demand CLI vs. always-on daemon
+    summary: "Zero idle cost when not running, but lacks historical dashboards or Prometheus alerting."
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9358442ea3d0e13f
+  - id: PAIN-PWRU-003
+    kind: pain-point
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7d86672bd980f147
+  - id: PAIN-PWRU-004
+    kind: pain-point
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Requiring permanent debugfs mounts or privileged debug pods on production nodes.
+    summary: Requiring permanent debugfs mounts or privileged debug pods on production nodes.
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: f785245b51b6de74
+  - id: PAIN-PWRU-005
+    kind: pain-point
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Missing root SECURITY.md disclosure policy.
+    summary: Missing root SECURITY.md disclosure policy.
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ec192f53a9540d98
+  - id: PAIN-PWRU-006
+    kind: pain-point
+    source_slug: pwru
+    source_name: pwru
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding kernel eBPF C programs inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding kernel eBPF C programs inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/pwru/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cf1c3347c2ab2d1d
   - id: PAIN-PYDANTIC-AI-001
     kind: pain-point
     source_slug: pydantic-ai
@@ -476033,6 +477989,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 210c030930ec8fd2
+  - id: PAIN-RETINA-001
+    kind: pain-point
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Retina vs. Cilium Hubble vs. pwru
+    summary: "Retina works across arbitrary CNIs and Windows nodes, whereas Hubble couples to Cilium and pwru serves ad-hoc Linux kernel drop debugging."
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 50a7ff300996cf41
+  - id: PAIN-RETINA-002
+    kind: pain-point
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Fleet DaemonSet cost
+    summary: Continuous observability consumes per-node CPU/RAM and TSDB series storage even with v1.3.6 zero-TTL deletion.
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3b8ac2df0141a2ee
+  - id: PAIN-RETINA-003
+    kind: pain-point
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e496f7dad1f8417e
+  - id: PAIN-RETINA-004
+    kind: pain-point
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Carrying privileged DaemonSet capture machinery inside an ADE core runtime.
+    summary: Carrying privileged DaemonSet capture machinery inside an ADE core runtime.
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9c69d24b0410daf5
+  - id: PAIN-RETINA-005
+    kind: pain-point
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Retaining stale zero-TTL pod series after workloads terminate.
+    summary: Retaining stale zero-TTL pod series after workloads terminate.
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b106c1f03e71fa86
+  - id: PAIN-RETINA-006
+    kind: pain-point
+    source_slug: retina
+    source_name: Retina
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Logging raw presigned upload URLs inside error traces.
+    summary: Logging raw presigned upload URLs inside error traces.
+    origin: dossier
+    origin_ref: dossiers/retina/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4f7516dd24cdf092
   - id: PAIN-REX-001
     kind: pain-point
     source_slug: rex
@@ -493933,6 +496009,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: b77df409527a7aed
+  - id: PAIN-TANKA-001
+    kind: pain-point
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Tanka (Jsonnet) vs. Helm vs. Kustomize
+    summary: "Jsonnet offers typed-feeling functional composition and clean tk diff UX, whereas Helm dominates third-party chart distribution and Kustomize integrates directly into kubectl."
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d23d69219d9ce1aa
+  - id: PAIN-TANKA-002
+    kind: pain-point
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Imperative CLI vs. GitOps controller
+    summary: tk runs client-side or in CI; clusters wanting continuous reconciliation pair it with Argo CD or Flux plugins.
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 38b0783be01fc01e
+  - id: PAIN-TANKA-003
+    kind: pain-point
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d0c584e5e7589b76
+  - id: PAIN-TANKA-004
+    kind: pain-point
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Allowing destructive prune operations without skipping owner-controlled objects.
+    summary: Allowing destructive prune operations without skipping owner-controlled objects.
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 386dc8fcb5162640
+  - id: PAIN-TANKA-005
+    kind: pain-point
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Printing plaintext Secret values inside rendered manifest diffs.
+    summary: Printing plaintext Secret values inside rendered manifest diffs.
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6045f9dfc427d397
+  - id: PAIN-TANKA-006
+    kind: pain-point
+    source_slug: tanka
+    source_name: Grafana Tanka
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding external Jsonnet runtimes inside Sharbh's pure-Rust core."
+    summary: "Embedding external Jsonnet runtimes inside Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/tanka/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3ae145e472e2555f
   - id: PAIN-TANTIVY-001
     kind: pain-point
     source_slug: tantivy
@@ -497373,6 +499569,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 126781c4a42a596b
+  - id: PAIN-TRACEE-001
+    kind: pain-point
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Tracee vs. Falco vs. Tetragon
+    summary: "Tracee focuses strongly on Linux forensics and syscall/signature tracing, while Falco (CNCF Graduated) has a broader rule ecosystem and Tetragon emphasizes inline eBPF enforcement."
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L102
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 068b352485d14429
+  - id: PAIN-TRACEE-002
+    kind: pain-point
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Linux-only eBPF scope
+    summary: Requires modern Linux kernels; macOS/Windows hosts cannot run native eBPF probes.
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 01e635069d47ce4b
+  - id: PAIN-TRACEE-003
+    kind: pain-point
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust Apache-2.0 core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 72e1735eb95c962b
+  - id: PAIN-TRACEE-004
+    kind: pain-point
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Mixing GPL-2.0 kernel source files inside an Apache-2.0 repository without unmistakable...
+    summary: Mixing GPL-2.0 kernel source files inside an Apache-2.0 repository without unmistakable top-level license flags.
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L205
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 60b0f28ad8cd084d
+  - id: PAIN-TRACEE-005
+    kind: pain-point
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Leaving tagged releases ~13 months behind active repository pushes.
+    summary: Leaving tagged releases ~13 months behind active repository pushes.
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 40999c8d8b7214c1
+  - id: PAIN-TRACEE-006
+    kind: pain-point
+    source_slug: tracee
+    source_name: Tracee
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Running privileged kernel tracers inside an ADE's core runtime process."
+    summary: "Running privileged kernel tracers inside an ADE's core runtime process."
+    origin: dossier
+    origin_ref: dossiers/tracee/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 369c32e38f4020bf
   - id: PAIN-TRAE-001
     kind: pain-point
     source_slug: trae

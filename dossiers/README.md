@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1101 (7 manual source-level audits + 1094 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 641 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1109 (7 manual source-level audits + 1102 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 649 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1312,3 +1312,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | DRA Driver for NVIDIA GPUs | [dra-driver-nvidia-gpu](./dra-driver-nvidia-gpu/README.md) | Open-source, **Apache-2.0** *(Kubernetes 1.32+ DRA driver for GPUs and ComputeDomains)* | **Interop** |
 | Avalanche | [avalanche](./avalanche/README.md) | Open-source, **Apache-2.0** *(Prometheus/OpenMetrics load-testing series generator)* | **Interop** |
 | Amazon ECS Exporter | [ecs-exporter](./ecs-exporter/README.md) | Open-source, **Apache-2.0** *(Prometheus sidecar exporter for Amazon ECS)* | **Interop** |
+| eksctl | [eksctl](./eksctl/README.md) | Open-source, **Apache-2.0** *(Official CLI for Amazon EKS)* | **Interop** |
+| Tracee | [tracee](./tracee/README.md) | Open-source, **Apache-2.0** userspace + **GPL-2.0** eBPF *(Linux runtime security and forensics)* | **Interop** |
+| pwru | [pwru](./pwru/README.md) | Open-source, **Apache-2.0** userspace + **GPL-2.0-only OR BSD-2-Clause** eBPF *(Linux kernel packet debugger)* | **Interop** |
+| Retina | [retina](./retina/README.md) | Open-source, **MIT** *(Cloud-agnostic eBPF Kubernetes network observability)* | **Interop** |
+| Grafana Tanka | [tanka](./tanka/README.md) | Open-source, **Apache-2.0** *(Jsonnet-based Kubernetes configuration CLI)* | **Interop** |
+| Operator Lifecycle Manager (OLM v0) | [operator-lifecycle-manager](./operator-lifecycle-manager/README.md) | Open-source, **Apache-2.0** *(Kubernetes operator manager, maintenance mode)* | **Interop** |
+| EKS Node Viewer | [eks-node-viewer](./eks-node-viewer/README.md) | Open-source, **Apache-2.0** *(TUI for EKS/Karpenter requests vs. allocatable capacity)* | **Interop** |
+| KAITO | [kaito](./kaito/README.md) | Open-source, **Apache-2.0** *(Kubernetes AI Toolchain Operator for vLLM)* | **Interop** |
