@@ -26,6 +26,8 @@ pub mod catalog_batch10;
 pub mod catalog_batch10_composites;
 pub mod catalog_batch11;
 pub mod catalog_batch11_composites;
+pub mod catalog_batch12;
+pub mod catalog_batch12_composites;
 pub mod components;
 pub mod composites;
 pub mod controls;
@@ -179,6 +181,15 @@ pub use catalog_batch11_composites::{
     JsonTreeInspectorModel, JsonTreeNode, JsonValueKind, MAX_JSON_DEPTH, MAX_JSON_NODES,
     MAX_JSON_TEXT_BYTES, MAX_TRANSFER_ITEMS, MAX_TRANSFER_LABEL_BYTES, TransferItem,
     TransferListModel, TransferSide,
+};
+pub use catalog_batch12::{
+    BentoCard, BentoGridModel, GaugeMetric, GaugeTone, MAX_BENTO_CARDS, MAX_BENTO_TEXT_BYTES,
+    MAX_GAUGE_METRICS, MAX_GAUGE_TEXT_BYTES, RadialGaugeStripModel,
+};
+pub use catalog_batch12_composites::{
+    ComparisonMatrixModel, ComparisonMode, ComparisonRow, CtaBadge, IslandCtaCardModel,
+    MAX_COMPARE_ROWS, MAX_COMPARE_TEXT_BYTES, MAX_CTA_BADGES, MAX_CTA_TEXT_BYTES,
+    MAX_PIPELINE_STAGES, MAX_STAGE_TEXT_BYTES, PipelineFlowDiagramModel, PipelineStage,
 };
 pub use components::{
     APPROVAL_ESC_HINT, DRAG_DEADZONE_PX, EscOutcome, EscPrecedence, FocusModality, LocalEditGuard,

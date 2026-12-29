@@ -720,6 +720,37 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let bento = srx_kit::BentoGridModel::new(
+                            59,
+                            "Editor Architecture",
+                            vec![
+                                srx_kit::BentoCard::new(
+                                    1,
+                                    6,
+                                    "Zero-JS",
+                                    "Pure Rust Core",
+                                    "0 unsafe blocks in srx-kit.",
+                                    srx_kit::GaugeTone::Ok,
+                                )
+                                .with_foot("78/78 parity"),
+                                srx_kit::BentoCard::new(
+                                    2,
+                                    6,
+                                    "Isolated",
+                                    "Clean-Room Models",
+                                    "Zero Cargo edges into ./prangri/.",
+                                    srx_kit::GaugeTone::Info,
+                                )
+                                .with_foot("K-INV-15"),
+                            ],
+                        );
+                        crate::gpui::widgets::render_bento_grid_div(
+                            "editor-feature-bento",
+                            &bento,
+                            &ctrl_style,
+                        )
+                    }))
                     .into_any_element()
             }
             SettingsSection::Agent => div()
@@ -1577,6 +1608,26 @@ pub fn render_settings(
                         "agent-policy-brief",
                         &brief,
                         4,
+                        &ctrl_style,
+                    )
+                }))
+                .child(div().text_xs().min_w_0().w_full().child({
+                    let cta = srx_kit::IslandCtaCardModel::new(
+                        61,
+                        "Sharbh Trinity",
+                        "Review Agent Autonomy Policy",
+                        "All destructive actions stay behind explicit approval gates.",
+                        "Open Trust Docs",
+                        "https://sharbh.dev/docs/trust",
+                    )
+                    .with_secondary("View Report", "#report")
+                    .with_badges(vec![
+                        srx_kit::CtaBadge::new("Apache-2.0", srx_kit::GaugeTone::Ok),
+                        srx_kit::CtaBadge::new("DCO 1.1", srx_kit::GaugeTone::Accent),
+                    ]);
+                    crate::gpui::widgets::render_island_cta_card_div(
+                        "agent-island-cta",
+                        &cta,
                         &ctrl_style,
                     )
                 }))
@@ -2703,6 +2754,40 @@ pub fn render_settings(
                         )
                     }))
                     .child(div().text_xs().min_w_0().w_full().child({
+                        let flow = srx_kit::PipelineFlowDiagramModel::new(
+                            62,
+                            "Dispatch Pipeline",
+                            vec![
+                                srx_kit::PipelineStage::new(
+                                    1,
+                                    "01",
+                                    "Key Event",
+                                    "Raw chord",
+                                    srx_kit::GaugeTone::Info,
+                                ),
+                                srx_kit::PipelineStage::new(
+                                    2,
+                                    "02",
+                                    "Resolver",
+                                    "Context match",
+                                    srx_kit::GaugeTone::Accent,
+                                ),
+                                srx_kit::PipelineStage::new(
+                                    3,
+                                    "03",
+                                    "Action",
+                                    "Safe dispatch",
+                                    srx_kit::GaugeTone::Ok,
+                                ),
+                            ],
+                        );
+                        crate::gpui::widgets::render_pipeline_flow_diagram_div(
+                            "keybindings-dispatch-flow",
+                            &flow,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
                         let entries: Vec<srx_kit::ShortcutEntry> = kb
                             .rows()
                             .iter()
@@ -3465,6 +3550,35 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let strip = srx_kit::RadialGaugeStripModel::new(
+                            58,
+                            "Runtime Health Strip",
+                            vec![
+                                srx_kit::GaugeMetric::new(
+                                    1,
+                                    "0 Hz",
+                                    "Idle Draw",
+                                    "Dormant",
+                                    100,
+                                    srx_kit::GaugeTone::Ok,
+                                ),
+                                srx_kit::GaugeMetric::new(
+                                    2,
+                                    "78/78",
+                                    "Catalog",
+                                    "Full parity",
+                                    100,
+                                    srx_kit::GaugeTone::Accent,
+                                ),
+                            ],
+                        );
+                        crate::gpui::widgets::render_radial_gauge_strip_div(
+                            "diagnostics-radial-strip",
+                            &strip,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(
                         div()
                             .flex()
@@ -3692,6 +3806,30 @@ pub fn render_settings(
                             "report-audit-timeline",
                             &feed,
                             4,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let matrix = srx_kit::ComparisonMatrixModel::new(
+                            60,
+                            "Runtime Comparison",
+                            "WebView",
+                            "Prangri",
+                            vec![srx_kit::ComparisonRow::new(
+                                1,
+                                "Idle Rate",
+                                "60 Hz",
+                                25,
+                                "0 Hz",
+                                100,
+                                "-100%",
+                                srx_kit::GaugeTone::Ok,
+                            )],
+                        )
+                        .with_evidence("Evidence", "Dormant idle emits zero Band 2 ops.");
+                        crate::gpui::widgets::render_comparison_matrix_div(
+                            "report-runtime-matrix",
+                            &matrix,
                             &ctrl_style,
                         )
                     }))

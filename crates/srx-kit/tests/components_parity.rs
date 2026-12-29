@@ -1395,3 +1395,86 @@ fn m3b_batch11_copy_slider_link_json_and_transfer() {
     let mut dis = list.with_disabled(true);
     assert_eq!(dis.transfer_active(), None);
 }
+
+#[test]
+fn m3b_batch12_radial_bento_compare_cta_and_pipeline() {
+    use srx_kit::{
+        BentoCard, BentoGridModel, ComparisonMatrixModel, ComparisonMode, ComparisonRow, CtaBadge,
+        GaugeMetric, GaugeTone, IslandCtaCardModel, MAX_BENTO_CARDS, MAX_CTA_BADGES,
+        MAX_GAUGE_METRICS, MAX_PIPELINE_STAGES, PipelineFlowDiagramModel, PipelineStage,
+        RadialGaugeStripModel,
+    };
+
+    // RadialGaugeStrip: cap, pct clamp, scrub, tone tag.
+    let metrics: Vec<GaugeMetric> = (0..(MAX_GAUGE_METRICS + 3))
+        .map(|i| GaugeMetric::new(i as u64, "99%\x07", "CPU", "OK", 150, GaugeTone::Ok))
+        .collect();
+    let strip = RadialGaugeStripModel::new(95, "Health\x1b[31m", metrics);
+    assert_eq!(strip.metrics().len(), MAX_GAUGE_METRICS);
+    assert_eq!(strip.metrics()[0].pct, 100);
+    assert_eq!(strip.metrics()[0].value, "99%");
+    assert_eq!(strip.metrics()[0].tone.tag(), "[OK]");
+
+    // BentoGrid: span normalize, href validation, move_active.
+    let mut cards: Vec<BentoCard> = (0..(MAX_BENTO_CARDS + 2))
+        .map(|i| {
+            BentoCard::new(i as u64, 5, "E", "T", "B", GaugeTone::Info)
+                .with_foot("F")
+                .with_href("javascript:alert(1)")
+        })
+        .collect();
+    cards[0].href = Some("/safe".to_owned());
+    let mut bento = BentoGridModel::new(96, "Grid", cards);
+    assert_eq!(bento.cards().len(), MAX_BENTO_CARDS);
+    assert_eq!(bento.cards()[0].span, 6);
+    assert_eq!(bento.cards()[0].href.as_deref(), Some("/safe"));
+    assert_eq!(bento.cards()[1].href, None);
+    assert!(bento.move_active(1));
+    assert_eq!(bento.active_index(), 1);
+
+    // ComparisonMatrix: mode toggle, evidence toggle, pct clamp.
+    let mut matrix = ComparisonMatrixModel::new(
+        97,
+        "Matrix",
+        "Base",
+        "Native",
+        vec![ComparisonRow::new(
+            1,
+            "Idle",
+            "60Hz",
+            120,
+            "0Hz",
+            100,
+            "-100%",
+            GaugeTone::Ok,
+        )],
+    )
+    .with_evidence("Notes", "Verified");
+    assert_eq!(matrix.rows()[0].baseline_pct, 100);
+    matrix.set_mode(ComparisonMode::Native);
+    assert_eq!(matrix.mode(), ComparisonMode::Native);
+    assert!(matrix.toggle_evidence());
+    assert!(matrix.is_evidence_open());
+
+    // IslandCtaCard: href allowlist, badge cap, action slot clamp.
+    let badges: Vec<CtaBadge> = (0..(MAX_CTA_BADGES + 2))
+        .map(|i| CtaBadge::new(format!("B{i}"), GaugeTone::Accent))
+        .collect();
+    let mut cta = IslandCtaCardModel::new(98, "Ey", "Ti", "Bo", "Go", "javascript:bad")
+        .with_secondary("Docs", "https://sharbh.dev/docs")
+        .with_badges(badges);
+    assert_eq!(cta.primary_href(), None);
+    assert_eq!(cta.secondary_href(), Some("https://sharbh.dev/docs"));
+    assert_eq!(cta.badges().len(), MAX_CTA_BADGES);
+    cta.set_active_action(9);
+    assert_eq!(cta.active_action(), 1);
+
+    // PipelineFlowDiagram: stage cap, navigation bounds.
+    let stages: Vec<PipelineStage> = (0..(MAX_PIPELINE_STAGES + 2))
+        .map(|i| PipelineStage::new(i as u64, "01", "Stage", "Sub", GaugeTone::Warn))
+        .collect();
+    let mut flow = PipelineFlowDiagramModel::new(99, "Pipe", stages);
+    assert_eq!(flow.stages().len(), MAX_PIPELINE_STAGES);
+    assert!(flow.move_active(10));
+    assert_eq!(flow.active_index(), MAX_PIPELINE_STAGES - 1);
+}

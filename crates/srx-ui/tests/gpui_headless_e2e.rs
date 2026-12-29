@@ -5536,7 +5536,10 @@ fn wave20_models_picker_favorites_and_16_slash_routing_headless_e2e() {
         let orig_model = v.oc.selected_model.clone();
         let orig_mode = v.oc.agent_mode.clone();
         assert!(!v.oc_select_model("openai/gpt-5".to_owned()));
-        assert!(v.oc_toggle_favorite_model("openai/gpt-5".to_owned()).is_none());
+        assert!(
+            v.oc_toggle_favorite_model("openai/gpt-5".to_owned())
+                .is_none()
+        );
         assert!(!v.oc_set_agent_mode("Plan"));
         assert_eq!(v.oc.selected_model, orig_model);
         assert_eq!(v.oc.agent_mode, orig_mode);
@@ -5643,4 +5646,107 @@ fn prangri_m3b_batch11_presenters_render_in_settings() {
     );
     assert_non_zero_bounds(shuttle, "transfer-list:plugins-capability-shuttle");
     assert_horiz_contained(shuttle, card, "transfer-list:plugins-capability-shuttle");
+}
+
+#[test]
+fn prangri_m3b_batch12_presenters_render_in_settings() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+    let assert_horiz_contained = |inner: Bounds<Pixels>, outer: Bounds<Pixels>, label: &str| {
+        let inner_right = inner.origin.x + inner.size.width;
+        let outer_right = outer.origin.x + outer.size.width;
+        assert!(
+            inner.origin.x + eps >= outer.origin.x && inner_right <= outer_right + eps,
+            "{label} must fit horizontally within settings-card (eps={eps:?}): inner={inner:?} outer={outer:?}"
+        );
+    };
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    // Diagnostics: RadialGaugeStrip
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card diagnostics",
+    );
+    let strip = must_some(
+        vcx.debug_bounds("radial-gauge-strip:diagnostics-radial-strip"),
+        "radial-gauge-strip:diagnostics-radial-strip",
+    );
+    assert_non_zero_bounds(strip, "radial-gauge-strip:diagnostics-radial-strip");
+    assert_horiz_contained(strip, card, "radial-gauge-strip:diagnostics-radial-strip");
+
+    // Editor: BentoGrid
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Editor);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card editor");
+    let bento = must_some(
+        vcx.debug_bounds("bento-grid:editor-feature-bento"),
+        "bento-grid:editor-feature-bento",
+    );
+    assert_non_zero_bounds(bento, "bento-grid:editor-feature-bento");
+    assert_horiz_contained(bento, card, "bento-grid:editor-feature-bento");
+
+    // Report: ComparisonMatrix
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Report);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card report");
+    let matrix = must_some(
+        vcx.debug_bounds("comparison-matrix:report-runtime-matrix"),
+        "comparison-matrix:report-runtime-matrix",
+    );
+    assert_non_zero_bounds(matrix, "comparison-matrix:report-runtime-matrix");
+    assert_horiz_contained(matrix, card, "comparison-matrix:report-runtime-matrix");
+
+    // Agent: IslandCtaCard
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Agent);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card agent");
+    let cta = must_some(
+        vcx.debug_bounds("island-cta-card:agent-island-cta"),
+        "island-cta-card:agent-island-cta",
+    );
+    assert_non_zero_bounds(cta, "island-cta-card:agent-island-cta");
+    assert_horiz_contained(cta, card, "island-cta-card:agent-island-cta");
+
+    // Keybindings: PipelineFlowDiagram
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Keybindings);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card keybindings",
+    );
+    let flow = must_some(
+        vcx.debug_bounds("pipeline-flow-diagram:keybindings-dispatch-flow"),
+        "pipeline-flow-diagram:keybindings-dispatch-flow",
+    );
+    assert_non_zero_bounds(flow, "pipeline-flow-diagram:keybindings-dispatch-flow");
+    assert_horiz_contained(
+        flow,
+        card,
+        "pipeline-flow-diagram:keybindings-dispatch-flow",
+    );
 }

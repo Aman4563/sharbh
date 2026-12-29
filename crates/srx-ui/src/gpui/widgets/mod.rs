@@ -11,6 +11,7 @@ pub mod catalog_batch8;
 pub mod catalog_batch9;
 pub mod catalog_batch10;
 pub mod catalog_batch11;
+pub mod catalog_batch12;
 pub mod composites;
 pub mod controls;
 pub mod input;
@@ -69,6 +70,12 @@ pub use catalog_batch11::{
     render_copyable_code_chip, render_copyable_code_chip_div, render_dual_range_slider,
     render_dual_range_slider_div, render_json_tree_inspector, render_json_tree_inspector_div,
     render_link_button, render_link_button_div, render_transfer_list, render_transfer_list_div,
+};
+pub use catalog_batch12::{
+    render_bento_grid, render_bento_grid_div, render_comparison_matrix,
+    render_comparison_matrix_div, render_island_cta_card, render_island_cta_card_div,
+    render_pipeline_flow_diagram, render_pipeline_flow_diagram_div, render_radial_gauge_strip,
+    render_radial_gauge_strip_div,
 };
 pub use composites::{
     render_select, render_status_toast_bar, render_theme_picker, render_theme_picker_div,

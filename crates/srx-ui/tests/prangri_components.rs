@@ -596,4 +596,66 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
         vec![TransferItem::new(2, "b")],
     );
     let _ = render_transfer_list("test-transfer", &shuttle, 4, &style);
+
+    use srx_kit::{
+        BentoCard, BentoGridModel, ComparisonMatrixModel, ComparisonRow, CtaBadge, GaugeMetric,
+        GaugeTone, IslandCtaCardModel, PipelineFlowDiagramModel, PipelineStage,
+        RadialGaugeStripModel,
+    };
+    use srx_ui::gpui::widgets::{
+        render_bento_grid, render_comparison_matrix, render_island_cta_card,
+        render_pipeline_flow_diagram, render_radial_gauge_strip,
+    };
+
+    let strip = RadialGaugeStripModel::new(
+        63,
+        "Health",
+        vec![GaugeMetric::new(
+            1,
+            "0 Hz",
+            "Idle",
+            "OK",
+            100,
+            GaugeTone::Ok,
+        )],
+    );
+    let _ = render_radial_gauge_strip("test-radial", &strip, &style);
+
+    let bento = BentoGridModel::new(
+        64,
+        "Bento",
+        vec![BentoCard::new(1, 6, "E", "T", "B", GaugeTone::Info).with_foot("F")],
+    );
+    let _ = render_bento_grid("test-bento", &bento, &style);
+
+    let matrix = ComparisonMatrixModel::new(
+        65,
+        "Cmp",
+        "A",
+        "B",
+        vec![ComparisonRow::new(
+            1,
+            "M",
+            "1",
+            20,
+            "0",
+            100,
+            "-1",
+            GaugeTone::Ok,
+        )],
+    )
+    .with_evidence("E", "Body");
+    let _ = render_comparison_matrix("test-matrix", &matrix, &style);
+
+    let cta = IslandCtaCardModel::new(66, "Ey", "Ti", "Bo", "Go", "https://sharbh.dev")
+        .with_secondary("Sec", "#top")
+        .with_badges(vec![CtaBadge::new("Apache-2.0", GaugeTone::Ok)]);
+    let _ = render_island_cta_card("test-cta", &cta, &style);
+
+    let flow = PipelineFlowDiagramModel::new(
+        67,
+        "Pipe",
+        vec![PipelineStage::new(1, "01", "In", "Key", GaugeTone::Accent)],
+    );
+    let _ = render_pipeline_flow_diagram("test-pipe", &flow, &style);
 }
