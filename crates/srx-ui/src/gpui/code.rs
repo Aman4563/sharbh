@@ -564,6 +564,46 @@ pub fn render_code_pane(
                                 })
                                 .child(if wrap_enabled { "Wrap" } else { "NoWrap" }),
                         )
+                        .child({
+                            let ruler_label = if view.rulers.is_empty() {
+                                "R:off".to_owned()
+                            } else {
+                                format!(
+                                    "R:{}",
+                                    view.rulers
+                                        .iter()
+                                        .map(u16::to_string)
+                                        .collect::<Vec<_>>()
+                                        .join(",")
+                                )
+                            };
+                            let has_ruler = !view.rulers.is_empty();
+                            div()
+                                .id("code-btn-ruler")
+                                .px_2()
+                                .py_1()
+                                .rounded(px(chip_r))
+                                .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                .text_xs()
+                                .text_color(rgba8(if has_ruler {
+                                    chrome.fg_secondary
+                                } else {
+                                    chrome.fg_muted
+                                }))
+                                .when(!kiosk, |el| {
+                                    el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                        let next = match this.rulers.first().copied() {
+                                            Some(80) => Some(100),
+                                            Some(100) => Some(120),
+                                            Some(120) => None,
+                                            _ => Some(80),
+                                        };
+                                        this.set_ruler_column(next);
+                                        cx.notify();
+                                    }))
+                                })
+                                .child(ruler_label)
+                        })
                         .child(
                             div()
                                 .id("code-btn-agent-profile")

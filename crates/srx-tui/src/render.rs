@@ -1327,11 +1327,22 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Paddi
     } else {
         ""
     };
+    let ruler_badge = if ed.rulers.is_empty() {
+        String::new()
+    } else {
+        let cols = ed
+            .rulers
+            .iter()
+            .map(u16::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(" [R:{cols}]")
+    };
     let cursors = ed.session.cursors.selections.len();
     let bookmarked = ed.bookmarked_lines();
     let bookmarks = bookmarked.len();
     let header = format!(
-        "{}{dirty_mark}{macro_badge}{df_badge}{keymap_badge}{large_badge} | cursors={cursors} bookmarks={bookmarks} | {}",
+        "{}{dirty_mark}{macro_badge}{df_badge}{keymap_badge}{large_badge}{ruler_badge} | cursors={cursors} bookmarks={bookmarks} | {}",
         app.scrub_text(&ed.rel_path),
         app.scrub_text(&ed.status_message)
     );
@@ -1401,7 +1412,8 @@ fn render_editor(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Paddi
                 (false, true) => "▸",
                 (false, false) => " ",
             };
-            let expanded = srx_kit::text::expand_tabs(&app.scrub_text(line), 4);
+            let tab_width = usize::from(ed.indentation.normalized().tab_size);
+            let expanded = srx_kit::text::expand_tabs(&app.scrub_text(line), tab_width);
             lines.push(Line::from(format!("{mark}{:>4} | {expanded}", idx + 1)));
         }
     } else {
@@ -4132,5 +4144,38 @@ mod plugin_render_tests {
         let ide_text = buf_text(&terminal);
         assert!(ide_text.contains("IDE Workbench:"));
         assert!(ide_text.contains("[*Tasks*]"));
+    }
+
+    #[test]
+    fn tui_render_editor_respects_tab_size_and_ruler_badge() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.output_cap = OutputCapability::NoColor;
+        app.editor = crate::editor::TuiEditorState::open_text("tab.rs", "\tlet x = 1;\n");
+        app.editor.indentation.tab_size = 2;
+        app.editor.rulers = vec![100];
+
+        let backend = TestBackend::new(80, 12);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let buf_text = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+        let _ = terminal.draw(|f| render_editor(f, f.area(), &app, Padding::ZERO));
+        let rendered = buf_text(&terminal);
+        assert!(rendered.contains("[R:100]"));
+        assert!(rendered.contains("|   let x = 1;"));
+        assert!(!rendered.contains("|     let x = 1;"));
+
+        app.editor.rulers.clear();
+        let _ = terminal.draw(|f| render_editor(f, f.area(), &app, Padding::ZERO));
+        assert!(!buf_text(&terminal).contains("[R:"));
     }
 }

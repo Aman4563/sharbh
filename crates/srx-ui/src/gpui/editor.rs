@@ -694,6 +694,7 @@ impl SharbhDesktopView {
             srx_editor::LinePermuteOp::SortNatural => "Sorted lines (natural).".to_owned(),
             srx_editor::LinePermuteOp::CollapseBlank => "Collapsed blank lines.".to_owned(),
             srx_editor::LinePermuteOp::SortLength => "Sorted lines by length.".to_owned(),
+            srx_editor::LinePermuteOp::Shuffle => "Shuffled lines.".to_owned(),
         };
         Ok(())
     }
@@ -1399,6 +1400,42 @@ impl SharbhDesktopView {
             }
             "file.copy_relative_path" => {
                 let _ = self.copy_active_file_path(true)?;
+                Ok(true)
+            }
+            "editor.shuffle_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::Shuffle)?;
+                Ok(true)
+            }
+            "editor.expand_selection_to_word" => {
+                let _ = self.expand_selection_to_word()?;
+                Ok(true)
+            }
+            "editor.expand_selection_to_brackets" => {
+                let _ = self.jump_to_matching_bracket(true)?;
+                Ok(true)
+            }
+            "editor.encode_base64" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Base64Encode)?;
+                Ok(true)
+            }
+            "editor.decode_base64" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Base64Decode)?;
+                Ok(true)
+            }
+            "editor.url_encode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::UrlEncode)?;
+                Ok(true)
+            }
+            "editor.url_decode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::UrlDecode)?;
+                Ok(true)
+            }
+            "editor.html_encode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HtmlEncode)?;
+                Ok(true)
+            }
+            "editor.html_decode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HtmlDecode)?;
                 Ok(true)
             }
             _ => Ok(false),
@@ -4067,6 +4104,58 @@ impl SharbhDesktopView {
             "Evaluated arithmetic expression.".to_owned()
         } else {
             "No valid arithmetic expression.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Applies a pure-Rust Base64, URL, or HTML codec across selections in the active document.
+    pub fn transform_text_codec(
+        &mut self,
+        op: srx_editor::TextCodecOp,
+    ) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let c = doc.transform_text_codec(op, kiosk)?;
+            if c {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            c
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if changed {
+            match op {
+                srx_editor::TextCodecOp::Base64Encode => "Encoded Base64.",
+                srx_editor::TextCodecOp::Base64Decode => "Decoded Base64.",
+                srx_editor::TextCodecOp::UrlEncode => "URL encoded selection.",
+                srx_editor::TextCodecOp::UrlDecode => "URL decoded selection.",
+                srx_editor::TextCodecOp::HtmlEncode => "HTML encoded selection.",
+                srx_editor::TextCodecOp::HtmlDecode => "HTML decoded selection.",
+            }
+            .to_owned()
+        } else {
+            "No valid codec transform applied.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Expands every selection in the active document to its enclosing word.
+    pub fn expand_selection_to_word(&mut self) -> Result<bool, SurfaceError> {
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            doc.expand_selection_to_word()?
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if changed {
+            "Expanded selection to word.".to_owned()
+        } else {
+            "Selection unchanged.".to_owned()
         };
         Ok(changed)
     }

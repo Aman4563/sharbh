@@ -10,7 +10,7 @@ use srx_editor::{
     ByteOffset, CaseTransform, CompoundGotoQuery, CopyCutPayload, CursorSelection, EditorSession,
     FindError, FoldIndex, IndentationStyle, LineEnding, LinePermuteOp, MAX_MULTI_CURSOR_LIMIT,
     MAX_REPLACE_EXPANDED_COMPACT_BYTES, MAX_UNDO_BYTES, MultiCursorState, RopeBuffer,
-    SnippetContext, TextBuffer, TextEdit, build_convert_indentation_edits,
+    SnippetContext, TextBuffer, TextCodecOp, TextEdit, build_convert_indentation_edits,
     build_ensure_final_newline_edit, build_regex_replace_edits,
     build_trim_trailing_whitespace_edits, comment_prefix_for_path, detect_indentation,
     expand_snippet, find_regex_in_buffer, permute_lines_edits,
@@ -1281,6 +1281,36 @@ impl WebEditorIsland {
         self.rulers = col.map(|c| vec![c.clamp(1, 500)]).unwrap_or_default();
     }
 
+    /// Applies a pure-Rust Base64, URL, or HTML text codec across selections.
+    pub fn transform_text_codec(&mut self, op: TextCodecOp) -> Result<bool, WebError> {
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_text_codec_edits(&self.session.buffer, op)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_cursor_edits("editor.text_codec", edits, after, false)?;
+        Ok(true)
+    }
+
+    /// Expands every selection to its enclosing word (or punctuation run).
+    pub fn expand_selection_to_word(&mut self) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .expand_selection_to_word(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
+    /// Expands every selection to its enclosing bracket pair.
+    pub fn expand_selection_to_brackets(&mut self) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .jump_to_matching_bracket(&self.session.buffer, true)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
     /// Wraps selected text (or entire buffer when empty) to [`Self::active_wrap_width`].
     pub fn wrap_paragraph(&mut self) -> Result<bool, WebError> {
         let range = self
@@ -2394,6 +2424,27 @@ mod issue_1291_tests {
         let mut trim = WebEditorIsland::open_text("t.txt", "  alpha\n\tbeta\ngamma\n");
         assert_eq!(trim.trim_leading_whitespace()?, 2);
         assert_eq!(trim.text(), "alpha\nbeta\ngamma\n");
+        Ok(())
+    }
+
+    #[test]
+    fn wave5u_web_editor_island_shuffle_word_brackets_and_codecs() -> Result<(), WebError> {
+        let mut sh = WebEditorIsland::open_text("s.txt", "alpha\nbeta\ngamma\ndelta\n");
+        sh.sort_lines(LinePermuteOp::Shuffle)?;
+        assert_ne!(sh.text(), "alpha\nbeta\ngamma\ndelta\n");
+
+        let mut ed = WebEditorIsland::open_text("w.txt", "foo (hello_world) bar");
+        ed.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(8)));
+        assert!(ed.expand_selection_to_word()?);
+        assert_eq!(
+            ed.session.cursors.selections[0].ordered(),
+            (CharOffset(5), CharOffset(16))
+        );
+        assert!(ed.transform_text_codec(TextCodecOp::Base64Encode)?);
+        assert!(ed.text().contains("aGVsbG9fd29ybGQ="));
+        assert!(ed.transform_text_codec(TextCodecOp::Base64Decode)?);
+        assert_eq!(ed.text(), "foo (hello_world) bar");
+        assert!(ed.expand_selection_to_brackets()?);
         Ok(())
     }
 }

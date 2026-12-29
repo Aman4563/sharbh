@@ -11770,15 +11770,10 @@ fn zed_phase34_named_layouts_save_restore_delete() {
 
 #[test]
 fn zed_phase35_dap_watch_breakpoint_and_console_controls() {
-    let dir = std::env::temp_dir().join(format!(
-        "srx-zed-phase35-dap-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("srx-zed-phase35-dap-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(std::fs::create_dir_all(&dir).is_ok());
-    assert!(
-        std::fs::write(dir.join("main.rs"), "line1\nline2\nline3\nline4\nline5\n").is_ok()
-    );
+    assert!(std::fs::write(dir.join("main.rs"), "line1\nline2\nline3\nline4\nline5\n").is_ok());
 
     let mut view = SharbhDesktopView::with_workspace(
         None,
@@ -11826,7 +11821,10 @@ fn zed_phase35_dap_watch_breakpoint_and_console_controls() {
             .is_ok()
     );
     assert_eq!(view.zed_dap.breakpoints().len(), 1);
-    assert!(view.execute_palette_action("debug: clear breakpoints").is_ok());
+    assert!(
+        view.execute_palette_action("debug: clear breakpoints")
+            .is_ok()
+    );
     assert!(view.zed_dap.breakpoints().is_empty());
 
     // Add/evaluate and remove watch expression.
@@ -11897,10 +11895,7 @@ fn zed_phase35_dap_watch_breakpoint_and_console_controls() {
 
 #[test]
 fn zed_phase35_repl_cell_navigation_clear_and_revoke_trust() {
-    let dir = std::env::temp_dir().join(format!(
-        "srx-zed-phase35-repl-{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("srx-zed-phase35-repl-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(std::fs::create_dir_all(&dir).is_ok());
     let script = "# %% Setup\nlet x = 1;\n# %% Compute\nlet y = x + 2;\n// %% Plot\ny\n";
@@ -11969,4 +11964,124 @@ fn zed_phase35_repl_cell_navigation_clear_and_revoke_trust() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gpui_sublime_wave5u_shuffle_word_brackets_codecs_and_kiosk()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5u-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/wave5u.txt"), "alpha\nbeta\ngamma\ndelta\n")?;
+    std::fs::write(dir.join("src/codec.txt"), "café & <x>")?;
+    std::fs::write(dir.join("src/bad.txt"), "%%%")?;
+    std::fs::write(dir.join("src/word.txt"), "foo (hello_world) bar")?;
+
+    let active_text = |v: &SharbhDesktopView| -> String {
+        v.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| {
+                d.buffer
+                    .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                    .ok()
+            })
+            .unwrap_or_default()
+    };
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+
+    // 1. Shuffle lines via palette.
+    view.open_workspace_file("src/wave5u.txt")?;
+    assert!(view.execute_palette_action("editor: shuffle lines").is_ok());
+    let shuffled = active_text(&view);
+    assert_ne!(shuffled, "alpha\nbeta\ngamma\ndelta\n");
+    let mut lines: Vec<&str> = shuffled.lines().collect();
+    lines.sort_unstable();
+    assert_eq!(lines, vec!["alpha", "beta", "delta", "gamma"]);
+
+    let select_all = |v: &mut SharbhDesktopView| {
+        if let Some(doc) = v.workspace.active_doc.as_mut() {
+            doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+                anchor: srx_proto::CharOffset(0),
+                head: doc.buffer.len_chars(),
+                preferred_col: None,
+            });
+            doc.sync_cursor_line_col_from_state();
+        }
+    };
+
+    // 2. Base64, URL, HTML round-trip via palette.
+    view.open_workspace_file("src/codec.txt")?;
+    select_all(&mut view);
+    assert!(view.execute_palette_action("editor: encode base64").is_ok());
+    assert_ne!(active_text(&view), "café & <x>");
+    select_all(&mut view);
+    assert!(view.execute_palette_action("editor: decode base64").is_ok());
+    assert_eq!(active_text(&view), "café & <x>");
+
+    select_all(&mut view);
+    assert!(view.execute_palette_action("editor: url encode").is_ok());
+    select_all(&mut view);
+    assert!(view.execute_palette_action("editor: url decode").is_ok());
+    assert_eq!(active_text(&view), "café & <x>");
+
+    select_all(&mut view);
+    assert!(view.execute_palette_action("editor: html encode").is_ok());
+    assert_eq!(active_text(&view), "café &amp; &lt;x&gt;");
+    select_all(&mut view);
+    assert!(view.execute_palette_action("editor: html decode").is_ok());
+    assert_eq!(active_text(&view), "café & <x>");
+
+    // 3. Invalid Base64 decode leaves text unchanged.
+    view.open_workspace_file("src/bad.txt")?;
+    select_all(&mut view);
+    assert!(!view.transform_text_codec(srx_editor::TextCodecOp::Base64Decode)?);
+    assert_eq!(active_text(&view), "%%%");
+
+    // 4. Expand selection to word and brackets via Sublime command dispatch.
+    view.open_workspace_file("src/word.txt")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(8),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.dispatch_sublime_command_id("editor.expand_selection_to_word")?);
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].ordered())
+            .map(|(a, b)| (a.0, b.0)),
+        Some((5, 16))
+    );
+    assert!(view.dispatch_sublime_command_id("editor.expand_selection_to_brackets")?);
+
+    // 5. TV kiosk blocks mutations.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/wave5u.txt")?;
+    assert_eq!(
+        kiosk.transform_text_codec(srx_editor::TextCodecOp::Base64Encode),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.sort_lines(srx_editor::LinePermuteOp::Shuffle),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
 }

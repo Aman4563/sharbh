@@ -111,6 +111,9 @@ pub const CMD_EVALUATE_ARITHMETIC: u32 = 59;
 pub const CMD_UNWRAP_PARAGRAPH: u32 = 60;
 pub const CMD_TRIM_LEADING_WHITESPACE: u32 = 61;
 pub const CMD_POP_LAST_CURSOR: u32 = 62;
+pub const CMD_TEXT_CODEC: u32 = 63;
+pub const CMD_EXPAND_SELECTION_TO_WORD: u32 = 64;
+pub const CMD_EXPAND_SELECTION_TO_BRACKETS: u32 = 65;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1254,7 +1257,7 @@ pub extern "C" fn srx_web_editor_status_flags() -> u32 {
 #[cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 #[cfg_attr(target_arch = "wasm32", unsafe(no_mangle))]
 pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
-    use srx_editor::{CaseTransform, LineEnding, LinePermuteOp};
+    use srx_editor::{CaseTransform, LineEnding, LinePermuteOp, TextCodecOp};
     with_host_rc(|host| {
         let paste_text = if cmd_id == CMD_PASTE || cmd_id == CMD_PASTE_AND_INDENT {
             let text = match slice_checked_utf8(&host.in_buf, 0, arg) {
@@ -1391,6 +1394,7 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     6 => LinePermuteOp::SortNatural,
                     7 => LinePermuteOp::CollapseBlank,
                     8 => LinePermuteOp::SortLength,
+                    9 => LinePermuteOp::Shuffle,
                     _ => LinePermuteOp::SortAscIgnoreCase,
                 };
                 island
@@ -1647,6 +1651,38 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                 host.last_count = u32::from(island.pop_last_cursor());
                 Ok(None)
             }
+            CMD_TEXT_CODEC => {
+                let op = match arg {
+                    0 => TextCodecOp::Base64Encode,
+                    1 => TextCodecOp::Base64Decode,
+                    2 => TextCodecOp::UrlEncode,
+                    3 => TextCodecOp::UrlDecode,
+                    4 => TextCodecOp::HtmlEncode,
+                    5 => TextCodecOp::HtmlDecode,
+                    _ => return RC_OUT_OF_RANGE,
+                };
+                island
+                    .transform_text_codec(op)
+                    .map(|b| {
+                        host.last_count = u32::from(b);
+                        None
+                    })
+                    .map_err(|e| e.to_string())
+            }
+            CMD_EXPAND_SELECTION_TO_WORD => island
+                .expand_selection_to_word()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_EXPAND_SELECTION_TO_BRACKETS => island
+                .expand_selection_to_brackets()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
             _ => return RC_OUT_OF_RANGE,
         };
         match res {
@@ -2347,6 +2383,33 @@ mod tests {
             RC_OK
         );
         assert_eq!(srx_web_editor_last_count(), 1);
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave5u_wasm_abi_shuffle_word_brackets_and_codecs() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let init = b"u.txtalpha\n(beta)\ngamma\ndelta\n";
+        assert_eq!(wasm_abi_write_input(init), RC_OK);
+        assert_eq!(srx_web_editor_open(5, (init.len() - 5) as u32), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, 9), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SELECT_ALL, 0), RC_OK);
+        for op in 0..=5 {
+            assert_eq!(srx_web_editor_exec_command(CMD_TEXT_CODEC, op), RC_OK);
+        }
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_TEXT_CODEC, 99),
+            RC_OUT_OF_RANGE
+        );
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_EXPAND_SELECTION_TO_WORD, 0),
+            RC_OK
+        );
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_EXPAND_SELECTION_TO_BRACKETS, 0),
+            RC_OK
+        );
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

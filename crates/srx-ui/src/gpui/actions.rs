@@ -373,6 +373,14 @@ impl SharbhDesktopView {
             ("Editor: Trim Leading Whitespace", "Sublime", "trash"),
             ("Editor: Remove Last Cursor", "Sublime", "minus"),
             ("File: Copy File Name", "File", "file"),
+            ("Editor: Shuffle Lines", "Sublime", "list"),
+            ("Editor: Expand Selection to Word", "Sublime", "code"),
+            ("Editor: Encode Base64", "Sublime", "code"),
+            ("Editor: Decode Base64", "Sublime", "code"),
+            ("Editor: URL Encode", "Sublime", "code"),
+            ("Editor: URL Decode", "Sublime", "code"),
+            ("Editor: HTML Encode", "Sublime", "code"),
+            ("Editor: HTML Decode", "Sublime", "code"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -1449,6 +1457,38 @@ impl SharbhDesktopView {
             }
             "File: Copy File Name" => {
                 let res = self.execute_palette_action("file: copy filename");
+                self.apply_action_status(res);
+            }
+            "Editor: Shuffle Lines" => {
+                let res = self.execute_palette_action("editor: shuffle lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Expand Selection to Word" => {
+                let res = self.execute_palette_action("editor: expand selection to word");
+                self.apply_action_status(res);
+            }
+            "Editor: Encode Base64" => {
+                let res = self.execute_palette_action("editor: encode base64");
+                self.apply_action_status(res);
+            }
+            "Editor: Decode Base64" => {
+                let res = self.execute_palette_action("editor: decode base64");
+                self.apply_action_status(res);
+            }
+            "Editor: URL Encode" => {
+                let res = self.execute_palette_action("editor: url encode");
+                self.apply_action_status(res);
+            }
+            "Editor: URL Decode" => {
+                let res = self.execute_palette_action("editor: url decode");
+                self.apply_action_status(res);
+            }
+            "Editor: HTML Encode" => {
+                let res = self.execute_palette_action("editor: html encode");
+                self.apply_action_status(res);
+            }
+            "Editor: HTML Decode" => {
+                let res = self.execute_palette_action("editor: html decode");
                 self.apply_action_status(res);
             }
             "Editor: Convert to snake_case" => {
@@ -2887,6 +2927,30 @@ impl SharbhDesktopView {
             }
             "file: copy filename" => {
                 let _ = self.copy_active_file_name()?;
+            }
+            "editor: shuffle lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::Shuffle)?;
+            }
+            "editor: expand selection to word" => {
+                let _ = self.expand_selection_to_word()?;
+            }
+            "editor: encode base64" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Base64Encode)?;
+            }
+            "editor: decode base64" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Base64Decode)?;
+            }
+            "editor: url encode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::UrlEncode)?;
+            }
+            "editor: url decode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::UrlDecode)?;
+            }
+            "editor: html encode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HtmlEncode)?;
+            }
+            "editor: html decode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HtmlDecode)?;
             }
             "editor: snake case" => {
                 self.transform_case(srx_editor::CaseTransform::Snake)?;
@@ -6248,7 +6312,9 @@ impl SharbhDesktopView {
 
     /// Removes a DAP breakpoint by ID and syncs remaining breakpoints to any live DAP session.
     pub fn remove_dap_breakpoint(&mut self, id: u64) -> Result<(), SurfaceError> {
-        let removed = self.zed_dap.remove_breakpoint(id, self.shell.is_kiosk_tv())?;
+        let removed = self
+            .zed_dap
+            .remove_breakpoint(id, self.shell.is_kiosk_tv())?;
         let line_u32 = u32::try_from(removed.line_1based).unwrap_or(u32::MAX);
         self.shell
             .subsystems_mut()

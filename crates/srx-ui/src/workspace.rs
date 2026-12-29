@@ -1963,6 +1963,20 @@ impl EditorDocument {
         Ok(changed)
     }
 
+    /// Expands every selection to its enclosing word (or punctuation run).
+    pub fn expand_selection_to_word(&mut self) -> Result<bool, SurfaceError> {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let changed = self
+            .cursors
+            .expand_selection_to_word(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        Ok(changed)
+    }
+
     /// Replaces each selection in ascending order with `start + i * step`.
     pub fn insert_sequence(
         &mut self,
@@ -2177,6 +2191,28 @@ impl EditorDocument {
             return Ok(false);
         };
         self.apply_cursor_edit_batch("editor.evaluate_arithmetic", edits, after)?;
+        Ok(true)
+    }
+
+    /// Applies a pure-Rust text codec across all selections (or word under caret).
+    pub fn transform_text_codec(
+        &mut self,
+        op: srx_editor::TextCodecOp,
+        kiosk_tv: bool,
+    ) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        let (edits, after) = self
+            .cursors
+            .build_text_codec_edits(&self.buffer, op)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.push_soft_undo();
+        self.apply_cursor_edit_batch("editor.text_codec", edits, after)?;
         Ok(true)
     }
 

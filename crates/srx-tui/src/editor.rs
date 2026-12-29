@@ -1124,6 +1124,35 @@ impl TuiEditorState {
         Ok(true)
     }
 
+    /// Applies a pure-Rust Base64, URL, or HTML text codec across selections.
+    pub fn transform_text_codec(&mut self, op: srx_editor::TextCodecOp) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Text codec blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_text_codec_edits(&self.session.buffer, op)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        if edits.is_empty() {
+            return Ok(false);
+        }
+        self.apply_line_op_edits("editor.text_codec", edits, after)?;
+        Ok(true)
+    }
+
+    /// Expands every selection to its enclosing word (or punctuation run).
+    pub fn expand_selection_to_word(&mut self) -> bool {
+        self.session
+            .cursors
+            .expand_selection_to_word(&self.session.buffer)
+            .unwrap_or(false)
+    }
+
     /// Strips leading spaces and tabs from every line.
     pub fn trim_leading_whitespace(&mut self) -> Result<usize, TuiError> {
         if self.is_large_file_mode() {
@@ -2621,6 +2650,33 @@ impl TuiEditorState {
             "editor.sort_lines_by_length" => {
                 self.sort_lines(srx_editor::LinePermuteOp::SortLength)?;
             }
+            "editor.shuffle_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::Shuffle)?;
+            }
+            "editor.expand_selection_to_word" => {
+                let _ = self.expand_selection_to_word();
+            }
+            "editor.expand_selection_to_brackets" => {
+                let _ = self.jump_to_matching_bracket(true);
+            }
+            "editor.encode_base64" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Base64Encode)?;
+            }
+            "editor.decode_base64" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::Base64Decode)?;
+            }
+            "editor.url_encode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::UrlEncode)?;
+            }
+            "editor.url_decode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::UrlDecode)?;
+            }
+            "editor.html_encode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HtmlEncode)?;
+            }
+            "editor.html_decode" => {
+                let _ = self.transform_text_codec(srx_editor::TextCodecOp::HtmlDecode)?;
+            }
             "editor.trim_leading_whitespace" => {
                 let _ = self.trim_leading_whitespace()?;
             }
@@ -3634,6 +3690,50 @@ ensure_newline_at_eof_on_save = true
         let mut trim = TuiEditorState::open_text("t.txt", "  alpha\n\tbeta\ngamma\n");
         assert_eq!(trim.trim_leading_whitespace()?, 2);
         assert_eq!(trim.text(), "alpha\nbeta\ngamma\n");
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5u_shuffle_word_brackets_and_codecs() -> Result<(), TuiError> {
+        let mut sh = TuiEditorState::open_text("s.txt", "alpha\nbeta\ngamma\ndelta\n");
+        sh.sort_lines(srx_editor::LinePermuteOp::Shuffle)?;
+        assert_ne!(sh.text(), "alpha\nbeta\ngamma\ndelta\n");
+
+        let mut ed = TuiEditorState::open_text("c.txt", "hello world");
+        let km = r#"[
+            {"keys":["alt+b"],"command":"encode_base64"},
+            {"keys":["alt+d"],"command":"decode_base64"},
+            {"keys":["alt+w"],"command":"expand_selection_to_word"}
+        ]"#;
+        let _ = ed.import_sublime_keymap(km)?;
+        ed.session.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_editor::CharOffset(2),
+        ));
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("alt+w")?,
+            Some("editor.expand_selection_to_word".to_owned())
+        );
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("alt+b")?,
+            Some("editor.encode_base64".to_owned())
+        );
+        assert_eq!(ed.text(), "aGVsbG8= world");
+        assert_eq!(
+            ed.dispatch_imported_sublime_chord("alt+d")?,
+            Some("editor.decode_base64".to_owned())
+        );
+        assert_eq!(ed.text(), "hello world");
+
+        let mut html = TuiEditorState::open_text("h.txt", "<a&b>");
+        html.session.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_editor::CharOffset(0),
+            head: srx_editor::CharOffset(5),
+            preferred_col: None,
+        });
+        assert!(html.transform_text_codec(srx_editor::TextCodecOp::HtmlEncode)?);
+        assert_eq!(html.text(), "&lt;a&amp;b&gt;");
+        assert!(html.transform_text_codec(srx_editor::TextCodecOp::HtmlDecode)?);
+        assert_eq!(html.text(), "<a&b>");
         Ok(())
     }
 }
