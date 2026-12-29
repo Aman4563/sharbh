@@ -343,6 +343,10 @@ Run commands inside dedicated worktrees. Do not pass `--no-verify` or `--no-gpg-
 | `Tantrh/sharbh` | `eaa186b5c` | Wired `ThemePickerModel` and `StatusToastBarModel` presenters into `srx-tui` views. |
 | `Tantrh/sharbh` | `144f7bd45` | Wired `StatusToastBarModel` into proximity and optical frontier cards in `srx-web`. |
 | `Tantrh/sharbh` | `0c8eb31d9` | Projected marketplace, thread hub, diff triage, and settings to `srx-kit` widgets in `srx-mobile`. |
+| `Tantrh/sharbh` | `01fee70db` | Extracted composer, font, and overlay helpers so `gpui_app.rs` stays under 1,500 lines. |
+| `Tantrh/sharbh` | `768584de2` | Wired `DataTableModel` and `CrumbTrailModel` presenters into sessions and editor panes in `srx-tui`. |
+| `Tantrh/sharbh` | `13ef1aea7` | Wired `CrumbTrailModel` and `AccordionGroupModel` into diff and PTC trace SSR in `srx-web`. |
+| `Tantrh/sharbh` | `b19fa68e7` | Wired remaining `TreeView`, `CrumbTrail`, `Select`, `TextField`, `DialogSheet`, and `OverflowBar` snapshots in `srx-mobile`. |
 
 ---
 
