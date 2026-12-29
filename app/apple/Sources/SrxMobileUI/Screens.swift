@@ -2034,7 +2034,7 @@ struct SettingsScreen: View {
                         }
                     }
                     if let rt = store.runtimeSettings {
-                        Text("\(rt.categoryCount) categories · \(rt.slashCommandCount) slash cmds · \(rt.compactionBufferPct)% buffer · \(rt.secretStorage) · ct_log_leaks=\(rt.ctLogLeaks)")
+                        Text(verbatim: "\(rt.categoryCount) categories · \(rt.slashCommandCount) slash cmds · \(rt.compactionBufferPct)% buffer · \(rt.secretStorage) · ct_log_leaks=\(rt.ctLogLeaks)")
                             .font(.caption2.monospaced())
                             .foregroundStyle(.secondary)
                     }
@@ -2342,7 +2342,7 @@ struct AdeScreen: View {
                         }
                         ForEach(store.schedules) { sc in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("\(sc.cronExpr) · enabled=\(sc.enabled)").font(.caption.monospaced())
+                                Text(verbatim: "\(sc.cronExpr) · enabled=\(sc.enabled)").font(.caption.monospaced())
                                 Text(sc.promptText).font(.subheadline)
                                 if !store.client.tvKiosk {
                                     HStack(spacing: 8) {
@@ -2587,7 +2587,7 @@ struct AdeScreen: View {
                             }
                             .buttonStyle(.bordered)
                             if let imp = store.lastIdeImport {
-                                Text("Dry-run applied=\(imp.applied) auto_run_denied=\(imp.autoRunDenied) · settings +\(imp.settingsImported.count)/~\(imp.settingsSkipped.count)/blocked \(imp.blockedSecurityKeys.count) · keys \(imp.keybindingsImported)")
+                                Text(verbatim: "Dry-run applied=\(imp.applied) auto_run_denied=\(imp.autoRunDenied) · settings +\(imp.settingsImported.count)/~\(imp.settingsSkipped.count)/blocked \(imp.blockedSecurityKeys.count) · keys \(imp.keybindingsImported)")
                                     .font(.caption2.monospaced())
                             }
                         } else {
