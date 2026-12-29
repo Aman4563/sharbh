@@ -1,4 +1,4 @@
-//! Persistent interactive Prangri catalog widget state for live Settings (`Wave 1–3`).
+//! Persistent interactive Prangri catalog widget state for live Settings (`Wave 1–4`).
 
 /// Persistent `srx-kit` catalog widget models hosted inside [`super::DesktopSettingsDeskState`].
 #[derive(Clone, Debug)]
@@ -26,6 +26,7 @@ pub struct PrangriSettingsWidgets {
     pub report_export_drawer: srx_kit::DrawerSheetModel,
     pub report_alerts_inbox: srx_kit::NotificationCenterModel,
     pub runtime_matrix: srx_kit::ComparisonMatrixModel,
+    pub extra: super::PrangriSettingsWidgetsExtra,
 }
 
 impl Default for PrangriSettingsWidgets {
@@ -326,6 +327,7 @@ impl Default for PrangriSettingsWidgets {
                 )],
             )
             .with_evidence("Evidence", "Dormant idle emits zero Band 2 ops."),
+            extra: super::PrangriSettingsWidgetsExtra::default(),
         }
     }
 }

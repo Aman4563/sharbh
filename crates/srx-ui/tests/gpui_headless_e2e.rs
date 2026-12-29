@@ -6329,3 +6329,175 @@ fn prangri_interactive_settings_wave3_widgets_respond_to_clicks() {
         );
     });
 }
+
+#[test]
+fn prangri_interactive_settings_wave4_widgets_respond_to_clicks() {
+    use gpui::{ScrollDelta, ScrollEvent};
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    let scroll_and_click = |vcx: &mut VisualTestContext, selector: &'static str| {
+        let mut target = must_some(vcx.debug_bounds(selector), selector);
+        for _ in 0..20 {
+            let card = must_some(vcx.debug_bounds("settings-card"), "settings-card");
+            let center = bounds_center(target);
+            let card_top = card.origin.y + px(96.0);
+            let card_bottom = card.origin.y + card.size.height - px(8.0);
+            if center.y >= card_top && center.y <= card_bottom {
+                break;
+            }
+            let dy = if center.y > card_bottom {
+                px(-240.0)
+            } else {
+                px(240.0)
+            };
+            vcx.simulate_event(ScrollEvent {
+                position: point(
+                    card.origin.x + card.size.width * 0.75,
+                    card.origin.y + card.size.height * 0.5,
+                ),
+                delta: ScrollDelta::Pixels(point(px(0.0), dy)),
+                ..Default::default()
+            });
+            vcx.run_until_parked();
+            let _ = vcx.refresh();
+            target = must_some(vcx.debug_bounds(selector), selector);
+        }
+        vcx.simulate_click(bounds_center(target), Modifiers::none());
+        vcx.run_until_parked();
+        let _ = vcx.refresh();
+    };
+
+    // Agent: IslandCtaCard
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Agent);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "island-cta-card:agent-island-cta");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk
+                .prangri
+                .extra
+                .agent_island_cta
+                .active_action(),
+            1
+        );
+    });
+
+    // Plugins: ContextMenu + TagInput
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Plugins);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "context-menu:plugin-quick-actions");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk
+                .prangri
+                .extra
+                .plugin_quick_menu
+                .active_index(),
+            Some(1)
+        );
+    });
+    scroll_and_click(vcx, "tag-input:plugins-capability-tags");
+    view.read_with(vcx, |v, _| {
+        let tags = v.settings_desk.prangri.extra.plugin_capability_tags.tags();
+        assert_eq!(tags.len(), 3);
+        assert_eq!(tags[2], "audit");
+    });
+
+    // Keybindings: SearchFilterBar + HotkeyRecorder + PipelineFlowDiagram
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Keybindings);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "search-filter-bar:keybindings-search");
+    view.read_with(vcx, |v, _| {
+        assert!(
+            v.settings_desk
+                .prangri
+                .extra
+                .keybindings_search_bar
+                .case_sensitive()
+        );
+    });
+    scroll_and_click(vcx, "hotkey-recorder:keybindings-capture");
+    view.read_with(vcx, |v, _| {
+        assert!(
+            v.settings_desk
+                .prangri
+                .extra
+                .keybindings_hotkey_recorder
+                .is_recording()
+        );
+    });
+    scroll_and_click(vcx, "pipeline-flow-diagram:keybindings-dispatch-flow");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk
+                .prangri
+                .extra
+                .keybindings_dispatch_flow
+                .active_index(),
+            1
+        );
+    });
+
+    // ProfilesTrust: AlertBanner
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ProfilesTrust);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "alert-banner:trust-posture-banner");
+    view.read_with(vcx, |v, _| {
+        assert!(
+            v.settings_desk
+                .prangri
+                .extra
+                .trust_posture_banner
+                .is_dismissed()
+        );
+    });
+
+    // Diagnostics: LogStreamViewer
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "log-stream-viewer:diagnostics-log");
+    view.read_with(vcx, |v, _| {
+        assert!(
+            !v.settings_desk
+                .prangri
+                .extra
+                .diagnostics_log_stream
+                .follow_tail()
+        );
+    });
+
+    // Kiosk fail-closed guards.
+    view.update(vcx, |v, _| {
+        assert!(
+            !v.settings_desk
+                .prangri
+                .extra
+                .cycle_plugin_capability_tag(true)
+        );
+        assert!(!v.settings_desk.prangri.extra.toggle_hotkey_recording(true));
+    });
+}

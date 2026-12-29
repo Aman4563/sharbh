@@ -1654,26 +1654,23 @@ pub fn render_settings(
                         &ctrl_style,
                     )
                 }))
-                .child(div().text_xs().min_w_0().w_full().child({
-                    let cta = srx_kit::IslandCtaCardModel::new(
-                        61,
-                        "Sharbh Trinity",
-                        "Review Agent Autonomy Policy",
-                        "All destructive actions stay behind explicit approval gates.",
-                        "Open Trust Docs",
-                        "https://sharbh.dev/docs/trust",
-                    )
-                    .with_secondary("View Report", "#report")
-                    .with_badges(vec![
-                        srx_kit::CtaBadge::new("Apache-2.0", srx_kit::GaugeTone::Ok),
-                        srx_kit::CtaBadge::new("DCO 1.1", srx_kit::GaugeTone::Accent),
-                    ]);
-                    crate::gpui::widgets::render_island_cta_card_div(
-                        "agent-island-cta",
-                        &cta,
-                        &ctrl_style,
-                    )
-                }))
+                .child(
+                    div()
+                        .id("set-prangri-agent-cta")
+                        .text_xs()
+                        .min_w_0()
+                        .w_full()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let _ = this.settings_desk.prangri.extra.toggle_agent_cta_action();
+                            cx.notify();
+                        }))
+                        .child(crate::gpui::widgets::render_island_cta_card_div(
+                            "agent-island-cta",
+                            &view.settings_desk.prangri.extra.agent_island_cta,
+                            &ctrl_style,
+                        )),
+                )
                 .into_any_element(),
             SettingsSection::Appearance => {
                 let active_ref = view.shell.theme_ref();
@@ -2632,28 +2629,31 @@ pub fn render_settings(
                                 &ctrl_style,
                             )),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let quick_menu = srx_kit::ContextMenuModel::new(
-                            16,
-                            "Plugin Quick Actions",
-                            vec![
-                                srx_kit::MenuItem::action(1, "Reload Manifest")
-                                    .with_shortcut("Ctrl+R"),
-                                srx_kit::MenuItem::action(2, "Inspect Tools"),
-                                srx_kit::MenuItem::separator(3),
-                                srx_kit::MenuItem::action(4, "Disable Plugin").with_disabled(kiosk),
-                            ],
-                            0,
-                            0,
-                            true,
-                        );
-                        crate::gpui::widgets::render_context_menu_div(
-                            "plugin-quick-actions",
-                            &quick_menu,
-                            view.approval_capsule_open,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-plugin-menu")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .step_plugin_quick_menu()
+                                    .is_some()
+                                {
+                                    cx.notify();
+                                }
+                            }))
+                            .child(crate::gpui::widgets::render_context_menu_div(
+                                "plugin-quick-actions",
+                                &view.settings_desk.prangri.extra.plugin_quick_menu,
+                                view.approval_capsule_open,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let empty_plugins = srx_kit::EmptyStateCardModel::new(
                             29,
@@ -2700,19 +2700,39 @@ pub fn render_settings(
                                 )
                             }),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let tags = srx_kit::TagInputModel::new(
-                            50,
-                            "Capability Tags",
-                            vec!["mcp".to_owned(), "sandbox".to_owned()],
-                        )
-                        .with_disabled(kiosk);
-                        crate::gpui::widgets::render_tag_input_div(
-                            "plugins-capability-tags",
-                            &tags,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-plugin-tags")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let kiosk = this.shell.is_kiosk_tv();
+                                if this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .cycle_plugin_capability_tag(kiosk)
+                                {
+                                    cx.notify();
+                                }
+                            }))
+                            .child({
+                                let tags = view
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .plugin_capability_tags
+                                    .clone()
+                                    .with_disabled(kiosk);
+                                crate::gpui::widgets::render_tag_input_div(
+                                    "plugins-capability-tags",
+                                    &tags,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
                     .child(
                         div()
                             .id("set-prangri-cap-shuttle")
@@ -2843,68 +2863,88 @@ pub fn render_settings(
                             ),
                         ),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let row_count = kb.rows().len().min(u32::MAX as usize) as u32;
-                        let search_bar = srx_kit::SearchFilterBarModel::new(
-                            30,
-                            "Keymap Search",
-                            "Search bindings...",
-                        )
-                        .with_query(view.settings_desk.search.clone())
-                        .with_matches(u32::from(row_count > 0), row_count);
-                        crate::gpui::widgets::render_search_filter_bar_div(
-                            "keybindings-search",
-                            &search_bar,
-                            &ctrl_style,
-                        )
-                    }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let recorder = srx_kit::HotkeyRecorderModel::new(
-                            38,
-                            "Quick Palette Chord",
-                            Some(srx_kit::KeyBinding::new(true, false, true, false, "P")),
-                        )
-                        .with_disabled(kiosk);
-                        crate::gpui::widgets::render_hotkey_recorder_div(
-                            "keybindings-capture",
-                            &recorder,
-                            &ctrl_style,
-                        )
-                    }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let flow = srx_kit::PipelineFlowDiagramModel::new(
-                            62,
-                            "Dispatch Pipeline",
-                            vec![
-                                srx_kit::PipelineStage::new(
-                                    1,
-                                    "01",
-                                    "Key Event",
-                                    "Raw chord",
-                                    srx_kit::GaugeTone::Info,
-                                ),
-                                srx_kit::PipelineStage::new(
-                                    2,
-                                    "02",
-                                    "Resolver",
-                                    "Context match",
-                                    srx_kit::GaugeTone::Accent,
-                                ),
-                                srx_kit::PipelineStage::new(
-                                    3,
-                                    "03",
-                                    "Action",
-                                    "Safe dispatch",
-                                    srx_kit::GaugeTone::Ok,
-                                ),
-                            ],
-                        );
-                        crate::gpui::widgets::render_pipeline_flow_diagram_div(
-                            "keybindings-dispatch-flow",
-                            &flow,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-kb-search")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .toggle_keybindings_search_case();
+                                cx.notify();
+                            }))
+                            .child({
+                                let row_count = kb.rows().len().min(u32::MAX as usize) as u32;
+                                let search_bar = view
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .keybindings_search_bar
+                                    .clone()
+                                    .with_query(view.settings_desk.search.clone())
+                                    .with_matches(u32::from(row_count > 0), row_count);
+                                crate::gpui::widgets::render_search_filter_bar_div(
+                                    "keybindings-search",
+                                    &search_bar,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id("set-prangri-kb-hotkey")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let kiosk = this.shell.is_kiosk_tv();
+                                if this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .toggle_hotkey_recording(kiosk)
+                                {
+                                    cx.notify();
+                                }
+                            }))
+                            .child({
+                                let recorder = view
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .keybindings_hotkey_recorder
+                                    .clone()
+                                    .with_disabled(kiosk);
+                                crate::gpui::widgets::render_hotkey_recorder_div(
+                                    "keybindings-capture",
+                                    &recorder,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id("set-prangri-kb-flow")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.extra.advance_dispatch_flow();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_pipeline_flow_diagram_div(
+                                "keybindings-dispatch-flow",
+                                &view.settings_desk.prangri.extra.keybindings_dispatch_flow,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let entries: Vec<srx_kit::ShortcutEntry> = kb
                             .rows()
@@ -3139,21 +3179,27 @@ pub fn render_settings(
                                 &ctrl_style,
                             )),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let trust_banner = srx_kit::AlertBannerModel::new(
-                            21,
-                            srx_kit::ToastSeverity::Info,
-                            "Workspace Trust",
-                            "Untrusted repos restrict tool execution.",
-                        )
-                        .with_action_label("Audit")
-                        .with_dismissible(true);
-                        crate::gpui::widgets::render_alert_banner_div(
-                            "trust-posture-banner",
-                            &trust_banner,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-trust-banner")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .toggle_trust_posture_banner();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_alert_banner_div(
+                                "trust-posture-banner",
+                                &view.settings_desk.prangri.extra.trust_posture_banner,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(
                         div()
                             .id("set-prangri-trust-tabs")
@@ -3464,40 +3510,60 @@ pub fn render_settings(
                         8,
                         &ctrl_style,
                     ))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let mut diag_logs =
-                            srx_kit::LogStreamViewerModel::new(17, "Runtime Diagnostics Log");
-                        diag_logs.push_entry(srx_kit::LogEntry::new(
-                            1,
-                            1,
-                            srx_kit::LogLevel::Info,
-                            "theme",
-                            format!("Active theme: {:?}", view.shell.theme_id()),
-                        ));
-                        diag_logs.push_entry(srx_kit::LogEntry::new(
-                            2,
-                            2,
-                            srx_kit::LogLevel::Info,
-                            "font",
-                            format!(
-                                "Active font: {}",
-                                view.shell.font_profile().effective.as_str()
-                            ),
-                        ));
-                        diag_logs.push_entry(srx_kit::LogEntry::new(
-                            3,
-                            3,
-                            srx_kit::LogLevel::Info,
-                            "mesh",
-                            format!("Observed {} mesh peer(s)", peer_table.rows().len()),
-                        ));
-                        crate::gpui::widgets::render_log_stream_viewer_div(
-                            "diagnostics-log",
-                            &diag_logs,
-                            6,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-diag-log")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .toggle_diagnostics_log_follow();
+                                cx.notify();
+                            }))
+                            .child({
+                                let mut diag_logs = view
+                                    .settings_desk
+                                    .prangri
+                                    .extra
+                                    .diagnostics_log_stream
+                                    .clone();
+                                diag_logs.push_entry(srx_kit::LogEntry::new(
+                                    1,
+                                    1,
+                                    srx_kit::LogLevel::Info,
+                                    "theme",
+                                    format!("Active theme: {:?}", view.shell.theme_id()),
+                                ));
+                                diag_logs.push_entry(srx_kit::LogEntry::new(
+                                    2,
+                                    2,
+                                    srx_kit::LogLevel::Info,
+                                    "font",
+                                    format!(
+                                        "Active font: {}",
+                                        view.shell.font_profile().effective.as_str()
+                                    ),
+                                ));
+                                diag_logs.push_entry(srx_kit::LogEntry::new(
+                                    3,
+                                    3,
+                                    srx_kit::LogLevel::Info,
+                                    "mesh",
+                                    format!("Observed {} mesh peer(s)", peer_table.rows().len()),
+                                ));
+                                crate::gpui::widgets::render_log_stream_viewer_div(
+                                    "diagnostics-log",
+                                    &diag_logs,
+                                    6,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let props = srx_kit::PropertyInspectorModel::new(
                             22,

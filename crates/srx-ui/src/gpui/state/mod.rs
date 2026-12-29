@@ -3,9 +3,11 @@
 
 mod focus;
 mod prangri_widgets;
+mod prangri_widgets_extra;
 mod preferences;
 
 pub use prangri_widgets::PrangriSettingsWidgets;
+pub use prangri_widgets_extra::PrangriSettingsWidgetsExtra;
 
 use crate::gpui_app::SharbhDesktopView;
 use crate::state::{
