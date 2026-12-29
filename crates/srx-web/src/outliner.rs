@@ -37,15 +37,23 @@ impl Default for WebVaultSettings {
 }
 
 fn sanitize_web_page_name(raw: &str) -> Option<String> {
+    if raw.chars().any(srx_proto::is_invisible_or_control) {
+        return None;
+    }
     let trimmed = raw.trim().trim_matches('"').trim_matches('\'');
     if trimmed.is_empty()
         || trimmed.chars().count() > 128
+        || trimmed.starts_with('-')
         || trimmed.contains("..")
         || trimmed.contains('\\')
         || trimmed.starts_with('/')
         || trimmed.ends_with('/')
-        || trimmed.chars().any(char::is_control)
-        || trimmed.chars().any(is_bidi_or_tag)
+        || trimmed.contains('"')
+        || trimmed.contains('#')
+        || trimmed.contains("[[")
+        || trimmed.contains("]]")
+        || trimmed.contains("][")
+        || trimmed.contains('`')
     {
         return None;
     }
@@ -107,15 +115,29 @@ pub fn read_web_vault_settings(vault_root: &std::path::Path) -> WebVaultSettings
         if val.is_empty()
             || val.contains("..")
             || val.contains('\\')
-            || val.chars().any(char::is_control)
-            || val.chars().any(is_bidi_or_tag)
+            || val.chars().any(srx_proto::is_invisible_or_control)
         {
             continue;
         }
         match key {
-            "pages_directory" => settings.pages_dir = val.trim_matches('/').to_owned(),
-            "journals_directory" => settings.journals_dir = val.trim_matches('/').to_owned(),
-            "preferred_format" => settings.preferred_format = val.to_ascii_lowercase(),
+            "pages_directory" => {
+                let seg = val.trim_matches('/');
+                if is_valid_web_dir_segment(seg) {
+                    settings.pages_dir = seg.to_owned();
+                }
+            }
+            "journals_directory" => {
+                let seg = val.trim_matches('/');
+                if is_valid_web_dir_segment(seg) {
+                    settings.journals_dir = seg.to_owned();
+                }
+            }
+            "preferred_format" => {
+                let lower = val.to_ascii_lowercase();
+                if matches!(lower.as_str(), "markdown" | "org") {
+                    settings.preferred_format = lower;
+                }
+            }
             "preferred_workflow" => {
                 let wf = val.to_ascii_lowercase();
                 settings.preferred_workflow_later = matches!(wf.as_str(), "now" | "later");
@@ -123,6 +145,13 @@ pub fn read_web_vault_settings(vault_root: &std::path::Path) -> WebVaultSettings
             "default_home" => settings.default_home = sanitize_web_page_name(val),
             _ => {}
         }
+    }
+    if settings
+        .pages_dir
+        .eq_ignore_ascii_case(&settings.journals_dir)
+    {
+        settings.pages_dir = "pages".to_owned();
+        settings.journals_dir = "journals".to_owned();
     }
     settings
 }
@@ -265,6 +294,31 @@ fn is_valid_web_dir_segment(raw: &str) -> bool {
         && bytes[1..]
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+        && !matches!(
+            raw.to_ascii_uppercase().as_str(),
+            "CON"
+                | "PRN"
+                | "AUX"
+                | "NUL"
+                | "COM1"
+                | "COM2"
+                | "COM3"
+                | "COM4"
+                | "COM5"
+                | "COM6"
+                | "COM7"
+                | "COM8"
+                | "COM9"
+                | "LPT1"
+                | "LPT2"
+                | "LPT3"
+                | "LPT4"
+                | "LPT5"
+                | "LPT6"
+                | "LPT7"
+                | "LPT8"
+                | "LPT9"
+        )
 }
 
 fn upsert_toml_outliner_keys(raw: &str, updates: &[(String, Option<String>)]) -> String {
@@ -327,8 +381,16 @@ pub fn update_web_vault_settings(
     vault_root: &std::path::Path,
     patch: &WebVaultSettingsPatch,
 ) -> Result<WebVaultSettings, String> {
+    let existing = read_web_vault_settings(vault_root);
+    let mut final_pages = existing.pages_dir;
+    let mut final_journals = existing.journals_dir;
     let mut updates: Vec<(String, Option<String>)> = Vec::new();
     if let Some(fmt) = &patch.preferred_format {
+        if fmt.chars().any(srx_proto::is_invisible_or_control) {
+            return Err(
+                "preferred_format contains forbidden control or invisible characters".to_owned(),
+            );
+        }
         let lower = fmt.trim().to_ascii_lowercase();
         if !matches!(lower.as_str(), "markdown" | "org") {
             return Err("preferred_format must be 'markdown' or 'org'".to_owned());
@@ -336,6 +398,11 @@ pub fn update_web_vault_settings(
         updates.push(("preferred_format".to_owned(), Some(lower)));
     }
     if let Some(wf) = &patch.preferred_workflow {
+        if wf.chars().any(srx_proto::is_invisible_or_control) {
+            return Err(
+                "preferred_workflow contains forbidden control or invisible characters".to_owned(),
+            );
+        }
         let lower = wf.trim().to_ascii_lowercase();
         let norm = match lower.as_str() {
             "todo" => "todo",
@@ -365,32 +432,35 @@ pub fn update_web_vault_settings(
         }
     }
     if let Some(pd) = &patch.pages_dir {
+        if pd.chars().any(srx_proto::is_invisible_or_control) {
+            return Err("invalid pages_directory segment".to_owned());
+        }
         let t = pd.trim();
         if !is_valid_web_dir_segment(t) {
             return Err("invalid pages_directory segment".to_owned());
         }
+        final_pages = t.to_owned();
         updates.push(("pages_directory".to_owned(), Some(t.to_owned())));
     }
     if let Some(jd) = &patch.journals_dir {
+        if jd.chars().any(srx_proto::is_invisible_or_control) {
+            return Err("invalid journals_directory segment".to_owned());
+        }
         let t = jd.trim();
         if !is_valid_web_dir_segment(t) {
             return Err("invalid journals_directory segment".to_owned());
         }
+        final_journals = t.to_owned();
         updates.push(("journals_directory".to_owned(), Some(t.to_owned())));
     }
-
-    let srx_dir = vault_root.join(".srx");
-    match std::fs::symlink_metadata(&srx_dir) {
-        Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                return Err("refusing non-directory or symlink .srx path".to_owned());
-            }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::create_dir(&srx_dir).map_err(|err| format!("create .srx failed: {err}"))?;
-        }
-        Err(e) => return Err(format!("stat .srx failed: {e}")),
+    if final_pages.eq_ignore_ascii_case(&final_journals) {
+        return Err("pages_directory and journals_directory must differ".to_owned());
     }
+
+    use srx_sys::OsFs;
+    let srx_dir = vault_root.join(".srx");
+    let root = srx_sys::ensure_clean_dir(&srx_dir, "srx-config-dir")
+        .map_err(|e| format!("prepare .srx failed: {e}"))?;
     let cfg_path = srx_dir.join("logseq.toml");
     let raw = match std::fs::symlink_metadata(&cfg_path) {
         Ok(meta) => {
@@ -405,9 +475,6 @@ pub fn update_web_vault_settings(
         Err(e) => return Err(format!("stat logseq.toml failed: {e}")),
     };
     let rendered = upsert_toml_outliner_keys(&raw, &updates);
-    use srx_sys::OsFs;
-    let root = srx_sys::ensure_clean_dir(&srx_dir, "srx-config-dir")
-        .map_err(|e| format!("prepare .srx failed: {e}"))?;
     let file_name = cfg_path
         .file_name()
         .and_then(|s| s.to_str())
@@ -2664,6 +2731,89 @@ mod tests {
             )
             .is_err()
         );
+        let split_secret = format!(
+            "{}{}\u{200b}{}",
+            "ghp", "_", "123456789012345678901234567890123456"
+        );
+        for bad_home in [
+            split_secret.as_str(),
+            "Home\", evil = \"1",
+            "Home#c",
+            "Home\u{202e}",
+            "-flag",
+        ] {
+            assert!(
+                update_web_vault_settings(
+                    &dir,
+                    &WebVaultSettingsPatch {
+                        default_home: Some(Some(bad_home.to_owned())),
+                        ..Default::default()
+                    }
+                )
+                .is_err(),
+                "expected rejection for default_home={bad_home:?}"
+            );
+        }
+        assert!(
+            update_web_vault_settings(
+                &dir,
+                &WebVaultSettingsPatch {
+                    preferred_format: Some("\norg".to_owned()),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        for bad_dir in ["CON", "nul", "\npages", "pages\u{200b}"] {
+            assert!(
+                update_web_vault_settings(
+                    &dir,
+                    &WebVaultSettingsPatch {
+                        pages_dir: Some(bad_dir.to_owned()),
+                        ..Default::default()
+                    }
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            update_web_vault_settings(
+                &dir,
+                &WebVaultSettingsPatch {
+                    pages_dir: Some("notes".to_owned()),
+                    journals_dir: Some("Notes".to_owned()),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            update_web_vault_settings(
+                &dir,
+                &WebVaultSettingsPatch {
+                    pages_dir: Some("journals".to_owned()),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        let poisoned_dir = dir.join("poisoned");
+        let _ = std::fs::create_dir_all(poisoned_dir.join(".srx"));
+        let _ = std::fs::write(
+            poisoned_dir.join(".srx/logseq.toml"),
+            "[outliner]\npreferred_format = \"rst\"\npages_directory = \"CON\"\njournals_directory = \"same\"\n",
+        );
+        let ps = read_web_vault_settings(&poisoned_dir);
+        assert_eq!(ps.preferred_format, "markdown");
+        assert_eq!(ps.pages_dir, "pages");
+        assert_eq!(ps.journals_dir, "same");
+        let _ = std::fs::write(
+            poisoned_dir.join(".srx/logseq.toml"),
+            "[outliner]\npages_directory = \"same\"\njournals_directory = \"Same\"\n",
+        );
+        let ps2 = read_web_vault_settings(&poisoned_dir);
+        assert_eq!(ps2.pages_dir, "pages");
+        assert_eq!(ps2.journals_dir, "journals");
         let updated = update_web_vault_settings(
             &dir,
             &WebVaultSettingsPatch {

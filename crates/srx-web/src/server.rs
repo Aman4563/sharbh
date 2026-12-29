@@ -6101,8 +6101,12 @@ fn dispatch(
                 preferred_format: form.get("preferred_format").cloned(),
                 preferred_workflow: form.get("preferred_workflow").cloned(),
                 default_home: form.get("default_home").map(|s| {
-                    let t = s.trim();
-                    (!t.is_empty()).then(|| t.to_owned())
+                    if s.chars().any(srx_proto::is_invisible_or_control) {
+                        Some(s.clone())
+                    } else {
+                        let t = s.trim();
+                        (!t.is_empty()).then(|| t.to_owned())
+                    }
                 }),
                 pages_dir: form.get("pages_directory").cloned(),
                 journals_dir: form.get("journals_directory").cloned(),
