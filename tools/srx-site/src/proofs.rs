@@ -1161,6 +1161,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Ships OpenCode Wave 22 inline settings composers and relay edge validation (f06917ef0), hot-reloads FF-003 preview leases from --preview-state-dir (5aa70f770), unifies Sharbh dark-theme shell across Roam, Outliner, and approval views (f69fd1bcb), matches Ed25519 key fingerprints in store/runtime revocations (40b7ef62c), blocks percent-encoded federation URI smuggling (ebcbbb2bb, e35199232), and hardens vscode_import, editor, roam, and site UTF-8 boundaries (85aee9370, bfb259417, 420213893, 5ca1f391f).",
         local_cmd: "cargo test -p srx-relay --lib",
     },
+    Act1ProofAnchor {
+        title: "M3/M4 0 B JS script-src 'none', PBR v14 Cinema Optics, & 112-Game Joust Quartet",
+        commit_ref: "fb54ac01d",
+        anchor_rel: "tools/srx-site/Cargo.toml",
+        boundary: "Removes prefs.js enforcing Tier-1 0 B JS and script-src 'none' (M3, fb54ac01d), ships M4 hero fold, light solid bg, header consolidation, and selector normalization (2ab9dd8fb), inlines zero-JS nx components restoring zero-git K-INV-15a wall (cfeb05f3b), upgrades flagship rendering to PBR v14 TRON Legacy and Ares cinema optics (c0d8c30a0), and completes 112-game and 112-kata Wave 22 Joust quartet parity.",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
+    Act1ProofAnchor {
+        title: "Pure-Canvas Minimalistic Interface (Phases 1-2), Settings Waves 4-5, & Test Explorer",
+        commit_ref: "3955386a7",
+        anchor_rel: "crates/srx-kit/src/lib.rs",
+        boundary: "Adds the six-surface pure-canvas minimalistic interface RFC (58d8d20ab), Phase 1 pure-canvas chrome model and golden vectors (c73bebf3b), Phase 2 pure-canvas defaults, zero-reflow peek, and Metal visual verification (3955386a7, 12d5908f8, 8aab52733), interactive Prangri Settings Waves 4-5 (5b0712815, 9fc7318fc), and interactive Test Explorer discovery, filter, jump, and trust-gated run (8b0af4cf2).",
+        local_cmd: "cargo test -p srx-kit --lib",
+    },
+    Act1ProofAnchor {
+        title: "Wave 6H srx-llm, Gemini thoughtsTokenCount, Canonical Quota ETA, & Outliner Math",
+        commit_ref: "f80208c42",
+        anchor_rel: "crates/srx-llm/src/gguf_engine.rs",
+        boundary: "Ships Wave 6H srx-llm byte-range JSON splicing, lock-free GCRA, stream commit guard, and cancelled-stream receipt accounting (f80208c42), counts Gemini thoughtsTokenCount as output tokens (8225dc64a, b10e274ac), delegates canonical quota exhaustion, expired-reset, and recovery ETA formatting across Rust, Apple, and Android (0b34c5e69, e9f70600a, 364dae88c), and adds outliner page property editing and inline math across all six surfaces (def0d5665).",
+        local_cmd: "cargo test -p srx-llm --lib",
+    },
+    Act1ProofAnchor {
+        title: "SRX-ASSURE-04 DSSE E2E, Orca Resume/Complete, OpenCode Wave 23, & Security Hardening",
+        commit_ref: "e1bd962b3",
+        anchor_rel: "crates/srx-collab/src/lib.rs",
+        boundary: "Implements SRX-ASSURE-04 memory non-amplification and sn-verify DSSE E2E (e1bd962b3), adds Orca run Resume/Complete and hardened srxd bounds across GPUI/Web/Apple/Android/srx-drive (c260dc169), ships OpenCode Wave 23 inline model picker (989313553), TUI /zed and /delta (925bfede4), and srx machine env-list/env-clear (09fd67654, cd88f576f), and hardens SACK/PQC zeroization, Vault 2/4, ADR-0034 tools Unicode, and MCP/editor/roam/cron boundaries (6a3077adf, 1213b97b5, 8439ba0c6, 102517166, a31fcaf76).",
+        local_cmd: "cargo test -p srx-collab --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1207,7 +1235,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 164);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 168);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1407,6 +1435,14 @@ mod tests {
             "CONSTANT_CASE",
             "OpenCode Wave 22",
             "Ed25519",
+            "PBR v14",
+            "K-INV-15a",
+            "pure-canvas",
+            "Test Explorer",
+            "Wave 6H",
+            "thoughtsTokenCount",
+            "SRX-ASSURE-04",
+            "OpenCode Wave 23",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
