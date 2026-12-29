@@ -983,7 +983,76 @@ impl SharbhDesktopView {
             if let Some(t) = raw.strip_prefix("/rename ").map(str::trim)
                 && !t.is_empty()
             {
-                self.oc_rename_session(t.to_owned());
+                let _ = self.oc_rename_session(t.to_owned());
+                return;
+            }
+            if let Some(repo) = raw.strip_prefix("/move ").map(str::trim)
+                && !repo.is_empty()
+            {
+                let _ = self.oc_move_session(repo.to_owned());
+                return;
+            }
+            if let Some(rest) = raw.strip_prefix("/machines ").map(str::trim) {
+                let parts: Vec<&str> = rest.split_whitespace().collect();
+                match parts.as_slice() {
+                    ["add", label, transport, host] => {
+                        let _ = self.oc_manage_machine(
+                            "add",
+                            (*label).to_owned(),
+                            (*transport).to_owned(),
+                            (*host).to_owned(),
+                        );
+                        return;
+                    }
+                    ["remove", label] => {
+                        let _ = self.oc_manage_machine(
+                            "remove",
+                            (*label).to_owned(),
+                            String::new(),
+                            String::new(),
+                        );
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(rest) = raw.strip_prefix("/auth ").map(str::trim) {
+                let parts: Vec<&str> = rest.split_whitespace().collect();
+                match parts.as_slice() {
+                    ["login", provider, label, kref] => {
+                        let _ = self.oc_auth_provider(
+                            "login",
+                            (*provider).to_owned(),
+                            (*label).to_owned(),
+                            Some((*kref).to_owned()),
+                        );
+                        return;
+                    }
+                    ["switch", provider, label] => {
+                        let _ = self.oc_auth_provider(
+                            "switch",
+                            (*provider).to_owned(),
+                            (*label).to_owned(),
+                            None,
+                        );
+                        return;
+                    }
+                    ["logout", provider, label] => {
+                        let _ = self.oc_auth_provider(
+                            "logout",
+                            (*provider).to_owned(),
+                            (*label).to_owned(),
+                            None,
+                        );
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(t) = raw.strip_prefix("/voice ").map(str::trim)
+                && !t.is_empty()
+            {
+                let _ = self.oc_voice_check(t.to_owned());
                 return;
             }
             if let Some(q) = raw.strip_prefix("/btw ").map(str::trim)
@@ -1409,18 +1478,284 @@ impl SharbhDesktopView {
         self.status_message = "Offline: select a live session to interrupt.".to_owned();
     }
 
-    pub(crate) fn oc_move_session(&mut self, target_repo_id: String) {
+    /// Adds or removes a validated remote machine (`ssh` / `wsl` / `iroh`) with TV Kiosk guard.
+    pub fn oc_manage_machine(
+        &mut self,
+        action: &str,
+        label: String,
+        transport: String,
+        host: String,
+    ) -> bool {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return false;
+        }
+        let act = action.trim().to_ascii_lowercase();
+        let (clean_label, clean_transport, clean_host) = match act.as_str() {
+            "add" => {
+                let Some(spec) = crate::opencode_desk::OpenCodeDeskState::validate_machine_spec(
+                    &label, &transport, &host,
+                ) else {
+                    self.status_message =
+                        "Machine refused: invalid label, transport, or host.".to_owned();
+                    return false;
+                };
+                if let Some(existing) = self.oc.machines.iter_mut().find(|m| m.label == spec.0) {
+                    existing.transport = spec.1.clone();
+                    existing.host = spec.2.clone();
+                } else {
+                    self.oc.machines.push(srx_proto::MachineRecord {
+                        machine_id: format!("local-{}", spec.0),
+                        label: spec.0.clone(),
+                        transport: spec.1.clone(),
+                        host: spec.2.clone(),
+                        user: None,
+                        verified: false,
+                    });
+                }
+                self.status_message = format!("Added machine {} ({}).", spec.0, spec.1);
+                spec
+            }
+            "remove" => {
+                let trimmed = label.trim();
+                if trimmed.is_empty()
+                    || trimmed
+                        .chars()
+                        .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+                {
+                    self.status_message = "Machine remove refused: invalid label.".to_owned();
+                    return false;
+                }
+                self.oc.machines.retain(|m| m.label != trimmed);
+                self.status_message = format!("Removed machine {trimmed}.");
+                (trimmed.to_owned(), String::new(), String::new())
+            }
+            _ => {
+                self.status_message = "Machine refused: action must be add or remove.".to_owned();
+                return false;
+            }
+        };
         #[cfg(unix)]
-        if let (Some(sd), Some(sid)) = (
-            self.shell.daemon_state_dir(),
-            self.oc.active_session_id.clone(),
-        ) {
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.manage_machine(&srx_proto::MachineManageReq {
+                    action: act,
+                    machine_id: None,
+                    label: clean_label,
+                    transport: clean_transport,
+                    host: clean_host,
+                    user: None,
+                });
+                Box::new(move |view| match result {
+                    Ok(list) => view.oc.machines = list,
+                    Err(e) => view.status_message = format!("Machine update failed: {e}"),
+                })
+            });
+        }
+        true
+    }
+
+    /// Manages OS-keychain provider references (`login`, `switch`, `logout`), rejecting raw secrets.
+    pub fn oc_auth_provider(
+        &mut self,
+        action: &str,
+        provider: String,
+        label: String,
+        keyring_ref: Option<String>,
+    ) -> bool {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return false;
+        }
+        let act = action.trim().to_ascii_lowercase();
+        let (Some(clean_provider), Some(clean_label)) = (
+            crate::opencode_desk::OpenCodeDeskState::sanitize_repo_id(&provider),
+            crate::opencode_desk::OpenCodeDeskState::sanitize_repo_id(&label),
+        ) else {
+            self.status_message = "Auth refused: invalid provider or account label.".to_owned();
+            return false;
+        };
+        let clean_ref = match act.as_str() {
+            "login" => {
+                let Some(kref) = keyring_ref
+                    .as_deref()
+                    .and_then(crate::opencode_desk::OpenCodeDeskState::validate_keychain_ref)
+                else {
+                    self.status_message =
+                        "Auth refused: only keychain:// references are allowed (raw secrets rejected)."
+                            .to_owned();
+                    return false;
+                };
+                for acct in &mut self.oc.auth_accounts {
+                    if acct.provider == clean_provider {
+                        acct.status = "inactive".to_owned();
+                    }
+                }
+                if let Some(existing) = self
+                    .oc
+                    .auth_accounts
+                    .iter_mut()
+                    .find(|a| a.provider == clean_provider && a.handle_label == clean_label)
+                {
+                    existing.status = "active".to_owned();
+                    existing.auth_kind = "keychain".to_owned();
+                } else {
+                    self.oc.auth_accounts.push(srx_proto::AuthAccountSummaryDto {
+                        account_id: format!("local-{clean_provider}-{clean_label}"),
+                        provider: clean_provider.clone(),
+                        handle_label: clean_label.clone(),
+                        auth_kind: "keychain".to_owned(),
+                        status: "active".to_owned(),
+                        updated_ns: 0,
+                    });
+                }
+                self.status_message = format!("Saved keychain ref {clean_provider}/{clean_label}.");
+                Some(kref)
+            }
+            "switch" => {
+                let found = self
+                    .oc
+                    .auth_accounts
+                    .iter()
+                    .any(|a| a.provider == clean_provider && a.handle_label == clean_label);
+                if !found && self.shell.daemon_state_dir().is_none() {
+                    self.status_message =
+                        format!("Auth account {clean_provider}/{clean_label} not found.");
+                    return false;
+                }
+                for acct in &mut self.oc.auth_accounts {
+                    if acct.provider == clean_provider {
+                        acct.status = if acct.handle_label == clean_label {
+                            "active".to_owned()
+                        } else {
+                            "inactive".to_owned()
+                        };
+                    }
+                }
+                self.status_message = format!("Switched auth to {clean_provider}/{clean_label}.");
+                None
+            }
+            "logout" => {
+                self.oc
+                    .auth_accounts
+                    .retain(|a| !(a.provider == clean_provider && a.handle_label == clean_label));
+                self.status_message = format!("Removed auth {clean_provider}/{clean_label}.");
+                None
+            }
+            _ => {
+                self.status_message =
+                    "Auth refused: action must be login, switch, or logout.".to_owned();
+                return false;
+            }
+        };
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.auth_provider(&srx_proto::AuthProviderReq {
+                    action: act,
+                    provider_id: Some(clean_provider),
+                    account_label: Some(clean_label),
+                    keyring_ref: clean_ref,
+                });
+                Box::new(move |view| match result {
+                    Ok(resp) => view.oc.auth_accounts = resp.accounts,
+                    Err(e) => view.status_message = format!("Auth update failed: {e}"),
+                })
+            });
+        }
+        true
+    }
+
+    /// Evaluates a voice dictation transcript through the local safety gate and optional `srxd`.
+    pub fn oc_voice_check(&mut self, transcript: String) -> bool {
+        use srx_policy::{LinearSecretMatcher, SecretMatcher as _};
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return false;
+        }
+        let stripped: String = transcript
+            .chars()
+            .filter(|&c| !c.is_control() && !srx_policy::is_invisible_format(c))
+            .collect();
+        let (clean, redacted_changed) = LinearSecretMatcher::new().redact(stripped.trim());
+        let clean = clean.trim().to_owned();
+        if clean.is_empty() {
+            self.status_message = "Voice check refused: empty transcript.".to_owned();
+            return false;
+        }
+        if self.oc.settings.voice_safety_gate {
+            let lower = clean.to_ascii_lowercase();
+            let dangerous = ["rm -rf", "git push --force", "force-push", "sudo ", "drop table"]
+                .iter()
+                .any(|pat| lower.contains(pat));
+            if redacted_changed > 0 || dangerous {
+                self.oc.voice_status =
+                    "blocked (safety gate requires confirmation)".to_owned();
+                self.status_message = self.oc.voice_status.clone();
+                return false;
+            }
+        }
+        let preview: String = clean.chars().take(80).collect();
+        self.oc.voice_status = format!("verified: {preview}");
+        self.status_message = format!("Voice check verified: {preview}");
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let session_id = self.oc.active_session_id.clone();
+            let _ = self.dispatch_bg_ipc(move || {
+                let client = DesktopDaemonClient::new(sd);
+                let result = client.voice_session(&srx_proto::VoiceSessionReq {
+                    session_id,
+                    action: "check".to_owned(),
+                    transcript_utf8: Some(clean),
+                    audio_digest_hex: None,
+                    confidence_bps: 9500,
+                });
+                Box::new(move |view| match result {
+                    Ok(resp) => {
+                        view.oc.voice_status = match resp.blocked_reason {
+                            Some(reason) => format!("blocked ({reason})"),
+                            None => resp.status,
+                        };
+                    }
+                    Err(e) => view.status_message = format!("Voice check failed: {e}"),
+                })
+            });
+        }
+        true
+    }
+
+    pub fn oc_move_session(&mut self, target_repo_id: String) -> bool {
+        if self.shell.is_kiosk_tv() {
+            self.status_message = "TV Kiosk is read-only.".to_owned();
+            return false;
+        }
+        let Some(clean_repo) =
+            crate::opencode_desk::OpenCodeDeskState::sanitize_repo_id(&target_repo_id)
+        else {
+            self.status_message = "Move refused: invalid target repository id.".to_owned();
+            return false;
+        };
+        let Some(sid) = self.oc.active_session_id.clone() else {
+            self.status_message = "No active session to move.".to_owned();
+            return false;
+        };
+        for s in &mut self.oc.sessions {
+            if s.session_id == sid {
+                s.repo_id = clean_repo.clone();
+            }
+        }
+        #[cfg(unix)]
+        if let Some(sd) = self.shell.daemon_state_dir() {
+            let req_sid = sid.clone();
+            let req_repo = clean_repo.clone();
             let _ = self.dispatch_bg_ipc(move || {
                 let client = DesktopDaemonClient::new(sd);
                 let result = client
                     .move_chat_session(&srx_proto::ChatSessionMoveReq {
-                        session_id: sid.clone(),
-                        target_repo_id: target_repo_id.clone(),
+                        session_id: req_sid.clone(),
+                        target_repo_id: req_repo.clone(),
                     })
                     .map(|moved| (moved, client.list_chat_sessions().ok()));
                 Box::new(move |view| match result {
@@ -1428,15 +1763,17 @@ impl SharbhDesktopView {
                         if let Some(s) = sessions {
                             view.oc.sessions = s;
                         }
-                        view.status_message =
-                            format!("Moved session {sid} to {target_repo_id} (moved={moved}).");
+                        view.status_message = format!(
+                            "Moved session {req_sid} to {req_repo} (moved={moved})."
+                        );
                     }
                     Err(e) => view.status_message = format!("Move session failed: {e}"),
                 })
             });
-            return;
+            return true;
         }
-        self.status_message = "Offline: select a live session to move.".to_owned();
+        self.status_message = format!("Moved session {sid} to {clean_repo}.");
+        true
     }
 
     pub(crate) fn oc_fork_session(&mut self) {

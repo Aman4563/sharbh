@@ -4116,6 +4116,149 @@ fn render_opencode_settings(
         }
     }
 
+    let mut interactive_rows = div().flex().flex_col().gap_1().min_w_0();
+    let mut has_interactive_rows = false;
+    if active_page == OpenCodeSettingsPage::Servers && !view.shell.is_kiosk_tv() {
+        for (idx, m) in view.oc.machines.iter().take(16).enumerate() {
+            has_interactive_rows = true;
+            let rm_label = m.label.clone();
+            let rm_transport = m.transport.clone();
+            let rm_host = m.host.clone();
+            interactive_rows = interactive_rows.child(
+                div()
+                    .id(SharedString::from(format!("oc-set-machine-row-{idx}")))
+                    .debug_selector(move || format!("oc-set-machine-row-{idx}"))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .min_w_0()
+                    .p_2()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(format!("{} · {} ({})", m.label, m.transport, m.host)),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("oc-set-machine-rm-{idx}")))
+                            .debug_selector(move || format!("oc-set-machine-rm-{idx}"))
+                            .flex_shrink_0()
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(chip_r))
+                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_muted))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let _ = this.oc_manage_machine(
+                                    "remove",
+                                    rm_label.clone(),
+                                    rm_transport.clone(),
+                                    rm_host.clone(),
+                                );
+                                cx.notify();
+                            }))
+                            .child("Remove"),
+                    ),
+            );
+        }
+    } else if active_page == OpenCodeSettingsPage::Secrets && !view.shell.is_kiosk_tv() {
+        for (idx, acct) in view.oc.auth_accounts.iter().take(16).enumerate() {
+            has_interactive_rows = true;
+            let sw_prov = acct.provider.clone();
+            let sw_lbl = acct.handle_label.clone();
+            let lo_prov = acct.provider.clone();
+            let lo_lbl = acct.handle_label.clone();
+            interactive_rows = interactive_rows.child(
+                div()
+                    .id(SharedString::from(format!("oc-set-auth-row-{idx}")))
+                    .debug_selector(move || format!("oc-set-auth-row-{idx}"))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .min_w_0()
+                    .p_2()
+                    .rounded(px(chip_r))
+                    .bg(rgba8(chrome.bg_elevated))
+                    .border_1()
+                    .border_color(rgba8(border))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(rgba8(chrome.fg_primary))
+                            .child(format!(
+                                "{} / {} [{}]",
+                                acct.provider, acct.handle_label, acct.status
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .flex_shrink_0()
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("oc-set-auth-switch-{idx}")))
+                                    .debug_selector(move || format!("oc-set-auth-switch-{idx}"))
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .bg(rgba8(chrome.bg_selection))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let _ = this.oc_auth_provider(
+                                            "switch",
+                                            sw_prov.clone(),
+                                            sw_lbl.clone(),
+                                            None,
+                                        );
+                                        cx.notify();
+                                    }))
+                                    .child("Switch"),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("oc-set-auth-logout-{idx}")))
+                                    .debug_selector(move || format!("oc-set-auth-logout-{idx}"))
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(chip_r))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.fg_muted))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let _ = this.oc_auth_provider(
+                                            "logout",
+                                            lo_prov.clone(),
+                                            lo_lbl.clone(),
+                                            None,
+                                        );
+                                        cx.notify();
+                                    }))
+                                    .child("Logout"),
+                            ),
+                    ),
+            );
+        }
+    }
+
     let mut rows = div()
         .id("oc-set-rows")
         .debug_selector(|| "oc-set-rows".to_owned())
@@ -4143,6 +4286,7 @@ fn render_opencode_settings(
         .child(page_bar)
         .child(header)
         .child(controls)
+        .when(has_interactive_rows, |el| el.child(interactive_rows))
         .child(rows)
 }
 

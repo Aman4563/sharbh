@@ -5158,3 +5158,177 @@ fn prangri_m3b_batch10_presenters_render_in_settings() {
     assert_non_zero_bounds(feed, "timeline-feed:report-audit-timeline");
     assert_horiz_contained(feed, card, "timeline-feed:report-audit-timeline");
 }
+
+#[test]
+fn wave19_machines_keychain_auth_voice_gate_and_move_headless_e2e() {
+    use srx_ui::gpui_app::SettingsSection;
+    use srx_ui::opencode_desk::OpenCodeSettingsPage;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    // 1. Remote Machines: option injection blocked; valid machine renders and removes.
+    view.update(vcx, |v, cx| {
+        assert!(!v.oc_manage_machine(
+            "add",
+            "bad".to_owned(),
+            "ssh".to_owned(),
+            "-oProxyCommand=id".to_owned(),
+        ));
+        assert!(v.oc_manage_machine(
+            "add",
+            "buildbox".to_owned(),
+            "ssh".to_owned(),
+            "buildbox.local".to_owned(),
+        ));
+        v.open_settings_section(SettingsSection::OpenCode);
+        v.oc_select_settings_page(OpenCodeSettingsPage::Servers);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("oc-set-machine-row-0").is_some());
+    let rm_btn = must_some(
+        vcx.debug_bounds("oc-set-machine-rm-0"),
+        "oc-set-machine-rm-0",
+    );
+    vcx.simulate_click(bounds_center(rm_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert!(v.oc.machines.is_empty());
+    });
+    assert!(vcx.debug_bounds("oc-set-machine-row-0").is_none());
+
+    // 2. Keychain Auth Refs: raw secret refused; switch and logout update status.
+    view.update(vcx, |v, cx| {
+        assert!(!v.oc_auth_provider(
+            "login",
+            "anthropic".to_owned(),
+            "raw".to_owned(),
+            Some("sk-ant-secret123".to_owned()),
+        ));
+        assert!(v.oc.auth_accounts.is_empty());
+        assert!(v.oc_auth_provider(
+            "login",
+            "openai".to_owned(),
+            "work".to_owned(),
+            Some("keychain://openai/work".to_owned()),
+        ));
+        assert!(v.oc_auth_provider(
+            "login",
+            "openai".to_owned(),
+            "personal".to_owned(),
+            Some("keychain://openai/personal".to_owned()),
+        ));
+        v.oc_select_settings_page(OpenCodeSettingsPage::Secrets);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    assert!(vcx.debug_bounds("oc-set-auth-row-0").is_some());
+    let sw_btn = must_some(
+        vcx.debug_bounds("oc-set-auth-switch-0"),
+        "oc-set-auth-switch-0",
+    );
+    vcx.simulate_click(bounds_center(sw_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.auth_accounts[0].handle_label, "work");
+        assert_eq!(v.oc.auth_accounts[0].status, "active");
+        assert_eq!(v.oc.auth_accounts[1].status, "inactive");
+    });
+    let lo_btn = must_some(
+        vcx.debug_bounds("oc-set-auth-logout-0"),
+        "oc-set-auth-logout-0",
+    );
+    vcx.simulate_click(bounds_center(lo_btn), Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.refresh().is_ok());
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.oc.auth_accounts.len(), 1);
+        assert_eq!(v.oc.auth_accounts[0].handle_label, "personal");
+    });
+
+    // 3. Voice safety gate and hardened /move.
+    view.update(vcx, |v, _| {
+        assert!(!v.oc_voice_check("run rm -rf /tmp/test".to_owned()));
+        assert!(v.oc.voice_status.contains("blocked"));
+        assert!(v.oc_voice_check("summarize git status".to_owned()));
+        v.oc.sessions.push(srx_proto::ChatSessionRecord {
+            session_id: "sess-w19".to_owned(),
+            parent_session_id: None,
+            repo_id: "repo-init".to_owned(),
+            title: "Wave 19".to_owned(),
+            agent_mode: "Build".to_owned(),
+            autonomy_mode: "Manual".to_owned(),
+            sandbox_tier: "Standard".to_owned(),
+            egress_tier: "AirgapLocal".to_owned(),
+            tainted: false,
+            archived: false,
+            created_ns: 0,
+            updated_ns: 0,
+            worktree_id: None,
+            terminal_session_id: None,
+            browser_profile_id: None,
+        });
+        v.oc.active_session_id = Some("sess-w19".to_owned());
+        assert!(!v.oc_move_session("../escape".to_owned()));
+        assert!(v.oc_move_session("repo-next".to_owned()));
+        assert_eq!(v.oc.sessions[0].repo_id, "repo-next");
+    });
+
+    // 4. TV Kiosk isolates wallboard and rejects all Wave 19 mutations.
+    let (kview, kvcx) = cx.add_window_view(|window, cx| {
+        let handle = cx.focus_handle();
+        let mut v = SharbhDesktopView::with_workspace_deferred(
+            None,
+            None,
+            true,
+            ThemeId::SharbhDark,
+            false,
+        );
+        v.set_focus_handle(handle.clone());
+        v.oc.machines.push(srx_proto::MachineRecord {
+            machine_id: "m1".to_owned(),
+            label: "buildbox".to_owned(),
+            transport: "ssh".to_owned(),
+            host: "buildbox.local".to_owned(),
+            user: None,
+            verified: false,
+        });
+        v.oc.auth_accounts.push(srx_proto::AuthAccountSummaryDto {
+            account_id: "a1".to_owned(),
+            provider: "openai".to_owned(),
+            handle_label: "work".to_owned(),
+            auth_kind: "keychain".to_owned(),
+            status: "active".to_owned(),
+            updated_ns: 0,
+        });
+        v.open_settings_section(SettingsSection::OpenCode);
+        v.oc_select_settings_page(OpenCodeSettingsPage::Servers);
+        window.focus(&handle, cx);
+        v
+    });
+    kvcx.simulate_resize(size(px(1360.0), px(860.0)));
+    kvcx.run_until_parked();
+    assert!(kvcx.refresh().is_ok());
+    assert!(kvcx.debug_bounds("sharbh-tv-kiosk-root").is_some());
+    assert!(kvcx.debug_bounds("oc-set-machine-rm-0").is_none());
+    assert!(kvcx.debug_bounds("oc-set-auth-switch-0").is_none());
+    kview.update(kvcx, |v, _| {
+        assert!(!v.oc_manage_machine(
+            "remove",
+            "buildbox".to_owned(),
+            String::new(),
+            String::new(),
+        ));
+        assert!(!v.oc_auth_provider("logout", "openai".to_owned(), "work".to_owned(), None));
+        assert!(!v.oc_voice_check("hello".to_owned()));
+        assert!(!v.oc_move_session("repo-next".to_owned()));
+        assert_eq!(v.oc.machines.len(), 1);
+        assert_eq!(v.oc.auth_accounts.len(), 1);
+    });
+}

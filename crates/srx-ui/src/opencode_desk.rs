@@ -656,6 +656,68 @@ impl OpenCodeDeskState {
         Some(trimmed.chars().take(120).collect())
     }
 
+    /// Validates a remote machine spec (`ssh` / `wsl` / `iroh`), blocking option injection and BiDi chars.
+    pub fn validate_machine_spec(
+        label: &str,
+        transport: &str,
+        host: &str,
+    ) -> Option<(String, String, String)> {
+        let has_bad = |s: &str| {
+            s.chars()
+                .any(|c| c.is_control() || srx_policy::is_invisible_format(c))
+        };
+        let label = label.trim();
+        let transport = transport.trim().to_ascii_lowercase();
+        let host = host.trim();
+        if label.is_empty()
+            || label.len() > 64
+            || label.starts_with('-')
+            || has_bad(label)
+            || !matches!(transport.as_str(), "ssh" | "wsl" | "iroh")
+            || host.is_empty()
+            || host.len() > 128
+            || host.starts_with('-')
+            || host.chars().any(char::is_whitespace)
+            || has_bad(host)
+        {
+            return None;
+        }
+        Some((label.to_owned(), transport, host.to_owned()))
+    }
+
+    /// Validates an OS-keychain reference (`keychain://...`), rejecting raw secrets fail-closed.
+    pub fn validate_keychain_ref(raw: &str) -> Option<String> {
+        let trimmed = raw.trim();
+        let suffix = trimmed.strip_prefix("keychain://")?;
+        if suffix.is_empty()
+            || trimmed.len() > 160
+            || trimmed.chars().any(|c| {
+                c.is_whitespace() || c.is_control() || srx_policy::is_invisible_format(c)
+            })
+        {
+            return None;
+        }
+        Some(trimmed.to_owned())
+    }
+
+    /// Sanitizes a repository or account identifier, rejecting traversal, slashes, leading `-`, and BiDi chars.
+    pub fn sanitize_repo_id(raw: &str) -> Option<String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 96
+            || trimmed.starts_with('-')
+            || trimmed.contains("..")
+            || trimmed.contains('/')
+            || trimmed.contains('\\')
+            || trimmed.chars().any(|c| {
+                c.is_whitespace() || c.is_control() || srx_policy::is_invisible_format(c)
+            })
+        {
+            return None;
+        }
+        Some(trimmed.to_owned())
+    }
+
     /// Toggles resolved state for one hash-anchored diff comment.
     pub fn toggle_resolve_comment(&mut self, annotation_id: &str) -> bool {
         if self.resolved_comment_ids.contains(annotation_id) {
@@ -1875,5 +1937,36 @@ mod tests {
                 .map(|s| s.chars().count()),
             Some(120)
         );
+    }
+
+    #[test]
+    fn validate_machine_keychain_and_repo_helpers_fail_closed() {
+        assert_eq!(
+            OpenCodeDeskState::validate_machine_spec(" buildbox ", "SSH", "buildbox.local"),
+            Some((
+                "buildbox".to_owned(),
+                "ssh".to_owned(),
+                "buildbox.local".to_owned()
+            ))
+        );
+        assert!(OpenCodeDeskState::validate_machine_spec("box", "telnet", "host").is_none());
+        assert!(
+            OpenCodeDeskState::validate_machine_spec("box", "ssh", "-oProxyCommand=id").is_none()
+        );
+        assert!(
+            OpenCodeDeskState::validate_machine_spec("b\u{202E}ox", "ssh", "host").is_none()
+        );
+        assert_eq!(
+            OpenCodeDeskState::validate_keychain_ref("keychain://openai/work"),
+            Some("keychain://openai/work".to_owned())
+        );
+        assert!(OpenCodeDeskState::validate_keychain_ref("sk-live-secret123").is_none());
+        assert!(OpenCodeDeskState::validate_keychain_ref("keychain://").is_none());
+        assert_eq!(
+            OpenCodeDeskState::sanitize_repo_id("repo-next"),
+            Some("repo-next".to_owned())
+        );
+        assert!(OpenCodeDeskState::sanitize_repo_id("../escape").is_none());
+        assert!(OpenCodeDeskState::sanitize_repo_id("-flag").is_none());
     }
 }
