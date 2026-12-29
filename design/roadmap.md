@@ -88,6 +88,15 @@ flowchart LR
 * **OS confinement transparency:** Record `BestEffort` when macOS Seatbelt or Windows Job Objects cannot enforce airgap alone.
 * **Same-UID residual risk:** Record same-UID compromise risk when the OS cannot isolate ptrace peers.
 
+### 3.5 Packaged Binary Counts
+
+Each count is cumulative from `0A` to the column. `srx-proxy` and `srx-jail` come from the `srx-sandbox` crate. A test in `srx-xtask` compares this table with the packager lists.
+
+| Binary set | `0A` | `0B` | `0C` | `0F` | `L2` | `L3` | `L4` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `V01_CLI_BINS` | 0 | 5 | 8 | 8 | 9 | 9 | 10 |
+| `V01_DESKTOP_BINS` | 0 | 5 | 8 | 9 | 12 | 13 | 16 |
+
 ---
 
 ## 4. Milestone Exit Gates
