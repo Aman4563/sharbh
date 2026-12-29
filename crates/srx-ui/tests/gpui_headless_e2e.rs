@@ -6156,3 +6156,163 @@ fn wave22_settings_inline_machine_and_keychain_add_composers_and_kiosk_headless_
         assert!(!v.oc_submit_auth_add());
     });
 }
+
+#[test]
+fn prangri_interactive_settings_wave3_widgets_respond_to_clicks() {
+    use gpui::{ScrollDelta, ScrollEvent};
+    use srx_kit::CalendarDate;
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    let scroll_and_click = |vcx: &mut VisualTestContext, selector: &'static str| {
+        let mut target = must_some(vcx.debug_bounds(selector), selector);
+        for _ in 0..20 {
+            let card = must_some(vcx.debug_bounds("settings-card"), "settings-card");
+            let center = bounds_center(target);
+            let card_top = card.origin.y + px(96.0);
+            let card_bottom = card.origin.y + card.size.height - px(8.0);
+            if center.y >= card_top && center.y <= card_bottom {
+                break;
+            }
+            let dy = if center.y > card_bottom {
+                px(-240.0)
+            } else {
+                px(240.0)
+            };
+            vcx.simulate_event(ScrollEvent {
+                position: point(
+                    card.origin.x + card.size.width * 0.75,
+                    card.origin.y + card.size.height * 0.5,
+                ),
+                delta: ScrollDelta::Pixels(point(px(0.0), dy)),
+                ..Default::default()
+            });
+            vcx.run_until_parked();
+            let _ = vcx.refresh();
+            target = must_some(vcx.debug_bounds(selector), selector);
+        }
+        vcx.simulate_click(bounds_center(target), Modifiers::none());
+        vcx.run_until_parked();
+        let _ = vcx.refresh();
+    };
+
+    // Agent: KanbanBoard
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Agent);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "kanban-board:agent-task-board");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.settings_desk.prangri.agent_task_board.active_column(), 1);
+        assert_eq!(
+            v.settings_desk.prangri.agent_task_board.columns()[1]
+                .cards
+                .len(),
+            2
+        );
+    });
+
+    // Appearance: RangeSlider + Combobox
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Appearance);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "range-slider:appearance-scrim-range");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.settings_desk.prangri.scrim_range.low(), 50);
+    });
+    scroll_and_click(vcx, "combobox:appearance-font-family");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk.prangri.font_preset_combo.selected_index(),
+            Some(1)
+        );
+        assert!(v.settings_desk.prangri.font_preset_combo.is_open());
+    });
+
+    // Pairing: CalendarGrid
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Pairing);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "calendar-grid:pairing-expiry-date");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk.prangri.pairing_expiry_date.selected(),
+            CalendarDate::new(2026, 12, 30)
+        );
+    });
+
+    // Plugins: ChipGroup
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Plugins);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "chip-group:plugin-capabilities");
+    view.read_with(vcx, |v, _| {
+        assert!(!v.settings_desk.prangri.plugin_capabilities.chips()[0].selected);
+        assert_eq!(
+            v.settings_desk.prangri.plugin_capabilities.active_index(),
+            Some(1)
+        );
+    });
+
+    // ImportVsCode: StepperWizard
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ImportVsCode);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "stepper-wizard:import-vscode-steps");
+    view.read_with(vcx, |v, _| {
+        assert_eq!(
+            v.settings_desk.prangri.import_vscode_wizard.active_index(),
+            2
+        );
+    });
+
+    // Report: DrawerSheet + NotificationCenter
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Report);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    scroll_and_click(vcx, "drawer-sheet:report-export-drawer");
+    view.read_with(vcx, |v, _| {
+        assert!(!v.settings_desk.prangri.report_export_drawer.is_open());
+    });
+    scroll_and_click(vcx, "notification-center:report-alerts-inbox");
+    view.read_with(vcx, |v, _| {
+        assert!(v.settings_desk.prangri.report_alerts_inbox.unread_only());
+    });
+    scroll_and_click(vcx, "notification-center:report-alerts-inbox");
+    view.read_with(vcx, |v, _| {
+        assert!(!v.settings_desk.prangri.report_alerts_inbox.unread_only());
+        assert_eq!(
+            v.settings_desk.prangri.report_alerts_inbox.unread_count(),
+            0
+        );
+    });
+
+    // Kiosk fail-closed guards.
+    view.update(vcx, |v, _| {
+        assert!(!v.settings_desk.prangri.step_pairing_expiry_day(true));
+        assert_eq!(
+            v.settings_desk.prangri.toggle_next_plugin_capability(true),
+            None
+        );
+    });
+}

@@ -1621,47 +1621,25 @@ pub fn render_settings(
                             view.zed_delta.ops().len()
                         )),
                 )
-                .child(div().text_xs().min_w_0().w_full().child({
-                    let board = srx_kit::KanbanBoardModel::new(
-                        36,
-                        "Agent Queue",
-                        vec![
-                            srx_kit::KanbanColumn::new(
-                                1,
-                                "Queued",
-                                vec![srx_kit::KanbanCard::new(
-                                    1,
-                                    "Review plan",
-                                    srx_kit::KanbanPriority::P1,
-                                )],
-                            ),
-                            srx_kit::KanbanColumn::new(
-                                2,
-                                "Running",
-                                vec![srx_kit::KanbanCard::new(
-                                    2,
-                                    "Audit diff",
-                                    srx_kit::KanbanPriority::P0,
-                                )],
-                            ),
-                            srx_kit::KanbanColumn::new(
-                                3,
-                                "Verified",
-                                vec![srx_kit::KanbanCard::new(
-                                    3,
-                                    "Policy check",
-                                    srx_kit::KanbanPriority::P2,
-                                )],
-                            ),
-                        ],
-                    );
-                    crate::gpui::widgets::render_kanban_board_div(
-                        "agent-task-board",
-                        &board,
-                        3,
-                        &ctrl_style,
-                    )
-                }))
+                .child(
+                    div()
+                        .id("set-prangri-agent-board")
+                        .text_xs()
+                        .min_w_0()
+                        .w_full()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.settings_desk.prangri.advance_agent_board_card() {
+                                cx.notify();
+                            }
+                        }))
+                        .child(crate::gpui::widgets::render_kanban_board_div(
+                            "agent-task-board",
+                            &view.settings_desk.prangri.agent_task_board,
+                            3,
+                            &ctrl_style,
+                        )),
+                )
                 .child(div().text_xs().min_w_0().w_full().child({
                     let brief = srx_kit::MarkdownViewerModel::new(
                         47,
@@ -2119,44 +2097,43 @@ pub fn render_settings(
                                 "Content Width: Wide"
                             }),
                     )
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let scrim_slider = srx_kit::RangeSliderModel::range(
-                            19,
-                            "Backdrop Scrim Range",
-                            10,
-                            100,
-                            5,
-                            45,
-                            85,
-                        )
-                        .with_unit("%");
-                        crate::gpui::widgets::render_range_slider_div(
-                            "appearance-scrim-range",
-                            &scrim_slider,
-                            &ctrl_style,
-                        )
-                    }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let mut font_combo = srx_kit::ComboboxModel::new(
-                            25,
-                            "Font Preset",
-                            "Search fonts...",
-                            vec![
-                                srx_kit::ActionItemModel::new(1, "Sharbh Go", "BSD-3"),
-                                srx_kit::ActionItemModel::new(2, "JetBrains Mono", "OFL"),
-                                srx_kit::ActionItemModel::new(3, "System Mono", "OS"),
-                            ],
-                        )
-                        .with_selected(0);
-                        font_combo.open();
-                        crate::gpui::widgets::render_combobox_div(
-                            "appearance-font-family",
-                            &font_combo,
-                            4,
-                            view.approval_capsule_open,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-scrim-range")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.settings_desk.prangri.step_scrim_range() {
+                                    cx.notify();
+                                }
+                            }))
+                            .child(crate::gpui::widgets::render_range_slider_div(
+                                "appearance-scrim-range",
+                                &view.settings_desk.prangri.scrim_range,
+                                &ctrl_style,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("set-prangri-font-preset")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.cycle_font_preset();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_combobox_div(
+                                "appearance-font-family",
+                                &view.settings_desk.prangri.font_preset_combo,
+                                4,
+                                view.approval_capsule_open,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let hint_tip = srx_kit::TooltipPopoverModel::new(
                             26,
@@ -2475,18 +2452,33 @@ pub fn render_settings(
                         })
                     })
                     .child(dev_list)
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let expiry = srx_kit::CalendarGridModel::new(
-                            34,
-                            "Pairing Key Expiry",
-                            srx_kit::CalendarDate::new(2026, 12, 29),
-                        );
-                        crate::gpui::widgets::render_calendar_grid_div(
-                            "pairing-expiry-date",
-                            &expiry,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-pairing-expiry")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let kiosk = this.shell.is_kiosk_tv();
+                                if this.settings_desk.prangri.step_pairing_expiry_day(kiosk) {
+                                    cx.notify();
+                                }
+                            }))
+                            .child({
+                                let expiry = view
+                                    .settings_desk
+                                    .prangri
+                                    .pairing_expiry_date
+                                    .clone()
+                                    .with_disabled(kiosk);
+                                crate::gpui::widgets::render_calendar_grid_div(
+                                    "pairing-expiry-date",
+                                    &expiry,
+                                    &ctrl_style,
+                                )
+                            }),
+                    )
                     .child(
                         div()
                             .id("set-prangri-pairing-cutoff")
@@ -2615,24 +2607,30 @@ pub fn render_settings(
                             &ctrl_style,
                         ),
                     ))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let cap_chips = srx_kit::ChipGroupModel::new(
-                            15,
-                            "Plugin Capabilities",
-                            vec![
-                                srx_kit::ChipItem::new(1, "MCP").with_selected(true),
-                                srx_kit::ChipItem::new(2, "Tools").with_selected(true),
-                                srx_kit::ChipItem::new(3, "Hooks"),
-                                srx_kit::ChipItem::new(4, "LSP"),
-                            ],
-                            true,
-                        );
-                        crate::gpui::widgets::render_chip_group_div(
-                            "plugin-capabilities",
-                            &cap_chips,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-plugin-chips")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let kiosk = this.shell.is_kiosk_tv();
+                                if this
+                                    .settings_desk
+                                    .prangri
+                                    .toggle_next_plugin_capability(kiosk)
+                                    .is_some()
+                                {
+                                    cx.notify();
+                                }
+                            }))
+                            .child(crate::gpui::widgets::render_chip_group_div(
+                                "plugin-capabilities",
+                                &view.settings_desk.prangri.plugin_capabilities,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let quick_menu = srx_kit::ContextMenuModel::new(
                             16,
@@ -3293,36 +3291,24 @@ pub fn render_settings(
                             )),
                     );
                 }
-                col = col.child(div().text_xs().min_w_0().w_full().child({
-                    let import_wizard = srx_kit::StepperWizardModel::new(
-                        32,
-                        "Passive Import Steps",
-                        vec![
-                            srx_kit::WizardStep::new(
-                                1,
-                                "Scan .vscode",
-                                "Reads settings.json and keybindings.json without auto-run.",
-                            )
-                            .with_status(srx_kit::WizardStepStatus::Completed),
-                            srx_kit::WizardStep::new(
-                                2,
-                                "Review Blocked Keys",
-                                "Security-sensitive keys remain blocked until reviewed.",
-                            )
-                            .with_status(srx_kit::WizardStepStatus::Active),
-                            srx_kit::WizardStep::new(
-                                3,
-                                "Apply Safe Settings",
-                                "Commits approved safe preferences to local profile.",
-                            ),
-                        ],
-                    );
-                    crate::gpui::widgets::render_stepper_wizard_div(
-                        "import-vscode-steps",
-                        &import_wizard,
-                        &ctrl_style,
-                    )
-                }));
+                col = col.child(
+                    div()
+                        .id("set-prangri-import-wizard")
+                        .text_xs()
+                        .min_w_0()
+                        .w_full()
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.settings_desk.prangri.advance_import_wizard() {
+                                cx.notify();
+                            }
+                        }))
+                        .child(crate::gpui::widgets::render_stepper_wizard_div(
+                            "import-vscode-steps",
+                            &view.settings_desk.prangri.import_vscode_wizard,
+                            &ctrl_style,
+                        )),
+                );
                 col = col.child(div().text_xs().min_w_0().w_full().child({
                     let mut zone = srx_kit::FileDropZoneModel::new(46, "VS Code Config Drop")
                         .with_allowed_extensions(["json"])
@@ -3846,53 +3832,43 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let drawer = srx_kit::DrawerSheetModel::new(
-                            35,
-                            srx_kit::DrawerEdge::Right,
-                            "Export Preview",
-                            vec![
-                                "Redacted diagnostics bundle ready.".to_owned(),
-                                "Secrets and tokens stripped before archive.".to_owned(),
-                            ],
-                            260,
-                            true,
-                        )
-                        .with_action("Download Bundle");
-                        crate::gpui::widgets::render_drawer_sheet_div(
-                            "report-export-drawer",
-                            &drawer,
-                            4,
-                            view.approval_capsule_open,
-                            &ctrl_style,
-                        )
-                    }))
-                    .child(div().text_xs().min_w_0().w_full().child({
-                        let mut inbox = srx_kit::NotificationCenterModel::new(42, "System Alerts");
-                        inbox.push(srx_kit::NotificationEntry::new(
-                            1,
-                            srx_kit::ToastSeverity::Pass,
-                            "Bundle Ready",
-                            "Redacted report archive verified.",
-                            10,
-                        ));
-                        inbox.push(
-                            srx_kit::NotificationEntry::new(
-                                2,
-                                srx_kit::ToastSeverity::Info,
-                                "Local Only",
-                                "Zero telemetry leaves this device.",
-                                20,
-                            )
-                            .with_read(true),
-                        );
-                        crate::gpui::widgets::render_notification_center_div(
-                            "report-alerts-inbox",
-                            &inbox,
-                            4,
-                            &ctrl_style,
-                        )
-                    }))
+                    .child(
+                        div()
+                            .id("set-prangri-report-drawer")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.toggle_report_export_drawer();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_drawer_sheet_div(
+                                "report-export-drawer",
+                                &view.settings_desk.prangri.report_export_drawer,
+                                4,
+                                view.approval_capsule_open,
+                                &ctrl_style,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("set-prangri-report-alerts")
+                            .text_xs()
+                            .min_w_0()
+                            .w_full()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let _ = this.settings_desk.prangri.cycle_report_alerts_filter();
+                                cx.notify();
+                            }))
+                            .child(crate::gpui::widgets::render_notification_center_div(
+                                "report-alerts-inbox",
+                                &view.settings_desk.prangri.report_alerts_inbox,
+                                4,
+                                &ctrl_style,
+                            )),
+                    )
                     .child(div().text_xs().min_w_0().w_full().child({
                         let feed = srx_kit::TimelineFeedModel::new(
                             52,

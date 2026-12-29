@@ -1,28 +1,101 @@
-//! Persistent interactive Prangri catalog widget state for live Settings (`Wave 1–2`).
+//! Persistent interactive Prangri catalog widget state for live Settings (`Wave 1–3`).
 
 /// Persistent `srx-kit` catalog widget models hosted inside [`super::DesktopSettingsDeskState`].
 #[derive(Clone, Debug)]
 pub struct PrangriSettingsWidgets {
+    pub agent_task_board: srx_kit::KanbanBoardModel,
     pub editor_command_bar: srx_kit::CommandBarModel,
     pub editor_font_stepper: srx_kit::NumericStepperModel,
     pub editor_eol_mode: srx_kit::SegmentedControlModel,
+    pub scrim_range: srx_kit::RangeSliderModel,
+    pub font_preset_combo: srx_kit::ComboboxModel,
     pub accent_swatches: srx_kit::ColorSwatchPickerModel,
     pub token_notes: srx_kit::CollapsibleSectionModel,
     pub contrast_band: srx_kit::DualRangeSliderModel,
+    pub pairing_expiry_date: srx_kit::CalendarGridModel,
     pub pairing_cutoff_time: srx_kit::TimeInputModel,
     pub pairing_token: srx_kit::CopyableCodeChipModel,
+    pub plugin_capabilities: srx_kit::ChipGroupModel,
     pub publisher_trust_rating: srx_kit::RatingControlModel,
     pub capability_shuttle: srx_kit::TransferListModel,
     pub trust_posture_radio: srx_kit::RadioGroupModel,
     pub trust_policy_tabs: srx_kit::TabPanelContainerModel,
+    pub import_vscode_wizard: srx_kit::StepperWizardModel,
     pub vscode_json_tree: srx_kit::JsonTreeInspectorModel,
     pub diagnostics_pages: srx_kit::PaginationBarModel,
+    pub report_export_drawer: srx_kit::DrawerSheetModel,
+    pub report_alerts_inbox: srx_kit::NotificationCenterModel,
     pub runtime_matrix: srx_kit::ComparisonMatrixModel,
 }
 
 impl Default for PrangriSettingsWidgets {
     fn default() -> Self {
+        let mut font_preset_combo = srx_kit::ComboboxModel::new(
+            25,
+            "Font Preset",
+            "Search fonts...",
+            vec![
+                srx_kit::ActionItemModel::new(1, "Sharbh Go", "BSD-3"),
+                srx_kit::ActionItemModel::new(2, "JetBrains Mono", "OFL"),
+                srx_kit::ActionItemModel::new(3, "System Mono", "OS"),
+            ],
+        )
+        .with_selected(0);
+        font_preset_combo.open();
+
+        let mut report_alerts_inbox = srx_kit::NotificationCenterModel::new(42, "System Alerts");
+        report_alerts_inbox.push(srx_kit::NotificationEntry::new(
+            1,
+            srx_kit::ToastSeverity::Pass,
+            "Bundle Ready",
+            "Redacted report archive verified.",
+            10,
+        ));
+        report_alerts_inbox.push(
+            srx_kit::NotificationEntry::new(
+                2,
+                srx_kit::ToastSeverity::Info,
+                "Local Only",
+                "Zero telemetry leaves this device.",
+                20,
+            )
+            .with_read(true),
+        );
+
         Self {
+            agent_task_board: srx_kit::KanbanBoardModel::new(
+                36,
+                "Agent Queue",
+                vec![
+                    srx_kit::KanbanColumn::new(
+                        1,
+                        "Queued",
+                        vec![srx_kit::KanbanCard::new(
+                            1,
+                            "Review plan",
+                            srx_kit::KanbanPriority::P1,
+                        )],
+                    ),
+                    srx_kit::KanbanColumn::new(
+                        2,
+                        "Running",
+                        vec![srx_kit::KanbanCard::new(
+                            2,
+                            "Audit diff",
+                            srx_kit::KanbanPriority::P0,
+                        )],
+                    ),
+                    srx_kit::KanbanColumn::new(
+                        3,
+                        "Verified",
+                        vec![srx_kit::KanbanCard::new(
+                            3,
+                            "Policy check",
+                            srx_kit::KanbanPriority::P2,
+                        )],
+                    ),
+                ],
+            ),
             editor_command_bar: srx_kit::CommandBarModel::new(
                 48,
                 "Editor Quick Actions",
@@ -53,6 +126,17 @@ impl Default for PrangriSettingsWidgets {
                 ],
             )
             .with_selected(0),
+            scrim_range: srx_kit::RangeSliderModel::range(
+                19,
+                "Backdrop Scrim Range",
+                10,
+                100,
+                5,
+                45,
+                85,
+            )
+            .with_unit("%"),
+            font_preset_combo,
             accent_swatches: srx_kit::ColorSwatchPickerModel::new(
                 33,
                 "Accent Swatches",
@@ -84,6 +168,11 @@ impl Default for PrangriSettingsWidgets {
                 5,
             )
             .with_unit("Lc"),
+            pairing_expiry_date: srx_kit::CalendarGridModel::new(
+                34,
+                "Pairing Key Expiry",
+                srx_kit::CalendarDate::new(2026, 12, 29),
+            ),
             pairing_cutoff_time: srx_kit::TimeInputModel::new(
                 40,
                 "Pairing Window Cutoff",
@@ -95,6 +184,17 @@ impl Default for PrangriSettingsWidgets {
                 "srx-pair-9f4a21",
             )
             .with_masked(true),
+            plugin_capabilities: srx_kit::ChipGroupModel::new(
+                15,
+                "Plugin Capabilities",
+                vec![
+                    srx_kit::ChipItem::new(1, "MCP").with_selected(true),
+                    srx_kit::ChipItem::new(2, "Tools").with_selected(true),
+                    srx_kit::ChipItem::new(3, "Hooks"),
+                    srx_kit::ChipItem::new(4, "LSP"),
+                ],
+                true,
+            ),
             publisher_trust_rating: srx_kit::RatingControlModel::new(
                 39,
                 "Publisher Trust Score",
@@ -142,6 +242,29 @@ impl Default for PrangriSettingsWidgets {
                     ),
                 ],
             ),
+            import_vscode_wizard: srx_kit::StepperWizardModel::new(
+                32,
+                "Passive Import Steps",
+                vec![
+                    srx_kit::WizardStep::new(
+                        1,
+                        "Scan .vscode",
+                        "Reads settings.json and keybindings.json without auto-run.",
+                    )
+                    .with_status(srx_kit::WizardStepStatus::Completed),
+                    srx_kit::WizardStep::new(
+                        2,
+                        "Review Blocked Keys",
+                        "Security-sensitive keys remain blocked until reviewed.",
+                    )
+                    .with_status(srx_kit::WizardStepStatus::Active),
+                    srx_kit::WizardStep::new(
+                        3,
+                        "Apply Safe Settings",
+                        "Commits approved safe preferences to local profile.",
+                    ),
+                ],
+            ),
             vscode_json_tree: srx_kit::JsonTreeInspectorModel::new(
                 56,
                 "Imported Settings Preview",
@@ -173,6 +296,19 @@ impl Default for PrangriSettingsWidgets {
                 ],
             ),
             diagnostics_pages: srx_kit::PaginationBarModel::new(23, "Diagnostics Pages", 1, 5),
+            report_export_drawer: srx_kit::DrawerSheetModel::new(
+                35,
+                srx_kit::DrawerEdge::Right,
+                "Export Preview",
+                vec![
+                    "Redacted diagnostics bundle ready.".to_owned(),
+                    "Secrets and tokens stripped before archive.".to_owned(),
+                ],
+                260,
+                true,
+            )
+            .with_action("Download Bundle"),
+            report_alerts_inbox,
             runtime_matrix: srx_kit::ComparisonMatrixModel::new(
                 60,
                 "Runtime Comparison",
@@ -326,5 +462,78 @@ impl PrangriSettingsWidgets {
             let _ = self.diagnostics_pages.first_page();
         }
         self.diagnostics_pages.current_page()
+    }
+
+    /// Moves the active Agent queue card one column forward, or back at the right edge.
+    pub fn advance_agent_board_card(&mut self) -> bool {
+        if self.agent_task_board.move_active_card(1) {
+            true
+        } else {
+            self.agent_task_board.move_active_card(-1)
+        }
+    }
+
+    /// Steps the active backdrop-scrim slider thumb upward, flipping thumb at its bound.
+    pub fn step_scrim_range(&mut self) -> bool {
+        if self.scrim_range.step_up() {
+            return true;
+        }
+        self.scrim_range.toggle_active_thumb();
+        self.scrim_range.step_up()
+    }
+
+    /// Advances and commits the next font preset while keeping the combobox open.
+    pub fn cycle_font_preset(&mut self) -> Option<usize> {
+        let _ = self.font_preset_combo.move_next();
+        let picked = self.font_preset_combo.commit_active();
+        self.font_preset_combo.open();
+        picked
+    }
+
+    /// Steps the Pairing key expiry date forward by one day unless kiosk mode is active.
+    pub fn step_pairing_expiry_day(&mut self, kiosk: bool) -> bool {
+        if kiosk {
+            return false;
+        }
+        let moved = self.pairing_expiry_date.move_days(1);
+        moved && self.pairing_expiry_date.commit_focused()
+    }
+
+    /// Toggles the active Plugin capability chip and advances focus unless kiosk mode is active.
+    pub fn toggle_next_plugin_capability(&mut self, kiosk: bool) -> Option<usize> {
+        if kiosk {
+            return None;
+        }
+        let toggled = self.plugin_capabilities.toggle_active();
+        let _ = self.plugin_capabilities.move_next();
+        toggled
+    }
+
+    /// Advances the VS Code passive import wizard, or retreats at the final step.
+    pub fn advance_import_wizard(&mut self) -> bool {
+        if self.import_vscode_wizard.advance() {
+            true
+        } else {
+            self.import_vscode_wizard.retreat()
+        }
+    }
+
+    /// Toggles visibility of the Report export preview drawer.
+    pub fn toggle_report_export_drawer(&mut self) -> bool {
+        let next = !self.report_export_drawer.is_open();
+        self.report_export_drawer.set_open(next);
+        next
+    }
+
+    /// Cycles the Report alerts inbox between unread-only filter and marking all entries read.
+    pub fn cycle_report_alerts_filter(&mut self) -> bool {
+        if !self.report_alerts_inbox.unread_only() {
+            self.report_alerts_inbox.set_unread_only(true);
+            true
+        } else {
+            self.report_alerts_inbox.mark_all_read();
+            self.report_alerts_inbox.set_unread_only(false);
+            false
+        }
     }
 }
