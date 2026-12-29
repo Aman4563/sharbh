@@ -2831,19 +2831,62 @@ pub fn render_live_daemon_plugins_section(
                 .when(!kiosk, |el| {
                     el.child(
                         div()
-                            .id("plugins-wasi-install")
-                            .px_1()
-                            .rounded(px(chip_r))
-                            .text_xs()
-                            .text_color(rgba8(chrome.accent_primary))
-                            .hover(|s| s.bg(rgba8(chrome.bg_hover)))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let res = this.execute_palette_action("extensions: install");
-                                this.apply_action_status(res);
-                                cx.notify();
-                            }))
-                            .child("Install"),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .when(!wasi_exts.is_empty(), |row| {
+                                row.child(
+                                    div()
+                                        .id("plugins-wasi-enable-all")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.fg_secondary))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this
+                                                .execute_palette_action("extensions: enable all");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Enable All"),
+                                )
+                                .child(
+                                    div()
+                                        .id("plugins-wasi-disable-all")
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .text_xs()
+                                        .text_color(rgba8(chrome.fg_secondary))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let res = this
+                                                .execute_palette_action("extensions: disable all");
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child("Disable All"),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .id("plugins-wasi-install")
+                                    .px_1()
+                                    .rounded(px(chip_r))
+                                    .text_xs()
+                                    .text_color(rgba8(chrome.accent_primary))
+                                    .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let res = this.execute_palette_action("extensions: install");
+                                        this.apply_action_status(res);
+                                        cx.notify();
+                                    }))
+                                    .child("Install"),
+                            ),
                     )
                 }),
         );

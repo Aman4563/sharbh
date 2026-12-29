@@ -870,6 +870,16 @@ impl ExtensionWorkbenchModel {
         self.extensions.retain(|e| e.id != id);
         Ok(())
     }
+
+    pub fn set_all_enabled(&mut self, enabled: bool, kiosk_tv: bool) -> Result<usize, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        for ext in &mut self.extensions {
+            ext.enabled = enabled;
+        }
+        Ok(self.extensions.len())
+    }
 }
 
 #[cfg(test)]

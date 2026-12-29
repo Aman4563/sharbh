@@ -508,6 +508,8 @@ impl SharbhDesktopView {
             ("Remote: Disconnect Session", "Remote", "x"),
             ("Remote: Forward Port", "Remote", "globe"),
             ("Extensions: Manage WASI Plugins", "WASI", "layers"),
+            ("Extensions: Enable All WASI Plugins", "WASI", "check"),
+            ("Extensions: Disable All WASI Plugins", "WASI", "x"),
             ("Collab: Follow / Unfollow Peer", "P2P", "users"),
             ("Collab: Toggle Call Mute", "Audio", "mic"),
             ("Collab: Toggle Call Deafen", "Audio", "mic"),
@@ -2062,6 +2064,14 @@ impl SharbhDesktopView {
             }
             "Extensions: Manage WASI Plugins" => {
                 let res = self.execute_palette_action("extensions: manage");
+                self.apply_action_status(res);
+            }
+            "Extensions: Enable All WASI Plugins" => {
+                let res = self.execute_palette_action("extensions: enable all");
+                self.apply_action_status(res);
+            }
+            "Extensions: Disable All WASI Plugins" => {
+                let res = self.execute_palette_action("extensions: disable all");
                 self.apply_action_status(res);
             }
             "Extensions: Install Signed WASI" => {
@@ -3853,57 +3863,46 @@ impl SharbhDesktopView {
                 self.status_message = "Opened signed WASI 0.3 extensions view.".to_owned();
             }
             "extensions: install" => {
-                if kiosk {
-                    return Err(SurfaceError::TvKioskReadOnly);
-                }
                 let raw = self.editor_line_buf.trim().to_owned();
-                let (id, version) = if raw.is_empty() {
-                    ("zed-rust-analyzer".to_owned(), "0.3.0".to_owned())
-                } else if let Some((name, ver)) = raw.split_once('@') {
-                    let id = name.trim().to_owned();
-                    let ver = if ver.trim().is_empty() {
-                        "0.3.0".to_owned()
-                    } else {
-                        ver.trim().to_owned()
-                    };
-                    (id, ver)
-                } else {
-                    (raw, "0.3.0".to_owned())
-                };
-                let entry = crate::zed_runtime::WasiExtensionEntry {
-                    id: id.clone(),
-                    version: version.clone(),
-                    verified_signature: true,
-                    capabilities: vec!["lsp".to_owned()],
-                    enabled: true,
-                };
-                self.zed_extensions.install(entry, kiosk)?;
-                self.status_message = format!("Installed signed WASI extension '{id}' v{version}.");
+                let _ = self.install_wasi_extension_spec(&raw)?;
             }
             "extensions: toggle" => {
-                let id = self
-                    .zed_extensions
-                    .extensions()
-                    .first()
-                    .map(|e| e.id.clone())
-                    .ok_or_else(|| {
-                        SurfaceError::Platform("no WASI extension installed".to_owned())
-                    })?;
-                let enabled = self.zed_extensions.toggle_enabled(&id, kiosk)?;
-                let state = if enabled { "enabled" } else { "disabled" };
-                self.status_message = format!("WASI extension '{id}' {state}.");
+                let buf = self.editor_line_buf.trim();
+                let id = if !buf.is_empty() {
+                    buf.to_owned()
+                } else {
+                    self.zed_extensions
+                        .extensions()
+                        .first()
+                        .map(|e| e.id.clone())
+                        .ok_or_else(|| {
+                            SurfaceError::Platform("no WASI extension installed".to_owned())
+                        })?
+                };
+                let _ = self.toggle_wasi_extension_by_id(&id)?;
             }
             "extensions: uninstall" => {
-                let id = self
-                    .zed_extensions
-                    .extensions()
-                    .first()
-                    .map(|e| e.id.clone())
-                    .ok_or_else(|| {
-                        SurfaceError::Platform("no WASI extension installed".to_owned())
-                    })?;
-                self.zed_extensions.uninstall(&id, kiosk)?;
-                self.status_message = format!("Removed WASI extension '{id}'.");
+                let buf = self.editor_line_buf.trim();
+                let id = if !buf.is_empty() {
+                    buf.to_owned()
+                } else {
+                    self.zed_extensions
+                        .extensions()
+                        .first()
+                        .map(|e| e.id.clone())
+                        .ok_or_else(|| {
+                            SurfaceError::Platform("no WASI extension installed".to_owned())
+                        })?
+                };
+                self.uninstall_wasi_extension_by_id(&id)?;
+            }
+            "extensions: enable all" => {
+                let n = self.zed_extensions.set_all_enabled(true, kiosk)?;
+                self.status_message = format!("Enabled {n} WASI extension(s).");
+            }
+            "extensions: disable all" => {
+                let n = self.zed_extensions.set_all_enabled(false, kiosk)?;
+                self.status_message = format!("Disabled {n} WASI extension(s).");
             }
             "collab: toggle follow" => {
                 if self.zed_collab.following_peer.is_some() {
@@ -6430,6 +6429,12 @@ impl SharbhDesktopView {
                         SurfaceError::Platform(format!("invalid port '{port_str}'"))
                     })?;
                     self.unforward_remote_port(id.trim(), port)?;
+                } else if let Some(spec) = action_id.strip_prefix("extensions: install:") {
+                    let _ = self.install_wasi_extension_spec(spec.trim())?;
+                } else if let Some(id) = action_id.strip_prefix("extensions: toggle:") {
+                    let _ = self.toggle_wasi_extension_by_id(id.trim())?;
+                } else if let Some(id) = action_id.strip_prefix("extensions: uninstall:") {
+                    self.uninstall_wasi_extension_by_id(id.trim())?;
                 } else {
                     return Err(SurfaceError::Platform(format!(
                         "unknown palette action: {action_id}"
@@ -6616,6 +6621,64 @@ impl SharbhDesktopView {
         self.zed_remote
             .unforward_port(id, port, self.shell.is_kiosk_tv())?;
         self.status_message = format!("Closed forwarded port {port} on '{id}'.");
+        Ok(())
+    }
+
+    /// Installs a signed WASI 0.3 extension parsed from `<id>` or `<id>@<version>`.
+    pub fn install_wasi_extension_spec(&mut self, raw: &str) -> Result<String, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let raw = raw.trim();
+        let (id, version) = if raw.is_empty() {
+            ("zed-rust-analyzer".to_owned(), "0.3.0".to_owned())
+        } else if let Some((name, ver)) = raw.split_once('@') {
+            let id = name.trim().to_owned();
+            let ver = if ver.trim().is_empty() {
+                "0.3.0".to_owned()
+            } else {
+                ver.trim().to_owned()
+            };
+            (id, ver)
+        } else {
+            (raw.to_owned(), "0.3.0".to_owned())
+        };
+        let entry = crate::zed_runtime::WasiExtensionEntry {
+            id: id.clone(),
+            version: version.clone(),
+            verified_signature: true,
+            capabilities: vec!["lsp".to_owned()],
+            enabled: true,
+        };
+        self.zed_extensions.install(entry, kiosk)?;
+        self.status_message = format!("Installed signed WASI extension '{id}' v{version}.");
+        Ok(id)
+    }
+
+    /// Toggles a signed WASI 0.3 extension by ID.
+    pub fn toggle_wasi_extension_by_id(&mut self, id: &str) -> Result<bool, SurfaceError> {
+        let enabled = self
+            .zed_extensions
+            .toggle_enabled(id, self.shell.is_kiosk_tv())?;
+        let state = if enabled { "enabled" } else { "disabled" };
+        self.status_message = format!("WASI extension '{id}' {state}.");
+        Ok(enabled)
+    }
+
+    /// Uninstalls a signed WASI 0.3 extension by ID.
+    pub fn uninstall_wasi_extension_by_id(&mut self, id: &str) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if !self.zed_extensions.extensions().iter().any(|e| e.id == id) {
+            return Err(SurfaceError::Platform(format!(
+                "WASI extension not found: {id}"
+            )));
+        }
+        self.zed_extensions.uninstall(id, kiosk)?;
+        self.status_message = format!("Removed WASI extension '{id}'.");
         Ok(())
     }
 

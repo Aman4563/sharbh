@@ -12835,3 +12835,83 @@ fn zed_phase37_remote_targeted_connect_port_lifecycle_and_remove() {
         Err(SurfaceError::TvKioskReadOnly)
     );
 }
+
+#[test]
+fn zed_phase37_wasi_extensions_targeted_and_bulk_controls() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    assert!(
+        view.execute_palette_action("extensions: install:rust-analyzer@0.3.2")
+            .is_ok()
+    );
+    assert!(
+        view.execute_palette_action("extensions: install:harper-ls@0.2.0")
+            .is_ok()
+    );
+    assert_eq!(view.zed_extensions.extensions().len(), 2);
+
+    // Toggle only harper-ls.
+    assert!(
+        view.execute_palette_action("extensions: toggle:harper-ls")
+            .is_ok()
+    );
+    assert!(
+        view.zed_extensions
+            .extensions()
+            .iter()
+            .find(|e| e.id == "rust-analyzer")
+            .is_some_and(|e| e.enabled)
+    );
+    assert!(
+        view.zed_extensions
+            .extensions()
+            .iter()
+            .find(|e| e.id == "harper-ls")
+            .is_some_and(|e| !e.enabled)
+    );
+
+    // Bulk disable/enable all.
+    assert!(view.execute_palette_action("extensions: disable all").is_ok());
+    assert!(view.zed_extensions.extensions().iter().all(|e| !e.enabled));
+    assert!(view.execute_palette_action("extensions: enable all").is_ok());
+    assert!(view.zed_extensions.extensions().iter().all(|e| e.enabled));
+
+    // Targeted uninstall and unknown ID rejection.
+    assert!(
+        view.execute_palette_action("extensions: uninstall:rust-analyzer")
+            .is_ok()
+    );
+    assert_eq!(view.zed_extensions.extensions().len(), 1);
+    assert_eq!(view.zed_extensions.extensions()[0].id, "harper-ls");
+    assert!(
+        view.execute_palette_action("extensions: toggle:missing")
+            .is_err()
+    );
+    assert!(
+        view.execute_palette_action("extensions: uninstall:missing")
+            .is_err()
+    );
+
+    // TV kiosk rejects all WASI mutations.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert_eq!(
+        kiosk.execute_palette_action("extensions: install:harper-ls@0.2.0"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("extensions: toggle:harper-ls"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("extensions: uninstall:harper-ls"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("extensions: enable all"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("extensions: disable all"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+}
