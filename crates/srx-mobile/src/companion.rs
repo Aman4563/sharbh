@@ -2496,6 +2496,12 @@ pub struct MobileDtnSpoolQueue {
     total_bytes: usize,
 }
 
+impl Drop for MobileDtnSpoolQueue {
+    fn drop(&mut self) {
+        self.clear_on_airgap_or_suspend();
+    }
+}
+
 impl MobileDtnSpoolQueue {
     /// Enqueues an envelope with `AirgapLocal`, TTL, replay, and memory-cap enforcement.
     pub fn enqueue(
@@ -6821,6 +6827,49 @@ mod sse_and_escape_tests {
             now,
         )?;
         assert_eq!(q.control_and_bulk_counts(), (1, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn mobile_dtn_spool_queue_rejects_zero_id_empty_payload_and_drops_cleanly()
+    -> Result<(), MobileError> {
+        let mut q = MobileDtnSpoolQueue::default();
+        let now = 1_000i64;
+        assert!(matches!(
+            q.enqueue(
+                MobileDtnSpoolItem {
+                    envelope_id: [0u8; 16],
+                    payload: vec![0xAAu8; 16],
+                    expires_ns: now + 60,
+                },
+                EgressTier::LanVpnMesh,
+                now,
+            ),
+            Err(MobileError::Codec(_))
+        ));
+        assert!(matches!(
+            q.enqueue(
+                MobileDtnSpoolItem {
+                    envelope_id: [0x41u8; 16],
+                    payload: Vec::new(),
+                    expires_ns: now + 60,
+                },
+                EgressTier::LanVpnMesh,
+                now,
+            ),
+            Err(MobileError::Codec(_))
+        ));
+        q.enqueue(
+            MobileDtnSpoolItem {
+                envelope_id: [0x42u8; 16],
+                payload: vec![0x5Au8; 32],
+                expires_ns: now + 60,
+            },
+            EgressTier::LanVpnMesh,
+            now,
+        )?;
+        assert_eq!(q.control_and_bulk_counts(), (1, 0));
+        drop(q);
         Ok(())
     }
 
