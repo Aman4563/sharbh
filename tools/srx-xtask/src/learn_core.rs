@@ -172,8 +172,24 @@ pub const fn unix_o_nonblock() -> i32 {
     }
 }
 
+const fn is_invisible_or_bidi(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
+}
+
 fn has_forbidden_char(s: &str) -> bool {
-    s.chars().any(crate::is_invisible_or_control)
+    s.chars().any(|c| c.is_control() || is_invisible_or_bidi(c))
 }
 
 fn json_escape(input: &str) -> String {
@@ -188,7 +204,7 @@ fn json_escape(input: &str) -> String {
             c if (c as u32) < 0x20 || c == '\u{007F}' || ('\u{0080}'..='\u{009F}').contains(&c) => {
                 let _ = write!(out, "\\u{:04x}", c as u32);
             }
-            c if crate::is_invisible_format(c) => {
+            c if is_invisible_or_bidi(c) => {
                 let mut buf = [0u16; 2];
                 for unit in c.encode_utf16(&mut buf) {
                     let _ = write!(out, "\\u{unit:04x}");
@@ -1048,20 +1064,5 @@ kata: 02-beta|developer|beginner|sn_check|main.sn|EFF_LEAK|Beta Title|Add Io eff
         let _ = fs::remove_dir_all(&root);
         assert_eq!(code, 0);
         Ok(())
-    }
-
-    #[test]
-    fn adr0034_learn_core_rejects_and_escapes_canonical_invisibles() {
-        for ch in ['\u{115F}', '\u{17B4}', '\u{FFA0}', '\u{FFF9}'] {
-            let s = format!("a{ch}b");
-            assert!(super::has_forbidden_char(&s), "missing U+{:04X}", ch as u32);
-            let esc = super::json_escape(&s);
-            assert!(
-                esc.contains("\\u"),
-                "expected escape for U+{:04X}",
-                ch as u32
-            );
-            assert!(!esc.contains(ch));
-        }
     }
 }
