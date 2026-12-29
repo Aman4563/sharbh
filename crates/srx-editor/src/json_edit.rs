@@ -232,7 +232,7 @@ impl JsoncDocument {
             serde_json::from_str::<Value>(value_json).map_err(|e| JsonEditError::SyntaxError {
                 detail: format!("replacement value is invalid JSON: {e}"),
             })?;
-        validate_json_depth(&parsed_new, 0)?;
+        validate_json_depth(&parsed_new, path.len())?;
         if let Some(s) = schema {
             validate_value_schema(&parsed_new, s)?;
         }
@@ -252,10 +252,11 @@ impl JsoncDocument {
             return Err(JsonEditError::TooLarge);
         }
         let stripped = Self::strip_comments(&updated)?;
-        let _ =
+        let updated_val =
             serde_json::from_str::<Value>(&stripped).map_err(|e| JsonEditError::SyntaxError {
                 detail: e.to_string(),
             })?;
+        validate_json_depth(&updated_val, 0)?;
         self.source = updated;
         Ok(())
     }
@@ -524,14 +525,22 @@ fn find_value_span(raw: &str, path: &[&str]) -> Result<(usize, usize), JsonEditE
             let val_start = skip_ws_and_comments(bytes, pos + 1)?;
             let val_end = skip_value(raw, bytes, val_start, depth + 1)?;
             if key == *target_key {
+                if found_span.is_some() {
+                    return Err(JsonEditError::SyntaxError {
+                        detail: format!("duplicate key in object: {target_key}"),
+                    });
+                }
                 found_span = Some((val_start, val_end));
-                break;
             }
             pos = skip_ws_and_comments(bytes, val_end)?;
             if pos < bytes.len() && bytes[pos] == b',' {
                 pos = skip_ws_and_comments(bytes, pos + 1)?;
-            } else {
+            } else if pos < bytes.len() && bytes[pos] == b'}' {
                 break;
+            } else {
+                return Err(JsonEditError::SyntaxError {
+                    detail: "expected ',' or '}' in object".to_owned(),
+                });
             }
         }
         let Some((val_start, val_end)) = found_span else {
@@ -546,4 +555,71 @@ fn find_value_span(raw: &str, path: &[&str]) -> Result<(usize, usize), JsonEditE
     }
 
     Err(JsonEditError::EmptyPath)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{JsonEditError, JsoncDocument, MAX_JSONC_DEPTH};
+
+    #[test]
+    fn set_path_rejects_duplicate_keys_and_leaves_source_unchanged() {
+        let root_dup = r#"{"a": 1, "a": 2}"#;
+        let mut doc = JsoncDocument::parse(root_dup).unwrap_or_else(|e| panic!("parse: {e}"));
+        let err = doc.set_path(&["a"], "3", None);
+        assert!(matches!(err, Err(JsonEditError::SyntaxError { .. })));
+        assert_eq!(doc.as_str(), root_dup);
+
+        let nested_dup = r#"{"a": {"b": 1, "b": 2}}"#;
+        let mut doc2 = JsoncDocument::parse(nested_dup).unwrap_or_else(|e| panic!("parse: {e}"));
+        assert!(matches!(
+            doc2.set_path(&["a", "b"], "3", None),
+            Err(JsonEditError::SyntaxError { .. })
+        ));
+        assert_eq!(doc2.as_str(), nested_dup);
+
+        let outer_dup = r#"{"a": {"b": 1}, "a": {"b": 2}}"#;
+        let mut doc3 = JsoncDocument::parse(outer_dup).unwrap_or_else(|e| panic!("parse: {e}"));
+        assert!(matches!(
+            doc3.set_path(&["a", "b"], "3", None),
+            Err(JsonEditError::SyntaxError { .. })
+        ));
+        assert_eq!(doc3.as_str(), outer_dup);
+    }
+
+    #[test]
+    fn set_path_enforces_combined_nesting_depth() {
+        let base_depth = 4;
+        let mut raw = String::new();
+        for i in 0..base_depth {
+            raw.push_str(&format!("{{\"k{i}\":"));
+        }
+        raw.push('0');
+        for _ in 0..base_depth {
+            raw.push('}');
+        }
+        let path: Vec<String> = (0..base_depth).map(|i| format!("k{i}")).collect();
+        let path_refs: Vec<&str> = path.iter().map(String::as_str).collect();
+
+        // Exact boundary (base_depth + remaining == MAX_JSONC_DEPTH) succeeds.
+        let ok_extra = MAX_JSONC_DEPTH - base_depth;
+        let mut ok_val = String::new();
+        for _ in 0..ok_extra {
+            ok_val.push('[');
+        }
+        ok_val.push('1');
+        for _ in 0..ok_extra {
+            ok_val.push(']');
+        }
+        let mut doc_ok = JsoncDocument::parse(&raw).unwrap_or_else(|e| panic!("parse: {e}"));
+        assert!(doc_ok.set_path(&path_refs, &ok_val, None).is_ok());
+
+        // One level deeper overflows MAX_JSONC_DEPTH.
+        let too_deep = format!("[{ok_val}]");
+        let mut doc_err = JsoncDocument::parse(&raw).unwrap_or_else(|e| panic!("parse: {e}"));
+        assert_eq!(
+            doc_err.set_path(&path_refs, &too_deep, None),
+            Err(JsonEditError::DepthExceeded)
+        );
+        assert_eq!(doc_err.as_str(), raw);
+    }
 }

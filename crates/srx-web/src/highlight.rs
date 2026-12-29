@@ -165,6 +165,88 @@ fn is_shell_keyword(word: &str) -> bool {
     )
 }
 
+fn strip_trojan_invisible(line: &str) -> std::borrow::Cow<'_, str> {
+    if !line.chars().any(srx_proto::is_invisible_format) {
+        return std::borrow::Cow::Borrowed(line);
+    }
+    std::borrow::Cow::Owned(
+        line.chars()
+            .filter(|&c| !srx_proto::is_invisible_format(c))
+            .collect(),
+    )
+}
+
+fn consume_single_quoted_literal(line: &str, mut i: usize) -> usize {
+    let bytes = line.as_bytes();
+    i += 1;
+    while i < bytes.len() {
+        let ch_len = line[i..].chars().next().map_or(1, char::len_utf8);
+        let b = bytes[i];
+        i += ch_len;
+        if b == b'\'' {
+            break;
+        }
+    }
+    i
+}
+
+fn consume_rust_char_literal(line: &str, start: usize) -> Option<usize> {
+    let rest = line.get(start + 1..)?;
+    let mut chars = rest.chars();
+    let first = chars.next()?;
+    if first == '\\' {
+        let esc = chars.next()?;
+        match esc {
+            'x' => {
+                let d1 = chars.next()?;
+                let d2 = chars.next()?;
+                let close = chars.next()?;
+                if d1.is_ascii_hexdigit() && d2.is_ascii_hexdigit() && close == '\'' {
+                    Some(start + 3 + d1.len_utf8() + d2.len_utf8() + 1)
+                } else {
+                    None
+                }
+            }
+            'u' => {
+                if chars.next()? != '{' {
+                    return None;
+                }
+                let mut len = 4; // ' \ u {
+                let mut digits = 0usize;
+                let mut closed = false;
+                for ch in chars {
+                    len += ch.len_utf8();
+                    if ch == '}' {
+                        closed = true;
+                        break;
+                    }
+                    if ch.is_ascii_hexdigit() {
+                        digits += 1;
+                    } else if ch != '_' {
+                        return None;
+                    }
+                    if digits > 6 {
+                        return None;
+                    }
+                }
+                if !closed || digits == 0 {
+                    return None;
+                }
+                let after = line.get(start + len..)?;
+                after.starts_with('\'').then_some(start + len + 1)
+            }
+            _ => {
+                let close = chars.next()?;
+                (close == '\'').then_some(start + 2 + esc.len_utf8() + 1)
+            }
+        }
+    } else if first != '\'' && chars.next() == Some('\'') {
+        Some(start + 1 + first.len_utf8() + 1)
+    } else {
+        None
+    }
+}
+
 fn consume_quoted(line: &str, mut i: usize, quote: u8) -> usize {
     let bytes = line.as_bytes();
     i += 1;
@@ -222,18 +304,10 @@ fn highlight_rust_or_cedar(line: &str, is_cedar: bool) -> String {
             continue;
         }
         if b == b'\'' && !is_cedar {
-            // Distinguish char literal `'a'` / `'\n'` from lifetime `'a`.
-            let rest = &bytes[i + 1..];
-            let char_len = if rest.first() == Some(&b'\\') && rest.get(2) == Some(&b'\'') {
-                Some(4)
-            } else if rest.get(1) == Some(&b'\'') {
-                Some(3)
-            } else {
-                None
-            };
-            if let Some(len) = char_len {
-                push_span(&mut out, "tok-str", &line[i..i + len]);
-                i += len;
+            // Distinguish char literal `'a'` / `'\n'` / `'🦀'` / `'\u{1F980}'` from lifetime `'a`.
+            if let Some(end) = consume_rust_char_literal(line, i) {
+                push_span(&mut out, "tok-str", &line[i..end]);
+                i = end;
                 continue;
             }
         }
@@ -297,8 +371,14 @@ fn highlight_inline_values(line: &str, start_offset: usize, allow_single_quote: 
             push_span(&mut out, "tok-cmt", &line[i..]);
             break;
         }
-        if b == b'"' || (allow_single_quote && b == b'\'') {
-            let end = consume_quoted(line, i, b);
+        if b == b'"' {
+            let end = consume_quoted(line, i, b'"');
+            push_span(&mut out, "tok-str", &line[i..end]);
+            i = end;
+            continue;
+        }
+        if allow_single_quote && b == b'\'' {
+            let end = consume_single_quoted_literal(line, i);
             push_span(&mut out, "tok-str", &line[i..end]);
             i = end;
             continue;
@@ -364,8 +444,19 @@ fn highlight_toml_yaml(line: &str) -> String {
 fn find_unquoted_kv_sep(s: &str) -> Option<usize> {
     let bytes = s.as_bytes();
     let mut in_quote: Option<u8> = None;
+    let mut escaped = false;
     for (idx, &b) in bytes.iter().enumerate() {
         if let Some(q) = in_quote {
+            if q == b'"' {
+                if escaped {
+                    escaped = false;
+                    continue;
+                }
+                if b == b'\\' {
+                    escaped = true;
+                    continue;
+                }
+            }
             if b == q {
                 in_quote = None;
             }
@@ -517,8 +608,14 @@ fn highlight_shell(line: &str) -> String {
             push_span(&mut out, "tok-cmt", &line[i..]);
             break;
         }
-        if b == b'"' || b == b'\'' {
-            let end = consume_quoted(line, i, b);
+        if b == b'"' {
+            let end = consume_quoted(line, i, b'"');
+            push_span(&mut out, "tok-str", &line[i..end]);
+            i = end;
+            continue;
+        }
+        if b == b'\'' {
+            let end = consume_single_quoted_literal(line, i);
             push_span(&mut out, "tok-str", &line[i..end]);
             i = end;
             continue;
@@ -695,6 +792,8 @@ fn highlight_shulni(line: &str) -> String {
 
 /// Highlights one source line as safe HTML-escaped `<span class="tok-*">` markup.
 pub fn highlight_line(rel_path: &str, line: &str) -> String {
+    let clean = strip_trojan_invisible(line);
+    let line = clean.as_ref();
     if line.len() > MAX_HIGHLIGHT_LINE_BYTES {
         return html_escape(line);
     }
@@ -785,5 +884,55 @@ mod tests {
                 "missing escaped '>' for {path}: {out}"
             );
         }
+    }
+
+    #[test]
+    fn strips_trojan_invisibles_and_fixes_kv_utf8_char_and_shell_quotes() {
+        // BiDi override and Unicode Tag chars stripped in Rust, Plain, and over-limit lines.
+        let trojan_rs = "let x = 1; // \u{202E}evil\u{2066}\u{E0041}";
+        let rs_out = highlight_line("src/lib.rs", trojan_rs);
+        assert!(!rs_out.contains('\u{202E}'));
+        assert!(!rs_out.contains('\u{2066}'));
+        assert!(!rs_out.contains('\u{E0041}'));
+
+        let plain_out = highlight_line("notes.txt", "ok\u{202E}!\u{E0041}");
+        assert_eq!(plain_out, "ok!");
+
+        let long_line = format!(
+            "{}\u{202E}\u{E0041}",
+            "a".repeat(super::MAX_HIGHLIGHT_LINE_BYTES + 10)
+        );
+        let long_out = highlight_line("src/lib.rs", &long_line);
+        assert!(!long_out.contains('\u{202E}'));
+        assert!(!long_out.contains('\u{E0041}'));
+
+        // Escaped double-quoted TOML/YAML keys keep full key in tok-prop.
+        let toml_out = highlight_line("cfg.toml", r#""a\"=b" = 1"#);
+        assert!(toml_out.contains(r#"<span class="tok-prop">&quot;a\&quot;=b&quot; </span>"#));
+        assert!(toml_out.contains(r#"<span class="tok-num">1</span>"#));
+
+        let yaml_out = highlight_line("cfg.yaml", r#""k\":v": true"#);
+        assert!(yaml_out.contains(r#"<span class="tok-prop">&quot;k\&quot;:v&quot;</span>"#));
+        assert!(yaml_out.contains(r#"<span class="tok-kw">true</span>"#));
+
+        // Multi-byte UTF-8 Rust char literals and unicode escapes highlight as tok-str; lifetimes do not.
+        for lit in ["'é'", "'🦀'", r#"'\u{1F980}'"#] {
+            let out = highlight_line("src/lib.rs", &format!("let c = {lit};"));
+            assert!(
+                out.contains(&format!("<span class=\"tok-str\">{lit}</span>"))
+                    || out.contains(&format!(
+                        "<span class=\"tok-str\">&#39;{}&#39;</span>",
+                        &lit[1..lit.len() - 1]
+                    )),
+                "missing tok-str for {lit}: {out}"
+            );
+        }
+        let life = highlight_line("src/lib.rs", "let s: &'static str = \"x\";");
+        assert!(!life.contains("<span class=\"tok-str\">&#39;static</span>"));
+
+        // POSIX shell single-quoted literal treats backslash literally.
+        let sh = highlight_line("run.sh", r"echo 'a\' # comment");
+        assert!(sh.contains("<span class=\"tok-str\">&#39;a\\&#39;</span>"));
+        assert!(sh.contains("<span class=\"tok-cmt\"># comment</span>"));
     }
 }
