@@ -762,6 +762,42 @@ impl RemoteWorkbenchModel {
         }
         Ok(())
     }
+
+    pub fn unforward_port(
+        &mut self,
+        id: &str,
+        port: u16,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let s = self
+            .sessions
+            .iter_mut()
+            .find(|s| s.id == id)
+            .ok_or_else(|| SurfaceError::Platform("remote session not found".to_owned()))?;
+        let Some(pos) = s.forwarded_ports.iter().position(|&p| p == port) else {
+            return Err(SurfaceError::Platform(
+                "forwarded port not found".to_owned(),
+            ));
+        };
+        s.forwarded_ports.remove(pos);
+        Ok(())
+    }
+
+    pub fn remove_session(&mut self, id: &str, kiosk_tv: bool) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let Some(pos) = self.sessions.iter().position(|s| s.id == id) else {
+            return Err(SurfaceError::Platform(
+                "remote session not found".to_owned(),
+            ));
+        };
+        self.sessions.remove(pos);
+        Ok(())
+    }
 }
 
 /// Installed or candidate signed `WASI 0.3` extension metadata.

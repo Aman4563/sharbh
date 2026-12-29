@@ -12745,3 +12745,93 @@ fn gpui_sublime_wave5x_cases_sorts_unwrap_toggle_selections_bookmarks_and_bol_eo
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn zed_phase37_remote_targeted_connect_port_lifecycle_and_remove() {
+    let mut view = SharbhDesktopView::new(None, false, ThemeId::SharbhDark, false);
+
+    assert!(view.execute_palette_action("remote: connect:ssh:prod-1").is_ok());
+    assert!(view.execute_palette_action("remote: connect:wsl:ubuntu").is_ok());
+    assert_eq!(view.zed_remote.sessions().len(), 2);
+    let wsl = view
+        .zed_remote
+        .sessions()
+        .iter()
+        .find(|s| s.id == "ubuntu");
+    assert_eq!(
+        wsl.map(|s| (s.kind, s.transport.as_str())),
+        Some((crate::zed_runtime::RemoteTargetKind::Wsl2Vsock, "vsock"))
+    );
+
+    // DevContainer fails closed until workspace trust is granted.
+    assert!(
+        view.execute_palette_action("remote: connect:devcontainer:devbox")
+            .is_err()
+    );
+    assert!(view.zed_delta.grant_workspace_trust(false).is_ok());
+    assert!(
+        view.execute_palette_action("remote: connect:devcontainer:devbox")
+            .is_ok()
+    );
+
+    // Forward and unforward port on targeted session.
+    assert!(
+        view.execute_palette_action("remote: forward:prod-1:3000")
+            .is_ok()
+    );
+    assert_eq!(
+        view.zed_remote
+            .sessions()
+            .iter()
+            .find(|s| s.id == "prod-1")
+            .map(|s| s.forwarded_ports.clone()),
+        Some(vec![3000])
+    );
+    assert!(
+        view.execute_palette_action("remote: unforward:prod-1:3000")
+            .is_ok()
+    );
+    assert!(
+        view.execute_palette_action("remote: unforward:prod-1:3000")
+            .is_err()
+    );
+
+    // Disconnect and remove targeted session.
+    assert!(
+        view.execute_palette_action("remote: disconnect:prod-1")
+            .is_ok()
+    );
+    assert!(
+        view.execute_palette_action("remote: remove:prod-1")
+            .is_ok()
+    );
+    assert!(
+        view.zed_remote
+            .sessions()
+            .iter()
+            .all(|s| s.id != "prod-1")
+    );
+
+    // TV kiosk rejects all mutating remote actions.
+    let mut kiosk = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+    assert_eq!(
+        kiosk.execute_palette_action("remote: connect:ssh:tv"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("remote: disconnect:tv"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("remote: forward:tv:3000"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("remote: unforward:tv:3000"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.execute_palette_action("remote: remove:tv"),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+}

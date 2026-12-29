@@ -2963,66 +2963,142 @@ fn render_agents_body(
                         let toggle_id = s.id.clone();
                         let was_connected = s.connected;
                         let port_id = s.id.clone();
+                        let remove_id = s.id.clone();
+                        let ports = s.forwarded_ports.clone();
+                        let session_id_for_ports = s.id.clone();
                         div()
                             .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(div().text_color(rgba8(chrome.fg_muted)).child(format!(
-                                "  {} · {} · {state}{ports_suffix}",
-                                s.label, s.transport
-                            )))
-                            .when(!kiosk, |el| {
+                            .flex_col()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(div().text_color(rgba8(chrome.fg_muted)).child(format!(
+                                        "  {} · {} · {state}{ports_suffix}",
+                                        s.label, s.transport
+                                    )))
+                                    .when(!kiosk, |el| {
+                                        el.child(
+                                            div()
+                                                .flex()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap_1()
+                                                .child(
+                                                    div()
+                                                        .id(SharedString::from(format!(
+                                                            "insp-zed-remote-toggle-{idx}"
+                                                        )))
+                                                        .px_1()
+                                                        .rounded(px(chip_r))
+                                                        .hover(|st| st.bg(rgba8(chrome.bg_hover)))
+                                                        .text_color(rgba8(chrome.accent_primary))
+                                                        .cursor_pointer()
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                let k = this.shell.is_kiosk_tv();
+                                                                let res = if was_connected {
+                                                                    this.zed_remote
+                                                                        .disconnect(&toggle_id, k)
+                                                                } else {
+                                                                    this.zed_remote.connect(
+                                                                        toggle_entry.clone(),
+                                                                        k,
+                                                                    )
+                                                                };
+                                                                this.apply_action_status(res);
+                                                                cx.notify();
+                                                            },
+                                                        ))
+                                                        .child(toggle_label),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .id(SharedString::from(format!(
+                                                            "insp-zed-remote-port-{idx}"
+                                                        )))
+                                                        .px_1()
+                                                        .rounded(px(chip_r))
+                                                        .hover(|st| st.bg(rgba8(chrome.bg_hover)))
+                                                        .text_color(rgba8(chrome.accent_primary))
+                                                        .cursor_pointer()
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                let k = this.shell.is_kiosk_tv();
+                                                                let res =
+                                                                    this.zed_remote.forward_port(
+                                                                        &port_id, 8080, k,
+                                                                    );
+                                                                this.apply_action_status(res);
+                                                                cx.notify();
+                                                            },
+                                                        ))
+                                                        .child("+8080"),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .id(SharedString::from(format!(
+                                                            "insp-zed-remote-remove-{idx}"
+                                                        )))
+                                                        .px_1()
+                                                        .rounded(px(chip_r))
+                                                        .hover(|st| {
+                                                            st.text_color(rgba8(chrome.status_fail))
+                                                        })
+                                                        .text_color(rgba8(chrome.fg_muted))
+                                                        .cursor_pointer()
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                let res = this
+                                                                    .remove_remote_session(
+                                                                        &remove_id,
+                                                                    );
+                                                                this.apply_action_status(res);
+                                                                cx.notify();
+                                                            },
+                                                        ))
+                                                        .child("×"),
+                                                ),
+                                        )
+                                    }),
+                            )
+                            .when(!ports.is_empty(), |el| {
                                 el.child(
                                     div()
                                         .flex()
                                         .flex_row()
+                                        .flex_wrap()
                                         .items_center()
                                         .gap_1()
-                                        .child(
+                                        .pl_2()
+                                        .children(ports.into_iter().take(4).map(|port| {
+                                            let unfwd_id = session_id_for_ports.clone();
                                             div()
                                                 .id(SharedString::from(format!(
-                                                    "insp-zed-remote-toggle-{idx}"
+                                                    "insp-zed-remote-unfwd-{idx}-{port}"
                                                 )))
                                                 .px_1()
                                                 .rounded(px(chip_r))
-                                                .hover(|st| st.bg(rgba8(chrome.bg_hover)))
-                                                .text_color(rgba8(chrome.accent_primary))
-                                                .cursor_pointer()
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    let k = this.shell.is_kiosk_tv();
-                                                    let res = if was_connected {
-                                                        this.zed_remote.disconnect(&toggle_id, k)
-                                                    } else {
-                                                        this.zed_remote
-                                                            .connect(toggle_entry.clone(), k)
-                                                    };
-                                                    this.apply_action_status(res);
-                                                    cx.notify();
-                                                }))
-                                                .child(toggle_label),
-                                        )
-                                        .child(
-                                            div()
-                                                .id(SharedString::from(format!(
-                                                    "insp-zed-remote-port-{idx}"
-                                                )))
-                                                .px_1()
-                                                .rounded(px(chip_r))
-                                                .hover(|st| st.bg(rgba8(chrome.bg_hover)))
-                                                .text_color(rgba8(chrome.accent_primary))
-                                                .cursor_pointer()
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    let k = this.shell.is_kiosk_tv();
-                                                    let res = this
-                                                        .zed_remote
-                                                        .forward_port(&port_id, 8080, k);
-                                                    this.apply_action_status(res);
-                                                    cx.notify();
-                                                }))
-                                                .child("+8080"),
-                                        ),
+                                                .bg(rgba8(chrome.bg_canvas))
+                                                .text_color(rgba8(chrome.fg_muted))
+                                                .when(!kiosk, |e| {
+                                                    e.hover(|st| {
+                                                        st.text_color(rgba8(chrome.status_fail))
+                                                    })
+                                                    .cursor_pointer()
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        let res = this
+                                                            .unforward_remote_port(&unfwd_id, port);
+                                                        this.apply_action_status(res);
+                                                        cx.notify();
+                                                    }))
+                                                })
+                                                .child(format!(":{port} ×"))
+                                        })),
                                 )
                             })
                     }),

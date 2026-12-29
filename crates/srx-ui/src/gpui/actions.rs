@@ -6404,6 +6404,32 @@ impl SharbhDesktopView {
                     self.run_test_case_by_id(test_id.trim())?;
                 } else if let Some(test_id) = action_id.strip_prefix("tests: jump:") {
                     self.jump_to_test_case(test_id.trim())?;
+                } else if let Some(spec) = action_id.strip_prefix("remote: connect:") {
+                    let _ = self.connect_remote_target(spec.trim())?;
+                } else if let Some(id) = action_id.strip_prefix("remote: disconnect:") {
+                    self.disconnect_remote_session(id.trim())?;
+                } else if let Some(id) = action_id.strip_prefix("remote: remove:") {
+                    self.remove_remote_session(id.trim())?;
+                } else if let Some(rest) = action_id.strip_prefix("remote: forward:") {
+                    let Some((id, port_str)) = rest.trim().rsplit_once(':') else {
+                        return Err(SurfaceError::Platform(format!(
+                            "expected remote: forward:<id>:<port>, got '{rest}'"
+                        )));
+                    };
+                    let port: u16 = port_str.trim().parse().map_err(|_| {
+                        SurfaceError::Platform(format!("invalid port '{port_str}'"))
+                    })?;
+                    self.forward_remote_port(id.trim(), port)?;
+                } else if let Some(rest) = action_id.strip_prefix("remote: unforward:") {
+                    let Some((id, port_str)) = rest.trim().rsplit_once(':') else {
+                        return Err(SurfaceError::Platform(format!(
+                            "expected remote: unforward:<id>:<port>, got '{rest}'"
+                        )));
+                    };
+                    let port: u16 = port_str.trim().parse().map_err(|_| {
+                        SurfaceError::Platform(format!("invalid port '{port_str}'"))
+                    })?;
+                    self.unforward_remote_port(id.trim(), port)?;
                 } else {
                     return Err(SurfaceError::Platform(format!(
                         "unknown palette action: {action_id}"
@@ -6511,6 +6537,85 @@ impl SharbhDesktopView {
             entry.name,
             expanded.text.len()
         );
+        Ok(())
+    }
+
+    /// Connects a targeted remote workspace (`ssh:<id>`, `wsl:<id>`, `devcontainer:<id>`, or existing id).
+    pub fn connect_remote_target(&mut self, spec: &str) -> Result<String, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let spec = spec.trim();
+        if let Some(existing) = self
+            .zed_remote
+            .sessions()
+            .iter()
+            .find(|s| s.id == spec)
+            .cloned()
+        {
+            let id = existing.id.clone();
+            self.zed_remote.connect(existing, kiosk)?;
+            self.status_message = format!("Connected remote session '{id}'.");
+            return Ok(id);
+        }
+        let (kind, transport, raw_id, trusted) = if let Some(id) = spec.strip_prefix("wsl:") {
+            (crate::zed_runtime::RemoteTargetKind::Wsl2Vsock, "vsock", id, true)
+        } else if let Some(id) = spec.strip_prefix("devcontainer:") {
+            (
+                crate::zed_runtime::RemoteTargetKind::DevContainer,
+                "devcontainer",
+                id,
+                self.zed_delta.workspace_trusted,
+            )
+        } else if let Some(id) = spec.strip_prefix("ssh:") {
+            (crate::zed_runtime::RemoteTargetKind::Ssh, "ssh", id, true)
+        } else {
+            (crate::zed_runtime::RemoteTargetKind::Ssh, "ssh", spec, true)
+        };
+        let id = raw_id.trim().to_owned();
+        let entry = crate::zed_runtime::RemoteSessionEntry {
+            id: id.clone(),
+            label: id.clone(),
+            kind,
+            transport: transport.to_owned(),
+            trusted,
+            connected: false,
+            forwarded_ports: Vec::new(),
+        };
+        self.zed_remote.connect(entry, kiosk)?;
+        self.status_message = format!("Connected remote session '{id}'.");
+        Ok(id)
+    }
+
+    /// Disconnects a remote workspace session by ID.
+    pub fn disconnect_remote_session(&mut self, id: &str) -> Result<(), SurfaceError> {
+        self.zed_remote.disconnect(id, self.shell.is_kiosk_tv())?;
+        self.status_message = format!("Disconnected remote session '{id}'.");
+        Ok(())
+    }
+
+    /// Removes a remote workspace session by ID.
+    pub fn remove_remote_session(&mut self, id: &str) -> Result<(), SurfaceError> {
+        self.zed_remote
+            .remove_session(id, self.shell.is_kiosk_tv())?;
+        self.status_message = format!("Removed remote session '{id}'.");
+        Ok(())
+    }
+
+    /// Forwards a port on the specified remote session.
+    pub fn forward_remote_port(&mut self, id: &str, port: u16) -> Result<(), SurfaceError> {
+        self.zed_remote
+            .forward_port(id, port, self.shell.is_kiosk_tv())?;
+        self.status_message = format!("Forwarded port {port} on '{id}'.");
+        Ok(())
+    }
+
+    /// Closes a forwarded port on the specified remote session.
+    pub fn unforward_remote_port(&mut self, id: &str, port: u16) -> Result<(), SurfaceError> {
+        self.zed_remote
+            .unforward_port(id, port, self.shell.is_kiosk_tv())?;
+        self.status_message = format!("Closed forwarded port {port} on '{id}'.");
         Ok(())
     }
 
