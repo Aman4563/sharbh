@@ -1994,6 +1994,42 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/block-ref" => {
+            if !app.outliner.active {
+                app.push_chat_line("[block-ref] open a note with /outliner first");
+                return TuiLoopAction::Continue;
+            }
+            match app.outliner.ensure_focused_block_uuid() {
+                Ok(ref_str) => app.push_chat_line(&format!(
+                    "[block-ref] {}",
+                    crate::outliner::scrub_tui_text(&ref_str)
+                )),
+                Err(err) => app.push_chat_line(&format!(
+                    "[block-ref] {}",
+                    crate::outliner::scrub_tui_text(&err)
+                )),
+            }
+            return TuiLoopAction::Continue;
+        }
+        "/clock" => {
+            if !app.outliner.active {
+                app.push_chat_line("[clock] open a note with /outliner first");
+                return TuiLoopAction::Continue;
+            }
+            let now_secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| i64::try_from(d.as_secs()).unwrap_or(0))
+                .unwrap_or(0);
+            match app.outliner.toggle_focused_block_clock(now_secs) {
+                Ok(true) => app.push_chat_line("[clock] started"),
+                Ok(false) => app.push_chat_line("[clock] stopped"),
+                Err(err) => app.push_chat_line(&format!(
+                    "[clock] {}",
+                    crate::outliner::scrub_tui_text(&err)
+                )),
+            }
+            return TuiLoopAction::Continue;
+        }
         "/template" => {
             if rest.trim().is_empty() {
                 if let Some(root) = workspace_root {

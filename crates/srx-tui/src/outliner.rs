@@ -771,6 +771,57 @@ impl TuiOutlinerState {
         })
     }
 
+    /// Ensures the focused block carries an explicit UUID and returns `((uuid))`.
+    pub fn ensure_focused_block_uuid(&mut self) -> Result<String, String> {
+        let block = self
+            .block_tree
+            .blocks
+            .get(self.focused_block)
+            .ok_or_else(|| "no focused block".to_owned())?;
+        if let Some(existing) = &block.explicit_uuid {
+            return Ok(format!("(({existing}))"));
+        }
+        let salt_ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        let uuid = srx_editor::outliner::generate_deterministic_block_uuid(
+            &self.active_rel_path,
+            self.focused_block,
+            salt_ns,
+        );
+        let edit = srx_editor::outliner::ensure_block_uuid_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block,
+            &uuid,
+        )
+        .ok_or_else(|| "block UUID unavailable on this document".to_owned())?;
+        self.apply_text_edit(edit)?;
+        Ok(format!("(({uuid}))"))
+    }
+
+    /// Starts or stops a `:LOGBOOK:` `CLOCK:` entry on the focused block.
+    pub fn toggle_focused_block_clock(&mut self, now_unix_secs: i64) -> Result<bool, String> {
+        let edit = srx_editor::outliner::toggle_block_clock_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block,
+            now_unix_secs,
+        )
+        .ok_or_else(|| "clock unavailable on this block".to_owned())?;
+        self.apply_text_edit(edit)?;
+        Ok(self
+            .block_tree
+            .blocks
+            .get(self.focused_block)
+            .is_some_and(|b| {
+                srx_editor::outliner::parse_block_logbook(&self.source_text, b)
+                    .active_clock_start
+                    .is_some()
+            }))
+    }
+
     /// Validates a new page title and returns its vault-relative path (`pages/<slug>.md|.org`).
     pub fn create_page_rel_path(&self, raw_title: &str) -> Result<String, String> {
         let slug = srx_editor::outliner::normalize_page_slug(raw_title)
@@ -2909,5 +2960,26 @@ favorites = ["Arch", "Roadmap"]
             st.visible_block_indices()
         );
         assert_eq!(st.focused_block, 0);
+    }
+
+    #[test]
+    fn tui_ensure_uuid_and_logbook_clock_work_with_undo() {
+        let mut st = TuiOutlinerState::default();
+        st.load_document_from_disk("pages/work.md", "- TODO Profile parser\n");
+        st.focused_block = 0;
+        let r1 = st
+            .ensure_focused_block_uuid()
+            .unwrap_or_else(|e| panic!("uuid 1: {e}"));
+        let r2 = st
+            .ensure_focused_block_uuid()
+            .unwrap_or_else(|e| panic!("uuid 2: {e}"));
+        assert_eq!(r1, r2);
+        assert!(st.source_text.contains("id:: "));
+
+        assert_eq!(st.toggle_focused_block_clock(1_700_000_000), Ok(true));
+        assert!(st.source_text.contains(":LOGBOOK:"));
+        assert_eq!(st.toggle_focused_block_clock(1_700_000_600), Ok(false));
+        assert!(st.source_text.contains("=> 00:10:00"));
+        assert!(st.undo());
     }
 }

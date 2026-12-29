@@ -7,8 +7,8 @@
 use crate::gpui::tokens::{chrome_border_ref, morph_card_radius_px, morph_chip_radius_px, rgba8};
 use crate::gpui_app::SharbhDesktopView;
 use gpui::{
-    Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    ClipboardItem, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use srx_editor::outliner::{
     BlockPreview, BlockTree, DocumentGrammar, InlineSpan, cycle_priority_edit, delete_subtree_edit,
@@ -994,6 +994,57 @@ impl DesktopOutlinerState {
                 replacement: edit.replacement,
             }],
         })
+    }
+
+    /// Ensures the focused block carries an explicit UUID and returns `((uuid))`.
+    pub fn ensure_focused_block_uuid(&mut self) -> Result<String, String> {
+        let block = self
+            .block_tree
+            .blocks
+            .get(self.focused_block_idx)
+            .ok_or_else(|| "no focused block".to_owned())?;
+        if let Some(existing) = &block.explicit_uuid {
+            return Ok(format!("(({existing}))"));
+        }
+        let salt_ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        let uuid = srx_editor::outliner::generate_deterministic_block_uuid(
+            &self.active_rel_path,
+            self.focused_block_idx,
+            salt_ns,
+        );
+        let edit = srx_editor::outliner::ensure_block_uuid_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block_idx,
+            &uuid,
+        )
+        .ok_or_else(|| "block UUID unavailable on this document".to_owned())?;
+        self.apply_outliner_edit(edit)?;
+        Ok(format!("(({uuid}))"))
+    }
+
+    /// Starts or stops a `:LOGBOOK:` `CLOCK:` entry on the focused block.
+    pub fn toggle_focused_block_clock(&mut self, now_unix_secs: i64) -> Result<bool, String> {
+        let edit = srx_editor::outliner::toggle_block_clock_edit(
+            &self.source_text,
+            &self.block_tree,
+            self.focused_block_idx,
+            now_unix_secs,
+        )
+        .ok_or_else(|| "clock unavailable on this block".to_owned())?;
+        self.apply_outliner_edit(edit)?;
+        Ok(self
+            .block_tree
+            .blocks
+            .get(self.focused_block_idx)
+            .is_some_and(|b| {
+                srx_editor::outliner::parse_block_logbook(&self.source_text, b)
+                    .active_clock_start
+                    .is_some()
+            }))
     }
 
     /// Zooms the view into block `idx`'s subtree.
@@ -2671,6 +2722,30 @@ pub fn render_outliner_stage(
                 );
             }
 
+            let lb = srx_editor::outliner::parse_block_logbook(&state.source_text, block);
+            if lb.active_clock_start.is_some() || lb.total_seconds > 0 {
+                let clock_label = if lb.active_clock_start.is_some() {
+                    "⏱ running".to_owned()
+                } else {
+                    format!(
+                        "⏱ {}",
+                        srx_editor::outliner::format_logbook_duration(lb.total_seconds)
+                    )
+                };
+                line = line.child(
+                    div()
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded(px(chip_r))
+                        .bg(rgba8(chrome.bg_recessed))
+                        .border_1()
+                        .border_color(rgba8(border))
+                        .text_xs()
+                        .text_color(rgba8(chrome.accent_primary))
+                        .child(clock_label),
+                );
+            }
+
             if focused && !kiosk {
                 let pin_uuid = block.explicit_uuid.clone();
                 let pin_ord = u32::try_from(idx).unwrap_or(0);
@@ -2754,6 +2829,49 @@ pub fn render_outliner_stage(
                             cx.listener(move |this, _, _, cx| {
                                 this.outliner.focus_block(idx);
                                 let _ = this.outliner.delete_focused_subtree();
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(block_action_btn(
+                            SharedString::from(format!("outliner-act-clock-{idx}")),
+                            "⏱",
+                            chip_r,
+                            chrome,
+                            border,
+                            cx.listener(move |this, _, _, cx| {
+                                this.outliner.focus_block(idx);
+                                let now_secs = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| i64::try_from(d.as_secs()).unwrap_or(0))
+                                    .unwrap_or(0);
+                                if let Ok(running) =
+                                    this.outliner.toggle_focused_block_clock(now_secs)
+                                {
+                                    this.status_message = if running {
+                                        "Started clock.".to_owned()
+                                    } else {
+                                        "Stopped clock.".to_owned()
+                                    };
+                                }
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(block_action_btn(
+                            SharedString::from(format!("outliner-act-uuid-{idx}")),
+                            "((id))",
+                            chip_r,
+                            chrome,
+                            border,
+                            cx.listener(move |this, _, _, cx| {
+                                this.outliner.focus_block(idx);
+                                if let Ok(ref_str) = this.outliner.ensure_focused_block_uuid() {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        ref_str.clone(),
+                                    ));
+                                    this.status_message = format!("Copied block ref {ref_str}");
+                                }
                                 cx.stop_propagation();
                                 cx.notify();
                             }),
@@ -3848,5 +3966,25 @@ favorites = ["Architecture", "../escape", "Roadmap"]
                 .is_err()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gpui_ensure_uuid_and_logbook_clock_work_with_undo() {
+        let mut st = DesktopOutlinerState::default();
+        st.load_document_from_disk("pages/work.md", "- TODO Profile parser\n", true);
+        let r1 = st
+            .ensure_focused_block_uuid()
+            .unwrap_or_else(|e| panic!("uuid 1: {e}"));
+        let r2 = st
+            .ensure_focused_block_uuid()
+            .unwrap_or_else(|e| panic!("uuid 2: {e}"));
+        assert_eq!(r1, r2);
+        assert!(st.source_text.contains("id:: "));
+
+        assert_eq!(st.toggle_focused_block_clock(1_700_000_000), Ok(true));
+        assert!(st.source_text.contains(":LOGBOOK:"));
+        assert_eq!(st.toggle_focused_block_clock(1_700_000_600), Ok(false));
+        assert!(st.source_text.contains("=> 00:10:00"));
+        assert!(st.undo_outliner_edit());
     }
 }

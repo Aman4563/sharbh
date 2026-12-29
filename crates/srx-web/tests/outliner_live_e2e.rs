@@ -1865,6 +1865,126 @@ mod unix_web_outliner_live_e2e {
                 .body
                 .contains("Opened existing page pages/project___spec.md.")
         );
+
+        // Wave 29: Operator-only 0 B JS POST /outliner/block/uuid and /outliner/block/clock.
+        let clk_init = "- TODO Benchmark parser\n";
+        fs::write(vault.0.join("pages/clock_e2e.md"), clk_init)
+            .unwrap_or_else(|e| panic!("write clock_e2e: {e}"));
+        let c0_hash =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(clk_init));
+        let mut c0_hex = String::with_capacity(64);
+        for b in c0_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut c0_hex, "{b:02x}");
+        }
+        let obs_u = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/uuid",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/clock_e2e.md&expected_blake3={c0_hex}&block_idx=0",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_u.status, 403);
+        let obs_c = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/clock",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/clock_e2e.md&expected_blake3={c0_hex}&block_idx=0",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_c.status, 403);
+
+        let op_u1 = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/uuid",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/clock_e2e.md&expected_blake3={c0_hex}&block_idx=0",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_u1, "POST /outliner/block/uuid first");
+        assert!(op_u1.body.contains("Block ref: (("));
+        let disk_u1 = fs::read_to_string(vault.0.join("pages/clock_e2e.md"))
+            .unwrap_or_else(|e| panic!("read u1: {e}"));
+        assert_eq!(disk_u1.matches("id:: ").count(), 1);
+
+        let u1_hash =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(&disk_u1));
+        let mut u1_hex = String::with_capacity(64);
+        for b in u1_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut u1_hex, "{b:02x}");
+        }
+        let op_u2 = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/uuid",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/clock_e2e.md&expected_blake3={u1_hex}&block_idx=0",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_u2, "POST /outliner/block/uuid second");
+        let disk_u2 = fs::read_to_string(vault.0.join("pages/clock_e2e.md"))
+            .unwrap_or_else(|e| panic!("read u2: {e}"));
+        assert_eq!(disk_u2, disk_u1);
+
+        let op_clk_start = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/clock",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/clock_e2e.md&expected_blake3={u1_hex}&block_idx=0",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_clk_start, "POST /outliner/block/clock start");
+        assert!(op_clk_start.body.contains("Started clock."));
+        assert!(op_clk_start.body.contains("⏱ running"));
+        let disk_clk1 = fs::read_to_string(vault.0.join("pages/clock_e2e.md"))
+            .unwrap_or_else(|e| panic!("read clk1: {e}"));
+        assert!(disk_clk1.contains(":LOGBOOK:"));
+        assert!(disk_clk1.contains("CLOCK: ["));
+
+        let clk1_hash =
+            srx_editor::compute_streamed_blake3(&srx_editor::RopeBuffer::from_str(&disk_clk1));
+        let mut clk1_hex = String::with_capacity(64);
+        for b in clk1_hash {
+            use std::fmt::Write as _;
+            let _ = write!(&mut clk1_hex, "{b:02x}");
+        }
+        let op_clk_stop = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/block/clock",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/clock_e2e.md&expected_blake3={clk1_hex}&block_idx=0",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&op_clk_stop, "POST /outliner/block/clock stop");
+        assert!(op_clk_stop.body.contains("Stopped clock."));
+        let disk_clk2 = fs::read_to_string(vault.0.join("pages/clock_e2e.md"))
+            .unwrap_or_else(|e| panic!("read clk2: {e}"));
+        assert!(disk_clk2.contains("--["));
+        assert!(disk_clk2.contains("=> "));
     }
 
     #[test]

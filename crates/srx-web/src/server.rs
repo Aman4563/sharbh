@@ -32,30 +32,29 @@ use crate::daemon::{
     list_daemon_subagents, list_daemon_tasks, list_daemon_thread_checkpoints,
     list_daemon_thread_queue, list_daemon_threads, manage_daemon_machine, message_daemon_subagent,
     move_daemon_chat, mutate_daemon_plan, pair_daemon_proximity, parse_frontier_hex_16,
-    parse_frontier_hex_32,
-    parse_identity_surface_kind, push_daemon_thread_queue, push_daemon_worktree,
-    query_daemon_blob_surface, query_daemon_identity_status, query_daemon_mcp_grants,
-    query_daemon_mcp_status, query_daemon_mesh_banner, query_daemon_proximity_view,
-    query_daemon_snapshot, query_daemon_swarm_events, read_daemon_session, read_daemon_session_v2,
-    record_daemon_delta_op, remove_daemon_plugin, remove_daemon_worktree,
-    render_daemon_media_preview, resolve_daemon_diff_comment, resolve_daemon_gate,
-    restart_daemon_webview, revert_daemon_chat, revert_daemon_thread_checkpoint,
-    revoke_daemon_identity_device, revoke_daemon_identity_federation, revoke_daemon_mcp_tool,
-    revoke_daemon_pair, revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe,
-    run_daemon_pool_action, run_daemon_relay_probe, run_daemon_schedule_now,
-    run_daemon_verify_self_test, sanitize_terminal_output, search_daemon_marketplace,
-    send_daemon_chat_prompt, send_daemon_mailbox, share_daemon_delta,
-    space_daemon_approval_edit_confirm, space_daemon_create, space_daemon_dag_sync,
-    space_daemon_list, space_daemon_member_remove, space_daemon_role_grant,
-    space_daemon_rotate_epoch, spawn_daemon_session, spawn_daemon_subagent, start_daemon_loop,
-    start_daemon_worker, stat_daemon_media_range, stop_daemon_blob_transfer,
-    stream_daemon_swarm_events, switch_daemon_delta_worktree, switch_daemon_thread_model,
-    sync_daemon_pins, toggle_daemon_schedule, update_daemon_chat_session, update_daemon_run,
-    update_daemon_settings, update_daemon_task, update_daemon_worktree_card,
-    validate_blob_filter_name, validate_identity_hex_64, validate_identity_label,
-    validate_mesh_intent, viewport_daemon_close, viewport_daemon_frame_pull,
-    viewport_daemon_input_send, viewport_daemon_open, viewport_daemon_resume,
-    viewport_daemon_takeover, voice_daemon_session, write_daemon_session,
+    parse_frontier_hex_32, parse_identity_surface_kind, push_daemon_thread_queue,
+    push_daemon_worktree, query_daemon_blob_surface, query_daemon_identity_status,
+    query_daemon_mcp_grants, query_daemon_mcp_status, query_daemon_mesh_banner,
+    query_daemon_proximity_view, query_daemon_snapshot, query_daemon_swarm_events,
+    read_daemon_session, read_daemon_session_v2, record_daemon_delta_op, remove_daemon_plugin,
+    remove_daemon_worktree, render_daemon_media_preview, resolve_daemon_diff_comment,
+    resolve_daemon_gate, restart_daemon_webview, revert_daemon_chat,
+    revert_daemon_thread_checkpoint, revoke_daemon_identity_device,
+    revoke_daemon_identity_federation, revoke_daemon_mcp_tool, revoke_daemon_pair,
+    revoke_daemon_plugin, rewind_daemon_delta, run_daemon_mcp_probe, run_daemon_pool_action,
+    run_daemon_relay_probe, run_daemon_schedule_now, run_daemon_verify_self_test,
+    sanitize_terminal_output, search_daemon_marketplace, send_daemon_chat_prompt,
+    send_daemon_mailbox, share_daemon_delta, space_daemon_approval_edit_confirm,
+    space_daemon_create, space_daemon_dag_sync, space_daemon_list, space_daemon_member_remove,
+    space_daemon_role_grant, space_daemon_rotate_epoch, spawn_daemon_session,
+    spawn_daemon_subagent, start_daemon_loop, start_daemon_worker, stat_daemon_media_range,
+    stop_daemon_blob_transfer, stream_daemon_swarm_events, switch_daemon_delta_worktree,
+    switch_daemon_thread_model, sync_daemon_pins, toggle_daemon_schedule,
+    update_daemon_chat_session, update_daemon_run, update_daemon_settings, update_daemon_task,
+    update_daemon_worktree_card, validate_blob_filter_name, validate_identity_hex_64,
+    validate_identity_label, validate_mesh_intent, viewport_daemon_close,
+    viewport_daemon_frame_pull, viewport_daemon_input_send, viewport_daemon_open,
+    viewport_daemon_resume, viewport_daemon_takeover, voice_daemon_session, write_daemon_session,
 };
 use crate::error::WebError;
 use crate::market::{
@@ -4953,6 +4952,319 @@ fn dispatch(
                 crate::outliner::render_journal_page_full(
                     safe_path,
                     &content,
+                    backlinks.as_ref(),
+                    Some(token),
+                    Some(&notice),
+                    true,
+                    &templates,
+                    is_fav,
+                ),
+            )
+        }
+        ("POST", "/outliner/block/uuid") | ("POST", "/outliner/block/clock") => {
+            let is_uuid = req.path == "/outliner/block/uuid";
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can modify outliner data."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let rel = form.get("rel_path").map(String::as_str).unwrap_or("");
+            let safe_path = match validate_outliner_ssr_path(rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let expected_hex = form
+                .get("expected_blake3")
+                .map(String::as_str)
+                .unwrap_or("");
+            let Some(expected_blake3) = decode_hex_32(expected_hex) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid expected_blake3.".to_owned()),
+                );
+            };
+            let Some(block_idx) = form.get("block_idx").and_then(|s| s.parse::<usize>().ok())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid block_idx.".to_owned()),
+                );
+            };
+            let (current, current_digest) =
+                match crate::outliner::safe_read_vault_note(workspace_dir, safe_path) {
+                    Ok(Some((t, d))) => (t, d),
+                    Ok(None) => {
+                        return HttpResponse::err_html(
+                            cfg.egress,
+                            &WebError::BadRequest("Outliner note not found.".to_owned()),
+                        );
+                    }
+                    Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                };
+            if current_digest != expected_blake3 {
+                let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+                let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                    .favorites
+                    .iter()
+                    .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+                return HttpResponse::html(
+                    409,
+                    crate::outliner::render_journal_page_full(
+                        safe_path,
+                        &current,
+                        None,
+                        Some(token),
+                        Some("CAS conflict: note changed on disk."),
+                        true,
+                        &templates,
+                        is_fav,
+                    ),
+                );
+            }
+            if matches!(
+                srx_policy::SecretMatcher::scan(
+                    &srx_policy::LinearSecretMatcher::default(),
+                    current.as_bytes()
+                ),
+                srx_policy::ScrubStatus::SecretFound { .. }
+            ) {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_patch",
+                    &session.role,
+                    safe_path,
+                    "DENY",
+                );
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Secret detected in note; edit blocked.".to_owned()),
+                );
+            }
+            let tree = srx_editor::outliner::parse_outliner(safe_path, true, &current);
+            let Some(block) = tree.blocks.get(block_idx) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Block index out of range.".to_owned()),
+                );
+            };
+            let vault_root = workspace_dir.to_string_lossy().into_owned();
+            let (updated, notice) = if is_uuid {
+                if let Some(existing) = &block.explicit_uuid {
+                    (current, format!("Block ref: (({existing}))"))
+                } else {
+                    let uuid = srx_editor::outliner::generate_deterministic_block_uuid(
+                        safe_path,
+                        block_idx,
+                        u64::try_from(now_ns).unwrap_or(0),
+                    );
+                    if let Some(edit) = srx_editor::outliner::ensure_block_uuid_edit(
+                        &current, &tree, block_idx, &uuid,
+                    ) {
+                        let start = edit.range.start.0 as usize;
+                        let end = edit.range.end.0 as usize;
+                        if start > end
+                            || end > current.len()
+                            || !current.is_char_boundary(start)
+                            || !current.is_char_boundary(end)
+                        {
+                            return HttpResponse::err_html(
+                                cfg.egress,
+                                &WebError::BadRequest("UUID edit range invalid.".to_owned()),
+                            );
+                        }
+                        let mut next = current.clone();
+                        next.replace_range(start..end, &edit.replacement);
+                        match crate::daemon::patch_daemon_outliner_file(
+                            state_dir,
+                            &srx_proto::OutlinerPatchFileReq {
+                                vault_root: vault_root.clone(),
+                                rel_path: safe_path.to_owned(),
+                                expected_blake3: current_digest,
+                                edits: vec![srx_proto::OutlinerPatchOp {
+                                    start_byte: edit.range.start.0,
+                                    end_byte: edit.range.end.0,
+                                    replacement: edit.replacement,
+                                }],
+                            },
+                        ) {
+                            Ok(r) if !r.conflict && r.diagnostic.is_none() => {
+                                record_audit(
+                                    auth,
+                                    now_ns,
+                                    "outliner_patch",
+                                    &session.role,
+                                    safe_path,
+                                    "ALLOW",
+                                );
+                                (next, format!("Block ref: (({uuid}))"))
+                            }
+                            Ok(r) => {
+                                let msg = r
+                                    .diagnostic
+                                    .unwrap_or_else(|| "CAS conflict on note.".to_owned());
+                                let templates =
+                                    crate::outliner::list_web_vault_templates(workspace_dir);
+                                let is_fav =
+                                    crate::outliner::read_web_vault_settings(workspace_dir)
+                                        .favorites
+                                        .iter()
+                                        .any(|f| {
+                                            f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path))
+                                        });
+                                return HttpResponse::html(
+                                    409,
+                                    crate::outliner::render_journal_page_full(
+                                        safe_path,
+                                        &current,
+                                        None,
+                                        Some(token),
+                                        Some(&msg),
+                                        true,
+                                        &templates,
+                                        is_fav,
+                                    ),
+                                );
+                            }
+                            Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                        }
+                    } else {
+                        (current, "Block UUID unavailable on this note.".to_owned())
+                    }
+                }
+            } else {
+                let was_running = srx_editor::outliner::parse_block_logbook(&current, block)
+                    .active_clock_start
+                    .is_some();
+                let now_secs = now_ns / 1_000_000_000;
+                if let Some(edit) = srx_editor::outliner::toggle_block_clock_edit(
+                    &current, &tree, block_idx, now_secs,
+                ) {
+                    let start = edit.range.start.0 as usize;
+                    let end = edit.range.end.0 as usize;
+                    if start > end
+                        || end > current.len()
+                        || !current.is_char_boundary(start)
+                        || !current.is_char_boundary(end)
+                    {
+                        return HttpResponse::err_html(
+                            cfg.egress,
+                            &WebError::BadRequest("Clock edit range invalid.".to_owned()),
+                        );
+                    }
+                    let mut next = current.clone();
+                    next.replace_range(start..end, &edit.replacement);
+                    match crate::daemon::patch_daemon_outliner_file(
+                        state_dir,
+                        &srx_proto::OutlinerPatchFileReq {
+                            vault_root: vault_root.clone(),
+                            rel_path: safe_path.to_owned(),
+                            expected_blake3: current_digest,
+                            edits: vec![srx_proto::OutlinerPatchOp {
+                                start_byte: edit.range.start.0,
+                                end_byte: edit.range.end.0,
+                                replacement: edit.replacement,
+                            }],
+                        },
+                    ) {
+                        Ok(r) if !r.conflict && r.diagnostic.is_none() => {
+                            record_audit(
+                                auth,
+                                now_ns,
+                                "outliner_patch",
+                                &session.role,
+                                safe_path,
+                                "ALLOW",
+                            );
+                            let msg = if was_running {
+                                "Stopped clock."
+                            } else {
+                                "Started clock."
+                            };
+                            (next, msg.to_owned())
+                        }
+                        Ok(r) => {
+                            let msg = r
+                                .diagnostic
+                                .unwrap_or_else(|| "CAS conflict on note.".to_owned());
+                            let templates =
+                                crate::outliner::list_web_vault_templates(workspace_dir);
+                            let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                                .favorites
+                                .iter()
+                                .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+                            return HttpResponse::html(
+                                409,
+                                crate::outliner::render_journal_page_full(
+                                    safe_path,
+                                    &current,
+                                    None,
+                                    Some(token),
+                                    Some(&msg),
+                                    true,
+                                    &templates,
+                                    is_fav,
+                                ),
+                            );
+                        }
+                        Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+                    }
+                } else {
+                    (current, "Clock unavailable on this block.".to_owned())
+                }
+            };
+            let backlinks = crate::daemon::query_daemon_graph_backlinks(
+                state_dir,
+                &srx_proto::GraphBacklinksReq {
+                    vault_root,
+                    target_slug: slug_from_rel_path(safe_path),
+                    include_unlinked: true,
+                    cursor: None,
+                    limit: 64,
+                },
+            )
+            .ok();
+            let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+            let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                .favorites
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+            HttpResponse::html(
+                200,
+                crate::outliner::render_journal_page_full(
+                    safe_path,
+                    &updated,
                     backlinks.as_ref(),
                     Some(token),
                     Some(&notice),

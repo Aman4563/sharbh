@@ -120,14 +120,17 @@ pub use notebook::{
     NotebookTrustGrant, SanitizedCellOutput,
 };
 pub use outliner::{
-    BlockPreview, BlockProperty, BlockTree, DocumentGrammar, InlineSpan, MAX_OUTLINER_BYTES,
-    MAX_TRANSCLUSION_DEPTH, OutlinerBlock, OutlinerError, OutlinerLink, OutlinerLinkKind,
-    PropertyType, TaskMarker, cycle_priority_edit, delete_subtree_edit, detect_document_grammar,
-    ensure_block_uuid_edit, indent_block_edit, indent_subtree_edit, insert_sibling_block_edit,
-    is_safe_property_url, live_preview_for_block, merge_with_previous_block_edit,
+    BlockPreview, BlockProperty, BlockTree, DocumentGrammar, InlineSpan, LogbookSummary,
+    MAX_OUTLINER_BYTES, MAX_TRANSCLUSION_DEPTH, OutlinerBlock, OutlinerError, OutlinerLink,
+    OutlinerLinkKind, PropertyType, TaskMarker, cycle_priority_edit, delete_subtree_edit,
+    detect_document_grammar, ensure_block_uuid_edit, format_logbook_duration,
+    generate_deterministic_block_uuid, indent_block_edit, indent_subtree_edit,
+    insert_sibling_block_edit, is_safe_property_url, link_unlinked_mention_edit,
+    link_unlinked_mention_in_block_edit, live_preview_for_block, merge_with_previous_block_edit,
     move_subtree_down_edit, move_subtree_up_edit, normalize_page_slug, outdent_block_edit,
-    outdent_subtree_edit, parse_outliner, replace_block_body_edit, split_block_edit,
-    subtree_end_idx, toggle_task_edit, toggle_task_with_workflow_edit,
+    outdent_subtree_edit, parse_block_logbook, parse_outliner, rename_page_wikilinks_edit,
+    replace_block_body_edit, split_block_edit, subtree_end_idx, toggle_block_clock_edit,
+    toggle_collapsed_property_edit, toggle_task_edit, toggle_task_with_workflow_edit,
 };
 pub use paged::{
     FileFingerprint, MemoryPagedReader, PAGER_LRU_DESKTOP_BYTES, PAGER_LRU_TUI_BYTES,

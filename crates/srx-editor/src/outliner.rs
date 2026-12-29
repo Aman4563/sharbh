@@ -2111,35 +2111,452 @@ pub fn toggle_collapsed_property_edit(
     }
 }
 
-/// Inserts an indented `id:: <uuid_str>` property line under `block_idx` if missing.
-pub fn ensure_block_uuid_edit(
+/// Generates a deterministic lowercase RFC 4122 v4-shaped UUID from path, block index, and salt.
+#[must_use]
+pub fn generate_deterministic_block_uuid(rel_path: &str, block_idx: usize, salt_ns: u64) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(rel_path.as_bytes());
+    hasher.update(&[0u8]);
+    hasher.update(&(block_idx as u64).to_le_bytes());
+    hasher.update(&salt_ns.to_le_bytes());
+    let digest = hasher.finalize();
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&digest.as_bytes()[..16]);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0],
+        b[1],
+        b[2],
+        b[3],
+        b[4],
+        b[5],
+        b[6],
+        b[7],
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
+    )
+}
+
+/// Summary of `:LOGBOOK:` `CLOCK:` entries attached to an outliner block.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LogbookSummary {
+    pub total_seconds: u64,
+    pub active_clock_start: Option<String>,
+    pub completed_entries: usize,
+}
+
+/// Formats elapsed seconds as `HH:MM:SS`.
+#[must_use]
+pub fn format_logbook_duration(total_seconds: u64) -> String {
+    let hours = total_seconds / 3600;
+    let mins = (total_seconds % 3600) / 60;
+    let secs = total_seconds % 60;
+    format!("{hours:02}:{mins:02}:{secs:02}")
+}
+
+fn days_from_civil(year: i64, month: u32, day: u32) -> Option<i64> {
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let m = i64::from(month);
+    let y = year - i64::from(m <= 2);
+    let era = if y >= 0 { y } else { y.saturating_sub(399) } / 400;
+    let yoe = (y - era * 400) as u64;
+    let mp = if m > 2 { m - 3 } else { m + 9 } as u64;
+    let doy = (153 * mp + 2) / 5 + u64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some(era * 146_097 + doe as i64 - 719_468)
+}
+
+fn format_clock_timestamp(unix_secs: i64) -> String {
+    const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    let days = unix_secs.div_euclid(86_400);
+    let secs_of_day = unix_secs.rem_euclid(86_400) as u64;
+    let (year, month, day) = civil_ymd_from_unix_days_tpl(days);
+    let dow_idx = (days.saturating_add(3).rem_euclid(7)) as usize;
+    let dow = WEEKDAYS.get(dow_idx).copied().unwrap_or("Thu");
+    let hh = secs_of_day / 3600;
+    let mm = (secs_of_day % 3600) / 60;
+    let ss = secs_of_day % 60;
+    format!("{year:04}-{month:02}-{day:02} {dow} {hh:02}:{mm:02}:{ss:02}")
+}
+
+fn parse_clock_timestamp_secs(s: &str) -> Option<i64> {
+    let mut parts = s.split_whitespace();
+    let date_part = parts.next()?;
+    let mut d_it = date_part.split('-');
+    let year: i64 = d_it.next()?.parse().ok()?;
+    let month: u32 = d_it.next()?.parse().ok()?;
+    let day: u32 = d_it.next()?.parse().ok()?;
+    let mut time_part = parts.next()?;
+    if !time_part.contains(':') {
+        time_part = parts.next()?;
+    }
+    let mut t_it = time_part.split(':');
+    let hh: i64 = t_it.next()?.parse().ok()?;
+    let mm: i64 = t_it.next()?.parse().ok()?;
+    let ss: i64 = t_it.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+    if !(0..24).contains(&hh) || !(0..60).contains(&mm) || !(0..60).contains(&ss) {
+        return None;
+    }
+    let days = days_from_civil(year, month, day)?;
+    Some(days * 86_400 + hh * 3600 + mm * 60 + ss)
+}
+
+fn parse_hms_duration(s: &str) -> Option<u64> {
+    let mut parts = s.trim().split(':');
+    let a: u64 = parts.next()?.parse().ok()?;
+    let b: u64 = parts.next()?.parse().ok()?;
+    if let Some(c_str) = parts.next() {
+        let c: u64 = c_str.parse().ok()?;
+        Some(
+            a.saturating_mul(3600)
+                .saturating_add(b.saturating_mul(60))
+                .saturating_add(c),
+        )
+    } else {
+        Some(a.saturating_mul(3600).saturating_add(b.saturating_mul(60)))
+    }
+}
+
+/// Parses `:LOGBOOK:` `CLOCK:` entries attached directly to `block`.
+#[must_use]
+pub fn parse_block_logbook(text: &str, block: &OutlinerBlock) -> LogbookSummary {
+    let mut summary = LogbookSummary::default();
+    let start = (block.byte_range.start.0 as usize).min(text.len());
+    let end = (block.byte_range.end.0 as usize).min(text.len());
+    if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+        return summary;
+    }
+    let Some(slice) = text.get(start..end) else {
+        return summary;
+    };
+    let mut in_logbook = false;
+    for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
+        if line_idx == 0 {
+            continue;
+        }
+        let trimmed = raw_line.trim_end_matches(&['\r', '\n'][..]).trim();
+        if !in_logbook {
+            if trimmed.eq_ignore_ascii_case(":LOGBOOK:") {
+                in_logbook = true;
+            }
+            continue;
+        }
+        if trimmed.eq_ignore_ascii_case(":END:") {
+            in_logbook = false;
+            continue;
+        }
+        let Some(rest) = trimmed
+            .strip_prefix("CLOCK:")
+            .or_else(|| trimmed.strip_prefix("clock:"))
+        else {
+            continue;
+        };
+        let rest = rest.trim();
+        if let Some((start_part, after_dash)) = rest.split_once("--[") {
+            let start_ts = start_part
+                .trim()
+                .strip_prefix('[')
+                .and_then(|v| v.strip_suffix(']'));
+            let (end_ts, dur_secs) =
+                if let Some((end_part, dur_part)) = after_dash.split_once("]=>") {
+                    (Some(end_part.trim()), parse_hms_duration(dur_part))
+                } else if let Some((end_part, dur_part)) = after_dash.split_once("] =>") {
+                    (Some(end_part.trim()), parse_hms_duration(dur_part))
+                } else {
+                    (after_dash.strip_suffix(']').map(str::trim), None)
+                };
+            let secs = dur_secs.or_else(|| {
+                let s = parse_clock_timestamp_secs(start_ts?)?;
+                let e = parse_clock_timestamp_secs(end_ts?)?;
+                Some(e.saturating_sub(s).max(0) as u64)
+            });
+            summary.total_seconds = summary.total_seconds.saturating_add(secs.unwrap_or(0));
+            summary.completed_entries = summary.completed_entries.saturating_add(1);
+        } else if let Some(inner) = rest.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+            summary.active_clock_start = Some(inner.trim().to_owned());
+        }
+    }
+    summary
+}
+
+/// Starts or stops a `:LOGBOOK:` `CLOCK:` entry on `block_idx`.
+pub fn toggle_block_clock_edit(
     text: &str,
     tree: &BlockTree,
     block_idx: usize,
-    uuid_str: &str,
+    now_unix_secs: i64,
 ) -> Option<TextEdit> {
-    if tree.grammar != DocumentGrammar::BulletOutliner || uuid_str.trim().is_empty() {
+    if tree.grammar == DocumentGrammar::ProseSections {
         return None;
     }
     let block = tree.blocks.get(block_idx)?;
-    if block.explicit_uuid.is_some() {
+    let start = (block.byte_range.start.0 as usize).min(text.len());
+    let end = (block.byte_range.end.0 as usize).min(text.len());
+    if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
         return None;
     }
-    let end = (block.byte_range.end.0 as usize).min(text.len());
-    let indent = "  ".repeat(usize::from(block.depth) + 1);
+    let slice = text.get(start..end)?;
+    let now_ts = format_clock_timestamp(now_unix_secs);
+
+    let mut off = 0usize;
+    let mut in_logbook = false;
+    let mut first_drawer_insert: Option<(usize, String)> = None;
+    for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
+        let line_end = off + raw_line.len();
+        if line_idx > 0 {
+            let (body, nl) = if let Some(s) = raw_line.strip_suffix("\r\n") {
+                (s, "\r\n")
+            } else if let Some(s) = raw_line.strip_suffix('\n') {
+                (s, "\n")
+            } else {
+                (raw_line, "")
+            };
+            let trimmed = body.trim();
+            let ws_len = body.len() - body.trim_start().len();
+            let ws = &body[..ws_len];
+            if !in_logbook && trimmed.eq_ignore_ascii_case(":LOGBOOK:") {
+                in_logbook = true;
+                if first_drawer_insert.is_none() && !nl.is_empty() {
+                    first_drawer_insert = Some((line_end, ws.to_owned()));
+                }
+            } else if in_logbook && trimmed.eq_ignore_ascii_case(":END:") {
+                in_logbook = false;
+            } else if in_logbook
+                && let Some(rest) = trimmed
+                    .strip_prefix("CLOCK:")
+                    .or_else(|| trimmed.strip_prefix("clock:"))
+            {
+                let rest = rest.trim();
+                if !rest.contains("--[")
+                    && let Some(start_ts) = rest.strip_prefix('[').and_then(|v| v.strip_suffix(']'))
+                {
+                    let start_ts = start_ts.trim();
+                    let elapsed = parse_clock_timestamp_secs(start_ts)
+                        .map_or(0, |s| now_unix_secs.saturating_sub(s).max(0) as u64);
+                    let dur = format_logbook_duration(elapsed);
+                    let out_nl = if nl.is_empty() { "\n" } else { nl };
+                    return Some(TextEdit {
+                        range: ByteOffset((start + off) as u64)
+                            ..ByteOffset((start + line_end) as u64),
+                        replacement: format!(
+                            "{ws}CLOCK: [{start_ts}]--[{now_ts}] => {dur}{out_nl}"
+                        ),
+                    });
+                }
+            }
+        }
+        off = line_end;
+    }
+
+    if let Some((ins_off, ws)) = first_drawer_insert {
+        let pos = start + ins_off;
+        return Some(TextEdit {
+            range: ByteOffset(pos as u64)..ByteOffset(pos as u64),
+            replacement: format!("{ws}CLOCK: [{now_ts}]\n"),
+        });
+    }
+
+    let indent = match tree.grammar {
+        DocumentGrammar::BulletOutliner => "  ".repeat(usize::from(block.depth) + 1),
+        DocumentGrammar::OrgOutliner => String::new(),
+        DocumentGrammar::ProseSections => return None,
+    };
     let needs_nl = end > 0 && text.as_bytes().get(end - 1) != Some(&b'\n');
     let mut replacement = String::new();
     if needs_nl {
         replacement.push('\n');
     }
     replacement.push_str(&indent);
-    replacement.push_str("id:: ");
-    replacement.push_str(uuid_str.trim());
-    replacement.push('\n');
+    replacement.push_str(":LOGBOOK:\n");
+    replacement.push_str(&indent);
+    replacement.push_str("CLOCK: [");
+    replacement.push_str(&now_ts);
+    replacement.push_str("]\n");
+    replacement.push_str(&indent);
+    replacement.push_str(":END:\n");
     Some(TextEdit {
         range: ByteOffset(end as u64)..ByteOffset(end as u64),
         replacement,
     })
+}
+
+/// Replaces `[[old_name]]` and `[[old_name][label]]` wikilinks outside code spans/fences.
+pub fn rename_page_wikilinks_edit(text: &str, old_name: &str, new_name: &str) -> Option<TextEdit> {
+    let old_trimmed = old_name.trim();
+    let new_trimmed = new_name.trim();
+    if old_trimmed.is_empty()
+        || new_trimmed.is_empty()
+        || old_trimmed.eq_ignore_ascii_case(new_trimmed)
+    {
+        return None;
+    }
+
+    let mut out = String::with_capacity(text.len());
+    let mut changed = false;
+    let mut in_fence = false;
+    let mut fence_marker: char = '`';
+
+    for raw_line in text.split_inclusive('\n') {
+        let trimmed_start = raw_line.trim_start();
+        if let Some(first) = trimmed_start.chars().next()
+            && (first == '`' || first == '~')
+            && trimmed_start.chars().take(3).all(|c| c == first)
+            && trimmed_start.chars().take(3).count() == 3
+        {
+            if !in_fence {
+                in_fence = true;
+                fence_marker = first;
+            } else if first == fence_marker {
+                in_fence = false;
+            }
+            out.push_str(raw_line);
+            continue;
+        }
+        if in_fence {
+            out.push_str(raw_line);
+            continue;
+        }
+
+        let mut i = 0usize;
+        let mut in_code = false;
+        while i < raw_line.len() {
+            let rest = &raw_line[i..];
+            if rest.starts_with('`') {
+                in_code = !in_code;
+                out.push('`');
+                i += 1;
+                continue;
+            }
+            if !in_code
+                && rest.starts_with("[[")
+                && let Some(close_rel) = rest[2..].find("]]")
+            {
+                let inner = &rest[2..2 + close_rel];
+                if let Some((target, label)) = inner.split_once("][")
+                    && target.trim().eq_ignore_ascii_case(old_trimmed)
+                {
+                    out.push_str("[[");
+                    out.push_str(new_trimmed);
+                    out.push_str("][");
+                    out.push_str(label);
+                    out.push_str("]]");
+                    i += 4 + close_rel;
+                    changed = true;
+                    continue;
+                } else if !inner.contains("][") && inner.trim().eq_ignore_ascii_case(old_trimmed) {
+                    out.push_str("[[");
+                    out.push_str(new_trimmed);
+                    out.push_str("]]");
+                    i += 4 + close_rel;
+                    changed = true;
+                    continue;
+                }
+            }
+            let Some(ch) = rest.chars().next() else {
+                break;
+            };
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+
+    changed.then_some(TextEdit {
+        range: ByteOffset(0)..ByteOffset(text.len() as u64),
+        replacement: out,
+    })
+}
+
+/// Inserts an indented `id:: <uuid_str>` (Markdown) or `:PROPERTIES:` `:ID:` (Org) if missing.
+pub fn ensure_block_uuid_edit(
+    text: &str,
+    tree: &BlockTree,
+    block_idx: usize,
+    uuid_str: &str,
+) -> Option<TextEdit> {
+    let trimmed_uuid = uuid_str.trim();
+    if tree.grammar == DocumentGrammar::ProseSections || trimmed_uuid.is_empty() {
+        return None;
+    }
+    let block = tree.blocks.get(block_idx)?;
+    if block.explicit_uuid.is_some() {
+        return None;
+    }
+    let start = (block.byte_range.start.0 as usize).min(text.len());
+    let end = (block.byte_range.end.0 as usize).min(text.len());
+    match tree.grammar {
+        DocumentGrammar::BulletOutliner => {
+            let indent = "  ".repeat(usize::from(block.depth) + 1);
+            let needs_nl = end > 0 && text.as_bytes().get(end - 1) != Some(&b'\n');
+            let mut replacement = String::new();
+            if needs_nl {
+                replacement.push('\n');
+            }
+            replacement.push_str(&indent);
+            replacement.push_str("id:: ");
+            replacement.push_str(trimmed_uuid);
+            replacement.push('\n');
+            Some(TextEdit {
+                range: ByteOffset(end as u64)..ByteOffset(end as u64),
+                replacement,
+            })
+        }
+        DocumentGrammar::OrgOutliner => {
+            let slice = text.get(start..end)?;
+            let mut off = 0usize;
+            let mut in_props = false;
+            let mut end_drawer_off: Option<(usize, String)> = None;
+            for (line_idx, raw_line) in slice.split_inclusive('\n').enumerate() {
+                let line_end = off + raw_line.len();
+                if line_idx > 0 {
+                    let body = raw_line.trim_end_matches(&['\r', '\n'][..]);
+                    let trimmed = body.trim();
+                    if !in_props && trimmed.eq_ignore_ascii_case(":PROPERTIES:") {
+                        in_props = true;
+                    } else if in_props && trimmed.eq_ignore_ascii_case(":END:") {
+                        let ws_len = body.len() - body.trim_start().len();
+                        end_drawer_off = Some((off, body[..ws_len].to_owned()));
+                        break;
+                    } else if in_props && trimmed.len() >= 4 {
+                        let (head, _) = trimmed.split_at(4);
+                        if head.eq_ignore_ascii_case(":ID:") {
+                            return None;
+                        }
+                    }
+                }
+                off = line_end;
+            }
+            if let Some((drawer_end_off, ws)) = end_drawer_off {
+                let pos = start + drawer_end_off;
+                return Some(TextEdit {
+                    range: ByteOffset(pos as u64)..ByteOffset(pos as u64),
+                    replacement: format!("{ws}:ID: {trimmed_uuid}\n"),
+                });
+            }
+            let needs_nl = end > 0 && text.as_bytes().get(end - 1) != Some(&b'\n');
+            let mut replacement = String::new();
+            if needs_nl {
+                replacement.push('\n');
+            }
+            replacement.push_str(":PROPERTIES:\n:ID: ");
+            replacement.push_str(trimmed_uuid);
+            replacement.push_str("\n:END:\n");
+            Some(TextEdit {
+                range: ByteOffset(end as u64)..ByteOffset(end as u64),
+                replacement,
+            })
+        }
+        DocumentGrammar::ProseSections => None,
+    }
 }
 
 /// Replaces only a block's editable body range without touching indentation or bullet syntax.
@@ -3126,5 +3543,104 @@ mod tests {
         let after_indent =
             remap_block_indices_after_edit(&old_tree, &collapsed, &indent, &indent_tree);
         assert_eq!(after_indent, std::collections::BTreeSet::from([2usize]));
+    }
+
+    #[test]
+    fn logbook_clock_uuid_org_and_wikilink_rename_roundtrip()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // Deterministic UUID v4 shape.
+        let u1 = generate_deterministic_block_uuid("pages/demo.md", 0, 42);
+        let u2 = generate_deterministic_block_uuid("pages/demo.md", 0, 42);
+        let u3 = generate_deterministic_block_uuid("pages/demo.md", 1, 42);
+        assert_eq!(u1, u2);
+        assert_ne!(u1, u3);
+        assert_eq!(u1.len(), 36);
+        assert_eq!(u1.as_bytes().get(14), Some(&b'4'));
+
+        // Markdown LOGBOOK start, running parse, stop, and second cycle accumulation.
+        let md = "- TODO Ship parser\n";
+        let tree = parse_outliner("pages/demo.md", true, md);
+        let t0 = 1_767_000_000i64;
+        let start_edit = toggle_block_clock_edit(md, &tree, 0, t0).ok_or("start edit")?;
+        let mut s1 = md.to_owned();
+        s1.replace_range(
+            start_edit.range.start.0 as usize..start_edit.range.end.0 as usize,
+            &start_edit.replacement,
+        );
+        assert!(s1.contains(":LOGBOOK:"));
+        let tree1 = parse_outliner("pages/demo.md", true, &s1);
+        let lb1 = parse_block_logbook(&s1, tree1.blocks.first().ok_or("b0")?);
+        assert!(lb1.active_clock_start.is_some());
+        assert_eq!(lb1.completed_entries, 0);
+
+        let stop_edit = toggle_block_clock_edit(&s1, &tree1, 0, t0 + 90).ok_or("stop edit")?;
+        let mut s2 = s1.clone();
+        s2.replace_range(
+            stop_edit.range.start.0 as usize..stop_edit.range.end.0 as usize,
+            &stop_edit.replacement,
+        );
+        assert!(s2.contains("--["));
+        assert!(s2.contains("=> 00:01:30"));
+        let tree2 = parse_outliner("pages/demo.md", true, &s2);
+        let lb2 = parse_block_logbook(&s2, tree2.blocks.first().ok_or("b0")?);
+        assert!(lb2.active_clock_start.is_none());
+        assert_eq!(lb2.completed_entries, 1);
+        assert_eq!(lb2.total_seconds, 90);
+        assert_eq!(format_logbook_duration(lb2.total_seconds), "00:01:30");
+
+        // Second cycle reuses existing :LOGBOOK: drawer and accumulates duration.
+        let start2 = toggle_block_clock_edit(&s2, &tree2, 0, t0 + 100).ok_or("start2")?;
+        let mut s3 = s2.clone();
+        s3.replace_range(
+            start2.range.start.0 as usize..start2.range.end.0 as usize,
+            &start2.replacement,
+        );
+        assert_eq!(s3.matches(":LOGBOOK:").count(), 1);
+        let tree3 = parse_outliner("pages/demo.md", true, &s3);
+        let stop2 = toggle_block_clock_edit(&s3, &tree3, 0, t0 + 160).ok_or("stop2")?;
+        let mut s4 = s3.clone();
+        s4.replace_range(
+            stop2.range.start.0 as usize..stop2.range.end.0 as usize,
+            &stop2.replacement,
+        );
+        let tree4 = parse_outliner("pages/demo.md", true, &s4);
+        let lb4 = parse_block_logbook(&s4, tree4.blocks.first().ok_or("b0")?);
+        assert_eq!(lb4.completed_entries, 2);
+        assert_eq!(lb4.total_seconds, 150);
+
+        // Org :PROPERTIES: drawer :ID: insertion and idempotence.
+        let org = "* TODO Org task\n";
+        let org_tree = parse_outliner("pages/demo.org", true, org);
+        let org_edit = ensure_block_uuid_edit(org, &org_tree, 0, &u1).ok_or("org uuid edit")?;
+        let mut org_s = org.to_owned();
+        org_s.replace_range(
+            org_edit.range.start.0 as usize..org_edit.range.end.0 as usize,
+            &org_edit.replacement,
+        );
+        assert!(org_s.contains(":PROPERTIES:\n:ID: "));
+        let org_tree2 = parse_outliner("pages/demo.org", true, &org_s);
+        assert!(ensure_block_uuid_edit(&org_s, &org_tree2, 0, &u3).is_none());
+
+        // Org existing drawer without :ID: inserts before :END:.
+        let org_existing = "* Heading\n:PROPERTIES:\n:collapsed: true\n:END:\n";
+        let oe_tree = parse_outliner("pages/demo.org", true, org_existing);
+        let oe_edit = ensure_block_uuid_edit(org_existing, &oe_tree, 0, &u1).ok_or("oe edit")?;
+        let mut oe_s = org_existing.to_owned();
+        oe_s.replace_range(
+            oe_edit.range.start.0 as usize..oe_edit.range.end.0 as usize,
+            &oe_edit.replacement,
+        );
+        assert!(oe_s.contains(&format!(":collapsed: true\n:ID: {u1}\n:END:\n")));
+
+        // Wikilink rename skips inline code and fenced code blocks.
+        let doc = "- See [[OldPage]] and [[oldpage][alias]]\n- Keep `[[OldPage]]`\n```\n[[OldPage]]\n```\n";
+        let ren = rename_page_wikilinks_edit(doc, "OldPage", "NewPage").ok_or("rename edit")?;
+        assert_eq!(
+            ren.replacement,
+            "- See [[NewPage]] and [[NewPage][alias]]\n- Keep `[[OldPage]]`\n```\n[[OldPage]]\n```\n"
+        );
+        assert!(rename_page_wikilinks_edit(doc, "OldPage", "oldpage").is_none());
+        assert!(rename_page_wikilinks_edit(doc, "Missing", "NewPage").is_none());
+        Ok(())
     }
 }

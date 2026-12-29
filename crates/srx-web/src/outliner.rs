@@ -834,6 +834,15 @@ pub fn render_outliner_blocks_html(
                 " <span class=\"due-badge\">due {y:04}-{m:02}-{d:02}</span>"
             ));
         }
+        let lb = srx_editor::outliner::parse_block_logbook(markdown, block);
+        if lb.active_clock_start.is_some() {
+            out.push_str(" <span class=\"clock-badge\">⏱ running</span>");
+        } else if lb.total_seconds > 0 {
+            out.push_str(&format!(
+                " <span class=\"clock-badge\">⏱ {}</span>",
+                srx_editor::outliner::format_logbook_duration(lb.total_seconds)
+            ));
+        }
         if let Some(tok) = session_token
             && is_operator
         {
@@ -850,6 +859,28 @@ pub fn render_outliner_blocks_html(
 <input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
 <input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
 <button type=\"submit\">{prio_label}</button></form>",
+                html_escape(tok),
+                html_escape(rel_path),
+                html_escape(blake3_hex)
+            ));
+            out.push_str(&format!(
+                " <form method=\"post\" action=\"/outliner/block/clock\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
+<button type=\"submit\">⏱</button></form>",
+                html_escape(tok),
+                html_escape(rel_path),
+                html_escape(blake3_hex)
+            ));
+            out.push_str(&format!(
+                " <form method=\"post\" action=\"/outliner/block/uuid\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"hidden\" name=\"block_idx\" value=\"{idx}\">\
+<button type=\"submit\">((id))</button></form>",
                 html_escape(tok),
                 html_escape(rel_path),
                 html_escape(blake3_hex)
@@ -2090,7 +2121,14 @@ mod tests {
         assert!(!op_html.contains("href=\"javascript:"));
         assert!(op_html.contains("action=\"/outliner/task/toggle\""));
         assert!(op_html.contains("action=\"/outliner/priority/cycle\""));
+        assert!(op_html.contains("action=\"/outliner/block/clock\""));
+        assert!(op_html.contains("action=\"/outliner/block/uuid\""));
         assert!(op_html.contains("action=\"/outliner/block/indent\""));
+        let clocked_md = "- Work\n  :LOGBOOK:\n  CLOCK: [2026-12-28 Mon 10:00:00]\n  :END:\n";
+        let clocked_html =
+            render_outliner_blocks_html("pages/c.md", clocked_md, "00", Some("op-tok"), true);
+        assert!(clocked_html.contains("clock-badge"));
+        assert!(clocked_html.contains("⏱ running"));
         assert!(op_html.contains("action=\"/outliner/block/outdent\""));
         assert!(op_html.contains("action=\"/outliner/block/move\""));
         assert!(op_html.contains("action=\"/outliner/block/edit\""));
