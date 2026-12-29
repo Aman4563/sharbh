@@ -121,12 +121,102 @@ pub fn build_tv_wallboard_model(
                     .map(|pill| pill.badge_text.clone())
                     .unwrap_or_else(|| "Approve on desktop or phone only".to_owned()),
             ),
-            _ => (
-                "Daemon & Health",
-                if live.connected { "LIVE" } else { "OFFLINE" },
-                format!("{sessions_count} sessions · {TV_KIOSK_MAX_HZ} Hz"),
-                format!("Theme {} · safe view", view.shell.theme_ref().slug()),
-            ),
+            _ => {
+                let (badge, detail) = if !live.connected {
+                    (
+                        "OFFLINE",
+                        format!("Theme {} · safe view", view.shell.theme_ref().slug()),
+                    )
+                } else if view.settings_desk.model.show_byo_quota_telemetry {
+                    let sys_now_ns = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                        .and_then(|d| i64::try_from(d.as_nanos()).ok())
+                        .unwrap_or(0);
+                    let latest_updated_ns = live
+                        .quota_summary
+                        .iter()
+                        .flat_map(|q| q.windows.iter().map(|w| w.updated_ns))
+                        .chain(
+                            live.pool_status
+                                .iter()
+                                .flat_map(|p| p.accounts.iter().map(|a| a.updated_ns)),
+                        )
+                        .max()
+                        .unwrap_or(0);
+                    let now_ns = sys_now_ns.max(latest_updated_ns);
+                    let exhausted = live.pool_status.as_ref().and_then(|pool| {
+                        crate::gpui::palette::pool_exhaustion_summary(
+                            pool,
+                            live.quota_summary.as_ref(),
+                            now_ns,
+                        )
+                    });
+                    if let Some(msg) = exhausted {
+                        ("QUOTA ALERT", format!("{msg} · safe view"))
+                    } else if let Some(q) = live.quota_summary.as_ref() {
+                        if q.quarantined_accounts > 0 {
+                            (
+                                "QUOTA ALERT",
+                                format!(
+                                    "{} quarantined / {} draining · safe view",
+                                    q.quarantined_accounts, q.draining_accounts
+                                ),
+                            )
+                        } else if let Some(w) = q
+                            .windows
+                            .iter()
+                            .find(|w| {
+                                q.active_account_fp.as_deref() == Some(w.account_fp.as_str())
+                                    && q.active_provider.as_deref() == Some(w.provider.as_str())
+                            })
+                            .or_else(|| q.windows.first())
+                        {
+                            let pct_part = match (w.remaining_requests, w.limit_requests) {
+                                (Some(rem), Some(lim)) if lim > 0 => {
+                                    let pct = (rem.saturating_mul(100)) / lim;
+                                    format!("{pct}% left")
+                                }
+                                _ => match (w.remaining_tokens, w.limit_tokens) {
+                                    (Some(rem), Some(lim)) if lim > 0 => {
+                                        let pct = (rem.saturating_mul(100)) / lim;
+                                        format!("{pct}% tok")
+                                    }
+                                    _ => "tracking".to_owned(),
+                                },
+                            };
+                            (
+                                "LIVE",
+                                format!(
+                                    "Quota: {}/{} {pct_part} · safe view",
+                                    w.provider, w.handle_label
+                                ),
+                            )
+                        } else {
+                            (
+                                "LIVE",
+                                format!("Theme {} · safe view", view.shell.theme_ref().slug()),
+                            )
+                        }
+                    } else {
+                        (
+                            "LIVE",
+                            format!("Theme {} · safe view", view.shell.theme_ref().slug()),
+                        )
+                    }
+                } else {
+                    (
+                        "LIVE",
+                        format!("Theme {} · safe view", view.shell.theme_ref().slug()),
+                    )
+                };
+                (
+                    "Daemon & Health",
+                    badge,
+                    format!("{sessions_count} sessions · {TV_KIOSK_MAX_HZ} Hz"),
+                    detail,
+                )
+            }
         };
         let sanitized = TvSanitizedView::new(
             raw_title,
@@ -275,6 +365,8 @@ pub fn render_tv_wallboard(
         let focused = tile.focused;
         let badge_fg = if tile.stale {
             chrome.fg_muted
+        } else if tile.status_badge == "QUOTA ALERT" {
+            chrome.status_fail
         } else if tile.status_badge == "PENDING" {
             chrome.status_warn
         } else {
@@ -499,5 +591,102 @@ mod tests {
             sanitize_tv_viewport_px((99_999.0, 50_000.0)),
             (16_384, 16_384)
         );
+    }
+
+    #[test]
+    fn tv_wallboard_tile4_surfaces_read_only_quota_status_and_respects_toggle() {
+        let mut view = SharbhDesktopView::new(None, true, ThemeId::SharbhDark, false);
+        let now_ns = 1_750_000_000_000_000_000i64;
+        let quota = srx_proto::QuotaSummaryResp {
+            quota_revision: 4,
+            active_provider: Some("openai".to_owned()),
+            active_account_fp: Some("fp1234567890".to_owned()),
+            quarantined_accounts: 0,
+            draining_accounts: 0,
+            windows: vec![srx_proto::QuotaWindowStatusDto {
+                account_fp: "fp1234567890".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "work".to_owned(),
+                window_kind: "rolling_5h".to_owned(),
+                billing_class: "quota_pack".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                source: "official_header".to_owned(),
+                draining: false,
+                limit_requests: Some(40),
+                remaining_requests: Some(30),
+                limit_tokens: None,
+                remaining_tokens: None,
+                reset_at_ns: Some(now_ns + 600_000_000_000),
+                staleness_ms: 42,
+                updated_ns: now_ns,
+            }],
+        };
+
+        // Disconnected preserves OFFLINE and theme fallback.
+        let mut live = view.shell.live_state().clone();
+        live.connected = false;
+        live.quota_summary = Some(quota.clone());
+        view.shell.set_live_state_for_test(live.clone());
+        let offline = build_tv_wallboard_model(&view, 1920, 1080, 0, 1);
+        let tile4 = offline
+            .tiles
+            .iter()
+            .find(|t| t.tile_id == 4)
+            .unwrap_or_else(|| panic!("missing tile 4"));
+        assert_eq!(tile4.status_badge, "OFFLINE");
+        assert!(tile4.detail_line.contains("Theme sharbh-dark"));
+
+        // Connected with toggle on surfaces active quota percentage.
+        live.connected = true;
+        view.settings_desk.model.show_byo_quota_telemetry = true;
+        view.shell.set_live_state_for_test(live.clone());
+        let healthy = build_tv_wallboard_model(&view, 1920, 1080, 0, 1);
+        let tile4 = healthy
+            .tiles
+            .iter()
+            .find(|t| t.tile_id == 4)
+            .unwrap_or_else(|| panic!("missing tile 4"));
+        assert_eq!(tile4.status_badge, "LIVE");
+        assert_eq!(tile4.detail_line, "Quota: openai/work 75% left · safe view");
+
+        // Exhausted pool triggers QUOTA ALERT with read-only detail.
+        live.pool_status = Some(srx_proto::PoolStatusResp {
+            quota_revision: 4,
+            accounts: vec![srx_proto::PoolAccountStatusDto {
+                account_fp: "fp1234567890".to_owned(),
+                provider: "openai".to_owned(),
+                handle_label: "work".to_owned(),
+                auth_kind: "oauth".to_owned(),
+                trust_ring: "org_zdr".to_owned(),
+                status: "cooldown".to_owned(),
+                draining: false,
+                reason_code: Some("429_rate_limit".to_owned()),
+                consecutive_faults: 2,
+                weight: 100,
+                token_epoch: 1,
+                cooldown_until_ns: Some(now_ns + 600_000_000_000),
+                updated_ns: now_ns,
+            }],
+        });
+        view.shell.set_live_state_for_test(live);
+        let exhausted = build_tv_wallboard_model(&view, 1920, 1080, 0, 1);
+        let tile4 = exhausted
+            .tiles
+            .iter()
+            .find(|t| t.tile_id == 4)
+            .unwrap_or_else(|| panic!("missing tile 4"));
+        assert_eq!(tile4.status_badge, "QUOTA ALERT");
+        assert!(tile4.detail_line.contains("All 1 accounts unavailable"));
+
+        // Toggle off restores the theme safe view line.
+        view.settings_desk.model.show_byo_quota_telemetry = false;
+        let hidden = build_tv_wallboard_model(&view, 1920, 1080, 0, 1);
+        let tile4 = hidden
+            .tiles
+            .iter()
+            .find(|t| t.tile_id == 4)
+            .unwrap_or_else(|| panic!("missing tile 4"));
+        assert_eq!(tile4.status_badge, "LIVE");
+        assert!(tile4.detail_line.contains("Theme sharbh-dark"));
     }
 }
