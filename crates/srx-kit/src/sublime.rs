@@ -166,6 +166,20 @@ fn map_sublime_command(cmd: &str) -> Option<&'static str> {
         "close_to_right" => Some("editor.close_tabs_to_right"),
         "close_unmodified" => Some("editor.close_unmodified_tabs"),
         "select_by_index" => Some("editor.select_tab_1"),
+        "set_mark" => Some("editor.set_mark"),
+        "select_to_mark" => Some("editor.select_to_mark"),
+        "delete_to_mark" => Some("editor.delete_to_mark"),
+        "swap_with_mark" => Some("editor.swap_with_mark"),
+        "clear_mark" => Some("editor.clear_mark"),
+        "paste_and_indent" => Some("editor.paste_and_indent"),
+        "close_tag" => Some("editor.close_tag"),
+        "expand_selection_to_tag" => Some("editor.expand_selection_to_tag"),
+        "convert_case_snake" => Some("editor.snake_case"),
+        "convert_case_camel" => Some("editor.camel_case"),
+        "convert_case_pascal" => Some("editor.pascal_case"),
+        "convert_case_kebab" => Some("editor.kebab_case"),
+        "remove_empty_lines" => Some("editor.remove_empty_lines"),
+        "close_to_left" => Some("editor.close_tabs_to_left"),
         _ => None,
     }
 }
@@ -271,6 +285,20 @@ fn is_allowed_sublime_command_id(cmd_id: &str) -> bool {
             | "editor.close_tabs_to_right"
             | "editor.close_unmodified_tabs"
             | "editor.select_tab_1"
+            | "editor.set_mark"
+            | "editor.select_to_mark"
+            | "editor.delete_to_mark"
+            | "editor.swap_with_mark"
+            | "editor.clear_mark"
+            | "editor.paste_and_indent"
+            | "editor.close_tag"
+            | "editor.expand_selection_to_tag"
+            | "editor.snake_case"
+            | "editor.camel_case"
+            | "editor.pascal_case"
+            | "editor.kebab_case"
+            | "editor.remove_empty_lines"
+            | "editor.close_tabs_to_left"
     )
 }
 
@@ -2442,6 +2470,30 @@ command = "editor.add_next_match"
             ("close_to_right", "editor.close_tabs_to_right"),
             ("close_unmodified", "editor.close_unmodified_tabs"),
             ("select_by_index", "editor.select_tab_1"),
+        ];
+        for (sub_cmd, srx_cmd) in cases {
+            assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));
+            assert!(is_allowed_sublime_command_id(srx_cmd));
+        }
+    }
+
+    #[test]
+    fn wave5r_marks_paste_indent_tags_cases_and_tab_left_mappings() {
+        let cases = [
+            ("set_mark", "editor.set_mark"),
+            ("select_to_mark", "editor.select_to_mark"),
+            ("delete_to_mark", "editor.delete_to_mark"),
+            ("swap_with_mark", "editor.swap_with_mark"),
+            ("clear_mark", "editor.clear_mark"),
+            ("paste_and_indent", "editor.paste_and_indent"),
+            ("close_tag", "editor.close_tag"),
+            ("expand_selection_to_tag", "editor.expand_selection_to_tag"),
+            ("convert_case_snake", "editor.snake_case"),
+            ("convert_case_camel", "editor.camel_case"),
+            ("convert_case_pascal", "editor.pascal_case"),
+            ("convert_case_kebab", "editor.kebab_case"),
+            ("remove_empty_lines", "editor.remove_empty_lines"),
+            ("close_to_left", "editor.close_tabs_to_left"),
         ];
         for (sub_cmd, srx_cmd) in cases {
             assert_eq!(map_sublime_command(sub_cmd), Some(srx_cmd));

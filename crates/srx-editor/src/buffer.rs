@@ -1716,6 +1716,314 @@ impl MultiCursorState {
         Ok((edits, after))
     }
 
+    /// Captures the head offset of every normalized selection as Sublime marks.
+    pub fn capture_marks(&self) -> Vec<CharOffset> {
+        let mut normalized = self.clone();
+        normalized.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        normalized.selections.iter().map(|s| s.head).collect()
+    }
+
+    /// Extends each selection anchor to its paired mark while keeping the head fixed.
+    pub fn select_to_marks(&mut self, buf: &RopeBuffer, marks: &[CharOffset]) -> bool {
+        if marks.is_empty() || self.selections.is_empty() {
+            return false;
+        }
+        let max_c = buf.len_chars();
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+        for (idx, sel) in self.selections.iter_mut().enumerate() {
+            let mark = marks.get(idx).copied().unwrap_or(marks[0]).min(max_c);
+            sel.anchor = mark;
+            sel.preferred_col = None;
+        }
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        self.selections != before_sels || self.primary != before_primary
+    }
+
+    /// Swaps each caret with its paired mark position and returns `true` when marks existed.
+    pub fn swap_with_marks(&mut self, buf: &RopeBuffer, marks: &mut Vec<CharOffset>) -> bool {
+        if marks.is_empty() || self.selections.is_empty() {
+            return false;
+        }
+        let max_c = buf.len_chars();
+        let new_marks: Vec<CharOffset> =
+            self.selections.iter().map(|s| s.head.min(max_c)).collect();
+        let next_sels: Vec<CursorSelection> = self
+            .selections
+            .iter()
+            .enumerate()
+            .map(|(idx, _)| {
+                let mark = marks.get(idx).copied().unwrap_or(marks[0]).min(max_c);
+                CursorSelection::caret(mark)
+            })
+            .collect();
+        *marks = new_marks;
+        self.selections = next_sels;
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        true
+    }
+
+    /// Deletes the span between each caret head and its paired mark.
+    pub fn build_delete_to_marks_edits(
+        &self,
+        buf: &RopeBuffer,
+        marks: &[CharOffset],
+    ) -> Result<Option<(Vec<TextEdit>, Self)>, BufferError> {
+        if marks.is_empty() || self.selections.is_empty() {
+            return Ok(None);
+        }
+        let max_c = buf.len_chars();
+        let mut ranges: Vec<(u64, u64)> = Vec::new();
+        for (idx, sel) in self.selections.iter().enumerate() {
+            let m = marks.get(idx).copied().unwrap_or(marks[0]).min(max_c).0;
+            let h = sel.head.min(max_c).0;
+            if m != h {
+                ranges.push((m.min(h), m.max(h)));
+            }
+        }
+        if ranges.is_empty() {
+            return Ok(None);
+        }
+        build_merged_delete_batch(buf, self.primary, &ranges).map(Some)
+    }
+
+    /// Pastes text at every selection while re-indenting multi-line content to the target line.
+    pub fn build_paste_and_indent_edits(
+        &self,
+        buf: &RopeBuffer,
+        text: &str,
+    ) -> Result<(Vec<TextEdit>, Self), BufferError> {
+        if !text.contains('\n') {
+            return self.build_paste_edits_with_cursors(buf, text);
+        }
+        let lines: Vec<&str> = text
+            .split('\n')
+            .map(|l| l.strip_suffix('\r').unwrap_or(l))
+            .collect();
+        let min_indent = lines
+            .iter()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| leading_indent_char_count(l))
+            .min()
+            .unwrap_or(0);
+        let nl = if buf.encoding().line_ending == LineEnding::Crlf {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        let total = buf.len_chars().0 as usize;
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let mut edits = Vec::with_capacity(norm.selections.len());
+        let mut after_sels = Vec::with_capacity(norm.selections.len());
+        let mut delta: i128 = 0;
+
+        for sel in &norm.selections {
+            let (sc, ec) = sel.ordered();
+            let line_idx = buf.rope.char_to_line((sc.0 as usize).min(total));
+            let line_slice = buf.rope.line(line_idx);
+            let target_indent: String = line_slice
+                .chars()
+                .take_while(|c| matches!(c, ' ' | '\t'))
+                .collect();
+            let line_start_char = buf.rope.line_to_char(line_idx) as u64;
+            let at_line_start = sc.0 == line_start_char;
+
+            let mut replacement = String::new();
+            for (idx, line) in lines.iter().enumerate() {
+                if idx == 0 {
+                    let stripped = strip_leading_indent_chars(line, min_indent);
+                    if at_line_start && !stripped.is_empty() {
+                        replacement.push_str(&target_indent);
+                    }
+                    replacement.push_str(stripped);
+                } else {
+                    replacement.push_str(nl);
+                    if !line.trim().is_empty() {
+                        let stripped = strip_leading_indent_chars(line, min_indent);
+                        replacement.push_str(&target_indent);
+                        replacement.push_str(stripped);
+                    }
+                }
+            }
+
+            let rep_chars = replacement.chars().count() as i128;
+            let orig_chars = ec.0.saturating_sub(sc.0) as i128;
+            let sb = buf.char_to_byte(sc)?;
+            let eb = buf.char_to_byte(ec)?;
+            edits.push(TextEdit {
+                range: sb..eb,
+                replacement,
+            });
+            let new_caret = (sc.0 as i128 + delta + rep_chars).max(0) as u64;
+            after_sels.push(CursorSelection::caret(CharOffset(new_caret)));
+            delta = delta.saturating_add(rep_chars - orig_chars);
+        }
+
+        edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.0));
+        let mut after = Self {
+            primary: norm.primary.min(after_sels.len().saturating_sub(1)),
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok((edits, after))
+    }
+
+    /// Inserts the closing HTML/XML/JSX tag matching the innermost unclosed open tag before each caret.
+    pub fn build_close_tag_edits(
+        &self,
+        buf: &RopeBuffer,
+    ) -> Result<Option<(Vec<TextEdit>, Self)>, BufferError> {
+        let mut norm = self.clone();
+        norm.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        let mut edits = Vec::new();
+        let mut after_sels = Vec::with_capacity(norm.selections.len());
+        let mut delta: i128 = 0;
+        let mut inserted_any = false;
+
+        for sel in &norm.selections {
+            let (sc, ec) = sel.ordered();
+            let scan_lo = (sc.0 as usize).saturating_sub(crate::folding::MAX_PAIR_SCAN_BYTES);
+            let scan_hi = sc.0 as usize;
+            let slice_text = buf.rope.slice(scan_lo..scan_hi).to_string();
+            let tokens = scan_tag_tokens(scan_lo as u64, &slice_text);
+            let mut close_stack: Vec<String> = Vec::new();
+            let mut found_open: Option<String> = None;
+
+            for tok in tokens.into_iter().rev() {
+                match tok.kind {
+                    TagKind::SelfClose => {}
+                    TagKind::Close => close_stack.push(tok.name.to_ascii_lowercase()),
+                    TagKind::Open => {
+                        let lower = tok.name.to_ascii_lowercase();
+                        if is_void_html_tag(&lower) {
+                            continue;
+                        }
+                        if close_stack.last().map(String::as_str) == Some(lower.as_str()) {
+                            close_stack.pop();
+                        } else {
+                            found_open = Some(tok.name);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if let Some(tag_name) = found_open {
+                let replacement = format!("</{tag_name}>");
+                let rep_chars = replacement.chars().count() as i128;
+                let orig_chars = ec.0.saturating_sub(sc.0) as i128;
+                let sb = buf.char_to_byte(sc)?;
+                let eb = buf.char_to_byte(ec)?;
+                edits.push(TextEdit {
+                    range: sb..eb,
+                    replacement,
+                });
+                let new_caret = (sc.0 as i128 + delta + rep_chars).max(0) as u64;
+                after_sels.push(CursorSelection::caret(CharOffset(new_caret)));
+                delta = delta.saturating_add(rep_chars - orig_chars);
+                inserted_any = true;
+            } else {
+                let s = (sc.0 as i128 + delta).max(0) as u64;
+                let e = (ec.0 as i128 + delta).max(0) as u64;
+                after_sels.push(CursorSelection {
+                    anchor: CharOffset(s),
+                    head: CharOffset(e),
+                    preferred_col: None,
+                });
+            }
+        }
+
+        if !inserted_any {
+            return Ok(None);
+        }
+        edits.sort_by_key(|e| std::cmp::Reverse(e.range.start.0));
+        let mut after = Self {
+            primary: norm.primary.min(after_sels.len().saturating_sub(1)),
+            selections: after_sels,
+        };
+        after.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(Some((edits, after)))
+    }
+
+    /// Expands each selection progressively from inner tag content to the full enclosing tag pair.
+    pub fn expand_selection_to_tag(&mut self, buf: &RopeBuffer) -> Result<bool, BufferError> {
+        let total = buf.len_chars().0 as usize;
+        let before_sels = self.selections.clone();
+        let before_primary = self.primary;
+        let mut next = Vec::with_capacity(self.selections.len());
+
+        for sel in &self.selections {
+            let (sc, ec) = sel.ordered();
+            let scan_lo = (sc.0 as usize).saturating_sub(crate::folding::MAX_PAIR_SCAN_BYTES);
+            let scan_hi = (ec.0 as usize)
+                .saturating_add(crate::folding::MAX_PAIR_SCAN_BYTES)
+                .min(total);
+            let slice_text = buf.rope.slice(scan_lo..scan_hi).to_string();
+            let tokens = scan_tag_tokens(scan_lo as u64, &slice_text);
+            let mut open_stack: Vec<TagToken> = Vec::new();
+            let mut pairs: Vec<(u64, u64, u64, u64)> = Vec::new();
+
+            for tok in tokens {
+                match tok.kind {
+                    TagKind::SelfClose => {}
+                    TagKind::Open => {
+                        if !is_void_html_tag(&tok.name.to_ascii_lowercase()) {
+                            open_stack.push(tok);
+                        }
+                    }
+                    TagKind::Close => {
+                        let lower = tok.name.to_ascii_lowercase();
+                        if let Some(pos) = open_stack
+                            .iter()
+                            .rposition(|o| o.name.to_ascii_lowercase() == lower)
+                        {
+                            let open = open_stack.remove(pos);
+                            open_stack.truncate(pos);
+                            pairs.push((
+                                open.start_char,
+                                open.end_char,
+                                tok.start_char,
+                                tok.end_char,
+                            ));
+                        }
+                    }
+                }
+            }
+
+            let mut enclosing: Vec<(u64, u64, u64, u64)> = pairs
+                .into_iter()
+                .filter(|&(os, _, _, ce)| os <= sc.0 && ec.0 <= ce)
+                .collect();
+            enclosing.sort_by_key(|&(os, _, _, ce)| (ce.saturating_sub(os), os));
+
+            let mut target = *sel;
+            for &(os, oe, cs, ce) in &enclosing {
+                if sc.0 > oe || ec.0 < cs {
+                    target = CursorSelection {
+                        anchor: CharOffset(oe),
+                        head: CharOffset(cs),
+                        preferred_col: None,
+                    };
+                    break;
+                }
+                if (sc.0, ec.0) != (os, ce) {
+                    target = CursorSelection {
+                        anchor: CharOffset(os),
+                        head: CharOffset(ce),
+                        preferred_col: None,
+                    };
+                    break;
+                }
+            }
+            next.push(target);
+        }
+
+        self.selections = next;
+        self.normalize_with_cap(MAX_MULTI_CURSOR_LIMIT);
+        Ok(self.selections != before_sels || self.primary != before_primary)
+    }
+
     /// Adds a new caret directly above (`up == true`) or below (`up == false`) the extreme cursor.
     pub fn add_cursor_vertical(
         &mut self,
@@ -3687,6 +3995,10 @@ pub enum CaseTransform {
     Lower,
     Title,
     Swap,
+    Snake,
+    Camel,
+    Pascal,
+    Kebab,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3723,6 +4035,293 @@ fn line_content_chars_at(buf: &RopeBuffer, line_idx: usize) -> usize {
         }
     }
     len
+}
+
+fn leading_indent_char_count(line: &str) -> usize {
+    line.chars().take_while(|c| matches!(c, ' ' | '\t')).count()
+}
+
+fn strip_leading_indent_chars(line: &str, count: usize) -> &str {
+    let mut byte_idx = 0usize;
+    for (stripped, ch) in line.chars().enumerate() {
+        if stripped >= count || !matches!(ch, ' ' | '\t') {
+            break;
+        }
+        byte_idx += ch.len_utf8();
+    }
+    &line[byte_idx..]
+}
+
+fn is_void_html_tag(lower_name: &str) -> bool {
+    matches!(
+        lower_name,
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TagKind {
+    Open,
+    Close,
+    SelfClose,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TagToken {
+    kind: TagKind,
+    name: String,
+    start_char: u64,
+    end_char: u64,
+}
+
+fn is_tag_name_start(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_'
+}
+
+fn is_tag_name_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':' | b'.')
+}
+
+fn scan_tag_tokens(base_char: u64, text: &str) -> Vec<TagToken> {
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let mut tokens = Vec::new();
+    let mut i = 0usize;
+    let mut cur_char = base_char;
+
+    let advance_to = |from: usize, to: usize, ch_pos: &mut u64| {
+        if to > from {
+            *ch_pos += text[from..to].chars().count() as u64;
+        }
+    };
+
+    while i < len {
+        if bytes[i] != b'<' {
+            let step = text[i..].chars().next().map_or(1, char::len_utf8);
+            i += step;
+            cur_char += 1;
+            continue;
+        }
+        let start_idx = i;
+        let start_char = cur_char;
+        if bytes[i..].starts_with(b"<!--") {
+            let end_rel = text[i + 4..].find("-->").map(|p| i + 4 + p + 3);
+            let next_i = end_rel.unwrap_or(len);
+            advance_to(i, next_i, &mut cur_char);
+            i = next_i;
+            continue;
+        }
+        if bytes[i..].starts_with(b"<!") {
+            let end_rel = text[i + 2..].find('>').map(|p| i + 2 + p + 1);
+            let next_i = end_rel.unwrap_or(len);
+            advance_to(i, next_i, &mut cur_char);
+            i = next_i;
+            continue;
+        }
+        if bytes[i..].starts_with(b"<?") {
+            let end_rel = text[i + 2..].find("?>").map(|p| i + 2 + p + 2);
+            let next_i = end_rel.unwrap_or(len);
+            advance_to(i, next_i, &mut cur_char);
+            i = next_i;
+            continue;
+        }
+        let mut j = i + 1;
+        let is_close = if j < len && bytes[j] == b'/' {
+            j += 1;
+            true
+        } else {
+            false
+        };
+        if j >= len || !is_tag_name_start(bytes[j]) {
+            i += 1;
+            cur_char += 1;
+            continue;
+        }
+        let name_start = j;
+        while j < len && is_tag_name_char(bytes[j]) {
+            j += 1;
+        }
+        let name = &text[name_start..j];
+        let mut quote: Option<u8> = None;
+        let mut closed = false;
+        let mut self_close = false;
+        while j < len {
+            let b = bytes[j];
+            if let Some(q) = quote {
+                if b == q {
+                    quote = None;
+                }
+                j += 1;
+                continue;
+            }
+            if b == b'"' || b == b'\'' {
+                quote = Some(b);
+                j += 1;
+                continue;
+            }
+            if b == b'>' {
+                let mut back = j;
+                while back > name_start && bytes[back - 1].is_ascii_whitespace() {
+                    back -= 1;
+                }
+                if !is_close && back > name_start && bytes[back - 1] == b'/' {
+                    self_close = true;
+                }
+                j += 1;
+                closed = true;
+                break;
+            }
+            if b == b'<' {
+                break;
+            }
+            j += 1;
+        }
+        if closed {
+            advance_to(start_idx, j, &mut cur_char);
+            let kind = if is_close {
+                TagKind::Close
+            } else if self_close {
+                TagKind::SelfClose
+            } else {
+                TagKind::Open
+            };
+            tokens.push(TagToken {
+                kind,
+                name: name.to_owned(),
+                start_char,
+                end_char: cur_char,
+            });
+            i = j;
+        } else {
+            i += 1;
+            cur_char += 1;
+        }
+    }
+    tokens
+}
+
+fn split_identifier_words(segment: &str) -> Vec<String> {
+    let chars: Vec<char> = segment.chars().collect();
+    let mut words: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for i in 0..chars.len() {
+        let c = chars[i];
+        if !c.is_alphanumeric() {
+            if !cur.is_empty() {
+                words.push(std::mem::take(&mut cur));
+            }
+            continue;
+        }
+        let prev = if i > 0 { Some(chars[i - 1]) } else { None };
+        let next = chars.get(i + 1).copied();
+        let split_before = if cur.is_empty() {
+            false
+        } else if let Some(p) = prev {
+            (p.is_lowercase() && c.is_uppercase())
+                || (p.is_uppercase() && c.is_uppercase() && next.is_some_and(char::is_lowercase))
+        } else {
+            false
+        };
+        if split_before {
+            words.push(std::mem::take(&mut cur));
+        }
+        cur.push(c);
+    }
+    if !cur.is_empty() {
+        words.push(cur);
+    }
+    words
+}
+
+fn push_capitalized(out: &mut String, word: &str) {
+    let mut chars = word.chars();
+    if let Some(first) = chars.next() {
+        for uc in first.to_uppercase() {
+            out.push(uc);
+        }
+        for rest in chars {
+            for lc in rest.to_lowercase() {
+                out.push(lc);
+            }
+        }
+    }
+}
+
+fn convert_identifier_line(line: &str, kind: CaseTransform) -> String {
+    let lead_len = line
+        .bytes()
+        .take_while(|b| matches!(b, b' ' | b'\t' | b'\r'))
+        .count();
+    let rest = &line[lead_len..];
+    let trail_len = rest
+        .bytes()
+        .rev()
+        .take_while(|b| matches!(b, b' ' | b'\t' | b'\r'))
+        .count();
+    let core_len = rest.len().saturating_sub(trail_len);
+    let prefix = &line[..lead_len];
+    let core = &rest[..core_len];
+    let suffix = &rest[core_len..];
+    let words = split_identifier_words(core);
+    if words.is_empty() {
+        return line.to_owned();
+    }
+    let mut out = String::with_capacity(line.len());
+    out.push_str(prefix);
+    match kind {
+        CaseTransform::Snake => {
+            for (idx, w) in words.iter().enumerate() {
+                if idx > 0 {
+                    out.push('_');
+                }
+                for lc in w.chars().flat_map(char::to_lowercase) {
+                    out.push(lc);
+                }
+            }
+        }
+        CaseTransform::Kebab => {
+            for (idx, w) in words.iter().enumerate() {
+                if idx > 0 {
+                    out.push('-');
+                }
+                for lc in w.chars().flat_map(char::to_lowercase) {
+                    out.push(lc);
+                }
+            }
+        }
+        CaseTransform::Camel => {
+            for (idx, w) in words.iter().enumerate() {
+                if idx == 0 {
+                    for lc in w.chars().flat_map(char::to_lowercase) {
+                        out.push(lc);
+                    }
+                } else {
+                    push_capitalized(&mut out, w);
+                }
+            }
+        }
+        CaseTransform::Pascal => {
+            for w in &words {
+                push_capitalized(&mut out, w);
+            }
+        }
+        _ => out.push_str(core),
+    }
+    out.push_str(suffix);
+    out
 }
 
 fn transform_case_str(input: &str, kind: CaseTransform) -> String {
@@ -3768,6 +4367,14 @@ fn transform_case_str(input: &str, kind: CaseTransform) -> String {
             }
             out
         }
+        CaseTransform::Snake
+        | CaseTransform::Camel
+        | CaseTransform::Pascal
+        | CaseTransform::Kebab => input
+            .split('\n')
+            .map(|line| convert_identifier_line(line, kind))
+            .collect::<Vec<_>>()
+            .join("\n"),
     }
 }
 
@@ -3885,6 +4492,7 @@ pub enum LinePermuteOp {
     SortAsc,
     SortDesc,
     SortAscIgnoreCase,
+    RemoveEmpty,
 }
 
 /// Builds a [`TextEdit`] that wraps paragraph text inside `range` to `width` characters.
@@ -3945,9 +4553,12 @@ pub fn permute_lines_edits(
             let mut seen = std::collections::BTreeSet::new();
             lines.retain(|l| seen.insert(*l));
         }
+        LinePermuteOp::RemoveEmpty => {
+            lines.retain(|l| !l.trim().is_empty());
+        }
     }
     let mut out = lines.join("\n");
-    if trailing_nl {
+    if trailing_nl && !lines.is_empty() {
         out.push('\n');
     }
     Ok(vec![TextEdit {
@@ -5400,6 +6011,121 @@ mod wave5h_tests {
         assert_eq!(
             sbuf.slice_utf8(ByteOffset(0)..sbuf.len_bytes())?,
             "Apple\napricot\nbanana\ncherry\n"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn wave5r_marks_paste_indent_tags_cases_and_remove_empty() -> Result<(), BufferError> {
+        // 1. Marks: capture, select_to_marks, swap_with_marks, delete_to_marks.
+        let mut mbuf = RopeBuffer::from_str("hello world");
+        let mut mcur = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        let mut marks = mcur.capture_marks();
+        assert_eq!(marks, vec![CharOffset(2)]);
+        mcur.selections[0] = CursorSelection::caret(CharOffset(7));
+        assert!(mcur.select_to_marks(&mbuf, &marks));
+        assert_eq!(mcur.selections[0].anchor, CharOffset(2));
+        assert_eq!(mcur.selections[0].head, CharOffset(7));
+        assert!(mcur.swap_with_marks(&mbuf, &mut marks));
+        assert_eq!(mcur.selections[0].head, CharOffset(2));
+        assert_eq!(marks, vec![CharOffset(7)]);
+        let (dedits, dafter) = mcur
+            .build_delete_to_marks_edits(&mbuf, &marks)?
+            .expect("delete to marks edits");
+        mbuf.apply_batch(mbuf.rev(), &dedits)?;
+        assert_eq!(mbuf.slice_utf8(ByteOffset(0)..mbuf.len_bytes())?, "heorld");
+        assert_eq!(dafter.selections[0].head, CharOffset(2));
+
+        // 2. Multi-line paste and indent preserves relative indentation.
+        let mut pbuf = RopeBuffer::from_str("fn main() {\n    \n}");
+        let pcur = MultiCursorState::new(CursorSelection::caret(CharOffset(16)));
+        let (pedits, _) =
+            pcur.build_paste_and_indent_edits(&pbuf, "  if ok {\n      run();\n  }")?;
+        pbuf.apply_batch(pbuf.rev(), &pedits)?;
+        assert_eq!(
+            pbuf.slice_utf8(ByteOffset(0)..pbuf.len_bytes())?,
+            "fn main() {\n    if ok {\n        run();\n    }\n}"
+        );
+
+        // 3. Close tag ignores void HTML tags (<br>, <img>) and self-closing tags.
+        let mut tbuf = RopeBuffer::from_str("<div><br><img src=\"a>b\"><span/>");
+        let tcur = MultiCursorState::new(CursorSelection::caret(tbuf.len_chars()));
+        let (tedits, tafter) = tcur
+            .build_close_tag_edits(&tbuf)?
+            .expect("should close div");
+        tbuf.apply_batch(tbuf.rev(), &tedits)?;
+        assert_eq!(
+            tbuf.slice_utf8(ByteOffset(0)..tbuf.len_bytes())?,
+            "<div><br><img src=\"a>b\"><span/></div>"
+        );
+        assert_eq!(tafter.selections[0].head, tbuf.len_chars());
+
+        // 4. Expand selection to tag: nested inner -> outer -> parent outer.
+        let xbuf = RopeBuffer::from_str("<div><p>hi</p></div>");
+        let mut xcur = MultiCursorState::new(CursorSelection::caret(CharOffset(9)));
+        assert!(xcur.expand_selection_to_tag(&xbuf)?);
+        let (s1, e1) = xcur.selections[0].ordered();
+        assert_eq!(
+            xbuf.slice_utf8(xbuf.char_to_byte(s1)?..xbuf.char_to_byte(e1)?)?,
+            "hi"
+        );
+        assert!(xcur.expand_selection_to_tag(&xbuf)?);
+        let (s2, e2) = xcur.selections[0].ordered();
+        assert_eq!(
+            xbuf.slice_utf8(xbuf.char_to_byte(s2)?..xbuf.char_to_byte(e2)?)?,
+            "<p>hi</p>"
+        );
+        assert!(xcur.expand_selection_to_tag(&xbuf)?);
+        let (s3, e3) = xcur.selections[0].ordered();
+        assert_eq!(
+            xbuf.slice_utf8(xbuf.char_to_byte(s3)?..xbuf.char_to_byte(e3)?)?,
+            "<div><p>hi</p></div>"
+        );
+
+        // 5. Extended case conversions including acronyms.
+        assert_eq!(
+            transform_case_str("HTTPServer", CaseTransform::Snake),
+            "http_server"
+        );
+        assert_eq!(
+            transform_case_str("HTTPServer", CaseTransform::Camel),
+            "httpServer"
+        );
+        assert_eq!(
+            transform_case_str("http_server", CaseTransform::Pascal),
+            "HttpServer"
+        );
+        assert_eq!(
+            transform_case_str("HTTPServer", CaseTransform::Kebab),
+            "http-server"
+        );
+        assert_eq!(
+            transform_case_str("  fooBar\n  baz-qux  ", CaseTransform::Snake),
+            "  foo_bar\n  baz_qux  "
+        );
+
+        // 6. RemoveEmpty drops blank/whitespace lines without leaving stray newline.
+        let mut rbuf = RopeBuffer::from_str("alpha\n   \n\nbeta\n");
+        let redits = permute_lines_edits(
+            &rbuf,
+            ByteOffset(0)..rbuf.len_bytes(),
+            LinePermuteOp::RemoveEmpty,
+        )?;
+        rbuf.apply_batch(rbuf.rev(), &redits)?;
+        assert_eq!(
+            rbuf.slice_utf8(ByteOffset(0)..rbuf.len_bytes())?,
+            "alpha\nbeta\n"
+        );
+        let mut empty_buf = RopeBuffer::from_str("  \n\n");
+        let eedits = permute_lines_edits(
+            &empty_buf,
+            ByteOffset(0)..empty_buf.len_bytes(),
+            LinePermuteOp::RemoveEmpty,
+        )?;
+        empty_buf.apply_batch(empty_buf.rev(), &eedits)?;
+        assert_eq!(
+            empty_buf.slice_utf8(ByteOffset(0)..empty_buf.len_bytes())?,
+            ""
         );
         Ok(())
     }

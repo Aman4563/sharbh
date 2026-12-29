@@ -42,6 +42,7 @@ pub struct EditorSession {
     pub outliner_raw_source: bool,
     pub outliner_vault_marked: bool,
     pub outliner_tree: Option<crate::outliner::BlockTree>,
+    pub marks: Vec<srx_proto::CharOffset>,
     #[cfg(feature = "native-ts")]
     pub tokens: Option<crate::tokens::TokenStore>,
 }
@@ -77,6 +78,7 @@ impl EditorSession {
             outliner_raw_source: false,
             outliner_vault_marked: false,
             outliner_tree: None,
+            marks: Vec::new(),
             #[cfg(feature = "native-ts")]
             tokens: None,
         }
@@ -122,6 +124,12 @@ impl EditorSession {
         )?;
         self.soft_undo.push(before);
         self.cursors = cursors_after;
+        let max_char = self.buffer.len_chars();
+        for mark in &mut self.marks {
+            if *mark > max_char {
+                *mark = max_char;
+            }
+        }
         self.bookmarks.adjust_for_edits(&edits);
         self.heights.resize(self.buffer.len_lines().max(1) as usize);
         Ok(self.buffer.rev())
