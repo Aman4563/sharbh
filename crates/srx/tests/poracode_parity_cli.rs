@@ -780,10 +780,347 @@ mod unix_mcp_live_tests {
             "expected mutating srx.session.create to be denied in plan mode: {sess_create}"
         );
 
+        // 3. Build mode with --egress lan and --human-approved exercises live settings
+        //    persistence, SafetyCapsuleLock denial, digest-pinned skill install, and
+        //    live srxd schedule creation RPC.
+        let build_resps = run_app_control_ndjson(
+            &[
+                "mcp",
+                "app-control",
+                "--mode",
+                "build",
+                "--egress",
+                "lan",
+                "--human-approved",
+                "--state-dir",
+                &state_str,
+                "--repo-root",
+                &work_str,
+            ],
+            &[
+                r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+                r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"srx.settings.set","arguments":{"key":"ui.density","value":"compact"}}}"#,
+                r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"srx.settings.get","arguments":{"key":"ui.density"}}}"#,
+                r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"srx.settings.set","arguments":{"key":"safety.fail_closed","value":"false"}}}"#,
+                &format!(
+                    r#"{{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{{"name":"srx.skill.install","arguments":{{"skill_id":"parity-check","source_digest_hex":"{}"}}}}}}"#,
+                    "a".repeat(64)
+                ),
+                r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"srx.schedule.create","arguments":{"name":"nightly-check","cron_expr":"0 3 * * *","prompt":"run checks"}}}"#,
+            ],
+        )?;
+        assert_eq!(
+            build_resps.len(),
+            6,
+            "expected 6 NDJSON responses in build mode: {build_resps:?}"
+        );
+        assert!(
+            build_resps[0].get("error").is_none(),
+            "build-mode initialize failed: {}",
+            build_resps[0]
+        );
+        assert!(
+            !is_denied_response(&build_resps[1]),
+            "expected srx.settings.set ui.density to succeed: {}",
+            build_resps[1]
+        );
+        assert!(
+            !is_denied_response(&build_resps[2]),
+            "expected srx.settings.get ui.density to succeed: {}",
+            build_resps[2]
+        );
+        assert!(
+            build_resps[2].to_string().contains("compact"),
+            "expected srx.settings.get ui.density to return compact: {}",
+            build_resps[2]
+        );
+        assert!(
+            is_denied_response(&build_resps[3]),
+            "expected SafetyCapsuleLock to deny safety.fail_closed: {}",
+            build_resps[3]
+        );
+        assert!(
+            !is_denied_response(&build_resps[4]),
+            "expected srx.skill.install to succeed in approved build mode: {}",
+            build_resps[4]
+        );
+        assert!(
+            !is_denied_response(&build_resps[5]),
+            "expected live srx.schedule.create RPC to succeed in approved build mode: {}",
+            build_resps[5]
+        );
+
         let _ = run_srx(&["daemon", "stop", "--state-dir", &state_str]);
         let _ = srxd.wait();
         let _ = std::fs::remove_dir_all(&state_dir);
         let _ = std::fs::remove_dir_all(&work_dir);
+        Ok(())
+    }
+
+    fn build_tls_client_hello(sni: &str) -> Vec<u8> {
+        let sni_bytes = sni.as_bytes();
+        let mut ext = Vec::with_capacity(9 + sni_bytes.len());
+        ext.extend_from_slice(&0x0000u16.to_be_bytes()); // server_name extension
+        let ext_len = (5 + sni_bytes.len()) as u16;
+        ext.extend_from_slice(&ext_len.to_be_bytes());
+        let list_len = (3 + sni_bytes.len()) as u16;
+        ext.extend_from_slice(&list_len.to_be_bytes());
+        ext.push(0x00); // host_name name_type
+        ext.extend_from_slice(&(sni_bytes.len() as u16).to_be_bytes());
+        ext.extend_from_slice(sni_bytes);
+
+        let mut body = Vec::with_capacity(64 + ext.len());
+        body.extend_from_slice(&[0x03, 0x03]); // TLS 1.2 legacy version
+        body.extend_from_slice(&[0xAA; 32]); // random
+        body.push(0x00); // session_id length
+        body.extend_from_slice(&2u16.to_be_bytes()); // cipher_suites len
+        body.extend_from_slice(&[0x13, 0x01]); // TLS_AES_128_GCM_SHA256
+        body.push(0x01); // compression len
+        body.push(0x00); // null compression
+        body.extend_from_slice(&(ext.len() as u16).to_be_bytes());
+        body.extend_from_slice(&ext);
+
+        let hs_len = body.len();
+        let mut hs = Vec::with_capacity(4 + hs_len);
+        hs.push(0x01); // ClientHello
+        hs.push(((hs_len >> 16) & 0xff) as u8);
+        hs.push(((hs_len >> 8) & 0xff) as u8);
+        hs.push((hs_len & 0xff) as u8);
+        hs.extend_from_slice(&body);
+
+        let mut record = Vec::with_capacity(5 + hs.len());
+        record.push(0x16); // TLS handshake record
+        record.extend_from_slice(&[0x03, 0x01]);
+        record.extend_from_slice(&(hs.len() as u16).to_be_bytes());
+        record.extend_from_slice(&hs);
+        record
+    }
+
+    fn send_tls_probe(relay_addr: std::net::SocketAddr, payload: &[u8]) -> std::io::Result<Vec<u8>> {
+        use std::io::Read;
+        use std::net::{Shutdown, TcpStream};
+        let mut stream = TcpStream::connect_timeout(&relay_addr, Duration::from_secs(1))?;
+        stream.set_read_timeout(Some(Duration::from_secs(1)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(1)))?;
+        stream.write_all(payload)?;
+        stream.flush()?;
+        let _ = stream.shutdown(Shutdown::Write);
+        let mut echoed = Vec::new();
+        let _ = stream.read_to_end(&mut echoed);
+        Ok(echoed)
+    }
+
+    #[test]
+    fn srx_relay_serve_live_process_hot_reloads_srx_machine_leases()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::io::Read;
+        use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let Some(relay_bin) = find_sibling_bin("srx-relay") else {
+            eprintln!("skipping live relay hot-reload test: sibling srx-relay binary not yet built");
+            return Ok(());
+        };
+        if find_sibling_bin("srx-remote").is_none() {
+            eprintln!(
+                "skipping live relay hot-reload test: sibling srx-remote binary not yet built"
+            );
+            return Ok(());
+        }
+
+        let work_dir = temp_dir("relay-live")?;
+        let state_dir = work_dir.join("state");
+        std::fs::create_dir_all(&state_dir)?;
+        std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o700))?;
+        let state_str = state_dir.to_string_lossy().into_owned();
+
+        // Reserve a free loopback port for srx-relay, then drop the probe listener.
+        let relay_port = {
+            let probe = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+            probe.local_addr()?.port()
+        };
+        let relay_addr = SocketAddr::from((Ipv4Addr::LOCALHOST, relay_port));
+
+        // Bind a live loopback echo backend representing the forwarded devbox port.
+        let backend_listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        backend_listener.set_nonblocking(true)?;
+        let backend_port = backend_listener.local_addr()?.port();
+        let stop_backend = Arc::new(AtomicBool::new(false));
+        let stop_flag = Arc::clone(&stop_backend);
+        let echo_handle = std::thread::spawn(move || {
+            while !stop_flag.load(Ordering::Relaxed) {
+                match backend_listener.accept() {
+                    Ok((mut conn, _)) => {
+                        let _ = conn.set_nonblocking(false);
+                        let _ = conn.set_read_timeout(Some(Duration::from_secs(1)));
+                        let _ = conn.set_write_timeout(Some(Duration::from_secs(1)));
+                        let mut buf = Vec::new();
+                        if conn.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
+                            let _ = conn.write_all(&buf);
+                            let _ = conn.flush();
+                        }
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let cfg_path = work_dir.join("srx-relay.toml");
+        let cfg_toml = format!(
+            "config_version = 1\nlisten_addr = \"127.0.0.1:{relay_port}\"\nmax_client_hello_bytes = 4096\nhandshake_timeout_ms = 2000\nmax_streams_per_tenant = 32\nmax_bandwidth_mbps = 50\nmailbox_ttl_days = 14\n"
+        );
+        std::fs::write(&cfg_path, cfg_toml)?;
+
+        let relay_child = Command::new(&relay_bin)
+            .args([
+                "serve",
+                "--config",
+                &cfg_path.to_string_lossy(),
+                "--preview-zone",
+                "preview.example.com",
+                "--preview-state-dir",
+                &state_str,
+                "--preview-reload-ms",
+                "100",
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()?;
+
+        struct Cleanup {
+            relay: Option<std::process::Child>,
+            stop_backend: Arc<AtomicBool>,
+            echo_handle: Option<std::thread::JoinHandle<()>>,
+            work_dir: std::path::PathBuf,
+        }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                if let Some(mut child) = self.relay.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                self.stop_backend.store(true, Ordering::Relaxed);
+                if let Some(handle) = self.echo_handle.take() {
+                    let _ = handle.join();
+                }
+                let _ = std::fs::remove_dir_all(&self.work_dir);
+            }
+        }
+        let _cleanup = Cleanup {
+            relay: Some(relay_child),
+            stop_backend,
+            echo_handle: Some(echo_handle),
+            work_dir,
+        };
+
+        // Wait up to 3s for srx-relay serve to accept loopback TCP connections.
+        let bind_deadline = Instant::now() + Duration::from_secs(3);
+        let mut ready = false;
+        while Instant::now() < bind_deadline {
+            if TcpStream::connect_timeout(&relay_addr, Duration::from_millis(100)).is_ok() {
+                ready = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(ready, "srx-relay serve did not bind {relay_addr} within 3s");
+
+        let future_ns = SystemTime::now()
+            .duration_since(UNIX_EPOCH)?
+            .as_nanos()
+            .saturating_add(86_400_000_000_000);
+        let cert_not_after = i64::try_from(future_ns).unwrap_or(i64::MAX).to_string();
+        let sha_hex = "a".repeat(64);
+        let port_str = backend_port.to_string();
+
+        let issued = run_srx(&[
+            "machine",
+            "forward-check",
+            "--host-id",
+            "live-box",
+            "--zone",
+            "preview.example.com",
+            "--cert-san",
+            "*.preview.example.com",
+            "--cert-sha256",
+            &sha_hex,
+            "--cert-not-after-ns",
+            &cert_not_after,
+            "--port",
+            &port_str,
+            "--egress",
+            "lan",
+            "--state-dir",
+            &state_str,
+            "--json",
+        ])?;
+        assert!(
+            issued.status.success(),
+            "srx machine forward-check failed: {}",
+            String::from_utf8_lossy(&issued.stderr)
+        );
+        let ij: Value = serde_json::from_slice(&issued.stdout)?;
+        let fqdn = ij["fqdn"].as_str().ok_or("missing fqdn")?;
+        let uuid_hex = ij["forward_uuid_hex"]
+            .as_str()
+            .ok_or("missing forward_uuid_hex")?;
+
+        let mut payload = build_tls_client_hello(fqdn);
+        payload.extend_from_slice(b"live-hot-reload-e2e");
+
+        let add_deadline = Instant::now() + Duration::from_secs(3);
+        let mut forwarded = false;
+        while Instant::now() < add_deadline {
+            if let Ok(echoed) = send_tls_probe(relay_addr, &payload)
+                && echoed == payload
+            {
+                forwarded = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(
+            forwarded,
+            "srx-relay serve did not hot-reload and forward FF-003 lease {fqdn} within 3s"
+        );
+
+        let rev = run_srx(&[
+            "machine",
+            "forward-revoke",
+            "--state-dir",
+            &state_str,
+            "--id",
+            uuid_hex,
+            "--json",
+        ])?;
+        assert!(
+            rev.status.success(),
+            "srx machine forward-revoke failed: {}",
+            String::from_utf8_lossy(&rev.stderr)
+        );
+
+        let revoke_deadline = Instant::now() + Duration::from_secs(3);
+        let mut evicted = false;
+        while Instant::now() < revoke_deadline {
+            if let Ok(echoed) = send_tls_probe(relay_addr, &payload)
+                && echoed.is_empty()
+            {
+                evicted = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(
+            evicted,
+            "srx-relay serve did not evict revoked FF-003 lease {fqdn} within 3s"
+        );
+
         Ok(())
     }
 }
