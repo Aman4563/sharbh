@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1109 (7 manual source-level audits + 1102 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 649 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1117 (7 manual source-level audits + 1110 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 657 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1320,3 +1320,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | Operator Lifecycle Manager (OLM v0) | [operator-lifecycle-manager](./operator-lifecycle-manager/README.md) | Open-source, **Apache-2.0** *(Kubernetes operator manager, maintenance mode)* | **Interop** |
 | EKS Node Viewer | [eks-node-viewer](./eks-node-viewer/README.md) | Open-source, **Apache-2.0** *(TUI for EKS/Karpenter requests vs. allocatable capacity)* | **Interop** |
 | KAITO | [kaito](./kaito/README.md) | Open-source, **Apache-2.0** *(Kubernetes AI Toolchain Operator for vLLM)* | **Interop** |
+| Copacetic (Copa) | [copacetic](./copacetic/README.md) | Open-source, **Apache-2.0** *(BuildKit CLI for patching container image vulnerabilities)* | **Interop** |
+| K8GB | [k8gb](./k8gb/README.md) | Open-source, **Apache-2.0** *(CNCF Incubating Kubernetes Global Balancer)* | **Interop** |
+| Eraser | [eraser](./eraser/README.md) | Open-source, **Apache-2.0** *(Kubernetes node image-cleanup operator)* | **Interop** |
+| Azure kubelogin | [kubelogin](./kubelogin/README.md) | Open-source, **MIT** *(Kubernetes client-go exec auth plugin for Azure)* | **Interop** |
+| Kubernetes Cloud Provider AWS | [cloud-provider-aws](./cloud-provider-aws/README.md) | Open-source, **Apache-2.0** *(Out-of-tree AWS Cloud Controller Manager)* | **Interop** |
+| Kubernetes Cloud Provider Azure | [cloud-provider-azure](./cloud-provider-azure/README.md) | Open-source, **Apache-2.0** *(Out-of-tree Azure CCM and cloud-node-manager)* | **Interop** |
+| OLM v1 (operator-controller) | [operator-controller](./operator-controller/README.md) | Open-source, **Apache-2.0** *(Active Operator Lifecycle Manager v1 successor)* | **Interop** |
+| Kubernetes Cloud Provider GCP | [cloud-provider-gcp](./cloud-provider-gcp/README.md) | Open-source, **Apache-2.0** *(Out-of-tree GCP CCM and auth-provider-gcp)* | **Interop** |

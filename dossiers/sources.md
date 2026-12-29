@@ -328,6 +328,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `NVIDIA/k8s-dra-driver` | [dra-driver-nvidia-gpu](./dra-driver-nvidia-gpu/README.md) | Transferred to `kubernetes-sigs/dra-driver-nvidia-gpu` (verified 2026-12-29) |
 | `weaveworks/eksctl` | [eksctl](./eksctl/README.md) | Transferred to `eksctl-io/eksctl` (verified 2026-12-29) |
 | `Azure/kaito` | [kaito](./kaito/README.md) | Transferred to `kaito-project/kaito` (verified 2026-12-29) |
+| `Azure/eraser` | [eraser](./eraser/README.md) | Transferred to `eraser-dev/eraser` (verified 2026-12-29) |
+| `kubernetes/cloud-provider-azure` | [cloud-provider-azure](./cloud-provider-azure/README.md) | Transferred to `kubernetes-sigs/cloud-provider-azure` (verified 2026-12-29) |
 
 ---
 
