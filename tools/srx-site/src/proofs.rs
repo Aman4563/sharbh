@@ -993,6 +993,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Completes 13/13 Prangri widget snapshot wiring across srx-mobile outliner and companion states (b19fa68e7) and records the third cross-surface Prangri widget batch in the toolkit ledger (659be3d54).",
         local_cmd: "cargo test -p srx-mobile --lib",
     },
+    Act1ProofAnchor {
+        title: "Native deepseek/gemma/phi2/stablelm GGUF & Live DaemonAppControlBackend",
+        commit_ref: "8e2fa85fa",
+        anchor_rel: "crates/srx-llm/src/gguf_engine.rs",
+        boundary: "Adds native pure-Rust deepseek and gemma (8e2fa85fa) plus phi2 and stablelm (4ba9aee91) GGUF models and DeepSeek3 chat template, reconciles live srxd pool hydration (a825f3d00), and adds Unix-socket DaemonAppControlBackend and srx computer CLI (8959b7474, 28380a8d1).",
+        local_cmd: "cargo test -p srx-llm --lib",
+    },
+    Act1ProofAnchor {
+        title: "Prangri M3B Batch 8-9 (63-Widget Parity) & 13/13 Cross-Surface Parity",
+        commit_ref: "aa406aa9a",
+        anchor_rel: "crates/srx-kit/src/catalog_batch8.rs",
+        boundary: "Adopts Prangri M3B Batch 8 (58-widget, 87c3da268) and Batch 9 (63-widget, aa406aa9a) in live Settings and completes 13/13 cross-surface Prangri widget parity across srx-tui (ac72091b7), srx-web SSR (a495012d3), and srx-mobile (7e79acb55).",
+        local_cmd: "cargo test -p srx-kit --lib",
+    },
+    Act1ProofAnchor {
+        title: "Waves 106-108 Dossiers (1,109), Multi-Distro OCI Publisher & srx-remote",
+        commit_ref: "2db73e80c",
+        anchor_rel: "tools/srx-site/src/installers.rs",
+        boundary: "Expands clean-room dossiers from 1,085 to 1,109 across Waves 106-108 (77db4c9a4, 589e1dc7e, 2db73e80c), adds multi-distro publisher, installers, flake.nix, and OCI workflow (e24e0347f), adds srx-remote env-sync/forward-check worker (b5453a950, cbc7aed95), and wires CMD_WORKER_LIST across protocol/CLI/GPUI/TUI (240724ed0).",
+        local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
+    },
+    Act1ProofAnchor {
+        title: "PBR v10-v11 HDR/AgX Pipeline, Wave 5Q Editing & Live Mobile Quota SSE",
+        commit_ref: "7093efee8",
+        anchor_rel: "tools/srx-flagship/src/core/webgl2/shaders.rs",
+        boundary: "Upgrades flagship renderer to PBR v10 linear HDR/FXAA/2048px Poisson shadows (201fca090) and PBR v11 skyline horizon, obsidian studio, analytic AA, AgX rolloff, and swept wings (7093efee8), wires Wave 5Q editing (d86eaa5cc), Git quick-diff hunk navigation (a44cbf027), and live SSE v2 mobile quota refresh (65d792415).",
+        local_cmd: "cargo test -p srx-flagship --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1039,7 +1067,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 140);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 144);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1193,6 +1221,12 @@ mod tests {
             "SRX_ROOM_A_DIR",
             "AccordionGroupModel",
             "13/13 Prangri widget",
+            "deepseek",
+            "63-widget",
+            "1,109",
+            "srx-remote",
+            "PBR v11",
+            "AgX rolloff",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
