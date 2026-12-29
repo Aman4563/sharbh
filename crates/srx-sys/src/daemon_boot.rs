@@ -503,7 +503,17 @@ mod tests {
         assert_eq!(reap_stale_socket_if_refused(&stale).ok(), Some(false));
         assert!(stale.exists());
         drop(listener);
-        assert_eq!(reap_stale_socket_if_refused(&stale).ok(), Some(true));
+        // Sibling tests spawning subprocesses can briefly hold a duplicate of the CLOEXEC
+        // listener fd during fork->exec, keeping connect() succeeding for a few milliseconds.
+        let mut reaped = false;
+        for _ in 0..50 {
+            if reap_stale_socket_if_refused(&stale).ok() == Some(true) {
+                reaped = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(reaped);
         assert!(!stale.exists());
         let _ = fs::remove_dir_all(&dir);
     }
