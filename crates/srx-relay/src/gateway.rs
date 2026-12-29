@@ -5452,17 +5452,46 @@ fn validate_gateway_auth_provider_body(body: &[u8]) -> Result<(), &'static str> 
     Ok(())
 }
 
-fn validate_gateway_diff_comment_body(body: &[u8]) -> Result<(), &'static str> {
-    let req: srx_proto::DiffCommentAddReq =
-        serde_json::from_slice(body).map_err(|_| "invalid diff comment payload")?;
-    let path = req.file_path.trim();
+fn is_safe_gateway_rel_path(path: &str) -> bool {
     if path.is_empty()
         || path.chars().count() > 512
         || path.starts_with('/')
         || path.contains('\\')
-        || path.contains("..")
-        || has_unsafe_gateway_field_char(path)
+        || path.contains(':')
     {
+        return false;
+    }
+    !path
+        .split('/')
+        .any(|seg| seg.is_empty() || seg == "." || seg == ".." || seg.ends_with(['.', ' ']))
+}
+
+fn validate_gateway_diff_comment_body(body: &[u8]) -> Result<(), &'static str> {
+    let req: srx_proto::DiffCommentAddReq =
+        serde_json::from_slice(body).map_err(|_| "invalid diff comment payload")?;
+    if has_unsafe_gateway_field_char(&req.file_path)
+        || has_unsafe_gateway_field_char(&req.author)
+        || has_unsafe_gateway_field_char(&req.content_hash)
+        || req
+            .worktree_id
+            .as_deref()
+            .is_some_and(has_unsafe_gateway_field_char)
+        || req
+            .session_id
+            .as_deref()
+            .is_some_and(has_unsafe_gateway_field_char)
+    {
+        return Err("diff comment metadata contains invalid characters");
+    }
+    if req
+        .body
+        .chars()
+        .any(|c| (c.is_control() && c != '\n' && c != '\t') || crate::is_invisible_format(c))
+    {
+        return Err("diff comment body contains invalid characters");
+    }
+    let path = req.file_path.trim();
+    if !is_safe_gateway_rel_path(path) {
         return Err("diff comment file_path is invalid");
     }
     if req.line_start == 0 || req.line_end < req.line_start {
@@ -5472,10 +5501,35 @@ fn validate_gateway_diff_comment_body(body: &[u8]) -> Result<(), &'static str> {
     if text.is_empty() || text.chars().count() > 4096 {
         return Err("diff comment body must be 1 to 4096 characters");
     }
-    if has_unsafe_gateway_field_char(&req.author)
-        || has_unsafe_gateway_field_char(&req.content_hash)
+    let author = req.author.trim();
+    if author.chars().count() > 64 {
+        return Err("diff comment author is invalid");
+    }
+    let hash = req.content_hash.trim();
+    if hash.chars().count() > 128 || hash.chars().any(char::is_whitespace) {
+        return Err("diff comment content_hash is invalid");
+    }
+    if req
+        .worktree_id
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|w| w.chars().count() > 128 || w.chars().any(char::is_whitespace))
     {
-        return Err("diff comment metadata contains invalid characters");
+        return Err("diff comment worktree_id is invalid");
+    }
+    if req
+        .session_id
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| s.chars().count() > 128 || s.chars().any(char::is_whitespace))
+    {
+        return Err("diff comment session_id is invalid");
+    }
+    if contains_gateway_secret_prefix(path)
+        || contains_gateway_secret_prefix(author)
+        || contains_gateway_secret_prefix(hash)
+    {
+        return Err("diff comment metadata must not contain raw secrets");
     }
     Ok(())
 }
@@ -5483,19 +5537,30 @@ fn validate_gateway_diff_comment_body(body: &[u8]) -> Result<(), &'static str> {
 fn validate_gateway_session_move_body(body: &[u8]) -> Result<(), &'static str> {
     let req: srx_proto::ChatSessionMoveReq =
         serde_json::from_slice(body).map_err(|_| "invalid session move payload")?;
+    if has_unsafe_gateway_field_char(&req.session_id)
+        || has_unsafe_gateway_field_char(&req.target_repo_id)
+    {
+        return Err("session move fields contain invalid characters");
+    }
     let sid = req.session_id.trim();
     let repo = req.target_repo_id.trim();
-    if sid.is_empty() || has_unsafe_gateway_field_char(sid) {
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || contains_gateway_secret_prefix(sid)
+    {
         return Err("session_id is invalid");
     }
     if repo.is_empty()
+        || repo == "."
         || repo.chars().count() > 96
         || repo.starts_with('-')
         || repo.contains("..")
         || repo.contains('/')
         || repo.contains('\\')
+        || repo.contains(':')
         || repo.chars().any(char::is_whitespace)
-        || has_unsafe_gateway_field_char(repo)
+        || contains_gateway_secret_prefix(repo)
     {
         return Err("target_repo_id is invalid");
     }
@@ -5505,20 +5570,40 @@ fn validate_gateway_session_move_body(body: &[u8]) -> Result<(), &'static str> {
 fn validate_gateway_session_update_body(body: &[u8]) -> Result<(), &'static str> {
     let req: srx_proto::ChatSessionUpdateReq =
         serde_json::from_slice(body).map_err(|_| "invalid session update payload")?;
+    if has_unsafe_gateway_field_char(&req.session_id)
+        || req
+            .title
+            .as_deref()
+            .is_some_and(has_unsafe_gateway_field_char)
+        || req
+            .agent_mode
+            .as_deref()
+            .is_some_and(has_unsafe_gateway_field_char)
+    {
+        return Err("session update fields contain invalid characters");
+    }
     let sid = req.session_id.trim();
-    if sid.is_empty() || has_unsafe_gateway_field_char(sid) {
+    if sid.is_empty()
+        || sid.chars().count() > 128
+        || sid.chars().any(char::is_whitespace)
+        || contains_gateway_secret_prefix(sid)
+    {
         return Err("session_id is invalid");
     }
     if let Some(title) = req.title.as_deref() {
         let t = title.trim();
-        if t.is_empty() || t.chars().count() > 200 || has_unsafe_gateway_field_char(title) {
+        if t.is_empty() || t.chars().count() > 200 || contains_gateway_secret_prefix(t) {
             return Err("session title is invalid");
         }
     }
-    if let Some(mode) = req.agent_mode.as_deref()
-        && has_unsafe_gateway_field_char(mode)
-    {
-        return Err("agent_mode contains invalid characters");
+    if let Some(mode) = req.agent_mode.as_deref() {
+        let m = mode.trim();
+        if m.chars().count() > 64
+            || m.chars().any(char::is_whitespace)
+            || contains_gateway_secret_prefix(m)
+        {
+            return Err("agent_mode is invalid");
+        }
     }
     Ok(())
 }
@@ -7724,6 +7809,67 @@ mod opencode_tests {
         );
         assert!(
             validate_gateway_session_update_body(br#"{"session_id":"s1","title":"   "}"#).is_err()
+        );
+        // Pre-trim control/newline bypasses, unsafe rel paths, BiDi/ESC body, secrets, and ID bounds.
+        assert!(
+            validate_gateway_diff_comment_body(
+                br#"{"file_path":"src/lib.rs\r\n","content_hash":"abc","line_start":1,"line_end":1,"author":"ios","body":"ok"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_diff_comment_body(
+                br#"{"file_path":"src//lib.rs","content_hash":"abc","line_start":1,"line_end":1,"author":"ios","body":"ok"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_diff_comment_body(
+                br#"{"file_path":"C:foo.rs","content_hash":"abc","line_start":1,"line_end":1,"author":"ios","body":"ok"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_diff_comment_body(
+                "{\"file_path\":\"src/lib.rs\",\"content_hash\":\"abc\",\"line_start\":1,\"line_end\":1,\"author\":\"ios\",\"body\":\"hi\u{202e}there\"}"
+                    .as_bytes()
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_diff_comment_body(
+                br#"{"file_path":"src/lib.rs","content_hash":"abc","line_start":1,"line_end":1,"author":"sk-1234567890abcdef","body":"ok"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_diff_comment_body(
+                br#"{"file_path":"src/lib.rs","content_hash":"abc","line_start":1,"line_end":1,"author":"ios","body":"esc\u001b[31m"}"#
+            )
+            .is_err()
+        );
+        let long_sid = "s".repeat(129);
+        assert!(
+            validate_gateway_session_update_body(
+                format!(r#"{{"session_id":"{long_sid}","title":"ok"}}"#).as_bytes()
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_session_update_body(
+                br#"{"session_id":"s1","title":"ghp_1234567890abcdef"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_session_move_body(
+                br#"{"session_id":"s1","target_repo_id":"repo:bad"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            validate_gateway_session_move_body(br#"{"session_id":"s1","target_repo_id":"."}"#)
+                .is_err()
         );
     }
 }
