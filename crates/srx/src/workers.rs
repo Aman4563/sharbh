@@ -2541,7 +2541,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod tests {
+mod worker_cli_sanitize_tests {
     use super::*;
     use srx_proto::EgressTier;
 
