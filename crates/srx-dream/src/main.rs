@@ -7,7 +7,7 @@ use srx_dream::{
     CandidateProposal, CandidateProposer, DEFAULT_MIN_RULE_TRUST_RANK, DeterministicVerifier,
     DreamBudget, DreamError, DreamLedger, DreamRunConfig, DreamWorker, IdleResourceGate,
     MAX_LOCAL_RULE_BYTES, RoundContext, StopReason, compute_prompt_digest, default_rules_dir,
-    persist_local_ast_rule,
+    persist_local_ast_rule, persist_local_ast_rule_isolated,
 };
 use srx_oracle::{
     AuthorView, EvalUtc, HoldoutProbe, LocalOracleBarrier, OracleError, OracleStore, ProbeLiveness,
@@ -179,6 +179,9 @@ fn print_help() {
     println!(
         "  --rules-dir <path>             Target rule directory (default: $XDG_STATE_HOME/srx/rules)"
     );
+    println!(
+        "  --workspace-root <path>        Enforce rules_dir isolation outside this workspace root"
+    );
     println!("  --candidate-rule <json-path>   Candidate LocalAstRuleRecord JSON file");
     println!(
         "  --min-trust-rank <0..=4>       Minimum TrustRank for rule persistence (default: 3)"
@@ -193,6 +196,7 @@ fn print_help() {
 
 struct IdleCliArgs {
     rules_dir: Option<PathBuf>,
+    workspace_root: Option<PathBuf>,
     candidate_rule: Option<PathBuf>,
     min_trust_rank: TrustRank,
     gate: IdleResourceGate,
@@ -214,6 +218,7 @@ fn parse_trust_rank(raw: &str) -> Result<TrustRank, String> {
 
 fn parse_idle_args(args: &[&str]) -> Result<IdleCliArgs, String> {
     let mut rules_dir = None;
+    let mut workspace_root = None;
     let mut candidate_rule = None;
     let mut min_trust_rank = DEFAULT_MIN_RULE_TRUST_RANK;
     let mut gate = IdleResourceGate::default();
@@ -226,6 +231,13 @@ fn parse_idle_args(args: &[&str]) -> Result<IdleCliArgs, String> {
                     .get(idx + 1)
                     .ok_or_else(|| "missing value for --rules-dir".to_owned())?;
                 rules_dir = Some(PathBuf::from(val));
+                idx += 2;
+            }
+            "--workspace-root" => {
+                let val = args
+                    .get(idx + 1)
+                    .ok_or_else(|| "missing value for --workspace-root".to_owned())?;
+                workspace_root = Some(PathBuf::from(val));
                 idx += 2;
             }
             "--candidate-rule" => {
@@ -298,6 +310,7 @@ fn parse_idle_args(args: &[&str]) -> Result<IdleCliArgs, String> {
     }
     Ok(IdleCliArgs {
         rules_dir,
+        workspace_root,
         candidate_rule,
         min_trust_rank,
         gate,
@@ -388,8 +401,12 @@ fn run_idle_dispatch(args: &IdleCliArgs) -> Result<(), String> {
             }
         }
     };
-    let dest = persist_local_ast_rule(&rules_dir, &rule, args.min_trust_rank)
-        .map_err(|e| e.to_string())?;
+    let dest = if let Some(ws) = &args.workspace_root {
+        persist_local_ast_rule_isolated(&rules_dir, ws, &rule, args.min_trust_rank)
+            .map_err(|e| e.to_string())?
+    } else {
+        persist_local_ast_rule(&rules_dir, &rule, args.min_trust_rank).map_err(|e| e.to_string())?
+    };
     if args.json_output {
         let payload = serde_json::json!({
             "status": "persisted",

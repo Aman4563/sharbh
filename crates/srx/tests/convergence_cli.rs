@@ -204,3 +204,104 @@ fn eval_and_review_help_and_fail_closed_validation() -> Result<(), Box<dyn std::
     assert!(!bad_eval.status.success());
     Ok(())
 }
+
+#[test]
+fn replay_verify_supports_prefix_fork_v2_and_rejects_ambiguous_or_tampered_json()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_verify::replay_tape::{
+        RawTurnV2Input, ReplayTapeV2Meta, build_canonical_replay_env, record_replay_tape_v2,
+    };
+
+    let dir = temp_dir("replay-prefix");
+    fs::create_dir_all(&dir)?;
+    let env = build_canonical_replay_env(1_735_344_000, 7, Some("/tmp/srx-iso"))?;
+    let meta = ReplayTapeV2Meta {
+        tape_id: "cli-prefix-v2".to_owned(),
+        session_id: [0x11; 16],
+        branch_id: [0x22; 16],
+        fork_turn_seq: 0,
+        canonical_env: env,
+        airgap_only: true,
+    };
+    let turns = vec![
+        RawTurnV2Input {
+            turn_seq: 0,
+            parent_turn_seq: None,
+            exec_mode: ReplayExecMode::StubReplayed,
+            worktree_oid: [0x33; 32],
+            exit_code: 0,
+            stdout: "stub ok\n".to_owned(),
+            stderr: String::new(),
+            duration_ms: 4,
+        },
+        RawTurnV2Input {
+            turn_seq: 1,
+            parent_turn_seq: Some(0),
+            exec_mode: ReplayExecMode::ReExecutedLive,
+            worktree_oid: [0x44; 32],
+            exit_code: 0,
+            stdout: "live ok\n".to_owned(),
+            stderr: String::new(),
+            duration_ms: 9,
+        },
+    ];
+    let tape = record_replay_tape_v2(&meta, &turns, &[])?;
+    let valid_path = dir.join("prefix-valid.json");
+    fs::write(&valid_path, serde_json::to_vec(&tape)?)?;
+
+    let bin = env!("CARGO_BIN_EXE_srx");
+    let ok = Command::new(bin)
+        .args([
+            "replay",
+            "verify",
+            "--tape",
+            &valid_path.to_string_lossy(),
+            "--airgap",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        ok.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let summary: serde_json::Value = serde_json::from_slice(&ok.stdout)?;
+    assert_eq!(summary["stub_replayed_seqs"], serde_json::json!([0]));
+    assert_eq!(summary["re_executed_live_seqs"], serde_json::json!([1]));
+    assert_eq!(summary["live_upstream_calls"], 0);
+
+    let mut tampered = tape.clone();
+    tampered.tape_sha256[0] ^= 0x55;
+    let bad_path = dir.join("prefix-tampered.json");
+    fs::write(&bad_path, serde_json::to_vec(&tampered)?)?;
+    let bad = Command::new(bin)
+        .args([
+            "replay",
+            "verify",
+            "--tape",
+            &bad_path.to_string_lossy(),
+            "--airgap",
+            "--json",
+        ])
+        .output()?;
+    assert!(!bad.status.success());
+
+    let mut ambiguous = serde_json::to_value(&tape)?;
+    ambiguous["tape_blake3"] = serde_json::to_value([0u8; 32])?;
+    let amb_path = dir.join("prefix-ambiguous.json");
+    fs::write(&amb_path, serde_json::to_vec(&ambiguous)?)?;
+    let amb = Command::new(bin)
+        .args([
+            "replay",
+            "verify",
+            "--tape",
+            &amb_path.to_string_lossy(),
+            "--airgap",
+            "--json",
+        ])
+        .output()?;
+    assert!(!amb.status.success());
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

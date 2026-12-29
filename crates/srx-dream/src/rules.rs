@@ -155,6 +155,7 @@ pub fn validate_local_ast_rule(
         ));
     }
     if rule.ast_pattern.trim().is_empty()
+        || rule.ast_pattern.trim() != rule.ast_pattern
         || rule.ast_pattern.len() > MAX_AST_PATTERN_BYTES
         || rule
             .ast_pattern
@@ -257,6 +258,61 @@ pub fn persist_local_ast_rule(
         .write_atomic_under(&root, &filename, &encoded)
         .map_err(|e| DreamError::Ledger(format!("write rule file failed: {e}")))?;
     Ok(dest)
+}
+
+fn map_local_rule_error(err: srx_policy::LocalRuleError) -> DreamError {
+    match err {
+        srx_policy::LocalRuleError::UntrustedWorkspace
+        | srx_policy::LocalRuleError::UntrustedSourceRank(_)
+        | srx_policy::LocalRuleError::TrustRankExceedsCeiling { .. }
+        | srx_policy::LocalRuleError::LivenessCheckFailed { .. }
+        | srx_policy::LocalRuleError::InvalidLivenessReceipt(_) => {
+            DreamError::PromptOrSecretLeakDetected(err.to_string())
+        }
+        srx_policy::LocalRuleError::EmptySources
+        | srx_policy::LocalRuleError::InvalidField(_)
+        | srx_policy::LocalRuleError::InvalidStateTransition { .. } => {
+            DreamError::InvalidBudget(err.to_string())
+        }
+    }
+}
+
+/// Persists a validated [`LocalAstRuleRecord`] only when `rules_dir` is strictly outside `workspace_root`.
+pub fn persist_local_ast_rule_isolated(
+    rules_dir: &Path,
+    workspace_root: &Path,
+    rule: &LocalAstRuleRecord,
+    min_trust_rank: TrustRank,
+) -> Result<PathBuf, DreamError> {
+    if !srx_policy::is_local_rule_storage_isolated(rules_dir, workspace_root) {
+        return Err(DreamError::PromptOrSecretLeakDetected(
+            "rules_dir must be isolated outside workspace_root".to_owned(),
+        ));
+    }
+    persist_local_ast_rule(rules_dir, rule, min_trust_rank)
+}
+
+/// Validates a draft rule, promotes it via `srx_policy` two-halves receipt, and persists it isolated.
+pub fn promote_and_persist_local_ast_rule(
+    rules_dir: &Path,
+    workspace_root: &Path,
+    workspace_trusted: bool,
+    source_trust_ranks: &[TrustRank],
+    draft: &LocalAstRuleRecord,
+    receipt: &srx_policy::TwoHalvesLivenessReceipt,
+    now_ns: i64,
+) -> Result<(LocalAstRuleRecord, PathBuf), DreamError> {
+    srx_policy::validate_local_rule_draft(workspace_trusted, source_trust_ranks, draft)
+        .map_err(map_local_rule_error)?;
+    let active = srx_policy::promote_local_rule_with_receipt(draft, receipt, now_ns)
+        .map_err(map_local_rule_error)?;
+    let dest = persist_local_ast_rule_isolated(
+        rules_dir,
+        workspace_root,
+        &active,
+        DEFAULT_MIN_RULE_TRUST_RANK,
+    )?;
+    Ok((active, dest))
 }
 
 /// Loads all valid `.json` [`LocalAstRuleRecord`] files from `rules_dir` sorted by `rule_id`.

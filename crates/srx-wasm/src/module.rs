@@ -34,6 +34,12 @@ pub const MAX_WASM_STRING_BYTES: usize = 256;
 pub const MAX_WASM_MEMORY_PAGES: u32 = 65_536;
 /// Hard maximum table descriptors accepted in section 4.
 const MAX_WASM_TABLES: usize = 16;
+/// Hard maximum global variables accepted in section 6.
+const MAX_WASM_GLOBALS: usize = 64;
+/// Hard maximum data segments accepted in section 11.
+const MAX_WASM_DATA_SEGMENTS: usize = 64;
+/// Hard maximum combined data segment bytes accepted in section 11 (`2 MiB`).
+const MAX_WASM_DATA_BYTES: usize = 2 * 1024 * 1024;
 /// Hard maximum custom sections (section 0) accepted per module (`SRX-ASSURE-07`).
 pub const MAX_CUSTOM_SECTIONS: usize = 16;
 /// Hard maximum combined custom section payload bytes per module (`SRX-ASSURE-07`).
@@ -77,6 +83,20 @@ pub struct ParsedWasmModule {
     initial_memory_pages: u32,
     max_memory_pages: Option<u32>,
     table_elements: u32,
+    globals: Vec<WasmGlobal>,
+    data_segments: Vec<WasmDataSegment>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct WasmGlobal {
+    mutable: bool,
+    init: i32,
+}
+
+#[derive(Debug, Clone)]
+struct WasmDataSegment {
+    offset: u32,
+    bytes: Vec<u8>,
 }
 
 #[derive(Debug, Clone)]
@@ -200,6 +220,34 @@ impl<'a> Reader<'a> {
         }
         if shift < 32 && (byte & 0x40) != 0 {
             result |= !0i32 << shift;
+        }
+        Ok(result)
+    }
+
+    fn read_leb_i64(&mut self) -> Result<i64, WasmError> {
+        let mut result: i64 = 0;
+        let mut shift: u32 = 0;
+        let mut byte: u8;
+        loop {
+            byte = self.read_u8()?;
+            if shift == 63 {
+                let rem = byte & 0x7f;
+                let sign = (byte & 0x40) != 0;
+                if (sign && rem != 0x7f) || (!sign && rem != 0x00) {
+                    return Err(WasmError::InvalidModule("i64 LEB128 overflow".to_owned()));
+                }
+            }
+            result |= i64::from(byte & 0x7f) << shift;
+            shift += 7;
+            if (byte & 0x80) == 0 {
+                break;
+            }
+            if shift >= 70 {
+                return Err(WasmError::InvalidModule("i64 LEB128 too long".to_owned()));
+            }
+        }
+        if shift < 64 && (byte & 0x40) != 0 {
+            result |= !0i64 << shift;
         }
         Ok(result)
     }
@@ -340,6 +388,9 @@ impl ParsedWasmModule {
         let mut initial_memory_pages = 0u32;
         let mut max_memory_pages = None;
         let mut table_elements = 0u32;
+        let mut globals = Vec::new();
+        let mut data_segments = Vec::new();
+        let mut total_data_bytes = 0usize;
         let mut custom_sections = 0usize;
         let mut custom_bytes = 0usize;
 
@@ -519,6 +570,47 @@ impl ParsedWasmModule {
                         max_memory_pages = max;
                     }
                 }
+                6 => {
+                    // Global section (MVP i32 globals with i32.const init expr only).
+                    let count = sr.read_leb_u32()? as usize;
+                    if count > MAX_WASM_GLOBALS {
+                        return Err(WasmError::InvalidModule(format!(
+                            "global count {count} exceeds {MAX_WASM_GLOBALS}"
+                        )));
+                    }
+                    for _ in 0..count {
+                        let valtype = sr.read_u8()?;
+                        if valtype != 0x7f {
+                            return Err(WasmError::InvalidModule(format!(
+                                "unsupported global value type 0x{valtype:02x} (only i32 supported)"
+                            )));
+                        }
+                        let mutability = sr.read_u8()?;
+                        let mutable = match mutability {
+                            0x00 => false,
+                            0x01 => true,
+                            other => {
+                                return Err(WasmError::InvalidModule(format!(
+                                    "invalid global mutability byte 0x{other:02x}"
+                                )));
+                            }
+                        };
+                        let op = sr.read_u8()?;
+                        if op != 0x41 {
+                            return Err(WasmError::InvalidModule(format!(
+                                "unsupported global init opcode 0x{op:02x}"
+                            )));
+                        }
+                        let init = sr.read_leb_i32()?;
+                        let end = sr.read_u8()?;
+                        if end != 0x0b {
+                            return Err(WasmError::InvalidModule(
+                                "global init expr missing terminating end opcode".to_owned(),
+                            ));
+                        }
+                        globals.push(WasmGlobal { mutable, init });
+                    }
+                }
                 7 => {
                     // Export section.
                     let count = sr.read_leb_u32()? as usize;
@@ -594,13 +686,68 @@ impl ParsedWasmModule {
                         bodies.push(FuncBody { local_count, code });
                     }
                 }
+                11 => {
+                    // Data section (active memory 0 segments with i32.const offset only).
+                    if !has_memory {
+                        return Err(WasmError::InvalidModule(
+                            "data section present without declared memory".to_owned(),
+                        ));
+                    }
+                    let count = sr.read_leb_u32()? as usize;
+                    if count > MAX_WASM_DATA_SEGMENTS {
+                        return Err(WasmError::InvalidModule(format!(
+                            "data segment count {count} exceeds {MAX_WASM_DATA_SEGMENTS}"
+                        )));
+                    }
+                    for _ in 0..count {
+                        let flags = sr.read_leb_u32()?;
+                        if flags != 0 {
+                            return Err(WasmError::InvalidModule(format!(
+                                "unsupported data segment flags {flags} (only active memory 0 supported)"
+                            )));
+                        }
+                        let op = sr.read_u8()?;
+                        if op != 0x41 {
+                            return Err(WasmError::InvalidModule(format!(
+                                "unsupported data offset opcode 0x{op:02x}"
+                            )));
+                        }
+                        let offset_i32 = sr.read_leb_i32()?;
+                        if offset_i32 < 0 {
+                            return Err(WasmError::InvalidModule(
+                                "negative data segment offset".to_owned(),
+                            ));
+                        }
+                        let end = sr.read_u8()?;
+                        if end != 0x0b {
+                            return Err(WasmError::InvalidModule(
+                                "data offset expr missing terminating end opcode".to_owned(),
+                            ));
+                        }
+                        let byte_len = sr.read_leb_u32()? as usize;
+                        total_data_bytes =
+                            total_data_bytes.checked_add(byte_len).ok_or_else(|| {
+                                WasmError::InvalidModule("data segment bytes overflow".to_owned())
+                            })?;
+                        if total_data_bytes > MAX_WASM_DATA_BYTES {
+                            return Err(WasmError::InvalidModule(format!(
+                                "data segment total {total_data_bytes} exceeds {MAX_WASM_DATA_BYTES} bytes"
+                            )));
+                        }
+                        let seg_bytes = sr.read_bytes(byte_len)?.to_vec();
+                        data_segments.push(WasmDataSegment {
+                            offset: offset_i32 as u32,
+                            bytes: seg_bytes,
+                        });
+                    }
+                }
                 _ => {
                     return Err(WasmError::InvalidModule(format!(
                         "unsupported wasm section id {section_id}"
                     )));
                 }
             }
-            if matches!(section_id, 1 | 2 | 3 | 4 | 5 | 7 | 10) && sr.remaining() != 0 {
+            if matches!(section_id, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 10 | 11) && sr.remaining() != 0 {
                 return Err(WasmError::InvalidModule(format!(
                     "trailing bytes in wasm section id {section_id}"
                 )));
@@ -657,6 +804,8 @@ impl ParsedWasmModule {
             initial_memory_pages,
             max_memory_pages,
             table_elements,
+            globals,
+            data_segments,
         })
     }
 
@@ -721,22 +870,25 @@ impl ParsedWasmModule {
         })?;
 
         let mut memory = vec![0u8; alloc_bytes];
+        self.apply_data_segments(&mut memory)?;
+        let mut globals: Vec<i32> = self.globals.iter().map(|g| g.init).collect();
         let mut fuel_remaining = limits.fuel_budget;
         let deadline = Instant::now() + limits.wall_timeout();
         let mut null_host = NullHostDispatcher;
 
-        let mut realloc_stack = vec![0, 0, 1, payload_len_i32];
+        let mut realloc_stack = vec![0i64, 0, 1, i64::from(payload_len_i32)];
         self.exec_func(
             realloc_idx,
             &mut realloc_stack,
             &mut memory,
+            &mut globals,
             &mut fuel_remaining,
             deadline,
             limits,
             &mut null_host,
             0,
         )?;
-        let ptr_i32 = realloc_stack.pop().ok_or_else(|| {
+        let ptr_i32 = realloc_stack.pop().map(|v| v as i32).ok_or_else(|| {
             WasmError::GuestTrap("srx_eval_v1 cabi_realloc returned no value".to_owned())
         })?;
         let ptr = u32::try_from(ptr_i32).map_err(|_| WasmError::MemoryLimitExceeded)?;
@@ -752,18 +904,19 @@ impl ParsedWasmModule {
             .ok_or(WasmError::MemoryLimitExceeded)?;
         slice.copy_from_slice(payload);
 
-        let mut eval_stack = vec![ptr_i32, payload_len_i32];
+        let mut eval_stack = vec![i64::from(ptr_i32), i64::from(payload_len_i32)];
         self.exec_func(
             eval_idx,
             &mut eval_stack,
             &mut memory,
+            &mut globals,
             &mut fuel_remaining,
             deadline,
             limits,
             &mut null_host,
             0,
         )?;
-        let status_i32 = eval_stack.pop().ok_or_else(|| {
+        let status_i32 = eval_stack.pop().map(|v| v as i32).ok_or_else(|| {
             WasmError::GuestTrap("srx_eval_v1 eval_check returned no value".to_owned())
         })?;
         let status_code = status_i32 as u32;
@@ -832,14 +985,17 @@ impl ParsedWasmModule {
         let alloc_bytes =
             usize::try_from(initial_bytes).map_err(|_| WasmError::MemoryLimitExceeded)?;
         let mut memory = vec![0u8; alloc_bytes];
+        self.apply_data_segments(&mut memory)?;
+        let mut globals: Vec<i32> = self.globals.iter().map(|g| g.init).collect();
         let mut fuel_remaining = limits.fuel_budget;
         let deadline = Instant::now() + limits.wall_timeout();
-        let mut stack = args.to_vec();
+        let mut stack: Vec<i64> = args.iter().map(|&v| i64::from(v)).collect();
 
         self.exec_func(
             func_idx,
             &mut stack,
             &mut memory,
+            &mut globals,
             &mut fuel_remaining,
             deadline,
             limits,
@@ -849,7 +1005,7 @@ impl ParsedWasmModule {
 
         let memory_pages = u32::try_from(memory.len() as u64 / WASM_PAGE_BYTES).unwrap_or(0);
         Ok(WasmExecResult {
-            values: stack,
+            values: stack.into_iter().map(|v| v as i32).collect(),
             fuel_used: limits.fuel_budget.saturating_sub(fuel_remaining),
             memory_pages,
         })
@@ -875,12 +1031,27 @@ impl ParsedWasmModule {
             .ok_or_else(|| WasmError::InvalidModule("type index out of bounds".to_owned()))
     }
 
+    fn apply_data_segments(&self, memory: &mut [u8]) -> Result<(), WasmError> {
+        for seg in &self.data_segments {
+            let start = seg.offset as usize;
+            let end = start
+                .checked_add(seg.bytes.len())
+                .ok_or(WasmError::MemoryLimitExceeded)?;
+            let slice = memory
+                .get_mut(start..end)
+                .ok_or(WasmError::MemoryLimitExceeded)?;
+            slice.copy_from_slice(&seg.bytes);
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn exec_func(
         &self,
         func_idx: u32,
-        stack: &mut Vec<i32>,
+        stack: &mut Vec<i64>,
         memory: &mut Vec<u8>,
+        globals: &mut [i32],
         fuel: &mut u64,
         deadline: Instant,
         limits: &ExtensionLimits,
@@ -901,11 +1072,11 @@ impl ParsedWasmModule {
                 return Err(WasmError::GuestTrap("operand stack underflow".to_owned()));
             }
             let start = stack.len() - ftype.param_count;
-            let call_args: Vec<i32> = stack.drain(start..).collect();
+            let call_args: Vec<i32> = stack.drain(start..).map(|v| v as i32).collect();
             if let Some(res) = host.call_import(import, &call_args, memory)?
                 && ftype.result_count > 0
             {
-                stack.push(res);
+                stack.push(i64::from(res));
             }
             return Ok(());
         }
@@ -920,7 +1091,7 @@ impl ParsedWasmModule {
             return Err(WasmError::GuestTrap("operand stack underflow".to_owned()));
         }
         let param_start = stack.len() - ftype.param_count;
-        let mut locals: Vec<i32> = stack.drain(param_start..).collect();
+        let mut locals: Vec<i64> = stack.drain(param_start..).collect();
         let total_locals = ftype
             .param_count
             .checked_add(body.local_count)
@@ -1049,6 +1220,7 @@ impl ParsedWasmModule {
                         target,
                         stack,
                         memory,
+                        globals,
                         fuel,
                         deadline,
                         limits,
@@ -1057,7 +1229,7 @@ impl ParsedWasmModule {
                     )?;
                 }
                 0x1a => {
-                    let _ = pop_i32(stack)?;
+                    let _ = pop_i64(stack)?;
                 }
                 0x20 => {
                     // local.get
@@ -1074,7 +1246,7 @@ impl ParsedWasmModule {
                     let mut r = Reader::new(&code[pc..]);
                     let idx = r.read_leb_u32()? as usize;
                     pc += r.pos;
-                    let val = pop_i32(stack)?;
+                    let val = pop_i64(stack)?;
                     let slot = locals.get_mut(idx).ok_or_else(|| {
                         WasmError::InvalidModule("local out of bounds".to_owned())
                     })?;
@@ -1090,6 +1262,33 @@ impl ParsedWasmModule {
                         .ok_or_else(|| WasmError::GuestTrap("stack underflow".to_owned()))?;
                     let slot = locals.get_mut(idx).ok_or_else(|| {
                         WasmError::InvalidModule("local out of bounds".to_owned())
+                    })?;
+                    *slot = val;
+                }
+                0x23 => {
+                    // global.get
+                    let mut r = Reader::new(&code[pc..]);
+                    let idx = r.read_leb_u32()? as usize;
+                    pc += r.pos;
+                    let val = *globals.get(idx).ok_or_else(|| {
+                        WasmError::InvalidModule("global out of bounds".to_owned())
+                    })?;
+                    stack.push(i64::from(val));
+                }
+                0x24 => {
+                    // global.set
+                    let mut r = Reader::new(&code[pc..]);
+                    let idx = r.read_leb_u32()? as usize;
+                    pc += r.pos;
+                    let meta = self.globals.get(idx).ok_or_else(|| {
+                        WasmError::InvalidModule("global out of bounds".to_owned())
+                    })?;
+                    if !meta.mutable {
+                        return Err(WasmError::InvalidModule("immutable global.set".to_owned()));
+                    }
+                    let val = pop_i32(stack)?;
+                    let slot = globals.get_mut(idx).ok_or_else(|| {
+                        WasmError::InvalidModule("global out of bounds".to_owned())
                     })?;
                     *slot = val;
                 }
@@ -1115,7 +1314,27 @@ impl ParsedWasmModule {
                         WasmError::GuestTrap("out-of-bounds memory read".to_owned())
                     })?;
                     let val = i32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]);
-                    stack.push(val);
+                    stack.push(i64::from(val));
+                }
+                0x2d => {
+                    // i32.load8_u align offset
+                    if !self.has_memory {
+                        return Err(WasmError::InvalidModule(
+                            "memory load without declared memory".to_owned(),
+                        ));
+                    }
+                    let mut r = Reader::new(&code[pc..]);
+                    let _align = r.read_leb_u32()?;
+                    let offset = r.read_leb_u32()? as usize;
+                    pc += r.pos;
+                    let addr = pop_i32(stack)? as u32 as usize;
+                    let pos = addr.checked_add(offset).ok_or_else(|| {
+                        WasmError::GuestTrap("memory address overflow".to_owned())
+                    })?;
+                    let byte = *memory.get(pos).ok_or_else(|| {
+                        WasmError::GuestTrap("out-of-bounds memory read".to_owned())
+                    })?;
+                    stack.push(i64::from(byte));
                 }
                 0x36 => {
                     // i32.store align offset
@@ -1141,6 +1360,27 @@ impl ParsedWasmModule {
                     })?;
                     slice.copy_from_slice(&val.to_le_bytes());
                 }
+                0x3a => {
+                    // i32.store8 align offset
+                    if !self.has_memory {
+                        return Err(WasmError::InvalidModule(
+                            "memory store without declared memory".to_owned(),
+                        ));
+                    }
+                    let mut r = Reader::new(&code[pc..]);
+                    let _align = r.read_leb_u32()?;
+                    let offset = r.read_leb_u32()? as usize;
+                    pc += r.pos;
+                    let val = pop_i32(stack)?;
+                    let addr = pop_i32(stack)? as u32 as usize;
+                    let pos = addr.checked_add(offset).ok_or_else(|| {
+                        WasmError::GuestTrap("memory address overflow".to_owned())
+                    })?;
+                    let slot = memory.get_mut(pos).ok_or_else(|| {
+                        WasmError::GuestTrap("out-of-bounds memory write".to_owned())
+                    })?;
+                    *slot = val as u8;
+                }
                 0x3f => {
                     // memory.size
                     if !self.has_memory {
@@ -1158,7 +1398,7 @@ impl ParsedWasmModule {
                         ));
                     }
                     let pages = i32::try_from(memory.len() as u64 / WASM_PAGE_BYTES).unwrap_or(0);
-                    stack.push(pages);
+                    stack.push(i64::from(pages));
                 }
                 0x40 => {
                     // memory.grow
@@ -1197,48 +1437,234 @@ impl ParsedWasmModule {
                     let resize_to =
                         usize::try_from(next_bytes).map_err(|_| WasmError::MemoryLimitExceeded)?;
                     memory.resize(resize_to, 0);
-                    stack.push(i32::try_from(current_pages).unwrap_or(-1));
+                    stack.push(i64::from(i32::try_from(current_pages).unwrap_or(-1)));
                 }
                 0x41 => {
                     // i32.const
                     let mut r = Reader::new(&code[pc..]);
                     let val = r.read_leb_i32()?;
                     pc += r.pos;
+                    stack.push(i64::from(val));
+                }
+                0x42 => {
+                    // i64.const
+                    let mut r = Reader::new(&code[pc..]);
+                    let val = r.read_leb_i64()?;
+                    pc += r.pos;
                     stack.push(val);
                 }
                 0x45 => {
                     let a = pop_i32(stack)?;
-                    stack.push(i32::from(a == 0));
+                    stack.push(i64::from(a == 0));
                 }
                 0x46 => {
                     let b = pop_i32(stack)?;
                     let a = pop_i32(stack)?;
-                    stack.push(i32::from(a == b));
+                    stack.push(i64::from(a == b));
+                }
+                0x47 => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(a != b));
+                }
+                0x48 => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(a < b));
                 }
                 0x49 => {
                     let b = pop_i32(stack)?;
                     let a = pop_i32(stack)?;
-                    stack.push(i32::from((a as u32) < (b as u32)));
+                    stack.push(i64::from((a as u32) < (b as u32)));
+                }
+                0x4a => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(a > b));
+                }
+                0x4b => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from((a as u32) > (b as u32)));
+                }
+                0x4c => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(a <= b));
+                }
+                0x4d => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from((a as u32) <= (b as u32)));
+                }
+                0x4e => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(a >= b));
                 }
                 0x4f => {
                     let b = pop_i32(stack)?;
                     let a = pop_i32(stack)?;
-                    stack.push(i32::from((a as u32) >= (b as u32)));
+                    stack.push(i64::from((a as u32) >= (b as u32)));
+                }
+                0x50 => {
+                    let a = pop_i64(stack)?;
+                    stack.push(i64::from(a == 0));
+                }
+                0x51 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(i64::from(a == b));
+                }
+                0x52 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(i64::from(a != b));
+                }
+                0x53 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(i64::from(a < b));
+                }
+                0x54 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(i64::from((a as u64) < (b as u64)));
+                }
+                0x55 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(i64::from(a > b));
+                }
+                0x56 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(i64::from((a as u64) > (b as u64)));
+                }
+                0x57 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(i64::from(a <= b));
+                }
+                0x58 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(i64::from((a as u64) <= (b as u64)));
+                }
+                0x59 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(i64::from(a >= b));
+                }
+                0x5a => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(i64::from((a as u64) >= (b as u64)));
                 }
                 0x6a => {
                     let b = pop_i32(stack)?;
                     let a = pop_i32(stack)?;
-                    stack.push(a.wrapping_add(b));
+                    stack.push(i64::from(a.wrapping_add(b)));
                 }
                 0x6b => {
                     let b = pop_i32(stack)?;
                     let a = pop_i32(stack)?;
-                    stack.push(a.wrapping_sub(b));
+                    stack.push(i64::from(a.wrapping_sub(b)));
                 }
                 0x6c => {
                     let b = pop_i32(stack)?;
                     let a = pop_i32(stack)?;
+                    stack.push(i64::from(a.wrapping_mul(b)));
+                }
+                0x71 => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(a & b));
+                }
+                0x72 => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(a | b));
+                }
+                0x73 => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(a ^ b));
+                }
+                0x74 => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(a.wrapping_shl(b as u32)));
+                }
+                0x75 => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(a.wrapping_shr(b as u32)));
+                }
+                0x76 => {
+                    let b = pop_i32(stack)?;
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(((a as u32).wrapping_shr(b as u32)) as i32));
+                }
+                0x7c => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(a.wrapping_add(b));
+                }
+                0x7d => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(a.wrapping_sub(b));
+                }
+                0x7e => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
                     stack.push(a.wrapping_mul(b));
+                }
+                0x83 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(a & b);
+                }
+                0x84 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(a | b);
+                }
+                0x85 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(a ^ b);
+                }
+                0x86 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(a.wrapping_shl(b as u32));
+                }
+                0x87 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(a.wrapping_shr(b as u32));
+                }
+                0x88 => {
+                    let b = pop_i64(stack)?;
+                    let a = pop_i64(stack)?;
+                    stack.push(((a as u64).wrapping_shr(b as u32)) as i64);
+                }
+                0xa7 => {
+                    // i32.wrap_i64
+                    let a = pop_i64(stack)?;
+                    stack.push(i64::from(a as i32));
+                }
+                0xac => {
+                    // i64.extend_i32_s
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(a));
+                }
+                0xad => {
+                    // i64.extend_i32_u
+                    let a = pop_i32(stack)?;
+                    stack.push(i64::from(a as u32));
                 }
                 other => {
                     return Err(WasmError::InvalidModule(format!(
@@ -1251,10 +1677,14 @@ impl ParsedWasmModule {
     }
 }
 
-fn pop_i32(stack: &mut Vec<i32>) -> Result<i32, WasmError> {
+fn pop_i64(stack: &mut Vec<i64>) -> Result<i64, WasmError> {
     stack
         .pop()
         .ok_or_else(|| WasmError::GuestTrap("operand stack underflow".to_owned()))
+}
+
+fn pop_i32(stack: &mut Vec<i64>) -> Result<i32, WasmError> {
+    pop_i64(stack).map(|v| v as i32)
 }
 
 fn skip_immediates(code: &[u8], op: u8, pc: &mut usize) -> Result<(), WasmError> {
@@ -1265,7 +1695,7 @@ fn skip_immediates(code: &[u8], op: u8, pc: &mut usize) -> Result<(), WasmError>
             }
             *pc += 1;
         }
-        0x0c | 0x0d | 0x10 | 0x20 | 0x21 | 0x22 => {
+        0x0c | 0x0d | 0x10 | 0x20 | 0x21 | 0x22 | 0x23 | 0x24 => {
             let mut r = Reader::new(&code[*pc..]);
             let _ = r.read_leb_u32()?;
             *pc += r.pos;
@@ -1275,7 +1705,12 @@ fn skip_immediates(code: &[u8], op: u8, pc: &mut usize) -> Result<(), WasmError>
             let _ = r.read_leb_i32()?;
             *pc += r.pos;
         }
-        0x28 | 0x36 => {
+        0x42 => {
+            let mut r = Reader::new(&code[*pc..]);
+            let _ = r.read_leb_i64()?;
+            *pc += r.pos;
+        }
+        0x28 | 0x2d | 0x36 | 0x3a => {
             let mut r = Reader::new(&code[*pc..]);
             let _ = r.read_leb_u32()?;
             let _ = r.read_leb_u32()?;
@@ -1840,7 +2275,7 @@ mod tests {
 
     #[test]
     fn wasm_rejects_non_allowlisted_sections_and_exports() {
-        for sec_id in [6u8, 8, 9, 11, 12, 13] {
+        for sec_id in [8u8, 9, 12, 13] {
             let mut mod_bytes = WASM_MAGIC.to_vec();
             mod_bytes.extend_from_slice(&[sec_id, 1, 0]);
             assert!(
@@ -1973,5 +2408,135 @@ mod tests {
             ParsedWasmModule::parse(&no_end),
             Err(WasmError::InvalidModule(_))
         ));
+    }
+
+    #[test]
+    fn wasm_executes_bounded_i32_globals_data_segments_and_mvp_ops()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // Module with mutable global 0 = 10, immutable global 1 = 3, memory 1 page,
+        // data segment at offset 16 = [0x42, 0x07], exported fn run() -> i32 that
+        // increments global 0, writes byte, reads byte, and applies shifts/bitwise/cmp.
+        let mut ok_mod = WASM_MAGIC.to_vec();
+        ok_mod.extend_from_slice(&[1, 5, 1, 0x60, 0, 1, 0x7f]); // type 0: () -> i32
+        ok_mod.extend_from_slice(&[3, 2, 1, 0]); // func 0
+        ok_mod.extend_from_slice(&[5, 3, 1, 0x00, 1]); // memory 1 page
+        // section 6: 2 globals (mut i32 = 10, const i32 = 3)
+        ok_mod.extend_from_slice(&[
+            6, 11, 2, 0x7f, 0x01, 0x41, 10, 0x0b, 0x7f, 0x00, 0x41, 3, 0x0b,
+        ]);
+        ok_mod.extend_from_slice(&[7, 7, 1, 3, b'r', b'u', b'n', 0x00, 0]);
+        // body: global.get 0; global.get 1; add; global.set 0;
+        //       i32.const 20; i32.const 0x15; i32.store8 0 0;
+        //       i32.const 16; i32.load8_u 0 0; i32.const 20; i32.load8_u 0 0; or;
+        //       global.get 0; add; i32.const 1; shl; i32.const 1; shr_u;
+        let body = [
+            0u8, 0x23, 0, 0x23, 1, 0x6a, 0x24, 0, 0x41, 20, 0x41, 0x15, 0x3a, 0, 0, 0x41, 16, 0x2d,
+            0, 0, 0x41, 20, 0x2d, 0, 0, 0x72, 0x23, 0, 0x6a, 0x41, 1, 0x74, 0x41, 1, 0x76, 0x0b,
+        ];
+        ok_mod.extend_from_slice(&[10, (body.len() + 2) as u8, 1, body.len() as u8]);
+        ok_mod.extend_from_slice(&body);
+        // section 11: active mem 0, offset 16, len 2, [0x42, 0x07]
+        ok_mod.extend_from_slice(&[11, 8, 1, 0, 0x41, 16, 0x0b, 2, 0x42, 0x07]);
+
+        let parsed = ParsedWasmModule::parse(&ok_mod)?;
+        let limits = ExtensionLimits::default();
+        let mut host = NullHostDispatcher;
+        let res = parsed.execute_export("run", &[], &limits, &mut host)?;
+        assert_eq!(res.values, vec![(0x42 | 0x15) + 13]);
+
+        // Reject immutable global.set at runtime.
+        let mut imm_set = WASM_MAGIC.to_vec();
+        imm_set.extend_from_slice(&[1, 4, 1, 0x60, 0, 0]);
+        imm_set.extend_from_slice(&[3, 2, 1, 0]);
+        imm_set.extend_from_slice(&[6, 6, 1, 0x7f, 0x00, 0x41, 1, 0x0b]);
+        imm_set.extend_from_slice(&[7, 5, 1, 1, b's', 0x00, 0]);
+        imm_set.extend_from_slice(&[10, 8, 1, 6, 0, 0x41, 2, 0x24, 0, 0x0b]);
+        let parsed_imm = ParsedWasmModule::parse(&imm_set)?;
+        assert!(matches!(
+            parsed_imm.execute_export("s", &[], &limits, &mut host),
+            Err(WasmError::InvalidModule(_))
+        ));
+
+        // Reject non-i32 global and bad mutability.
+        let mut bad_g_ty = WASM_MAGIC.to_vec();
+        bad_g_ty.extend_from_slice(&[6, 6, 1, 0x7e, 0x00, 0x41, 0, 0x0b]);
+        assert!(ParsedWasmModule::parse(&bad_g_ty).is_err());
+
+        let mut bad_g_mut = WASM_MAGIC.to_vec();
+        bad_g_mut.extend_from_slice(&[6, 6, 1, 0x7f, 0x02, 0x41, 0, 0x0b]);
+        assert!(ParsedWasmModule::parse(&bad_g_mut).is_err());
+
+        // Reject data section without memory, non-zero flags, negative offset, and OOB segment.
+        let mut data_no_mem = WASM_MAGIC.to_vec();
+        data_no_mem.extend_from_slice(&[11, 7, 1, 0, 0x41, 0, 0x0b, 1, 0xAA]);
+        assert!(ParsedWasmModule::parse(&data_no_mem).is_err());
+
+        let mut data_flags = WASM_MAGIC.to_vec();
+        data_flags.extend_from_slice(&[5, 3, 1, 0x00, 1]);
+        data_flags.extend_from_slice(&[11, 4, 1, 1, 1, 0xAA]);
+        assert!(ParsedWasmModule::parse(&data_flags).is_err());
+
+        let mut data_neg = WASM_MAGIC.to_vec();
+        data_neg.extend_from_slice(&[5, 3, 1, 0x00, 1]);
+        data_neg.extend_from_slice(&[11, 7, 1, 0, 0x41, 0x7f, 0x0b, 1, 0xAA]);
+        assert!(ParsedWasmModule::parse(&data_neg).is_err());
+
+        let mut data_oob = WASM_MAGIC.to_vec();
+        data_oob.extend_from_slice(&[1, 4, 1, 0x60, 0, 0]);
+        data_oob.extend_from_slice(&[3, 2, 1, 0]);
+        data_oob.extend_from_slice(&[5, 3, 1, 0x00, 1]);
+        data_oob.extend_from_slice(&[7, 5, 1, 1, b'f', 0x00, 0]);
+        data_oob.extend_from_slice(&[10, 4, 1, 2, 0, 0x0b]);
+        // offset 65536 (0x80 0x80 0x04) is OOB for 1 page (65536 bytes) with 1-byte segment
+        data_oob.extend_from_slice(&[11, 9, 1, 0, 0x41, 0x80, 0x80, 0x04, 0x0b, 1, 0xAA]);
+        let parsed_oob = ParsedWasmModule::parse(&data_oob)?;
+        assert!(matches!(
+            parsed_oob.execute_export("f", &[], &limits, &mut host),
+            Err(WasmError::MemoryLimitExceeded)
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn wasm_executes_i64_extend_compare_and_wrap_ops() -> Result<(), Box<dyn std::error::Error>> {
+        // fn check(x: i32) -> i32:
+        //   if i64.extend_i32_s(x) == 0 { return 1; }
+        //   if i64.extend_i32_s(x) <s 0 { return 2; }
+        //   return i32.wrap_i64(i64.extend_i32_s(x) + 10);
+        let mut mod_bytes = WASM_MAGIC.to_vec();
+        mod_bytes.extend_from_slice(&[1, 6, 1, 0x60, 1, 0x7f, 1, 0x7f]);
+        mod_bytes.extend_from_slice(&[3, 2, 1, 0]);
+        mod_bytes.extend_from_slice(&[7, 9, 1, 5, b'c', b'h', b'e', b'c', b'k', 0x00, 0]);
+        let body = [
+            0u8, 0x20, 0, 0xac, 0x42, 0, 0x51, 0x04, 0x40, 0x41, 1, 0x0f, 0x0b, 0x20, 0, 0xac,
+            0x42, 0, 0x53, 0x04, 0x40, 0x41, 2, 0x0f, 0x0b, 0x20, 0, 0xac, 0x42, 10, 0x7c, 0xa7,
+            0x0b,
+        ];
+        mod_bytes.extend_from_slice(&[10, (body.len() + 2) as u8, 1, body.len() as u8]);
+        mod_bytes.extend_from_slice(&body);
+
+        let parsed = ParsedWasmModule::parse(&mod_bytes)?;
+        let limits = ExtensionLimits::default();
+        let mut host = NullHostDispatcher;
+        assert_eq!(
+            parsed
+                .execute_export("check", &[0], &limits, &mut host)?
+                .values,
+            vec![1]
+        );
+        assert_eq!(
+            parsed
+                .execute_export("check", &[-5], &limits, &mut host)?
+                .values,
+            vec![2]
+        );
+        assert_eq!(
+            parsed
+                .execute_export("check", &[7], &limits, &mut host)?
+                .values,
+            vec![17]
+        );
+        Ok(())
     }
 }

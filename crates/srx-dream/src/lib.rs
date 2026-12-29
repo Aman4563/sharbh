@@ -24,7 +24,7 @@ pub use redact::{
 pub use rules::{
     DEFAULT_MIN_RULE_TRUST_RANK, IdleResourceGate, MAX_AST_PATTERN_BYTES, MAX_LOCAL_RULE_BYTES,
     MAX_RULE_ID_BYTES, default_rules_dir, load_local_ast_rules, persist_local_ast_rule,
-    validate_local_ast_rule,
+    persist_local_ast_rule_isolated, promote_and_persist_local_ast_rule, validate_local_ast_rule,
 };
 pub use worker::{
     CandidateProposer, DeterministicVerifier, DreamRunConfig, DreamRunSummary, DreamWorker,

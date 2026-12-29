@@ -9,7 +9,6 @@ use crate::review::parse_hex_or_uuid_16;
 use clap::Subcommand;
 #[cfg(unix)]
 use srx_proto::{SocketPlane, rpc_kind};
-use srx_verify::replay::{ReplayTapeV2, verify_replay_tape_v2};
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -86,18 +85,52 @@ pub fn cmd_replay(action: ReplayAction, global_json: bool) -> Result<(), String>
         ReplayAction::Verify { tape, airgap, json } => {
             let use_json = json || global_json;
             let bytes = read_tape_bytes_nofollow(&tape)?;
-            let parsed: ReplayTapeV2 = serde_json::from_slice(&bytes)
+            let raw: serde_json::Value = serde_json::from_slice(&bytes)
                 .map_err(|e| format!("invalid ReplayTapeV2 JSON: {e}"))?;
-            let outcome = verify_replay_tape_v2(&parsed, airgap).map_err(|e| e.to_string())?;
-            let human = format!(
-                "replay verified: turns={} stub_replayed={} live_re_executed={} trapped_outbox={}",
-                outcome.turn_count,
-                outcome.stub_replayed_turns,
-                outcome.live_re_executed_turns,
-                outcome.trapped_outbox_count
-            );
-            let val = serde_json::to_value(&outcome).map_err(|e| e.to_string())?;
-            print_or_json(&val, use_json, &human)
+            let Some(obj) = raw.as_object() else {
+                return Err("invalid ReplayTapeV2 JSON: expected top-level JSON object".to_owned());
+            };
+            let has_blake3 = obj.contains_key("tape_blake3");
+            let has_sha256 = obj.contains_key("tape_sha256");
+            if has_blake3 && has_sha256 {
+                return Err(
+                    "ambiguous ReplayTapeV2 JSON: contains both tape_blake3 and tape_sha256"
+                        .to_owned(),
+                );
+            }
+            if has_blake3 {
+                let parsed: srx_verify::replay::ReplayTapeV2 = serde_json::from_value(raw)
+                    .map_err(|e| format!("invalid ReplayTapeV2 JSON: {e}"))?;
+                let outcome = srx_verify::replay::verify_replay_tape_v2(&parsed, airgap)
+                    .map_err(|e| e.to_string())?;
+                let human = format!(
+                    "replay verified: turns={} stub_replayed={} live_re_executed={} trapped_outbox={}",
+                    outcome.turn_count,
+                    outcome.stub_replayed_turns,
+                    outcome.live_re_executed_turns,
+                    outcome.trapped_outbox_count
+                );
+                let val = serde_json::to_value(&outcome).map_err(|e| e.to_string())?;
+                print_or_json(&val, use_json, &human)
+            } else if has_sha256 {
+                let parsed: srx_verify::replay_tape::ReplayTapeV2 = serde_json::from_value(raw)
+                    .map_err(|e| format!("invalid prefix-fork ReplayTapeV2 JSON: {e}"))?;
+                let outcome = srx_verify::replay_tape::replay_tape_v2_offline(&parsed, airgap, &[])
+                    .map_err(|e| e.to_string())?;
+                let human = format!(
+                    "replay verified (prefix-fork): stub_replayed={} live_re_executed={} live_upstream_calls={}",
+                    outcome.stub_replayed_seqs.len(),
+                    outcome.re_executed_live_seqs.len(),
+                    outcome.live_upstream_calls
+                );
+                let val = serde_json::to_value(&outcome).map_err(|e| e.to_string())?;
+                print_or_json(&val, use_json, &human)
+            } else {
+                Err(
+                    "invalid ReplayTapeV2 JSON: expected 'tape_blake3' (ledger v2) or 'tape_sha256' (prefix-fork v2)"
+                        .to_owned(),
+                )
+            }
         }
         ReplayAction::Inspect {
             session,

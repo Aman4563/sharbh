@@ -1,6 +1,6 @@
 use srx_dream::{
     DEFAULT_MIN_RULE_TRUST_RANK, DreamError, IdleResourceGate, load_local_ast_rules,
-    persist_local_ast_rule,
+    persist_local_ast_rule, persist_local_ast_rule_isolated, promote_and_persist_local_ast_rule,
 };
 use srx_proto::{LocalAstRuleRecord, LocalRuleState, TrustRank};
 use std::fs;
@@ -174,5 +174,94 @@ fn idle_resource_gate_and_cli_dispatch() -> Result<(), Box<dyn std::error::Error
     assert_eq!(rules[0].trust_rank, TrustRank::VerifiedArtifact);
 
     let _ = fs::remove_dir_all(&rules_dir);
+    Ok(())
+}
+
+#[test]
+fn isolated_persistence_and_two_halves_promotion_delegate_to_srx_policy()
+-> Result<(), Box<dyn std::error::Error>> {
+    let base = temp_dir("isolated");
+    let _ = fs::remove_dir_all(&base);
+    let ws = base.join("workspace");
+    let inside_rules = ws.join("rules");
+    let outside_rules = base.join("state-rules");
+    fs::create_dir_all(&inside_rules)?;
+
+    let draft = sample_rule(
+        "promoted-no-unwrap",
+        LocalRuleState::Draft,
+        TrustRank::VerifiedArtifact,
+    );
+    let bad_receipt = srx_policy::TwoHalvesLivenessReceipt {
+        detector_id: "ast/no-unwrap".to_owned(),
+        clean_control_digest: [0x11; 32],
+        planted_positive_digest: [0x11; 32],
+        clean_control_ok: true,
+        planted_positive_ok: true,
+        bucket_deterministic: true,
+    };
+    let good_receipt = srx_policy::TwoHalvesLivenessReceipt {
+        detector_id: "ast/no-unwrap".to_owned(),
+        clean_control_digest: [0x11; 32],
+        planted_positive_digest: [0x22; 32],
+        clean_control_ok: true,
+        planted_positive_ok: true,
+        bucket_deterministic: true,
+    };
+
+    assert!(matches!(
+        persist_local_ast_rule_isolated(&inside_rules, &ws, &draft, DEFAULT_MIN_RULE_TRUST_RANK),
+        Err(DreamError::PromptOrSecretLeakDetected(_))
+    ));
+    assert!(matches!(
+        promote_and_persist_local_ast_rule(
+            &outside_rules,
+            &ws,
+            true,
+            &[TrustRank::VerifiedArtifact],
+            &draft,
+            &bad_receipt,
+            1_766_318_400_000_000_020,
+        ),
+        Err(DreamError::PromptOrSecretLeakDetected(_))
+    ));
+
+    let (active, dest) = promote_and_persist_local_ast_rule(
+        &outside_rules,
+        &ws,
+        true,
+        &[TrustRank::VerifiedArtifact],
+        &draft,
+        &good_receipt,
+        1_766_318_400_000_000_020,
+    )?;
+    assert_eq!(active.state, LocalRuleState::Active);
+    assert!(dest.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(fs::metadata(&dest)?.permissions().mode() & 0o777, 0o600);
+    }
+
+    let bin = env!("CARGO_BIN_EXE_srx-dream");
+    let denied = Command::new(bin)
+        .args([
+            "--run-idle",
+            "--workspace-root",
+            &ws.to_string_lossy(),
+            "--rules-dir",
+            &inside_rules.to_string_lossy(),
+        ])
+        .output()?;
+    assert!(!denied.status.success());
+
+    let mut untrimmed = draft;
+    untrimmed.ast_pattern = " fn $NAME() {} ".to_owned();
+    assert!(matches!(
+        persist_local_ast_rule(&outside_rules, &untrimmed, DEFAULT_MIN_RULE_TRUST_RANK),
+        Err(DreamError::PromptOrSecretLeakDetected(_))
+    ));
+
+    let _ = fs::remove_dir_all(&base);
     Ok(())
 }

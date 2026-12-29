@@ -273,6 +273,11 @@ pub struct ReplayV2Outcome {
     pub tape_blake3: [u8; 32],
 }
 
+/// Unambiguous crate-root alias for the `ADR-0040` CAS-digest + `shadow_outbox` ledger tape.
+pub type ReplayLedgerTapeV2 = ReplayTapeV2;
+/// Unambiguous crate-root alias for [`ReplayV2Outcome`] emitted by [`verify_replay_tape_v2`].
+pub type ReplayLedgerV2Outcome = ReplayV2Outcome;
+
 /// Computes the domain-separated `BLAKE3` commitment over a [`ReplayTapeV2`].
 pub fn compute_replay_tape_v2_blake3(
     tape_id: &str,
