@@ -23,9 +23,9 @@ use srx_proto::{
     SrsDueListResp, SrsRecordReviewReq, SrsRecordReviewResp, SwarmEventSubscribeRequest,
     SwarmPushEvent, TaskCreateReq, TaskListReq, TaskRecord, TaskUpdateReq, VerifySelfTestResp,
     VerifyStatusResp, WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq,
-    WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerStartReq,
-    WorktreeApplyPatchReq, WorktreeApplyPatchResp, WorktreeCardUpdateReq, WorktreeCreateReq,
-    WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord, WorktreeRemoveReq,
+    WhiteboardPatchResp, WorkDispatchRequest, WorkDispatchResponse, WorkerDoneReq, WorkerListReq,
+    WorkerStartReq, WorktreeApplyPatchReq, WorktreeApplyPatchResp, WorktreeCardUpdateReq,
+    WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreeRecord, WorktreeRemoveReq,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -51,7 +51,7 @@ use srx_proto::{
     CMD_THREAD_CHECKPOINT_CREATE, CMD_THREAD_CHECKPOINT_LIST, CMD_THREAD_CHECKPOINT_REVERT,
     CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
     CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
-    CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE,
+    CMD_VERIFY_STATUS, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE, CMD_WORKER_LIST,
     CMD_WORKER_START, CMD_WORKTREE_APPLY_PATCH, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
     CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH,
     CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, GateStatus, LocalRpcClient, SocketPlane,
@@ -65,6 +65,8 @@ const MAX_GATE_RUNS_PER_REFRESH: usize = 16;
 const MAX_GATES_PER_REFRESH: usize = 64;
 #[cfg(unix)]
 const MAX_TASKS_PER_REFRESH: usize = 64;
+#[cfg(unix)]
+const MAX_DISPATCHES_PER_REFRESH: usize = 64;
 
 /// Validated response returned by `CMD_PROXIMITY_PAIR` (`0x0A0D`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -1174,6 +1176,8 @@ pub struct DesktopLiveState {
     pub gates: Vec<GateRecord>,
     #[serde(default)]
     pub tasks: Vec<TaskRecord>,
+    #[serde(default)]
+    pub dispatches: Vec<DispatchRecord>,
     pub paired_devices: Vec<PairedDeviceRecord>,
     pub threads: Vec<srx_proto::ThreadRecord>,
     #[serde(default)]
@@ -1215,6 +1219,7 @@ impl Default for DesktopLiveState {
             approvals: Vec::new(),
             gates: Vec::new(),
             tasks: Vec::new(),
+            dispatches: Vec::new(),
             paired_devices: Vec::new(),
             threads: Vec::new(),
             thread_checkpoints: Vec::new(),
@@ -2558,6 +2563,22 @@ fn refresh_on_client_cached(
             Err(_) => break,
         }
     }
+    let mut dispatches: Vec<DispatchRecord> = Vec::new();
+    for run in runs.iter().take(MAX_GATE_RUNS_PER_REFRESH) {
+        if dispatches.len() >= MAX_DISPATCHES_PER_REFRESH {
+            break;
+        }
+        let req = WorkerListReq {
+            run_id: run.id.clone(),
+        };
+        match call_json::<_, Vec<DispatchRecord>>(client, CMD_WORKER_LIST, &req) {
+            Ok(run_dispatches) => {
+                let remaining = MAX_DISPATCHES_PER_REFRESH.saturating_sub(dispatches.len());
+                dispatches.extend(run_dispatches.into_iter().take(remaining));
+            }
+            Err(_) => break,
+        }
+    }
     let threads: Vec<srx_proto::ThreadRecord> =
         call_empty(client, CMD_THREAD_LIST).unwrap_or_default();
     let mut thread_checkpoints: Vec<srx_proto::ThreadCheckpointRecord> = Vec::new();
@@ -2641,6 +2662,7 @@ fn refresh_on_client_cached(
         approvals,
         gates,
         tasks,
+        dispatches,
         paired_devices,
         threads,
         thread_checkpoints,

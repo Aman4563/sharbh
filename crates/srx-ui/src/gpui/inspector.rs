@@ -2178,7 +2178,19 @@ fn render_agents_body(
         }
         col = col.child(tasks_box);
     }
-    if !view.last_orca_dispatches.is_empty() {
+    let mut merged_workers: Vec<&srx_proto::DispatchRecord> = Vec::new();
+    let mut seen_dispatches = std::collections::BTreeSet::new();
+    for disp in view.last_orca_dispatches.iter().rev() {
+        if seen_dispatches.insert(disp.dispatch_id.as_str()) {
+            merged_workers.push(disp);
+        }
+    }
+    for disp in live.dispatches.iter().rev() {
+        if disp.status == "dispatched" && seen_dispatches.insert(disp.dispatch_id.as_str()) {
+            merged_workers.push(disp);
+        }
+    }
+    if !merged_workers.is_empty() {
         let mut workers_box = div()
             .id("insp-orca-workers")
             .debug_selector(|| "insp-orca-workers".to_owned())
@@ -2191,9 +2203,9 @@ fn render_agents_body(
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgba8(chrome.fg_secondary))
-                    .child(format!("Orca Workers ({})", view.last_orca_dispatches.len())),
+                    .child(format!("Orca Workers ({})", merged_workers.len())),
             );
-        for disp in view.last_orca_dispatches.iter().rev().take(8) {
+        for disp in merged_workers.into_iter().take(8) {
             let did_done = disp.dispatch_id.clone();
             let did_fail = disp.dispatch_id.clone();
             let tid_done = disp.task_id.clone();

@@ -1080,6 +1080,29 @@ mod unix_cli_tests {
             .unwrap_or_else(|| panic!("missing dispatch_id in {ws_json}"))
             .to_owned();
 
+        let wl_out = run_srx(&[
+            "worker",
+            "list",
+            "--run",
+            &run_id,
+            "--state-dir",
+            &state_str,
+            "--json",
+        ]);
+        assert!(
+            wl_out.status.success(),
+            "worker list failed: {}",
+            String::from_utf8_lossy(&wl_out.stderr)
+        );
+        let workers: Vec<serde_json::Value> =
+            serde_json::from_slice(&wl_out.stdout).unwrap_or_else(|e| panic!("workers json: {e}"));
+        assert!(
+            workers
+                .iter()
+                .any(|w| w["dispatch_id"] == dispatch_id.as_str() && w["status"] == "dispatched"),
+            "missing dispatched worker in {workers:?}"
+        );
+
         // 5. Mailbox send + check.
         let send_out = run_srx(&[
             "inbox",
@@ -1346,8 +1369,9 @@ mod unix_cli_tests {
             "srxd sockets missing"
         );
 
-        let mut admin = srx_proto::LocalRpcClient::connect(&admin_sock, srx_proto::SocketPlane::Admin)
-            .unwrap_or_else(|e| panic!("connect admin: {e}"));
+        let mut admin =
+            srx_proto::LocalRpcClient::connect(&admin_sock, srx_proto::SocketPlane::Admin)
+                .unwrap_or_else(|e| panic!("connect admin: {e}"));
         for (label, kref) in [
             ("work-seat", "keychain:srx-cli-e2e-work"),
             ("backup-seat", "keychain:srx-cli-e2e-backup"),
@@ -1457,8 +1481,8 @@ mod unix_cli_tests {
             !json_raw.contains("keychain:srx-cli-e2e"),
             "raw keychain ref leaked: {json_raw}"
         );
-        let parsed: srx_proto::PoolStatusResp =
-            serde_json::from_str(&json_raw).unwrap_or_else(|e| panic!("decode PoolStatusResp: {e}"));
+        let parsed: srx_proto::PoolStatusResp = serde_json::from_str(&json_raw)
+            .unwrap_or_else(|e| panic!("decode PoolStatusResp: {e}"));
         assert_eq!(parsed.accounts.len(), 2);
 
         let explain_out = run_srx(&["llm", "pool", "explain", "--state-dir", &state_str]);

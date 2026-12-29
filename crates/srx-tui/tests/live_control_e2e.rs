@@ -1602,4 +1602,238 @@ done\n",
         let _ = fs::remove_dir_all(&state_dir);
         let _ = fs::remove_dir_all(&work_dir);
     }
+
+    #[test]
+    fn live_srxd_tui_orca_worktree_task_worker_inbox_gate_and_import_roundtrip() {
+        let Some(srxd_bin) = find_srxd() else {
+            eprintln!("skipping live_srxd_tui_orca: sibling srxd binary not yet built");
+            return;
+        };
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+            % 1_000_000_000;
+        let base = std::env::temp_dir().join(format!("srx-to-{nanos}"));
+        let state_dir = base.join("s");
+        let work_dir = base.join("w");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&state_dir).unwrap_or_else(|e| panic!("mkdir state: {e}"));
+        fs::create_dir_all(work_dir.join("local")).unwrap_or_else(|e| panic!("mkdir local: {e}"));
+
+        let git = |args: &[&str]| {
+            assert!(
+                Command::new("git")
+                    .arg("-C")
+                    .arg(&work_dir)
+                    .args(args)
+                    .status()
+                    .unwrap_or_else(|e| panic!("git {args:?}: {e}"))
+                    .success(),
+                "git {args:?} failed"
+            );
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.name", "Sharbh Test"]);
+        git(&["config", "user.email", "test@sharbh.dev"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        fs::write(work_dir.join(".gitignore"), "local/\n.env\n")
+            .unwrap_or_else(|e| panic!("write .gitignore: {e}"));
+        fs::write(work_dir.join(".worktreeinclude"), "local/ok.txt\n.env\n")
+            .unwrap_or_else(|e| panic!("write .worktreeinclude: {e}"));
+        fs::write(
+            work_dir.join("orca.yaml"),
+            "theme: sharbh-dark\nhooks: blocked\n",
+        )
+        .unwrap_or_else(|e| panic!("write orca.yaml: {e}"));
+        git(&["add", ".gitignore", ".worktreeinclude", "orca.yaml"]);
+        git(&["commit", "-q", "-m", "init"]);
+        fs::write(work_dir.join("local/ok.txt"), "safe-seed\n")
+            .unwrap_or_else(|e| panic!("write local/ok.txt: {e}"));
+        fs::write(work_dir.join(".env"), "API_KEY=secret\n")
+            .unwrap_or_else(|e| panic!("write .env: {e}"));
+
+        let state_str = state_dir.to_string_lossy().into_owned();
+        let work_str = work_dir.to_string_lossy().into_owned();
+        let _srxd = ChildGuard(
+            Command::new(&srxd_bin)
+                .args(["--state-dir", &state_str, "--workspace", &work_str])
+                .spawn()
+                .unwrap_or_else(|e| panic!("spawn srxd: {e}")),
+        );
+        let sock = state_dir.join("client.sock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !sock.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(sock.exists(), "srxd client.sock did not appear");
+
+        let bridge = DaemonBridge::new(state_dir.clone());
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+
+        // 1. CoW worktree creation seeds safe file and excludes .env.
+        dispatch_submitted_line(
+            &mut app,
+            "/wt-create --cow tui-orca",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let wt_line = app.chat_lines.last().cloned().unwrap_or_default();
+        let wt_id = extract_kv(&wt_line, "id")
+            .unwrap_or_else(|| panic!("missing wt id in: {wt_line}"))
+            .to_owned();
+        let wts = bridge
+            .list_worktrees()
+            .unwrap_or_else(|e| panic!("list_worktrees: {e}"));
+        let wt = wts
+            .iter()
+            .find(|w| w.id == wt_id)
+            .unwrap_or_else(|| panic!("missing created worktree {wt_id}"));
+        assert!(PathBuf::from(&wt.path).join("local/ok.txt").is_file());
+        assert!(!PathBuf::from(&wt.path).join(".env").exists());
+
+        // 2. Create run + inspect via /orca.
+        let run = bridge
+            .create_run(&RunCreateReq {
+                name: "tui-orca-run".to_owned(),
+                worktree_id: Some(wt_id),
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("create_run: {e}"));
+        dispatch_submitted_line(&mut app, "/orca", &ctx, Some(&work_dir), Some(&bridge));
+        let orca_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(orca_line.contains("runs=1"), "orca_line={orca_line}");
+
+        // 3. Task create -> update -> list.
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/task-create {} tui-task", run.id),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let tc_line = app.chat_lines.last().cloned().unwrap_or_default();
+        let task_id = extract_kv(&tc_line, "id")
+            .unwrap_or_else(|| panic!("missing task id in: {tc_line}"))
+            .to_owned();
+
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/task-update {task_id} blocked waiting"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let tu_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(
+            tu_line.contains("status=blocked") && tu_line.contains("note=waiting"),
+            "tu_line={tu_line}"
+        );
+
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/tasks {}", run.id),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let tl_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(
+            tl_line.contains("tui-task") && tl_line.contains("blocked"),
+            "tl_line={tl_line}"
+        );
+
+        // 4. Worker start with --on and --inject.
+        dispatch_submitted_line(
+            &mut app,
+            &format!(
+                "/worker-start {} {task_id} claude --on local --inject check",
+                run.id
+            ),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let ws_line = app.chat_lines.last().cloned().unwrap_or_default();
+        let dispatch_id = extract_kv(&ws_line, "dispatch")
+            .unwrap_or_else(|| panic!("missing dispatch id in: {ws_line}"))
+            .to_owned();
+
+        // 5. Mailbox send with secret -> check redacts secret.
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/inbox-send {} @all token {FAKE_SECRET}", run.id),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/inbox {} @all", run.id),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let inbox_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(
+            inbox_line.contains("tui-operator") && !inbox_line.contains(FAKE_SECRET),
+            "inbox_line={inbox_line}"
+        );
+
+        // 6. Gate create -> resolve.
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/gate-create {} ship-tui?", run.id),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let gc_line = app.chat_lines.last().cloned().unwrap_or_default();
+        let gate_id = extract_kv(&gc_line, "id")
+            .unwrap_or_else(|| panic!("missing gate id in: {gc_line}"))
+            .to_owned();
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/gate-resolve {gate_id} approve ok"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let gr_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(
+            gr_line.contains("status=resolved") && gr_line.contains("decision=approve"),
+            "gr_line={gr_line}"
+        );
+
+        // 7. Settle worker.
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/worker-done {task_id} {dispatch_id} completed all-green"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let wd_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(wd_line.contains("status=settled"), "wd_line={wd_line}");
+
+        // 8. Passive orca.yaml preview.
+        dispatch_submitted_line(
+            &mut app,
+            "/import-orca",
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let imp_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(
+            imp_line.contains("auto_run_denied=true") && imp_line.contains("sharbh-dark"),
+            "imp_line={imp_line}"
+        );
+
+        drop(_srxd);
+        let _ = fs::remove_dir_all(&base);
+    }
 }

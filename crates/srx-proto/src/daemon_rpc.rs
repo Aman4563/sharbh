@@ -41,6 +41,7 @@ pub const CMD_GATE_CREATE: u16 = 0x0039;
 pub const CMD_GATE_RESOLVE: u16 = 0x003A;
 pub const CMD_GATE_LIST: u16 = 0x003B;
 pub const CMD_RUN_UPDATE: u16 = 0x003C;
+pub const CMD_WORKER_LIST: u16 = 0x003D;
 
 // Live PTY session RPC opcodes (0x0040..=0x004F).
 pub const CMD_SESSION_SPAWN: u16 = 0x0040;
@@ -562,6 +563,12 @@ pub struct WorkerDoneReq {
     pub dispatch_id: String,
     pub outcome: OrchTaskStatus,
     pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerListReq {
+    pub run_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

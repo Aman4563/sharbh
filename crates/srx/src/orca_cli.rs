@@ -10,18 +10,19 @@ use srx_proto::{
     CMD_GATE_RESOLVE, CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_PAIR_APPROVE, CMD_PAIR_CREATE,
     CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_RUN_CREATE, CMD_RUN_LIST, CMD_RUN_UPDATE, CMD_SESSION_KILL,
     CMD_SESSION_LIST, CMD_SESSION_READ, CMD_SESSION_SPAWN, CMD_SESSION_WRITE, CMD_TASK_CREATE,
-    CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKTREE_COMMIT,
-    CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT,
-    CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
-    DispatchRecord, GateCreateReq, GateListReq, GateRecord, GateResolveReq, GateResolveResp,
-    LiveSessionInfo, MailboxCheckReq, MailboxMessage, MailboxSendReq, OrchTaskStatus,
-    PairApproveReq, PairCreateReq, PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord,
-    RunCreateReq, RunRecord, RunUpdateReq, SessionKillReq, SessionReadReq, SessionReadResp,
-    SessionSpawnReq, SessionWriteReq, SocketPlane, TaskCreateReq, TaskListReq, TaskRecord,
-    TaskUpdateReq, WorkerDoneReq, WorkerStartReq, WorktreeCardState, WorktreeCardUpdateReq,
-    WorktreeCommitReq, WorktreeCommitResp, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp,
-    WorktreePrDraftReq, WorktreePrDraftResp, WorktreePushReq, WorktreePushResp, WorktreeRecord,
-    WorktreeRemoveReq, WorktreeStatusReq, WorktreeStatusResp,
+    CMD_TASK_LIST, CMD_TASK_UPDATE, CMD_WORKER_DONE, CMD_WORKER_LIST, CMD_WORKER_START,
+    CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST,
+    CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS,
+    CMD_WORKTREE_UPDATE_CARD, DispatchRecord, GateCreateReq, GateListReq, GateRecord,
+    GateResolveReq, GateResolveResp, LiveSessionInfo, MailboxCheckReq, MailboxMessage,
+    MailboxSendReq, OrchTaskStatus, PairApproveReq, PairCreateReq, PairRevokeReq,
+    PairedDeviceRecord, PendingApprovalRecord, RunCreateReq, RunRecord, RunUpdateReq,
+    SessionKillReq, SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SocketPlane,
+    TaskCreateReq, TaskListReq, TaskRecord, TaskUpdateReq, WorkerDoneReq, WorkerListReq,
+    WorkerStartReq, WorktreeCardState, WorktreeCardUpdateReq, WorktreeCommitReq,
+    WorktreeCommitResp, WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq,
+    WorktreePrDraftResp, WorktreePushReq, WorktreePushResp, WorktreeRecord, WorktreeRemoveReq,
+    WorktreeStatusReq, WorktreeStatusResp,
 };
 use std::path::PathBuf;
 
@@ -241,6 +242,15 @@ pub enum WorkerAction {
         outcome: String,
         #[arg(long, default_value = "completed")]
         summary: String,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List worker dispatches for one run.
+    List {
+        #[arg(long)]
+        run: String,
         #[arg(long)]
         state_dir: Option<PathBuf>,
         #[arg(long)]
@@ -926,6 +936,30 @@ pub fn cmd_worker(action: WorkerAction) -> Result<(), String> {
                 json,
                 &format!("settled {} for task {}", rec.dispatch_id, rec.task_id),
             )
+        }
+        WorkerAction::List {
+            run,
+            state_dir,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let workers: Vec<DispatchRecord> = rpc_call(
+                &dir,
+                SocketPlane::Client,
+                CMD_WORKER_LIST,
+                &WorkerListReq { run_id: run },
+            )?;
+            let text = workers
+                .iter()
+                .map(|d| {
+                    format!(
+                        "{} task={} agent={} status={}",
+                        d.dispatch_id, d.task_id, d.agent, d.status
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            emit(&workers, json, &text)
         }
     }
 }

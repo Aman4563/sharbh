@@ -2205,6 +2205,29 @@ done\n",
         let dispatch_id = disp_json["dispatch_id"].as_str().unwrap_or("").to_owned();
         assert!(!dispatch_id.is_empty(), "{ws_body}");
 
+        let (wl_head, wl_body) = http_get(
+            port,
+            &format!("/api/v1/workers?run_id={run_id}"),
+            Some(root_token),
+        )
+        .await;
+        assert!(
+            wl_head.starts_with("HTTP/1.1 200 OK"),
+            "workers list={wl_head} {wl_body}"
+        );
+        assert!(wl_body.contains(&dispatch_id), "{wl_body}");
+        let (kwl_head, kwl_body) = http_get(
+            port,
+            &format!("/api/v1/workers?run_id={run_id}"),
+            Some(&tv_token),
+        )
+        .await;
+        assert!(
+            kwl_head.starts_with("HTTP/1.1 200 OK"),
+            "kiosk workers list={kwl_head} {kwl_body}"
+        );
+        assert!(kwl_body.contains(&dispatch_id), "{kwl_body}");
+
         // 5. Send mailbox message containing a synthetic secret.
         let msg_secret = concat!("sk-", "1234567890abcdefghijklmnop");
         let (ms_head, ms_body) = http_post(

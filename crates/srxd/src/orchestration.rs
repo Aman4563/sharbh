@@ -12,10 +12,11 @@ use srx_proto::{
     ThreadCheckpointRevertReq, ThreadCheckpointRevertResp, ThreadCreateReq, ThreadEnvMode,
     ThreadHandoffReq, ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq, ThreadQueueMode,
     ThreadQueuePushReq, ThreadRecord, ThreadStatus, ThreadSwitchModelReq, WorkerDoneReq,
-    WorkerStartReq, WorktreeApplyPatchReq, WorktreeApplyPatchResp, WorktreeCardState,
-    WorktreeCardUpdateReq, WorktreeCommitReq, WorktreeCommitResp, WorktreeCreateReq,
-    WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq, WorktreePrDraftResp, WorktreePushReq,
-    WorktreePushResp, WorktreeRecord, WorktreeRemoveReq, WorktreeStatusReq, WorktreeStatusResp,
+    WorkerListReq, WorkerStartReq, WorktreeApplyPatchReq, WorktreeApplyPatchResp,
+    WorktreeCardState, WorktreeCardUpdateReq, WorktreeCommitReq, WorktreeCommitResp,
+    WorktreeCreateReq, WorktreeDiffReq, WorktreeDiffResp, WorktreePrDraftReq, WorktreePrDraftResp,
+    WorktreePushReq, WorktreePushResp, WorktreeRecord, WorktreeRemoveReq, WorktreeStatusReq,
+    WorktreeStatusResp,
 };
 use srx_sys::{CowClone, NativeCowClone, OsClock, SystemClock};
 use std::io::{Read, Write as _};
@@ -1375,6 +1376,34 @@ impl OrchestrationStore {
             .map_err(store_err)?;
         tx.commit().map_err(store_err)?;
         Ok(rec)
+    }
+
+    pub fn worker_list(&self, req: &WorkerListReq) -> Result<Vec<DispatchRecord>, DaemonError> {
+        let conn = self.conn.lock().map_err(|_| lock_err())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT dispatch_id, run_id, task_id, worktree_id, session_id, agent, depth, status, summary, created_ns, settled_ns
+                 FROM dispatches WHERE run_id = ?1 ORDER BY created_ns ASC",
+            )
+            .map_err(store_err)?;
+        let rows = stmt
+            .query_map(params![req.run_id], |r| {
+                Ok(DispatchRecord {
+                    dispatch_id: r.get(0)?,
+                    run_id: r.get(1)?,
+                    task_id: r.get(2)?,
+                    worktree_id: r.get(3)?,
+                    session_id: r.get(4)?,
+                    agent: r.get(5)?,
+                    depth: r.get::<_, i64>(6)?.max(0) as u32,
+                    status: r.get(7)?,
+                    summary: r.get(8)?,
+                    created_ns: r.get(9)?,
+                    settled_ns: r.get(10)?,
+                })
+            })
+            .map_err(store_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(store_err)
     }
 
     pub fn mailbox_send(&self, req: &MailboxSendReq) -> Result<MailboxMessage, DaemonError> {
@@ -4570,6 +4599,21 @@ mod tests {
         assert!(
             settled_summary.contains("[REDACTED"),
             "expected redaction marker in summary: {settled_summary}"
+        );
+        let listed_workers = store
+            .worker_list(&WorkerListReq {
+                run_id: run.id.clone(),
+            })
+            .unwrap_or_else(|e| panic!("worker_list: {e}"));
+        assert_eq!(listed_workers.len(), 1);
+        assert_eq!(listed_workers[0].dispatch_id, settled.dispatch_id);
+        assert_eq!(listed_workers[0].status, "settled");
+        assert!(
+            !listed_workers[0]
+                .summary
+                .as_deref()
+                .unwrap_or_default()
+                .contains(secret)
         );
 
         let tasks = store

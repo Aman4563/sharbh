@@ -1484,6 +1484,18 @@ done\n",
             DesktopLiveResult::Dispatch(disp) => disp,
             other => panic!("unexpected StartWorker result: {other:?}"),
         };
+        let synced_w = shell
+            .sync_daemon()
+            .unwrap_or_else(|e| panic!("sync_daemon after StartWorker: {e}"));
+        assert!(
+            synced_w
+                .dispatches
+                .iter()
+                .any(|d| d.dispatch_id == disp.dispatch_id && d.status == "dispatched"),
+            "expected synced dispatches to include {}: {:?}",
+            disp.dispatch_id,
+            synced_w.dispatches
+        );
 
         // 5. Send mailbox message.
         let sent = shell

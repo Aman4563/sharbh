@@ -34,17 +34,18 @@ use srx_proto::{
     CMD_THREAD_CHECKPOINT_REVERT, CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST,
     CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
     CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH,
-    CMD_WEBVIEW_RESTART, CMD_WORKER_DONE, CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST,
-    CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
-    CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT,
-    CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
-    ChatSessionListReq, DaemonEventFrame, DiffCommentListReq, EXT_TAG_TRACE_CTX, ExtTlvEntry,
-    GateListReq, McpGrantsListReq, MediaStatRangeReq, PairedDeviceRecord, PendingApprovalRecord,
-    PinSyncReq, PlanGetRequest, PluginActionReq, PluginApproveReq, QuotaSummaryResp,
-    SessionReadReq, SessionReadResp, SessionReadV2Req, SessionReadV2Resp, SessionResizeReq,
-    SessionWriteReq, SpanId, SurfaceKind, SwarmPushEvent, TaskListReq, ThreadCheckpointListReq,
-    ThreadQueueListReq, TraceContext, TraceId, WorkspaceFileListReq, WorkspaceFileReadReq,
-    WorktreeDiffFileReq, WorktreeDiffSummaryReq, WorktreeRecord, encode_ext_tlv, rpc_kind,
+    CMD_WEBVIEW_RESTART, CMD_WORKER_DONE, CMD_WORKER_LIST, CMD_WORKER_START,
+    CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
+    CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST,
+    CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS,
+    CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq, DaemonEventFrame, DiffCommentListReq,
+    EXT_TAG_TRACE_CTX, ExtTlvEntry, GateListReq, McpGrantsListReq, MediaStatRangeReq,
+    PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PlanGetRequest, PluginActionReq,
+    PluginApproveReq, QuotaSummaryResp, SessionReadReq, SessionReadResp, SessionReadV2Req,
+    SessionReadV2Resp, SessionResizeReq, SessionWriteReq, SpanId, SurfaceKind, SwarmPushEvent,
+    TaskListReq, ThreadCheckpointListReq, ThreadQueueListReq, TraceContext, TraceId, WorkerListReq,
+    WorkspaceFileListReq, WorkspaceFileReadReq, WorktreeDiffFileReq, WorktreeDiffSummaryReq,
+    WorktreeRecord, encode_ext_tlv, rpc_kind,
 };
 #[cfg(unix)]
 use srx_proto::{
@@ -2229,6 +2230,11 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         }
         ("POST", "/api/v1/tasks") => Some((CMD_TASK_CREATE, req.body.clone())),
         ("POST", "/api/v1/tasks/update") => Some((CMD_TASK_UPDATE, req.body.clone())),
+        ("GET", "/api/v1/workers") => {
+            let run_id = req.query.get("run_id")?.clone();
+            let bytes = serde_json::to_vec(&WorkerListReq { run_id }).ok()?;
+            Some((CMD_WORKER_LIST, bytes))
+        }
         ("POST", "/api/v1/workers/start") => Some((CMD_WORKER_START, req.body.clone())),
         ("POST", "/api/v1/workers/done") => Some((CMD_WORKER_DONE, req.body.clone())),
         ("POST", "/api/v1/inbox/send") => Some((CMD_MAILBOX_SEND, req.body.clone())),

@@ -92,9 +92,9 @@ use srx_proto::{
     SessionReadReq, SessionResizeReq, SessionSpawnReq, SessionWriteReq, SocketPlane,
     SwarmPushEvent, TaskCreateReq, TaskListReq, TaskUpdateReq, UiEffectsYieldAck,
     WorkDispatchRequest, WorkDispatchResponse, WorkTaskExecutionDto, WorkTaskSpec,
-    WorkWaveWorkerRequest, WorkWaveWorkerResponse, WorkerDoneReq, WorkerHealthDto, WorkerStartReq,
-    WorktreeApplyPatchReq, WorktreeCardUpdateReq, WorktreeCreateReq, WorktreeDiffReq,
-    WorktreeRemoveReq, WorktreeStatusReq, decode_ext_tlv, rpc_kind,
+    WorkWaveWorkerRequest, WorkWaveWorkerResponse, WorkerDoneReq, WorkerHealthDto, WorkerListReq,
+    WorkerStartReq, WorktreeApplyPatchReq, WorktreeCardUpdateReq, WorktreeCreateReq,
+    WorktreeDiffReq, WorktreeRemoveReq, WorktreeStatusReq, decode_ext_tlv, rpc_kind,
 };
 pub use srx_proto::{
     AuditExportReq, AuditExportResp, AuditExportRowDto, AuditTableSummaryDto, BgTaskRollupEntry,
@@ -146,11 +146,11 @@ pub use srx_proto::{
     CMD_THREAD_QUEUE_LIST, CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY,
     CMD_VERIFY_SELF_TEST, CMD_VERIFY_STATUS, CMD_VOICE_SESSION, CMD_WEBVIEW_HEALTH,
     CMD_WEBVIEW_RESTART, CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, CMD_WORKER_DONE,
-    CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ, CMD_WORKTREE_APPLY_PATCH,
-    CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF, CMD_WORKTREE_DIFF_FILE,
-    CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH,
-    CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD, ChatSessionListReq,
-    ChatSessionUpdateReq, DiagBundleDto, EDITOR_ACTOR_AGENT_OR_SCAN,
+    CMD_WORKER_LIST, CMD_WORKER_START, CMD_WORKSPACE_FILE_LIST, CMD_WORKSPACE_FILE_READ,
+    CMD_WORKTREE_APPLY_PATCH, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
+    CMD_WORKTREE_DIFF_FILE, CMD_WORKTREE_DIFF_SUMMARY, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT,
+    CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE, CMD_WORKTREE_STATUS, CMD_WORKTREE_UPDATE_CARD,
+    ChatSessionListReq, ChatSessionUpdateReq, DiagBundleDto, EDITOR_ACTOR_AGENT_OR_SCAN,
     EDITOR_ACTOR_HUMAN_EXPLICIT_CLI, EDITOR_ACTOR_HUMAN_INTERACTIVE_UI, EDITOR_EXIT_CLEAN_CLOSE,
     EDITOR_EXIT_CRASHED, EDITOR_EXIT_DISCARDED, EDITOR_EXIT_SIGNALED, EditorOpenRequest,
     EditorOpenResponse, EditorWaitEventRequest, EditorWaitEventResponse, EmergencyFreezeFrameV1,
@@ -2631,6 +2631,10 @@ impl DaemonRuntime {
             CMD_WORKER_DONE => {
                 let req: WorkerDoneReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.orch.worker_done(&req)?)
+            }
+            CMD_WORKER_LIST => {
+                let req: WorkerListReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.orch.worker_list(&req)?)
             }
             CMD_MAILBOX_SEND => {
                 let req: MailboxSendReq = decode_json(&env.body_bytes)?;
