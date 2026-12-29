@@ -50,6 +50,45 @@ fn is_valid_session_id(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+fn is_windows_reserved_stem(raw: &str) -> bool {
+    let stem = raw.split('.').next().unwrap_or(raw);
+    matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+fn is_safe_change_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.as_bytes()[0].is_ascii_alphanumeric()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && !is_windows_reserved_stem(id)
+}
+
 fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -419,6 +458,7 @@ impl ProximitySupervisor {
         if !matches!(adapter, "mock" | "bluez" | "os-leaf") {
             return Err(format!("unsupported proximity adapter `{adapter}`"));
         }
+        validate_clean_path(bin_path, "bin_path")?;
         validate_clean_path(state_dir, "state_dir")?;
         validate_clean_path(worker_sock, "worker_sock")?;
         let state_meta = fs::symlink_metadata(state_dir)
@@ -571,19 +611,17 @@ impl ProximitySupervisor {
             let change_id = req
                 .change_id
                 .as_deref()
-                .filter(|id| {
-                    !id.is_empty()
-                        && id.len() <= 64
-                        && id.as_bytes()[0].is_ascii_alphanumeric()
-                        && id
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-                })
+                .filter(|id| is_safe_change_id(id))
                 .unwrap_or("<id>");
             return Err(format!(
                 "payload {} bytes exceeds 256 KiB limit; use `srx bundle export --change {change_id}`",
                 req.byte_len
             ));
+        }
+        if let Some(id) = req.change_id.as_deref()
+            && !is_safe_change_id(id)
+        {
+            return Err("invalid change_id".to_owned());
         }
         if req.byte_len > PROXIMITY_SOFT_PAYLOAD_BYTES && !req.confirm_large {
             return Err("payload exceeds 64 KiB; pass confirm_large=true (max 256 KiB)".to_owned());
@@ -724,12 +762,19 @@ impl ProximitySupervisor {
                 should_stop: true,
             };
         };
+        if req.spool_queued < min_queued {
+            return ProximityWorkerSyncResp {
+                accepted: false,
+                remaining_ttl_secs: 0,
+                should_stop: true,
+            };
+        }
         if let Some(mode) = next_transport {
             sess.transport_mode = mode.to_owned();
         }
         sess.spool_control = req.spool_control;
         sess.spool_bulk = req.spool_bulk;
-        sess.spool_queued = req.spool_queued.max(min_queued);
+        sess.spool_queued = req.spool_queued;
         sess.spool_tombstones = req.spool_tombstones;
         let session_id = sess.session_id.clone();
         let ttl_secs = sess.ttl_secs;
@@ -760,10 +805,10 @@ impl ProximitySupervisor {
                     } else {
                         ProximityPosture::Disabled
                     },
-                    session_id: Some(sess.session_id.clone()),
+                    session_id: (rem > 0).then(|| sess.session_id.clone()),
                     remaining_ttl_secs: rem,
-                    queued_payloads: sess.queued_payloads,
-                    queued_bytes: sess.queued_bytes,
+                    queued_payloads: if rem > 0 { sess.queued_payloads } else { 0 },
+                    queued_bytes: if rem > 0 { sess.queued_bytes } else { 0 },
                     transport_mode: (rem > 0).then(|| sess.transport_mode.clone()),
                     spool_queued: if rem > 0 { sess.spool_queued } else { 0 },
                     spool_control: if rem > 0 { sess.spool_control } else { 0 },
@@ -1022,6 +1067,133 @@ mod tests {
         assert_eq!(st.spool_control, 1);
         assert_eq!(st.spool_bulk, 2);
         assert_eq!(st.spool_tombstones, 4);
+        Ok(())
+    }
+
+    #[test]
+    fn enqueue_rejects_unsafe_and_reserved_change_id_on_normal_payloads() -> Result<(), String> {
+        let mut sup = ProximitySupervisor::new();
+        let now_mono = Instant::now();
+        let now_wall = 1_700_000_000_000_000_000i64;
+        let _ = sup.enable(EgressTier::LanVpnMesh, 600, now_mono, now_wall, None)?;
+
+        for bad in ["../etc", "-rf", "CON", "bad\x1b[31m"] {
+            assert_eq!(
+                sup.enqueue(
+                    EgressTier::LanVpnMesh,
+                    &ProximityEnqueueReq {
+                        byte_len: 128,
+                        confirm_large: false,
+                        change_id: Some(bad.to_owned()),
+                    },
+                    now_mono,
+                    now_wall,
+                    None,
+                )
+                .err()
+                .as_deref(),
+                Some("invalid change_id"),
+                "expected rejection for change_id={bad:?}"
+            );
+        }
+        let st_after_reject = sup.status(now_mono, now_wall);
+        assert_eq!(st_after_reject.queued_payloads, 0);
+        assert_eq!(st_after_reject.queued_bytes, 0);
+
+        let ok_st = sup.enqueue(
+            EgressTier::LanVpnMesh,
+            &ProximityEnqueueReq {
+                byte_len: 128,
+                confirm_large: false,
+                change_id: Some("chg-01_ok".to_owned()),
+            },
+            now_mono,
+            now_wall,
+            None,
+        )?;
+        assert_eq!(ok_st.queued_payloads, 1);
+        assert_eq!(ok_st.queued_bytes, 128);
+        Ok(())
+    }
+
+    #[test]
+    fn record_worker_sync_rejects_underreported_spool_queued_and_expired_status_clears_metadata()
+    -> Result<(), String> {
+        let mut sup = ProximitySupervisor::new();
+        let now_mono = Instant::now();
+        let now_wall = 1_700_000_000_000_000_000i64;
+        let enabled = sup.enable(EgressTier::LanVpnMesh, 60, now_mono, now_wall, None)?;
+        let session_id = enabled
+            .session_id
+            .ok_or_else(|| "missing session_id".to_owned())?;
+        let _ = sup.enqueue(
+            EgressTier::LanVpnMesh,
+            &ProximityEnqueueReq {
+                byte_len: 256,
+                confirm_large: false,
+                change_id: Some("chg-spool".to_owned()),
+            },
+            now_mono,
+            now_wall,
+            None,
+        )?;
+
+        let ok_resp = sup.record_worker_sync(
+            EgressTier::LanVpnMesh,
+            &ProximityWorkerSyncReq {
+                session_id: session_id.clone(),
+                frames_sent: 1,
+                frames_received: 1,
+                bytes_synced: 256,
+                leaves_verified: 1,
+                peer_errors: 0,
+                transport_mode: Some("gatt".to_owned()),
+                spool_queued: 4,
+                spool_control: 2,
+                spool_bulk: 2,
+                spool_tombstones: 1,
+            },
+            now_mono,
+            now_wall,
+            None,
+        );
+        assert!(ok_resp.accepted);
+        assert!(!ok_resp.should_stop);
+
+        let bad_resp = sup.record_worker_sync(
+            EgressTier::LanVpnMesh,
+            &ProximityWorkerSyncReq {
+                session_id,
+                frames_sent: 2,
+                frames_received: 2,
+                bytes_synced: 512,
+                leaves_verified: 2,
+                peer_errors: 0,
+                transport_mode: Some("l2cap_coc".to_owned()),
+                spool_queued: 1,
+                spool_control: 2,
+                spool_bulk: 1,
+                spool_tombstones: 9,
+            },
+            now_mono,
+            now_wall,
+            None,
+        );
+        assert!(!bad_resp.accepted);
+        assert!(bad_resp.should_stop);
+
+        let st = sup.status(now_mono, now_wall);
+        assert_eq!(st.spool_queued, 4);
+        assert_eq!(st.spool_control, 2);
+        assert_eq!(st.spool_bulk, 2);
+        assert_eq!(st.spool_tombstones, 1);
+
+        let expired = sup.status(now_mono + Duration::from_secs(61), now_wall);
+        assert!(!expired.active);
+        assert_eq!(expired.session_id, None);
+        assert_eq!(expired.queued_payloads, 0);
+        assert_eq!(expired.queued_bytes, 0);
+        assert_eq!(expired.badge, None);
         Ok(())
     }
 }
