@@ -5455,3 +5455,105 @@ fn wave20_models_picker_favorites_and_16_slash_routing_headless_e2e() {
         assert_eq!(v.oc.agent_mode, orig_mode);
     });
 }
+
+#[test]
+fn prangri_m3b_batch11_presenters_render_in_settings() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+    let assert_horiz_contained = |inner: Bounds<Pixels>, outer: Bounds<Pixels>, label: &str| {
+        let inner_right = inner.origin.x + inner.size.width;
+        let outer_right = outer.origin.x + outer.size.width;
+        assert!(
+            inner.origin.x + eps >= outer.origin.x && inner_right <= outer_right + eps,
+            "{label} must fit horizontally within settings-card (eps={eps:?}): inner={inner:?} outer={outer:?}"
+        );
+    };
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    // Pairing: CopyableCodeChip
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Pairing);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card pairing");
+    let chip = must_some(
+        vcx.debug_bounds("copyable-code-chip:pairing-token-chip"),
+        "copyable-code-chip:pairing-token-chip",
+    );
+    assert_non_zero_bounds(chip, "copyable-code-chip:pairing-token-chip");
+    assert_horiz_contained(chip, card, "copyable-code-chip:pairing-token-chip");
+
+    // Appearance: DualRangeSlider
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Appearance);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card appearance",
+    );
+    let slider = must_some(
+        vcx.debug_bounds("dual-range-slider:appearance-contrast-band"),
+        "dual-range-slider:appearance-contrast-band",
+    );
+    assert_non_zero_bounds(slider, "dual-range-slider:appearance-contrast-band");
+    assert_horiz_contained(slider, card, "dual-range-slider:appearance-contrast-band");
+
+    // ProfilesTrust: LinkButton
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ProfilesTrust);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card profiles-trust",
+    );
+    let link = must_some(
+        vcx.debug_bounds("link-button:trust-docs-link"),
+        "link-button:trust-docs-link",
+    );
+    assert_non_zero_bounds(link, "link-button:trust-docs-link");
+    assert_horiz_contained(link, card, "link-button:trust-docs-link");
+
+    // ImportVsCode: JsonTreeInspector
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ImportVsCode);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card import-vscode",
+    );
+    let tree = must_some(
+        vcx.debug_bounds("json-tree-inspector:import-vscode-json-tree"),
+        "json-tree-inspector:import-vscode-json-tree",
+    );
+    assert_non_zero_bounds(tree, "json-tree-inspector:import-vscode-json-tree");
+    assert_horiz_contained(tree, card, "json-tree-inspector:import-vscode-json-tree");
+
+    // Plugins: TransferList
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Plugins);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card plugins");
+    let shuttle = must_some(
+        vcx.debug_bounds("transfer-list:plugins-capability-shuttle"),
+        "transfer-list:plugins-capability-shuttle",
+    );
+    assert_non_zero_bounds(shuttle, "transfer-list:plugins-capability-shuttle");
+    assert_horiz_contained(shuttle, card, "transfer-list:plugins-capability-shuttle");
+}

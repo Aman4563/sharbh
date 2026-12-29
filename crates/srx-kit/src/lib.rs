@@ -24,6 +24,8 @@ pub mod catalog_batch9;
 pub mod catalog_batch9_composites;
 pub mod catalog_batch10;
 pub mod catalog_batch10_composites;
+pub mod catalog_batch11;
+pub mod catalog_batch11_composites;
 pub mod components;
 pub mod composites;
 pub mod controls;
@@ -166,6 +168,17 @@ pub use catalog_batch10_composites::{
     CommandBarItem, CommandBarItemKind, CommandBarModel, MAX_COMMAND_BAR_ITEMS,
     MAX_COMMAND_LABEL_BYTES, MAX_TIMELINE_EVENTS, MAX_TIMELINE_TEXT_BYTES, TimelineEvent,
     TimelineFeedModel,
+};
+pub use catalog_batch11::{
+    CopyableCodeChipModel, DualRangeSliderModel, LinkButtonModel, LinkTargetKind,
+    MAX_COPY_LABEL_BYTES, MAX_COPY_VALUE_BYTES, MAX_DUAL_SLIDER_LABEL_BYTES,
+    MAX_DUAL_SLIDER_UNIT_BYTES, MAX_LINK_HREF_BYTES, MAX_LINK_LABEL_BYTES, RangeThumb,
+    validate_safe_href,
+};
+pub use catalog_batch11_composites::{
+    JsonTreeInspectorModel, JsonTreeNode, JsonValueKind, MAX_JSON_DEPTH, MAX_JSON_NODES,
+    MAX_JSON_TEXT_BYTES, MAX_TRANSFER_ITEMS, MAX_TRANSFER_LABEL_BYTES, TransferItem,
+    TransferListModel, TransferSide,
 };
 pub use components::{
     APPROVAL_ESC_HINT, DRAG_DEADZONE_PX, EscOutcome, EscPrecedence, FocusModality, LocalEditGuard,

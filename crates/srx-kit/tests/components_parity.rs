@@ -1305,3 +1305,93 @@ fn m3b_batch10_collapsible_meter_tag_command_bar_and_timeline() {
     assert_eq!(feed.active_index(), 4);
     assert_eq!(feed.events()[0].summary, "ev-1");
 }
+
+#[test]
+fn m3b_batch11_copy_slider_link_json_and_transfer() {
+    use srx_kit::{
+        CopyableCodeChipModel, DualRangeSliderModel, JsonTreeInspectorModel, JsonTreeNode,
+        JsonValueKind, LinkButtonModel, LinkTargetKind, RangeThumb, TransferItem,
+        TransferListModel, TransferSide, validate_safe_href,
+    };
+
+    // CopyableCodeChip: masked display, reveal, copy, disabled guard.
+    let mut chip = CopyableCodeChipModel::new(88, "Token\x1b[31m", "tok-123\x07").with_masked(true);
+    assert_eq!(chip.label(), "Token");
+    assert_eq!(chip.raw_value(), "tok-123");
+    assert_eq!(chip.display_value(), "********");
+    chip.toggle_reveal();
+    assert_eq!(chip.display_value(), "tok-123");
+    assert!(chip.mark_copied());
+    assert!(chip.is_copied());
+    let mut chip_dis = chip.with_disabled(true);
+    chip_dis.reset_copied();
+    assert!(!chip_dis.mark_copied());
+
+    // DualRangeSlider: normalize min/max & low/high, non-crossing step, u128 ratio safety.
+    let mut slider = DualRangeSliderModel::new(89, "Band", 100, 0, 80, 20, 15).with_unit("Lc");
+    assert_eq!(slider.low(), 20);
+    assert_eq!(slider.high(), 80);
+    assert_eq!(slider.low_ratio_bps(), 2_000);
+    assert_eq!(slider.high_ratio_bps(), 8_000);
+    slider.set_active_thumb(RangeThumb::Low);
+    assert!(slider.step_active(true));
+    assert_eq!(slider.low(), 35);
+    slider.set_range(90, 90);
+    assert!(!slider.step_active(true));
+    let wide = DualRangeSliderModel::new(90, "Wide", i64::MIN, i64::MAX, i64::MIN, i64::MAX, 1);
+    assert_eq!(wide.low_ratio_bps(), 0);
+    assert_eq!(wide.high_ratio_bps(), 10_000);
+
+    // LinkButton: allowlist scheme validation, fail-closed disable on unsafe href.
+    assert_eq!(validate_safe_href("javascript:alert(1)"), None);
+    assert_eq!(validate_safe_href("//evil.example/x"), None);
+    assert_eq!(
+        validate_safe_href("https://sharbh.dev/docs"),
+        Some("https://sharbh.dev/docs".to_owned())
+    );
+    assert_eq!(validate_safe_href("/local"), Some("/local".to_owned()));
+    let mut bad = LinkButtonModel::new(91, "Bad", "javascript:void(0)", LinkTargetKind::External);
+    assert!(!bad.is_valid());
+    assert!(bad.is_disabled());
+    assert_eq!(bad.activate(), None);
+    let mut good =
+        LinkButtonModel::new(92, "Docs", "https://sharbh.dev/docs", LinkTargetKind::Docs);
+    assert_eq!(good.activate(), Some("https://sharbh.dev/docs"));
+    assert!(good.is_visited());
+
+    // JsonTreeInspector: cycle-safe parent walk, expand/collapse toggle.
+    let mut tree = JsonTreeInspectorModel::new(
+        93,
+        "Cfg",
+        vec![
+            JsonTreeNode::container(1, None, 0, "root", JsonValueKind::Object, true),
+            JsonTreeNode::leaf(2, Some(0), 1, "ok", JsonValueKind::Bool, "true"),
+            JsonTreeNode::leaf(3, Some(2), 1, "self_cycle", JsonValueKind::Null, "null"),
+            JsonTreeNode::leaf(4, Some(4), 1, "bad_parent", JsonValueKind::Null, "null"),
+        ],
+    );
+    assert_eq!(tree.visible_indices(), vec![0, 1]);
+    assert!(tree.toggle_active());
+    assert_eq!(tree.visible_indices(), vec![0]);
+
+    // TransferList: ID deduplication, shuttle transfer, disabled guard.
+    let mut list = TransferListModel::new(
+        94,
+        "Caps",
+        vec![
+            TransferItem::new(1, "a"),
+            TransferItem::new(1, "dup"),
+            TransferItem::new(2, "b"),
+        ],
+        vec![TransferItem::new(2, "cross_dup"), TransferItem::new(3, "c")],
+    );
+    assert_eq!(list.available().len(), 2);
+    assert_eq!(list.selected().len(), 1);
+    assert_eq!(list.transfer_active(), Some(1));
+    assert_eq!(list.available().len(), 1);
+    assert_eq!(list.selected().len(), 2);
+    list.set_active_side(TransferSide::Selected);
+    assert_eq!(list.transfer_active(), Some(1));
+    let mut dis = list.with_disabled(true);
+    assert_eq!(dis.transfer_active(), None);
+}

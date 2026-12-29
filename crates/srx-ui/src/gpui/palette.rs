@@ -2093,6 +2093,23 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let band = srx_kit::DualRangeSliderModel::new(
+                            54,
+                            "Contrast Band",
+                            0,
+                            100,
+                            45,
+                            90,
+                            5,
+                        )
+                        .with_unit("Lc");
+                        crate::gpui::widgets::render_dual_range_slider_div(
+                            "appearance-contrast-band",
+                            &band,
+                            &ctrl_style,
+                        )
+                    }))
                     .into_any_element()
             }
             SettingsSection::Pairing => {
@@ -2379,6 +2396,20 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let chip = srx_kit::CopyableCodeChipModel::new(
+                            53,
+                            "Pairing Token",
+                            "srx-pair-9f4a21",
+                        )
+                        .with_masked(true)
+                        .with_disabled(kiosk);
+                        crate::gpui::widgets::render_copyable_code_chip_div(
+                            "pairing-token-chip",
+                            &chip,
+                            &ctrl_style,
+                        )
+                    }))
                     .when(!kiosk, |el| {
                         el.child(
                             div()
@@ -2519,6 +2550,24 @@ pub fn render_settings(
                         crate::gpui::widgets::render_tag_input_div(
                             "plugins-capability-tags",
                             &tags,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let shuttle = srx_kit::TransferListModel::new(
+                            57,
+                            "Capability Shuttle",
+                            vec![
+                                srx_kit::TransferItem::new(1, "fs.write"),
+                                srx_kit::TransferItem::new(2, "net.local"),
+                            ],
+                            vec![srx_kit::TransferItem::new(3, "fs.read")],
+                        )
+                        .with_disabled(kiosk);
+                        crate::gpui::widgets::render_transfer_list_div(
+                            "plugins-capability-shuttle",
+                            &shuttle,
+                            4,
                             &ctrl_style,
                         )
                     }))
@@ -2940,6 +2989,19 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let link = srx_kit::LinkButtonModel::new(
+                            55,
+                            "Trust Policy Docs",
+                            "https://sharbh.dev/docs/trust",
+                            srx_kit::LinkTargetKind::Docs,
+                        );
+                        crate::gpui::widgets::render_link_button_div(
+                            "trust-docs-link",
+                            &link,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(locales)
                     .into_any_element()
             }
@@ -3061,6 +3123,44 @@ pub fn render_settings(
                     crate::gpui::widgets::render_file_drop_zone_div(
                         "import-vscode-drop",
                         &zone,
+                        4,
+                        &ctrl_style,
+                    )
+                }));
+                col = col.child(div().text_xs().min_w_0().w_full().child({
+                    let tree = srx_kit::JsonTreeInspectorModel::new(
+                        56,
+                        "Imported Settings Preview",
+                        vec![
+                            srx_kit::JsonTreeNode::container(
+                                1,
+                                None,
+                                0,
+                                "editor",
+                                srx_kit::JsonValueKind::Object,
+                                true,
+                            ),
+                            srx_kit::JsonTreeNode::leaf(
+                                2,
+                                Some(0),
+                                1,
+                                "tabSize",
+                                srx_kit::JsonValueKind::Number,
+                                "4",
+                            ),
+                            srx_kit::JsonTreeNode::leaf(
+                                3,
+                                Some(0),
+                                1,
+                                "wordWrap",
+                                srx_kit::JsonValueKind::String,
+                                "on",
+                            ),
+                        ],
+                    );
+                    crate::gpui::widgets::render_json_tree_inspector_div(
+                        "import-vscode-json-tree",
+                        &tree,
                         4,
                         &ctrl_style,
                     )

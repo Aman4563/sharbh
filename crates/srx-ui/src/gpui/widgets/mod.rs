@@ -10,6 +10,7 @@ pub mod catalog_batch7;
 pub mod catalog_batch8;
 pub mod catalog_batch9;
 pub mod catalog_batch10;
+pub mod catalog_batch11;
 pub mod composites;
 pub mod controls;
 pub mod input;
@@ -63,6 +64,11 @@ pub use catalog_batch10::{
     render_collapsible_section, render_collapsible_section_div, render_command_bar,
     render_command_bar_div, render_meter_gauge, render_meter_gauge_div, render_tag_input,
     render_tag_input_div, render_timeline_feed, render_timeline_feed_div,
+};
+pub use catalog_batch11::{
+    render_copyable_code_chip, render_copyable_code_chip_div, render_dual_range_slider,
+    render_dual_range_slider_div, render_json_tree_inspector, render_json_tree_inspector_div,
+    render_link_button, render_link_button_div, render_transfer_list, render_transfer_list_div,
 };
 pub use composites::{
     render_select, render_status_toast_bar, render_theme_picker, render_theme_picker_div,

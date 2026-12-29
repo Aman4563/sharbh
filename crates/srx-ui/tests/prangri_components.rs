@@ -558,4 +558,42 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
         )],
     );
     let _ = render_timeline_feed("test-feed", &feed, 4, &style);
+
+    use srx_kit::{
+        CopyableCodeChipModel, DualRangeSliderModel, JsonTreeInspectorModel, JsonTreeNode,
+        JsonValueKind, LinkButtonModel, LinkTargetKind, TransferItem, TransferListModel,
+    };
+    use srx_ui::gpui::widgets::{
+        render_copyable_code_chip, render_dual_range_slider, render_json_tree_inspector,
+        render_link_button, render_transfer_list,
+    };
+
+    let chip = CopyableCodeChipModel::new(57, "Token", "tok-1").with_masked(true);
+    let _ = render_copyable_code_chip("test-chip", &chip, &style);
+
+    let slider = DualRangeSliderModel::new(58, "Band", 0, 100, 20, 80, 5).with_unit("Lc");
+    let _ = render_dual_range_slider("test-slider", &slider, &style);
+
+    let link = LinkButtonModel::new(59, "Docs", "https://sharbh.dev/docs", LinkTargetKind::Docs);
+    let _ = render_link_button("test-link", &link, &style);
+    let bad_link = LinkButtonModel::new(60, "Bad", "javascript:alert(1)", LinkTargetKind::External);
+    let _ = render_link_button("test-link-bad", &bad_link, &style);
+
+    let tree = JsonTreeInspectorModel::new(
+        61,
+        "Cfg",
+        vec![
+            JsonTreeNode::container(1, None, 0, "root", JsonValueKind::Object, true),
+            JsonTreeNode::leaf(2, Some(0), 1, "k", JsonValueKind::String, "v"),
+        ],
+    );
+    let _ = render_json_tree_inspector("test-json-tree", &tree, 4, &style);
+
+    let shuttle = TransferListModel::new(
+        62,
+        "Caps",
+        vec![TransferItem::new(1, "a")],
+        vec![TransferItem::new(2, "b")],
+    );
+    let _ = render_transfer_list("test-transfer", &shuttle, 4, &style);
 }
