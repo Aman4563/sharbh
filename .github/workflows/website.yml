@@ -426,8 +426,8 @@ jobs:
           set -euo pipefail
           base="https://sharbh.dev"
           synced=0
-          for attempt in 1 2 3 4 5 6; do
-            manifest=$(curl -fsSL "${base}/build-manifest.json" || true)
+          for attempt in $(seq 1 18); do
+            manifest=$(curl -fsSL -H "Cache-Control: no-cache" --retry 5 --retry-delay 2 --retry-all-errors "${base}/build-manifest.json?t=${GITHUB_SHA}-${attempt}" || true)
             if echo "$manifest" | grep -q "\"git_sha\": \"${GITHUB_SHA}\"" \
               && echo "$manifest" | grep -q '"schema_version": 2' \
               && echo "$manifest" | grep -q '"pillar": "sharbh"'; then

@@ -1105,6 +1105,34 @@ const ACT1_PROOF_ANCHORS: &[Act1ProofAnchor] = &[
         boundary: "Ships M1 immutable SHA-256 CSS, dynamic scan, and manifest v2 (0354138f3), closes verified v1.0.0 GA graduation tasks completing 61/61 backlog (c3daa7ad6), and hardens srxd trust/IdLog/frame/ApprovalLedger, JSON/EBNF bounds, ADR-0034 Unicode across 7 crates, Web CSP/PNG IHDR, TUI hot-exit/ANSI, TUF CRL prefix/clock, SDLC receipt idempotency, and DTN spool zeroization/7-day TTL (8c9d1c32a..9ada35589).",
         local_cmd: "cargo test --manifest-path tools/srx-site/Cargo.toml --lib",
     },
+    Act1ProofAnchor {
+        title: "Wave 109 (1,117 Dossiers), pn-web Zero-JS Components, 108-Game Quartet, & Track A Liveness",
+        commit_ref: "bda21ca8b",
+        anchor_rel: "tools/srx-site/Cargo.toml",
+        boundary: "Adds Wave 109 CNCF patching, GSLB, OLM v1, and cloud-provider dossiers lifting catalog from 1,109 to 1,117 (bda21ca8b), sources srx-site zero-JS components from Prangri UI pn-web (23c9c7673), promotes Track A assurance doc and liveness gate (0e6095bf5), marks 20 completed epics done (48344ce35), removes legacy hero-grid SVGs (27975300c), and bumps Mandrh submodule for K30 SMMUv3 Stage-1 CD and GERROR SPI 109 recovery (8c8933a1d) completing 108-game Defend quartet parity.",
+        local_cmd: "cargo xtask docs check",
+    },
+    Act1ProofAnchor {
+        title: "bailingmoe/bailingmoe2 GGUF, Live 6-Surface Protocol Rendering, Team Spaces/Browser RPCs, & FF-003",
+        commit_ref: "9774d789b",
+        anchor_rel: "crates/srx-llm/src/gguf_engine.rs",
+        boundary: "Adds native pure-Rust bailingmoe and bailingmoe2 GGUF support (9774d789b), completes live 6-surface protocol rendering across TUI, GPUI, TV, Mobile, and specs/proto (fc6392bf1), wires ADR-0036 Team Spaces and ADR-0037 Browser Takeover RPCs (c3cb5f7c1, 964f477ef), enforces Orca foreign-run checks with TUI /runs and Android controls (32b8ddac8), and adds redacted 0600 FF-003 forward leases with CLI list/revoke (7d0032eb1, 0614794f6).",
+        local_cmd: "cargo test -p srx-llm --lib",
+    },
+    Act1ProofAnchor {
+        title: "M3b Batch 5 Parity, Interactive Settings Wave 1, Wave 5T Editor, Snippets/Layouts, & Foundry Math",
+        commit_ref: "602854c00",
+        anchor_rel: "crates/srx-tui/src/render.rs",
+        boundary: "Wires M3b Batch 5 Prangri widget presenters across TUI, Web, and Mobile (602854c00, c2c7a52e8, 4437ccf8b), interactive Prangri Settings Wave 1 and vault settings editor across all six surfaces (eefea65b3, acf1e6d6e), Wave 5T arithmetic/unwrap/sort/trim/pop-cursor editor commands (efd44fec0, 059bd7b43), Zed snippet Tab-trigger expansion and named workspace layouts (1808792d4, 5abd38f55), Foundry Latin math operators (b698d5a6f), and Wave 21 OpenCode live srxd E2E (e5c0e9578).",
+        local_cmd: "cargo test -p srx-tui --lib",
+    },
+    Act1ProofAnchor {
+        title: "ADR-0034 Guards, DEK/X-Wing Hardening, DTN Drop Zeroization, & Remote/CLI/MCP Security",
+        commit_ref: "36999e104",
+        anchor_rel: "crates/srx-mobile/src/companion.rs",
+        boundary: "Closes remaining ADR-0034 invisible-format guard gaps (36999e104), hardens v1/v2 DEK zero-key and X-Wing encapsulation guards (43a7bf589), implements Drop zeroization on MobileDtnSpoolQueue and ProximityDtnSpool (3ac005c21, 9c3aa3508), eliminates remote state-file TOCTOU/FIFO bypasses (bb3d9d749), and hardens srx init, MCP binary pinning, relay URLs, update signer, safe_href/Vec3/Mat4, and outliner/TUI/web parsers (026dbc40e..c1f336ab0).",
+        local_cmd: "cargo test -p srx-mobile --lib",
+    },
 ];
 
 /// Renders the `0 B JS` build-verified Act-1 capability proofs section.
@@ -1151,7 +1179,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("render_act1_proofs_section failed: {e}"));
         assert!(!html.to_ascii_lowercase().contains("<script"));
         assert!(!html.contains("style=\""));
-        assert_eq!(ACT1_PROOF_ANCHORS.len(), 156);
+        assert_eq!(ACT1_PROOF_ANCHORS.len(), 160);
         for needle in [
             "import orca",
             "pqc_strict_tls",
@@ -1333,6 +1361,14 @@ mod tests {
             "dots1",
             "61/61",
             "manifest v2",
+            "1,117",
+            "pn-web",
+            "K30",
+            "bailingmoe",
+            "FF-003",
+            "Batch 5",
+            "Wave 5T",
+            "e5c0e9578",
         ] {
             assert!(html.contains(needle), "missing '{needle}' in proofs HTML");
         }
