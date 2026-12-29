@@ -15,6 +15,7 @@ mod diag;
 mod doctor;
 mod drill;
 mod drill_card;
+mod eval;
 mod frontier_cli;
 mod gateway;
 mod hub;
@@ -34,7 +35,9 @@ mod plugin;
 mod proximity;
 mod ptc;
 mod ref_export;
+mod replay;
 mod report;
+mod review;
 mod roam_cli;
 mod scan;
 mod spaces;
@@ -811,6 +814,21 @@ enum HostCommands {
     Frontier {
         #[command(subcommand)]
         action: Box<frontier_cli::FrontierAction>,
+    },
+    /// Inspect change reviews, semantic conflicts, and verification receipts.
+    Review {
+        #[command(subcommand)]
+        action: Box<review::ReviewAction>,
+    },
+    /// Run and compare deterministic replay evaluation suites.
+    Eval {
+        #[command(subcommand)]
+        action: Box<eval::EvalAction>,
+    },
+    /// Verify offline replay tapes and inspect recorded session turns.
+    Replay {
+        #[command(subcommand)]
+        action: Box<replay::ReplayAction>,
     },
     /// Native IDE DX commands (`status`, `import-vscode`, `tasks`, `settings`, `keybindings`, `profiles`, `trust`, `i18n`).
     Ide {
@@ -2669,6 +2687,21 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             HostCommands::Frontier { action } => {
                 let use_json = cli.output_format.eq_ignore_ascii_case("json");
                 frontier_cli::cmd_frontier(*action, use_json)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            HostCommands::Review { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                review::cmd_review(*action, use_json)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            HostCommands::Eval { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                eval::cmd_eval(*action, use_json)?;
+                Ok(ExitCode::SUCCESS)
+            }
+            HostCommands::Replay { action } => {
+                let use_json = cli.output_format.eq_ignore_ascii_case("json");
+                replay::cmd_replay(*action, use_json)?;
                 Ok(ExitCode::SUCCESS)
             }
             HostCommands::Ide { action } => {
@@ -4530,6 +4563,9 @@ fn cmd_doctor(
         report.os,
         report.arch
     );
+    for line in doctor::format_plain_english_status(&report) {
+        println!("{line}");
+    }
     println!("  backend:            {}", report.backend_id);
     println!("  recommended_tier:   {:?}", report.recommended_tier);
     println!("  egress_enforcement: {:?}", report.egress_enforcement);

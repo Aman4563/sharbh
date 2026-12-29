@@ -67,8 +67,24 @@ pub struct RedactedDoctorBundle {
     pub plugin_active_count: usize,
     pub state_dir_sha256: String,
     pub workspace_sha256: String,
+    pub sandbox: String,
+    pub secrets_vault: String,
+    pub ui_renderer: String,
+    pub sync_mode: srx_proto::SyncModeKind,
+    pub certification: srx_sandbox::CertificationBadge,
     pub receipt_ids: Vec<String>,
     pub error_classes: Vec<String>,
+}
+
+/// Formats the four plain-English doctor status lines plus certification badge (`ADR-0040`).
+pub fn format_plain_english_status(report: &srx_sandbox::DoctorReport) -> [String; 5] {
+    [
+        format!("  sandbox:            {}", report.sandbox),
+        format!("  secrets_vault:      {}", report.secrets_vault),
+        format!("  ui_renderer:        {}", report.ui_renderer),
+        format!("  sync_mode:          {}", report.sync_mode.as_str()),
+        format!("  certification:      {:?}", report.certification),
+    ]
 }
 
 fn sanitize_token(raw: &str) -> String {
@@ -157,6 +173,11 @@ pub fn cmd_doctor_bundle(
         plugin_active_count: plugin_summary.active,
         state_dir_sha256: sha256_hex_lower(state_dir.to_string_lossy().as_bytes()),
         workspace_sha256: cwd_hash,
+        sandbox: report.sandbox.clone(),
+        secrets_vault: report.secrets_vault.clone(),
+        ui_renderer: report.ui_renderer.clone(),
+        sync_mode: report.sync_mode,
+        certification: report.certification,
         receipt_ids,
         error_classes,
     };

@@ -72,6 +72,9 @@ fn print_help() {
     println!(
         "Note: opens the native GPUI window by default when built with --features gpui-native."
     );
+    println!(
+        "Note: connects to srxd via --state-dir <path> (client.sock); external peer UI clients use the same srx-proto IPC endpoint."
+    );
 }
 
 fn resolve_fidelity_and_backdrop(
