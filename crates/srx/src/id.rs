@@ -17,14 +17,15 @@ use srx_proto::{
     CMD_ID_FEDERATION_BIND, CMD_ID_FEDERATION_LIST, CMD_ID_FEDERATION_REVOKE, CMD_ID_INIT,
     CMD_ID_LINK_TV, CMD_ID_POLICY_APPLY, CMD_ID_PROFILE_LIST, CMD_ID_RECOVERY_EXPORT,
     CMD_ID_RECOVERY_ROTATE, CMD_ID_STATUS, CMD_ID_UNLINK, CMD_ID_VAULT_PURGE_CHUNK,
-    CMD_ID_VAULT_SYNC, FederatedAttestationRecord, IDENTITY_ENVELOPE_VER_V2_XWING, IdDeviceAddReq,
-    IdDeviceAddResp, IdDeviceListResp, IdDeviceRevokeReq, IdDeviceRevokeResp, IdFederationBindReq,
-    IdFederationBindResp, IdFederationListResp, IdFederationRevokeReq, IdFederationRevokeResp,
-    IdInitReq, IdInitResp, IdLinkTvReq, IdLinkTvResp, IdLogKind, IdProfileListResp,
-    IdRecoveryExportResp, IdRecoveryRotateReq, IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp,
-    IdVaultPurgeChunkReq, IdVaultPurgeChunkResp, IdVaultSyncReq, IdVaultSyncResp,
-    IdentityFailureCode, IdentityProfileSummary, PolicyVaultApplyReq, PolicyVaultApplyResp,
-    SignerRole, SocketPlane, SurfaceKind, VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultId,
+    CMD_ID_VAULT_SYNC, FederatedAttestationRecord, IDENTITY_ENVELOPE_VER_V1,
+    IDENTITY_ENVELOPE_VER_V2_XWING, IdDeviceAddReq, IdDeviceAddResp, IdDeviceListResp,
+    IdDeviceRevokeReq, IdDeviceRevokeResp, IdFederationBindReq, IdFederationBindResp,
+    IdFederationListResp, IdFederationRevokeReq, IdFederationRevokeResp, IdInitReq, IdInitResp,
+    IdLinkTvReq, IdLinkTvResp, IdLogKind, IdProfileListResp, IdRecoveryExportResp,
+    IdRecoveryRotateReq, IdRecoveryRotateResp, IdStatusResp, IdUnlinkResp, IdVaultPurgeChunkReq,
+    IdVaultPurgeChunkResp, IdVaultSyncReq, IdVaultSyncResp, IdentityFailureCode,
+    IdentityProfileSummary, PolicyVaultApplyReq, PolicyVaultApplyResp, SignerRole, SocketPlane,
+    SurfaceKind, VAULT_MASK_ALL_V020, VAULT_MASK_DISPLAY, VaultId,
 };
 use srx_store::{
     FederatedBindingRow, IdentityRootRow, IdentityStore, resolve_profile_state_dir,
@@ -582,14 +583,22 @@ fn validate_rotation_providers(providers: &[String]) -> Result<(), String> {
         ));
     }
     for p in providers {
+        if contains_sensitive_key_marker(p) {
+            return Err(ste_err(
+                "Invalid secret provider name",
+                "The provider name contains sensitive key or recovery kit material",
+                "Use a plain provider name without key or recovery kit text",
+            ));
+        }
         if p.is_empty()
             || p.len() > MAX_PROVIDER_NAME_BYTES
+            || p.contains('`')
             || p.chars()
                 .any(|c| c.is_whitespace() || is_unsafe_identity_char(c))
         {
             return Err(ste_err(
                 "Invalid secret provider name",
-                "Provider names must be 1..=64 bytes without whitespace, control, or BiDi characters",
+                "Provider names must be 1..=64 bytes without whitespace, backticks, control, or BiDi characters",
                 "Pass clean --provider names",
             ));
         }
@@ -1593,11 +1602,13 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                 } else {
                     1
                 });
-                if min_envelope_ver == 0 {
+                if !(IDENTITY_ENVELOPE_VER_V1..=IDENTITY_ENVELOPE_VER_V2_XWING)
+                    .contains(&min_envelope_ver)
+                {
                     return Err(ste_err(
                         "Invalid min_envelope_ver",
-                        "min_envelope_ver must be greater than zero",
-                        "Pass --min-envelope-ver with a positive integer",
+                        "min_envelope_ver must be 1 or 2",
+                        "Pass --min-envelope-ver 1 or --min-envelope-ver 2",
                     ));
                 }
                 let pqc_xwing_required = min_envelope_ver >= IDENTITY_ENVELOPE_VER_V2_XWING;
@@ -2217,11 +2228,13 @@ pub fn cmd_id(action: IdAction, default_dir: PathBuf) -> Result<(), String> {
                     "Pass --vault 0, 1, 2, 3, or 4",
                 ));
             }
-            if min_envelope_ver == Some(0) {
+            if let Some(v) = min_envelope_ver
+                && !(IDENTITY_ENVELOPE_VER_V1..=IDENTITY_ENVELOPE_VER_V2_XWING).contains(&v)
+            {
                 return Err(ste_err(
                     "Invalid min_envelope_ver",
-                    "min_envelope_ver must be greater than zero",
-                    "Pass --min-envelope-ver with a positive integer",
+                    "min_envelope_ver must be 1 or 2",
+                    "Pass --min-envelope-ver 1 or --min-envelope-ver 2",
                 ));
             }
             if pqc && matches!(min_envelope_ver, Some(v) if v < IDENTITY_ENVELOPE_VER_V2_XWING) {
@@ -3339,6 +3352,10 @@ mod tests {
             "bad\x1b[31m",
             "bad\u{202E}name",
             "bad\u{E0061}tag",
+            "srx-rk1-secret",
+            "srx-pqc-sk1:deadbeef",
+            "S\u{200B}RX-PQC-WRAP1:abc",
+            "open`ai",
         ] {
             assert!(
                 validate_rotation_providers(&[bad.to_owned()]).is_err(),

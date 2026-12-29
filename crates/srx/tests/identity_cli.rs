@@ -1619,6 +1619,37 @@ fn identity_cli_offline_post_init_commands_fail_closed_and_guard_idlog_and_docto
             "--state-dir",
             sdir,
         ],
+        vec![
+            "id",
+            "recovery",
+            "rotate",
+            "--offline",
+            "--state-dir",
+            sdir,
+            "--generate-kit",
+            "--min-envelope-ver",
+            "3",
+        ],
+        vec![
+            "id",
+            "recovery",
+            "rotate",
+            "--offline",
+            "--state-dir",
+            sdir,
+            "--generate-kit",
+            "--provider",
+            "srx-pqc-sk1:deadbeef",
+        ],
+        vec![
+            "id",
+            "sync",
+            "--offline",
+            "--state-dir",
+            sdir,
+            "--min-envelope-ver",
+            "3",
+        ],
     ] {
         let out = Command::new(SRX_BIN).args(bad_args).output()?;
         assert!(!out.status.success(), "expected IdLog guard rejection");
