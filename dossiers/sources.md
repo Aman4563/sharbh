@@ -321,6 +321,8 @@ Map alternate, renamed, sub-repo, and grouped entries to canonical Sharbh dossie
 | `brancz/kube-rbac-proxy` | [kube-rbac-proxy](./kube-rbac-proxy/README.md) | Transferred to `kube-rbac-proxy/kube-rbac-proxy` (verified 2026-12-29) |
 | `soundcloud/ipmi_exporter` | [ipmi-exporter](./ipmi-exporter/README.md) | Transferred to `prometheus-community/ipmi_exporter` (verified 2026-12-29) |
 | `RobustPerception/PushProx` | [pushprox](./pushprox/README.md) | Transferred to `prometheus-community/PushProx` (verified 2026-12-29) |
+| `digitalocean/bind_exporter` | [bind-exporter](./bind-exporter/README.md) | Transferred to `prometheus-community/bind_exporter` (verified 2026-12-29) |
+| `frodenas/stackdriver_exporter` | [stackdriver-exporter](./stackdriver-exporter/README.md) | Transferred to `prometheus-community/stackdriver_exporter` (verified 2026-12-29) |
 
 ---
 

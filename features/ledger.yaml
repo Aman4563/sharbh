@@ -492,6 +492,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: apache-exporter
+    name: Apache Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE verified)"
+    dossier_path: dossiers/apache-exporter/README.md
+    local_checkout: null
+    upstream_repo: Lusitaniae/apache_exporter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: apiserver-network-proxy
     name: APIServer Network Proxy
     track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
@@ -1173,6 +1185,18 @@ sources:
     local_checkout: null
     upstream_repo: null
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: bind-exporter
+    name: BIND Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/bind-exporter/README.md
+    local_checkout: null
+    upstream_repo: prometheus-community/bind_exporter
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -2421,6 +2445,18 @@ sources:
     local_checkout: null
     upstream_repo: hashicorp/consul
     poll_tier: none
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: consul-exporter
+    name: Consul Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/consul-exporter/README.md
+    local_checkout: null
+    upstream_repo: prometheus/consul_exporter
+    poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
@@ -3728,6 +3764,18 @@ sources:
     dossier_path: dossiers/external-dns/README.md
     local_checkout: null
     upstream_repo: kubernetes-sigs/external-dns
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
+  - slug: external-health-monitor
+    name: CSI External Health Monitor
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/external-health-monitor/README.md
+    local_checkout: null
+    upstream_repo: kubernetes-csi/external-health-monitor
     poll_tier: tier4-interop
     last_checked_ref: null
     last_release_tag: null
@@ -9732,6 +9780,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: prom-label-proxy
+    name: prom-label-proxy
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/prom-label-proxy/README.md
+    local_checkout: null
+    upstream_repo: prometheus-community/prom-label-proxy
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: prometheus
     name: Prometheus
     track: "Section 9. Observability, Tracing, Evals & MCP/LLM Gateways (Domain A)"
@@ -10560,6 +10620,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: null
+  - slug: script-exporter
+    name: Script Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, MIT (LICENSE verified)"
+    dossier_path: dossiers/script-exporter/README.md
+    local_checkout: null
+    upstream_repo: ricoberger/script_exporter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: sculptor
     name: Sculptor
     track: Section 2. Multi-Agent Orchestrators & Worktree Control Planes
@@ -11148,6 +11220,18 @@ sources:
     last_checked_ref: null
     last_release_tag: null
     last_polled_at: 2026-12-20
+  - slug: ssl-exporter
+    name: SSL Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/ssl-exporter/README.md
+    local_checkout: null
+    upstream_repo: ribbybibby/ssl_exporter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: sst
     name: SST
     track: "Section 12. CI/CD, Build, Monorepo & Release Automation (Domain D)"
@@ -11160,6 +11244,18 @@ sources:
     last_checked_ref: null
     last_release_tag: v4.17.2
     last_polled_at: 2026-12-20
+  - slug: stackdriver-exporter
+    name: Stackdriver Exporter
+    track: "Section 16B. CNCF, Kubernetes & Open-Source Cloud-Native Infrastructure Continuum"
+    verdict: Interop
+    license: "Open-source permissive, Apache-2.0 (LICENSE verified)"
+    dossier_path: dossiers/stackdriver-exporter/README.md
+    local_checkout: null
+    upstream_repo: prometheus-community/stackdriver_exporter
+    poll_tier: tier4-interop
+    last_checked_ref: null
+    last_release_tag: null
+    last_polled_at: null
   - slug: stagehand
     name: Stagehand (browserbase/stagehand)
     track: "Section 8C. Memory, QA/Browser, SRE & Evaluation Harnesses"
@@ -26481,6 +26577,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: d6f13c91ee53cad4
+  - id: FEAT-APACHE-EXPORTER-001
+    kind: feature
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: mod_status scraper (collector/)
+    summary: "Queries Apache HTTP Server's /server-status?auto endpoint and translates scoreboard, worker, CPU, and traffic counters into Prometheus metrics."
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: caaba451a9c573f8
+  - id: FEAT-APACHE-EXPORTER-002
+    kind: feature
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Custom request controls (--host_override, --custom_headers)"
+    summary: Allows scraping virtual hosts or authenticated internal status endpoints cleanly.
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 325d5fbc4f399460
+  - id: FEAT-APACHE-EXPORTER-003
+    kind: feature
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exporter toolkit listener (:9117)
+    summary: Supports listener TLS and BasicAuth via prometheus/exporter-toolkit/web.
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a00efe645ebdf2ae
+  - id: FEAT-APACHE-EXPORTER-004
+    kind: feature
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Proactive Go security releases (v1.1.1, v1.1.2)"
+    summary: "Rebuilt with Go 1.26.10, golang.org/x/net v0.62.0, golang.org/x/crypto v0.58.0, and golang.org/x/text v0.43.0 to resolve stdlib/dependency advisories."
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1d13d100d5ed5061
+  - id: FEAT-APACHE-EXPORTER-005
+    kind: feature
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Graceful shutdown (syscall handling)
+    summary: Listens for termination signals inside apache_exporter.go.
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ec6c03f95cdf68b8
+  - id: FEAT-APACHE-EXPORTER-006
+    kind: feature
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Tight backlog (4 open issues)
+    summary: Actively pushed through 2026-12-28.
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8e6c85d926fedc1e
+  - id: FEAT-APACHE-EXPORTER-007
+    kind: feature
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies MIT Apache Exporter strictly as an optional external web-server metrics Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 850efc7d6b94868f
+  - id: FEAT-APACHE-EXPORTER-008
+    kind: feature
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides a clean, responsive MIT Apache mod_status exporter (v1.1.3, 358 stars, 155 for..."
+    summary: "Provides a clean, responsive MIT Apache mod_status exporter (v1.1.3, 358 stars, 155 forks, 4 open issues) with proactive 2026 Go/x/net/x/crypto security rebuilds."
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L195
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bc88d5ba5877168a
   - id: FEAT-APISERVER-NETWORK-PROXY-001
     kind: feature
     source_slug: apiserver-network-proxy
@@ -43981,6 +44237,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: bfbe00605a2aa9d8
+  - id: FEAT-BIND-EXPORTER-001
+    kind: feature
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Dual stats-channel parser (bind/json/, bind/xml/)"
+    summary: "Scrapes BIND statistics channels over HTTP using XML v3 or JSON v1 (v0.7.0 PR #169); dropped legacy XML v2 in v0.8.0 (#171)."
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9a5db65bbddb6b2a
+  - id: FEAT-BIND-EXPORTER-002
+    kind: feature
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Selective stat groups (--bind.stats-groups)
+    summary: "Defaults to server,view and deprecated noisy task stats collection by default (v0.8.0 #200)."
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4ac36aba615be8a2
+  - id: FEAT-BIND-EXPORTER-003
+    kind: feature
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: DNS & RPZ telemetry
+    summary: "Exports resolver error labels (incl. REFUSED, v0.6.0 #125), boot time, query success, and rpz_rewrites (v0.8.0 #208)."
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 31e4e219300d3dd2
+  - id: FEAT-BIND-EXPORTER-004
+    kind: feature
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Optional PID-file process collector
+    summary: Registers collectors.NewProcessCollector when --bind.pid-file is set.
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7745d45416473e11
+  - id: FEAT-BIND-EXPORTER-005
+    kind: feature
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exporter toolkit listener (:9119)
+    summary: Supports TLS/BasicAuth and landing page links via prometheus/exporter-toolkit/web.
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c27c2fd20060a1b5
+  - id: FEAT-BIND-EXPORTER-006
+    kind: feature
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Maintenance cadence (go 1.26.0 vs. v0.8.0 tag)
+    summary: "Dependency commits pushed through 2026-12-17, while no release tag shipped since 2024-11-06."
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5b298c09928bb8f2
+  - id: FEAT-BIND-EXPORTER-007
+    kind: feature
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 BIND Exporter strictly as an optional external DNS telemetry Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 553977c3612c19b0
+  - id: FEAT-BIND-EXPORTER-008
+    kind: feature
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 BIND9 exporter (v0.8.0, 356 stars, 112 forks, 9 open iss..."
+    summary: "Offers the official Apache-2.0 BIND9 exporter (v0.8.0, 356 stars, 112 forks, 9 open issues) with root SECURITY.md, JSON v1 / XML v3 parsing, rpz_rewrites, and zero published adv..."
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c4309f9fa0d9d25c
   - id: FEAT-BIOME-001
     kind: feature
     source_slug: biome
@@ -76021,6 +76437,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 3221b5ea536f696c
+  - id: FEAT-CONSUL-EXPORTER-001
+    kind: feature
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Consul HTTP API collector (pkg/exporter/, hashicorp/consul/api v1.33.4)"
+    summary: "Scrapes cluster health, service catalogs, service metadata (v0.11.0), and member info (v0.12.0)."
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 39743a8999c96201
+  - id: FEAT-CONSUL-EXPORTER-002
+    kind: feature
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Agent-only mode (v0.11.0)
+    summary: Restricts scraping to the local Consul agent rather than querying cluster-wide catalog endpoints.
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: fdd51af43a0bd7cb
+  - id: FEAT-CONSUL-EXPORTER-003
+    kind: feature
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Health summary toggle (--consul.health-summary)
+    summary: Generates aggregate service health summaries alongside individual checks.
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8029eab3ad9768b3
+  - id: FEAT-CONSUL-EXPORTER-004
+    kind: feature
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Case-sensitive service fix (v0.12.1)
+    summary: Fixed duplicate service reporting when service names differ only by casing (#321).
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8ba3fe0ef4da2727
+  - id: FEAT-CONSUL-EXPORTER-005
+    kind: feature
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Distroless container (Dockerfile.distroless)
+    summary: Minimizes shipped runtime surface inside container deployments.
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 409cdf9a91d06504
+  - id: FEAT-CONSUL-EXPORTER-006
+    kind: feature
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Maintenance cadence (go 1.26.0 vs. v0.13.0 tag)
+    summary: "Automated/common dependency commits landed through 2026-12-17, while no new release tag shipped since 2024-11-06."
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bc0f0355bd675de1
+  - id: FEAT-CONSUL-EXPORTER-007
+    kind: feature
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Consul Exporter strictly as an optional external Consul telemetry Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 7add19b5f3e2a749
+  - id: FEAT-CONSUL-EXPORTER-008
+    kind: feature
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 Consul exporter (v0.13.0, 469 stars, 176 forks) with roo..."
+    summary: "Offers the official Apache-2.0 Consul exporter (v0.13.0, 469 stars, 176 forks) with root SECURITY.md, Dockerfile.distroless, agent-only mode, service metadata metrics, and zero ..."
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 936504af1ad1c322
   - id: FEAT-CONTAINER-USE-001
     kind: feature
     source_slug: container-use
@@ -108621,6 +109197,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 12a540f39be8cdae
+  - id: FEAT-EXTERNAL-HEALTH-MONITOR-001
+    kind: feature
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: CSI volume health RPC polling (pkg/controller)
+    summary: Calls ControllerListVolumeHealth and CSI volume health RPCs against the paired CSI driver over a Unix socket and patches abnormal volume conditions/events onto Kubernetes PVCs.
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c6b08a2fa6f5cbb3
+  - id: FEAT-EXTERNAL-HEALTH-MONITOR-002
+    kind: feature
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Alpha feature maturity
+    summary: Volume Health underwent a major update in Kubernetes 1.37 (v0.19.0) while remaining Alpha (first introduced in Kubernetes 1.19).
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e0caf8fafabb8c9b
+  - id: FEAT-EXTERNAL-HEALTH-MONITOR-003
+    kind: feature
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Tunable polling & worker queues
+    summary: "Separates --monitor-interval (1m), --list-volumes-interval (5m), --volume-list-add-interval (5m), --resync (10m), and --worker-threads (10)."
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b1b6a4ace7d772d0
+  - id: FEAT-EXTERNAL-HEALTH-MONITOR-004
+    kind: feature
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Standard CSI sidecar plumbing (csi-lib-utils v0.25.0, spec v1.13.0)"
+    summary: "Uses leader election, automaxprocs, structured JSON logging, and standard metrics endpoint registration."
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 789799102a5b3bc9
+  - id: FEAT-EXTERNAL-HEALTH-MONITOR-005
+    kind: feature
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Vendored dependency tree (vendor/)
+    summary: Pins Go dependencies cleanly including google.golang.org/grpc v1.83.2.
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c76fc472f0711ee8
+  - id: FEAT-EXTERNAL-HEALTH-MONITOR-006
+    kind: feature
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Near-zero open backlog (1 open issue)
+    summary: Steady quarterly release rhythm across 2025–2026.
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 951a6aa6b158a0cd
+  - id: FEAT-EXTERNAL-HEALTH-MONITOR-007
+    kind: feature
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 CSI External Health Monitor strictly as an optional external Kubernetes Alpha storage Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 95de2fb12a285798
+  - id: FEAT-EXTERNAL-HEALTH-MONITOR-008
+    kind: feature
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 CSI volume-health sidecar (v0.19.0, 69 stars, 63 forks, ..."
+    summary: "Offers the official Apache-2.0 CSI volume-health sidecar (v0.19.0, 69 stars, 63 forks, 1 open issue) updated for Kubernetes 1.37 with csi/spec v1.13.0, grpc v1.83.2, SECURITY_CO..."
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L194
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a3e5ae5c00e4a0c5
   - id: FEAT-EXTERNAL-PROVISIONER-001
     kind: feature
     source_slug: external-provisioner
@@ -254381,6 +255117,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 7b647fe8c7cb2176
+  - id: FEAT-PROM-LABEL-PROXY-001
+    kind: feature
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: AST-based PromQL label injection (injectproxy/)
+    summary: "Parses incoming PromQL expressions and injects a mandatory tenant label matcher before forwarding queries upstream to Prometheus, Thanos, or Cortex."
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L39
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 975453df70d5dc47
+  - id: FEAT-PROM-LABEL-PROXY-002
+    kind: feature
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Tenant extraction modes (-query-param, -header-name, -label-value)"
+    summary: "Extracts tenant identity from URL query params, trusted headers, or fixed values (mutually exclusive)."
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c5dc0d0afd35f20c
+  - id: FEAT-PROM-LABEL-PROXY-003
+    kind: feature
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Terminal and Multiplexer
+    title: "Anti-smuggling hardening (-query-param-only, v0.16.0)"
+    summary: "Extracts tenant labels strictly from URL query strings and rejects non-empty POST form values for that parameter, closing bypasses when paired with authorization proxies such as..."
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 92ec29675923d81e
+  - id: FEAT-PROM-LABEL-PROXY-004
+    kind: feature
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Upstream mTLS & timeout controls
+    summary: "Supports -upstream-ca-cert, -upstream-client-cert, -upstream-client-key, -upstream-server-name, and -http-timeout (v0.15.1 PR #419)."
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 0a369c66c378e503
+  - id: FEAT-PROM-LABEL-PROXY-005
+    kind: feature
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dangerous passthrough guardrails
+    summary: Explicitly names -unsafe-passthrough-paths and -insecure-skip-verify to make risky exemptions visible.
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b596d3c4408cf251
+  - id: FEAT-PROM-LABEL-PROXY-006
+    kind: feature
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Internal telemetry isolation
+    summary: Separates -internal-listen-address self-metrics from -insecure-listen-address tenant traffic.
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2a0b5ec7f4dab7b3
+  - id: FEAT-PROM-LABEL-PROXY-007
+    kind: feature
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core policy engine pure Rust (cedar-policy Foundation) and classifies Apache-2.0 prom-label-proxy strictly as an optional external multi-tenant Prometheus Inter...
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9640c01fc3144255
+  - id: FEAT-PROM-LABEL-PROXY-008
+    kind: feature
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Provides a crisp Apache-2.0 PromQL tenancy proxy (v0.16.2, 360 stars, 131 forks) with r..."
+    summary: "Provides a crisp Apache-2.0 PromQL tenancy proxy (v0.16.2, 360 stars, 131 forks) with root SECURITY.md, -query-param-only anti-smuggling (v0.16.0), -http-timeout, upstream mTLS,..."
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L195
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3d27ec304defc9bb
   - id: FEAT-PROMETHEUS-001
     kind: feature
     source_slug: prometheus
@@ -275441,6 +276337,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: e64fe06d0f36d5a9
+  - id: FEAT-SCRIPT-EXPORTER-001
+    kind: feature
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Script execution prober (cmd/, prober/, config/)"
+    summary: "Runs configured commands from scripts.yaml on scrape and exports exit status, duration, and parsed stdout metrics."
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L39
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e6050c10c401279b
+  - id: FEAT-SCRIPT-EXPORTER-002
+    kind: feature
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-format parsing (influxdata/telegraf v1.40.4, client_golang v1.25.0)"
+    summary: Supports Prometheus exposition output alongside Telegraf/Influx-style output parsing.
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L40
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 915ca27b0c439caa
+  - id: FEAT-SCRIPT-EXPORTER-003
+    kind: feature
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Target discovery handler (discovery/)
+    summary: Exposes discovery helpers (IPv6 host handling added in v3.3.2).
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L41
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: afe6920cbd5afd4f
+  - id: FEAT-SCRIPT-EXPORTER-004
+    kind: feature
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Kubernetes Helm packaging (charts/)
+    summary: "Publishes versioned Helm charts with topologySpreadConstraints support (v3.3.2 PR #272)."
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L42
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9e03dd783cf1a942
+  - id: FEAT-SCRIPT-EXPORTER-005
+    kind: feature
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Grafana Alloy example (script_exporter.alloy)
+    summary: Demonstrates pairing script probing with modern OpenTelemetry/Prometheus collectors.
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L43
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c6d08eee3eb07770
+  - id: FEAT-SCRIPT-EXPORTER-006
+    kind: feature
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Active 2026 maintenance (go 1.27.4, 0 open issues)"
+    summary: Frequent Dependabot bumps keeping Go and Alpine (3.24.2 in v3.3.1) current.
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L44
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8c405f559222963d
+  - id: FEAT-SCRIPT-EXPORTER-007
+    kind: feature
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust with sandboxed execution (srx-sandbox) and classifies MIT Script Exporter strictly as an optional external custom-probe Interop target (A...
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L45
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 46edd0d35119ad78
+  - id: FEAT-SCRIPT-EXPORTER-008
+    kind: feature
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a crisp, actively maintained MIT script exporter (v3.3.2, 465 stars, 92 forks, 0..."
+    summary: "Offers a crisp, actively maintained MIT script exporter (v3.3.2, 465 stars, 92 forks, 0 open issues) with Go 1.27.4, IPv6 discovery, Telegraf parsing, Helm charts, and Grafana A..."
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L196
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aba2c817b1588716
   - id: FEAT-SCULPTOR-001
     kind: feature
     source_slug: sculptor
@@ -289301,6 +290357,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: fd18726736225c39
+  - id: FEAT-SSL-EXPORTER-001
+    kind: feature
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Multi-target /probe pattern (ssl_exporter.go, prober/)"
+    summary: Accepts ?target=...&module=... queries (falling back to default_module) and returns per-target TLS certificate metrics via a fresh Prometheus registry.
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 3b950d705ffe95bc
+  - id: FEAT-SSL-EXPORTER-002
+    kind: feature
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Modular prober config (config/, examples/)"
+    summary: "Supports probing TLS endpoints, files, Kubernetes secrets (using FieldSelector for TLS secrets added in v2.4.0 PR #82), and other configured sources."
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: df7edfdcb681a2b6
+  - id: FEAT-SSL-EXPORTER-003
+    kind: feature
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Kubernetes secret filtering (v2.4.0)
+    summary: Restricts secret listings via field selectors to reduce memory and API overhead.
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1bc789d153ef1a13
+  - id: FEAT-SSL-EXPORTER-004
+    kind: feature
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Timeout bounding
+    summary: Mirrors Prometheus blackbox_exporter timeout parsing from X-Prometheus-Scrape-Timeout-Seconds.
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8136ad6012485628
+  - id: FEAT-SSL-EXPORTER-005
+    kind: feature
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Contrib dashboards (contrib/)
+    summary: Bundles example Grafana dashboards and Prometheus configs.
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 160110fb662c21ea
+  - id: FEAT-SSL-EXPORTER-006
+    kind: feature
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Aging 2024 dependency baseline
+    summary: "Pins golang.org/x/crypto v0.22.0, prometheus/common v0.53.0, and prometheus/client_golang v1.19.1 with no pushes after 2024-11-11."
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d71da0bb4c9a73fd
+  - id: FEAT-SSL-EXPORTER-007
+    kind: feature
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 SSL Exporter strictly as an optional external legacy certificate-probing Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6483aa4a774f88f1
+  - id: FEAT-SSL-EXPORTER-008
+    kind: feature
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers a clean Apache-2.0 multi-target TLS certificate exporter (v2.4.3, 599 stars, 103..."
+    summary: "Offers a clean Apache-2.0 multi-target TLS certificate exporter (v2.4.3, 599 stars, 103 forks) supporting remote endpoints, local certificate files, and Kubernetes TLS secrets w..."
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L197
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4fc2d9f52d0fea10
   - id: FEAT-SST-001
     kind: feature
     source_slug: sst
@@ -289681,6 +290897,166 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 0617b7a57f974cde
+  - id: FEAT-STACKDRIVER-EXPORTER-001
+    kind: feature
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "GCP Cloud Monitoring scraper (collectors/, config/)"
+    summary: Queries Google Cloud Monitoring APIs across repeatable --google.project-ids and --monitoring.metrics-prefixes (replacing deprecated comma-delimited flags from v0.17.0).
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L40
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: bbe1858b92cfc776
+  - id: FEAT-STACKDRIVER-EXPORTER-002
+    kind: feature
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Dynamic project refresh (v0.20.0)
+    summary: Opt-in --google.projects.filter-refresh-interval (#540) refreshes matching GCP projects without restarting the exporter.
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L41
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4140526ff98c8810
+  - id: FEAT-STACKDRIVER-EXPORTER-003
+    kind: feature
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Custom universe domains (v0.19.0)
+    summary: "--google.universe-domain (#430) supports non-default Google Cloud universes."
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L42
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e2efa92549b2d0a0
+  - id: FEAT-STACKDRIVER-EXPORTER-004
+    kind: feature
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Selective ?collect scraping (v0.18.0)
+    summary: "Supports granular prefixes, aggregate deltas (delta/), and descriptor caching (#387, #389)."
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L43
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 37acf05bbf2ef0f5
+  - id: FEAT-STACKDRIVER-EXPORTER-005
+    kind: feature
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Container CA trust-store hardening (v0.20.0)
+    summary: Updated container CA certificates to distrust emSign / eMudhra root CAs.
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L44
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 37e2b7d72a5e8655
+  - id: FEAT-STACKDRIVER-EXPORTER-006
+    kind: feature
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Retry HTTP transport (PuerkitoBio/rehttp v1.4.0)
+    summary: Smooths transient GCP API failures during metric pulls.
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L45
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d4ffce3d9a3fd7d1
+  - id: FEAT-STACKDRIVER-EXPORTER-007
+    kind: feature
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Why Sharbh uses it as Interop
+    summary: Sharbh keeps its core runtime pure Rust and classifies Apache-2.0 Stackdriver Exporter strictly as an optional external GCP observability Interop target (ADR-0008).
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L46
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 25416d1a6e712b91
+  - id: FEAT-STACKDRIVER-EXPORTER-008
+    kind: feature
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Offers the official Apache-2.0 GCP Monitoring exporter (v0.20.0, 299 stars, 121 forks) ..."
+    summary: "Offers the official Apache-2.0 GCP Monitoring exporter (v0.20.0, 299 stars, 121 forks) with root SECURITY.md, emSign/eMudhra CA removal, dynamic project filter refresh, universe..."
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L196
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e941e41ab34b810d
   - id: FEAT-STAGEHAND-001
     kind: feature
     source_slug: stagehand
@@ -342441,6 +343817,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 6c554247478bbe04
+  - id: PAIN-APACHE-EXPORTER-001
+    kind: pain-point
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Apache mod_status sidecar vs. native metrics
+    summary: "Requires zero Apache C-module forks, at the cost of a small Go sidecar and basic mod_status metric depth."
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L102
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 943ac4699c469d32
+  - id: PAIN-APACHE-EXPORTER-002
+    kind: pain-point
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Single-maintainer risk
+    summary: "Lives under an individual GitHub namespace (Lusitaniae) rather than a CNCF/Prometheus org, though maintenance stayed active through 2026-12-28."
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aa669150f46d4597
+  - id: PAIN-APACHE-EXPORTER-003
+    kind: pain-point
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 2a153053eca1d21b
+  - id: PAIN-APACHE-EXPORTER-004
+    kind: pain-point
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Disabling TLS certificate validation (--insecure) against upstream status pages.
+    summary: Disabling TLS certificate validation (--insecure) against upstream status pages.
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L205
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 99673679b63fa836
+  - id: PAIN-APACHE-EXPORTER-005
+    kind: pain-point
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping web exporters without a root SECURITY.md or SECURITY_CONTACTS file.
+    summary: Shipping web exporters without a root SECURITY.md or SECURITY_CONTACTS file.
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 03c8d5718bfb74aa
+  - id: PAIN-APACHE-EXPORTER-006
+    kind: pain-point
+    source_slug: apache-exporter
+    source_name: Apache Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go HTTP-scraping sidecars inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go HTTP-scraping sidecars inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/apache-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e7ea19ae3b0132e6
   - id: PAIN-APISERVER-NETWORK-PROXY-001
     kind: pain-point
     source_slug: apiserver-network-proxy
@@ -351841,6 +353337,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 747816cca3f766ef
+  - id: PAIN-BIND-EXPORTER-001
+    kind: pain-point
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Out-of-process bind_exporter vs. BIND native stats
+    summary: "Converts BIND's XML/JSON statistics cleanly into Prometheus gauges without patching BIND, while adding a Go sidecar."
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: d1cc985dd29bb1fb
+  - id: PAIN-BIND-EXPORTER-002
+    kind: pain-point
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Task stats deprecated (v0.8.0)
+    summary: Cuts scrape overhead and noise on busy resolvers.
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4581df6ff7378af0
+  - id: PAIN-BIND-EXPORTER-003
+    kind: pain-point
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 714583be16288a92
+  - id: PAIN-BIND-EXPORTER-004
+    kind: pain-point
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Leaving tagged releases dormant for ~25 months while master updates Go toolchains.
+    summary: Leaving tagged releases dormant for ~25 months while master updates Go toolchains.
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 129f070fce767846
+  - id: PAIN-BIND-EXPORTER-005
+    kind: pain-point
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Importing net/http/pprof onto the default metrics listener without access isolation.
+    summary: Importing net/http/pprof onto the default metrics listener without access isolation.
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 5cb1be411367fbdd
+  - id: PAIN-BIND-EXPORTER-006
+    kind: pain-point
+    source_slug: bind-exporter
+    source_name: BIND Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go DNS exporters inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go DNS exporters inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/bind-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: ebdf38fee2e1df9b
   - id: PAIN-BIOME-001
     kind: pain-point
     source_slug: biome
@@ -370141,6 +371757,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 7aae5fd9412ee908
+  - id: PAIN-CONSUL-EXPORTER-001
+    kind: pain-point
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Out-of-process consul_exporter vs. native Consul Prometheus telemetry
+    summary: "Exposes rich service catalog/health check gauges that native agent metrics omit, at the cost of extra HTTP API polling load and another sidecar."
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 109f954f7c7602c0
+  - id: PAIN-CONSUL-EXPORTER-002
+    kind: pain-point
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: BSL-1.1 Consul upstream vs. Apache-2.0 exporter
+    summary: The exporter stays cleanly Apache-2.0 while Consul itself carries non-permissive licensing constraints for Sharbh core.
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 34ab33f357c554f2
+  - id: PAIN-CONSUL-EXPORTER-003
+    kind: pain-point
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b333bb0c6aaa21b5
+  - id: PAIN-CONSUL-EXPORTER-004
+    kind: pain-point
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Leaving tagged releases dormant for ~25 months while master tracks newer Go toolchains.
+    summary: Leaving tagged releases dormant for ~25 months while master tracks newer Go toolchains.
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: b8581c5ac54b85b8
+  - id: PAIN-CONSUL-EXPORTER-005
+    kind: pain-point
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Importing net/http/pprof onto the same default listener as metrics without network isol...
+    summary: Importing net/http/pprof onto the same default listener as metrics without network isolation.
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 4650eda3e955c135
+  - id: PAIN-CONSUL-EXPORTER-006
+    kind: pain-point
+    source_slug: consul-exporter
+    source_name: Consul Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go telemetry exporters for external service-discovery tools inside Sharbh's p..."
+    summary: "Embedding Go telemetry exporters for external service-discovery tools inside Sharbh's pure-Rust core."
+    origin: dossier
+    origin_ref: dossiers/consul-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 98a4208104b6cde7
   - id: PAIN-CONTAINER-USE-001
     kind: pain-point
     source_slug: container-use
@@ -387121,6 +388857,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: ac5836ad4393323e
+  - id: PAIN-EXTERNAL-HEALTH-MONITOR-001
+    kind: pain-point
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Controller health sidecar vs. livenessprobe sidecar
+    summary: "livenessprobe checks whether the CSI plugin socket itself is alive, whereas external-health-monitor checks whether underlying volumes remain healthy."
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L101
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 844a4901b7a399ed
+  - id: PAIN-EXTERNAL-HEALTH-MONITOR-002
+    kind: pain-point
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Alpha instability
+    summary: "Still Alpha after Kubernetes 1.37, so production SLOs should not rely on it exclusively."
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L102
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a9217f4f12e8894f
+  - id: PAIN-EXTERNAL-HEALTH-MONITOR-003
+    kind: pain-point
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c8e3348ef2345e56
+  - id: PAIN-EXTERNAL-HEALTH-MONITOR-004
+    kind: pain-point
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on long-lived Alpha event schemas for mission-critical SLO gates without fallba...
+    summary: Relying on long-lived Alpha event schemas for mission-critical SLO gates without fallbacks.
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L204
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 1e815f2750e753c6
+  - id: PAIN-EXTERNAL-HEALTH-MONITOR-005
+    kind: pain-point
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Granting sidecars broader PVC mutation RBAC than health status/events require.
+    summary: Granting sidecars broader PVC mutation RBAC than health status/events require.
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L205
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 234e89d7f49fb74d
+  - id: PAIN-EXTERNAL-HEALTH-MONITOR-006
+    kind: pain-point
+    source_slug: external-health-monitor
+    source_name: CSI External Health Monitor
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go CSI sidecar controllers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go CSI sidecar controllers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/external-health-monitor/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: e4e9fa4a9efbdc51
   - id: PAIN-EXTERNAL-PROVISIONER-001
     kind: pain-point
     source_slug: external-provisioner
@@ -465461,6 +467317,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 712088d203f180ab
+  - id: PAIN-PROM-LABEL-PROXY-001
+    kind: pain-point
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Lightweight label proxy vs. full multi-tenant TSDB (Mimir/Thanos)
+    summary: "Adds simple namespace isolation onto existing single-tenant Prometheus without migrating storage, while lacking deep per-tenant ingestion quotas or native authn."
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L102
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: aeafeeec52d82df5
+  - id: PAIN-PROM-LABEL-PROXY-002
+    kind: pain-point
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: AST rewriting vs. native tenancy
+    summary: Must track new PromQL syntax flags (-promql-*) tightly to avoid parsing drift.
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a532b0f985052547
+  - id: PAIN-PROM-LABEL-PROXY-003
+    kind: pain-point
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a75d020e4551f373
+  - id: PAIN-PROM-LABEL-PROXY-004
+    kind: pain-point
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Accepting unauthenticated tenant parameters via POST form bodies when auth only inspect...
+    summary: Accepting unauthenticated tenant parameters via POST form bodies when auth only inspects query strings.
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L205
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a7005c4f26688190
+  - id: PAIN-PROM-LABEL-PROXY-005
+    kind: pain-point
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Offering -unsafe-passthrough-paths exemptions that silently weaken tenant isolation.
+    summary: Offering -unsafe-passthrough-paths exemptions that silently weaken tenant isolation.
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 57d5439ae1b18714
+  - id: PAIN-PROM-LABEL-PROXY-006
+    kind: pain-point
+    source_slug: prom-label-proxy
+    source_name: prom-label-proxy
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go PromQL-rewriting proxies inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go PromQL-rewriting proxies inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/prom-label-proxy/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6f0a26503d39e1c9
   - id: PAIN-PROMETHEUS-001
     kind: pain-point
     source_slug: prometheus
@@ -476061,6 +478037,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: 72edf7cfafc62e9b
+  - id: PAIN-SCRIPT-EXPORTER-001
+    kind: pain-point
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Script exporter vs. dedicated native exporters
+    summary: "Extremely flexible for one-off checks without compiling Go/Rust binaries, while trading away type safety, low per-scrape fork overhead, and narrow security boundaries."
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L103
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8ae5940c85c0431a
+  - id: PAIN-SCRIPT-EXPORTER-002
+    kind: pain-point
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Security and Sandboxing
+    title: Child-process isolation
+    summary: "Unlike Sharbh's sandboxed srx-sandbox runner, deployments must enforce container/OS isolation around configured scripts manually."
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L104
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9b6fcfb6aab0d772
+  - id: PAIN-SCRIPT-EXPORTER-003
+    kind: pain-point
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L105
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 05b43ce8d42b6c72
+  - id: PAIN-SCRIPT-EXPORTER-004
+    kind: pain-point
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing HTTP endpoints capable of spawning arbitrary shell commands with untrusted inp...
+    summary: Exposing HTTP endpoints capable of spawning arbitrary shell commands with untrusted inputs.
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L206
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8809c5af06cb6e31
+  - id: PAIN-SCRIPT-EXPORTER-005
+    kind: pain-point
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping script-execution utilities without a root SECURITY.md or SECURITY_CONTACTS file.
+    summary: Shipping script-execution utilities without a root SECURITY.md or SECURITY_CONTACTS file.
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L207
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 8b562a18b801bd30
+  - id: PAIN-SCRIPT-EXPORTER-006
+    kind: pain-point
+    source_slug: script-exporter
+    source_name: Script Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding Go command-runner daemons inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding Go command-runner daemons inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/script-exporter/README.md#L208
+    sharbh_owner: srx-sandbox
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9d83c1de2a9f5b90
   - id: PAIN-SCULPTOR-001
     kind: pain-point
     source_slug: sculptor
@@ -483721,6 +485817,126 @@ items:
     approved_at: 2026-12-20
     decision_note: Tracked as structural weakness that Sharbh avoids.
     fingerprint: 4ea602c79b146dcc
+  - id: PAIN-SSL-EXPORTER-001
+    kind: pain-point
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: ssl_exporter vs. blackbox_exporter
+    summary: "Offers deeper certificate-chain and Kubernetes TLS secret inspection, at the cost of stalled upstream maintenance since late 2024."
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 6d891a214c93b0d9
+  - id: PAIN-SSL-EXPORTER-002
+    kind: pain-point
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Pull-based prober vs. cert-manager native metrics
+    summary: "Supplements environments lacking cert-manager, while adding an extra network-probing daemon."
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9721bb8a4b713088
+  - id: PAIN-SSL-EXPORTER-003
+    kind: pain-point
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L106
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 53f90e316e05436f
+  - id: PAIN-SSL-EXPORTER-004
+    kind: pain-point
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Relying on unpatched 2024 cryptographic dependencies (x/crypto v0.22.0) without automat...
+    summary: Relying on unpatched 2024 cryptographic dependencies (x/crypto v0.22.0) without automated rebuilds.
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 21ae90bb5af1e6c9
+  - id: PAIN-SSL-EXPORTER-005
+    kind: pain-point
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Exposing multi-target /probe endpoints without network ACLs.
+    summary: Exposing multi-target /probe endpoints without network ACLs.
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 88987b5560356584
+  - id: PAIN-SSL-EXPORTER-006
+    kind: pain-point
+    source_slug: ssl-exporter
+    source_name: SSL Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding legacy Go certificate probers inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding legacy Go certificate probers inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/ssl-exporter/README.md#L209
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 268befdf420d27a4
   - id: PAIN-SST-001
     kind: pain-point
     source_slug: sst
@@ -484021,6 +486237,126 @@ items:
     approved_at: null
     decision_note: null
     fingerprint: c3aa22aeca2d62f0
+  - id: PAIN-STACKDRIVER-EXPORTER-001
+    kind: pain-point
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Out-of-process Stackdriver exporter vs. native GCP Managed Service for Prometheus
+    summary: "Pulls vendor-specific GCP Cloud Monitoring gauges into self-hosted Prometheus cleanly, at the cost of API latency, delta buffering, and quota management."
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L103
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 113a564ffebddd78
+  - id: PAIN-STACKDRIVER-EXPORTER-002
+    kind: pain-point
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: GCP-specific scope
+    summary: Couples strictly to Google Cloud Monitoring APIs.
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L104
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 9e360881c86368dc
+  - id: PAIN-STACKDRIVER-EXPORTER-003
+    kind: pain-point
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: External Interop vs. embedded runtime
+    summary: "Kept strictly out-of-process from Sharbh's pure-Rust core (ADR-0008)."
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L105
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: 16cdf98390036def
+  - id: PAIN-STACKDRIVER-EXPORTER-004
+    kind: pain-point
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Shipping static GCP service-account JSON keys inside exporter manifests.
+    summary: Shipping static GCP service-account JSON keys inside exporter manifests.
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L206
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: a1de5bab4d13c581
+  - id: PAIN-STACKDRIVER-EXPORTER-005
+    kind: pain-point
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: Scraping unbounded metric prefixes that silently burn cloud API quotas.
+    summary: Scraping unbounded metric prefixes that silently burn cloud API quotas.
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L207
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: cc0908f6db97a049
+  - id: PAIN-STACKDRIVER-EXPORTER-006
+    kind: pain-point
+    source_slug: stackdriver-exporter
+    source_name: Stackdriver Exporter
+    verdict: Interop
+    domain: Ecosystem and Interop
+    title: "Embedding cloud-specific Go exporters inside Sharbh's pure-Rust core runtime."
+    summary: "Embedding cloud-specific Go exporters inside Sharbh's pure-Rust core runtime."
+    origin: dossier
+    origin_ref: dossiers/stackdriver-exporter/README.md#L208
+    sharbh_owner: srx-verify
+    sharbh_spec: ""
+    status: pending-approval
+    priority: low
+    first_seen: 2026-12-29
+    last_seen: 2026-12-29
+    approved_by: null
+    approved_at: null
+    decision_note: null
+    fingerprint: c5e192357e321f20
   - id: PAIN-STAGEHAND-001
     kind: pain-point
     source_slug: stagehand

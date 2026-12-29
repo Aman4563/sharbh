@@ -7,8 +7,8 @@
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 * **Canonical Verdict Taxonomy (`AGENTS.md`):** `Supersede` | `Foundation` | `Interop` | `Disqualified`
 <!-- srx:sync:start:design_index_stats -->
-* **Total Tool Dossiers:** 1085 (7 manual source-level audits + 1078 track dossiers)
-* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 625 | `Disqualified`: 120
+* **Total Tool Dossiers:** 1093 (7 manual source-level audits + 1086 track dossiers)
+* **Verdict Breakdown:** `Supersede`: 276 | `Foundation`: 64 | `Interop`: 633 | `Disqualified`: 120
 * **Roadmap Partition:** `21 + 8 + 5 + 10 = 44` crates (`v0.1.0` through `v1.0.0`)
 * **Core Artifacts:** 15 principles | 10 crate specs | 40 ADRs | 20 feature docs (16 subsystem) | 452 papers
 <!-- srx:sync:end:design_index_stats -->
@@ -1296,3 +1296,11 @@ These audits inspect ephemeral Room A snapshots outside the workspace per [desig
 | kube-rbac-proxy | [kube-rbac-proxy](./kube-rbac-proxy/README.md) | Open-source, **Apache-2.0** *(Kubernetes RBAC-authorizing HTTP sidecar proxy)* | **Interop** |
 | IPMI Exporter | [ipmi-exporter](./ipmi-exporter/README.md) | Open-source, **MIT** *(Prometheus exporter for remote and local IPMI/BMC hardware)* | **Interop** |
 | SQL Exporter | [sql-exporter](./sql-exporter/README.md) | Open-source, **MIT** *(Database-agnostic Prometheus SQL query exporter)* | **Interop** |
+| SSL Exporter | [ssl-exporter](./ssl-exporter/README.md) | Open-source, **Apache-2.0** *(Multi-target Prometheus TLS certificate expiry prober)* | **Interop** |
+| Consul Exporter | [consul-exporter](./consul-exporter/README.md) | Open-source, **Apache-2.0** *(Official Prometheus exporter for HashiCorp Consul metrics)* | **Interop** |
+| Script Exporter | [script-exporter](./script-exporter/README.md) | Open-source, **MIT** *(Prometheus exporter running configured scripts for metrics)* | **Interop** |
+| prom-label-proxy | [prom-label-proxy](./prom-label-proxy/README.md) | Open-source, **Apache-2.0** *(Multi-tenant PromQL label-injection HTTP proxy)* | **Interop** |
+| Apache Exporter | [apache-exporter](./apache-exporter/README.md) | Open-source, **MIT** *(Prometheus exporter for Apache HTTPD mod_status)* | **Interop** |
+| BIND Exporter | [bind-exporter](./bind-exporter/README.md) | Open-source, **Apache-2.0** *(Official Prometheus exporter for BIND9 DNS statistics)* | **Interop** |
+| Stackdriver Exporter | [stackdriver-exporter](./stackdriver-exporter/README.md) | Open-source, **Apache-2.0** *(Google Cloud Monitoring Prometheus exporter)* | **Interop** |
+| CSI External Health Monitor | [external-health-monitor](./external-health-monitor/README.md) | Open-source, **Apache-2.0** *(Kubernetes CSI volume health monitoring sidecar, Alpha)* | **Interop** |
