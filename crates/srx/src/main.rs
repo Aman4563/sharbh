@@ -2841,21 +2841,17 @@ fn cmd_import_orca(
         {
             return Err("config_dir must be a real non-symlink directory".to_owned());
         }
-        std::fs::create_dir_all(&dir).map_err(|e| format!("create config_dir failed: {e}"))?;
+        let root = srx_sys::ensure_clean_dir(&dir, "config-dir")
+            .map_err(|e| format!("create config_dir failed: {e}"))?;
         let dest = dir.join("imported-orca.toml");
         if let Ok(meta) = std::fs::symlink_metadata(&dest)
             && meta.file_type().is_symlink()
         {
             return Err("destination imported-orca.toml cannot be a symlink".to_owned());
         }
-        std::fs::write(&dest, rendered.as_bytes())
+        NativeFs
+            .write_atomic_under(&root, "imported-orca.toml", rendered.as_bytes())
             .map_err(|e| format!("write imported-orca.toml failed: {e}"))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600))
-                .map_err(|e| format!("chmod 0600 imported-orca.toml failed: {e}"))?;
-        }
         Some(dest.to_string_lossy().into_owned())
     } else {
         None
@@ -2946,8 +2942,7 @@ fn cmd_import_logseq(
                 && let Ok(entries) = std::fs::read_dir(&wb_src_dir)
             {
                 let wb_out_dir = target_dir.join("whiteboards");
-                let _ = std::fs::create_dir_all(&wb_out_dir);
-                if let Ok(wb_confined) = ConfinedDir::open(&wb_out_dir) {
+                if let Ok(wb_confined) = srx_sys::ensure_clean_dir(&wb_out_dir, "whiteboards-dir") {
                     let matcher = srx_policy::LinearSecretMatcher::default();
                     for entry in entries.flatten() {
                         let fname = entry.file_name().to_string_lossy().to_string();
@@ -2960,9 +2955,11 @@ fn cmd_import_logseq(
                         {
                             continue;
                         }
-                        if let Ok(bytes) = std::fs::read(&src_file)
-                            && bytes.len() <= srx_kit::MAX_WHITEBOARD_BYTES
-                            && let Ok(raw_edn) = String::from_utf8(bytes)
+                        if let Ok(bytes) = srx_sys::read_regular_file_capped(
+                            &src_file,
+                            srx_kit::MAX_WHITEBOARD_BYTES as u64,
+                            "whiteboard-edn",
+                        ) && let Ok(raw_edn) = String::from_utf8(bytes)
                         {
                             let stem = fname.trim_end_matches(".edn").trim_end_matches(".EDN");
                             if let Ok(rel_wb) = srx_kit::whiteboard_rel_path(stem)
@@ -4808,62 +4805,27 @@ fn cmd_config(action: ConfigAction, theme_ctx: &CliThemeContext) -> Result<(), S
                     .map_err(|e| e.to_string())?;
             let (canonical_slug, _) =
                 srx_kernel::parse_user_egress_slug(&tier).map_err(|e| e.to_string())?;
-            if let Some(parent) = config_path.parent()
-                && !parent.as_os_str().is_empty()
+            let parent = config_path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            let file_name = config_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| format!("invalid config file name: {}", config_path.display()))?;
+            if let Ok(meta) = std::fs::symlink_metadata(parent)
+                && (meta.file_type().is_symlink() || !meta.is_dir())
             {
-                match std::fs::symlink_metadata(parent) {
-                    Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
-                        return Err(format!(
-                            "refusing symlink or non-directory config parent: {}",
-                            parent.display()
-                        ));
-                    }
-                    Ok(_) => {}
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        std::fs::create_dir_all(parent)
-                            .map_err(|ce| format!("create {}: {ce}", parent.display()))?;
-                    }
-                    Err(e) => return Err(format!("stat {}: {e}", parent.display())),
-                }
+                return Err(format!(
+                    "refusing symlink or non-directory config parent: {}",
+                    parent.display()
+                ));
             }
-            let tmp_name = format!(
-                ".{}.tmp-{}",
-                config_path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("config.toml"),
-                std::process::id()
-            );
-            let tmp_path = config_path.with_file_name(tmp_name);
-            let mut opts = std::fs::OpenOptions::new();
-            opts.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                opts.custom_flags(UNIX_O_NOFOLLOW).mode(0o600);
-            }
-            let mut tmp_file = opts
-                .open(&tmp_path)
-                .map_err(|e| format!("create {}: {e}", tmp_path.display()))?;
-            {
-                use std::io::Write as _;
-                if let Err(e) = tmp_file
-                    .write_all(updated_toml.as_bytes())
-                    .and_then(|()| tmp_file.sync_all())
-                {
-                    let _ = std::fs::remove_file(&tmp_path);
-                    return Err(format!("write {}: {e}", tmp_path.display()));
-                }
-            }
-            drop(tmp_file);
-            std::fs::rename(&tmp_path, &config_path).map_err(|e| {
-                let _ = std::fs::remove_file(&tmp_path);
-                format!(
-                    "rename {} -> {}: {e}",
-                    tmp_path.display(),
-                    config_path.display()
-                )
-            })?;
+            let root = srx_sys::ensure_clean_dir(parent, "config-parent")
+                .map_err(|ce| format!("create {}: {ce}", parent.display()))?;
+            NativeFs
+                .write_atomic_under(&root, file_name, updated_toml.as_bytes())
+                .map_err(|e| format!("write {}: {e}", config_path.display()))?;
             if json {
                 let payload = serde_json::json!({
                     "egress": canonical_slug,
@@ -6884,61 +6846,27 @@ fn run_llm_kv_quant(
     let parsed = parse_llm_kv_quant_arg(raw_mode)?;
     let updated_toml =
         srx_kernel::set_llm_kv_quant_in_toml(&raw, parsed).map_err(|e| e.to_string())?;
-    if let Some(parent) = config_path.parent()
-        && !parent.as_os_str().is_empty()
+    let parent = config_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_name = config_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("invalid config file name: {}", config_path.display()))?;
+    if let Ok(meta) = std::fs::symlink_metadata(parent)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
     {
-        match std::fs::symlink_metadata(parent) {
-            Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_dir() => {
-                return Err(format!(
-                    "refusing symlink or non-directory config parent: {}",
-                    parent.display()
-                ));
-            }
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::create_dir_all(parent)
-                    .map_err(|err| format!("create dir {}: {err}", parent.display()))?;
-            }
-            Err(e) => return Err(format!("stat {}: {e}", parent.display())),
-        }
+        return Err(format!(
+            "refusing symlink or non-directory config parent: {}",
+            parent.display()
+        ));
     }
-    static KV_QUANT_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = KV_QUANT_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp_name = format!(
-        ".{}.tmp.{}.{seq}",
-        config_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("config.toml"),
-        std::process::id()
-    );
-    let tmp_path = config_path.with_file_name(tmp_name);
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(UNIX_O_NOFOLLOW).mode(0o600);
-    }
-    let mut tmp_file = opts
-        .open(&tmp_path)
-        .map_err(|e| format!("create {}: {e}", tmp_path.display()))?;
-    {
-        use std::io::Write as _;
-        if let Err(e) = tmp_file
-            .write_all(updated_toml.as_bytes())
-            .and_then(|()| tmp_file.sync_all())
-        {
-            drop(tmp_file);
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(format!("write {}: {e}", tmp_path.display()));
-        }
-    }
-    drop(tmp_file);
-    std::fs::rename(&tmp_path, config_path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp_path);
-        format!("rename onto {}: {e}", config_path.display())
-    })?;
+    let root = srx_sys::ensure_clean_dir(parent, "config-parent")
+        .map_err(|err| format!("create dir {}: {err}", parent.display()))?;
+    NativeFs
+        .write_atomic_under(&root, file_name, updated_toml.as_bytes())
+        .map_err(|e| format!("write {}: {e}", config_path.display()))?;
     Ok((parsed, true))
 }
 

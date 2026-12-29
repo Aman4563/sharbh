@@ -318,7 +318,8 @@ pub fn load_default_mode(state_dir: &Path) -> Result<Option<InferenceMode>, Stri
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
         return Err("refusing symlink or non-regular onboarding-mode.toml target".to_owned());
     }
-    let body = fs::read_to_string(&target)
+    let body = srx_sys::read_regular_file_capped(&target, 4 * 1024 * 1024, "onboarding-mode.toml")
+        .and_then(|b| String::from_utf8(b).map_err(|e| srx_sys::SysError::Io(e.to_string())))
         .map_err(|e| format!("failed to read onboarding-mode.toml: {e}"))?;
     for line in body.lines() {
         let trimmed = line.trim();

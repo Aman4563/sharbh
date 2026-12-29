@@ -361,7 +361,10 @@ pub fn run_chat_prompt(
     let mut shown = 0usize;
     let resp = loop {
         if !json
-            && let Ok(text) = std::fs::read_to_string(&stream_path)
+            && let Some(text) =
+                srx_sys::read_regular_file_capped(&stream_path, 4 * 1024 * 1024, "cuj1-stream")
+                    .ok()
+                    .and_then(|b| String::from_utf8(b).ok())
             && text.len() > shown
         {
             print!("{}", &text[shown..]);
@@ -446,7 +449,12 @@ fn session_action_bucket(state_dir: &Path, rec: &ChatSessionRecord) -> &'static 
         return "blocked";
     }
     let path = state_dir.join("cuj1").join(&rec.session_id).join("bucket");
-    match std::fs::read_to_string(path).ok().as_deref().map(str::trim) {
+    match srx_sys::read_regular_file_capped(&path, 4096, "cuj1-bucket")
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .as_deref()
+        .map(str::trim)
+    {
         Some("active") => "active",
         Some("failed") => "failed",
         Some("blocked") => "blocked",

@@ -10,18 +10,16 @@ use srx_proto::{
     CMD_ROAM_ONBOARDING_SYNC, CMD_ROAM_PLACE_ARCHIVE, CMD_ROAM_PLACE_LIST, CMD_ROAM_PLACE_MOVE,
     CMD_ROAM_PLACE_UPSERT, CMD_ROAM_PLUGIN_APPLY, CMD_ROAM_PLUGIN_LIST, CMD_ROAM_PLUGIN_TOGGLE,
     CMD_ROAM_PRESENCE_SYNC, CMD_ROAM_READ_MARK, CMD_ROAM_ROLE_SET, CMD_ROAM_SEARCH_MESSAGES,
-    CMD_ROAM_STEPS_INFO,
-    CMD_ROAM_THING_UPSERT, RoamCanvasOpDto, RoamCanvasOpReq, RoamCanvasTool, RoamDocsReq,
-    RoamDocsResp, RoamHandoffResetReq, RoamHandoffResetResp, RoamInboxItemDto, RoamInboxRespondReq,
-    RoamInheritMode, RoamInviteCreateReq, RoamInviteDto, RoamInviteListResp, RoamInviteRevokeReq,
-    RoamOnboardingDto, RoamPlaceArchiveReq, RoamPlaceArchiveResp, RoamPlaceDto, RoamPlaceKind,
-    RoamPlaceListReq, RoamPlaceListResp, RoamPlaceMoveReq, RoamPlaceMoveResp, RoamPluginApplyResp,
-    RoamPluginListResp, RoamPluginRowDto, RoamPluginToggleReq, RoamPluginToggleResp,
-    RoamPluginVerdict, RoamPresenceSyncReq,
+    CMD_ROAM_STEPS_INFO, CMD_ROAM_THING_UPSERT, RoamCanvasOpDto, RoamCanvasOpReq, RoamCanvasTool,
+    RoamDocsReq, RoamDocsResp, RoamHandoffResetReq, RoamHandoffResetResp, RoamInboxItemDto,
+    RoamInboxRespondReq, RoamInheritMode, RoamInviteCreateReq, RoamInviteDto, RoamInviteListResp,
+    RoamInviteRevokeReq, RoamOnboardingDto, RoamPlaceArchiveReq, RoamPlaceArchiveResp,
+    RoamPlaceDto, RoamPlaceKind, RoamPlaceListReq, RoamPlaceListResp, RoamPlaceMoveReq,
+    RoamPlaceMoveResp, RoamPluginApplyResp, RoamPluginListResp, RoamPluginRowDto,
+    RoamPluginToggleReq, RoamPluginToggleResp, RoamPluginVerdict, RoamPresenceSyncReq,
     RoamPresenceSyncResp, RoamReadMarkReq, RoamRequestKind, RoamRole, RoamRoleSetReq,
-    RoamRoleSetResp,
-    RoamSearchMessagesReq, RoamSearchMessagesResp, RoamStepsInfoReq, RoamStepsInfoResp,
-    RoamThingDto, RoamThingKind, SocketPlane,
+    RoamRoleSetResp, RoamSearchMessagesReq, RoamSearchMessagesResp, RoamStepsInfoReq,
+    RoamStepsInfoResp, RoamThingDto, RoamThingKind, SocketPlane,
 };
 use std::path::{Path, PathBuf};
 
@@ -1413,11 +1411,7 @@ pub fn cmd_roam(action: RoamAction, global_json: bool) -> Result<(), String> {
                     limit: 50,
                 },
             )?;
-            emit_roam(
-                json || global_json,
-                &resp,
-                &format_roam_search_human(&resp),
-            )
+            emit_roam(json || global_json, &resp, &format_roam_search_human(&resp))
         }
         RoamAction::Handoff {
             session_id,
@@ -1475,10 +1469,8 @@ pub fn validate_roam_plugin_dir(
 /// Scaffolds a clean-room `Apache-2.0` Roam plugin directory with zero script execution.
 pub fn scaffold_roam_plugin(root: &Path, name: &str) -> Result<(), String> {
     validate_roam_plugin_name(name, false).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(root.join("docs"))
-        .map_err(|e| format!("Failed creating plugin docs dir: {e}"))?;
-    std::fs::create_dir_all(root.join("src"))
-        .map_err(|e| format!("Failed creating plugin src dir: {e}"))?;
+    let confined = srx_sys::ensure_clean_dir(root, "roam-plugin-root")
+        .map_err(|e| format!("Failed creating plugin root dir: {e}"))?;
     let manifest = serde_json::json!({
         "$schema": "https://sharbh.dev/schema/roam-plugin.json",
         "name": name,
@@ -1489,28 +1481,22 @@ pub fn scaffold_roam_plugin(root: &Path, name: &str) -> Result<(), String> {
         "default": "on",
     });
     let json_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-    std::fs::write(root.join("plugin.json"), json_bytes)
-        .map_err(|e| format!("Failed writing plugin.json: {e}"))?;
-    std::fs::write(
-        root.join("README.md"),
-        format!("# {name}\n\nClean-room Sharbh Roam plugin.\n"),
+    let readme = format!("# {name}\n\nClean-room Sharbh Roam plugin.\n");
+    let changelog = "## [0.1.0]\n\n- Initial scaffold.\n";
+    let overview = format!("# {name} Overview\n\nDeclarative zero-JS plugin documentation.\n");
+    let lib_rs = "// Clean-room Apache-2.0 Roam plugin facet entrypoint.\n";
+    srx_sys::write_atomic_batch_under(
+        &srx_sys::NativeFs,
+        &confined,
+        &[
+            ("plugin.json", json_bytes.as_slice()),
+            ("README.md", readme.as_bytes()),
+            ("CHANGELOG.md", changelog.as_bytes()),
+            ("docs/overview.md", overview.as_bytes()),
+            ("src/lib.rs", lib_rs.as_bytes()),
+        ],
     )
-    .map_err(|e| format!("Failed writing README.md: {e}"))?;
-    std::fs::write(
-        root.join("CHANGELOG.md"),
-        "## [0.1.0]\n\n- Initial scaffold.\n",
-    )
-    .map_err(|e| format!("Failed writing CHANGELOG.md: {e}"))?;
-    std::fs::write(
-        root.join("docs/overview.md"),
-        format!("# {name} Overview\n\nDeclarative zero-JS plugin documentation.\n"),
-    )
-    .map_err(|e| format!("Failed writing docs/overview.md: {e}"))?;
-    std::fs::write(
-        root.join("src/lib.rs"),
-        "// Clean-room Apache-2.0 Roam plugin facet entrypoint.\n",
-    )
-    .map_err(|e| format!("Failed writing src/lib.rs: {e}"))?;
+    .map_err(|e| format!("Failed writing plugin scaffold files: {e}"))?;
     Ok(())
 }
 

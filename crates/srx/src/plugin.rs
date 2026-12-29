@@ -4494,7 +4494,16 @@ fn stage_hub_coordinate_bundle(
         "schema_version = 1\nid = \"{}\"\nname = \"{short}\"\nversion = \"{}\"\nspdx_license = {spdx_json}\ndescription = {desc_json}\n{extra_toml}",
         coord.id, coord.version
     );
-    if let Err(e) = fs::write(bundle_dir.join("plugin.toml"), plugin_toml.as_bytes()) {
+    let confined = match srx_sys::ConfinedDir::open(&bundle_dir) {
+        Ok(c) => c,
+        Err(e) => return cleanup(format!("open bundle dir failed: {e}")),
+    };
+    if let Err(e) = srx_sys::OsFs::write_atomic_under(
+        &srx_sys::NativeFs,
+        &confined,
+        "plugin.toml",
+        plugin_toml.as_bytes(),
+    ) {
         return cleanup(format!("write synthesized plugin.toml failed: {e}"));
     }
 

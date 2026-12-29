@@ -9,14 +9,12 @@ crates:
     std::fs::File::open: 1
     std::fs::OpenOptions::open: 41
     std::fs::copy: 3
-    std::fs::create_dir_all: 38
-    std::fs::read: 1
+    std::fs::create_dir_all: 34
     std::fs::remove_dir_all: 22
-    std::fs::remove_file: 41
-    std::fs::rename: 23
-    std::fs::set_permissions: 14
-    std::fs::write: 3
-    std::os::unix::fs::PermissionsExt::from_mode: 23
+    std::fs::remove_file: 34
+    std::fs::rename: 22
+    std::fs::set_permissions: 12
+    std::os::unix::fs::PermissionsExt::from_mode: 22
   srx-agent:
     std::fs::File::open: 1
     std::fs::OpenOptions::open: 2

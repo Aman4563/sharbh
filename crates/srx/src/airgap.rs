@@ -2133,7 +2133,33 @@ fn cmd_frontier(cmd: FrontierCommand) -> ExitCode {
             };
             if let Some(out_path) = out {
                 let joined = format!("{}\n", frames.join("\n"));
-                if let Err(e) = fs::write(&out_path, joined) {
+                let parent = out_path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or_else(|| Path::new("."));
+                let Some(file_name) = out_path.file_name().and_then(|s| s.to_str()) else {
+                    eprintln!("error: invalid frontier output file name");
+                    return ExitCode::FAILURE;
+                };
+                if let Ok(meta) = fs::symlink_metadata(&out_path)
+                    && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+                {
+                    eprintln!("error: refusing symlink or non-regular frontier output");
+                    return ExitCode::FAILURE;
+                }
+                let root = match srx_sys::ensure_clean_dir(parent, "frontier-out-dir") {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("error: prepare frontier output dir: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+                if let Err(e) = srx_sys::OsFs::write_atomic_under(
+                    &srx_sys::NativeFs,
+                    &root,
+                    file_name,
+                    joined.as_bytes(),
+                ) {
                     eprintln!("error: write frontier frames: {e}");
                     return ExitCode::FAILURE;
                 }
