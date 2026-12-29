@@ -211,14 +211,17 @@ pub use controls::{
     SplitTabItem, SplitTabOrientation, SplitTabStripModel, ToggleKind, ToggleModel,
 };
 pub use density::{
-    AppearanceResolvedEvent, CANONICAL_SURFACE_DEFAULTS, DENSITY_UNIT_PX, DensityClampReason,
+    AppearanceResolvedEvent, CANONICAL_SURFACE_DEFAULTS, CHROME_DISMISS_GRACE_MS,
+    CHROME_REVEAL_DWELL_MS, CHROME_ZONE0_DWELL_MS, ChromePolicyInput, ChromePolicyOverride,
+    ChromePolicySurface, ChromePosture, ChromeRevealTrigger, DENSITY_UNIT_PX, DensityClampReason,
     DensityMetrics, DensityResolution, DensitySource, DensityTransitionRecord,
-    MAX_DENSITY_TRANSITION_RECORDS, MinimalShellState, PillPaddingMetrics, ShellDrawerIntent,
-    SurfaceDefaults, ThemePolarityMode, TuiDensitySpacing, UiDensity,
-    canonical_density_vectors_yaml, density_metrics, effective_touch_target_android_dp,
+    EphemeralSurfaceMask, MAX_DENSITY_TRANSITION_RECORDS, MinimalShellState, PillPaddingMetrics,
+    ResolvedChromePolicy, ShellDrawerIntent, SurfaceDefaults, ThemePolarityMode, TuiDensitySpacing,
+    UiDensity, Zone0PinReason, canonical_density_vectors_yaml,
+    canonical_minimal_chrome_vectors_yaml, density_metrics, effective_touch_target_android_dp,
     effective_touch_target_pt, effective_tui_density, effective_tui_density_for_layout,
     morph_badge_radius_px, morph_card_radius_px, morph_control_radius_px, morph_inner_radius_px,
-    morph_pill_radius_px, pill_padding_metrics, resolve_effective_density,
+    morph_pill_radius_px, pill_padding_metrics, resolve_chrome_policy, resolve_effective_density,
     resolve_sharbh_theme_slug,
 };
 pub use eval::{

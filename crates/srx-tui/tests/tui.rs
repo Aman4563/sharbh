@@ -1934,6 +1934,7 @@ fn tui_app_apply_surface_config_honors_env_override_and_user_cfg() {
         level_pct: Some(37),
         backdrop_mode: None,
         density: None,
+        ..Default::default()
     };
     app.apply_surface_config(cfg, None);
     assert!(!app.morph_slider.auto);

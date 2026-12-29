@@ -4,6 +4,8 @@
 //!
 //! Strictly `wasm32`-clean, `#![forbid(unsafe_code)]`, and zero `gpui`.
 
+use crate::density::ChromePosture;
+use crate::shell::{FocusFrame, FocusRestoreStack};
 use crate::types::SurfaceError;
 use serde::{Deserialize, Serialize};
 use srx_editor::score_fuzzy;
@@ -454,11 +456,13 @@ pub struct ZenModeSnapshot {
     pub activity_bar: bool,
 }
 
-/// Zen Mode toggle restoring previous chrome flags on exit.
+/// Zen Mode toggle restoring previous chrome flags or [`ChromePosture`] and focus on exit.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ZenModeState {
     pub active: bool,
     saved: Option<ZenModeSnapshot>,
+    #[serde(default)]
+    saved_posture: Option<ChromePosture>,
 }
 
 impl ZenModeState {
@@ -484,6 +488,35 @@ impl ZenModeState {
         }
         self.active = false;
         self.saved.take()
+    }
+
+    /// Enters pure-canvas mode via [`ChromePosture::Canvas`], saving `current` and `frame`.
+    pub fn enter_canvas(
+        &mut self,
+        current: ChromePosture,
+        focus: &mut FocusRestoreStack,
+        frame: FocusFrame,
+    ) -> ChromePosture {
+        if !self.active {
+            self.saved_posture = Some(current);
+            focus.push(frame);
+            self.active = true;
+        }
+        ChromePosture::Canvas
+    }
+
+    /// Exits pure-canvas mode, returning the prior [`ChromePosture`] and restored [`FocusFrame`].
+    pub fn exit_canvas(
+        &mut self,
+        focus: &mut FocusRestoreStack,
+    ) -> Option<(ChromePosture, FocusFrame)> {
+        if !self.active {
+            return None;
+        }
+        self.active = false;
+        let posture = self.saved_posture.take().unwrap_or(ChromePosture::Canvas);
+        let frame = focus.pop_valid(|_| true);
+        Some((posture, frame))
     }
 }
 

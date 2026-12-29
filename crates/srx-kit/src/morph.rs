@@ -1689,6 +1689,22 @@ pub struct UserSurfaceConfig {
     pub level_pct: Option<u8>,
     pub backdrop_mode: Option<BackdropMode>,
     pub density: Option<srx_proto::UiDensity>,
+    pub chrome_posture: Option<crate::density::ChromePosture>,
+    pub tabs_auto_hide: Option<bool>,
+    pub status_bar_auto_hide: Option<bool>,
+    pub send_on_enter: Option<bool>,
+    pub gestures_enabled: Option<bool>,
+}
+
+fn parse_bool_strict(raw: &str) -> Option<bool> {
+    if has_control_or_bidi(raw) {
+        return None;
+    }
+    match raw.trim() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
 }
 
 fn has_control_or_bidi(s: &str) -> bool {
@@ -1743,7 +1759,9 @@ fn strip_toml_quotes(raw: &str) -> &str {
     }
 }
 
-/// Parses `[surface]` keys (`profile`, `level_pct`, `backdrop_mode`, `density`) from user-global TOML text.
+/// Parses `[surface]` keys (`profile`, `level_pct`, `backdrop_mode`, `density`,
+/// `chrome_posture`, `tabs_auto_hide`, `status_bar_auto_hide`, `send_on_enter`,
+/// `gestures_enabled`) from user-global TOML text.
 #[must_use]
 pub fn read_user_global_surface_config_from_text(toml_text: &str) -> UserSurfaceConfig {
     let mut cfg = UserSurfaceConfig::default();
@@ -1789,6 +1807,31 @@ pub fn read_user_global_surface_config_from_text(toml_text: &str) -> UserSurface
             "density" => {
                 if let Some(density) = srx_proto::UiDensity::parse_str(val) {
                     cfg.density = Some(density);
+                }
+            }
+            "chrome_posture" => {
+                if let Some(posture) = crate::density::ChromePosture::parse_str(val) {
+                    cfg.chrome_posture = Some(posture);
+                }
+            }
+            "tabs_auto_hide" => {
+                if let Some(b) = parse_bool_strict(val) {
+                    cfg.tabs_auto_hide = Some(b);
+                }
+            }
+            "status_bar_auto_hide" => {
+                if let Some(b) = parse_bool_strict(val) {
+                    cfg.status_bar_auto_hide = Some(b);
+                }
+            }
+            "send_on_enter" => {
+                if let Some(b) = parse_bool_strict(val) {
+                    cfg.send_on_enter = Some(b);
+                }
+            }
+            "gestures_enabled" => {
+                if let Some(b) = parse_bool_strict(val) {
+                    cfg.gestures_enabled = Some(b);
                 }
             }
             _ => {}
@@ -1838,6 +1881,25 @@ fn update_surface_config_toml_edit(existing: &str, cfg: UserSurfaceConfig) -> Op
     if let Some(density) = cfg.density {
         set_toml_value_preserving_decor(table, "density", toml_edit::Value::from(density.as_str()));
     }
+    if let Some(posture) = cfg.chrome_posture {
+        set_toml_value_preserving_decor(
+            table,
+            "chrome_posture",
+            toml_edit::Value::from(posture.as_str()),
+        );
+    }
+    if let Some(v) = cfg.tabs_auto_hide {
+        set_toml_value_preserving_decor(table, "tabs_auto_hide", toml_edit::Value::from(v));
+    }
+    if let Some(v) = cfg.status_bar_auto_hide {
+        set_toml_value_preserving_decor(table, "status_bar_auto_hide", toml_edit::Value::from(v));
+    }
+    if let Some(v) = cfg.send_on_enter {
+        set_toml_value_preserving_decor(table, "send_on_enter", toml_edit::Value::from(v));
+    }
+    if let Some(v) = cfg.gestures_enabled {
+        set_toml_value_preserving_decor(table, "gestures_enabled", toml_edit::Value::from(v));
+    }
     let mut out = doc.to_string();
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
@@ -1852,6 +1914,11 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
         && cfg.level_pct.is_none()
         && cfg.backdrop_mode.is_none()
         && cfg.density.is_none()
+        && cfg.chrome_posture.is_none()
+        && cfg.tabs_auto_hide.is_none()
+        && cfg.status_bar_auto_hide.is_none()
+        && cfg.send_on_enter.is_none()
+        && cfg.gestures_enabled.is_none()
     {
         return existing.to_owned();
     }
@@ -1864,30 +1931,64 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
     let mut out_lines: Vec<String> = Vec::new();
     let mut in_surface = false;
     let mut saw_surface = false;
-    let mut wrote_profile = false;
-    let mut wrote_level_pct = false;
-    let mut wrote_backdrop = false;
-    let mut wrote_density = false;
+    let mut written = [false; 9];
 
-    let flush_missing =
-        |lines: &mut Vec<String>, wp: &mut bool, wl: &mut bool, wb: &mut bool, wd: &mut bool| {
-            if !*wp && let Some(profile) = cfg.profile {
-                lines.push(format!("profile = \"{}\"", profile.as_str()));
-                *wp = true;
-            }
-            if !*wl && let Some(pct) = cfg.level_pct {
-                lines.push(format!("level_pct = {}", pct.min(100)));
-                *wl = true;
-            }
-            if !*wb && let Some(mode) = cfg.backdrop_mode {
-                lines.push(format!("backdrop_mode = \"{}\"", mode.as_str()));
-                *wb = true;
-            }
-            if !*wd && let Some(density) = cfg.density {
-                lines.push(format!("density = \"{}\"", density.as_str()));
-                *wd = true;
-            }
-        };
+    let flush_missing = |lines: &mut Vec<String>, w: &mut [bool; 9]| {
+        if !w[0]
+            && let Some(profile) = cfg.profile
+        {
+            lines.push(format!("profile = \"{}\"", profile.as_str()));
+            w[0] = true;
+        }
+        if !w[1]
+            && let Some(pct) = cfg.level_pct
+        {
+            lines.push(format!("level_pct = {}", pct.min(100)));
+            w[1] = true;
+        }
+        if !w[2]
+            && let Some(mode) = cfg.backdrop_mode
+        {
+            lines.push(format!("backdrop_mode = \"{}\"", mode.as_str()));
+            w[2] = true;
+        }
+        if !w[3]
+            && let Some(density) = cfg.density
+        {
+            lines.push(format!("density = \"{}\"", density.as_str()));
+            w[3] = true;
+        }
+        if !w[4]
+            && let Some(posture) = cfg.chrome_posture
+        {
+            lines.push(format!("chrome_posture = \"{}\"", posture.as_str()));
+            w[4] = true;
+        }
+        if !w[5]
+            && let Some(v) = cfg.tabs_auto_hide
+        {
+            lines.push(format!("tabs_auto_hide = {v}"));
+            w[5] = true;
+        }
+        if !w[6]
+            && let Some(v) = cfg.status_bar_auto_hide
+        {
+            lines.push(format!("status_bar_auto_hide = {v}"));
+            w[6] = true;
+        }
+        if !w[7]
+            && let Some(v) = cfg.send_on_enter
+        {
+            lines.push(format!("send_on_enter = {v}"));
+            w[7] = true;
+        }
+        if !w[8]
+            && let Some(v) = cfg.gestures_enabled
+        {
+            lines.push(format!("gestures_enabled = {v}"));
+            w[8] = true;
+        }
+    };
 
     let format_kv = |raw_line: &str, key: &str, rendered_val: &str| -> String {
         let indent_len = raw_line.len().saturating_sub(raw_line.trim_start().len());
@@ -1905,13 +2006,7 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
         let trimmed = raw_line.trim();
         if trimmed.starts_with('[') && trimmed.ends_with(']') {
             if in_surface {
-                flush_missing(
-                    &mut out_lines,
-                    &mut wrote_profile,
-                    &mut wrote_level_pct,
-                    &mut wrote_backdrop,
-                    &mut wrote_density,
-                );
+                flush_missing(&mut out_lines, &mut written);
             }
             in_surface = trimmed[1..trimmed.len() - 1].trim() == "surface";
             if in_surface {
@@ -1931,7 +2026,7 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
                                 "profile",
                                 &format!("\"{}\"", profile.as_str()),
                             ));
-                            wrote_profile = true;
+                            written[0] = true;
                             continue;
                         }
                     }
@@ -1942,7 +2037,7 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
                                 "level_pct",
                                 &pct.min(100).to_string(),
                             ));
-                            wrote_level_pct = true;
+                            written[1] = true;
                             continue;
                         }
                     }
@@ -1953,7 +2048,7 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
                                 "backdrop_mode",
                                 &format!("\"{}\"", mode.as_str()),
                             ));
-                            wrote_backdrop = true;
+                            written[2] = true;
                             continue;
                         }
                     }
@@ -1964,7 +2059,50 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
                                 "density",
                                 &format!("\"{}\"", density.as_str()),
                             ));
-                            wrote_density = true;
+                            written[3] = true;
+                            continue;
+                        }
+                    }
+                    "chrome_posture" if cfg.chrome_posture.is_some() => {
+                        if let Some(posture) = cfg.chrome_posture {
+                            out_lines.push(format_kv(
+                                raw_line,
+                                "chrome_posture",
+                                &format!("\"{}\"", posture.as_str()),
+                            ));
+                            written[4] = true;
+                            continue;
+                        }
+                    }
+                    "tabs_auto_hide" if cfg.tabs_auto_hide.is_some() => {
+                        if let Some(v) = cfg.tabs_auto_hide {
+                            out_lines.push(format_kv(raw_line, "tabs_auto_hide", &v.to_string()));
+                            written[5] = true;
+                            continue;
+                        }
+                    }
+                    "status_bar_auto_hide" if cfg.status_bar_auto_hide.is_some() => {
+                        if let Some(v) = cfg.status_bar_auto_hide {
+                            out_lines.push(format_kv(
+                                raw_line,
+                                "status_bar_auto_hide",
+                                &v.to_string(),
+                            ));
+                            written[6] = true;
+                            continue;
+                        }
+                    }
+                    "send_on_enter" if cfg.send_on_enter.is_some() => {
+                        if let Some(v) = cfg.send_on_enter {
+                            out_lines.push(format_kv(raw_line, "send_on_enter", &v.to_string()));
+                            written[7] = true;
+                            continue;
+                        }
+                    }
+                    "gestures_enabled" if cfg.gestures_enabled.is_some() => {
+                        if let Some(v) = cfg.gestures_enabled {
+                            out_lines.push(format_kv(raw_line, "gestures_enabled", &v.to_string()));
+                            written[8] = true;
                             continue;
                         }
                     }
@@ -1976,25 +2114,13 @@ pub fn update_surface_config_toml(existing: &str, cfg: UserSurfaceConfig) -> Str
     }
 
     if in_surface {
-        flush_missing(
-            &mut out_lines,
-            &mut wrote_profile,
-            &mut wrote_level_pct,
-            &mut wrote_backdrop,
-            &mut wrote_density,
-        );
+        flush_missing(&mut out_lines, &mut written);
     } else if !saw_surface {
         if !out_lines.is_empty() && out_lines.last().is_some_and(|l| !l.is_empty()) {
             out_lines.push(String::new());
         }
         out_lines.push("[surface]".to_owned());
-        flush_missing(
-            &mut out_lines,
-            &mut wrote_profile,
-            &mut wrote_level_pct,
-            &mut wrote_backdrop,
-            &mut wrote_density,
-        );
+        flush_missing(&mut out_lines, &mut written);
     }
     format!("{}\n", out_lines.join("\n"))
 }
@@ -2293,6 +2419,7 @@ mod tests {
             level_pct: Some(50),
             backdrop_mode: Some(BackdropMode::Opaque),
             density: Some(srx_proto::UiDensity::Compact),
+            ..Default::default()
         };
         let target = dir.join("config.toml");
         write_user_surface_config(&target, cfg)
@@ -2356,6 +2483,7 @@ backdrop_mode = \"vibrancy\"
                 level_pct: None,
                 backdrop_mode: None,
                 density: Some(srx_proto::UiDensity::Compact),
+                ..Default::default()
             },
         );
         assert!(with_density.contains("profile = \"balanced\" # keep profile comment"));
@@ -2380,6 +2508,7 @@ backdrop_mode = \"vibrancy\"
                 level_pct: None,
                 backdrop_mode: None,
                 density: None,
+                ..Default::default()
             },
         );
         assert!(profile_only.contains("profile = \"layered\" # keep profile comment"));

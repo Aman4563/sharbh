@@ -1892,6 +1892,7 @@ backdrop_mode = \"opaque\x07\"
             level_pct: Some(60),
             backdrop_mode: Some(BackdropMode::Opaque),
             density: None,
+            ..Default::default()
         },
     );
     assert_eq!(updated.matches("[surface]").count(), 1);
@@ -1910,6 +1911,7 @@ backdrop_mode = \"opaque\x07\"
             level_pct: Some(100),
             backdrop_mode: None,
             density: None,
+            ..Default::default()
         },
     );
     assert_eq!(appended.matches("[surface]").count(), 1);
@@ -1927,6 +1929,7 @@ backdrop_mode = \"opaque\x07\"
             level_pct: Some(80),
             backdrop_mode: Some(BackdropMode::Opaque),
             density: None,
+            ..Default::default()
         },
     )
     .unwrap_or_else(|e| panic!("write cfg: {e}"));
@@ -1958,6 +1961,7 @@ backdrop_mode = \"opaque\x07\"
                     level_pct: None,
                     backdrop_mode: None,
                     density: None,
+                    ..Default::default()
                 },
             )
             .is_err()

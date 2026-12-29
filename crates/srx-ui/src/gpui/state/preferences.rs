@@ -378,6 +378,7 @@ impl SharbhDesktopView {
             level_pct: Some(self.shell.morph_slider.level_pct),
             backdrop_mode: Some(self.shell.host_snapshot.backdrop_mode),
             density: Some(self.ui_density),
+            ..Default::default()
         };
         let _ = srx_kit::write_user_surface_config(path, cfg);
     }

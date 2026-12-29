@@ -14069,6 +14069,7 @@ fn dispatch(
                         level_pct: Some(pct),
                         backdrop_mode: None,
                         density: Some(session.ui_density),
+                        ..Default::default()
                     },
                 );
                 if let Ok(mut a) = auth.lock() {

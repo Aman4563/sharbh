@@ -7772,6 +7772,7 @@ pub fn write_user_surface_density(
             level_pct: None,
             backdrop_mode: None,
             density: Some(density),
+            ..Default::default()
         },
     )
 }
@@ -7794,6 +7795,7 @@ pub fn write_user_surface_profile(path: &std::path::Path, profile: &str) -> Resu
             level_pct: None,
             backdrop_mode: None,
             density: None,
+            ..Default::default()
         },
     )
 }

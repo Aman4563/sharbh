@@ -1500,6 +1500,7 @@ impl TuiApp {
                     level_pct: Some(level_pct),
                     backdrop_mode: None,
                     density: None,
+                    ..Default::default()
                 },
             );
         }
