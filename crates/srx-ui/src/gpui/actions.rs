@@ -4206,40 +4206,7 @@ impl SharbhDesktopView {
                 self.launch_zed_debugger_in_terminal(&label);
             }
             "editor: insert snippet" => {
-                if kiosk {
-                    return Err(SurfaceError::TvKioskReadOnly);
-                }
-                let body = self
-                    .zed_delta
-                    .snippets
-                    .entries()
-                    .first()
-                    .map(|e| e.body.clone())
-                    .ok_or_else(|| SurfaceError::Platform("no snippets loaded".to_owned()))?;
-                let expanded = srx_editor::parse_and_expand_snippet(&body);
-                let Some(doc) = self.workspace.active_doc.as_mut() else {
-                    return Err(SurfaceError::Platform(
-                        "no active editor document".to_owned(),
-                    ));
-                };
-                doc.insert_text_at_cursor(&expanded.text, kiosk)?;
-                let rel = doc.rel_path.clone();
-                let ln = doc.cursor_line + 1;
-                let line_delta = expanded.text.matches('\n').count() as isize;
-                let author = UiDeltaAuthor::Human("local-user".to_owned());
-                let _ = self.zed_delta.record_edit_op(
-                    author.clone(),
-                    &rel,
-                    ln,
-                    ln,
-                    line_delta,
-                    "Inserted snippet",
-                    kiosk,
-                );
-                self.sync_delta_record_op(&author, &rel, ln, ln, line_delta, "Inserted snippet");
-                self.workspace.sync_active_doc_into_map();
-                self.refresh_active_code_lenses();
-                self.status_message = format!("Inserted snippet ({} B).", expanded.text.len());
+                self.insert_zed_snippet_by_query(None)?;
             }
             "editor: inline assistant start" => {
                 if kiosk {
@@ -6005,6 +5972,8 @@ impl SharbhDesktopView {
                     self.dispatch_frontier_rule_action("promote", Some(rule_id), kiosk)?;
                 } else if let Some(rule_id) = action_id.strip_prefix("rules: quarantine ") {
                     self.dispatch_frontier_rule_action("quarantine", Some(rule_id), kiosk)?;
+                } else if let Some(query) = action_id.strip_prefix("editor: insert snippet:") {
+                    self.insert_zed_snippet_by_query(Some(query.trim()))?;
                 } else {
                     return Err(SurfaceError::Platform(format!(
                         "unknown palette action: {action_id}"
@@ -6012,6 +5981,109 @@ impl SharbhDesktopView {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Inserts a loaded Zed snippet matched by prefix, name, substring, or cursor trigger.
+    pub fn insert_zed_snippet_by_query(
+        &mut self,
+        query: Option<&str>,
+    ) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let (entry, replace_range) = match query.map(str::trim).filter(|q| !q.is_empty()) {
+            Some(q) => {
+                if q.chars().any(srx_proto::is_invisible_or_control) {
+                    return Err(SurfaceError::Platform(
+                        "snippet query contains invisible or control characters".to_owned(),
+                    ));
+                }
+                let q_lower = q.to_ascii_lowercase();
+                let found = self
+                    .zed_delta
+                    .snippets
+                    .find_by_prefix(q)
+                    .or_else(|| {
+                        self.zed_delta
+                            .snippets
+                            .entries()
+                            .iter()
+                            .find(|e| e.name.eq_ignore_ascii_case(q))
+                    })
+                    .or_else(|| {
+                        self.zed_delta.snippets.entries().iter().find(|e| {
+                            e.name.to_ascii_lowercase().contains(&q_lower)
+                                || e.prefixes
+                                    .iter()
+                                    .any(|p| p.to_ascii_lowercase().contains(&q_lower))
+                        })
+                    })
+                    .cloned()
+                    .ok_or_else(|| SurfaceError::Platform(format!("unknown snippet '{q}'")))?;
+                (found, None)
+            }
+            None => {
+                let cursor_match = self
+                    .workspace
+                    .active_doc
+                    .as_ref()
+                    .and_then(|d| d.word_prefix_before_caret())
+                    .and_then(|(s, e, tok)| {
+                        self.zed_delta
+                            .snippets
+                            .find_by_prefix(&tok)
+                            .cloned()
+                            .map(|entry| (entry, Some((s, e))))
+                    });
+                if let Some(m) = cursor_match {
+                    m
+                } else {
+                    let first = self
+                        .zed_delta
+                        .snippets
+                        .entries()
+                        .first()
+                        .cloned()
+                        .ok_or_else(|| SurfaceError::Platform("no snippets loaded".to_owned()))?;
+                    (first, None)
+                }
+            }
+        };
+        let expanded = srx_editor::parse_and_expand_snippet(&entry.body);
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Err(SurfaceError::Platform(
+                "no active editor document".to_owned(),
+            ));
+        };
+        if let Some((start_b, end_b)) = replace_range {
+            doc.replace_byte_range(start_b..end_b, &expanded.text, kiosk)?;
+        } else {
+            doc.insert_text_at_cursor(&expanded.text, kiosk)?;
+        }
+        let rel = doc.rel_path.clone();
+        let ln = doc.cursor_line + 1;
+        let line_delta = expanded.text.matches('\n').count() as isize;
+        let author = UiDeltaAuthor::Human("local-user".to_owned());
+        let _ = self.zed_delta.record_edit_op(
+            author.clone(),
+            &rel,
+            ln,
+            ln,
+            line_delta,
+            "Inserted snippet",
+            kiosk,
+        );
+        self.sync_delta_record_op(&author, &rel, ln, ln, line_delta, "Inserted snippet");
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        let _ = self.zed_collab.on_local_edit();
+        self.status_message = format!(
+            "Inserted snippet '{}' ({} B).",
+            entry.name,
+            expanded.text.len()
+        );
         Ok(())
     }
 

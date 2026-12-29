@@ -3293,6 +3293,46 @@ fn render_agents_body(
                     )
                 },
             )
+            .when(
+                !kiosk && !view.zed_delta.snippets.entries().is_empty(),
+                |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1()
+                            .children(view.zed_delta.snippets.entries().iter().take(4).enumerate().map(
+                                |(idx, entry)| {
+                                    let query_name = entry.name.clone();
+                                    let display = entry
+                                        .prefixes
+                                        .first()
+                                        .unwrap_or(&entry.name);
+                                    let chip_lbl = format!("S: {display}");
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "insp-zed-snippet-item-{idx}"
+                                        )))
+                                        .px_1()
+                                        .rounded(px(chip_r))
+                                        .bg(rgba8(chrome.bg_canvas))
+                                        .hover(|s| s.bg(rgba8(chrome.bg_hover)))
+                                        .text_color(rgba8(chrome.fg_secondary))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let res = this
+                                                .insert_zed_snippet_by_query(Some(&query_name));
+                                            this.apply_action_status(res);
+                                            cx.notify();
+                                        }))
+                                        .child(chip_lbl)
+                                },
+                            )),
+                    )
+                },
+            )
             .child({
                 let active_rel = view.workspace.active_doc.as_ref().map(|d| d.rel_path.as_str());
                 let (snap_count, recent_snaps): (usize, Vec<(u64, String)>) = active_rel

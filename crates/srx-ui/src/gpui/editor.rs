@@ -391,13 +391,15 @@ impl SharbhDesktopView {
         Ok(expanded.text)
     }
 
-    /// Expands an imported `.sublime-snippet` when its `tab_trigger` immediately precedes the caret.
+    /// Expands an imported `.sublime-snippet` or Zed snippet when its trigger immediately precedes the caret.
     pub fn try_expand_sublime_snippet_at_cursor(&mut self) -> Result<bool, SurfaceError> {
         let kiosk = self.shell.is_kiosk_tv();
         if kiosk {
             return Err(SurfaceError::TvKioskReadOnly);
         }
-        if self.imported_sublime_snippets.is_empty() {
+        if self.imported_sublime_snippets.is_empty()
+            && self.zed_delta.snippets.entries().is_empty()
+        {
             return Ok(false);
         }
         let Some((rel_path, start_b, end_b, token)) =
@@ -408,27 +410,62 @@ impl SharbhDesktopView {
         else {
             return Ok(false);
         };
-        let Some(snippet) = self
+        if let Some(snippet) = self
             .imported_sublime_snippets
             .iter()
             .find(|s| s.tab_trigger == token)
             .cloned()
-        else {
+        {
+            let ctx = srx_editor::SnippetContext {
+                filename: Some(rel_path),
+                clipboard: None,
+                selected_text: None,
+            };
+            let expanded =
+                srx_editor::expand_snippet(&snippet.content, srx_editor::ByteOffset(0), &ctx);
+            if let Some(doc) = self.workspace.active_doc.as_mut() {
+                doc.replace_byte_range(start_b..end_b, &expanded.text, kiosk)?;
+            }
+            self.workspace.sync_active_doc_into_map();
+            self.refresh_active_code_lenses();
+            self.status_message = format!("Expanded snippet '{token}'.");
+            return Ok(true);
+        }
+        let Some(entry) = self.zed_delta.snippets.find_by_prefix(&token).cloned() else {
             return Ok(false);
         };
-        let ctx = srx_editor::SnippetContext {
-            filename: Some(rel_path),
-            clipboard: None,
-            selected_text: None,
+        let expanded = srx_editor::parse_and_expand_snippet(&entry.body);
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(false);
         };
-        let expanded =
-            srx_editor::expand_snippet(&snippet.content, srx_editor::ByteOffset(0), &ctx);
-        if let Some(doc) = self.workspace.active_doc.as_mut() {
-            doc.replace_byte_range(start_b..end_b, &expanded.text, kiosk)?;
-        }
+        doc.replace_byte_range(start_b..end_b, &expanded.text, kiosk)?;
+        let ln = doc.cursor_line + 1;
+        let line_delta = expanded.text.matches('\n').count() as isize;
+        let author = crate::zed_delta::UiDeltaAuthor::Human("local-user".to_owned());
+        let _ = self.zed_delta.record_edit_op(
+            author.clone(),
+            &rel_path,
+            ln,
+            ln,
+            line_delta,
+            "Expanded Zed snippet",
+            kiosk,
+        );
+        self.sync_delta_record_op(
+            &author,
+            &rel_path,
+            ln,
+            ln,
+            line_delta,
+            "Expanded Zed snippet",
+        );
         self.workspace.sync_active_doc_into_map();
         self.refresh_active_code_lenses();
-        self.status_message = format!("Expanded snippet '{token}'.");
+        self.status_message = format!(
+            "Expanded Zed snippet '{}' ({} B).",
+            entry.name,
+            expanded.text.len()
+        );
         Ok(true)
     }
 

@@ -11516,3 +11516,99 @@ fn gpui_sublime_wave5t_arithmetic_unwrap_sort_length_trim_pop_cursor_and_copy()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn zed_phase34_snippet_tab_trigger_and_named_lookup() {
+    let dir = std::env::temp_dir().join(format!(
+        "srx-zed-phase34-snip-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+    assert!(std::fs::write(dir.join("main.rs"), "log\n").is_ok());
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(view.open_workspace_file("main.rs").is_ok());
+    view.imported_sublime_snippets.clear();
+    view.zed_delta.snippets.add(srx_kit::ZedSnippetEntry {
+        name: "Rust Function".to_owned(),
+        prefixes: vec!["fn".to_owned()],
+        body: "fn ${1:name}() {\n    $0\n}".to_owned(),
+        description: Some("Function stub".to_owned()),
+    });
+    view.zed_delta.snippets.add(srx_kit::ZedSnippetEntry {
+        name: "Trace Info".to_owned(),
+        prefixes: vec!["log".to_owned()],
+        body: "tracing::info!(\"${1:msg}\");".to_owned(),
+        description: Some("Info log".to_owned()),
+    });
+
+    // Cursor immediately after "log" trigger expands Zed snippet on Tab and records Delta op.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.move_cursor_col(3);
+    }
+    let ops_before = view.zed_delta.ops().len();
+    assert_eq!(view.try_expand_sublime_snippet_at_cursor(), Ok(true));
+    let text = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| {
+            d.buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok()
+        })
+        .unwrap_or_default();
+    assert!(text.contains("tracing::info!(\"msg\");"), "got: {text}");
+    assert!(!text.starts_with("log"), "trigger should be replaced: {text}");
+    assert!(view.zed_delta.ops().len() > ops_before);
+
+    // Named/prefix lookup inserts the second/specified snippet instead of always `.first()`.
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.move_cursor_line(1);
+        doc.move_cursor_line_boundary(false, false);
+    }
+    assert!(view.execute_palette_action("editor: insert snippet:fn").is_ok());
+    let text2 = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| {
+            d.buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok()
+        })
+        .unwrap_or_default();
+    assert!(text2.contains("fn name()"), "got: {text2}");
+
+    // Case-insensitive name lookup works, unknown and control chars fail.
+    assert!(view.insert_zed_snippet_by_query(Some("trace info")).is_ok());
+    assert!(view.execute_palette_action("editor: insert snippet:missing").is_err());
+    assert!(view.insert_zed_snippet_by_query(Some("bad\x07name")).is_err());
+
+    // TV kiosk mode rejects snippet expansion and insertion.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    assert!(kiosk.open_workspace_file("main.rs").is_ok());
+    assert_eq!(
+        kiosk.try_expand_sublime_snippet_at_cursor(),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+    assert_eq!(
+        kiosk.insert_zed_snippet_by_query(Some("fn")),
+        Err(SurfaceError::TvKioskReadOnly)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
