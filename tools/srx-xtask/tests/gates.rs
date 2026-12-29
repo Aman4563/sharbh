@@ -69,3 +69,16 @@ fn packager_binary_sets_match_the_roadmap_counts_at_every_checkpoint() {
         assert_eq!(roadmap_counts(&roadmap, set), cumulative, "{set}");
     }
 }
+
+#[test]
+fn release_workflow_runs_the_full_readiness_gate() {
+    let workflow = repo_file(".github/workflows/release.yml");
+    assert!(
+        workflow.contains("cargo xtask release readiness --version"),
+        "release.yml must call the readiness gate"
+    );
+    assert!(
+        !workflow.contains("--skip-tests"),
+        "release.yml must not skip the test run"
+    );
+}

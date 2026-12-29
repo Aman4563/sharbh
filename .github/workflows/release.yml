@@ -43,6 +43,17 @@ jobs:
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Install Linux native GUI dependencies for the workspace tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
+            libx11-dev libxcb1-dev libwayland-dev libvulkan-dev \
+            libfontconfig1-dev libfreetype6-dev
+
       - name: Resolve version and validate tag
         id: meta
         shell: bash
@@ -85,7 +96,7 @@ jobs:
           cargo xtask docs check
 
       - name: Enforce usable-ADE release gate
-        run: cargo xtask release readiness --version "${{ steps.meta.outputs.version }}" --skip-tests
+        run: cargo xtask release readiness --version "${{ steps.meta.outputs.version }}"
 
   build-macos:
     needs: plan
