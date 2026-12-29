@@ -1,6 +1,7 @@
 //! Serializable phone, tablet, and TV view-model snapshots backed by `srx-kit` Prangri widgets.
 
 pub use crate::widgets_batch3::*;
+pub use crate::widgets_batch4::*;
 
 use serde::{Deserialize, Serialize};
 use srx_kit::{

@@ -1305,6 +1305,47 @@ impl MobileIdeSummary {
             serde_json::from_slice(bytes).map_err(|e| MobileError::Codec(e.to_string()))?;
         Ok(parsed.sanitized())
     }
+
+    /// Projects IDE summary metadata onto a [`crate::widgets::MobilePropertyInspectorView`].
+    #[must_use]
+    pub fn property_inspector_widget(
+        &self,
+        max_rows: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobilePropertyInspectorView {
+        let model = srx_kit::PropertyInspectorModel::new(
+            1,
+            "IDE Summary",
+            vec![
+                srx_kit::PropertyEntry::new(
+                    1,
+                    "Trust",
+                    "workspace_trusted",
+                    self.workspace_trusted.to_string(),
+                )
+                .with_read_only(true),
+                srx_kit::PropertyEntry::new(2, "IDE", "profile", &self.active_profile)
+                    .with_read_only(true),
+                srx_kit::PropertyEntry::new(3, "IDE", "locale", &self.active_locale)
+                    .with_read_only(true),
+                srx_kit::PropertyEntry::new(4, "Diag", "errors", self.problem_errors.to_string())
+                    .with_read_only(true),
+                srx_kit::PropertyEntry::new(
+                    5,
+                    "Diag",
+                    "warnings",
+                    self.problem_warnings.to_string(),
+                )
+                .with_read_only(true),
+            ],
+        );
+        crate::widgets::MobilePropertyInspectorView::from_model(
+            "ide-summary-inspector",
+            &model,
+            max_rows,
+            form,
+        )
+    }
 }
 
 /// Thin companion observer wrapper for `J13` Structured Output and Eval Gates.
@@ -1763,6 +1804,24 @@ impl MobileMarketplaceCatalog {
             form,
         )
     }
+
+    /// Projects catalog pagination onto a [`crate::widgets::MobilePaginationBarView`].
+    #[must_use]
+    pub fn pagination_widget(
+        &self,
+        page: u32,
+        total_pages: u32,
+        max_chars: usize,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobilePaginationBarView {
+        let model = srx_kit::PaginationBarModel::new(1, "Catalog Pages", page, total_pages);
+        crate::widgets::MobilePaginationBarView::from_model(
+            "marketplace-pagination",
+            &model,
+            max_chars,
+            form,
+        )
+    }
 }
 
 /// Hard upper bound for cross-surface pinned sessions stored on mobile.
@@ -1992,6 +2051,47 @@ impl MobileSettingsProfile {
             form,
         )
     }
+
+    /// Projects the compaction buffer percentage onto a [`crate::widgets::MobileRangeSliderView`].
+    #[must_use]
+    pub fn compaction_slider_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileRangeSliderView {
+        let model = srx_kit::RangeSliderModel::single(
+            1,
+            "Compaction Buffer",
+            5,
+            50,
+            5,
+            i64::from(self.compaction_buffer_pct),
+        )
+        .with_unit("%");
+        crate::widgets::MobileRangeSliderView::from_model(
+            "settings-compaction-slider",
+            &model,
+            form,
+        )
+    }
+
+    /// Projects diff style preference onto a [`crate::widgets::MobileRadioGroupView`].
+    #[must_use]
+    pub fn diff_style_radio_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileRadioGroupView {
+        let model = srx_kit::RadioGroupModel::new(
+            1,
+            "Diff Style",
+            vec![
+                srx_kit::RadioOption::new(1, "unified"),
+                srx_kit::RadioOption::new(2, "split"),
+            ],
+            srx_kit::RadioOrientation::Horizontal,
+        )
+        .with_selected(usize::from(self.diff_style == "split"));
+        crate::widgets::MobileRadioGroupView::from_model("settings-diff-style", &model, form)
+    }
 }
 
 /// Fail-closed air-gap, proximity, and compute-mesh posture state for mobile, tablet, and TV.
@@ -2018,6 +2118,35 @@ impl Default for MobilePostureState {
 }
 
 impl MobilePostureState {
+    /// Projects airgap/proximity posture onto a [`crate::widgets::MobileAlertBannerView`].
+    #[must_use]
+    pub fn alert_banner_widget(
+        &self,
+        form: crate::widgets::MobileSurfaceForm,
+    ) -> crate::widgets::MobileAlertBannerView {
+        let (severity, title, message) = if self.airgap.egress_tier == EgressTier::AirgapLocal {
+            (
+                srx_kit::ToastSeverity::Warn,
+                "Airgap Local",
+                "Network egress blocked.",
+            )
+        } else if self.proximity.radio_active {
+            (
+                srx_kit::ToastSeverity::Warn,
+                "Proximity Radio Active",
+                "Local radio broadcast enabled.",
+            )
+        } else {
+            (
+                srx_kit::ToastSeverity::Pass,
+                "Posture Nominal",
+                "Egress policy active.",
+            )
+        };
+        let model = srx_kit::AlertBannerModel::new(1, severity, title, message);
+        crate::widgets::MobileAlertBannerView::from_model("posture-alert", &model, form)
+    }
+
     fn sanitize_mesh_banner(mut banner: MeshBannerState) -> MeshBannerState {
         banner.peers.truncate(MAX_MOBILE_MESH_PEERS);
         for peer in &mut banner.peers {
@@ -6602,5 +6731,31 @@ mod sse_and_escape_tests {
             );
         }
         assert!(MobileBrowserGuard::validate_rel_path("src/lib.rs").is_ok());
+    }
+
+    #[test]
+    fn companion_projects_m3b_batch4_widget_snapshots() {
+        let settings = MobileSettingsProfile::default();
+        let slider = settings.compaction_slider_widget(crate::widgets::MobileSurfaceForm::Phone);
+        assert_eq!(slider.low, 20);
+        assert_eq!(slider.min_target_pt, 44);
+
+        let radio = settings.diff_style_radio_widget(crate::widgets::MobileSurfaceForm::Phone);
+        assert!(radio.horizontal);
+        assert!(radio.options[0].selected);
+
+        let catalog = MobileMarketplaceCatalog::default();
+        let pager = catalog.pagination_widget(1, 3, 24, crate::widgets::MobileSurfaceForm::Tablet);
+        assert_eq!(pager.total_pages, 3);
+
+        let ide = MobileIdeSummary::default();
+        let inspector = ide.property_inspector_widget(8, crate::widgets::MobileSurfaceForm::Tv10ft);
+        assert_eq!(inspector.rows.len(), 5);
+        assert!(inspector.rows[0].read_only);
+
+        let posture = MobilePostureState::default();
+        let alert = posture.alert_banner_widget(crate::widgets::MobileSurfaceForm::Phone);
+        assert!(alert.visible);
+        assert_eq!(alert.severity, "warn");
     }
 }

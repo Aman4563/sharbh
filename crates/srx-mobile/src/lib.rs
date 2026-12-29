@@ -10,6 +10,7 @@ pub mod security;
 pub mod types;
 pub mod widgets;
 pub mod widgets_batch3;
+pub mod widgets_batch4;
 pub mod x25519;
 
 pub use companion::{
