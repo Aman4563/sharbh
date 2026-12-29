@@ -1068,6 +1068,18 @@ fn render_inline_spans_html(spans: &[srx_editor::outliner::InlineSpan]) -> Strin
     out
 }
 
+/// Renders a `0 B JS` confirmation page after deleting a vault page (`0x0821`).
+pub fn render_outliner_page_deleted_html(rel_path: &str, broken_backlink_count: u32) -> String {
+    let body = format!(
+        "<h1>Page Deleted</h1>\
+<p>Deleted <code>{}</code>.</p>\
+<p>Broken backlink file count: <strong>{broken_backlink_count}</strong>.</p>\
+<p><a href=\"/notes\">All Pages</a> · <a href=\"/journal\">Today's Journal</a></p>",
+        html_escape(rel_path)
+    );
+    ssr_shell("Page Deleted", &body)
+}
+
 /// Renders structured `0 B JS` outliner blocks with clickable links and Operator task toggle forms.
 pub fn render_outliner_blocks_html(
     rel_path: &str,
@@ -1579,6 +1591,17 @@ pub fn render_journal_page_full(
 <input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
 <input type=\"text\" name=\"new_title\" placeholder=\"New page title\">\
 <button type=\"submit\">Rename</button></form></details>",
+                html_escape(tok),
+                html_escape(rel_path),
+                html_escape(&blake3_hex)
+            ));
+            body.push_str(&format!(
+                "<details><summary>Delete Page</summary><form method=\"post\" action=\"/outliner/page/delete\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
+<input type=\"hidden\" name=\"rel_path\" value=\"{}\">\
+<input type=\"hidden\" name=\"expected_blake3\" value=\"{}\">\
+<input type=\"text\" name=\"confirm_title\" placeholder=\"Type page title to confirm\">\
+<button type=\"submit\">Delete Page</button></form></details>",
                 html_escape(tok),
                 html_escape(rel_path),
                 html_escape(&blake3_hex)
@@ -2739,6 +2762,7 @@ mod tests {
         assert_zero_js_zero_storage(&starred);
         assert!(starred.contains("action=\"/outliner/favorite/toggle\""));
         assert!(starred.contains("action=\"/outliner/page/rename\""));
+        assert!(starred.contains("action=\"/outliner/page/delete\""));
         assert!(starred.contains("★ Unfavorite"));
 
         let starred_obs = render_journal_page_full(
@@ -2753,6 +2777,7 @@ mod tests {
         );
         assert_zero_js_zero_storage(&starred_obs);
         assert!(!starred_obs.contains("action=\"/outliner/page/rename\""));
+        assert!(!starred_obs.contains("action=\"/outliner/page/delete\""));
 
         let journal_op = render_journal_page_full(
             "journals/2026_12_29.md",
@@ -2766,6 +2791,7 @@ mod tests {
         );
         assert_zero_js_zero_storage(&journal_op);
         assert!(!journal_op.contains("action=\"/outliner/page/rename\""));
+        assert!(!journal_op.contains("action=\"/outliner/page/delete\""));
 
         let removed = toggle_web_vault_favorite(&dir, "arch")
             .unwrap_or_else(|e| panic!("toggle remove: {e}"));

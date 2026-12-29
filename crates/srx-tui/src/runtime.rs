@@ -2087,6 +2087,52 @@ pub fn dispatch_submitted_line(
             }
             return TuiLoopAction::Continue;
         }
+        "/delete-page" => {
+            if !app.outliner.active {
+                app.push_chat_line("[delete-page] open a note with /outliner first");
+                return TuiLoopAction::Continue;
+            }
+            let confirm = rest.trim();
+            if confirm.is_empty() {
+                app.push_chat_line("[delete-page] usage: /delete-page <confirm-title>");
+                return TuiLoopAction::Continue;
+            }
+            if let Some(b) = bridge {
+                match app.outliner.build_delete_page_req(confirm) {
+                    Ok(req) => match b.outliner_delete_page(&req) {
+                        Ok(resp) if resp.deleted => {
+                            app.outliner.active_rel_path.clear();
+                            app.outliner.source_text.clear();
+                            app.outliner.block_tree =
+                                srx_editor::outliner::parse_outliner("", false, "");
+                            app.outliner.dirty = false;
+                            app.push_chat_line(&format!(
+                                "[delete-page] deleted {} ({} broken backlink file(s))",
+                                crate::outliner::scrub_tui_text(&resp.rel_path),
+                                resp.broken_backlink_count
+                            ));
+                        }
+                        Ok(resp) => app.push_chat_line(&format!(
+                            "[delete-page] {}",
+                            crate::outliner::scrub_tui_text(
+                                resp.diagnostic.as_deref().unwrap_or("delete rejected")
+                            )
+                        )),
+                        Err(err) => app.push_chat_line(&format!(
+                            "[delete-page] {}",
+                            crate::outliner::scrub_tui_text(&err)
+                        )),
+                    },
+                    Err(err) => app.push_chat_line(&format!(
+                        "[delete-page] {}",
+                        crate::outliner::scrub_tui_text(&err)
+                    )),
+                }
+            } else {
+                app.push_chat_line("[delete-page] daemon offline");
+            }
+            return TuiLoopAction::Continue;
+        }
         "/block-ref" => {
             if !app.outliner.active {
                 app.push_chat_line("[block-ref] open a note with /outliner first");

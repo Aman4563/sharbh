@@ -1230,6 +1230,50 @@ impl DesktopOutlinerState {
         })
     }
 
+    /// Builds a CAS `OutlinerDeletePageReq` for the active non-journal page.
+    pub fn build_delete_page_req(
+        &self,
+        confirm_title: &str,
+    ) -> Result<srx_proto::OutlinerDeletePageReq, String> {
+        let vault_root = self
+            .vault_root
+            .as_deref()
+            .ok_or_else(|| "no active vault root".to_owned())?;
+        let rel_path = self.active_rel_path.trim();
+        if rel_path.is_empty() {
+            return Err("no active outliner page".to_owned());
+        }
+        let settings = read_configured_vault_settings(Some(vault_root));
+        let j_prefix = format!(
+            "{}/",
+            settings
+                .journals_dir
+                .trim_end_matches('/')
+                .to_ascii_lowercase()
+        );
+        if rel_path.to_ascii_lowercase().starts_with(&j_prefix) {
+            return Err("journal pages cannot be deleted".to_owned());
+        }
+        if !rel_path.ends_with(".md") && !rel_path.ends_with(".org") {
+            return Err("only .md or .org pages can be deleted".to_owned());
+        }
+        let confirm = confirm_title.trim();
+        if confirm.is_empty()
+            || confirm.len() > 128
+            || confirm.contains('\n')
+            || confirm.contains('\r')
+            || confirm.chars().any(srx_proto::is_invisible_or_control)
+        {
+            return Err("confirm_title must be 1..=128 clean characters".to_owned());
+        }
+        Ok(srx_proto::OutlinerDeletePageReq {
+            vault_root: vault_root.display().to_string(),
+            rel_path: rel_path.to_owned(),
+            expected_blake3: self.persisted_blake3,
+            confirm_title: confirm.to_owned(),
+        })
+    }
+
     /// Ensures the focused block carries an explicit UUID and returns `((uuid))`.
     pub fn ensure_focused_block_uuid(&mut self) -> Result<String, String> {
         let block = self
@@ -4511,5 +4555,23 @@ favorites = ["Architecture", "../escape", "Roadmap"]
         }
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn build_delete_page_req_validates_non_journal_and_confirm() {
+        let mut st = DesktopOutlinerState::default();
+        st.vault_root = Some(PathBuf::from("/tmp/gpui-delete-vault"));
+        st.load_document_from_disk("journals/2026_12_29.md", "- Today\n", true);
+        assert!(st.build_delete_page_req("2026_12_29").is_err());
+
+        st.load_document_from_disk("pages/temp.md", "title:: Temp\n- Bye\n", true);
+        assert!(st.build_delete_page_req("").is_err());
+        assert!(st.build_delete_page_req("Temp\u{202e}").is_err());
+        let req = st
+            .build_delete_page_req("Temp")
+            .unwrap_or_else(|e| panic!("delete req: {e}"));
+        assert_eq!(req.rel_path, "pages/temp.md");
+        assert_eq!(req.confirm_title, "Temp");
+        assert_eq!(req.expected_blake3, st.persisted_blake3);
     }
 }

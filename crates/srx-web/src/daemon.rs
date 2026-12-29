@@ -5431,6 +5431,24 @@ pub fn rename_daemon_outliner_page(
     }
 }
 
+/// Safely deletes a vault page with CAS check and backlink count via `CMD_OUTLINER_DELETE_PAGE` (`0x0821`).
+pub fn delete_daemon_outliner_page(
+    state_dir: &Path,
+    req: &srx_proto::OutlinerDeletePageReq,
+) -> Result<srx_proto::OutlinerDeletePageResp, WebError> {
+    #[cfg(unix)]
+    {
+        unix::graph_call(state_dir, srx_proto::CMD_OUTLINER_DELETE_PAGE, req)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, req);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
 /// Runs stratified Datalog `CMD_GRAPH_DATALOG_QUERY` (`0x0818`) on `srxd`.
 pub fn run_daemon_datalog_query(
     state_dir: &Path,

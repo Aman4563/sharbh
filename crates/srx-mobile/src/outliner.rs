@@ -636,6 +636,52 @@ impl MobileOutlinerStore {
         Ok(updated_pages)
     }
 
+    /// Safely deletes a cached non-journal page after confirming its slug and returns broken backlink count.
+    pub fn delete_page(&mut self, slug: &str, confirm_title: &str) -> Result<usize, MobileError> {
+        let confirm = confirm_title.trim();
+        if confirm.is_empty() || confirm.chars().any(char::is_control) {
+            return Err(MobileError::Codec("invalid confirm_title".to_owned()));
+        }
+        let page_key = slug.trim().to_ascii_lowercase();
+        let page = self
+            .pages
+            .get(&page_key)
+            .ok_or_else(|| MobileError::Codec(format!("page not found: {slug}")))?;
+        let j_prefix = format!(
+            "{}/",
+            self.settings
+                .journals_dir
+                .trim_end_matches('/')
+                .to_ascii_lowercase()
+        );
+        if page.rel_path.to_ascii_lowercase().starts_with(&j_prefix) {
+            return Err(MobileError::Codec(
+                "journal pages cannot be deleted".to_owned(),
+            ));
+        }
+        if !confirm.eq_ignore_ascii_case(&page_key) {
+            return Err(MobileError::Codec(
+                "confirm_title does not match page slug".to_owned(),
+            ));
+        }
+        let broken_backlinks = self
+            .pages
+            .iter()
+            .filter(|(k, p)| k.as_str() != page_key.as_str() && p.links.contains(&page_key))
+            .count();
+        self.pages.remove(&page_key);
+        if self
+            .settings
+            .default_home
+            .as_deref()
+            .is_some_and(|h| h.eq_ignore_ascii_case(&page_key))
+        {
+            self.settings.default_home = None;
+        }
+        self.graph_rev = self.graph_rev.saturating_add(1);
+        Ok(broken_backlinks)
+    }
+
     /// Sets, updates, or clears `SCHEDULED:` / `DEADLINE:` planning dates on a cached block.
     pub fn set_block_planning(
         &mut self,
@@ -1751,5 +1797,37 @@ mod tests {
                 .and_then(|m| m.get("alias"))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn mobile_delete_page_counts_backlinks_clears_home_and_rejects_journals() {
+        let mut store = MobileOutlinerStore::new();
+        for path in ["pages/old.md", "pages/ref.md", "journals/2026_12_29.md"] {
+            let _ = store.handle_frame(
+                OutlinerFrameRequest {
+                    vault_root: "/vault".to_owned(),
+                    action: OutlinerFrameAction::OpenPage,
+                    target: Some(path.to_owned()),
+                    query_expr: None,
+                    include_unlinked: false,
+                    depth: 1,
+                    limit: 16,
+                },
+                SurfaceKind::Mobile,
+            );
+        }
+        if let Some(p) = store.pages.get_mut("ref") {
+            p.blocks.push("- See [[old]]".to_owned());
+            p.rebuild_links();
+        }
+        let _ = store.update_settings(None, None, Some(Some("old")), None, None);
+        assert!(store.delete_page("2026_12_29", "2026_12_29").is_err());
+        assert!(store.delete_page("old", "wrong").is_err());
+        let broken = store
+            .delete_page("old", "old")
+            .unwrap_or_else(|e| panic!("mobile delete: {e}"));
+        assert_eq!(broken, 1);
+        assert!(store.page_blocks("old").is_none());
+        assert!(store.settings().default_home.is_none());
     }
 }

@@ -1709,6 +1709,25 @@ impl SharbhDesktopView {
         }
     }
 
+    /// Dispatches a CAS `CMD_OUTLINER_DELETE_PAGE` for the active non-journal page.
+    pub fn delete_active_outliner_page(&mut self, confirm_title: &str) {
+        if self.shell.is_kiosk_tv() {
+            return;
+        }
+        match self.outliner.build_delete_page_req(confirm_title) {
+            Ok(req) => {
+                let target = req.rel_path.clone();
+                let action = DesktopLiveAction::OutlinerDeletePage(req);
+                if self.submit_daemon_action(action, None, false).is_ok() {
+                    self.status_message = format!("Deleting page {target}...");
+                }
+            }
+            Err(err) => {
+                self.outliner.last_error = Some(err);
+            }
+        }
+    }
+
     /// Flushes a dirty outliner document after 500ms of idle time.
     pub fn maybe_flush_outliner_autosave(&mut self) -> bool {
         if !self.outliner.active
@@ -1905,6 +1924,27 @@ impl SharbhDesktopView {
                     );
                     self.request_outliner_backlinks();
                     self.request_outliner_neighbors();
+                    self.request_outliner_page_list();
+                }
+                true
+            }
+            DesktopLiveResult::OutlinerDeletePage(resp) => {
+                if resp.conflict {
+                    self.outliner.conflict_banner = resp.diagnostic;
+                } else if let Some(diag) = resp.diagnostic {
+                    self.outliner.last_error = Some(diag);
+                } else if resp.deleted {
+                    self.outliner.active_rel_path.clear();
+                    self.outliner.source_text.clear();
+                    self.outliner.block_tree = srx_editor::outliner::parse_outliner("", false, "");
+                    self.outliner.dirty = false;
+                    self.outliner.conflict_banner = None;
+                    self.outliner.last_error = None;
+                    self.outliner.sync_vault_settings();
+                    self.status_message = format!(
+                        "Deleted {} ({} broken backlink file(s))",
+                        resp.rel_path, resp.broken_backlink_count
+                    );
                     self.request_outliner_page_list();
                 }
                 true

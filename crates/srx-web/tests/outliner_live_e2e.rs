@@ -2512,6 +2512,57 @@ mod unix_web_outliner_live_e2e {
         assert_eq!(persisted.pages_dir, "notes");
         assert_eq!(persisted.journals_dir, "daily");
         assert_eq!(persisted.favorites, vec!["arch".to_owned()]);
+
+        // Wave 34: safe atomic page delete (0x0821) — 403 Observer, 400 mismatch, 200 delete + backlink count.
+        let del_src = "title:: Delete E2E\n- Temp page\n";
+        let del_hex = hex_of(del_src);
+        fs::write(vault.0.join("pages/delete_e2e.md"), del_src)
+            .unwrap_or_else(|e| panic!("write delete_e2e: {e}"));
+        fs::write(
+            vault.0.join("pages/delete_ref.md"),
+            "- Ref [[Delete E2E]]\n",
+        )
+        .unwrap_or_else(|e| panic!("write delete_ref: {e}"));
+        let obs_del = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/delete",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/delete_e2e.md&expected_blake3={del_hex}&confirm_title=Delete%20E2E",
+                percent_encode(&obs_tok)
+            ),
+        );
+        assert_eq!(obs_del.status, 403);
+        let bad_del = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/delete",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/delete_e2e.md&expected_blake3={del_hex}&confirm_title=Wrong",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_eq!(bad_del.status, 400);
+        assert!(vault.0.join("pages/delete_e2e.md").exists());
+        let ok_del = call_one_shot(
+            &server,
+            addr,
+            "POST",
+            "/outliner/page/delete",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &format!(
+                "session_token={}&rel_path=pages/delete_e2e.md&expected_blake3={del_hex}&confirm_title=Delete%20E2E",
+                percent_encode(&op_tok)
+            ),
+        );
+        assert_strict_zero_js_csp(&ok_del, "POST /outliner/page/delete operator");
+        assert!(ok_del.body.contains("Page Deleted"));
+        assert!(ok_del.body.contains("<strong>1</strong>"));
+        assert!(!vault.0.join("pages/delete_e2e.md").exists());
     }
 
     #[test]

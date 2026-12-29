@@ -4290,6 +4290,21 @@ fn outliner_block_keyboard_editing_srs_shortcuts_and_ipc_lanes() {
     assert!(!view.outliner.dirty);
     assert!(view.status_message.contains("updated 2 backlink file(s)"));
 
+    assert!(
+        view.apply_outliner_live_result(DesktopLiveResult::OutlinerDeletePage(
+            srx_proto::OutlinerDeletePageResp {
+                rel_path: "pages/renamed_gpui.md".to_owned(),
+                deleted: true,
+                broken_backlink_count: 1,
+                conflict: false,
+                diagnostic: None,
+            },
+        ))
+    );
+    assert!(view.outliner.active_rel_path.is_empty());
+    assert!(!view.outliner.dirty);
+    assert!(view.status_message.contains("1 broken backlink file(s)"));
+
     // SRS Space flip + 3 Good shortcut.
     view.outliner
         .select_tab(crate::gpui::outliner::DesktopOutlinerTab::Srs);

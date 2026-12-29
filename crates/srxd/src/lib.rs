@@ -132,8 +132,8 @@ pub use srx_proto::{
     CMD_MAILBOX_CHECK, CMD_MAILBOX_SEND, CMD_MCP_CALL, CMD_MCP_GRANT, CMD_MCP_GRANTS_LIST,
     CMD_MCP_PROBE, CMD_MCP_REVOKE, CMD_MCP_STATUS, CMD_MEDIA_RENDER_PREVIEW, CMD_MEDIA_STAT_RANGE,
     CMD_ORG_FREEZE, CMD_ORG_FREEZE_CLEAR, CMD_ORG_MDM_RELOAD, CMD_ORG_QUORUM_ROTATE,
-    CMD_OUTLINER_PATCH_FILE, CMD_OUTLINER_RENAME_PAGE, CMD_PAIR_APPROVE, CMD_PAIR_CREATE,
-    CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PDF_ANNOTATION_LIST,
+    CMD_OUTLINER_DELETE_PAGE, CMD_OUTLINER_PATCH_FILE, CMD_OUTLINER_RENAME_PAGE, CMD_PAIR_APPROVE,
+    CMD_PAIR_CREATE, CMD_PAIR_EXCHANGE, CMD_PAIR_LIST, CMD_PAIR_REVOKE, CMD_PDF_ANNOTATION_LIST,
     CMD_PDF_ANNOTATION_UPSERT, CMD_PIN_SYNC, CMD_PING, CMD_PLAN_GRAPH, CMD_POLICY_EVAL,
     CMD_PROTOCOL_SURFACE_CLEAR_LSP, CMD_PROTOCOL_SURFACE_GET, CMD_PROTOCOL_SURFACE_INGEST,
     CMD_PUSH_CLEAR, CMD_PUSH_REGISTER, CMD_RELAY_PROBE, CMD_RELAY_STATUS, CMD_RUN_CREATE,
@@ -4690,6 +4690,13 @@ impl DaemonRuntime {
                 let req: srx_proto::OutlinerRenamePageReq = decode_json(&env.body_bytes)?;
                 encode_json(&self.handle_outliner_rename_page(req)?)
             }
+            CMD_OUTLINER_DELETE_PAGE => {
+                if plane == SocketPlane::Worker {
+                    return Err(DaemonError::UnauthorizedPlane(CMD_OUTLINER_DELETE_PAGE));
+                }
+                let req: srx_proto::OutlinerDeletePageReq = decode_json(&env.body_bytes)?;
+                encode_json(&self.handle_outliner_delete_page(req)?)
+            }
             CMD_WHITEBOARD_LOAD => {
                 if plane == SocketPlane::Worker {
                     return Err(DaemonError::UnauthorizedPlane(CMD_WHITEBOARD_LOAD));
@@ -8280,6 +8287,368 @@ impl DaemonRuntime {
             new_rel_path: req.new_rel_path,
             new_blake3,
             updated_files,
+            conflict: false,
+            diagnostic: None,
+        })
+    }
+
+    fn read_vault_journals_dir(root_path: &Path) -> String {
+        let cfg_path = root_path.join(".srx").join("logseq.toml");
+        if let Ok(meta) = std::fs::symlink_metadata(&cfg_path)
+            && meta.file_type().is_file()
+            && meta.len() <= 64 * 1024
+            && let Ok(raw) = std::fs::read_to_string(&cfg_path)
+        {
+            let mut in_outliner = false;
+            for line in raw.lines() {
+                let t = line.trim();
+                if t.starts_with('[') {
+                    in_outliner = t == "[outliner]";
+                    continue;
+                }
+                if in_outliner
+                    && let Some((k, v)) = t.split_once('=')
+                    && k.trim() == "journals_directory"
+                {
+                    let val = v.trim().trim_matches('"').trim_matches('\'').trim();
+                    if !val.is_empty()
+                        && !val.contains("..")
+                        && !val.contains('/')
+                        && !val.contains('\\')
+                    {
+                        return val.to_owned();
+                    }
+                }
+            }
+        }
+        "journals".to_owned()
+    }
+
+    fn extract_page_title_header(text: &str, is_org: bool) -> Option<String> {
+        for raw_line in text.lines().take(32) {
+            let trimmed = raw_line.trim();
+            let candidate = if is_org {
+                trimmed
+                    .strip_prefix("#+TITLE:")
+                    .or_else(|| trimmed.strip_prefix("#+title:"))
+            } else {
+                trimmed.strip_prefix("title::")
+            };
+            if let Some(val) = candidate {
+                let t = val.trim();
+                if !t.is_empty() && !has_control_or_bidi(t) {
+                    return Some(t.to_owned());
+                }
+            }
+        }
+        None
+    }
+
+    fn has_wikilink_outside_code(src: &str, title: Option<&str>, slug: &str) -> bool {
+        let mut in_fence = false;
+        let slug_l = slug.to_ascii_lowercase();
+        let title_l = title.map(|t| t.to_ascii_lowercase());
+        for raw_line in src.lines() {
+            let trimmed = raw_line.trim_start();
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                in_fence = !in_fence;
+                continue;
+            }
+            if in_fence {
+                continue;
+            }
+            let bytes = raw_line.as_bytes();
+            let mut i = 0usize;
+            while i < bytes.len() {
+                if bytes[i] == b'`'
+                    && let Some(end_rel) = raw_line[i + 1..].find('`')
+                {
+                    i += 1 + end_rel + 1;
+                    continue;
+                }
+                if raw_line[i..].starts_with("[[")
+                    && let Some(end_rel) = raw_line[i + 2..].find("]]")
+                {
+                    let inner = &raw_line[i + 2..i + 2 + end_rel];
+                    let target = inner
+                        .split_once("][")
+                        .map_or(inner, |(t, _)| t)
+                        .trim()
+                        .to_ascii_lowercase();
+                    if target == slug_l || title_l.as_deref() == Some(target.as_str()) {
+                        return true;
+                    }
+                    i += 2 + end_rel + 2;
+                    continue;
+                }
+                if let Some(ch) = raw_line[i..].chars().next() {
+                    i += ch.len_utf8();
+                } else {
+                    break;
+                }
+            }
+        }
+        false
+    }
+
+    fn cleanup_deleted_page_settings(
+        confined: &ConfinedDir,
+        root_path: &Path,
+        slug: &str,
+        title: Option<&str>,
+    ) {
+        let cfg_path = root_path.join(".srx").join("logseq.toml");
+        let Ok(meta) = std::fs::symlink_metadata(&cfg_path) else {
+            return;
+        };
+        if !meta.file_type().is_file() || meta.len() > 64 * 1024 {
+            return;
+        }
+        let Ok(raw) = NativeFs.read_capped_under(confined, ".srx/logseq.toml", 64 * 1024) else {
+            return;
+        };
+        let Ok(text) = String::from_utf8(raw) else {
+            return;
+        };
+        let matches_deleted = |item: &str| {
+            let il = item
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .to_ascii_lowercase();
+            il == slug.to_ascii_lowercase() || title.is_some_and(|t| il == t.to_ascii_lowercase())
+        };
+        let mut changed = false;
+        let mut out_lines: Vec<String> = Vec::new();
+        let mut in_outliner = false;
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') {
+                in_outliner = trimmed == "[outliner]";
+                out_lines.push(line.to_owned());
+                continue;
+            }
+            if in_outliner && let Some((k, v)) = line.split_once('=') {
+                let kt = k.trim();
+                if kt == "default_home" && matches_deleted(v) {
+                    changed = true;
+                    continue;
+                }
+                if kt == "favorites" {
+                    let vt = v.trim();
+                    if let Some(inner) = vt.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                        let kept: Vec<String> = inner
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|item| !item.is_empty())
+                            .filter(|item| {
+                                if matches_deleted(item) {
+                                    changed = true;
+                                    false
+                                } else {
+                                    true
+                                }
+                            })
+                            .map(str::to_owned)
+                            .collect();
+                        if changed {
+                            out_lines.push(format!("favorites = [{}]", kept.join(", ")));
+                            continue;
+                        }
+                    }
+                }
+            }
+            out_lines.push(line.to_owned());
+        }
+        if changed {
+            let mut rendered = out_lines.join("\n");
+            rendered.push('\n');
+            let _ = NativeFs.write_atomic_under(confined, ".srx/logseq.toml", rendered.as_bytes());
+        }
+    }
+
+    /// Safely deletes a vault page with CAS verification, confirmation guard, backlink count,
+    /// `.srx/logseq.toml` hygiene, and lazy reindex (`0x0821`).
+    pub fn handle_outliner_delete_page(
+        &self,
+        req: srx_proto::OutlinerDeletePageReq,
+    ) -> Result<srx_proto::OutlinerDeletePageResp, DaemonError> {
+        const MAX_DELETE_FILE_BYTES: u64 = 2 * 1024 * 1024;
+        if !srx_policy::is_safe_vault_rel_path(&req.rel_path) {
+            return Err(DaemonError::BadRequest(
+                "unsafe vault relative path in delete".to_owned(),
+            ));
+        }
+        if !req.rel_path.ends_with(".md") && !req.rel_path.ends_with(".org") {
+            return Err(DaemonError::BadRequest(
+                "delete path must end in .md or .org".to_owned(),
+            ));
+        }
+        let confirm = req.confirm_title.trim();
+        if confirm.is_empty()
+            || confirm.len() > 128
+            || has_control_or_bidi(confirm)
+            || confirm.contains('\n')
+            || confirm.contains('\r')
+        {
+            return Err(DaemonError::BadRequest(
+                "confirm_title must be 1..=128 clean UTF-8 bytes".to_owned(),
+            ));
+        }
+        if req.vault_root.trim().is_empty()
+            || has_control_or_bidi(&req.vault_root)
+            || Path::new(&req.vault_root)
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err(DaemonError::BadRequest(
+                "invalid vault_root path".to_owned(),
+            ));
+        }
+        let root_path = Path::new(&req.vault_root);
+        let root_meta = std::fs::symlink_metadata(root_path)
+            .map_err(|e| DaemonError::BadRequest(format!("vault_root unavailable: {e}")))?;
+        if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
+            return Err(DaemonError::BadRequest(
+                "vault_root must be a regular non-symlink directory".to_owned(),
+            ));
+        }
+        let has_marker = std::fs::symlink_metadata(root_path.join(".srx").join("vault.toml"))
+            .is_ok_and(|m| m.file_type().is_file())
+            || std::fs::symlink_metadata(root_path.join("logseq").join("config.edn"))
+                .is_ok_and(|m| m.file_type().is_file());
+        if !has_marker {
+            return Err(DaemonError::BadRequest(
+                "vault_root is missing explicit vault marker (.srx/vault.toml or logseq/config.edn)"
+                    .to_owned(),
+            ));
+        }
+        let journals_dir = Self::read_vault_journals_dir(root_path);
+        let journal_prefix = format!("{}/", journals_dir.to_ascii_lowercase());
+        if req
+            .rel_path
+            .to_ascii_lowercase()
+            .starts_with(&journal_prefix)
+        {
+            return Err(DaemonError::BadRequest(
+                "deleting daily journal files is blocked; only pages may be deleted".to_owned(),
+            ));
+        }
+        let rel_segments: Vec<&str> = req.rel_path.split('/').collect();
+        let mut cur_dir = root_path.to_path_buf();
+        for seg in &rel_segments[..rel_segments.len().saturating_sub(1)] {
+            cur_dir.push(seg);
+            if let Ok(m) = std::fs::symlink_metadata(&cur_dir)
+                && (m.file_type().is_symlink() || !m.file_type().is_dir())
+            {
+                return Err(DaemonError::BadRequest(
+                    "intermediate vault directory is a symlink or non-directory".to_owned(),
+                ));
+            }
+        }
+        let confined = ConfinedDir::open(root_path)
+            .map_err(|e| DaemonError::BadRequest(format!("cannot confine vault_root: {e}")))?;
+
+        let target = root_path.join(&req.rel_path);
+        let target_meta = std::fs::symlink_metadata(&target)
+            .map_err(|e| DaemonError::BadRequest(format!("page unavailable: {e}")))?;
+        if !target_meta.file_type().is_file() {
+            return Err(DaemonError::BadRequest(
+                "page is not a regular file (symlink refused)".to_owned(),
+            ));
+        }
+        let bytes = NativeFs
+            .read_capped_under(
+                &confined,
+                &req.rel_path,
+                MAX_DELETE_FILE_BYTES.saturating_add(1),
+            )
+            .map_err(|e| DaemonError::Io(e.to_string()))?;
+        if (bytes.len() as u64) > MAX_DELETE_FILE_BYTES {
+            return Err(DaemonError::BadRequest(
+                "page exceeds 2 MiB delete limit".to_owned(),
+            ));
+        }
+        let actual_hash = *blake3::hash(&bytes).as_bytes();
+        if actual_hash != req.expected_blake3 {
+            return Ok(srx_proto::OutlinerDeletePageResp {
+                rel_path: req.rel_path,
+                deleted: false,
+                broken_backlink_count: 0,
+                conflict: true,
+                diagnostic: Some("cas_conflict: file changed on disk".to_owned()),
+            });
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| DaemonError::BadRequest("page must be valid UTF-8".to_owned()))?;
+        let fname = req.rel_path.rsplit('/').next().unwrap_or(&req.rel_path);
+        let stem = fname
+            .strip_suffix(".md")
+            .or_else(|| fname.strip_suffix(".org"))
+            .unwrap_or(fname);
+        let slug = stem.replace("___", "/");
+        let is_org = req.rel_path.ends_with(".org");
+        let title = Self::extract_page_title_header(&text, is_org);
+        let confirm_ok = confirm.eq_ignore_ascii_case(&slug)
+            || title
+                .as_deref()
+                .is_some_and(|t| confirm.eq_ignore_ascii_case(t));
+        if !confirm_ok {
+            return Ok(srx_proto::OutlinerDeletePageResp {
+                rel_path: req.rel_path,
+                deleted: false,
+                broken_backlink_count: 0,
+                conflict: false,
+                diagnostic: Some(
+                    "confirm_mismatch: confirm_title does not match page title".to_owned(),
+                ),
+            });
+        }
+
+        let mut candidates = Vec::new();
+        Self::collect_vault_note_paths(root_path, &mut candidates, "", 0);
+        let mut broken_backlink_count = 0u32;
+        for rel in candidates {
+            if rel == req.rel_path {
+                continue;
+            }
+            let Ok(raw) = NativeFs.read_capped_under(
+                &confined,
+                &rel,
+                MAX_DELETE_FILE_BYTES.saturating_add(1),
+            ) else {
+                continue;
+            };
+            if (raw.len() as u64) > MAX_DELETE_FILE_BYTES {
+                continue;
+            }
+            let Ok(src) = String::from_utf8(raw) else {
+                continue;
+            };
+            if Self::has_wikilink_outside_code(&src, title.as_deref(), &slug) {
+                broken_backlink_count = broken_backlink_count.saturating_add(1);
+            }
+        }
+
+        std::fs::remove_file(&target)
+            .map_err(|e| DaemonError::Io(format!("remove page failed: {e}")))?;
+        Self::cleanup_deleted_page_settings(&confined, root_path, &slug, title.as_deref());
+
+        if let Ok(mut worker) = self.index_worker.lock()
+            && worker.is_active()
+            && let Ok(body) = serde_json::to_vec(&srx_proto::GraphReindexPathReq {
+                vault_root: req.vault_root,
+                rel_path: req.rel_path.clone(),
+                expected_blake3: [0u8; 32],
+            })
+        {
+            let _ = worker.call(CMD_GRAPH_REINDEX_PATH, &body);
+        }
+
+        Ok(srx_proto::OutlinerDeletePageResp {
+            rel_path: req.rel_path,
+            deleted: true,
+            broken_backlink_count,
             conflict: false,
             diagnostic: None,
         })
@@ -13402,6 +13771,117 @@ mod editor_broker_tests {
             std::fs::read_to_string(vault.join("pages/ref.md")).unwrap_or_default(),
             "- See [[New Topic]] and [[New Topic][alias]]\n- Keep `[[Old Topic]]`\n```\n[[Old Topic]]\n```\n"
         );
+
+        drop(rt);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn outliner_delete_page_enforces_plane_cas_confirm_counts_backlinks_and_cleans_settings() {
+        let root = std::env::temp_dir().join(format!(
+            "srxd-delete-page-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let state = root.join("state");
+        let vault = root.join("vault");
+        std::fs::create_dir_all(vault.join("pages")).unwrap_or_else(|e| panic!("mkdir pages: {e}"));
+        std::fs::create_dir_all(vault.join("journals"))
+            .unwrap_or_else(|e| panic!("mkdir journals: {e}"));
+        std::fs::create_dir_all(vault.join(".srx")).unwrap_or_else(|e| panic!("mkdir .srx: {e}"));
+        std::fs::write(vault.join(".srx/vault.toml"), "version = 1\n")
+            .unwrap_or_else(|e| panic!("write vault.toml: {e}"));
+        std::fs::write(
+            vault.join(".srx/logseq.toml"),
+            "[outliner]\ndefault_home = \"old_topic\"\nfavorites = [\"old_topic\", \"arch\"]\n",
+        )
+        .unwrap_or_else(|e| panic!("write logseq.toml: {e}"));
+        let rt = DaemonRuntime::open(DaemonConfig::zero_config(state, vault.clone()))
+            .unwrap_or_else(|e| panic!("open daemon: {e}"));
+
+        // Worker plane cannot call delete RPC.
+        let worker_env = RpcEnvelope {
+            proto_version: DAEMON_PROTO_VERSION,
+            kind: CMD_OUTLINER_DELETE_PAGE,
+            body_bytes: Vec::new(),
+            ext_bytes: Vec::new(),
+        };
+        assert!(matches!(
+            rt.handle_rpc(SocketPlane::Worker, &worker_env),
+            Err(DaemonError::UnauthorizedPlane(CMD_OUTLINER_DELETE_PAGE))
+        ));
+
+        let src_text = "title:: Old Topic\n- Body\n";
+        let j_text = "- Daily log\n";
+        std::fs::write(vault.join("pages/old_topic.md"), src_text)
+            .unwrap_or_else(|e| panic!("write src: {e}"));
+        std::fs::write(vault.join("journals/2026_12_29.md"), j_text)
+            .unwrap_or_else(|e| panic!("write journal: {e}"));
+        std::fs::write(
+            vault.join("pages/ref.md"),
+            "- See [[Old Topic]]\n- Keep `[[Old Topic]]`\n",
+        )
+        .unwrap_or_else(|e| panic!("write ref: {e}"));
+        let vault_str = vault.to_string_lossy().into_owned();
+        let src_hash = *blake3::hash(src_text.as_bytes()).as_bytes();
+        let j_hash = *blake3::hash(j_text.as_bytes()).as_bytes();
+
+        // Journal deletion is blocked.
+        assert!(
+            rt.handle_outliner_delete_page(srx_proto::OutlinerDeletePageReq {
+                vault_root: vault_str.clone(),
+                rel_path: "journals/2026_12_29.md".to_owned(),
+                expected_blake3: j_hash,
+                confirm_title: "2026_12_29".to_owned(),
+            })
+            .is_err()
+        );
+
+        // CAS mismatch returns conflict.
+        let cas = rt
+            .handle_outliner_delete_page(srx_proto::OutlinerDeletePageReq {
+                vault_root: vault_str.clone(),
+                rel_path: "pages/old_topic.md".to_owned(),
+                expected_blake3: [0u8; 32],
+                confirm_title: "Old Topic".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("cas delete: {e}"));
+        assert!(cas.conflict);
+        assert!(!cas.deleted);
+
+        // Confirm mismatch refuses delete.
+        let mismatch = rt
+            .handle_outliner_delete_page(srx_proto::OutlinerDeletePageReq {
+                vault_root: vault_str.clone(),
+                rel_path: "pages/old_topic.md".to_owned(),
+                expected_blake3: src_hash,
+                confirm_title: "Wrong Title".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("mismatch delete: {e}"));
+        assert!(!mismatch.deleted);
+        assert!(!mismatch.conflict);
+        assert!(vault.join("pages/old_topic.md").exists());
+
+        // Matching confirm deletes file, reports 1 broken backlink, and cleans logseq.toml.
+        let ok = rt
+            .handle_outliner_delete_page(srx_proto::OutlinerDeletePageReq {
+                vault_root: vault_str,
+                rel_path: "pages/old_topic.md".to_owned(),
+                expected_blake3: src_hash,
+                confirm_title: "Old Topic".to_owned(),
+            })
+            .unwrap_or_else(|e| panic!("ok delete: {e}"));
+        assert!(ok.deleted);
+        assert!(!ok.conflict);
+        assert_eq!(ok.broken_backlink_count, 1);
+        assert!(!vault.join("pages/old_topic.md").exists());
+        let cfg = std::fs::read_to_string(vault.join(".srx/logseq.toml")).unwrap_or_default();
+        assert!(!cfg.contains("default_home"));
+        assert!(!cfg.contains("old_topic"));
+        assert!(cfg.contains("arch"));
 
         drop(rt);
         let _ = std::fs::remove_dir_all(&root);

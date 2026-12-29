@@ -287,6 +287,7 @@ pub const CMD_WHITEBOARD_PATCH: u16 = 0x081D;
 pub const CMD_PDF_ANNOTATION_LIST: u16 = 0x081E;
 pub const CMD_PDF_ANNOTATION_UPSERT: u16 = 0x081F;
 pub const CMD_OUTLINER_RENAME_PAGE: u16 = 0x0820;
+pub const CMD_OUTLINER_DELETE_PAGE: u16 = 0x0821;
 pub const CMD_VERIFY_SELF_TEST: u16 = 0x0900;
 pub const CMD_VERIFY_STATUS: u16 = 0x0901;
 pub const CMD_RELAY_STATUS: u16 = 0x0D60;
@@ -1414,6 +1415,28 @@ pub struct OutlinerRenamePageResp {
     pub new_rel_path: String,
     pub new_blake3: [u8; 32],
     pub updated_files: u32,
+    pub conflict: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostic: Option<String>,
+}
+
+/// Hash-guarded atomic page delete request (`0x0821`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutlinerDeletePageReq {
+    pub vault_root: String,
+    pub rel_path: String,
+    pub expected_blake3: [u8; 32],
+    pub confirm_title: String,
+}
+
+/// Response returned by `CMD_OUTLINER_DELETE_PAGE` (`0x0821`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutlinerDeletePageResp {
+    pub rel_path: String,
+    pub deleted: bool,
+    pub broken_backlink_count: u32,
     pub conflict: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagnostic: Option<String>,
@@ -5749,6 +5772,35 @@ mod collab_live_v1_tests {
         assert_eq!(
             serde_json::from_str::<OutlinerRenamePageResp>(&rename_resp_json).ok(),
             Some(rename_resp)
+        );
+
+        assert_eq!(
+            crate::rpc_kind::CMD_OUTLINER_DELETE_PAGE,
+            CMD_OUTLINER_DELETE_PAGE
+        );
+        let delete = OutlinerDeletePageReq {
+            vault_root: String::from("/vault"),
+            rel_path: String::from("pages/old.md"),
+            expected_blake3: [9u8; 32],
+            confirm_title: String::from("Old"),
+        };
+        let delete_json = serde_json::to_string(&delete).unwrap_or_default();
+        assert_eq!(
+            serde_json::from_str::<OutlinerDeletePageReq>(&delete_json).ok(),
+            Some(delete)
+        );
+        let delete_resp = OutlinerDeletePageResp {
+            rel_path: String::from("pages/old.md"),
+            deleted: true,
+            broken_backlink_count: 1,
+            conflict: false,
+            diagnostic: None,
+        };
+        let delete_resp_json = serde_json::to_string(&delete_resp).unwrap_or_default();
+        assert!(!delete_resp_json.contains("diagnostic"));
+        assert_eq!(
+            serde_json::from_str::<OutlinerDeletePageResp>(&delete_resp_json).ok(),
+            Some(delete_resp)
         );
     }
 

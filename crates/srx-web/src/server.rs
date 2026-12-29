@@ -5285,6 +5285,136 @@ fn dispatch(
                 Err(err) => HttpResponse::err_html(cfg.egress, &err),
             }
         }
+        ("POST", "/outliner/page/delete") => {
+            let form = parse_form(&req.body);
+            let token = form.get("session_token").map(String::as_str).unwrap_or("");
+            let Some(session) = auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Unauthorized("Session expired or invalid.".to_owned()),
+                );
+            };
+            if session.role != "Operator" {
+                record_audit(
+                    auth,
+                    now_ns,
+                    "outliner_delete_page",
+                    &session.role,
+                    "form",
+                    "DENY",
+                );
+                let msg = if is_kiosk_role(&session.role) {
+                    "TV kiosk mode is strictly read-only (INV-SURF-10)."
+                } else {
+                    "Only Operator sessions can delete outliner pages."
+                };
+                return HttpResponse::err_html(cfg.egress, &WebError::Forbidden(msg.to_owned()));
+            }
+            let (Some(state_dir), Some(workspace_dir)) =
+                (cfg.state_dir.as_deref(), cfg.workspace_dir.as_deref())
+            else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::Forbidden("Workspace or daemon state unavailable.".to_owned()),
+                );
+            };
+            let rel = form.get("rel_path").map(String::as_str).unwrap_or("");
+            let safe_path = match validate_outliner_ssr_path(rel) {
+                Ok(p) => p,
+                Err(err) => return HttpResponse::err_html(cfg.egress, &err),
+            };
+            let expected_hex = form
+                .get("expected_blake3")
+                .map(String::as_str)
+                .unwrap_or("");
+            let Some(expected_blake3) = decode_hex_32(expected_hex) else {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("Invalid expected_blake3.".to_owned()),
+                );
+            };
+            let confirm_raw = form.get("confirm_title").map(String::as_str).unwrap_or("");
+            if confirm_raw.chars().any(srx_proto::is_invisible_or_control) {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest(
+                        "confirm_title contains forbidden control or invisible characters."
+                            .to_owned(),
+                    ),
+                );
+            }
+            let confirm_title = confirm_raw.trim();
+            if confirm_title.is_empty() {
+                return HttpResponse::err_html(
+                    cfg.egress,
+                    &WebError::BadRequest("confirm_title is required.".to_owned()),
+                );
+            }
+            let del_req = srx_proto::OutlinerDeletePageReq {
+                vault_root: workspace_dir.to_string_lossy().into_owned(),
+                rel_path: safe_path.to_owned(),
+                expected_blake3,
+                confirm_title: confirm_title.to_owned(),
+            };
+            match crate::daemon::delete_daemon_outliner_page(state_dir, &del_req) {
+                Ok(resp) if resp.deleted => {
+                    record_audit(
+                        auth,
+                        now_ns,
+                        "outliner_delete_page",
+                        &session.role,
+                        safe_path,
+                        "ALLOW",
+                    );
+                    HttpResponse::html(
+                        200,
+                        crate::outliner::render_outliner_page_deleted_html(
+                            &resp.rel_path,
+                            resp.broken_backlink_count,
+                        ),
+                    )
+                }
+                Ok(resp) if resp.conflict => {
+                    let msg = resp
+                        .diagnostic
+                        .unwrap_or_else(|| "CAS conflict deleting page.".to_owned());
+                    let current = crate::outliner::safe_read_vault_note(workspace_dir, safe_path)
+                        .ok()
+                        .flatten()
+                        .map(|(t, _)| t)
+                        .unwrap_or_default();
+                    let templates = crate::outliner::list_web_vault_templates(workspace_dir);
+                    let is_fav = crate::outliner::read_web_vault_settings(workspace_dir)
+                        .favorites
+                        .iter()
+                        .any(|f| f.eq_ignore_ascii_case(&slug_from_rel_path(safe_path)));
+                    HttpResponse::html(
+                        409,
+                        crate::outliner::render_journal_page_full(
+                            safe_path,
+                            &current,
+                            None,
+                            Some(token),
+                            Some(&msg),
+                            true,
+                            &templates,
+                            is_fav,
+                        ),
+                    )
+                }
+                Ok(resp) => {
+                    let msg = resp
+                        .diagnostic
+                        .unwrap_or_else(|| "Page delete rejected.".to_owned());
+                    HttpResponse::err_html(cfg.egress, &WebError::BadRequest(msg))
+                }
+                Err(err) => HttpResponse::err_html(cfg.egress, &err),
+            }
+        }
         ("POST", "/outliner/block/uuid") | ("POST", "/outliner/block/clock") => {
             let is_uuid = req.path == "/outliner/block/uuid";
             let form = parse_form(&req.body);

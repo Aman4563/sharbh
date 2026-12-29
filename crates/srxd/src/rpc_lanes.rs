@@ -337,6 +337,7 @@ mod tests {
             (CMD_PTC_RESUME, Lane::Routine),
             (srx_proto::CMD_OUTLINER_PATCH_FILE, Lane::Serial),
             (srx_proto::CMD_OUTLINER_RENAME_PAGE, Lane::Serial),
+            (srx_proto::CMD_OUTLINER_DELETE_PAGE, Lane::Serial),
             (srx_proto::CMD_WHITEBOARD_LOAD, Lane::Serial),
             (srx_proto::CMD_WHITEBOARD_PATCH, Lane::Serial),
             (srx_proto::CMD_PDF_ANNOTATION_LIST, Lane::Serial),

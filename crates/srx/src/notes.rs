@@ -8,16 +8,17 @@ use clap::Subcommand;
 use srx_proto::{
     CMD_GRAPH_BACKLINKS, CMD_GRAPH_DATALOG_QUERY, CMD_GRAPH_FORCE_LAYOUT, CMD_GRAPH_NEIGHBORS,
     CMD_GRAPH_PAGE_LIST, CMD_GRAPH_QUERY, CMD_GRAPH_REINDEX_PATH, CMD_GRAPH_RESOLVE_REF,
-    CMD_GRAPH_STATUS, CMD_OUTLINER_PATCH_FILE, CMD_OUTLINER_RENAME_PAGE, CMD_PDF_ANNOTATION_LIST,
-    CMD_PDF_ANNOTATION_UPSERT, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW, CMD_WHITEBOARD_LOAD,
-    CMD_WHITEBOARD_PATCH, DatalogResultPreset, GraphBacklinksReq, GraphBacklinksResp,
-    GraphDatalogQueryReq, GraphDatalogQueryResp, GraphForceLayoutReq, GraphForceLayoutResp,
-    GraphNeighborsReq, GraphNeighborsResp, GraphPageListReq, GraphPageListResp, GraphQueryReq,
-    GraphQueryResp, GraphReindexPathReq, GraphReindexPathResp, GraphResolveRefReq,
-    GraphResolveRefResp, GraphStatusReq, GraphStatusResp, OutlinerPatchFileReq,
-    OutlinerPatchFileResp, OutlinerPatchOp, OutlinerRenamePageReq, OutlinerRenamePageResp,
-    PdfAnnotationListReq, PdfAnnotationListResp, PdfAnnotationUpsertReq, PdfAnnotationUpsertResp,
-    SocketPlane, SrsDueListReq, SrsDueListResp, SrsRating, SrsRecordReviewReq, SrsRecordReviewResp,
+    CMD_GRAPH_STATUS, CMD_OUTLINER_DELETE_PAGE, CMD_OUTLINER_PATCH_FILE, CMD_OUTLINER_RENAME_PAGE,
+    CMD_PDF_ANNOTATION_LIST, CMD_PDF_ANNOTATION_UPSERT, CMD_SRS_DUE_LIST, CMD_SRS_RECORD_REVIEW,
+    CMD_WHITEBOARD_LOAD, CMD_WHITEBOARD_PATCH, DatalogResultPreset, GraphBacklinksReq,
+    GraphBacklinksResp, GraphDatalogQueryReq, GraphDatalogQueryResp, GraphForceLayoutReq,
+    GraphForceLayoutResp, GraphNeighborsReq, GraphNeighborsResp, GraphPageListReq,
+    GraphPageListResp, GraphQueryReq, GraphQueryResp, GraphReindexPathReq, GraphReindexPathResp,
+    GraphResolveRefReq, GraphResolveRefResp, GraphStatusReq, GraphStatusResp,
+    OutlinerDeletePageReq, OutlinerDeletePageResp, OutlinerPatchFileReq, OutlinerPatchFileResp,
+    OutlinerPatchOp, OutlinerRenamePageReq, OutlinerRenamePageResp, PdfAnnotationListReq,
+    PdfAnnotationListResp, PdfAnnotationUpsertReq, PdfAnnotationUpsertResp, SocketPlane,
+    SrsDueListReq, SrsDueListResp, SrsRating, SrsRecordReviewReq, SrsRecordReviewResp,
     WhiteboardLoadReq, WhiteboardLoadResp, WhiteboardPatchReq, WhiteboardPatchResp,
 };
 use std::path::{Path, PathBuf};
@@ -158,6 +159,18 @@ pub enum NotesAction {
     Rename {
         path: String,
         new_title: String,
+        #[arg(long)]
+        vault: Option<PathBuf>,
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Safely delete a vault page with CAS check and backlink count (`0x0821`).
+    Delete {
+        path: String,
+        #[arg(long)]
+        confirm: String,
         #[arg(long)]
         vault: Option<PathBuf>,
         #[arg(long)]
@@ -1644,6 +1657,32 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
                 ExitCode::SUCCESS
             })
         }
+        NotesAction::Delete {
+            path,
+            confirm,
+            vault,
+            state_dir,
+            json,
+        } => {
+            let root = resolve_vault_root(vault)?;
+            let req = build_cli_delete_page_req(&root, &path, &confirm)?;
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let resp: OutlinerDeletePageResp =
+                rpc_call_structured(&dir, SocketPlane::Client, CMD_OUTLINER_DELETE_PAGE, &req)
+                    .map_err(|e| e.to_string())?;
+            let human = format!(
+                "notes delete {path}: deleted={} conflict={} broken_backlink_count={}",
+                resp.deleted, resp.conflict, resp.broken_backlink_count
+            );
+            emit_json_or_text(&resp, json || global_json, &human)?;
+            Ok(
+                if !resp.deleted || resp.conflict || resp.diagnostic.is_some() {
+                    ExitCode::FAILURE
+                } else {
+                    ExitCode::SUCCESS
+                },
+            )
+        }
         NotesAction::Plan {
             path,
             block_idx,
@@ -2509,6 +2548,46 @@ pub fn cmd_notes(action: NotesAction, global_json: bool) -> Result<ExitCode, Str
             }
         },
     }
+}
+
+fn build_cli_delete_page_req(
+    vault_root: &Path,
+    rel_path: &str,
+    confirm: &str,
+) -> Result<OutlinerDeletePageReq, String> {
+    if !srx_policy::is_safe_vault_rel_path(rel_path) {
+        return Err("unsafe vault relative path".to_owned());
+    }
+    let settings = read_cli_vault_settings(vault_root);
+    let j_prefix = format!(
+        "{}/",
+        settings
+            .journals_dir
+            .trim_end_matches('/')
+            .to_ascii_lowercase()
+    );
+    if rel_path.to_ascii_lowercase().starts_with(&j_prefix) {
+        return Err("journal pages cannot be deleted".to_owned());
+    }
+    if !rel_path.ends_with(".md") && !rel_path.ends_with(".org") {
+        return Err("delete target must end in .md or .org".to_owned());
+    }
+    let trimmed = sanitize_cli_page_name(confirm)
+        .ok_or_else(|| "confirm title must be 1..=128 safe characters".to_owned())?;
+    if trimmed.contains('\n') || trimmed.contains('\r') {
+        return Err("confirm title must not contain newlines".to_owned());
+    }
+    let full = vault_root.join(rel_path);
+    let bytes = read_regular_capped(&full, MAX_OUTLINER_FILE_BYTES, rel_path)?;
+    let _text =
+        String::from_utf8(bytes.clone()).map_err(|_| format!("{rel_path} must be valid UTF-8"))?;
+    let expected_blake3 = *blake3::hash(&bytes).as_bytes();
+    Ok(OutlinerDeletePageReq {
+        vault_root: vault_root.to_string_lossy().into_owned(),
+        rel_path: rel_path.to_owned(),
+        expected_blake3,
+        confirm_title: trimmed,
+    })
 }
 
 fn build_cli_rename_page_req(
@@ -3543,5 +3622,30 @@ mod tests {
         let oo3 = compute_cli_page_property_op(&org2, true, "icon", None)
             .unwrap_or_else(|e| panic!("org del: {e}"));
         assert_eq!(apply(&org2, oo3), org1);
+    }
+
+    #[test]
+    fn build_cli_delete_page_req_validates_md_org_journals_and_confirm() {
+        let dir = std::env::temp_dir().join(format!(
+            "srx-cli-delete-req-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(dir.join("pages"));
+        let _ = std::fs::create_dir_all(dir.join("journals"));
+        let _ = std::fs::write(dir.join("pages/note.md"), "title:: Note\n- Body\n");
+        let _ = std::fs::write(dir.join("journals/2026_12_29.md"), "- Day\n");
+
+        assert!(build_cli_delete_page_req(&dir, "journals/2026_12_29.md", "2026_12_29").is_err());
+        assert!(build_cli_delete_page_req(&dir, "pages/note.txt", "Note").is_err());
+        assert!(build_cli_delete_page_req(&dir, "pages/note.md", "").is_err());
+        let req = build_cli_delete_page_req(&dir, "pages/note.md", "Note")
+            .unwrap_or_else(|e| panic!("cli delete req: {e}"));
+        assert_eq!(req.rel_path, "pages/note.md");
+        assert_eq!(req.confirm_title, "Note");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
