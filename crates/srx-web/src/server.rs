@@ -15107,12 +15107,13 @@ fn dispatch(
                         cfg.egress == EgressTier::AirgapLocal,
                     )
                     .map_err(|e| WebError::BadRequest(format!("Invalid optical view: {e}")))?;
+                    let signed = waterline.signature_hex.is_some();
                     let summary_line = view.summary_line();
                     let card_html = crate::ui::render_optical_frontier_card_html(&view);
-                    Ok((waterline, count, summary_line, card_html))
+                    Ok((waterline, count, signed, summary_line, card_html))
                 });
             match res {
-                Ok((waterline, frame_count, summary_line, card_html)) => {
+                Ok((waterline, frame_count, signed, summary_line, card_html)) => {
                     record_audit(
                         auth,
                         now_ns,
@@ -15126,6 +15127,7 @@ fn dispatch(
                         json!({
                             "waterline": waterline,
                             "frame_count": frame_count,
+                            "signed": signed,
                             "summary_line": summary_line,
                             "card_html": card_html,
                             "airgap_allowed": true,

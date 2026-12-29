@@ -4562,6 +4562,7 @@ done\n",
         assert_eq!(dec_resp.status, 200, "{}", dec_resp.body);
         let dec_json: Value = serde_json::from_str(&dec_resp.body).unwrap_or_default();
         assert_eq!(dec_json["waterline"]["workspace_id"], "ws-airgap-01");
+        assert_eq!(dec_json["signed"], true);
         assert_eq!(dec_json["waterline"]["signature_hex"], g175_sig);
         assert_eq!(
             dec_json["summary_line"],
