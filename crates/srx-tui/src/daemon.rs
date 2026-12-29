@@ -4522,50 +4522,18 @@ impl DaemonBridge {
                 Ok(summary)
             }
             "/inbox-send" => {
-                let mut it = rest.splitn(3, char::is_whitespace);
-                let run_id = it.next().filter(|s| !s.is_empty()).ok_or_else(|| {
-                    "usage: /inbox-send <run_id> <recipient> <message>".to_owned()
-                })?;
-                let recipient = it.next().filter(|s| !s.is_empty()).ok_or_else(|| {
-                    "usage: /inbox-send <run_id> <recipient> <message>".to_owned()
-                })?;
-                let message = it
-                    .next()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| {
-                        "usage: /inbox-send <run_id> <recipient> <message>".to_owned()
-                    })?;
-                let msg = self.send_mailbox(&MailboxSendReq {
-                    run_id: run_id.to_owned(),
-                    sender: "tui-operator".to_owned(),
-                    recipient: recipient.to_owned(),
-                    body: message.to_owned(),
-                })?;
+                let req = parse_inbox_send_slash_args(rest)?;
+                let msg = self.send_mailbox(&req)?;
                 let summary = app.scrub_text(&format!(
-                    "[srxd] inbox sent id={} run={run_id} to={recipient}",
-                    msg.id
+                    "[srxd] inbox sent id={} run={} to={}",
+                    msg.id, req.run_id, req.recipient
                 ));
                 app.push_chat_line(&summary);
                 Ok(summary)
             }
             "/task-create" => {
-                let mut it = rest.splitn(2, char::is_whitespace);
-                let run_id = it
-                    .next()
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| "usage: /task-create <run_id> <title...>".to_owned())?;
-                let title = it
-                    .next()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| "usage: /task-create <run_id> <title...>".to_owned())?;
-                let rec = self.create_task(&TaskCreateReq {
-                    run_id: run_id.to_owned(),
-                    title: title.to_owned(),
-                    spec: String::new(),
-                    depends_on: Vec::new(),
-                })?;
+                let req = parse_task_create_slash_args(rest)?;
+                let rec = self.create_task(&req)?;
                 let summary = app.scrub_text(&format!(
                     "[srxd] task created id={} run={} status={} title={}",
                     rec.id,
@@ -4594,14 +4562,15 @@ impl DaemonBridge {
                 Ok(summary)
             }
             "/tasks" => {
-                let run_id = if let Some(explicit) = rest.split_whitespace().next() {
-                    explicit.to_owned()
-                } else {
-                    self.list_runs()?
+                let run_id = match parse_optional_run_id_slash_args(rest, "usage: /tasks [run_id]")?
+                {
+                    Some(explicit) => explicit,
+                    None => self
+                        .list_runs()?
                         .into_iter()
                         .next()
                         .map(|r| r.id)
-                        .ok_or_else(|| "no active runs (usage: /tasks <run_id>)".to_owned())?
+                        .ok_or_else(|| "no active runs (usage: /tasks <run_id>)".to_owned())?,
                 };
                 let tasks = self.list_tasks(&run_id)?;
                 let preview = tasks
@@ -4667,15 +4636,18 @@ impl DaemonBridge {
                 Ok(summary)
             }
             "/worker-list" => {
-                let run_id = if let Some(explicit) = rest.split_whitespace().next() {
-                    explicit.to_owned()
-                } else {
-                    self.list_runs()?
-                        .into_iter()
-                        .next()
-                        .map(|r| r.id)
-                        .ok_or_else(|| "no active runs (usage: /worker-list <run_id>)".to_owned())?
-                };
+                let run_id =
+                    match parse_optional_run_id_slash_args(rest, "usage: /worker-list [run_id]")? {
+                        Some(explicit) => explicit,
+                        None => self
+                            .list_runs()?
+                            .into_iter()
+                            .next()
+                            .map(|r| r.id)
+                            .ok_or_else(|| {
+                                "no active runs (usage: /worker-list <run_id>)".to_owned()
+                            })?,
+                    };
                 let workers = self.list_workers(&run_id)?;
                 let preview = workers
                     .iter()
@@ -5452,6 +5424,7 @@ pub fn parse_worker_done_slash_args(rest: &str) -> Result<WorkerDoneReq, String>
 
 const MAX_ORCA_ID_BYTES: usize = 128;
 const MAX_ORCA_TEXT_BYTES: usize = 4_096;
+const MAX_ORCA_RUN_DEPTH: u32 = 8;
 
 fn validate_orca_id_token(
     raw: &str,
@@ -5539,6 +5512,9 @@ pub fn parse_run_create_slash_args(rest: &str) -> Result<RunCreateReq, String> {
     while let Some(tok) = tokens.next() {
         match tok {
             "--worktree" => {
+                if worktree_id.is_some() {
+                    return Err(format!("duplicate --worktree flag — {usage}"));
+                }
                 let val = tokens
                     .next()
                     .ok_or_else(|| format!("missing --worktree value — {usage}"))?;
@@ -5546,17 +5522,22 @@ pub fn parse_run_create_slash_args(rest: &str) -> Result<RunCreateReq, String> {
                 worktree_id = Some(val.to_owned());
             }
             "--max-depth" => {
+                if max_depth.is_some() {
+                    return Err(format!("duplicate --max-depth flag — {usage}"));
+                }
                 let val = tokens
                     .next()
                     .ok_or_else(|| format!("missing --max-depth value — {usage}"))?;
                 let parsed = val
                     .parse::<u32>()
                     .ok()
-                    .filter(|&n| n >= 1)
-                    .ok_or_else(|| format!("--max-depth must be an integer >= 1 — {usage}"))?;
+                    .filter(|&n| (1..=MAX_ORCA_RUN_DEPTH).contains(&n))
+                    .ok_or_else(|| {
+                        format!("--max-depth must be an integer 1..={MAX_ORCA_RUN_DEPTH} — {usage}")
+                    })?;
                 max_depth = Some(parsed);
             }
-            _ if tok.starts_with("--") => {
+            _ if tok.starts_with('-') => {
                 return Err(format!("unknown flag '{tok}' — {usage}"));
             }
             _ if name.is_none() => {
@@ -5596,6 +5577,75 @@ pub fn parse_run_update_slash_args(rest: &str) -> Result<RunUpdateReq, String> {
     Ok(RunUpdateReq {
         run_id: tokens[0].to_owned(),
         status: status.to_owned(),
+    })
+}
+
+/// Parses an optional `[run_id]` argument for `/tasks` or `/worker-list`.
+pub fn parse_optional_run_id_slash_args(rest: &str, usage: &str) -> Result<Option<String>, String> {
+    if rest.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid run_id arguments — {usage}"));
+    }
+    let mut tokens = rest.split_whitespace();
+    let Some(run_id) = tokens.next() else {
+        return Ok(None);
+    };
+    if tokens.next().is_some() {
+        return Err(format!("unexpected argument — {usage}"));
+    }
+    validate_orca_id_token(run_id, "run_id", false)?;
+    Ok(Some(run_id.to_owned()))
+}
+
+/// Parses `/task-create <run_id> <title...>`.
+pub fn parse_task_create_slash_args(rest: &str) -> Result<TaskCreateReq, String> {
+    let usage = "usage: /task-create <run_id> <title...>";
+    if rest.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid task-create arguments — {usage}"));
+    }
+    let trimmed = rest.trim();
+    let (run_id, title_raw) = trimmed
+        .split_once(char::is_whitespace)
+        .ok_or_else(|| usage.to_owned())?;
+    let title = title_raw.trim();
+    if run_id.is_empty() || title.is_empty() {
+        return Err(usage.to_owned());
+    }
+    validate_orca_id_token(run_id, "run_id", false)?;
+    validate_orca_free_text(title, "title")?;
+    Ok(TaskCreateReq {
+        run_id: run_id.to_owned(),
+        title: title.to_owned(),
+        spec: String::new(),
+        depends_on: Vec::new(),
+    })
+}
+
+/// Parses `/inbox-send <run_id> <recipient> <message...>`.
+pub fn parse_inbox_send_slash_args(rest: &str) -> Result<MailboxSendReq, String> {
+    let usage = "usage: /inbox-send <run_id> <recipient> <message>";
+    if rest.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid inbox-send arguments — {usage}"));
+    }
+    let trimmed = rest.trim();
+    let (run_id, after_run) = trimmed
+        .split_once(char::is_whitespace)
+        .ok_or_else(|| usage.to_owned())?;
+    let after_run = after_run.trim_start();
+    let (recipient, message_raw) = after_run
+        .split_once(char::is_whitespace)
+        .ok_or_else(|| usage.to_owned())?;
+    let message = message_raw.trim();
+    if run_id.is_empty() || recipient.is_empty() || message.is_empty() {
+        return Err(usage.to_owned());
+    }
+    validate_orca_id_token(run_id, "run_id", false)?;
+    validate_orca_id_token(recipient, "recipient", true)?;
+    validate_orca_free_text(message, "message")?;
+    Ok(MailboxSendReq {
+        run_id: run_id.to_owned(),
+        sender: "tui-operator".to_owned(),
+        recipient: recipient.to_owned(),
+        body: message.to_owned(),
     })
 }
 
@@ -6004,10 +6054,16 @@ mod approval_binding_tests {
 
         assert!(parse_run_create_slash_args("").is_err());
         assert!(parse_run_create_slash_args("demo --worktree").is_err());
+        assert!(parse_run_create_slash_args("demo --worktree wt-1 --worktree wt-2").is_err());
         assert!(parse_run_create_slash_args("demo --max-depth").is_err());
         assert!(parse_run_create_slash_args("demo --max-depth 0").is_err());
+        assert!(parse_run_create_slash_args("demo --max-depth 9").is_err());
+        assert!(parse_run_create_slash_args("demo --max-depth 2 --max-depth 3").is_err());
         assert!(parse_run_create_slash_args("demo --max-depth abc").is_err());
         assert!(parse_run_create_slash_args("demo --bogus").is_err());
+        assert!(parse_run_create_slash_args("demo -x").is_err());
+        assert!(parse_run_create_slash_args("../demo").is_err());
+        assert!(parse_run_create_slash_args("demo\u{202e}").is_err());
         assert!(parse_run_create_slash_args("demo extra").is_err());
     }
 
@@ -6030,6 +6086,75 @@ mod approval_binding_tests {
         assert!(parse_run_update_slash_args("r-1 bogus").is_err());
         assert!(parse_run_update_slash_args("../r-1 active").is_err());
         assert!(parse_run_update_slash_args("-r-1 active").is_err());
+    }
+
+    #[test]
+    fn parse_optional_run_id_handles_empty_valid_and_rejects_invalid() {
+        let usage = "usage: /worker-list [run_id]";
+        assert_eq!(
+            parse_optional_run_id_slash_args("", usage).unwrap_or_else(|e| panic!("empty: {e}")),
+            None
+        );
+        assert_eq!(
+            parse_optional_run_id_slash_args("   ", usage).unwrap_or_else(|e| panic!("blank: {e}")),
+            None
+        );
+        assert_eq!(
+            parse_optional_run_id_slash_args("run-1", usage)
+                .unwrap_or_else(|e| panic!("valid: {e}")),
+            Some("run-1".to_owned())
+        );
+        assert!(parse_optional_run_id_slash_args("run-1 extra", usage).is_err());
+        assert!(parse_optional_run_id_slash_args("../run", usage).is_err());
+        assert!(parse_optional_run_id_slash_args("-run", usage).is_err());
+        assert!(parse_optional_run_id_slash_args("run\u{200b}1", usage).is_err());
+    }
+
+    #[test]
+    fn parse_task_create_handles_valid_and_rejects_invalid() {
+        let ok = parse_task_create_slash_args("run-1   ship batch bo")
+            .unwrap_or_else(|e| panic!("valid task-create: {e}"));
+        assert_eq!(ok.run_id, "run-1");
+        assert_eq!(ok.title, "ship batch bo");
+        assert!(ok.spec.is_empty());
+        assert!(ok.depends_on.is_empty());
+
+        assert!(parse_task_create_slash_args("").is_err());
+        assert!(parse_task_create_slash_args("run-1").is_err());
+        assert!(parse_task_create_slash_args("run-1   ").is_err());
+        assert!(parse_task_create_slash_args("../run-1 title").is_err());
+        assert!(parse_task_create_slash_args("-run-1 title").is_err());
+        assert!(parse_task_create_slash_args("run-1 bad\u{202e}title").is_err());
+        assert!(
+            parse_task_create_slash_args(&format!("run-1 {}", "x".repeat(MAX_ORCA_TEXT_BYTES + 1)))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn parse_inbox_send_handles_valid_and_rejects_invalid() {
+        let ok = parse_inbox_send_slash_args("run-1   @worktree:wt-1   hello team")
+            .unwrap_or_else(|e| panic!("valid inbox-send: {e}"));
+        assert_eq!(ok.run_id, "run-1");
+        assert_eq!(ok.sender, "tui-operator");
+        assert_eq!(ok.recipient, "@worktree:wt-1");
+        assert_eq!(ok.body, "hello team");
+
+        assert!(parse_inbox_send_slash_args("").is_err());
+        assert!(parse_inbox_send_slash_args("run-1").is_err());
+        assert!(parse_inbox_send_slash_args("run-1 @all").is_err());
+        assert!(parse_inbox_send_slash_args("run-1 @all   ").is_err());
+        assert!(parse_inbox_send_slash_args("../run-1 @all msg").is_err());
+        assert!(parse_inbox_send_slash_args("run-1 -@all msg").is_err());
+        assert!(parse_inbox_send_slash_args("run-1 @all/../../x msg").is_err());
+        assert!(parse_inbox_send_slash_args("run-1 @all bad\u{200b}msg").is_err());
+        assert!(
+            parse_inbox_send_slash_args(&format!(
+                "run-1 @all {}",
+                "m".repeat(MAX_ORCA_TEXT_BYTES + 1)
+            ))
+            .is_err()
+        );
     }
 
     #[test]
