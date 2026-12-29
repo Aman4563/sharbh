@@ -6029,12 +6029,13 @@ mod wave5h_tests {
         assert!(mcur.swap_with_marks(&mbuf, &mut marks));
         assert_eq!(mcur.selections[0].head, CharOffset(2));
         assert_eq!(marks, vec![CharOffset(7)]);
-        let (dedits, dafter) = mcur
-            .build_delete_to_marks_edits(&mbuf, &marks)?
-            .expect("delete to marks edits");
-        mbuf.apply_batch(mbuf.rev(), &dedits)?;
-        assert_eq!(mbuf.slice_utf8(ByteOffset(0)..mbuf.len_bytes())?, "heorld");
-        assert_eq!(dafter.selections[0].head, CharOffset(2));
+        let maybe_dedits = mcur.build_delete_to_marks_edits(&mbuf, &marks)?;
+        assert!(maybe_dedits.is_some(), "delete to marks edits");
+        if let Some((dedits, dafter)) = maybe_dedits {
+            mbuf.apply_batch(mbuf.rev(), &dedits)?;
+            assert_eq!(mbuf.slice_utf8(ByteOffset(0)..mbuf.len_bytes())?, "heorld");
+            assert_eq!(dafter.selections[0].head, CharOffset(2));
+        }
 
         // 2. Multi-line paste and indent preserves relative indentation.
         let mut pbuf = RopeBuffer::from_str("fn main() {\n    \n}");
@@ -6050,15 +6051,16 @@ mod wave5h_tests {
         // 3. Close tag ignores void HTML tags (<br>, <img>) and self-closing tags.
         let mut tbuf = RopeBuffer::from_str("<div><br><img src=\"a>b\"><span/>");
         let tcur = MultiCursorState::new(CursorSelection::caret(tbuf.len_chars()));
-        let (tedits, tafter) = tcur
-            .build_close_tag_edits(&tbuf)?
-            .expect("should close div");
-        tbuf.apply_batch(tbuf.rev(), &tedits)?;
-        assert_eq!(
-            tbuf.slice_utf8(ByteOffset(0)..tbuf.len_bytes())?,
-            "<div><br><img src=\"a>b\"><span/></div>"
-        );
-        assert_eq!(tafter.selections[0].head, tbuf.len_chars());
+        let maybe_tedits = tcur.build_close_tag_edits(&tbuf)?;
+        assert!(maybe_tedits.is_some(), "should close div");
+        if let Some((tedits, tafter)) = maybe_tedits {
+            tbuf.apply_batch(tbuf.rev(), &tedits)?;
+            assert_eq!(
+                tbuf.slice_utf8(ByteOffset(0)..tbuf.len_bytes())?,
+                "<div><br><img src=\"a>b\"><span/></div>"
+            );
+            assert_eq!(tafter.selections[0].head, tbuf.len_chars());
+        }
 
         // 4. Expand selection to tag: nested inner -> outer -> parent outer.
         let xbuf = RopeBuffer::from_str("<div><p>hi</p></div>");
