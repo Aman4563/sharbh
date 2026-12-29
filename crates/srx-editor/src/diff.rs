@@ -944,6 +944,8 @@ impl ThreeWayMergeDoc {
 
     /// Materializes merged text using diff3 markers for unresolved conflicts.
     pub fn materialize(&self, ours_label: &str, theirs_label: &str) -> String {
+        let safe_ours = sanitize_conflict_label(ours_label, "ours");
+        let safe_theirs = sanitize_conflict_label(theirs_label, "theirs");
         let mut out = String::new();
         for region in &self.regions {
             match region {
@@ -957,7 +959,7 @@ impl ThreeWayMergeDoc {
                 } => match resolution {
                     MergeResolution::Unresolved => {
                         out.push_str("<<<<<<< ");
-                        out.push_str(ours_label);
+                        out.push_str(&safe_ours);
                         out.push('\n');
                         push_lines(&mut out, ours);
                         out.push_str("||||||| base\n");
@@ -965,7 +967,7 @@ impl ThreeWayMergeDoc {
                         out.push_str("=======\n");
                         push_lines(&mut out, theirs);
                         out.push_str(">>>>>>> ");
-                        out.push_str(theirs_label);
+                        out.push_str(&safe_theirs);
                         out.push('\n');
                     }
                     MergeResolution::Ours => push_lines(&mut out, ours),
@@ -992,9 +994,71 @@ impl ThreeWayMergeDoc {
     }
 }
 
+const MAX_CONFLICT_LABEL_BYTES: usize = 256;
+
+fn sanitize_conflict_label(raw: &str, fallback: &str) -> String {
+    let stripped = crate::markdown::strip_ansi_escapes(raw);
+    let filtered: String = stripped
+        .chars()
+        .filter(|&c| !c.is_control() && !crate::markdown::is_unsafe_invisible_or_bidi(c))
+        .collect();
+    let trimmed = filtered.trim();
+    if trimmed.is_empty() {
+        return fallback.to_owned();
+    }
+    if trimmed.len() <= MAX_CONFLICT_LABEL_BYTES {
+        return trimmed.to_owned();
+    }
+    let mut end = MAX_CONFLICT_LABEL_BYTES;
+    while end > 0 && !trimmed.is_char_boundary(end) {
+        end -= 1;
+    }
+    let truncated = trimmed[..end].trim_end();
+    if truncated.is_empty() {
+        fallback.to_owned()
+    } else {
+        truncated.to_owned()
+    }
+}
+
 fn push_lines(out: &mut String, lines: &[String]) {
     for line in lines {
         out.push_str(line);
         out.push('\n');
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn materialize_sanitizes_conflict_marker_labels_486() {
+        let doc = ThreeWayMergeDoc {
+            regions: vec![MergeRegion::Conflict {
+                id: 1,
+                base: vec!["base".to_owned()],
+                ours: vec!["left".to_owned()],
+                theirs: vec!["right".to_owned()],
+                resolution: MergeResolution::Unresolved,
+            }],
+        };
+        let rendered = doc.materialize(
+            "\x1b[31mHEAD\x1b]0;x\x07\n=======\nevil\u{202E}\u{E0061}",
+            "\u{200B}\x1b[0m\n",
+        );
+        assert!(rendered.starts_with("<<<<<<< HEAD=======evil\n"));
+        assert!(rendered.ends_with(">>>>>>> theirs\n"));
+        assert!(!rendered.contains('\x1b'));
+        assert!(!rendered.contains('\u{202E}'));
+        assert!(!rendered.contains('\u{E0061}'));
+
+        let long_label = "é".repeat(200);
+        let bounded = doc.materialize(&long_label, "");
+        let first_line = bounded.lines().next().unwrap_or("");
+        assert!(
+            first_line.strip_prefix("<<<<<<< ").unwrap_or("").len() <= MAX_CONFLICT_LABEL_BYTES
+        );
+        assert!(bounded.ends_with(">>>>>>> theirs\n"));
     }
 }

@@ -18,27 +18,14 @@ pub const MAX_REPLACE_EDITS_PER_BUFFER: usize = 65_536;
 fn is_safe_display_path(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= 1_024
-        && !path.chars().any(|c| {
-            c.is_control()
-                || matches!(
-                    c,
-                    '\u{00AD}'
-                        | '\u{034F}'
-                        | '\u{061C}'
-                        | '\u{115F}'
-                        | '\u{1160}'
-                        | '\u{17B4}'
-                        | '\u{17B5}'
-                        | '\u{180E}'
-                        | '\u{200B}'..='\u{200F}'
-                        | '\u{2028}'..='\u{202E}'
-                        | '\u{2060}'..='\u{206F}'
-                        | '\u{3164}'
-                        | '\u{FEFF}'
-                        | '\u{FFA0}'
-                        | '\u{FFF9}'..='\u{FFFB}'
-                )
-        })
+        && path.trim() == path
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && !path.contains(':')
+        && !path.split('/').any(|seg| seg == "..")
+        && !path
+            .chars()
+            .any(|c| c.is_control() || crate::markdown::is_unsafe_invisible_or_bidi(c))
 }
 
 /// Identifier for one backing [`RopeBuffer`] inside a [`MultiBuffer`].
@@ -112,6 +99,7 @@ pub struct ReplacePreviewItem {
 pub struct ReplacePreview {
     pub items: Vec<ReplacePreviewItem>,
     pub buffers_affected: usize,
+    pub base_revs: BTreeMap<BufferId, srx_proto::BufferRev>,
 }
 
 /// Editable multi-file view mapping virtual lines back to backing [`RopeBuffer`]s.
@@ -189,6 +177,7 @@ impl MultiBuffer {
         }
         let mut items = Vec::new();
         let mut affected = BTreeSet::new();
+        let mut base_revs = BTreeMap::new();
         for (path, &buf_id) in &self.path_to_id {
             let Some(buf) = self.buffers.get(&buf_id) else {
                 continue;
@@ -207,15 +196,18 @@ impl MultiBuffer {
                     before,
                 });
                 affected.insert(buf_id);
+                base_revs.entry(buf_id).or_insert_with(|| buf.rev());
             }
         }
         ReplacePreview {
             items,
             buffers_affected: affected.len(),
+            base_revs,
         }
     }
 
-    /// Commits a previously inspected [`ReplacePreview`] atomically per buffer.
+    /// Commits a previously inspected [`ReplacePreview`] atomically per buffer,
+    /// rejecting stale previews if any affected buffer changed since preview generation.
     pub fn apply_replace_preview(
         &mut self,
         preview: &ReplacePreview,
@@ -227,15 +219,43 @@ impl MultiBuffer {
                 .or_default()
                 .push(item.edit.clone());
         }
+        for &buf_id in by_buf.keys() {
+            let expected = preview
+                .base_revs
+                .get(&buf_id)
+                .copied()
+                .unwrap_or(srx_proto::BufferRev(0));
+            let Some(buf) = self.buffers.get(&buf_id) else {
+                return Err(BufferError::RevisionMismatch {
+                    expected,
+                    actual: srx_proto::BufferRev(0),
+                });
+            };
+            let actual = buf.rev();
+            if preview.base_revs.get(&buf_id) != Some(&actual) {
+                return Err(BufferError::RevisionMismatch { expected, actual });
+            }
+        }
         let mut replacements = 0usize;
         let mut buffers_modified = 0usize;
         for (buf_id, edits) in by_buf {
             let Some(buf) = self.buffers.get_mut(&buf_id) else {
                 continue;
             };
-            let rev = buf.rev();
+            let expected = preview
+                .base_revs
+                .get(&buf_id)
+                .copied()
+                .unwrap_or_else(|| buf.rev());
             replacements = replacements.saturating_add(edits.len());
-            buf.apply_batch(rev, &edits)?;
+            buf.apply_batch(expected, &edits)?;
+            let total_lines = buf.len_lines();
+            for ex in &mut self.excerpts {
+                if ex.buffer_id == buf_id {
+                    ex.line_range.start = ex.line_range.start.min(total_lines);
+                    ex.line_range.end = ex.line_range.end.min(total_lines).max(ex.line_range.start);
+                }
+            }
             self.dirty.insert(buf_id);
             buffers_modified = buffers_modified.saturating_add(1);
         }
@@ -245,18 +265,35 @@ impl MultiBuffer {
         })
     }
 
-    /// Inserts or replaces the backing buffer for `path` and returns its [`BufferId`].
-    pub fn insert_buffer(&mut self, path: impl Into<String>, buf: RopeBuffer) -> BufferId {
+    /// Inserts or replaces the backing buffer for a validated `path`, enforcing [`MAX_MULTIBUFFER_BUFFERS`].
+    pub fn try_insert_buffer(
+        &mut self,
+        path: impl Into<String>,
+        buf: RopeBuffer,
+    ) -> Option<BufferId> {
         let p = path.into();
+        if !is_safe_display_path(&p) {
+            return None;
+        }
         if let Some(&id) = self.path_to_id.get(&p) {
             self.buffers.insert(id, buf);
-            return id;
+            return Some(id);
         }
+        if self.buffers.len() >= MAX_MULTIBUFFER_BUFFERS {
+            return None;
+        }
+        let next_id = self.next_buffer_id.checked_add(1)?;
         let id = BufferId(self.next_buffer_id);
-        self.next_buffer_id = self.next_buffer_id.saturating_add(1);
+        self.next_buffer_id = next_id;
         self.path_to_id.insert(p, id);
         self.buffers.insert(id, buf);
-        id
+        Some(id)
+    }
+
+    /// Inserts or replaces the backing buffer for `path` and returns its [`BufferId`].
+    /// Returns `BufferId(0)` (never stored) when `path` is unsafe or the buffer cap is reached.
+    pub fn insert_buffer(&mut self, path: impl Into<String>, buf: RopeBuffer) -> BufferId {
+        self.try_insert_buffer(path, buf).unwrap_or(BufferId(0))
     }
 
     /// Looks up a backing buffer by ID.
@@ -441,7 +478,13 @@ impl MultiBuffer {
             };
             let buf_id = match mb.buffer_id_for_path(&m.rel_path) {
                 Some(id) => id,
-                None => mb.insert_buffer(&m.rel_path, RopeBuffer::from_str(content)),
+                None => {
+                    let Some(id) = mb.try_insert_buffer(&m.rel_path, RopeBuffer::from_str(content))
+                    else {
+                        continue;
+                    };
+                    id
+                }
             };
             let total = mb.buffer(buf_id).map(|b| b.len_lines()).unwrap_or(0);
             let center = m.line.saturating_sub(1);
@@ -586,4 +629,68 @@ pub fn apply_preserve_case(matched: &str, replacement: &str) -> String {
         }
     }
     replacement.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multibuffer_blocks_traversal_caps_buffers_and_rejects_stale_preview_790() {
+        let mut mb = MultiBuffer::new();
+        for bad in [
+            "../secret.rs",
+            "a/../b.rs",
+            "/etc/passwd",
+            r"a\b.rs",
+            "C:foo.rs",
+            "a\u{E0061}.rs",
+            "  a.rs",
+        ] {
+            assert!(
+                mb.try_insert_buffer(bad, RopeBuffer::from_str("x"))
+                    .is_none(),
+                "expected rejection for {bad:?}"
+            );
+        }
+
+        for i in 0..MAX_MULTIBUFFER_BUFFERS {
+            assert!(
+                mb.try_insert_buffer(format!("src/f{i}.rs"), RopeBuffer::from_str("alpha\n"))
+                    .is_some()
+            );
+        }
+        assert!(
+            mb.try_insert_buffer("src/overflow.rs", RopeBuffer::from_str("alpha\n"))
+                .is_none()
+        );
+
+        let mut mb2 = MultiBuffer::new();
+        let Some(a) = mb2.try_insert_buffer("a.rs", RopeBuffer::from_str("foo one\n")) else {
+            panic!("insert a.rs");
+        };
+        let Some(b) = mb2.try_insert_buffer("b.rs", RopeBuffer::from_str("foo two\n")) else {
+            panic!("insert b.rs");
+        };
+        assert!(mb2.add_excerpt(a, "a.rs", 0..1, 0).is_some());
+        assert!(mb2.add_excerpt(b, "b.rs", 0..1, 0).is_some());
+
+        let preview = mb2.preview_replace_all("foo", "bar", ReplaceOptions::default());
+        assert_eq!(preview.buffers_affected, 2);
+
+        // Mutate buffer `a` after preview generation.
+        let edited = mb2.edit_at_multi_line(0, 0, 3, "baz").unwrap_or(false);
+        assert!(edited);
+
+        // Stale preview must fail atomically and leave `b` untouched as well.
+        assert!(matches!(
+            mb2.apply_replace_preview(&preview),
+            Err(BufferError::RevisionMismatch { .. })
+        ));
+        assert_eq!(
+            mb2.buffer(b)
+                .and_then(|buf| buf.slice_utf8(ByteOffset(0)..buf.len_bytes()).ok()),
+            Some("foo two\n".to_owned())
+        );
+    }
 }

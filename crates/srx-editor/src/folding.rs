@@ -10,6 +10,12 @@ use std::collections::BTreeSet;
 pub const MAX_PAIR_SCAN_BYTES: usize = 64 * 1024;
 /// Maximum fold ranges retained per buffer.
 pub const MAX_FOLD_RANGES: usize = 16_384;
+/// Maximum line span allowed for a single fold region.
+pub const MAX_FOLD_SPAN_LINES: u64 = 65_536;
+/// Maximum aggregate hidden lines tracked across collapsed folds.
+pub const MAX_HIDDEN_FOLD_LINES: usize = 262_144;
+/// Maximum delimiter/indentation stack depth during fold recomputation.
+pub const MAX_FOLD_DELIM_STACK: usize = 1_024;
 
 /// Mechanism that produced a [`FoldRegion`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,7 +73,11 @@ impl FoldIndex {
             };
             for ch in line.chars() {
                 match ch {
-                    '{' | '[' | '(' => delim_stack.push((ch, line_idx)),
+                    '{' | '[' | '(' => {
+                        if delim_stack.len() < MAX_FOLD_DELIM_STACK {
+                            delim_stack.push((ch, line_idx));
+                        }
+                    }
                     '}' | ']' | ')' => {
                         let expected = match ch {
                             '}' => '{',
@@ -76,7 +86,10 @@ impl FoldIndex {
                         };
                         if let Some(pos) = delim_stack.iter().rposition(|&(c, _)| c == expected) {
                             let (_, start_line) = delim_stack.remove(pos);
-                            if line_idx > start_line && next.len() < MAX_FOLD_RANGES {
+                            if line_idx > start_line
+                                && line_idx.saturating_sub(start_line) <= MAX_FOLD_SPAN_LINES
+                                && next.len() < MAX_FOLD_RANGES
+                            {
                                 next.push(FoldRegion {
                                     start_line,
                                     end_line: line_idx,
@@ -96,6 +109,9 @@ impl FoldIndex {
         let mut indent_stack: Vec<(usize, u64)> = Vec::new();
         let mut last_non_empty = 0u64;
         for line_idx in 0..total {
+            if next.len() >= MAX_FOLD_RANGES {
+                break;
+            }
             let Some(line) = buf.line_utf8(line_idx) else {
                 continue;
             };
@@ -108,6 +124,7 @@ impl FoldIndex {
                 if indent <= top_indent {
                     indent_stack.pop();
                     if last_non_empty > start_line
+                        && last_non_empty.saturating_sub(start_line) <= MAX_FOLD_SPAN_LINES
                         && !existing_starts.contains(&start_line)
                         && next.len() < MAX_FOLD_RANGES
                     {
@@ -122,11 +139,14 @@ impl FoldIndex {
                     break;
                 }
             }
-            indent_stack.push((indent, line_idx));
+            if indent_stack.len() < MAX_FOLD_DELIM_STACK {
+                indent_stack.push((indent, line_idx));
+            }
             last_non_empty = line_idx;
         }
         while let Some((_, start_line)) = indent_stack.pop() {
             if last_non_empty > start_line
+                && last_non_empty.saturating_sub(start_line) <= MAX_FOLD_SPAN_LINES
                 && !existing_starts.contains(&start_line)
                 && next.len() < MAX_FOLD_RANGES
             {
@@ -163,13 +183,16 @@ impl FoldIndex {
 
     /// Adds a manual fold range covering `start_line..=end_line`.
     pub fn add_manual_fold(&mut self, start_line: u64, end_line: u64, collapsed: bool) -> bool {
-        if end_line <= start_line || self.ranges.len() >= MAX_FOLD_RANGES {
+        if end_line <= start_line || end_line.saturating_sub(start_line) > MAX_FOLD_SPAN_LINES {
             return false;
         }
         if let Some(existing) = self.ranges.iter_mut().find(|r| r.start_line == start_line) {
             existing.end_line = end_line;
             existing.collapsed = collapsed;
         } else {
+            if self.ranges.len() >= MAX_FOLD_RANGES {
+                return false;
+            }
             self.ranges.push(FoldRegion {
                 start_line,
                 end_line,
@@ -342,7 +365,13 @@ impl FoldIndex {
             if !r.collapsed {
                 continue;
             }
-            for line in (r.start_line.saturating_add(1))..=r.end_line {
+            let capped_end = r
+                .end_line
+                .min(r.start_line.saturating_add(MAX_FOLD_SPAN_LINES));
+            for line in (r.start_line.saturating_add(1))..=capped_end {
+                if self.hidden_lines.len() >= MAX_HIDDEN_FOLD_LINES {
+                    return;
+                }
                 self.hidden_lines.insert(line);
             }
         }
@@ -497,5 +526,28 @@ mod tests {
         assert_eq!(idx.unfold_at_line(2), Some(true));
         assert!(!idx.is_collapsed(0));
         assert_eq!(idx.unfold_at_line(2), Some(false));
+    }
+
+    #[test]
+    fn fold_span_hidden_lines_and_delim_stack_are_bounded_788() {
+        let mut idx = FoldIndex::new();
+        assert!(!idx.add_manual_fold(0, u64::MAX, true));
+        assert!(!idx.add_manual_fold(0, MAX_FOLD_SPAN_LINES + 1, true));
+        assert!(idx.ranges().is_empty());
+
+        for i in 0..6u64 {
+            let start = i * (MAX_FOLD_SPAN_LINES + 10);
+            assert!(idx.add_manual_fold(start, start + MAX_FOLD_SPAN_LINES, true));
+        }
+        assert!(idx.hidden_lines.len() <= MAX_HIDDEN_FOLD_LINES);
+
+        let mut deep = "{".repeat(MAX_FOLD_DELIM_STACK + 256);
+        deep.push('\n');
+        deep.push_str(&"}".repeat(MAX_FOLD_DELIM_STACK + 256));
+        deep.push('\n');
+        let buf = RopeBuffer::from_str(&deep);
+        let mut deep_idx = FoldIndex::new();
+        deep_idx.recompute(&buf);
+        assert!(deep_idx.ranges().len() <= MAX_FOLD_DELIM_STACK);
     }
 }

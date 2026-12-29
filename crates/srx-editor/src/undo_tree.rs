@@ -420,10 +420,21 @@ impl UndoTree {
                 break;
             };
             self.total_bytes = self.total_bytes.saturating_sub(removed.tx.byte_footprint());
-            // Reparent surviving children to root so remaining branches stay valid.
-            if let Some(pid) = removed.tx.parent {
+            // Reparent surviving children to the nearest surviving parent so tree structure stays valid.
+            let surviving_parent = removed.tx.parent.filter(|pid| self.nodes.contains_key(pid));
+            if let Some(pid) = surviving_parent {
+                for &cid in &removed.children {
+                    if let Some(cnode) = self.nodes.get_mut(&cid) {
+                        cnode.tx.parent = Some(pid);
+                    }
+                }
                 if let Some(pnode) = self.nodes.get_mut(&pid) {
                     pnode.children.retain(|&c| c != oldest_id);
+                    for cid in removed.children {
+                        if !pnode.children.contains(&cid) {
+                            pnode.children.push(cid);
+                        }
+                    }
                     pnode.active_child = if pnode.children.is_empty() {
                         None
                     } else {
@@ -432,18 +443,20 @@ impl UndoTree {
                 }
             } else {
                 self.root_children.retain(|&c| c != oldest_id);
-            }
-            for cid in removed.children {
-                if let Some(cnode) = self.nodes.get_mut(&cid) {
-                    cnode.tx.parent = None;
+                for cid in removed.children {
+                    if let Some(cnode) = self.nodes.get_mut(&cid) {
+                        cnode.tx.parent = None;
+                    }
+                    if !self.root_children.contains(&cid) {
+                        self.root_children.push(cid);
+                    }
                 }
-                self.root_children.push(cid);
+                self.root_active_child = if self.root_children.is_empty() {
+                    None
+                } else {
+                    Some(self.root_children.len() - 1)
+                };
             }
-            self.root_active_child = if self.root_children.is_empty() {
-                None
-            } else {
-                Some(self.root_children.len() - 1)
-            };
             if self.saved_at == Some(oldest_id) {
                 self.saved_at = None;
             }
@@ -472,6 +485,9 @@ fn can_coalesce_single_edit(
     // Append-only contiguous typing (e.g., 'a' then 'b' at end of 'a').
     let is_append = pf.range.start == pf.range.end
         && nf.range.start == nf.range.end
+        && !pf.replacement.is_empty()
+        && pi.replacement.is_empty()
+        && ni.replacement.is_empty()
         && !pf.replacement.contains('\n')
         && !nf.replacement.contains('\n')
         && nf.replacement.chars().count() == 1
@@ -479,6 +495,11 @@ fn can_coalesce_single_edit(
     // Backspace-only contiguous deletion.
     let is_backspace = pf.replacement.is_empty()
         && nf.replacement.is_empty()
+        && pf.range.start < pf.range.end
+        && pi.range.start == pi.range.end
+        && ni.range.start == ni.range.end
+        && !pi.replacement.is_empty()
+        && !ni.replacement.is_empty()
         && nf.range.end.0 == pf.range.start.0
         && nf.range.start.0 < nf.range.end.0;
     is_append || is_backspace
@@ -541,6 +562,136 @@ mod tests {
         let restored = tree.undo(&mut buf)?;
         assert!(restored.is_some());
         assert_eq!(buf.slice_utf8(ByteOffset(0)..buf.len_bytes())?, orig);
+        Ok(())
+    }
+
+    #[test]
+    fn eviction_preserves_surviving_parent_and_blocks_noop_coalescing_750()
+    -> Result<(), BufferError> {
+        let cur = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+
+        // Build surviving-parent scenario: p(10) -> mid(5) -> leaf(12), current = Some(10).
+        let mut t2 = UndoTree::with_limits(1_000, 2);
+        t2.nodes.insert(
+            10,
+            UndoNode {
+                tx: EditTransaction {
+                    id: 10,
+                    parent: None,
+                    label: "p".to_owned(),
+                    forward: vec![],
+                    inverse: vec![],
+                    cursors_before: cur.clone(),
+                    cursors_after: cur.clone(),
+                    timestamp_ms: 1,
+                    coalesceable: false,
+                },
+                children: vec![5],
+                active_child: Some(0),
+            },
+        );
+        t2.nodes.insert(
+            5,
+            UndoNode {
+                tx: EditTransaction {
+                    id: 5,
+                    parent: Some(10),
+                    label: "mid".to_owned(),
+                    forward: vec![],
+                    inverse: vec![],
+                    cursors_before: cur.clone(),
+                    cursors_after: cur.clone(),
+                    timestamp_ms: 2,
+                    coalesceable: false,
+                },
+                children: vec![12],
+                active_child: Some(0),
+            },
+        );
+        t2.nodes.insert(
+            12,
+            UndoNode {
+                tx: EditTransaction {
+                    id: 12,
+                    parent: Some(5),
+                    label: "leaf".to_owned(),
+                    forward: vec![],
+                    inverse: vec![],
+                    cursors_before: cur.clone(),
+                    cursors_after: cur.clone(),
+                    timestamp_ms: 3,
+                    coalesceable: false,
+                },
+                children: vec![],
+                active_child: None,
+            },
+        );
+        t2.root_children = vec![10];
+        t2.root_active_child = Some(0);
+        t2.current = Some(10);
+        t2.evict_oldest_if_over_cap();
+        assert!(t2.get(5).is_none());
+        let Some(leaf_node) = t2.get(12) else {
+            panic!("leaf should survive");
+        };
+        assert_eq!(leaf_node.parent, Some(10));
+        assert!(t2.children_of(Some(10)).contains(&12));
+        assert!(!t2.children_of(None).contains(&12));
+
+        // No-op edit must not coalesce with subsequent insert or backspace.
+        let mut buf2 = RopeBuffer::from_str("abcde");
+        let mut tree2 = UndoTree::new();
+        let noop_id = tree2.apply_and_record(
+            &mut buf2,
+            "noop",
+            vec![TextEdit {
+                range: ByteOffset(5)..ByteOffset(5),
+                replacement: String::new(),
+            }],
+            cur.clone(),
+            cur.clone(),
+            10,
+            true,
+        )?;
+        let bs_id = tree2.apply_and_record(
+            &mut buf2,
+            "bs",
+            vec![TextEdit {
+                range: ByteOffset(4)..ByteOffset(5),
+                replacement: String::new(),
+            }],
+            cur.clone(),
+            cur.clone(),
+            20,
+            true,
+        )?;
+        assert_ne!(noop_id, bs_id);
+
+        let noop2 = tree2.apply_and_record(
+            &mut buf2,
+            "noop2",
+            vec![TextEdit {
+                range: ByteOffset(4)..ByteOffset(4),
+                replacement: String::new(),
+            }],
+            cur.clone(),
+            cur.clone(),
+            30,
+            true,
+        )?;
+        let ins_id = tree2.apply_and_record(
+            &mut buf2,
+            "ins",
+            vec![TextEdit {
+                range: ByteOffset(4)..ByteOffset(4),
+                replacement: "z".to_owned(),
+            }],
+            cur.clone(),
+            cur,
+            40,
+            true,
+        )?;
+        assert_ne!(noop2, ins_id);
         Ok(())
     }
 }

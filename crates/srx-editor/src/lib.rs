@@ -63,7 +63,8 @@ pub use editing::{
     find_regex_in_buffer, match_bracket_at, preserve_case_replace, scan_suspicious_chars,
 };
 pub use folding::{
-    FoldIndex, FoldRegion, FoldRegionKind, MAX_FOLD_RANGES, MAX_PAIR_SCAN_BYTES, auto_close_pair,
+    FoldIndex, FoldRegion, FoldRegionKind, MAX_FOLD_DELIM_STACK, MAX_FOLD_RANGES,
+    MAX_FOLD_SPAN_LINES, MAX_HIDDEN_FOLD_LINES, MAX_PAIR_SCAN_BYTES, auto_close_pair,
     compute_auto_indent, find_matching_bracket,
 };
 pub use formatter::{
@@ -86,9 +87,9 @@ pub use ide::{
     AutoImportEdit, CodeLensAction, CodeLensItem, DiagnosticAutoFixPlan, DiagnosticSeverity,
     EditorDiagnostic, IdeCompletionState, IdeError, InlineCommandSession, InlineCommandStatus,
     InlineCommandTarget, InlineDiffHunkState, InlineDiffOverlay, InlineEditSource, JumpTarget,
-    MAX_CODE_LENSES, MAX_DIAGNOSTIC_CONTEXT_LINES, MAX_INLINE_STREAM_BYTES, OverlayDiffHunk,
-    SupercompleteEdit, TabAcceptOutcome, TabSuggestionKind, build_diagnostic_autofix,
-    extract_code_lenses,
+    MAX_CODE_LENSES, MAX_DIAGNOSTIC_CONTEXT_LINES, MAX_DIAGNOSTIC_LINE_BYTES,
+    MAX_INLINE_STREAM_BYTES, OverlayDiffHunk, SupercompleteEdit, TabAcceptOutcome,
+    TabSuggestionKind, build_diagnostic_autofix, extract_code_lenses,
 };
 pub use json_edit::{
     JsonEditError, JsonFieldSchema, JsonValueKind, JsoncDocument, MAX_JSONC_BYTES, MAX_JSONC_DEPTH,

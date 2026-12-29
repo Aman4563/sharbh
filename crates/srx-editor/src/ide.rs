@@ -22,6 +22,8 @@ use thiserror::Error;
 pub const MAX_CODE_LENSES: usize = 256;
 /// Maximum context lines included in a diagnostic auto-fix prompt.
 pub const MAX_DIAGNOSTIC_CONTEXT_LINES: usize = 24;
+/// Maximum UTF-8 byte length retained per diagnostic context line.
+pub const MAX_DIAGNOSTIC_LINE_BYTES: usize = 512;
 /// Maximum cumulative bytes accepted across streamed inline edit chunks (`256 KiB`).
 pub const MAX_INLINE_STREAM_BYTES: usize = 256 * 1024;
 
@@ -856,6 +858,37 @@ pub struct DiagnosticAutoFixPlan {
     pub prompt: String,
 }
 
+fn truncate_utf8(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
+fn sanitize_diag_field(raw: &str, max_bytes: usize) -> String {
+    let stripped = crate::markdown::strip_ansi_escapes(raw);
+    let filtered: String = stripped
+        .chars()
+        .filter(|&c| !c.is_control() && !crate::markdown::is_unsafe_invisible_or_bidi(c))
+        .collect();
+    truncate_utf8(filtered.trim(), max_bytes).to_owned()
+}
+
+fn sanitize_diag_context_line(raw: &str, max_bytes: usize) -> String {
+    let stripped = crate::markdown::strip_ansi_escapes(raw);
+    let filtered: String = stripped
+        .chars()
+        .filter(|&c| {
+            (!c.is_control() || c == '\t') && !crate::markdown::is_unsafe_invisible_or_bidi(c)
+        })
+        .collect();
+    truncate_utf8(&filtered, max_bytes).to_owned()
+}
+
 /// Builds a bounded diagnostic auto-fix prompt from `diag` and surrounding source lines.
 pub fn build_diagnostic_autofix(
     diag: &EditorDiagnostic,
@@ -863,21 +896,18 @@ pub fn build_diagnostic_autofix(
 ) -> DiagnosticAutoFixPlan {
     let mut context = String::new();
     for line in surrounding_lines.iter().take(MAX_DIAGNOSTIC_CONTEXT_LINES) {
-        context.push_str(line);
+        context.push_str(&sanitize_diag_context_line(line, MAX_DIAGNOSTIC_LINE_BYTES));
         context.push('\n');
     }
-    let clean_msg: String = diag
-        .message
-        .chars()
-        .filter(|c| !c.is_control() || *c == ' ')
-        .take(512)
-        .collect();
+    let clean_code = sanitize_diag_field(&diag.code, 128);
+    let clean_path = sanitize_diag_field(&diag.file_path, MAX_DIAGNOSTIC_LINE_BYTES);
+    let clean_msg = sanitize_diag_field(&diag.message, 512);
     let prompt = format!(
         "Fix {:?} [{}] in {}:{}:{} — {}\n\nContext:\n{}",
-        diag.severity, diag.code, diag.file_path, diag.line, diag.col, clean_msg, context
+        diag.severity, clean_code, clean_path, diag.line, diag.col, clean_msg, context
     );
     DiagnosticAutoFixPlan {
-        file_path: diag.file_path.clone(),
+        file_path: clean_path,
         line: diag.line,
         prompt,
     }
@@ -1081,6 +1111,35 @@ mod tests {
         );
         assert!(plan.prompt.contains("E0308"));
         assert!(plan.prompt.contains("src/lib.rs:10:5"));
+
+        let long_ctx = format!(
+            "\x1b[31m{}\x1b]0;evil\x07\u{202E}\u{E0061}",
+            "é".repeat(400)
+        );
+        let dirty = build_diagnostic_autofix(
+            &EditorDiagnostic {
+                file_path: "\x1b[32msrc/main.rs\u{202E}\u{E0061}\n".to_owned(),
+                line: 2,
+                col: 1,
+                code: "E\x1b[31m0308\u{200B}".to_owned(),
+                message: "bad\x1b]0;x\x07\n\u{202E}msg\u{E0061}".to_owned(),
+                severity: DiagnosticSeverity::Warning,
+            },
+            &[&long_ctx],
+        );
+        assert_eq!(dirty.file_path, "src/main.rs");
+        assert!(dirty.prompt.contains("[E0308]"));
+        assert!(dirty.prompt.contains("badmsg"));
+        assert!(!dirty.prompt.contains('\x1b'));
+        assert!(!dirty.prompt.contains('\u{202E}'));
+        assert!(!dirty.prompt.contains('\u{E0061}'));
+        let ctx_line = dirty
+            .prompt
+            .split("Context:\n")
+            .nth(1)
+            .and_then(|s| s.lines().next())
+            .unwrap_or("");
+        assert!(ctx_line.len() <= MAX_DIAGNOSTIC_LINE_BYTES);
         Ok(())
     }
 }
