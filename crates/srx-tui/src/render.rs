@@ -967,12 +967,28 @@ fn render_dag(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding)
         )));
         lines.push(Line::from(Span::styled("---", muted_style)));
     }
+    let widget_theme = crate::widgets::TuiWidgetTheme::from_palette(
+        spec,
+        app.output_cap,
+        app.morph_slider.active_profile,
+    );
     let body_lines: Vec<Line<'_>> = match app.plan_view_mode {
-        crate::PlanViewMode::DagTree => app
-            .dag_lines
-            .iter()
-            .map(|s| Line::from(app.scrub_text(s)))
-            .collect(),
+        crate::PlanViewMode::DagTree => {
+            if app.dag_lines.is_empty() {
+                Vec::new()
+            } else {
+                let nodes: Vec<srx_kit::TreeNodeModel> = app
+                    .dag_lines
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, s)| {
+                        srx_kit::TreeNodeModel::leaf((idx + 1) as u64, None, 0, app.scrub_text(s))
+                    })
+                    .collect();
+                let tree = srx_kit::TreeViewModel::new(1, "Plan DAG", nodes);
+                crate::widgets::render_tree_view_lines(&tree, &widget_theme)
+            }
+        }
         crate::PlanViewMode::Kanban => {
             let mut todo = Vec::new();
             let mut wip = Vec::new();
@@ -1038,12 +1054,6 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding
             "Scope: {:?} | High: {high} | Std: {normal} | Folded: {boilerplate}{fold_hint}",
             app.diff_review.scope
         );
-        let muted_style = fg_style(
-            spec.ansi().role_muted,
-            spec.chrome().fg_muted,
-            idx256_for_palette_role(spec, spec.ansi().role_muted),
-            app.output_cap,
-        );
         if app.diff_truncated {
             let warn_role = spec.ansi().role_warn;
             body_lines.push(Line::from(Span::styled(
@@ -1057,39 +1067,53 @@ fn render_diff(frame: &mut Frame<'_>, area: Rect, app: &TuiApp, padding: Padding
                 .add_modifier(Modifier::BOLD),
             )));
         }
+        let widget_theme = crate::widgets::TuiWidgetTheme::from_palette(
+            spec,
+            app.output_cap,
+            app.morph_slider.active_profile,
+        );
         for section in &sections {
             let show_header = sections.len() > 1 || section.risk != srx_kit::DiffHunkRisk::Normal;
             if show_header {
                 let path_clean = app.scrub_text(&section.path);
                 let count = section.lines.len();
-                match section.risk {
+                let (title, expanded, fold_continue) = match section.risk {
                     srx_kit::DiffHunkRisk::High => {
-                        body_lines.push(Line::from(Span::styled(
-                            format!("[HIGH] {path_clean} ({count} lines)"),
-                            safety_badge_style_for_palette(spec, false, app.output_cap),
-                        )));
+                        (format!("[HIGH] {path_clean} ({count} lines)"), true, false)
                     }
                     srx_kit::DiffHunkRisk::Normal => {
-                        body_lines.push(Line::from(Span::styled(
-                            format!("[STD] {path_clean} ({count} lines)"),
-                            muted_style,
-                        )));
+                        (format!("[STD] {path_clean} ({count} lines)"), true, false)
                     }
                     srx_kit::DiffHunkRisk::Boilerplate => {
                         if !app.diff_review.show_boilerplate_hunks {
-                            body_lines.push(Line::from(Span::styled(
+                            (
                                 format!(
                                     "[AUTO-FOLD] {path_clean} ({count} lines) — press f or /diff-fold to expand"
                                 ),
-                                muted_style,
-                            )));
-                            continue;
+                                false,
+                                true,
+                            )
+                        } else {
+                            (
+                                format!("[AUTO-FOLD] {path_clean} ({count} lines) [expanded]"),
+                                true,
+                                false,
+                            )
                         }
-                        body_lines.push(Line::from(Span::styled(
-                            format!("[AUTO-FOLD] {path_clean} ({count} lines) [expanded]"),
-                            muted_style,
-                        )));
                     }
+                };
+                let accordion = srx_kit::AccordionGroupModel::new(
+                    1,
+                    "Diff Section",
+                    vec![srx_kit::AccordionSection::new(1, title, "", expanded)],
+                    true,
+                );
+                body_lines.extend(crate::widgets::render_accordion_lines(
+                    &accordion,
+                    &widget_theme,
+                ));
+                if fold_continue {
+                    continue;
                 }
             }
             for h in &section.lines {
@@ -1438,11 +1462,13 @@ fn render_picker_modal(
             &widget_theme,
         ));
     }
-    lines.push(Line::from(format!(
-        "Filter: {}  ({} items)",
-        app.scrub_text(&picker.query),
-        filtered.len()
-    )));
+    let mut filter_field =
+        srx_kit::TextFieldModel::new(1, "Filter", format!("({} items)", filtered.len()), 256);
+    let _ = filter_field.insert_str(&app.scrub_text(&picker.query));
+    lines.push(crate::widgets::render_text_field_line(
+        &filter_field,
+        &widget_theme,
+    ));
     for (idx, it) in filtered.iter().enumerate().skip(start).take(max_rows) {
         let is_sel = idx == picker.selected;
         let marker = if is_sel { "> " } else { "  " };
@@ -1528,10 +1554,16 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
     let popup = if app.overlay == crate::app::TuiOverlay::Identity {
         centered_rect(72, 72, area)
     } else if app.overlay == crate::app::TuiOverlay::Settings {
-        modal_rect_for_lines(area, 76, 17)
+        modal_rect_for_lines(area, 76, 19)
     } else {
         centered_rect(64, 52, area)
     };
+    let overlay_spec = app.active_palette();
+    let widget_theme = crate::widgets::TuiWidgetTheme::from_palette(
+        &overlay_spec,
+        app.output_cap,
+        app.morph_slider.active_profile,
+    );
     frame.render_widget(Clear, popup);
     let (title, body) = match app.overlay {
         crate::app::TuiOverlay::Agents => {
@@ -1627,6 +1659,22 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
                     app.scrub_text(&app.settings_model.roam_backup_target),
                     app.settings_model.roam_onboarding_completed
                 )),
+                crate::widgets::render_toggle_line(
+                    &srx_kit::ToggleModel::checkbox(
+                        1,
+                        "A2A Roaming",
+                        app.settings_model.roam_a2a_enabled,
+                    ),
+                    &widget_theme,
+                ),
+                crate::widgets::render_toggle_line(
+                    &srx_kit::ToggleModel::checkbox(
+                        2,
+                        "Widgets Sandbox",
+                        app.settings_model.roam_widgets_sandbox_only,
+                    ),
+                    &widget_theme,
+                ),
                 Line::from(
                     "Edit: /settings set <thread_provider|thread_env|prompt_delivery|auto_checkpoint|pr_base|port|port_offset|hooks_blocked|device_approval|byo_quota|work_mode|browser_tab_muted|roam_*> <val>",
                 ),
@@ -1679,14 +1727,18 @@ fn render_antigravity_overlay(frame: &mut Frame<'_>, area: Rect, app: &TuiApp) {
             let mut lines = Vec::new();
             if let Some(ref q) = app.pending_question {
                 lines.push(Line::from(app.scrub_text(&q.question)));
-                for (i, opt) in q.options.iter().enumerate() {
-                    let marker = if i == q.selected { ">" } else { " " };
-                    lines.push(Line::from(format!(
-                        "{marker} [{}] {}",
-                        i + 1,
-                        app.scrub_text(opt)
-                    )));
-                }
+                let items: Vec<srx_kit::ActionItemModel> = q
+                    .options
+                    .iter()
+                    .enumerate()
+                    .map(|(i, opt)| {
+                        srx_kit::ActionItemModel::new((i + 1) as u64, app.scrub_text(opt), "")
+                    })
+                    .collect();
+                let mut select = srx_kit::SelectModel::new(1, "Choice", "Select option", items)
+                    .with_selected(q.selected);
+                let _ = select.open_popup(app.has_open_approval());
+                lines.extend(crate::widgets::render_select_lines(&select, &widget_theme));
             } else {
                 lines.push(Line::from("No pending question."));
             }
@@ -1888,7 +1940,25 @@ fn render_report_modal(
         "unconfirmed"
     };
 
-    let mut lines = vec![
+    let spec = app.active_palette();
+    let widget_theme = crate::widgets::TuiWidgetTheme::from_palette(
+        &spec,
+        app.output_cap,
+        app.morph_slider.active_profile,
+    );
+    let sheet = srx_kit::DialogSheetModel::new(
+        1,
+        "/report Summary",
+        format!(
+            "Kind: {:?} | Symptom: {symptom_label} | Surface: {:?}",
+            modal.kind, modal.surface
+        ),
+        vec![srx_kit::ActionItemModel::new(1, "Esc=Close", "")],
+        true,
+    );
+    let mut lines =
+        crate::widgets::render_dialog_sheet_lines(&sheet, app.has_open_approval(), &widget_theme);
+    lines.extend([
         Line::from(format!(
             "Kind: {:?} | Symptom: {symptom_label} | Surface: {:?}",
             modal.kind, modal.surface
@@ -1900,7 +1970,7 @@ fn render_report_modal(
             "Redactions: paths={} secrets={} | Egress: {:?}",
             modal.path_redaction_count, modal.secret_redaction_count, modal.egress
         )),
-    ];
+    ]);
     for warn in &modal.warnings {
         lines.push(Line::from(format!("WARN: {}", app.scrub_text(warn))));
     }
@@ -3389,5 +3459,74 @@ mod plugin_render_tests {
             .collect::<Vec<_>>()
             .join("");
         assert!(rendered.contains("crates / srx-tui / src / render.rs"));
+    }
+
+    #[test]
+    fn dag_diff_picker_settings_question_and_report_render_prangri_widgets() {
+        let mut app = TuiApp::new().with_layout_mode(LayoutMode::Full);
+        app.output_cap = OutputCapability::NoColor;
+        app.dag_lines = vec!["task-1 [active] wire widgets".to_owned()];
+
+        let backend = TestBackend::new(96, 28);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(t) => t,
+            Err(e) => panic!("test terminal failed: {e}"),
+        };
+        let buf_text = |t: &Terminal<TestBackend>| -> String {
+            t.backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<Vec<_>>()
+                .join("")
+        };
+
+        let _ = terminal.draw(|f| render_dag(f, f.area(), &app, Padding::ZERO));
+        let dag_text = buf_text(&terminal);
+        assert!(
+            dag_text.contains("*  task-1 [active] wire widgets"),
+            "unexpected dag buffer: {dag_text}"
+        );
+
+        app.diff_review.show_boilerplate_hunks = false;
+        app.diff_review.hunks = vec![
+            "diff --git a/Cargo.lock b/Cargo.lock".to_owned(),
+            "@@ -1 +1 @@".to_owned(),
+            "-1".to_owned(),
+            "+2".to_owned(),
+            "diff --git a/src/auth.rs b/src/auth.rs".to_owned(),
+            "@@ -1 +1 @@".to_owned(),
+            "-x".to_owned(),
+            "+y".to_owned(),
+        ];
+        let _ = terminal.draw(|f| render_diff(f, f.area(), &app, Padding::ZERO));
+        let diff_text = buf_text(&terminal);
+        assert!(diff_text.contains("[+] [AUTO-FOLD] Cargo.lock"));
+        assert!(diff_text.contains("[-] [HIGH] src/auth.rs"));
+
+        let picker =
+            crate::opencode::PickerModal::open(crate::opencode::PickerKind::CommandPalette, &[]);
+        let _ = terminal.draw(|f| render_picker_modal(f, f.area(), &app, &picker));
+        assert!(buf_text(&terminal).contains("Filter:"));
+
+        app.overlay = crate::app::TuiOverlay::Settings;
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let settings_text = buf_text(&terminal);
+        assert!(settings_text.contains("A2A Roaming"));
+        assert!(settings_text.contains("Widgets Sandbox"));
+
+        app.open_question("Pick mode", vec!["fast".to_owned(), "safe".to_owned()]);
+        let _ = terminal.draw(|f| render_antigravity_overlay(f, f.area(), &app));
+        let q_text = buf_text(&terminal);
+        assert!(q_text.contains("Choice: fast [^]"));
+        assert!(q_text.contains("[*] fast"));
+
+        let modal = ReportComposerModal::open(
+            srx_proto::ReportKind::Bug,
+            srx_kernel::PathRedactionContext::default(),
+        );
+        let _ = terminal.draw(|f| render_report_modal(f, f.area(), &app, &modal));
+        assert!(buf_text(&terminal).contains("/report Summary"));
     }
 }
