@@ -2,6 +2,9 @@
 
 //! Streaming `.srx-depot/` offline transfer bundle primitives (`ADR-0017`, `--features depot`).
 
+#[cfg(unix)]
+use crate::fs::check_parent_dir_not_symlink;
+use crate::fs::{ensure_clean_dir, ensure_private_dir, remove_dir_all_nofollow};
 pub use crate::fs::{
     open_new_private_file, open_regular_read_nofollow, read_regular_file_capped,
     validate_clean_dir_path,
@@ -11,7 +14,7 @@ use crate::{ConfinedDir, NativeFs, OsFs, SysError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeSet;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
 
@@ -676,7 +679,7 @@ pub fn export_depot_local_with_slice_cap(
     })();
 
     if seal_res.is_err() {
-        let _ = fs::remove_dir_all(stage_dir);
+        let _ = remove_dir_all_nofollow(stage_dir, "stage_dir");
     }
     seal_res
 }
@@ -817,7 +820,7 @@ pub fn copy_depot_dir(src_stage: &Path, dst_media: &Path) -> Result<u64, SysErro
     })();
 
     if copy_res.is_err() && !dst_existed {
-        let _ = fs::remove_dir_all(dst_media);
+        let _ = remove_dir_all_nofollow(dst_media, "dst_media");
     }
     copy_res
 }
@@ -867,7 +870,7 @@ pub fn cleanup_stale_staging_dirs(staging_root: &Path, max_age_secs: u64) -> Res
             .duration_since(modified)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        if age >= max_age_secs && fs::remove_dir_all(&path).is_ok() {
+        if age >= max_age_secs && remove_dir_all_nofollow(&path, "staging_dir").is_ok() {
             removed = removed.saturating_add(1);
         }
     }
@@ -979,54 +982,16 @@ pub fn import_depot_manifest_first(
             }
             false
         }
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            fs::create_dir_all(quarantine_dir)
-                .map_err(|err| SysError::Io(format!("create quarantine dir failed: {err}")))?;
-            let meta = fs::symlink_metadata(quarantine_dir)
-                .map_err(|err| SysError::Io(format!("stat quarantine dir failed: {err}")))?;
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                return Err(SysError::PathTraversal(
-                    "quarantine_dir must be a regular non-symlink directory".to_owned(),
-                ));
-            }
-            true
-        }
+        Err(e) if e.kind() == ErrorKind::NotFound => true,
         Err(e) => {
             return Err(SysError::Io(format!("stat quarantine dir failed: {e}")));
         }
     };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(quarantine_dir, fs::Permissions::from_mode(0o700))
-            .map_err(|e| SysError::Io(format!("chmod 0700 quarantine dir failed: {e}")))?;
-    }
+    let _ = ensure_private_dir(quarantine_dir, "quarantine_dir")?;
 
     let copy_res = (|| -> Result<DepotImportReport, SysError> {
         let slices_dst = quarantine_dir.join("slices");
-        match fs::symlink_metadata(&slices_dst) {
-            Ok(meta) => {
-                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                    return Err(SysError::PathTraversal(
-                        "quarantine slices dir must be a regular non-symlink directory".to_owned(),
-                    ));
-                }
-            }
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                fs::create_dir_all(&slices_dst)
-                    .map_err(|err| SysError::Io(format!("create slices dir failed: {err}")))?;
-                let meta = fs::symlink_metadata(&slices_dst)
-                    .map_err(|err| SysError::Io(format!("stat slices dir failed: {err}")))?;
-                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                    return Err(SysError::PathTraversal(
-                        "quarantine slices dir must be a regular non-symlink directory".to_owned(),
-                    ));
-                }
-            }
-            Err(e) => {
-                return Err(SysError::Io(format!("stat slices dir failed: {e}")));
-            }
-        }
+        let _ = ensure_clean_dir(&slices_dst, "quarantine slices dir")?;
 
         let mut buf = vec![0u8; DEPOT_STREAM_BUF_BYTES];
         let mut copied_total = 0u64;
@@ -1107,12 +1072,13 @@ pub fn import_depot_manifest_first(
     })();
 
     if copy_res.is_err() && created_quarantine {
-        let _ = fs::remove_dir_all(quarantine_dir);
+        let _ = remove_dir_all_nofollow(quarantine_dir, "quarantine_dir");
     }
     copy_res
 }
 
 fn create_regular_nofollow(path: &Path) -> Result<File, SysError> {
+    validate_clean_dir_path(path, "target")?;
     if let Ok(meta) = fs::symlink_metadata(path)
         && (meta.file_type().is_symlink() || !meta.file_type().is_file())
     {
@@ -1121,38 +1087,74 @@ fn create_regular_nofollow(path: &Path) -> Result<File, SysError> {
             path.display()
         )));
     }
-    let mut opts = OpenOptions::new();
-    opts.write(true).create(true);
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        let flags = (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32;
-        opts.custom_flags(flags).mode(0o600);
-    }
-    let file = opts
-        .open(path)
+    let file = {
+        use rustix::fs::{Mode, OFlags, fchmod, openat};
+        let parent = check_parent_dir_not_symlink(path)?;
+        let name = path.file_name().ok_or_else(|| {
+            SysError::PathTraversal(format!("missing target file name: {}", path.display()))
+        })?;
+        let dir_fd = openat(
+            rustix::fs::CWD,
+            &parent,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|e| {
+            SysError::PathTraversal(format!(
+                "open target parent `{}` failed: {e}",
+                parent.display()
+            ))
+        })?;
+        let fd = openat(
+            &dir_fd,
+            name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::from_bits_truncate(0o600),
+        )
         .map_err(|e| SysError::Io(format!("create target `{}` failed: {e}", path.display())))?;
-    let fmeta = file
-        .metadata()
-        .map_err(|e| SysError::Io(format!("fstat target `{}` failed: {e}", path.display())))?;
-    if !fmeta.is_file() {
-        return Err(SysError::PathTraversal(format!(
-            "target is not a regular file: {}",
-            path.display()
-        )));
-    }
-    file.set_len(0)
-        .map_err(|e| SysError::Io(format!("truncate target `{}` failed: {e}", path.display())))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
-    }
+        let file = File::from(fd);
+        let fmeta = file
+            .metadata()
+            .map_err(|e| SysError::Io(format!("fstat target `{}` failed: {e}", path.display())))?;
+        if !fmeta.is_file() {
+            return Err(SysError::PathTraversal(format!(
+                "target is not a regular file: {}",
+                path.display()
+            )));
+        }
+        file.set_len(0).map_err(|e| {
+            SysError::Io(format!("truncate target `{}` failed: {e}", path.display()))
+        })?;
+        let _ = fchmod(&file, Mode::from_bits_truncate(0o600));
+        file
+    };
+    #[cfg(not(unix))]
+    let file = {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true);
+        let file = opts
+            .open(path)
+            .map_err(|e| SysError::Io(format!("create target `{}` failed: {e}", path.display())))?;
+        let fmeta = file
+            .metadata()
+            .map_err(|e| SysError::Io(format!("fstat target `{}` failed: {e}", path.display())))?;
+        if !fmeta.is_file() {
+            return Err(SysError::PathTraversal(format!(
+                "target is not a regular file: {}",
+                path.display()
+            )));
+        }
+        file.set_len(0).map_err(|e| {
+            SysError::Io(format!("truncate target `{}` failed: {e}", path.display()))
+        })?;
+        file
+    };
     Ok(file)
 }
 
 fn ensure_non_symlink_dir(path: &Path, mode_0700: bool) -> Result<bool, SysError> {
-    match fs::symlink_metadata(path) {
+    let existed = match fs::symlink_metadata(path) {
         Ok(meta) => {
             if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
                 return Err(SysError::PathTraversal(format!(
@@ -1160,37 +1162,22 @@ fn ensure_non_symlink_dir(path: &Path, mode_0700: bool) -> Result<bool, SysError
                     path.display()
                 )));
             }
-            Ok(true)
+            true
         }
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            fs::create_dir_all(path).map_err(|err| {
-                SysError::Io(format!("create dir `{}` failed: {err}", path.display()))
-            })?;
-            let meta = fs::symlink_metadata(path).map_err(|err| {
-                SysError::Io(format!("stat dir `{}` failed: {err}", path.display()))
-            })?;
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                return Err(SysError::PathTraversal(format!(
-                    "path is not a regular directory: {}",
-                    path.display()
-                )));
-            }
-            #[cfg(unix)]
-            if mode_0700 {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|err| {
-                    SysError::Io(format!("chmod 0700 dir `{}` failed: {err}", path.display()))
-                })?;
-            }
-            #[cfg(not(unix))]
-            let _ = mode_0700;
-            Ok(false)
+        Err(e) if e.kind() == ErrorKind::NotFound => false,
+        Err(e) => {
+            return Err(SysError::Io(format!(
+                "stat dir `{}` failed: {e}",
+                path.display()
+            )));
         }
-        Err(e) => Err(SysError::Io(format!(
-            "stat dir `{}` failed: {e}",
-            path.display()
-        ))),
+    };
+    if mode_0700 {
+        let _ = ensure_private_dir(path, "dir")?;
+    } else {
+        let _ = ensure_clean_dir(path, "dir")?;
     }
+    Ok(existed)
 }
 
 fn write_new_private_file(path: &Path, bytes: &[u8], label: &str) -> Result<(), SysError> {

@@ -315,17 +315,13 @@ pub(crate) fn read_configured_vault_settings(vault_root: Option<&Path>) -> Vault
 
 fn persist_favorites_overlay(vault_root: &Path, favorites: &[String]) -> Result<(), String> {
     let srx_dir = vault_root.join(".srx");
-    match std::fs::symlink_metadata(&srx_dir) {
-        Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                return Err("refusing non-directory or symlink .srx path".to_owned());
-            }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::create_dir(&srx_dir).map_err(|err| format!("create .srx failed: {err}"))?;
-        }
-        Err(e) => return Err(format!("stat .srx failed: {e}")),
+    if let Ok(meta) = std::fs::symlink_metadata(&srx_dir)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+    {
+        return Err("refusing non-directory or symlink .srx path".to_owned());
     }
+    let confined = srx_sys::ensure_clean_dir(&srx_dir, "outliner config dir")
+        .map_err(|e| format!("prepare .srx failed: {e}"))?;
     let cfg_path = srx_dir.join("logseq.toml");
     let existing = match std::fs::symlink_metadata(&cfg_path) {
         Ok(meta) => {
@@ -400,21 +396,10 @@ fn persist_favorites_overlay(vault_root: &Path, favorites: &[String]) -> Result<
     let mut rendered = out_lines.join("\n");
     rendered.push('\n');
 
-    let tmp_name = format!(
-        ".logseq.toml.tmp.{}.{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    let tmp_path = srx_dir.join(tmp_name);
-    std::fs::write(&tmp_path, rendered.as_bytes())
-        .map_err(|e| format!("write temp logseq.toml failed: {e}"))?;
-    if let Err(e) = std::fs::rename(&tmp_path, &cfg_path) {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(format!("rename logseq.toml failed: {e}"));
-    }
+    use srx_sys::OsFs;
+    srx_sys::NativeFs
+        .write_atomic_under(&confined, "logseq.toml", rendered.as_bytes())
+        .map_err(|e| format!("write logseq.toml failed: {e}"))?;
     Ok(())
 }
 
@@ -498,18 +483,13 @@ impl DesktopOutlinerState {
         }
 
         let srx_dir = vault_root.join(".srx");
-        match std::fs::symlink_metadata(&srx_dir) {
-            Ok(meta) => {
-                if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                    return Err("refusing non-directory or symlink .srx path".to_owned());
-                }
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::create_dir(&srx_dir)
-                    .map_err(|err| format!("create .srx failed: {err}"))?;
-            }
-            Err(e) => return Err(format!("stat .srx failed: {e}")),
+        if let Ok(meta) = std::fs::symlink_metadata(&srx_dir)
+            && (meta.file_type().is_symlink() || !meta.file_type().is_dir())
+        {
+            return Err("refusing non-directory or symlink .srx path".to_owned());
         }
+        let confined = srx_sys::ensure_clean_dir(&srx_dir, "outliner config dir")
+            .map_err(|e| format!("prepare .srx failed: {e}"))?;
         let cfg_path = srx_dir.join("logseq.toml");
         let raw = match std::fs::symlink_metadata(&cfg_path) {
             Ok(meta) => {
@@ -577,21 +557,10 @@ impl DesktopOutlinerState {
         let mut rendered = out_lines.join("\n");
         rendered.push('\n');
 
-        let tmp_name = format!(
-            ".logseq.toml.tmp.{}.{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        );
-        let tmp_path = srx_dir.join(tmp_name);
-        std::fs::write(&tmp_path, rendered.as_bytes())
-            .map_err(|e| format!("write temp logseq.toml failed: {e}"))?;
-        if let Err(e) = std::fs::rename(&tmp_path, &cfg_path) {
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(format!("rename logseq.toml failed: {e}"));
-        }
+        use srx_sys::OsFs;
+        srx_sys::NativeFs
+            .write_atomic_under(&confined, "logseq.toml", rendered.as_bytes())
+            .map_err(|e| format!("write logseq.toml failed: {e}"))?;
         self.sync_vault_settings();
         Ok(read_configured_vault_settings(Some(&vault_root)))
     }

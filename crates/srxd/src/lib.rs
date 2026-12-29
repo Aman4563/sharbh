@@ -8191,7 +8191,7 @@ impl DaemonRuntime {
             .write_atomic_under(&confined, &req.new_rel_path, updated_page.as_bytes())
             .map_err(|e| DaemonError::Io(e.to_string()))?;
         let new_blake3 = *blake3::hash(updated_page.as_bytes()).as_bytes();
-        std::fs::remove_file(&old_target)
+        srx_sys::remove_regular_file_nofollow(&old_target, "old outliner page")
             .map_err(|e| DaemonError::Io(format!("remove old page failed: {e}")))?;
 
         let old_fname = req

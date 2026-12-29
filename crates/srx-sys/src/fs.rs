@@ -516,7 +516,7 @@ pub fn validate_clean_dir_path(path: &Path, label: &str) -> Result<(), SysError>
 }
 
 #[cfg(unix)]
-fn check_parent_dir_not_symlink(path: &Path) -> Result<PathBuf, SysError> {
+pub(crate) fn check_parent_dir_not_symlink(path: &Path) -> Result<PathBuf, SysError> {
     let parent = match path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
