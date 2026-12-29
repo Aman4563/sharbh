@@ -220,6 +220,19 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     let board = WorkspacePlanBoard::default();
     let daemon = DaemonSnapshot {
         connected: true,
+        dispatches: vec![srx_proto::DispatchRecord {
+            dispatch_id: "disp-parity-1".to_owned(),
+            run_id: "run-1".to_owned(),
+            task_id: "t-1".to_owned(),
+            worktree_id: None,
+            session_id: None,
+            agent: "claude".to_owned(),
+            depth: 0,
+            status: "dispatched".to_owned(),
+            summary: None,
+            created_ns: 1,
+            settled_ns: None,
+        }],
         ..DaemonSnapshot::default()
     };
     let probe = PolicyProbeInput::default();
@@ -255,6 +268,9 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(html.contains("action=\"/workspace/daemon/task/create\""));
     assert!(html.contains("action=\"/workspace/daemon/worker/start\""));
     assert!(html.contains("action=\"/workspace/daemon/worker/done\""));
+    assert!(html.contains("Workers:"));
+    assert!(html.contains("Orca Workers"));
+    assert!(html.contains("disp-parity-1"));
     assert!(html.contains("action=\"/workspace/daemon/inbox/send\""));
     assert!(html.contains("action=\"/workspace/daemon/inbox/check\""));
     assert!(html.contains("name=\"mark_read\""));
@@ -294,6 +310,9 @@ fn orca_routes_enforce_auth_kiosk_readonly_and_zero_js_panel() {
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/task/create\""));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/worker/start\""));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/worker/done\""));
+    assert!(kiosk_html.contains("Workers:"));
+    assert!(kiosk_html.contains("Orca Workers"));
+    assert!(kiosk_html.contains("disp-parity-1"));
     assert!(!kiosk_html.contains("action=\"/workspace/daemon/inbox/send\""));
     assert!(kiosk_html.contains("action=\"/workspace/daemon/inbox/check\""));
     assert!(!kiosk_html.contains("name=\"mark_read\""));

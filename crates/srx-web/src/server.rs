@@ -30,7 +30,7 @@ use crate::daemon::{
     list_daemon_machines, list_daemon_marketplace_shards, list_daemon_pairs,
     list_daemon_plan_items, list_daemon_plugin_slots, list_daemon_plugins, list_daemon_schedules,
     list_daemon_subagents, list_daemon_tasks, list_daemon_thread_checkpoints,
-    list_daemon_thread_queue, list_daemon_threads, manage_daemon_machine, message_daemon_subagent,
+    list_daemon_thread_queue, list_daemon_threads, list_daemon_workers, manage_daemon_machine, message_daemon_subagent,
     move_daemon_chat, mutate_daemon_plan, pair_daemon_proximity, parse_frontier_hex_16,
     parse_frontier_hex_32, parse_identity_surface_kind, push_daemon_thread_queue,
     push_daemon_worktree, query_daemon_blob_surface, query_daemon_identity_status,
@@ -16653,6 +16653,37 @@ fn dispatch(
             match &cfg.state_dir {
                 Some(sd) => match list_daemon_tasks(sd, run_id) {
                     Ok(tasks) => HttpResponse::json(200, json!(tasks)),
+                    Err(err) => HttpResponse::err_json(&err),
+                },
+                None => HttpResponse::err_json(&WebError::BadRequest(
+                    "No --state-dir configured.".to_owned(),
+                )),
+            }
+        }
+        ("GET", "/api/v1/daemon/workers") => {
+            let Some(token) = bearer_token(&req.headers) else {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Missing Bearer session token.".to_owned(),
+                ));
+            };
+            if auth
+                .lock()
+                .ok()
+                .and_then(|mut a| a.get_session(token, now_ns))
+                .is_none()
+            {
+                return HttpResponse::err_json(&WebError::Unauthorized(
+                    "Invalid or revoked session token.".to_owned(),
+                ));
+            }
+            let Some(run_id) = req.query.get("run_id").map(String::as_str) else {
+                return HttpResponse::err_json(&WebError::BadRequest(
+                    "Missing required query parameter 'run_id'.".to_owned(),
+                ));
+            };
+            match &cfg.state_dir {
+                Some(sd) => match list_daemon_workers(sd, run_id) {
+                    Ok(workers) => HttpResponse::json(200, json!(workers)),
                     Err(err) => HttpResponse::err_json(&err),
                 },
                 None => HttpResponse::err_json(&WebError::BadRequest(

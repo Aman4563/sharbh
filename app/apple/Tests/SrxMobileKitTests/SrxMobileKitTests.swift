@@ -1565,4 +1565,35 @@ final class SrxMobileKitTests: XCTestCase {
             XCTAssertEqual(error as? GatewayError, .readOnlyTvKiosk)
         }
     }
+
+    func testDispatchRecordDecodesWireShape() throws {
+        let json = """
+        {
+          "dispatch_id": "disp-1",
+          "run_id": "run-1",
+          "task_id": "task-1",
+          "worktree_id": "wt-1",
+          "session_id": "sess-1",
+          "agent": "claude",
+          "depth": 1,
+          "status": "dispatched",
+          "summary": "running checks",
+          "created_ns": 100,
+          "settled_ns": null
+        }
+        """.data(using: .utf8)!
+        let record = try JSONDecoder().decode(DispatchRecord.self, from: json)
+        XCTAssertEqual(record.id, "disp-1")
+        XCTAssertEqual(record.dispatchId, "disp-1")
+        XCTAssertEqual(record.runId, "run-1")
+        XCTAssertEqual(record.taskId, "task-1")
+        XCTAssertEqual(record.worktreeId, "wt-1")
+        XCTAssertEqual(record.sessionId, "sess-1")
+        XCTAssertEqual(record.agent, "claude")
+        XCTAssertEqual(record.depth, 1)
+        XCTAssertEqual(record.status, "dispatched")
+        XCTAssertEqual(record.summary, "running checks")
+        XCTAssertEqual(record.createdNs, 100)
+        XCTAssertNil(record.settledNs)
+    }
 }

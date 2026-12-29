@@ -1880,6 +1880,7 @@ private fun ApprovalsScreen(
     val coroutineScope = rememberCoroutineScope()
     var gates by remember { mutableStateOf<List<GateRecord>>(emptyList()) }
     var tasks by remember { mutableStateOf<List<TaskRecord>>(emptyList()) }
+    var dispatches by remember { mutableStateOf<List<DispatchRecord>>(emptyList()) }
     var gateError by remember { mutableStateOf<String?>(null) }
 
     fun refreshGates() {
@@ -1890,9 +1891,13 @@ private fun ApprovalsScreen(
             val loadedTasks = runs.flatMap { run ->
                 runCatching { client.listTasks(run.id) }.getOrDefault(emptyList())
             }.take(128)
+            val loadedDispatches = runs.flatMap { run ->
+                runCatching { client.listWorkers(run.id) }.getOrDefault(emptyList())
+            }.take(128)
             mainHandler.post {
                 gates = loaded
                 tasks = loadedTasks
+                dispatches = loadedDispatches
             }
         }
     }
@@ -2031,6 +2036,63 @@ private fun ApprovalsScreen(
                                     },
                                 ) { Text("Block") }
                             }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Text("Orca Workers (${dispatches.size})", style = MaterialTheme.typography.titleLarge)
+        }
+        if (dispatches.isEmpty()) {
+            item {
+                Text("No worker dispatches.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        items(dispatches) { disp ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${disp.agent} · ${disp.dispatchId}", style = MaterialTheme.typography.titleMedium)
+                    val summaryLabel = disp.summary?.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
+                    Text("Task: ${disp.taskId} · Status: ${disp.status}$summaryLabel", style = MaterialTheme.typography.bodySmall)
+                    if (!client.tvKiosk && disp.status == "dispatched") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        val res = runCatching {
+                                            client.finishWorker(disp.taskId, disp.dispatchId, "completed", "settled")
+                                        }
+                                        mainHandler.post {
+                                            res
+                                                .onSuccess {
+                                                    gateError = null
+                                                    refreshGates()
+                                                    onRefresh()
+                                                }
+                                                .onFailure { gateError = it.message ?: "Complete worker failed" }
+                                        }
+                                    }
+                                },
+                            ) { Text("Complete") }
+                            OutlinedButton(
+                                onClick = {
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        val res = runCatching {
+                                            client.finishWorker(disp.taskId, disp.dispatchId, "failed", "failed")
+                                        }
+                                        mainHandler.post {
+                                            res
+                                                .onSuccess {
+                                                    gateError = null
+                                                    refreshGates()
+                                                    onRefresh()
+                                                }
+                                                .onFailure { gateError = it.message ?: "Fail worker failed" }
+                                        }
+                                    }
+                                },
+                            ) { Text("Fail") }
                         }
                     }
                 }

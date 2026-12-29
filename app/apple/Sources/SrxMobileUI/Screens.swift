@@ -1041,6 +1041,48 @@ struct ApprovalsScreen: View {
                         }
                     }
                 }
+                Section("Orca Workers (\(store.orcaDispatches.count))") {
+                    if store.orcaDispatches.isEmpty {
+                        Text("No worker dispatches.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(store.orcaDispatches) { disp in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(verbatim: "\(disp.agent) · \(disp.dispatchId)").font(.headline)
+                                Text(verbatim: "Task: \(disp.taskId) · Status: \(disp.status)\(disp.summary.map { " · \($0)" } ?? "")")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                if !store.client.tvKiosk && disp.status == "dispatched" {
+                                    HStack {
+                                        Button("Complete") {
+                                            Task {
+                                                await store.finishOrcaWorker(
+                                                    taskId: disp.taskId,
+                                                    dispatchId: disp.dispatchId,
+                                                    outcome: "completed",
+                                                    summary: "settled"
+                                                )
+                                            }
+                                        }
+                                        .buttonStyle(.bordered)
+                                        Button("Fail") {
+                                            Task {
+                                                await store.finishOrcaWorker(
+                                                    taskId: disp.taskId,
+                                                    dispatchId: disp.dispatchId,
+                                                    outcome: "failed",
+                                                    summary: "failed"
+                                                )
+                                            }
+                                        }
+                                        .buttonStyle(.bordered)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Section("Orca Mailbox Reader") {
                     TextField("Run ID (optional; defaults to first run)", text: $orcaRunId)
                     TextField("Recipient (@all, @idle, @worktree:id)", text: $orcaRecipient)

@@ -6096,6 +6096,74 @@ done\n",
             .map(|i| d_start + i)
             .unwrap_or_else(|| panic!("unterminated dispatch_id notice in worker/start HTML"));
         let dispatch_id = w_start.body[d_start..d_end].to_owned();
+        let kiosk_bearer = format!("Bearer {kiosk_tok}");
+
+        // 3b. Verify GET /api/v1/daemon/workers, snapshot, Operator HTML, and KioskViewer HTML.
+        for bearer in [&op_bearer, &kiosk_bearer] {
+            let h = spawn_one_shot(Arc::clone(&server));
+            let workers = send_http(
+                addr,
+                "GET",
+                &format!("/api/v1/daemon/workers?run_id={run_id}"),
+                &[("Authorization", bearer)],
+                "",
+            );
+            let _ = h.join();
+            assert_eq!(workers.status, 200, "workers: {}", workers.body);
+            let workers_json: Value = serde_json::from_str(&workers.body).unwrap_or_default();
+            let disp_status = workers_json
+                .as_array()
+                .and_then(|arr| {
+                    arr.iter()
+                        .find(|d| d["dispatch_id"] == dispatch_id.as_str())
+                })
+                .and_then(|d| d["status"].as_str());
+            assert_eq!(disp_status, Some("dispatched"), "{}", workers.body);
+        }
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let snap_w = send_http(
+            addr,
+            "GET",
+            "/api/v1/daemon/snapshot",
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(snap_w.status, 200);
+        let snap_w_json: Value = serde_json::from_str(&snap_w.body).unwrap_or_default();
+        assert!(
+            snap_w_json["dispatches"]
+                .as_array()
+                .is_some_and(|arr| arr.iter().any(|d| d["dispatch_id"] == dispatch_id.as_str())),
+            "missing dispatch in snapshot: {}",
+            snap_w.body
+        );
+
+        assert!(w_start.body.contains("Orca Workers"));
+        assert!(w_start.body.contains("Workers:"));
+        assert!(w_start.body.contains(&dispatch_id));
+        assert!(!w_start.body.contains("<script"));
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let k_ws_w = send_http(
+            addr,
+            "POST",
+            "/workspace/browse",
+            &form_hdr,
+            &format!("session_token={kiosk_tok}"),
+        );
+        let _ = h.join();
+        assert_eq!(k_ws_w.status, 200, "kiosk browse workers: {}", k_ws_w.body);
+        assert!(k_ws_w.body.contains("Orca Workers"));
+        assert!(k_ws_w.body.contains("Workers:"));
+        assert!(k_ws_w.body.contains(&dispatch_id));
+        assert!(
+            !k_ws_w
+                .body
+                .contains("action=\"/workspace/daemon/worker/done\"")
+        );
+        assert!(!k_ws_w.body.contains("<script"));
 
         // 4. Send mailbox message containing FAKE_SECRET.
         let h = spawn_one_shot(Arc::clone(&server));
@@ -6214,6 +6282,26 @@ done\n",
             .and_then(|arr| arr.iter().find(|t| t["id"] == task_id.as_str()))
             .and_then(|t| t["status"].as_str());
         assert_eq!(task_status, Some("completed"), "{}", tasks2.body);
+
+        let h = spawn_one_shot(Arc::clone(&server));
+        let workers2 = send_http(
+            addr,
+            "GET",
+            &format!("/api/v1/daemon/workers?run_id={run_id}"),
+            &[("Authorization", &op_bearer)],
+            "",
+        );
+        let _ = h.join();
+        assert_eq!(workers2.status, 200);
+        let workers2_json: Value = serde_json::from_str(&workers2.body).unwrap_or_default();
+        let disp_status2 = workers2_json
+            .as_array()
+            .and_then(|arr| {
+                arr.iter()
+                    .find(|d| d["dispatch_id"] == dispatch_id.as_str())
+            })
+            .and_then(|d| d["status"].as_str());
+        assert_eq!(disp_status2, Some("settled"), "{}", workers2.body);
 
         // 8. Passive orca.yaml preview works for KioskViewer with auto_run_denied=true.
         let h = spawn_one_shot(Arc::clone(&server));

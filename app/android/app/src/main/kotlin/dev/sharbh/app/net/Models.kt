@@ -57,6 +57,36 @@ data class TaskRecord(
     }
 }
 
+data class DispatchRecord(
+    val dispatchId: String,
+    val runId: String,
+    val taskId: String,
+    val worktreeId: String? = null,
+    val sessionId: String? = null,
+    val agent: String,
+    val depth: Int = 0,
+    val status: String,
+    val summary: String? = null,
+    val createdNs: Long = 0L,
+    val settledNs: Long? = null,
+) {
+    companion object {
+        fun fromJson(json: JSONObject): DispatchRecord = DispatchRecord(
+            dispatchId = json.optString("dispatch_id"),
+            runId = json.optString("run_id"),
+            taskId = json.optString("task_id"),
+            worktreeId = if (json.isNull("worktree_id")) null else json.optString("worktree_id"),
+            sessionId = if (json.isNull("session_id")) null else json.optString("session_id"),
+            agent = json.optString("agent"),
+            depth = json.optInt("depth", 0),
+            status = json.optString("status", "dispatched"),
+            summary = if (json.isNull("summary")) null else json.optString("summary"),
+            createdNs = json.optLong("created_ns", 0L),
+            settledNs = if (json.isNull("settled_ns")) null else json.optLong("settled_ns"),
+        )
+    }
+}
+
 data class LiveSessionInfo(
     val sessionId: String,
     val program: String,

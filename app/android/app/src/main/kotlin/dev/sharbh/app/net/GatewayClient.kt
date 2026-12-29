@@ -285,6 +285,9 @@ class GatewayClient(
     fun listTasks(runId: String): List<TaskRecord> =
         parseArray(getRaw("/api/v1/tasks", mapOf("run_id" to runId)), TaskRecord::fromJson)
 
+    fun listWorkers(runId: String): List<DispatchRecord> =
+        parseArray(getRaw("/api/v1/workers", mapOf("run_id" to runId)), DispatchRecord::fromJson)
+
     fun createTask(runId: String, title: String, spec: String = ""): TaskRecord =
         TaskRecord.fromJson(
             JSONObject(

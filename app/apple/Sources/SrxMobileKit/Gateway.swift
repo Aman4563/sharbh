@@ -346,6 +346,10 @@ public final class GatewayClient: @unchecked Sendable {
         try decoder.decode([TaskRecord].self, from: await getData("/api/v1/tasks", query: ["run_id": runId]))
     }
 
+    public func listWorkers(runId: String) async throws -> [DispatchRecord] {
+        try decoder.decode([DispatchRecord].self, from: await getData("/api/v1/workers", query: ["run_id": runId]))
+    }
+
     public func createTask(runId: String, title: String, spec: String = "") async throws -> TaskRecord {
         try decoder.decode(
             TaskRecord.self,

@@ -3496,6 +3496,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
     let orca_runs_count = view.daemon.runs.len();
     let orca_wt_count = view.daemon.worktrees.len();
     let orca_tasks_count = view.daemon.tasks.len();
+    let orca_workers_count = view.daemon.dispatches.len();
     let orca_open_gates_count = view
         .daemon
         .gates
@@ -3690,6 +3691,52 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
     }
     if task_rows.is_empty() {
         task_rows.push_str("<p class=\"badge\">No orchestration tasks.</p>");
+    }
+    let mut worker_rows = String::new();
+    for disp in &view.daemon.dispatches {
+        let summary_suffix = disp
+            .summary
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(|s| format!(" · {}", html_escape(s)))
+            .unwrap_or_default();
+        let status_esc = html_escape(&disp.status);
+        let controls = if is_operator && disp.status == "dispatched" {
+            let btns = format!(
+                "<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/worker/done\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"task_id\" value=\"{}\">\
+<input type=\"hidden\" name=\"dispatch_id\" value=\"{}\">\
+<input type=\"hidden\" name=\"outcome\" value=\"completed\">\
+<input type=\"hidden\" name=\"summary\" value=\"settled\">\
+<button class=\"btn\" type=\"submit\">Complete</button></form>\
+<form class=\"file-form\" method=\"post\" action=\"/workspace/daemon/worker/done\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{tok}\">\
+<input type=\"hidden\" name=\"dir\" value=\"{cur_dir_esc}\">\
+<input type=\"hidden\" name=\"task_id\" value=\"{}\">\
+<input type=\"hidden\" name=\"dispatch_id\" value=\"{}\">\
+<input type=\"hidden\" name=\"outcome\" value=\"failed\">\
+<input type=\"hidden\" name=\"summary\" value=\"failed\">\
+<button class=\"btn\" type=\"submit\">Fail</button></form>",
+                html_escape(&disp.task_id),
+                html_escape(&disp.dispatch_id),
+                html_escape(&disp.task_id),
+                html_escape(&disp.dispatch_id),
+            );
+            format!("<div class=\"pills\"><span class=\"badge\">{status_esc}</span>{btns}</div>")
+        } else {
+            format!("<span class=\"badge\">{status_esc}{summary_suffix}</span>")
+        };
+        worker_rows.push_str(&format!(
+            "<div class=\"plan-row\"><span class=\"plan-meta\"><span class=\"plan-key\">{}</span><span class=\"plan-title\">{} · task {}</span></span>{controls}</div>",
+            html_escape(&disp.dispatch_id),
+            html_escape(&disp.agent),
+            html_escape(&disp.task_id),
+        ));
+    }
+    if worker_rows.is_empty() {
+        worker_rows.push_str("<p class=\"badge\">No worker dispatches.</p>");
     }
     let mut gate_rows = String::new();
     for gate in &view.daemon.gates {
@@ -4559,6 +4606,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <span class=\"badge\">Runs: {orca_runs_count}</span> \
 <span class=\"badge\">Worktrees: {orca_wt_count}</span> \
 <span class=\"badge\">Tasks: {orca_tasks_count}</span> \
+<span class=\"badge\">Workers: {orca_workers_count}</span> \
 <span class=\"badge\">Open Gates: {orca_open_gates_count}</span> \
 <span class=\"badge\">0 B JS · No Storage</span>\
 </div>\
@@ -4610,6 +4658,7 @@ pub fn render_workspace_page_for_view(view: &WorkspaceView<'_>, active_view: &st
 <div id=\"srx-approvals\"{approval_panel_cls}><h3>{ic_shield_alert}Approvals</h3>{approval_hint_html}<div class=\"audit-list\">{approval_rows}</div></div>\n\
 <div><h3>{ic_shield_check}Decision Gates</h3><div class=\"audit-list\">{gate_rows}</div></div>\n\
 <div><h3>{ic_play}Orca Tasks</h3><div class=\"audit-list\">{task_rows}</div></div>\n\
+<div><h3>{ic_play}Orca Workers</h3><div class=\"audit-list\">{worker_rows}</div></div>\n\
 </div>\n\
 <div class=\"card-spacer\"><h3>{ic_phone}Paired Devices</h3>{pair_tv_form}<div class=\"audit-list\">{pair_rows}</div></div>\n\
 {worker_summary_html}\

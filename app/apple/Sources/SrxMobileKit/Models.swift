@@ -59,6 +59,59 @@ public struct TaskRecord: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// Worker dispatch record returned by `GET /api/v1/workers`.
+public struct DispatchRecord: Codable, Identifiable, Equatable, Sendable {
+    public var id: String { dispatchId }
+    public let dispatchId: String
+    public let runId: String
+    public let taskId: String
+    public let worktreeId: String?
+    public let sessionId: String?
+    public let agent: String
+    public let depth: Int
+    public let status: String
+    public let summary: String?
+    public let createdNs: Int64
+    public let settledNs: Int64?
+
+    public init(
+        dispatchId: String,
+        runId: String,
+        taskId: String,
+        worktreeId: String? = nil,
+        sessionId: String? = nil,
+        agent: String,
+        depth: Int = 0,
+        status: String,
+        summary: String? = nil,
+        createdNs: Int64 = 0,
+        settledNs: Int64? = nil
+    ) {
+        self.dispatchId = dispatchId
+        self.runId = runId
+        self.taskId = taskId
+        self.worktreeId = worktreeId
+        self.sessionId = sessionId
+        self.agent = agent
+        self.depth = depth
+        self.status = status
+        self.summary = summary
+        self.createdNs = createdNs
+        self.settledNs = settledNs
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case agent, depth, status, summary
+        case dispatchId = "dispatch_id"
+        case runId = "run_id"
+        case taskId = "task_id"
+        case worktreeId = "worktree_id"
+        case sessionId = "session_id"
+        case createdNs = "created_ns"
+        case settledNs = "settled_ns"
+    }
+}
+
 /// Live PTY session metadata.
 public struct LiveSessionInfo: Codable, Identifiable, Equatable, Sendable {
     public var id: String { sessionId }

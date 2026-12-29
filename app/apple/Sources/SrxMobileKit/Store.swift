@@ -26,6 +26,7 @@ public final class SharbhStore: ObservableObject {
     @Published public var approvals: [PendingApprovalRecord] = []
     @Published public var gates: [GateRecord] = []
     @Published public var orcaTasks: [TaskRecord] = []
+    @Published public var orcaDispatches: [DispatchRecord] = []
     @Published public var inboxPreview: String = ""
     @Published public var orcaNotice: String?
     @Published public var pairs: [PairedDeviceRecord] = []
@@ -395,6 +396,16 @@ public final class SharbhStore: ObservableObject {
                 }
             }
             orcaTasks = Array(allTasks.prefix(128))
+            var allDispatches: [DispatchRecord] = []
+            for run in runsRes {
+                if allDispatches.count >= 128 { break }
+                do {
+                    allDispatches.append(contentsOf: try await client.listWorkers(runId: run.id))
+                } catch {
+                    statusBanner = "Workers refresh degraded: \(error.localizedDescription)"
+                }
+            }
+            orcaDispatches = Array(allDispatches.prefix(128))
             do { planItems = try await client.listPlanItems().items } catch {
                 statusBanner = "Plan items unavailable: \(error.localizedDescription)"
             }

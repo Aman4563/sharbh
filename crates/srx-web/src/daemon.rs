@@ -485,6 +485,7 @@ pub struct DaemonSnapshot {
     pub protocol_surface: srx_proto::ProtocolSurfaceState,
     pub gates: Vec<GateRecord>,
     pub tasks: Vec<TaskRecord>,
+    pub dispatches: Vec<DispatchRecord>,
     pub paired_devices: Vec<PairedDeviceRecord>,
     pub swarm_events: Vec<SwarmPushEvent>,
     pub usage_model: String,
@@ -1174,35 +1175,36 @@ mod unix {
         CMD_THREAD_CREATE, CMD_THREAD_HANDOFF, CMD_THREAD_LIST, CMD_THREAD_QUEUE_LIST,
         CMD_THREAD_QUEUE_PUSH, CMD_THREAD_SWITCH_MODEL, CMD_USAGE_SUMMARY, CMD_VERIFY_SELF_TEST,
         CMD_VERIFY_STATUS, CMD_WEBVIEW_HEALTH, CMD_WEBVIEW_RESTART, CMD_WORKER_DONE,
-        CMD_WORKER_START, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE, CMD_WORKTREE_DIFF,
-        CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH, CMD_WORKTREE_REMOVE,
-        CMD_WORKTREE_UPDATE_CARD, ChatCompactReq, ChatCompactResp, ChatInboxCancelReq,
-        ChatPromptReq, ChatPromptResp, ChatRevertReq, ChatRevertResp, ChatSessionCreateReq,
-        ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq, ChatSessionListReq,
-        ChatSessionMoveReq, ChatSessionRecord, ChatSessionUpdateReq, CustomizationListResp,
-        DesignOverlayStateResp, DesignOverlayToggleReq, DesignSourcemapResolveReq,
-        DesignSourcemapResolveResp, DiffCommentAddReq, DiffCommentListReq, DiffCommentRecord,
-        DiffCommentResolveReq, DiffCommentResolveResp, DispatchRecord, GateCreateReq, GateListReq,
-        GateRecord, GateResolveReq, GateResolveResp, IndexStatusResp, LearnApplyReq,
-        LearnApplyResp, LearnDraftReq, LearnDraftResp, LiveSessionInfo, LocalRpcClient,
-        MachineManageReq, MachineRecord, MailboxCheckReq, MailboxMessage, MailboxSendReq,
-        McpCallReq, McpCallResp, McpGrantDto, McpGrantReq, McpGrantsListReq, McpGrantsListResp,
-        McpProbeReq, McpProbeResp, McpRevokeReq, McpRevokeResp, McpStatusResp,
-        MediaRenderPreviewReq, MediaRenderPreviewResp, MediaStatRangeReq, MediaStatRangeResp,
-        PairApproveReq, PairCreateReq, PairRevokeReq, PairedDeviceRecord, PendingApprovalRecord,
-        PinSyncReq, PinSyncResp, PlanGetRequest, PlanGetResponse, PlanListResponse, PlanMutationOp,
-        PlanMutationResponse, PluginUiSlotActionReq, PluginUiSlotActionResp, RelayProbeResp,
-        RelayStatusResp, RunCreateReq, RunRecord, RunUpdateReq, ScheduleCreateReq, ScheduleIdReq,
-        ScheduleRecord, ScheduleToggleReq, SessionForkReq, SessionForkResp, SessionKillReq,
-        SessionReadReq, SessionReadResp, SessionSpawnReq, SessionWriteReq, SocketPlane,
-        SubagentDto, SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp,
+        CMD_WORKER_LIST, CMD_WORKER_START, CMD_WORKTREE_COMMIT, CMD_WORKTREE_CREATE,
+        CMD_WORKTREE_DIFF, CMD_WORKTREE_LIST, CMD_WORKTREE_PR_DRAFT, CMD_WORKTREE_PUSH,
+        CMD_WORKTREE_REMOVE, CMD_WORKTREE_UPDATE_CARD, ChatCompactReq, ChatCompactResp,
+        ChatInboxCancelReq, ChatPromptReq, ChatPromptResp, ChatRevertReq, ChatRevertResp,
+        ChatSessionCreateReq, ChatSessionDetailResp, ChatSessionExportResp, ChatSessionIdReq,
+        ChatSessionListReq, ChatSessionMoveReq, ChatSessionRecord, ChatSessionUpdateReq,
+        CustomizationListResp, DesignOverlayStateResp, DesignOverlayToggleReq,
+        DesignSourcemapResolveReq, DesignSourcemapResolveResp, DiffCommentAddReq,
+        DiffCommentListReq, DiffCommentRecord, DiffCommentResolveReq, DiffCommentResolveResp,
+        DispatchRecord, GateCreateReq, GateListReq, GateRecord, GateResolveReq, GateResolveResp,
+        IndexStatusResp, LearnApplyReq, LearnApplyResp, LearnDraftReq, LearnDraftResp,
+        LiveSessionInfo, LocalRpcClient, MachineManageReq, MachineRecord, MailboxCheckReq,
+        MailboxMessage, MailboxSendReq, McpCallReq, McpCallResp, McpGrantDto, McpGrantReq,
+        McpGrantsListReq, McpGrantsListResp, McpProbeReq, McpProbeResp, McpRevokeReq,
+        McpRevokeResp, McpStatusResp, MediaRenderPreviewReq, MediaRenderPreviewResp,
+        MediaStatRangeReq, MediaStatRangeResp, PairApproveReq, PairCreateReq, PairRevokeReq,
+        PairedDeviceRecord, PendingApprovalRecord, PinSyncReq, PinSyncResp, PlanGetRequest,
+        PlanGetResponse, PlanListResponse, PlanMutationOp, PlanMutationResponse,
+        PluginUiSlotActionReq, PluginUiSlotActionResp, RelayProbeResp, RelayStatusResp,
+        RunCreateReq, RunRecord, RunUpdateReq, ScheduleCreateReq, ScheduleIdReq, ScheduleRecord,
+        ScheduleToggleReq, SessionForkReq, SessionForkResp, SessionKillReq, SessionReadReq,
+        SessionReadResp, SessionSpawnReq, SessionWriteReq, SocketPlane, SubagentDto,
+        SubagentKillReq, SubagentKillResp, SubagentMessageReq, SubagentMessageResp,
         SubagentSpawnReq, TaskCreateReq, TaskListReq, TaskRecord, TaskUpdateReq, ThreadArchiveReq,
         ThreadCheckpointCreateReq, ThreadCheckpointListReq, ThreadCheckpointRecord,
         ThreadCheckpointRevertReq, ThreadCheckpointRevertResp, ThreadCreateReq, ThreadHandoffReq,
         ThreadHandoffResp, ThreadQueueItem, ThreadQueueListReq, ThreadQueuePushReq, ThreadRecord,
         ThreadSwitchModelReq, UsageSummaryResp, VerifySelfTestResp, VerifyStatusResp,
         VoiceSessionReq, VoiceSessionResp, WebviewHealthResp, WebviewRestartReq,
-        WebviewRestartResp, WorkerDoneReq, WorkerStartReq, WorktreeCardUpdateReq,
+        WebviewRestartResp, WorkerDoneReq, WorkerListReq, WorkerStartReq, WorktreeCardUpdateReq,
         WorktreeCommitReq, WorktreeCommitResp, WorktreeCreateReq, WorktreeDiffReq,
         WorktreeDiffResp, WorktreePrDraftReq, WorktreePrDraftResp, WorktreePushReq,
         WorktreePushResp, WorktreeRecord, WorktreeRemoveReq, rpc_kind,
@@ -1475,6 +1477,23 @@ mod unix {
             }
         }
         tasks.truncate(MAX_DAEMON_ITEMS);
+        let mut dispatches = Vec::new();
+        for run in &runs {
+            if dispatches.len() >= MAX_DAEMON_ITEMS {
+                break;
+            }
+            if let Ok(body) = serde_json::to_vec(&WorkerListReq {
+                run_id: run.id.clone(),
+            }) && let Ok(mut run_dispatches) =
+                call_json::<Vec<DispatchRecord>>(&mut client, CMD_WORKER_LIST, &body)
+            {
+                for disp in &mut run_dispatches {
+                    sanitize_dispatch_record(disp);
+                }
+                dispatches.extend(run_dispatches);
+            }
+        }
+        dispatches.truncate(MAX_DAEMON_ITEMS);
         let mut paired_devices: Vec<PairedDeviceRecord> =
             call_json(&mut client, CMD_PAIR_LIST, &[]).unwrap_or_default();
         paired_devices.truncate(MAX_DAEMON_ITEMS);
@@ -1730,6 +1749,7 @@ mod unix {
             protocol_surface,
             gates,
             tasks,
+            dispatches,
             paired_devices,
             swarm_events,
             usage_model,
@@ -2475,6 +2495,20 @@ mod unix {
             sanitize_task_record(task);
         }
         Ok(tasks)
+    }
+
+    pub fn list_workers(state_dir: &Path, run_id: &str) -> Result<Vec<DispatchRecord>, WebError> {
+        let mut client = connect(state_dir)?;
+        let body = serde_json::to_vec(&WorkerListReq {
+            run_id: run_id.to_owned(),
+        })
+        .map_err(|e| WebError::BadRequest(format!("Invalid worker list payload: {e}")))?;
+        let mut dispatches: Vec<DispatchRecord> = call_json(&mut client, CMD_WORKER_LIST, &body)?;
+        dispatches.truncate(MAX_DAEMON_ITEMS);
+        for disp in &mut dispatches {
+            sanitize_dispatch_record(disp);
+        }
+        Ok(dispatches)
     }
 
     pub fn create_task(state_dir: &Path, req: &TaskCreateReq) -> Result<TaskRecord, WebError> {
@@ -5687,6 +5721,25 @@ pub fn list_daemon_tasks(state_dir: &Path, run_id: &str) -> Result<Vec<TaskRecor
     #[cfg(unix)]
     {
         unix::list_tasks(state_dir, run_id)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, run_id);
+        Err(WebError::Forbidden(
+            "Local Unix IPC unavailable on this target.".to_owned(),
+        ))
+    }
+}
+
+/// Lists orchestration worker dispatches for one run (`CMD_WORKER_LIST`) from `srxd`.
+pub fn list_daemon_workers(
+    state_dir: &Path,
+    run_id: &str,
+) -> Result<Vec<DispatchRecord>, WebError> {
+    validate_identifier(run_id, "run_id")?;
+    #[cfg(unix)]
+    {
+        unix::list_workers(state_dir, run_id)
     }
     #[cfg(not(unix))]
     {

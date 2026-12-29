@@ -1738,6 +1738,19 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     let board = srx_web::WorkspacePlanBoard::default();
     let daemon = srx_web::DaemonSnapshot {
         connected: true,
+        dispatches: vec![srx_proto::DispatchRecord {
+            dispatch_id: "disp-1".to_owned(),
+            run_id: "run-1".to_owned(),
+            task_id: "t-1".to_owned(),
+            worktree_id: None,
+            session_id: None,
+            agent: "claude".to_owned(),
+            depth: 0,
+            status: "dispatched".to_owned(),
+            summary: None,
+            created_ns: 1,
+            settled_ns: None,
+        }],
         ..srx_web::DaemonSnapshot::default()
     };
     let probe = srx_web::ui::PolicyProbeInput::default();
@@ -1783,6 +1796,9 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
         assert!(html.contains(action), "missing Operator form {action}");
     }
     assert!(html.contains("Tasks:"));
+    assert!(html.contains("Workers:"));
+    assert!(html.contains("Orca Workers"));
+    assert!(html.contains("disp-1"));
     assert!(!html.to_ascii_lowercase().contains("<script"));
 
     let kiosk_session = srx_web::WebSessionSummary {
@@ -1829,6 +1845,9 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     }
     assert!(kiosk_html.contains("/workspace/daemon/inbox/check"));
     assert!(kiosk_html.contains("/workspace/orca/preview"));
+    assert!(kiosk_html.contains("Workers:"));
+    assert!(kiosk_html.contains("Orca Workers"));
+    assert!(kiosk_html.contains("disp-1"));
     assert!(!kiosk_html.to_ascii_lowercase().contains("<script"));
     let parsed_upd = srx_tui::daemon::parse_task_update_slash_args("t-1 blocked waiting")
         .unwrap_or_else(|e| panic!("parse_task_update_slash_args: {e}"));
