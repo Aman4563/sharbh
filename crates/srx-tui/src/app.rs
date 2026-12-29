@@ -342,6 +342,8 @@ pub enum SlashCommandResult {
     EditorCmd(String),
     RoamCmd(String),
     FrontierCmd(String),
+    SpacesCmd(String),
+    ViewportCmd(String),
 }
 
 /// Six canonical `srx-tui` panes.
@@ -1083,6 +1085,10 @@ pub struct TuiApp {
     pub browser_frame_epoch: u64,
     pub browser_refs: Vec<BrowserTextRef>,
     pub media_preview: Option<MediaPreviewSummary>,
+    pub active_spaces: Vec<srx_proto::SpaceSummaryDto>,
+    pub active_viewport: Option<srx_proto::ViewportSessionDto>,
+    pub active_viewport_tiles: usize,
+    pub active_viewport_bytes: u64,
     secrets: LinearSecretMatcher,
 }
 
@@ -1362,6 +1368,10 @@ impl TuiApp {
             browser_frame_epoch: 0,
             browser_refs: Vec::new(),
             media_preview: None,
+            active_spaces: Vec::new(),
+            active_viewport: None,
+            active_viewport_tiles: 0,
+            active_viewport_bytes: 0,
             secrets: LinearSecretMatcher::new(),
         }
     }
@@ -2269,6 +2279,8 @@ impl TuiApp {
                 SlashCommandResult::ZenModeToggled(self.zen_mode)
             }
             "/browser" => SlashCommandResult::BrowserCmd(rest.to_owned()),
+            "/spaces" | "/space" => SlashCommandResult::SpacesCmd(rest.to_owned()),
+            "/viewport" => SlashCommandResult::ViewportCmd(rest.to_owned()),
             "/tools" | "/tool" => {
                 let arg = rest.trim().to_ascii_lowercase();
                 if arg.is_empty() || arg == "list" {
@@ -3377,6 +3389,24 @@ foreground = "#f0f0f8"
         assert_eq!(
             app.handle_slash_command("/rules quarantine r1", ctx),
             SlashCommandResult::FrontierCmd("/rules quarantine r1".to_owned())
+        );
+    }
+
+    #[test]
+    fn spaces_and_viewport_slash_commands_parse() {
+        let mut app = TuiApp::new();
+        let ctx = PathRedactionContext::default();
+        assert_eq!(
+            app.handle_slash_command("/spaces list", ctx.clone()),
+            SlashCommandResult::SpacesCmd("list".to_owned())
+        );
+        assert_eq!(
+            app.handle_slash_command("/space sync alpha", ctx.clone()),
+            SlashCommandResult::SpacesCmd("sync alpha".to_owned())
+        );
+        assert_eq!(
+            app.handle_slash_command("/viewport open vp-1 https://portal.example.com", ctx),
+            SlashCommandResult::ViewportCmd("open vp-1 https://portal.example.com".to_owned())
         );
     }
 }

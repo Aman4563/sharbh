@@ -7229,6 +7229,12 @@ pub fn dispatch_submitted_line(
                     }
                 }
             }
+            SlashCommandResult::SpacesCmd(arg) => {
+                handle_spaces_slash_cmd(app, &arg, bridge);
+            }
+            SlashCommandResult::ViewportCmd(arg) => {
+                handle_viewport_slash_cmd(app, &arg, bridge);
+            }
             SlashCommandResult::MediaPreviewCmd(arg) => {
                 let mut parts = arg.split_whitespace();
                 let rel = parts.next().unwrap_or("");
@@ -8393,6 +8399,767 @@ fn parse_roam_place_prefix(rest: &str) -> (Option<String>, String) {
     }
 }
 
+fn validate_tui_slug(raw: &str, label: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+    {
+        return Err(format!("{label} must be 1..=64 ASCII [a-z0-9_-] bytes"));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_tui_hex_exact(raw: &str, expected_len: usize, label: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.len() != expected_len || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("{label} must be exactly {expected_len} hex chars"));
+    }
+    Ok(trimmed.to_ascii_lowercase())
+}
+
+fn split_optional_pipe_json(raw: &str) -> (&str, Option<&str>) {
+    match raw.split_once(" | ") {
+        Some((primary, secondary)) => {
+            let sec = secondary.trim();
+            (primary.trim(), (!sec.is_empty()).then_some(sec))
+        }
+        None => (raw.trim(), None),
+    }
+}
+
+fn validate_tui_json_doc(raw: &str, label: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(format!("{label} must not be empty"));
+    }
+    if trimmed.len() > 65_536 {
+        return Err(format!("{label} exceeds 65536 bytes"));
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+    {
+        return Err(format!("{label} contains control or invisible characters"));
+    }
+    let _: serde_json::Value =
+        serde_json::from_str(trimmed).map_err(|e| format!("{label} invalid JSON: {e}"))?;
+    Ok(trimmed.to_owned())
+}
+
+fn upsert_space_summary(app: &mut TuiApp, summary: srx_proto::SpaceSummaryDto) {
+    if let Some(existing) = app
+        .active_spaces
+        .iter_mut()
+        .find(|s| s.space_id == summary.space_id)
+    {
+        *existing = summary;
+    } else {
+        app.active_spaces.push(summary);
+    }
+}
+
+fn format_viewport_state(state: &srx_proto::ViewportTakeoverStateDto) -> String {
+    match state {
+        srx_proto::ViewportTakeoverStateDto::AgentActive => "AgentActive".to_owned(),
+        srx_proto::ViewportTakeoverStateDto::HumanTakeoverRequested {
+            requested_ns,
+            expires_ns,
+        } => format!("HumanTakeoverRequested(req={requested_ns},exp={expires_ns})"),
+        srx_proto::ViewportTakeoverStateDto::HumanTakeoverActive => {
+            "HumanTakeoverActive".to_owned()
+        }
+        srx_proto::ViewportTakeoverStateDto::Closed => "Closed".to_owned(),
+    }
+}
+
+fn push_spaces_usage(app: &mut TuiApp) {
+    app.push_chat_line(
+        "[spaces] usage: list [limit] | create <id> <genesis_json> [| <header_json>] | append <id> <node_json> [| <header_json>] | sync <id> [h1,h2] | rotate <id> <node_json> [| <header_json>] | grant <id> <node_json> | remove <id> <node_json> [| <header_json>] | confirm-edit <id> <req_hex32> <digest_hex64> <patch_hex64> [actor]",
+    );
+}
+
+fn push_viewport_usage(app: &mut TuiApp) {
+    app.push_chat_line(
+        "[viewport] usage: status | open <id> <url> [w] [h] | pull <id> | input <id> <kind> <payload> | takeover <id> [request|accept] | resume <id> | close <id>",
+    );
+}
+
+/// Dispatches `/spaces` (`/space`) slash commands against `srxd` (`ADR-0036`, `0x0DC0..=0x0DC7`).
+pub(crate) fn handle_spaces_slash_cmd(
+    app: &mut TuiApp,
+    arg: &str,
+    bridge: Option<&DaemonBridge>,
+) {
+    let trimmed = arg.trim();
+    if trimmed == "help" {
+        push_spaces_usage(app);
+        return;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = bridge;
+        app.push_chat_line("[spaces] Daemon not connected (start srxd with --state-dir).");
+    }
+    #[cfg(unix)]
+    {
+        let Some(b) = bridge else {
+            app.push_chat_line("[spaces] Daemon not connected (start srxd with --state-dir).");
+            return;
+        };
+        let (sub, rest) = match trimmed.split_once(char::is_whitespace) {
+            Some((s, r)) => (s, r.trim()),
+            None => (trimmed, ""),
+        };
+        match sub {
+            "" | "list" => {
+                let limit = if rest.is_empty() {
+                    Some(128)
+                } else {
+                    match rest.parse::<usize>() {
+                        Ok(n) if n > 0 && n <= srx_proto::MAX_SPACE_LIST_LIMIT => Some(n),
+                        _ => {
+                            app.push_chat_line(&format!(
+                                "[spaces] limit must be 1..={}",
+                                srx_proto::MAX_SPACE_LIST_LIMIT
+                            ));
+                            return;
+                        }
+                    }
+                };
+                match b.space_list(&srx_proto::SpaceListReq { limit }) {
+                    Ok(resp) => {
+                        app.active_spaces = resp.spaces.clone();
+                        app.push_chat_line(&format!("[spaces] count={}", resp.spaces.len()));
+                        for s in &resp.spaces {
+                            let sid = crate::app::sanitize_terminal_text(&s.space_id);
+                            app.push_chat_line(&format!(
+                                "[spaces] {sid} epoch={} members={} revoked={} heads={}",
+                                s.current_epoch, s.member_count, s.revoked_count, s.head_count
+                            ));
+                        }
+                    }
+                    Err(e) => app.push_chat_line(&format!(
+                        "[spaces] list failed: {}",
+                        crate::app::sanitize_terminal_text(&e)
+                    )),
+                }
+            }
+            "create" => {
+                let Some((id_raw, payload_raw)) = rest.split_once(char::is_whitespace) else {
+                    push_spaces_usage(app);
+                    return;
+                };
+                let space_id = match validate_tui_slug(id_raw, "space_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[spaces] {msg}"));
+                        return;
+                    }
+                };
+                let (gen_raw, hdr_raw) = split_optional_pipe_json(payload_raw);
+                let genesis_node_json = match validate_tui_json_doc(gen_raw, "genesis_node_json") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[spaces] {msg}"));
+                        return;
+                    }
+                };
+                let epoch_header_json = match hdr_raw
+                    .map(|h| validate_tui_json_doc(h, "epoch_header_json"))
+                    .transpose()
+                {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[spaces] {msg}"));
+                        return;
+                    }
+                };
+                match b.space_create(&srx_proto::SpaceCreateReq {
+                    space_id,
+                    genesis_node_json,
+                    epoch_header_json,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                }) {
+                    Ok(s) => {
+                        let sid = crate::app::sanitize_terminal_text(&s.space_id);
+                        let line = format!(
+                            "[spaces] created {sid} epoch={} members={}",
+                            s.current_epoch, s.member_count
+                        );
+                        upsert_space_summary(app, s);
+                        app.push_chat_line(&line);
+                    }
+                    Err(e) => app.push_chat_line(&format!(
+                        "[spaces] create failed: {}",
+                        crate::app::sanitize_terminal_text(&e)
+                    )),
+                }
+            }
+            "append" | "rotate" | "remove" => {
+                let Some((id_raw, payload_raw)) = rest.split_once(char::is_whitespace) else {
+                    push_spaces_usage(app);
+                    return;
+                };
+                let space_id = match validate_tui_slug(id_raw, "space_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[spaces] {msg}"));
+                        return;
+                    }
+                };
+                let (node_raw, hdr_raw) = split_optional_pipe_json(payload_raw);
+                let node_json = match validate_tui_json_doc(node_raw, "node_json") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[spaces] {msg}"));
+                        return;
+                    }
+                };
+                let epoch_header_json = match hdr_raw
+                    .map(|h| validate_tui_json_doc(h, "epoch_header_json"))
+                    .transpose()
+                {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[spaces] {msg}"));
+                        return;
+                    }
+                };
+                let res = match sub {
+                    "append" => b.space_dag_append(&srx_proto::SpaceDagAppendReq {
+                        space_id,
+                        node_json,
+                        epoch_header_json,
+                        actor_role: Some("Operator".to_owned()),
+                        surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                    }),
+                    "rotate" => b.space_rotate_epoch(&srx_proto::SpaceRotateEpochReq {
+                        space_id,
+                        node_json,
+                        epoch_header_json,
+                        actor_role: Some("Operator".to_owned()),
+                        surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                    }),
+                    _ => b.space_member_remove(&srx_proto::SpaceMemberRemoveReq {
+                        space_id,
+                        node_json,
+                        epoch_header_json,
+                        actor_role: Some("Operator".to_owned()),
+                        surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                    }),
+                };
+                match res {
+                    Ok(resp) => {
+                        let sid = crate::app::sanitize_terminal_text(&resp.summary.space_id);
+                        let h12 = crate::app::sanitize_terminal_text(
+                            &resp.node_hash_hex[..resp.node_hash_hex.len().min(12)],
+                        );
+                        let line = match sub {
+                            "append" => format!(
+                                "[spaces] appended {sid} node={h12} epoch={}",
+                                resp.summary.current_epoch
+                            ),
+                            "rotate" => format!(
+                                "[spaces] rotated {sid} node={h12} epoch={}",
+                                resp.summary.current_epoch
+                            ),
+                            _ => format!(
+                                "[spaces] removed {sid} node={h12} epoch={} revoked={}",
+                                resp.summary.current_epoch, resp.summary.revoked_count
+                            ),
+                        };
+                        upsert_space_summary(app, resp.summary);
+                        app.push_chat_line(&line);
+                    }
+                    Err(e) => app.push_chat_line(&format!(
+                        "[spaces] {sub} failed: {}",
+                        crate::app::sanitize_terminal_text(&e)
+                    )),
+                }
+            }
+            "grant" => {
+                let Some((id_raw, node_raw)) = rest.split_once(char::is_whitespace) else {
+                    push_spaces_usage(app);
+                    return;
+                };
+                let space_id = match validate_tui_slug(id_raw, "space_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[spaces] {msg}"));
+                        return;
+                    }
+                };
+                let node_json = match validate_tui_json_doc(node_raw, "node_json") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[spaces] {msg}"));
+                        return;
+                    }
+                };
+                match b.space_role_grant(&srx_proto::SpaceRoleGrantReq {
+                    space_id,
+                    node_json,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                }) {
+                    Ok(resp) => {
+                        let sid = crate::app::sanitize_terminal_text(&resp.summary.space_id);
+                        let h12 = crate::app::sanitize_terminal_text(
+                            &resp.node_hash_hex[..resp.node_hash_hex.len().min(12)],
+                        );
+                        let line = format!(
+                            "[spaces] granted {sid} node={h12} members={}",
+                            resp.summary.member_count
+                        );
+                        upsert_space_summary(app, resp.summary);
+                        app.push_chat_line(&line);
+                    }
+                    Err(e) => app.push_chat_line(&format!(
+                        "[spaces] grant failed: {}",
+                        crate::app::sanitize_terminal_text(&e)
+                    )),
+                }
+            }
+            "sync" => {
+                let mut it = rest.split_whitespace();
+                let Some(id_raw) = it.next() else {
+                    push_spaces_usage(app);
+                    return;
+                };
+                let space_id = match validate_tui_slug(id_raw, "space_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[spaces] {msg}"));
+                        return;
+                    }
+                };
+                let mut known_node_hashes_hex = Vec::new();
+                if let Some(csv) = it.next() {
+                    for tok in csv.split(',').filter(|s| !s.trim().is_empty()) {
+                        match validate_tui_hex_exact(tok, 64, "known_hash") {
+                            Ok(h) => known_node_hashes_hex.push(h),
+                            Err(msg) => {
+                                app.push_chat_line(&format!("[spaces] {msg}"));
+                                return;
+                            }
+                        }
+                    }
+                }
+                match b.space_dag_sync(&srx_proto::SpaceDagSyncReq {
+                    space_id,
+                    known_node_hashes_hex,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                }) {
+                    Ok(resp) => {
+                        let sid = crate::app::sanitize_terminal_text(&resp.space_id);
+                        app.push_chat_line(&format!(
+                            "[spaces] sync {sid} epoch={} missing={} has_header={}",
+                            resp.current_epoch,
+                            resp.missing_nodes_json.len(),
+                            resp.current_epoch_header_json.is_some()
+                        ));
+                    }
+                    Err(e) => app.push_chat_line(&format!(
+                        "[spaces] sync failed: {}",
+                        crate::app::sanitize_terminal_text(&e)
+                    )),
+                }
+            }
+            "confirm-edit" => {
+                let parts: Vec<&str> = rest.split_whitespace().collect();
+                if parts.len() < 4 || parts.len() > 5 {
+                    push_spaces_usage(app);
+                    return;
+                }
+                let space_id = match validate_tui_slug(parts[0], "space_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[spaces] {msg}"));
+                        return;
+                    }
+                };
+                let request_id_hex = match validate_tui_hex_exact(parts[1], 32, "request_id_hex") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[spaces] {msg}"));
+                        return;
+                    }
+                };
+                let action_digest_hex =
+                    match validate_tui_hex_exact(parts[2], 64, "action_digest_hex") {
+                        Ok(v) => v,
+                        Err(msg) => {
+                            app.push_chat_line(&format!("[spaces] {msg}"));
+                            return;
+                        }
+                    };
+                let edited_patch_sha256_hex =
+                    match validate_tui_hex_exact(parts[3], 64, "edited_patch_sha256_hex") {
+                        Ok(v) => v,
+                        Err(msg) => {
+                            app.push_chat_line(&format!("[spaces] {msg}"));
+                            return;
+                        }
+                    };
+                let actor = parts.get(4).copied().unwrap_or("srx-tui").to_owned();
+                if actor.len() > 64
+                    || actor
+                        .chars()
+                        .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+                {
+                    app.push_chat_line("[spaces] actor must be <=64 clean chars");
+                    return;
+                }
+                match b.space_approval_edit_confirm(&srx_proto::SpaceApprovalEditConfirmReq {
+                    space_id,
+                    request_id_hex,
+                    action_digest_hex,
+                    edited_patch_sha256_hex,
+                    actor,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                }) {
+                    Ok(resp) => {
+                        let sid = crate::app::sanitize_terminal_text(&resp.space_id);
+                        let req12 = crate::app::sanitize_terminal_text(
+                            &resp.request_id_hex[..resp.request_id_hex.len().min(12)],
+                        );
+                        let seq = resp
+                            .audit_seq
+                            .map_or_else(|| "none".to_owned(), |v| v.to_string());
+                        app.push_chat_line(&format!(
+                            "[spaces] edit-confirmed {sid} req={req12} accepted={} audit_seq={seq}",
+                            resp.accepted
+                        ));
+                    }
+                    Err(e) => app.push_chat_line(&format!(
+                        "[spaces] confirm-edit failed: {}",
+                        crate::app::sanitize_terminal_text(&e)
+                    )),
+                }
+            }
+            _ => push_spaces_usage(app),
+        }
+    }
+}
+
+/// Dispatches `/viewport` slash commands against `srxd` (`ADR-0037`, `0x0DA0..=0x0DA5`).
+pub(crate) fn handle_viewport_slash_cmd(
+    app: &mut TuiApp,
+    arg: &str,
+    bridge: Option<&DaemonBridge>,
+) {
+    let trimmed = arg.trim();
+    if trimmed == "help" {
+        push_viewport_usage(app);
+        return;
+    }
+    if trimmed == "status" || (trimmed.is_empty() && app.active_viewport.is_some()) {
+        match &app.active_viewport {
+            Some(v) => {
+                let sid = crate::app::sanitize_terminal_text(&v.session_id);
+                let origin = crate::app::sanitize_terminal_text(&v.origin);
+                let st = format_viewport_state(&v.state);
+                app.push_chat_line(&format!(
+                    "[viewport] active {sid} tier={} origin={origin} {}x{} seq={} state={st} tiles={} bytes={}",
+                    v.tier.as_cedar_str(),
+                    v.width,
+                    v.height,
+                    v.frame_seq,
+                    app.active_viewport_tiles,
+                    app.active_viewport_bytes
+                ));
+            }
+            None => app.push_chat_line("[viewport] no active viewport session"),
+        }
+        return;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = bridge;
+        app.push_chat_line("[viewport] Daemon not connected (start srxd with --state-dir).");
+    }
+    #[cfg(unix)]
+    {
+        let Some(b) = bridge else {
+            app.push_chat_line("[viewport] Daemon not connected (start srxd with --state-dir).");
+            return;
+        };
+        let (sub, rest) = match trimmed.split_once(char::is_whitespace) {
+            Some((s, r)) => (s, r.trim()),
+            None => (trimmed, ""),
+        };
+        match sub {
+            "open" => {
+                let parts: Vec<&str> = rest.split_whitespace().collect();
+                if parts.len() < 2 || parts.len() > 4 {
+                    push_viewport_usage(app);
+                    return;
+                }
+                let session_id = match validate_tui_slug(parts[0], "session_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[viewport] {msg}"));
+                        return;
+                    }
+                };
+                let url = parts[1].trim();
+                if url.is_empty()
+                    || url.len() > 2048
+                    || url
+                        .chars()
+                        .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+                {
+                    app.push_chat_line(
+                        "[viewport] url must be 1..=2048 clean chars without control/invisible codepoints",
+                    );
+                    return;
+                }
+                let width = match parts.get(2) {
+                    Some(raw) => match raw.parse::<u32>() {
+                        Ok(w) if (1..=4096).contains(&w) => Some(w),
+                        _ => {
+                            app.push_chat_line("[viewport] width must be 1..=4096");
+                            return;
+                        }
+                    },
+                    None => None,
+                };
+                let height = match parts.get(3) {
+                    Some(raw) => match raw.parse::<u32>() {
+                        Ok(h) if (1..=4096).contains(&h) => Some(h),
+                        _ => {
+                            app.push_chat_line("[viewport] height must be 1..=4096");
+                            return;
+                        }
+                    },
+                    None => None,
+                };
+                match b.viewport_open(&srx_proto::ViewportSessionOpenReq {
+                    session_id,
+                    url: url.to_owned(),
+                    width,
+                    height,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                }) {
+                    Ok(dto) => {
+                        let sid = crate::app::sanitize_terminal_text(&dto.session_id);
+                        let origin = crate::app::sanitize_terminal_text(&dto.origin);
+                        let st = format_viewport_state(&dto.state);
+                        app.push_chat_line(&format!(
+                            "[viewport] opened {sid} tier={} origin={origin} {}x{} state={st}",
+                            dto.tier.as_cedar_str(),
+                            dto.width,
+                            dto.height
+                        ));
+                        app.active_viewport_tiles = 0;
+                        app.active_viewport_bytes = 0;
+                        app.active_viewport = Some(dto);
+                    }
+                    Err(e) => app.push_chat_line(&format!(
+                        "[viewport] open failed: {}",
+                        crate::app::sanitize_terminal_text(&e)
+                    )),
+                }
+            }
+            "pull" => {
+                let session_id = match validate_tui_slug(rest, "session_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[viewport] {msg}"));
+                        return;
+                    }
+                };
+                match b.viewport_frame_pull(&srx_proto::ViewportFramePullReq {
+                    session_id,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                }) {
+                    Ok(resp) => {
+                        let sid = crate::app::sanitize_terminal_text(&resp.session.session_id);
+                        let tiles = resp.tiles.len();
+                        let png_len = resp.png_bytes.as_ref().map_or(0, Vec::len);
+                        app.active_viewport_tiles = tiles;
+                        app.active_viewport_bytes = resp.byte_len;
+                        app.active_viewport = Some(resp.session.clone());
+                        app.push_chat_line(&format!(
+                            "[viewport] pull {sid} seq={} rects={} bytes={} tiles={tiles} png={png_len}",
+                            resp.session.frame_seq, resp.dirty_rect_count, resp.byte_len
+                        ));
+                    }
+                    Err(e) => app.push_chat_line(&format!(
+                        "[viewport] pull failed: {}",
+                        crate::app::sanitize_terminal_text(&e)
+                    )),
+                }
+            }
+            "input" => {
+                let Some((id_raw, after_id)) = rest.split_once(char::is_whitespace) else {
+                    push_viewport_usage(app);
+                    return;
+                };
+                let (kind_raw, payload_raw) = match after_id.trim().split_once(char::is_whitespace)
+                {
+                    Some((k, p)) => (k, p.trim()),
+                    None => (after_id.trim(), "{}"),
+                };
+                let session_id = match validate_tui_slug(id_raw, "session_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[viewport] {msg}"));
+                        return;
+                    }
+                };
+                let kind_norm = kind_raw.trim().to_ascii_lowercase();
+                if !matches!(
+                    kind_norm.as_str(),
+                    "click" | "move" | "type" | "text" | "key" | "scroll" | "pinch"
+                ) {
+                    app.push_chat_line(
+                        "[viewport] kind must be click|move|type|text|key|scroll|pinch",
+                    );
+                    return;
+                }
+                if payload_raw.len() > srx_proto::MAX_VIEWPORT_INPUT_PAYLOAD_BYTES
+                    || payload_raw
+                        .chars()
+                        .any(|c| c.is_control() || srx_proto::is_invisible_format(c))
+                {
+                    app.push_chat_line(
+                        "[viewport] payload exceeds 4 KiB or contains control/invisible chars",
+                    );
+                    return;
+                }
+                match b.viewport_input_send(&srx_proto::ViewportInputSendReq {
+                    session_id,
+                    kind: kind_norm,
+                    payload_json: payload_raw.to_owned(),
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                }) {
+                    Ok(resp) => {
+                        let sid = crate::app::sanitize_terminal_text(&resp.session.session_id);
+                        let st = format_viewport_state(&resp.session.state);
+                        let k = crate::app::sanitize_terminal_text(&resp.accepted_kind);
+                        app.active_viewport = Some(resp.session);
+                        app.push_chat_line(&format!("[viewport] input {sid} kind={k} state={st}"));
+                    }
+                    Err(e) => app.push_chat_line(&format!(
+                        "[viewport] input failed: {}",
+                        crate::app::sanitize_terminal_text(&e)
+                    )),
+                }
+            }
+            "takeover" => {
+                let mut it = rest.split_whitespace();
+                let Some(id_raw) = it.next() else {
+                    push_viewport_usage(app);
+                    return;
+                };
+                let session_id = match validate_tui_slug(id_raw, "session_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[viewport] {msg}"));
+                        return;
+                    }
+                };
+                let accept = match it.next() {
+                    None | Some("request") => false,
+                    Some("accept") => true,
+                    Some(_) => {
+                        app.push_chat_line("[viewport] takeover mode must be request or accept");
+                        return;
+                    }
+                };
+                match b.viewport_takeover_request(&srx_proto::ViewportTakeoverReq {
+                    session_id,
+                    accept,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                }) {
+                    Ok(dto) => {
+                        let sid = crate::app::sanitize_terminal_text(&dto.session_id);
+                        let st = format_viewport_state(&dto.state);
+                        app.active_viewport = Some(dto);
+                        app.push_chat_line(&format!("[viewport] takeover {sid} state={st}"));
+                    }
+                    Err(e) => app.push_chat_line(&format!(
+                        "[viewport] takeover failed: {}",
+                        crate::app::sanitize_terminal_text(&e)
+                    )),
+                }
+            }
+            "resume" => {
+                let session_id = match validate_tui_slug(rest, "session_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[viewport] {msg}"));
+                        return;
+                    }
+                };
+                match b.viewport_takeover_resume(&srx_proto::ViewportTakeoverResumeReq {
+                    session_id,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                }) {
+                    Ok(dto) => {
+                        let sid = crate::app::sanitize_terminal_text(&dto.session_id);
+                        let st = format_viewport_state(&dto.state);
+                        app.active_viewport = Some(dto);
+                        app.push_chat_line(&format!("[viewport] resumed {sid} state={st}"));
+                    }
+                    Err(e) => app.push_chat_line(&format!(
+                        "[viewport] resume failed: {}",
+                        crate::app::sanitize_terminal_text(&e)
+                    )),
+                }
+            }
+            "close" => {
+                let session_id = match validate_tui_slug(rest, "session_id") {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        app.push_chat_line(&format!("[viewport] {msg}"));
+                        return;
+                    }
+                };
+                match b.viewport_close(&srx_proto::ViewportSessionCloseReq {
+                    session_id,
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(srx_proto::SurfaceKind::Tui),
+                }) {
+                    Ok(resp) => {
+                        let sid = crate::app::sanitize_terminal_text(&resp.session_id);
+                        if app
+                            .active_viewport
+                            .as_ref()
+                            .is_some_and(|v| v.session_id == resp.session_id)
+                        {
+                            app.active_viewport = None;
+                            app.active_viewport_tiles = 0;
+                            app.active_viewport_bytes = 0;
+                        }
+                        app.push_chat_line(&format!(
+                            "[viewport] closed {sid} closed={}",
+                            resp.closed
+                        ));
+                    }
+                    Err(e) => app.push_chat_line(&format!(
+                        "[viewport] close failed: {}",
+                        crate::app::sanitize_terminal_text(&e)
+                    )),
+                }
+            }
+            _ => push_viewport_usage(app),
+        }
+    }
+}
+
 #[cfg(test)]
 mod sublime_runtime_tests {
     use super::*;
@@ -9535,5 +10302,49 @@ mod sublime_runtime_tests {
         );
         assert!(parse_roam_inbox_respond_args("req-1 bogus").is_err());
         assert!(parse_roam_inbox_respond_args("").is_err());
+    }
+
+    #[test]
+    fn spaces_and_viewport_handlers_fail_closed_offline_and_on_bad_inputs() {
+        let mut app = TuiApp::new();
+        handle_spaces_slash_cmd(&mut app, "list", None);
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("Daemon not connected"))
+        );
+
+        app.chat_lines.clear();
+        handle_spaces_slash_cmd(&mut app, "help", None);
+        assert!(app.chat_lines.iter().any(|l| l.contains("confirm-edit")));
+
+        app.chat_lines.clear();
+        handle_viewport_slash_cmd(&mut app, "open vp-1 https://example.com", None);
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("Daemon not connected"))
+        );
+
+        app.chat_lines.clear();
+        handle_viewport_slash_cmd(&mut app, "status", None);
+        assert!(
+            app.chat_lines
+                .iter()
+                .any(|l| l.contains("no active viewport session"))
+        );
+
+        assert!(validate_tui_slug("team-1_ok", "space_id").is_ok());
+        assert!(validate_tui_slug("BAD/ID", "space_id").is_err());
+        assert!(validate_tui_slug("", "space_id").is_err());
+        assert!(validate_tui_hex_exact(&"ab".repeat(16), 32, "req").is_ok());
+        assert!(validate_tui_hex_exact("zz", 32, "req").is_err());
+        assert_eq!(
+            split_optional_pipe_json(r#"{"a":1} | {"b":2}"#),
+            (r#"{"a":1}"#, Some(r#"{"b":2}"#))
+        );
+        assert_eq!(split_optional_pipe_json(r#"{"a":1}"#), (r#"{"a":1}"#, None));
+        assert!(validate_tui_json_doc("not-json", "node").is_err());
+        assert!(validate_tui_json_doc(r#"{"k":1}"#, "node").is_ok());
     }
 }

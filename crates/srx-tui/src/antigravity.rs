@@ -415,6 +415,14 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         command: "/import-orca",
         summary: "Preview passive orca.yaml import (zero script execution)",
     },
+    SlashCommandSpec {
+        command: "/spaces",
+        summary: "Manage Team Spaces DAG, roles, epochs, and edit-confirm approvals (ADR-0036)",
+    },
+    SlashCommandSpec {
+        command: "/viewport",
+        summary: "Control split-tier Browser Takeover viewports (Tier A/Tier B, ADR-0037)",
+    },
 ];
 
 /// Returns slash command completions matching `prefix` (case-insensitive).
@@ -998,5 +1006,28 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&base);
         Ok(())
+    }
+
+    #[test]
+    fn spaces_and_viewport_slash_commands_in_catalog() {
+        let all = slash_completions("/");
+        for cmd in ["/spaces", "/viewport"] {
+            assert!(
+                all.iter().any(|s| s.command == cmd),
+                "missing slash command {cmd}"
+            );
+        }
+        assert!(slash_completions("/sp").iter().any(|s| s.command == "/spaces"));
+        assert!(
+            slash_completions("/vp").is_empty()
+                || slash_completions("/view")
+                    .iter()
+                    .any(|s| s.command == "/viewport")
+        );
+        assert!(
+            slash_completions("/view")
+                .iter()
+                .any(|s| s.command == "/viewport")
+        );
     }
 }

@@ -10658,6 +10658,7 @@ name = "srx-tui"
 version = "0.0.1"
 dependencies = [
  "crossterm",
+ "ed25519-dalek 2.2.0",
  "postcard",
  "ratatui",
  "serde",

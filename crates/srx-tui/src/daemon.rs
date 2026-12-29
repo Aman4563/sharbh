@@ -2212,6 +2212,126 @@ impl DaemonBridge {
         self.call_json(srx_proto::CMD_BROWSER_ADD_TO_CHAT, req)
     }
 
+    // -----------------------------------------------------------------------
+    // Multi-principal Team Spaces RPCs (ADR-0036, 0x0DC0..=0x0DC7)
+    // -----------------------------------------------------------------------
+
+    #[cfg(unix)]
+    pub fn space_create(
+        &self,
+        req: &srx_proto::SpaceCreateReq,
+    ) -> Result<srx_proto::SpaceSummaryDto, String> {
+        self.call_json(srx_proto::CMD_SPACE_CREATE, req)
+    }
+
+    #[cfg(unix)]
+    pub fn space_list(
+        &self,
+        req: &srx_proto::SpaceListReq,
+    ) -> Result<srx_proto::SpaceListResp, String> {
+        self.call_json(srx_proto::CMD_SPACE_LIST, req)
+    }
+
+    #[cfg(unix)]
+    pub fn space_dag_append(
+        &self,
+        req: &srx_proto::SpaceDagAppendReq,
+    ) -> Result<srx_proto::SpaceDagAppendResp, String> {
+        self.call_json(srx_proto::CMD_SPACE_DAG_APPEND, req)
+    }
+
+    #[cfg(unix)]
+    pub fn space_dag_sync(
+        &self,
+        req: &srx_proto::SpaceDagSyncReq,
+    ) -> Result<srx_proto::SpaceDagSyncResp, String> {
+        self.call_json(srx_proto::CMD_SPACE_DAG_SYNC, req)
+    }
+
+    #[cfg(unix)]
+    pub fn space_rotate_epoch(
+        &self,
+        req: &srx_proto::SpaceRotateEpochReq,
+    ) -> Result<srx_proto::SpaceDagAppendResp, String> {
+        self.call_json(srx_proto::CMD_SPACE_ROTATE_EPOCH, req)
+    }
+
+    #[cfg(unix)]
+    pub fn space_role_grant(
+        &self,
+        req: &srx_proto::SpaceRoleGrantReq,
+    ) -> Result<srx_proto::SpaceDagAppendResp, String> {
+        self.call_json(srx_proto::CMD_SPACE_ROLE_GRANT, req)
+    }
+
+    #[cfg(unix)]
+    pub fn space_member_remove(
+        &self,
+        req: &srx_proto::SpaceMemberRemoveReq,
+    ) -> Result<srx_proto::SpaceDagAppendResp, String> {
+        self.call_json(srx_proto::CMD_SPACE_MEMBER_REMOVE, req)
+    }
+
+    #[cfg(unix)]
+    pub fn space_approval_edit_confirm(
+        &self,
+        req: &srx_proto::SpaceApprovalEditConfirmReq,
+    ) -> Result<srx_proto::SpaceApprovalEditConfirmResp, String> {
+        self.call_json(srx_proto::CMD_SPACE_APPROVAL_EDIT_CONFIRM, req)
+    }
+
+    // -----------------------------------------------------------------------
+    // Split-tier Browser Takeover Viewport RPCs (ADR-0037, 0x0DA0..=0x0DA5)
+    // -----------------------------------------------------------------------
+
+    #[cfg(unix)]
+    pub fn viewport_open(
+        &self,
+        req: &srx_proto::ViewportSessionOpenReq,
+    ) -> Result<srx_proto::ViewportSessionDto, String> {
+        self.call_json(srx_proto::CMD_VIEWPORT_SESSION_OPEN, req)
+    }
+
+    #[cfg(unix)]
+    pub fn viewport_frame_pull(
+        &self,
+        req: &srx_proto::ViewportFramePullReq,
+    ) -> Result<srx_proto::ViewportFramePullResp, String> {
+        self.call_json(srx_proto::CMD_VIEWPORT_FRAME_PULL, req)
+    }
+
+    #[cfg(unix)]
+    pub fn viewport_input_send(
+        &self,
+        req: &srx_proto::ViewportInputSendReq,
+    ) -> Result<srx_proto::ViewportInputSendResp, String> {
+        self.call_json(srx_proto::CMD_VIEWPORT_INPUT_SEND, req)
+    }
+
+    #[cfg(unix)]
+    pub fn viewport_takeover_request(
+        &self,
+        req: &srx_proto::ViewportTakeoverReq,
+    ) -> Result<srx_proto::ViewportSessionDto, String> {
+        self.call_json(srx_proto::CMD_VIEWPORT_TAKEOVER_REQUEST, req)
+    }
+
+    #[cfg(unix)]
+    pub fn viewport_takeover_resume(
+        &self,
+        req: &srx_proto::ViewportTakeoverResumeReq,
+    ) -> Result<srx_proto::ViewportSessionDto, String> {
+        self.call_json(srx_proto::CMD_VIEWPORT_TAKEOVER_RESUME, req)
+    }
+
+    #[cfg(unix)]
+    pub fn viewport_close(
+        &self,
+        req: &srx_proto::ViewportSessionCloseReq,
+    ) -> Result<srx_proto::ViewportSessionCloseResp, String> {
+        self.call_json(srx_proto::CMD_VIEWPORT_SESSION_CLOSE, req)
+    }
+
     #[cfg(unix)]
     pub fn subagent_list(&self) -> Result<Vec<srx_proto::SubagentDto>, String> {
         self.call_json_empty(srx_proto::CMD_SUBAGENT_LIST)
