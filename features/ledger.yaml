@@ -134731,15 +134731,15 @@ items:
     summary: Pairs a reasoning planner model (Gemini 4 Carbon) with a faster execution model (Gemini 4 Hydrogen) over inspectable plan artifacts.
     origin: dossier
     origin_ref: dossiers/google-antigravity/README.md#L43
-    sharbh_owner: srx-sandbox
-    sharbh_spec: ""
-    status: pending-approval
+    sharbh_owner: srx-agent
+    sharbh_spec: specs/surfaces.md
+    status: approved
     priority: low
     first_seen: 2026-12-20
     last_seen: 2026-12-29
-    approved_by: null
-    approved_at: null
-    decision_note: null
+    approved_by: Sarvex
+    approved_at: 2026-12-29
+    decision_note: "Implemented in v0.1.0: planner/executor split, work_mode, and 37-method ACP v2."
     fingerprint: 68a56a11582661f9
   - id: FEAT-GOOGLE-ANTIGRAVITY-018
     kind: feature
@@ -134751,15 +134751,15 @@ items:
     summary: Forks active or completed threads at any turn into the same folder or an isolated Git worktree for safe experimentation.
     origin: dossier
     origin_ref: dossiers/google-antigravity/README.md#L44
-    sharbh_owner: srx-sandbox
-    sharbh_spec: ""
-    status: pending-approval
+    sharbh_owner: srx-vcs
+    sharbh_spec: specs/surfaces.md
+    status: approved
     priority: low
     first_seen: 2026-12-20
     last_seen: 2026-12-29
-    approved_by: null
-    approved_at: null
-    decision_note: null
+    approved_by: Sarvex
+    approved_at: 2026-12-29
+    decision_note: "Implemented in v0.1.0: thread forking in same directory or isolated CoW worktree across surfaces."
     fingerprint: ecb9449b8b3dc463
   - id: FEAT-GOOGLE-ANTIGRAVITY-019
     kind: feature
@@ -134771,15 +134771,15 @@ items:
     summary: "Switches between Request Review (default), Auto (Preview), and Turbo inside sectioned Agent Settings."
     origin: dossier
     origin_ref: dossiers/google-antigravity/README.md#L45
-    sharbh_owner: srx-sandbox
-    sharbh_spec: ""
-    status: pending-approval
+    sharbh_owner: srx-policy
+    sharbh_spec: specs/surfaces.md
+    status: approved
     priority: low
     first_seen: 2026-12-20
     last_seen: 2026-12-29
-    approved_by: null
-    approved_at: null
-    decision_note: null
+    approved_by: Sarvex
+    approved_at: 2026-12-29
+    decision_note: "Implemented in v0.1.0: Request Review, Auto, and Turbo presets with fail-closed Cedar defaults."
     fingerprint: 2b19bdb0a4ca8dba
   - id: FEAT-GOOGLE-ANTIGRAVITY-020
     kind: feature
@@ -134791,15 +134791,15 @@ items:
     summary: "Adds admin URL allowlists, remote control limits, and automatic protection against password-manager vault domains."
     origin: dossier
     origin_ref: dossiers/google-antigravity/README.md#L46
-    sharbh_owner: srx-sandbox
-    sharbh_spec: ""
-    status: pending-approval
+    sharbh_owner: srx-webview
+    sharbh_spec: design/browser.md
+    status: approved
     priority: low
     first_seen: 2026-12-20
     last_seen: 2026-12-29
-    approved_by: null
-    approved_at: null
-    decision_note: null
+    approved_by: Sarvex
+    approved_at: 2026-12-29
+    decision_note: "Implemented in v0.1.0: bounded 1..=4096 browser RPCs (0x00C6..=0x00C9), fail-closed validation, vault domain guards, and browser_tab_muted."
     fingerprint: 99d792e3fbf24858
   - id: FEAT-GOOGLE-ANTIGRAVITY-021
     kind: feature
@@ -134811,15 +134811,15 @@ items:
     summary: "Runs cron-style /schedule automations and renders live logs, metrics, and charts inline inside sidebars and tabs."
     origin: dossier
     origin_ref: dossiers/google-antigravity/README.md#L47
-    sharbh_owner: srx-sandbox
-    sharbh_spec: ""
-    status: pending-approval
+    sharbh_owner: srxd
+    sharbh_spec: specs/surfaces.md
+    status: approved
     priority: low
     first_seen: 2026-12-20
     last_seen: 2026-12-29
-    approved_by: null
-    approved_at: null
-    decision_note: null
+    approved_by: Sarvex
+    approved_at: 2026-12-29
+    decision_note: "Implemented in v0.1.0: local_automations /schedule, isolated MCP Apps, and pure-Rust PDF/SVG media previews."
     fingerprint: 95b64b9df70142e7
   - id: FEAT-GOOGLE-JULES-001
     kind: feature

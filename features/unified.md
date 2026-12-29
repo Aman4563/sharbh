@@ -46,17 +46,17 @@ The tables below summarize tracked sources, verdict tiers, and item lifecycle st
 
 | Kind | Pending | Approved | In Progress | Implemented | Deferred | Rejected | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `feature` | 10829 | 3597 | 0 | 0 | 1875 | 158 | 16459 |
+| `feature` | 10824 | 3602 | 0 | 0 | 1875 | 158 | 16459 |
 | `pain-point` | 4231 | 4821 | 0 | 0 | 1 | 39 | 9092 |
 | `feature-request` | 0 | 160 | 0 | 0 | 85 | 18 | 263 |
 | `anti-feature` | 0 | 0 | 0 | 0 | 0 | 18 | 18 |
-| **Total** | **15060** | **8578** | **0** | **0** | **1961** | **233** | **25832** |
+| **Total** | **15055** | **8583** | **0** | **0** | **1961** | **233** | **25832** |
 
 ---
 
 ## 2. Pending Approval Queue
 
-15060 items wait for maintainer approval before implementation.
+15055 items wait for maintainer approval before implementation.
 Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track reject <ID> --note <reason>` to reject it.
 
 | ID | Kind | Source | Title | Origin | Approve Command |
@@ -13624,11 +13624,6 @@ Run `cargo xtask track approve <ID>` to approve an item or `cargo xtask track re
 | `FEAT-GLAMA-015` | `feature` | [glama](../dossiers/glama/README.md) | Centralized proxy blast radius | `dossier` | `cargo xtask track approve FEAT-GLAMA-015` |
 | `FEAT-GLAMA-016` | `feature` | [glama](../dossiers/glama/README.md) | Closed heuristic opacity | `dossier` | `cargo xtask track approve FEAT-GLAMA-016` |
 | `FEAT-GLAMA-017` | `feature` | [glama](../dossiers/glama/README.md) | Open federated replacement | `dossier` | `cargo xtask track approve FEAT-GLAMA-017` |
-| `FEAT-GOOGLE-ANTIGRAVITY-017` | `feature` | [google-antigravity](../dossiers/google-antigravity/README.md) | Two-model plan-and-execute split | `dossier` | `cargo xtask track approve FEAT-GOOGLE-ANTIGRAVITY-017` |
-| `FEAT-GOOGLE-ANTIGRAVITY-018` | `feature` | [google-antigravity](../dossiers/google-antigravity/README.md) | Local conversation forking | `dossier` | `cargo xtask track approve FEAT-GOOGLE-ANTIGRAVITY-018` |
-| `FEAT-GOOGLE-ANTIGRAVITY-019` | `feature` | [google-antigravity](../dossiers/google-antigravity/README.md) | Three permission presets | `dossier` | `cargo xtask track approve FEAT-GOOGLE-ANTIGRAVITY-019` |
-| `FEAT-GOOGLE-ANTIGRAVITY-020` | `feature` | [google-antigravity](../dossiers/google-antigravity/README.md) | Enterprise browser guardrails | `dossier` | `cargo xtask track approve FEAT-GOOGLE-ANTIGRAVITY-020` |
-| `FEAT-GOOGLE-ANTIGRAVITY-021` | `feature` | [google-antigravity](../dossiers/google-antigravity/README.md) | Scheduled jobs and rich UI (MCP Apps) | `dossier` | `cargo xtask track approve FEAT-GOOGLE-ANTIGRAVITY-021` |
 | `FEAT-GOOGLE-JULES-009` | `feature` | [google-jules](../dossiers/google-jules/README.md) | GitHub-centric PR integration | `dossier` | `cargo xtask track approve FEAT-GOOGLE-JULES-009` |
 | `FEAT-GOOGLE-JULES-010` | `feature` | [google-jules](../dossiers/google-jules/README.md) | Read-only sunset window (2026-11-11) | `dossier` | `cargo xtask track approve FEAT-GOOGLE-JULES-010` |
 | `FEAT-GOOGLE-JULES-011` | `feature` | [google-jules](../dossiers/google-jules/README.md) | Cloud-only custody | `dossier` | `cargo xtask track approve FEAT-GOOGLE-JULES-011` |
@@ -16787,10 +16782,10 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-GOOGLE-ANTIGRAVITY-014` | [google-antigravity](../dossiers/google-antigravity/README.md) | Open protocol bridge (agy acp + MCP) | `Supersede` | `approved` | `srx-sandbox` |
 | `FEAT-GOOGLE-ANTIGRAVITY-015` | [google-antigravity](../dossiers/google-antigravity/README.md) | Sets a high bar for multi-surface cohesion (standalone IDE, desktop mission control, ag... | `Supersede` | `approved` | `srx-sandbox` |
 | `FEAT-GOOGLE-ANTIGRAVITY-016` | [google-antigravity](../dossiers/google-antigravity/README.md) | Validates /swarm parallel execution, /btw side queries, artifact-oriented review, and i... | `Supersede` | `approved` | `srx-sandbox` |
-| `FEAT-GOOGLE-ANTIGRAVITY-017` | [google-antigravity](../dossiers/google-antigravity/README.md) | Two-model plan-and-execute split | `Supersede` | `pending-approval` | `srx-sandbox` |
-| `FEAT-GOOGLE-ANTIGRAVITY-019` | [google-antigravity](../dossiers/google-antigravity/README.md) | Three permission presets | `Supersede` | `pending-approval` | `srx-sandbox` |
-| `FEAT-GOOGLE-ANTIGRAVITY-020` | [google-antigravity](../dossiers/google-antigravity/README.md) | Enterprise browser guardrails | `Supersede` | `pending-approval` | `srx-sandbox` |
-| `FEAT-GOOGLE-ANTIGRAVITY-021` | [google-antigravity](../dossiers/google-antigravity/README.md) | Scheduled jobs and rich UI (MCP Apps) | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-GOOGLE-ANTIGRAVITY-017` | [google-antigravity](../dossiers/google-antigravity/README.md) | Two-model plan-and-execute split | `Supersede` | `approved` | `srx-agent` |
+| `FEAT-GOOGLE-ANTIGRAVITY-019` | [google-antigravity](../dossiers/google-antigravity/README.md) | Three permission presets | `Supersede` | `approved` | `srx-policy` |
+| `FEAT-GOOGLE-ANTIGRAVITY-020` | [google-antigravity](../dossiers/google-antigravity/README.md) | Enterprise browser guardrails | `Supersede` | `approved` | `srx-webview` |
+| `FEAT-GOOGLE-ANTIGRAVITY-021` | [google-antigravity](../dossiers/google-antigravity/README.md) | Scheduled jobs and rich UI (MCP Apps) | `Supersede` | `approved` | `srxd` |
 | `FEAT-GRAPHITI-005` | [graphiti](../dossiers/graphiti/README.md) | [v1.0.1] The Groq client, the Groq extra, and support for Python 3.10 are removed. The ... | `Interop` | `deferred` | `unassigned` |
 | `FEAT-GRAPHITI-007` | [graphiti](../dossiers/graphiti/README.md) | [v1.0.1] The Gemini client now defaults to gemini-3.6-flash, and the Gemini embedder de... | `Interop` | `deferred` | `unassigned` |
 | `FEAT-HELIX-001` | [helix](../dossiers/helix/README.md) | Workspace Split | `Supersede` | `approved` | `srx-editor` |
@@ -22677,7 +22672,7 @@ Features are grouped by canonical Sharbh domain across every analyzed dossier.
 | `FEAT-GITKRAKEN-KEPLER-006` | [gitkraken-kepler](../dossiers/gitkraken-kepler/README.md) | Automated worktree setup | `Supersede` | `approved` | `srx-sandbox` |
 | `FEAT-GITLEAKS-005` | [gitleaks](../dossiers/gitleaks/README.md) | SHA-1 and SHA-256 drift | `Interop` | `approved` | `srx-vcs` |
 | `FEAT-GITUI-006` | [gitui](../dossiers/gitui/README.md) | Why Sharbh supersedes gitui | `Supersede` | `pending-approval` | `srx-collab` |
-| `FEAT-GOOGLE-ANTIGRAVITY-018` | [google-antigravity](../dossiers/google-antigravity/README.md) | Local conversation forking | `Supersede` | `pending-approval` | `srx-sandbox` |
+| `FEAT-GOOGLE-ANTIGRAVITY-018` | [google-antigravity](../dossiers/google-antigravity/README.md) | Local conversation forking | `Supersede` | `approved` | `srx-vcs` |
 | `FEAT-GOOGLE-JULES-011` | [google-jules](../dossiers/google-jules/README.md) | Cloud-only custody | `Disqualified` | `pending-approval` | `srx-cluster` |
 | `FEAT-GRAPHITE-002` | [graphite](../dossiers/graphite/README.md) | Web review inbox & stack-aware merge queue | `Supersede` | `approved` | `srx-vcs` |
 | `FEAT-GRAPHITE-008` | [graphite](../dossiers/graphite/README.md) | Atomic merge queue | `Supersede` | `approved` | `srx-vcs` |
@@ -41472,7 +41467,7 @@ Every analyzed dossier in `dossiers/` has one row below with live counts from `f
 | [gocd](../dossiers/gocd/README.md) | `Interop` | [gocd/gocd](https://github.com/gocd/gocd) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
 | [godot-mcp](../dossiers/godot-mcp/README.md) | `Interop` | [Coding-Solo/godot-mcp](https://github.com/Coding-Solo/godot-mcp) | `tier4-interop` | 25 | 17 | 0 | 30 | 7 |
 | [goldilocks](../dossiers/goldilocks/README.md) | `Interop` | [FairwindsOps/goldilocks](https://github.com/FairwindsOps/goldilocks) | `tier4-interop` | 12 | 6 | 0 | 18 | 0 |
-| [google-antigravity](../dossiers/google-antigravity/README.md) | `Supersede` | — | `none` | 21 | 14 | 0 | 5 | 30 |
+| [google-antigravity](../dossiers/google-antigravity/README.md) | `Supersede` | — | `none` | 21 | 14 | 0 | 0 | 35 |
 | [google-jules](../dossiers/google-jules/README.md) | `Disqualified` | — | `none` | 13 | 10 | 0 | 5 | 17 |
 | [goose](../dossiers/goose/README.md) | `Foundation` | [aaif-goose/goose](https://github.com/aaif-goose/goose) | `tier3-foundation` | 26 | 13 | 0 | 4 | 30 |
 | [goreleaser](../dossiers/goreleaser/README.md) | `Supersede` | [goreleaser/goreleaser](https://github.com/goreleaser/goreleaser) | `tier2-supersede` | 7 | 3 | 0 | 10 | 0 |

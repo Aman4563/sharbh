@@ -37,6 +37,7 @@ This document records the reconciled decisions from the six-reviewer design audi
 * Route all shell, drawer, persistence, `DaemonWorker`, and `srx-webview` updates to [workbench.md](./workbench.md) Wave 3.
 * Keep this file as a stable pointer so existing repository links stay valid.
 * Name new canonical shell specifications after Sharbh subsystems, not external rival tools.
+* Track landed `v0.1.0` Antigravity browser, media, design, settings, and `37`-method ACP contracts in [features/freeze.md](../features/freeze.md) (`FF-255`–`FF-258`), [specs/proto.md](../specs/proto.md) (`§5.9`), and [specs/surfaces.md](../specs/surfaces.md) (`§6.1`–`§6.2`).
 
 ---
 

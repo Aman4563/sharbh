@@ -1219,10 +1219,11 @@ pub trait WebviewHost: Send + Sync {
 * **Profile and vault isolation:** Partition cookies, cache, and storage per `BrowserProfileId`. Password autofill occurs strictly inside trusted UI chrome on a verified top-frame origin with explicit human gesture and `Zeroizing<String>`. `WebviewHost` exposes zero password-read methods to agent automation. Never harvest foreign browser SQLite cookie or password databases.
 * **`agent-browser` `@eN` protocol:** Bind every element handle `@eN` to a monotonic `frame_epoch`. Reject stale handles (`StaleElementEpoch`). All `SubmitForm` (same-origin and cross-origin) and `FileUpload` actions require a single-use Ed25519 `WebviewApprovalReceipt` verified by `srx-policy` against wall-clock `now_ns` over `(session_id, webview_instance_id, origin_sha256, frame_epoch, action_digest, approval_nonce)`.
 * **SSRF and `EgressTier` guard:** Route loopback previews strictly through `PreviewProxy` (`<branch>-<hash>.localhost`, never wildcard `127.0.0.1`). Pin resolved IPs at dial time, recheck redirects, block metadata/RFC1918 ranges, and enforce `EgressTier::AirgapLocal`.
+* **Media worker and interactive browser bounds (`0x00C6..=0x00CA`, `0x00D8`):** `srx-webview --mode media` rasterizes PDF (`hayro`) and `.svg` (`resvg`), rejects `.svgz` fail-closed, and caps inline PNG previews at `32 KiB`. Browser RPCs enforce `1..=4096` viewport size, `<= 4096 B` control-free input (`click`, `type`, `key`, `scroll`, `pinch`), live `frame_epoch` state, and `list`, `back`, `forward`, or `reload` history (`list` read-only on `TvKiosk`).
 
-### 6.2 `srx-design` Design Mode Overlays (`v0.2.0`)
+### 6.2 `srx-design` Design Mode Overlays (`v0.1.0` `ADR-0040`)
 
-`srx-design` links into `srx-ui` only and drives `srx-webview` over typed IPC (`0 MB` idle RSS).
+`srx-design` drives `A`, `G`, and `D` overlays plus source-map inspection via `0x00EF` (`CMD_DESIGN_OVERLAY_STATE`) and `0x00F0` (`CMD_DESIGN_SOURCEMAP_RESOLVE`) across CLI, ACP, TUI, GPUI, Web, and Mobile (`0 MB` idle RSS).
 
 * **Overlay modes:** Support keyboard-accessible `A` (alignment guides), `G` (layout grid), and `D` (dimension inspector) overlays.
 * **Source-map inspection:** Resolve clicked DOM nodes to workspace files via validated source maps. Reject any source-map path that escapes the workspace root.

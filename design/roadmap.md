@@ -141,6 +141,13 @@ flowchart LR
 * **Optional QUIC transport:** `srx-relay` ships optional feature `quic-quinn` (`quinn` `0.11`, `rustls` `0.23`, and `ring`) for TLS 1.3 ALPN `h3` WebTransport datagrams. Default builds keep zero QUIC dependencies.
 * **Live protocol surface:** `srxd` hosts `0x0360..=0x0362` RPCs. `srx-tui`, `srx-ui`, `srx-web`, `srx`, and `srx-relay` (`/api/v1/protocols/*`) read state, and `srx-agent` and `srx-index` send live updates.
 
+### Antigravity Six-Surface Parity Status ([ADR-0040](../adr/0040-convergence.md))
+
+* **Implemented `v0.1.0` slice (`FF-255`–`FF-258`):** All six surfaces implement Antigravity browser, media, design, settings, and `ACP v2` parity.
+* **Browser and Design RPCs:** `srxd` serves `0x00C6..=0x00C9` (bounds `1..=4096`, control-free input `<= 4096 B`, read-only `list` history) and `0x00EF..=0x00F0` (`srx-design`).
+* **Pure-Rust media worker:** `srx-webview --mode media` serves `0x00CA` and `0x00D8` (`hayro` PDF, `resvg` `.svg`, `.svgz` rejected fail-closed, `32 KiB` inline PNG cap).
+* **Settings, ACP, and website:** `work_mode`, `browser_tab_muted`, `37`-method `ACP v2` (including `media/stat` and `media/preview`), and `0 B JS` `/antigravity/` schemas ship live.
+
 ### `v1.0.0` General Availability Graduation
 
 * Freeze wire protocol `1.0` and primary SQLite schemas with documented deprecation windows.

@@ -14,7 +14,7 @@ The repository stays at the current `VERSION` until Checkpoint `0A` starts.
 
 ```mermaid
 flowchart LR
-    O["ORCA (MIT, 1.4.214)"] --> F["features/freeze.md (FF-001..FF-254)"]
+    O["ORCA (MIT, 1.4.214)"] --> F["features/freeze.md (FF-001..FF-258)"]
     R["RSCode (Apache-2.0, 1.151.0.4)"] --> F
     C["OpenCode v2.6.4 (MIT)"] --> F
     Z["Zed (Clean-Room Apache-2.0 Spec)"] --> F
@@ -427,7 +427,7 @@ Rows `FF-204`–`FF-207` cover Zed and Zed Delta parity. All rows below land cle
 | ID | Capability | Source Lineage | Owner Crate(s) | Milestone | Reuse Posture & Security Rule |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `FF-233` | Desktop `self.oc` unification, `session-headers.v1.json` (`0o600`), 4-entry session LRU, real `Dormant0Hz` observers, and `ExternalLauncher` sensitive-path guards | [design/opencode.md](../design/opencode.md), [design/workbench.md](../design/workbench.md) | `srx-ui`, `srx-sys` | `v0.1.0` | Supersede. Reject repo-local launcher overrides (`INV-SURF-02`); block `.env`, `.ssh`, and `*.pem`. |
-| `FF-234` | Confined workspace file, diff, and browser RPCs (`0x00C2..=0x00C8`), `AirgapLocal` zero-DNS enforcement, `WebviewSupervisor` 60 s reap plus 3-crash breaker, and `srx-webview` raster/metadata-only PDF worker | [design/opencode.md](../design/opencode.md), [specs/surfaces.md](../specs/surfaces.md) | `srxd`, `srx-webview`, `srx-store` | `v0.1.0` | Supersede. Enforce `O_NOFOLLOW`, `O_NONBLOCK`, `<= 10 MiB` file cap, and `<= 16 MiB` RGBA cap. |
+| `FF-234` | Confined workspace file, diff, and browser RPCs (`0x00C2..=0x00CA`, `0x00D8`), `AirgapLocal` zero-DNS enforcement, `WebviewSupervisor` 60 s reap plus 3-crash breaker, and pure-Rust `hayro` PDF plus `resvg` SVG media worker | [design/opencode.md](../design/opencode.md), [specs/surfaces.md](../specs/surfaces.md) | `srxd`, `srx-webview`, `srx-store` | `v0.1.0` | Supersede. Enforce `O_NOFOLLOW`, `O_NONBLOCK`, `<= 10 MiB` file cap, `<= 16 MiB` RGBA cap, `.svgz` fail-closed reject, and `32 KiB` inline PNG cap. |
 | `FF-235` | `srx-relay` `0x00CE` (`OPENCODE_SYNC_V1`) `DaemonEventBroker`, `/api/v1/events/sse?protocol=v2`, `Authorization: Bearer`, `Last-Event-ID`, `GET /api/v1/media/blob`, and `0 B JS` web/TUI/site parity | [design/opencode.md](../design/opencode.md), [specs/surfaces.md](../specs/surfaces.md) | `srx-relay`, `srx-web`, `srx-tui`, `srx-site` | `v0.1.0` | Supersede. Enforce `<= 10 MiB` blob cap, `nosniff`, `sandbox` CSP, and zero browser storage. |
 | `FF-236` | `0x00CF` P-256 device-signed approval check with atomic nonce replay denial, dual-lane `libsrx_mobile` (`64`-cap coalesced deltas plus non-droppable `ApprovalReady`, `OSC 52` strip), and native iOS/Android `0600` temp media cleanup | [design/opencode.md](../design/opencode.md), [specs/surfaces.md](../specs/surfaces.md) | `srxd`, `srx-mobile`, `srx-drive` | `v0.1.0` | Supersede. Keep frozen 8-symbol `srx_mobile.h`; wipe temp files on `SuspendNow` and `DeviceRevoked`. |
 
@@ -463,6 +463,15 @@ Rows `FF-204`–`FF-207` cover Zed and Zed Delta parity. All rows below land cle
 | `FF-252` | Incremental `StreamEvent` / `AgentStreamHandle` streaming, 3-Zone append-only KV prefix, exact abort state machine, and deterministic `DecisionModel` (`<5 ms` P99) | [design/rings.md](../design/rings.md), [ADR-0034](../adr/0034-rings.md) | `srx-proto`, `srx-llm`, `srx-agent` | `v0.1.0` | Supersede. Zero `4 MiB` buffering; zero `srx-telemetry` edge in `srx-llm`. |
 | `FF-253` | Live `CUJ 1` `ADEMark` proof runner (`cargo xtask bench cuj1`), `10/10` static AST `srx-verify::antigaming`, and `srx-sandbox::byok_guard` (`0` leaked bytes) | [design/rings.md](../design/rings.md), [ADR-0034](../adr/0034-rings.md) | `srx-verify`, `srx-sandbox`, `srx` | `v0.1.0` | Supersede. Emit `cuj1-ademark-v<VERSION>-<triple>.json` in `.github/workflows/release.yml`. |
 | `FF-254` | Explicit `[1] Cloud API` vs. `[2] Offline Local` onboarding, FD key handoff, Two-Vocabulary UX, and `<4 MiB` metadata-only `srx doctor --bundle --redact` | [design/rings.md](../design/rings.md), [ADR-0034](../adr/0034-rings.md) | `srx`, `srx-sandbox` | `v0.1.0` | Supersede. Fail closed on `CI=true` and `SRX_AIRGAP=1`; strip raw keys before bundle write. |
+
+### 10.20 Antigravity Six-Surface Functional Parity (`ADR-0040`, `FF-255`–`FF-258`)
+
+| ID | Capability | Source Lineage | Owner Crate(s) | Milestone | Reuse Posture & Security Rule |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `FF-255` | Interactive browser viewport RPCs (`0x00C6..=0x00C9`: resize, input, history, close) and live `frame_epoch` state across six surfaces | [dossiers/google-antigravity/README.md](../dossiers/google-antigravity/README.md), [design/browser.md](../design/browser.md) | `srx-proto`, `srxd`, `srx-webview`, `srx`, `srx-tui`, `srx-ui`, `srx-web`, `srx-mobile` | `v0.1.0` | Supersede. Bound resize to `1..=4096`. Accept control-free `click`, `type`, `key`, `scroll`, or `pinch` input (`<= 4096 B`). Allow `list`, `back`, `forward`, or `reload` history (`list` read-only on `TvKiosk`). |
+| `FF-256` | Pure-Rust `srx-webview --mode media` worker (`hayro` PDF rasterizer, `resvg` `.svg` renderer, `0x00CA` stat, `0x00D8` preview) across Desktop GPUI, Web `0 B JS`, TUI, CLI, and ACP | [specs/proto.md](../specs/proto.md), [specs/surfaces.md](../specs/surfaces.md) | `srx-webview`, `srxd`, `srx`, `srx-tui`, `srx-ui`, `srx-web` | `v0.1.0` | Supersede. Reject `.svgz` fail-closed across `srxd`, `srx-ui`, and `srx-web`. Cap inline PNG previews at `32 KiB`. |
+| `FF-257` | `srx-design` Design Mode RPCs (`0x00EF` overlay state, `0x00F0` source-map resolve) with `A`, `G`, and `D` overlays across six surfaces | [specs/surfaces.md](../specs/surfaces.md), [specs/proto.md](../specs/proto.md) | `srx-design`, `srxd`, `srx`, `srx-tui`, `srx-ui`, `srx-web`, `srx-mobile` | `v0.1.0` | Supersede. Confine VLQ source-map paths inside the workspace root. Omit raw DOM secrets from agent prompts. |
+| `FF-258` | Antigravity settings and protocol parity (`work_mode`, `browser_tab_muted`, `37`-method `ACP v2`, and `0 B JS` `/antigravity/` site matrix plus schemas) | [dossiers/google-antigravity/README.md](../dossiers/google-antigravity/README.md), [design/settings.md](../design/settings.md) | `srx-proto`, `srx-kit`, `srxd`, `srx`, `srx-tui`, `srx-ui`, `srx-web`, `srx-mobile`, `srx-site` | `v0.1.0` | Supersede. Validate `work_mode` and `browser_tab_muted` across CLI import, ACP `settings/update`, and all surfaces. Keep `srx-web` at `0 B JS` and zero browser storage. |
 
 ---
 

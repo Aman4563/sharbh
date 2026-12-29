@@ -1729,7 +1729,7 @@ Partitioned `RpcEnvelope::kind: u16` ranges:
 
 | Range | Domain / Owner | Reserved Notable IDs |
 | :--- | :--- | :--- |
-| `0x0000..=0x00FF` | Handshake and `srx-pty` control | `0x0001..=0x0009` `CMD_*`; `0x000A` `CMD_OPEN_VIEWPORT_SHM`; `0x000B` `CMD_REBIND_VIEWPORT_SHM`; `0x000C` `CMD_ADOPT_HANDOVER`; `0x0010..=0x005F` `daemon_rpc.rs`; `0x0076` `CMD_AUDIT_EXPORT`; `0x0077` `CMD_DIAG_BUNDLE`; `0x00B0..=0x00B2` `CMD_EDITOR_*`; `0x00B3..=0x00B6` `CMD_ORG_*` (`SEAM-03`, §3.3.2); `0x00B7..=0x00CF` free |
+| `0x0000..=0x00FF` | Handshake and `srx-pty` control | `0x0001..=0x0009` `CMD_*`; `0x000A` `CMD_OPEN_VIEWPORT_SHM`; `0x000B` `CMD_REBIND_VIEWPORT_SHM`; `0x000C` `CMD_ADOPT_HANDOVER`; `0x0010..=0x005F` `daemon_rpc.rs`; `0x0076` `CMD_AUDIT_EXPORT`; `0x0077` `CMD_DIAG_BUNDLE`; `0x00B0..=0x00B2` `CMD_EDITOR_*`; `0x00B3..=0x00B6` `CMD_ORG_*` (`SEAM-03`, §3.3.2); `0x00C2..=0x00CA` workspace/browser/media; `0x00CE` `CMD_EVENTS_SUBSCRIBE`; `0x00D8` `CMD_MEDIA_RENDER_PREVIEW`; `0x00EF..=0x00F0` `CMD_DESIGN_*`; `0x00F3` `CMD_CHAT_BACKEND_LIST` |
 | `0x0100..=0x01FF` | Kernel, Task DAG, leases, inbox, plan | `0x0110..=0x0113` `PROJECT_*` / `ACTIVITY_*`; `0x0120` `TAB_REF_RESOLVE`; `0x0130..=0x013F` `PLAN_*` (`LIST`, `GET`, `MUTATE`, `PROPOSE`, `DISPATCH`, `SYNC`, `DELTA`) |
 | `0x0200..=0x02FF` | Policy, receipts, sandbox, proxy | `0x0210..=0x0217` `PreviewProxy` and `SessionGrant`; `0x0220..=0x022F` reserved `H2` planned (`SEAM-03` receipt types); `ApprovalReceipt`, `DeclassificationReceipt`, `SessionTierOverride` |
 | `0x0300..=0x03FF` | Agent loop, turns, `CAS`, LLM, MCP, PTC | `/context` and `read_cas_span`; `0x0310..=0x0313` `CMD_LEASE_*` / `CMD_PRESSURE_UPDATE`; `0x0314..=0x031E` `CMD_LLM_POOL_SYNC` / `CMD_AUDIT_ENVELOPE` / `CMD_BUILD_STATE` / `CMD_LLM_*`; `0x031F..=0x0323` `CMD_WORKER_*`; `0x0324..=0x0328` `CMD_SUP_*` / `CMD_LLM_CANCEL`; `0x0330..=0x0339` `CMD_PTC_*` / `CMD_MCP_SEARCH` |
@@ -2177,6 +2177,23 @@ CI executes every gate below before any commit lands on `main`.
 | `0x0360` | `CMD_PROTOCOL_SURFACE_GET` | `surface/cli -> srxd` | Returns `ProtocolSurfaceSnapshotResp` for `srx-tui`, `srx-ui`, `srx-web`, `srx-mobile`, `srx`, and `srx-relay`. |
 | `0x0361` | `CMD_PROTOCOL_SURFACE_INGEST` | `worker/cli -> srxd` | Accepts `ProtocolSurfaceIngestReq` from `srx-agent` (A2A, AG-UI), `srx-index` (LSP), or `srx`. |
 | `0x0362` | `CMD_PROTOCOL_SURFACE_CLEAR_LSP` | `worker/cli -> srxd` | Accepts `ProtocolSurfaceClearLspReq` and removes LSP diagnostics for one URI. |
+
+### 5.9 Antigravity Browser, Media, and Design Mode RPCs (`0x00C6..=0x00CA`, `0x00D8`, `0x00EF..=0x00F0`)
+
+* **Browser bounds:** Reject viewport resize values outside `1..=4096`. Accept only `click`, `type`, `key`, `scroll`, or `pinch` input payloads up to `4096 B` without control or invisible characters.
+* **History and kiosk rule:** Accept only `list`, `back`, `forward`, or `reload` actions. Permit read-only `list` on `TvKiosk`; reject mutating actions.
+* **Media and design bounds:** Rasterize PDF (`hayro`) and `.svg` (`resvg`) in `srx-webview --mode media`; reject `.svgz` fail-closed. Cap inline PNG previews at `32 KiB`, confine VLQ source-map paths inside the workspace root, and validate `work_mode` plus `browser_tab_muted` on `0x0078..=0x0079`.
+
+| Opcode | Name | Direction | Notes |
+| :--- | :--- | :--- | :--- |
+| `0x00C6` | `CMD_BROWSER_RESIZE` | `surface/cli -> srxd` | Resizes viewport within `1..=4096` width and height. |
+| `0x00C7` | `CMD_BROWSER_INPUT` | `surface/cli -> srxd` | Sends validated `click`, `type`, `key`, `scroll`, or `pinch` input (`<= 4096 B`). |
+| `0x00C8` | `CMD_BROWSER_HISTORY` | `surface/cli -> srxd` | Runs `list` (read-only), `back`, `forward`, or `reload`. |
+| `0x00C9` | `CMD_BROWSER_CLOSE` | `surface/cli -> srxd` | Closes the active browser session and resets `frame_epoch` to `0`. |
+| `0x00CA` | `CMD_MEDIA_STAT_RANGE` | `surface/cli -> srxd` | Returns bounded metadata and byte-range stat (`ACP media/stat`). |
+| `0x00D8` | `CMD_MEDIA_RENDER_PREVIEW` | `surface/cli -> srxd` | Renders PDF or `.svg` preview via `srx-webview --mode media` (`ACP media/preview`, `32 KiB` PNG cap). |
+| `0x00EF` | `CMD_DESIGN_OVERLAY_STATE` | `surface/cli -> srxd` | Reads or updates `A`, `G`, and `D` overlay state in `srx-design`. |
+| `0x00F0` | `CMD_DESIGN_SOURCEMAP_RESOLVE` | `surface/cli -> srxd` | Resolves workspace-confined VLQ source-map coordinates to file and line. |
 
 ---
 

@@ -214,6 +214,7 @@ flowchart LR
 * **Transparent local cost governance:** Replaces opaque 5-hour quota pools with exact per-task token/dollar accounting, five hard circuit breakers, and offline local inference routing (`srx-llm`).
 * **Auditable `Cedar` + `srx-oracle` verification:** Replaces closed browser/shell loops with OS-enforced `srx-sandbox`, cvc5-verifiable `Cedar` rules, and isolated blind-holdout `srx-oracle` tests.
 * **Optional `ACP` coexistence:** Users with existing subscriptions can interoperate via `agy acp` behind `AgentPolicyGate` without tying Sharbh core to Google accounts. Core Sharbh code stays `Apache-2.0`.
+* **Shipped `v0.1.0` six-surface parity (`FF-255`–`FF-258`):** Ships pure-Rust `hayro` PDF and `resvg` `.svg` previews (`.svgz` rejected), bounded `0x00C6..=0x00C9` browser controls, `srx-design`, `work_mode`, `browser_tab_muted`, and a `37`-method `ACP v2` server.
 
 ### Structural Weaknesses Sharbh Refuses to Inherit
 
