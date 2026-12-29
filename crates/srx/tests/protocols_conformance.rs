@@ -900,6 +900,31 @@ fn a2a_and_lsp_workers_push_into_protocol_surface_uds() -> Result<(), String> {
         Some(1)
     );
 
+    // Step D: AG-UI check pushes scrubbed events (no secret leak).
+    let ag_out = Command::new(srx_bin())
+        .args([
+            "protocols",
+            "ag-ui-check",
+            "--daemon-state-dir",
+            &dir_str,
+            "--json",
+        ])
+        .output()
+        .map_err(|e| format!("run ag-ui-check: {e}"))?;
+    if !ag_out.status.success() {
+        return Err(format!(
+            "ag-ui-check failed: stderr={}",
+            String::from_utf8_lossy(&ag_out.stderr)
+        ));
+    }
+    let snap_d = query_surface()?;
+    assert_eq!(
+        snap_d["state"]["ag_ui_events"].as_array().map(Vec::len),
+        Some(3)
+    );
+    let leaked_secret = format!("{}{}", "sk-", "proj-1234567890abcdefghij1234567890");
+    assert!(!snap_d.to_string().contains(&leaked_secret));
+
     stop.store(true, Ordering::Release);
     let _ = UnixStream::connect(&sock_path);
     server

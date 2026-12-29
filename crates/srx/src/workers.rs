@@ -197,6 +197,8 @@ pub enum ProtocolsAction {
     /// Verify AG-UI SSE framing and secret scrubbing via srx-agent.
     AgUiCheck {
         #[arg(long)]
+        daemon_state_dir: Option<PathBuf>,
+        #[arg(long)]
         json: bool,
     },
     /// Verify DAP framing and eval guards via srx-debug-worker.
@@ -751,8 +753,15 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
             }
             exec_sibling_helper("srx-agent", &args)
         }
-        ProtocolsAction::AgUiCheck { json } => {
+        ProtocolsAction::AgUiCheck {
+            daemon_state_dir,
+            json,
+        } => {
             let mut args = vec!["ag-ui-check".to_owned()];
+            if let Some(dir) = daemon_state_dir {
+                args.push("--daemon-state-dir".to_owned());
+                args.push(validate_cli_path_arg(&dir, "--daemon-state-dir")?);
+            }
             if json {
                 args.push("--json".to_owned());
             }

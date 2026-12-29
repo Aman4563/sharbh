@@ -139,6 +139,7 @@ flowchart LR
 * **Completed `v0.2.0` and `v0.4.0` modules:** Land `srx-webview` `ui://` HTML bridge, zero-`protoc` binary `.scip` decoder, pure-Rust `SharbhLspServer`, `A2A v1.0`, `AG-UI` SSE, Git 3.0 binary reftable reader (`srx-vcs`), RFC 9114 HTTP/3 and WebTransport framing (`srx-relay`), `WASI 0.3` dual-world negotiation (`srx-wit`), and `wasmtime 48.0.12` `aot-wasmtime` (`srx-wasm`).
 * **Layer mapping:** `srx-mcp`, `srx-index`, and `srx-debug` ship in `v0.2.0`. `srx-telemetry` ships in `v0.3.0`. `srx-wasm` and `srx-wit` ship in `v0.4.0`.
 * **Optional QUIC transport:** `srx-relay` ships optional feature `quic-quinn` (`quinn` `0.11`, `rustls` `0.23`, and `ring`) for TLS 1.3 ALPN `h3` WebTransport datagrams. Default builds keep zero QUIC dependencies.
+* **Live protocol surface:** `srxd` hosts `0x0360..=0x0362` RPCs. `srx-tui`, `srx-ui`, `srx-web`, `srx`, and `srx-relay` (`/api/v1/protocols/*`) read state, and `srx-agent` and `srx-index` send live updates.
 
 ### `v1.0.0` General Availability Graduation
 

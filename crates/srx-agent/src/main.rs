@@ -147,7 +147,38 @@ fn run_a2a_ndjson_streams_with_daemon<R: std::io::BufRead, W: std::io::Write>(
     Ok(handled)
 }
 
+fn push_ag_ui_event_to_daemon(state_dir: &std::path::Path, event: srx_proto::AgUiSurfaceEvent) {
+    #[cfg(unix)]
+    {
+        let sock = state_dir.join("client.sock");
+        let Ok(mut client) =
+            srx_proto::LocalRpcClient::connect(&sock, srx_proto::SocketPlane::Client)
+        else {
+            return;
+        };
+        let req = srx_proto::ProtocolSurfaceIngestReq {
+            a2a_task: None,
+            ag_ui_event: Some(event),
+            lsp_diag: None,
+        };
+        if let Ok(body) = serde_json::to_vec(&req) {
+            let _ = client.call_raw(srx_proto::CMD_PROTOCOL_SURFACE_INGEST, body);
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (state_dir, event);
+    }
+}
+
+#[cfg(test)]
 fn verify_ag_ui_roundtrip() -> Result<serde_json::Value, String> {
+    verify_ag_ui_roundtrip_with_daemon(None)
+}
+
+fn verify_ag_ui_roundtrip_with_daemon(
+    daemon_state_dir: Option<&std::path::Path>,
+) -> Result<serde_json::Value, String> {
     let fake_secret = format!("{}{}", "sk-", "proj-1234567890abcdefghij1234567890");
     let events = [
         srx_agent::AgUiEvent::RunStarted {
@@ -170,11 +201,24 @@ fn verify_ag_ui_roundtrip() -> Result<serde_json::Value, String> {
             return Err("AG-UI SSE frame leaked secret token".to_owned());
         }
         let decoded = srx_agent::decode_ag_ui_sse_frame(&frame)?;
-        if let srx_agent::AgUiEvent::TextMessageContent { delta, .. } = decoded {
-            if delta.contains(&fake_secret) {
-                return Err("AG-UI decoded event leaked secret token".to_owned());
+        let surface_event = match decoded {
+            srx_agent::AgUiEvent::RunStarted { thread_id, run_id } => {
+                Some(srx_proto::AgUiSurfaceEvent::RunStarted { thread_id, run_id })
             }
-            scrubbed = true;
+            srx_agent::AgUiEvent::TextMessageContent { message_id, delta } => {
+                if delta.contains(&fake_secret) {
+                    return Err("AG-UI decoded event leaked secret token".to_owned());
+                }
+                scrubbed = true;
+                Some(srx_proto::AgUiSurfaceEvent::TextDelta { message_id, delta })
+            }
+            srx_agent::AgUiEvent::RunFinished { thread_id, run_id } => {
+                Some(srx_proto::AgUiSurfaceEvent::RunFinished { thread_id, run_id })
+            }
+            _ => None,
+        };
+        if let (Some(dir), Some(mapped)) = (daemon_state_dir, surface_event) {
+            push_ag_ui_event_to_daemon(dir, mapped);
         }
     }
     Ok(serde_json::json!({
@@ -195,7 +239,7 @@ fn print_help() {
         "  srx-agent mode-check <build|plan|general|explore> <tool_name> [--path <rel>] [--tainted] [--json]"
     );
     println!(
-        "  srx-agent run --workspace <dir> --port <p> --model <m> --prompt <text> [--host 127.0.0.1] [--protocol openai|anthropic|srx] [--upstream-host <host>] [--receipt-stdin] [--steer-file <path>] [--cancel-file <path>] [--stream-file <path>] [--max-turns 8] [--json]"
+        "  srx-agent run --workspace <dir> --port <p> --model <m> --prompt <text> [--host 127.0.0.1] [--protocol openai|anthropic|srx] [--upstream-host <host>] [--receipt-stdin] [--steer-file <path>] [--cancel-file <path>] [--stream-file <path>] [--daemon-state-dir <path>] [--max-turns 8] [--json]"
     );
     println!("  srx-agent hyperplan --stdin-json [--llm-port <p> --model <m> [--host 127.0.0.1]]");
     println!("  srx-agent work-wave --stdin-json");
@@ -205,7 +249,7 @@ fn print_help() {
     println!("  srx-agent acp probe [--json]");
     println!("  srx-agent acp serve --dry-run");
     println!("  srx-agent a2a-serve [--daemon-state-dir <path>]");
-    println!("  srx-agent ag-ui-check [--json]");
+    println!("  srx-agent ag-ui-check [--daemon-state-dir <path>] [--json]");
     println!("  srx-agent --help");
     println!("  srx-agent --version");
 }
@@ -553,6 +597,9 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     let steer_file = parse_flag(args, "--steer-file")?.map(PathBuf::from);
     let cancel_file = parse_flag(args, "--cancel-file")?.map(PathBuf::from);
     let stream_file = parse_flag(args, "--stream-file")?.map(PathBuf::from);
+    let daemon_state_dir = parse_flag(args, "--daemon-state-dir")?
+        .map(validate_daemon_state_dir)
+        .transpose()?;
     let upstream_host = parse_flag(args, "--upstream-host")?;
     let receipt_stdin = args.iter().any(|a| a == "--receipt-stdin");
 
@@ -595,7 +642,17 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
     let cancel_watch = cancel.clone();
     let steer_watch = steer.clone();
     let redactor = std::sync::Mutex::new(StreamingTokenRedactor::new());
-    let mut outcome = runner
+    let ag_ui_run_id = format!("cli-{}", std::process::id());
+    if let Some(dir) = daemon_state_dir.as_deref() {
+        push_ag_ui_event_to_daemon(
+            dir,
+            srx_proto::AgUiSurfaceEvent::RunStarted {
+                thread_id: "agent-cli".to_owned(),
+                run_id: ag_ui_run_id.clone(),
+            },
+        );
+    }
+    let mut outcome = match runner
         .run_prompt(&prompt, cancel, |ev| {
             if let Some(path) = cancel_file.as_ref()
                 && path.is_file()
@@ -619,7 +676,34 @@ async fn run_agent_cli(args: &[String], as_json: bool) -> Result<(), String> {
             }
         })
         .await
-        .map_err(|e| e.to_string())?;
+    {
+        Ok(out) => {
+            if let Some(dir) = daemon_state_dir.as_deref() {
+                push_ag_ui_event_to_daemon(
+                    dir,
+                    srx_proto::AgUiSurfaceEvent::RunFinished {
+                        thread_id: "agent-cli".to_owned(),
+                        run_id: ag_ui_run_id.clone(),
+                    },
+                );
+            }
+            out
+        }
+        Err(e) => {
+            let msg = e.to_string();
+            if let Some(dir) = daemon_state_dir.as_deref() {
+                let safe_msg = cached_secret_matcher().redact(&msg).0;
+                push_ag_ui_event_to_daemon(
+                    dir,
+                    srx_proto::AgUiSurfaceEvent::RunError {
+                        message: safe_msg,
+                        code: None,
+                    },
+                );
+            }
+            return Err(msg);
+        }
+    };
     let tail = match redactor.lock() {
         Ok(mut guard) => guard.finish(),
         Err(_) => String::new(),
@@ -1199,11 +1283,42 @@ async fn main() -> ExitCode {
             }
         }
         "ag-ui-check" => {
-            if rest.iter().any(|a| a != "--json") {
-                eprintln!("error: usage: srx-agent ag-ui-check [--json]");
-                return ExitCode::FAILURE;
+            let mut daemon_state_dir: Option<PathBuf> = None;
+            let mut i = 0usize;
+            while i < rest.len() {
+                let arg = rest[i].as_str();
+                if arg == "--json" {
+                    i += 1;
+                } else if arg == "--daemon-state-dir" {
+                    let Some(val) = rest.get(i + 1) else {
+                        eprintln!("error: missing value for --daemon-state-dir");
+                        return ExitCode::FAILURE;
+                    };
+                    match validate_daemon_state_dir(val) {
+                        Ok(p) => daemon_state_dir = Some(p),
+                        Err(e) => {
+                            eprintln!("error: {e}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                    i += 2;
+                } else if let Some(val) = arg.strip_prefix("--daemon-state-dir=") {
+                    match validate_daemon_state_dir(val) {
+                        Ok(p) => daemon_state_dir = Some(p),
+                        Err(e) => {
+                            eprintln!("error: {e}");
+                            return ExitCode::FAILURE;
+                        }
+                    }
+                    i += 1;
+                } else {
+                    eprintln!(
+                        "error: usage: srx-agent ag-ui-check [--daemon-state-dir <path>] [--json]"
+                    );
+                    return ExitCode::FAILURE;
+                }
             }
-            match verify_ag_ui_roundtrip() {
+            match verify_ag_ui_roundtrip_with_daemon(daemon_state_dir.as_deref()) {
                 Ok(summary) => {
                     if as_json {
                         println!("{summary}");

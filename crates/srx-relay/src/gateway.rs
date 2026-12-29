@@ -2458,6 +2458,15 @@ fn route_rest(req: &HttpRequest) -> Option<(u16, Vec<u8>)> {
         ("POST", "/api/v1/mcp/grant") => Some((CMD_MCP_GRANT, req.body.clone())),
         ("POST", "/api/v1/mcp/revoke") => Some((CMD_MCP_REVOKE, req.body.clone())),
         ("POST", "/api/v1/mcp/call") => Some((CMD_MCP_CALL, req.body.clone())),
+        ("GET", "/api/v1/protocols/surface") => {
+            Some((srx_proto::CMD_PROTOCOL_SURFACE_GET, Vec::new()))
+        }
+        ("POST", "/api/v1/protocols/ingest") => {
+            Some((srx_proto::CMD_PROTOCOL_SURFACE_INGEST, req.body.clone()))
+        }
+        ("POST", "/api/v1/protocols/clear-lsp") => {
+            Some((srx_proto::CMD_PROTOCOL_SURFACE_CLEAR_LSP, req.body.clone()))
+        }
         ("GET", "/api/v1/plugins") => Some((rpc_kind::PLUGIN_LIST, Vec::new())),
         ("GET", "/api/v1/plugins/explain") => {
             let plugin_id = req.query.get("id")?.clone();
@@ -6628,6 +6637,29 @@ mod opencode_tests {
             br#"{"session_id":"s1","after_seq":0}"#.to_vec(),
         );
         assert_eq!(route_rest(&req).map(|(c, _)| c), Some(CMD_SESSION_READ_V2));
+    }
+
+    #[test]
+    fn protocol_surface_gateway_routes_map_to_opcodes() {
+        let get_req = make_req("GET", "/api/v1/protocols/surface", Vec::new());
+        assert_eq!(
+            route_rest(&get_req).map(|(c, _)| c),
+            Some(srx_proto::CMD_PROTOCOL_SURFACE_GET)
+        );
+        let ingest_req = make_req("POST", "/api/v1/protocols/ingest", br#"{}"#.to_vec());
+        assert_eq!(
+            route_rest(&ingest_req).map(|(c, _)| c),
+            Some(srx_proto::CMD_PROTOCOL_SURFACE_INGEST)
+        );
+        let clear_req = make_req(
+            "POST",
+            "/api/v1/protocols/clear-lsp",
+            br#"{"uri":"file:///a.rs"}"#.to_vec(),
+        );
+        assert_eq!(
+            route_rest(&clear_req).map(|(c, _)| c),
+            Some(srx_proto::CMD_PROTOCOL_SURFACE_CLEAR_LSP)
+        );
     }
 
     #[test]
