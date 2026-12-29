@@ -5,20 +5,22 @@
 
 use srx_proto::EgressTier;
 use srx_relay::{
-    BlindTlsRelayServer, BridgeConfig, GatewayConfig, H3_ALPN, MAX_WT_DATAGRAM_BYTES, RelayConfig,
-    RelayError, UpstreamProxy, WebTransportCapsule, WebTransportConnectRequest,
+    BlindTlsRelayServer, BridgeConfig, DEFAULT_PREVIEW_RELOAD_INTERVAL_MS, GatewayConfig, H3_ALPN,
+    MAX_PREVIEW_RELOAD_INTERVAL_MS, MAX_WT_DATAGRAM_BYTES, MIN_PREVIEW_RELOAD_INTERVAL_MS,
+    RelayConfig, RelayError, UpstreamProxy, WebTransportCapsule, WebTransportConnectRequest,
     WebTransportDatagram, WebTransportPolicy, WebTransportSessionTable, WebTransportUdpConfig,
     bind_webtransport_udp, decode_h3_frame, decode_wt_capsule, decode_wt_datagram,
     default_webtransport_h3_settings, encode_h3_frame, encode_wt_capsule, encode_wt_datagram,
     parse_host_port, recv_webtransport_udp_datagram, serve_bridge, serve_gateway,
     validate_preview_base_domain, validate_webtransport_handshake,
 };
+use std::collections::BTreeSet;
 use std::env;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Component, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
@@ -36,7 +38,7 @@ fn print_help() {
     println!();
     println!("USAGE:");
     println!(
-        "  srx-relay serve [--config <path>] [--preview-zone <base_domain>] [--preview-route <sni>=<host:port>]... [--preview-state-dir <path>] [--preview-backend-ip <ip>] [--dry-run]"
+        "  srx-relay serve [--config <path>] [--preview-zone <base_domain>] [--preview-route <sni>=<host:port>]... [--preview-state-dir <path>] [--preview-backend-ip <ip>] [--preview-reload-ms <u64>] [--dry-run]"
     );
     println!(
         "  srx-relay bridge [--egress airgap|lan|relay] [--listen 127.0.0.1:7841] [--allow-lan] [--state-dir <path>] [--relay-upstream <host:port>] [--http-proxy <addr> | --socks5-proxy <addr>] [--dry-run]"
@@ -77,6 +79,7 @@ enum RelayCommand {
         preview_routes: Vec<(String, SocketAddr)>,
         preview_state_dir: Option<PathBuf>,
         preview_backend_ip: IpAddr,
+        preview_reload_ms: u64,
         dry_run: bool,
     },
     H3Check {
@@ -287,6 +290,7 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
     let mut preview_routes: Vec<(String, SocketAddr)> = Vec::new();
     let mut preview_state_dir: Option<PathBuf> = None;
     let mut preview_backend_ip: Option<IpAddr> = None;
+    let mut preview_reload_ms: Option<u64> = None;
     let mut dry_run = false;
     let mut i = 0usize;
     while i < rest.len() {
@@ -408,6 +412,26 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
                 })?;
                 preview_backend_ip = Some(ip);
             }
+            "--preview-reload-ms" => {
+                if preview_reload_ms.is_some() {
+                    return Err(CliParseError::new("duplicate flag --preview-reload-ms"));
+                }
+                let raw = next_flag_value(rest, &mut i, "--preview-reload-ms")
+                    .map_err(CliParseError::new)?;
+                let ms = raw.parse::<u64>().map_err(|_| {
+                    CliParseError::new(format!(
+                        "invalid --preview-reload-ms '{}'",
+                        sanitize_cli_err_token(&raw)
+                    ))
+                })?;
+                if !(MIN_PREVIEW_RELOAD_INTERVAL_MS..=MAX_PREVIEW_RELOAD_INTERVAL_MS).contains(&ms)
+                {
+                    return Err(CliParseError::new(format!(
+                        "--preview-reload-ms must be in {MIN_PREVIEW_RELOAD_INTERVAL_MS}..={MAX_PREVIEW_RELOAD_INTERVAL_MS}"
+                    )));
+                }
+                preview_reload_ms = Some(ms);
+            }
             "--dry-run" => dry_run = true,
             other => {
                 return Err(CliParseError::new(format!(
@@ -416,6 +440,12 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
             }
         }
         i += 1;
+    }
+
+    if preview_reload_ms.is_some() && preview_state_dir.is_none() {
+        return Err(CliParseError::new(
+            "--preview-reload-ms requires --preview-state-dir <path>",
+        ));
     }
 
     if (!preview_routes.is_empty() || preview_state_dir.is_some() || preview_backend_ip.is_some())
@@ -432,6 +462,7 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
         preview_routes,
         preview_state_dir,
         preview_backend_ip: preview_backend_ip.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+        preview_reload_ms: preview_reload_ms.unwrap_or(DEFAULT_PREVIEW_RELOAD_INTERVAL_MS),
         dry_run,
     })
 }
@@ -650,6 +681,7 @@ async fn main() -> ExitCode {
             preview_routes,
             preview_state_dir,
             preview_backend_ip,
+            preview_reload_ms,
             dry_run,
         } => {
             let config = match config_path {
@@ -670,6 +702,10 @@ async fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
+            let static_snis: BTreeSet<String> = preview_routes
+                .iter()
+                .map(|(sni, _)| sni.to_ascii_lowercase())
+                .collect();
             if let Some(zone) = preview_zone.as_deref() {
                 for (sni, target) in &preview_routes {
                     if let Err(e) = server
@@ -687,11 +723,12 @@ async fn main() -> ExitCode {
                         .and_then(|d| i64::try_from(d.as_nanos()).ok())
                         .unwrap_or(0);
                     if let Err(e) = server
-                        .load_wildcard_preview_routes_from_state_dir(
+                        .reconcile_wildcard_preview_routes_from_state_dir(
                             dir,
                             zone,
                             preview_backend_ip,
                             now_ns,
+                            &static_snis,
                         )
                         .await
                     {
@@ -703,13 +740,23 @@ async fn main() -> ExitCode {
 
             if dry_run {
                 let route_count = server.route_count().await;
-                println!(
-                    "srx-relay serve dry-run OK: listen={} max_client_hello={} timeout_ms={} preview_routes={}",
-                    config.listen_addr,
-                    config.max_client_hello_bytes,
-                    config.handshake_timeout_ms,
-                    route_count
-                );
+                if preview_state_dir.is_some() {
+                    println!(
+                        "srx-relay serve dry-run OK: listen={} max_client_hello={} timeout_ms={} preview_routes={} reload_ms={preview_reload_ms}",
+                        config.listen_addr,
+                        config.max_client_hello_bytes,
+                        config.handshake_timeout_ms,
+                        route_count
+                    );
+                } else {
+                    println!(
+                        "srx-relay serve dry-run OK: listen={} max_client_hello={} timeout_ms={} preview_routes={}",
+                        config.listen_addr,
+                        config.max_client_hello_bytes,
+                        config.handshake_timeout_ms,
+                        route_count
+                    );
+                }
                 return ExitCode::SUCCESS;
             }
             let listener = match TcpListener::bind(&config.listen_addr).await {
@@ -719,7 +766,28 @@ async fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            match server.serve(listener).await {
+            let reload_guard = match (preview_state_dir, preview_zone) {
+                (Some(dir), Some(zone)) => {
+                    let shutdown = Arc::new(Notify::new());
+                    let handle = server.spawn_preview_state_reloader(
+                        dir,
+                        zone,
+                        preview_backend_ip,
+                        static_snis,
+                        Duration::from_millis(preview_reload_ms),
+                        Arc::clone(&shutdown),
+                    );
+                    Some((shutdown, handle))
+                }
+                _ => None,
+            };
+            let res = server.serve(listener).await;
+            if let Some((shutdown, handle)) = reload_guard {
+                shutdown.notify_one();
+                handle.abort();
+                let _ = handle.await;
+            }
+            match res {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("error: {e}");

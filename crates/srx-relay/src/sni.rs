@@ -2,15 +2,15 @@
 
 use crate::{MAX_ALLOWED_CLIENT_HELLO_BYTES, RelayConfig, RelayError};
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::net::{IpAddr, SocketAddr};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{RwLock, Semaphore};
+use tokio::sync::{Notify, RwLock, Semaphore};
 
 /// Filename produced by `srx-remote` holding redacted `FF-003` forward leases.
 pub const PREVIEW_LEASES_STATE_FILE: &str = "ff003-forwards.json";
@@ -18,8 +18,23 @@ pub const PREVIEW_LEASES_STATE_FILE: &str = "ff003-forwards.json";
 pub const MAX_PREVIEW_LEASES_STATE_BYTES: usize = 256 * 1024;
 /// Maximum number of leases accepted inside [`PREVIEW_LEASES_STATE_FILE`].
 pub const MAX_LOADED_PREVIEW_ROUTES: usize = 64;
+/// Minimum allowed hot-reload polling interval in milliseconds (`100 ms`).
+pub const MIN_PREVIEW_RELOAD_INTERVAL_MS: u64 = 100;
+/// Default hot-reload polling interval in milliseconds (`1 s`).
+pub const DEFAULT_PREVIEW_RELOAD_INTERVAL_MS: u64 = 1_000;
+/// Maximum allowed hot-reload polling interval in milliseconds (`60 s`).
+pub const MAX_PREVIEW_RELOAD_INTERVAL_MS: u64 = 60_000;
 const PREVIEW_LEASES_SCHEMA_VERSION: u32 = 1;
 const MIN_PREVIEW_FORWARD_PORT: u16 = 1024;
+
+/// Summary of one atomic `FF-003` preview-route reconciliation cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PreviewSyncStats {
+    pub active_dynamic: usize,
+    pub added: usize,
+    pub updated: usize,
+    pub removed: usize,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -661,6 +676,122 @@ impl BlindTlsRelayServer {
                 .await?;
         }
         Ok(routes.len())
+    }
+
+    /// Atomically reconciles dynamic `FF-003` routes from `state_dir/ff003-forwards.json`,
+    /// preserving all `static_snis` entries untouched and evicting revoked or expired leases.
+    pub async fn reconcile_wildcard_preview_routes_from_state_dir(
+        &self,
+        state_dir: &Path,
+        base_domain: &str,
+        backend_ip: IpAddr,
+        now_ns: i64,
+        static_snis: &BTreeSet<String>,
+    ) -> Result<PreviewSyncStats, RelayError> {
+        let loaded = load_preview_routes_from_state_dir(state_dir, base_domain, backend_ip, now_ns)?;
+        let static_lower: BTreeSet<String> = static_snis
+            .iter()
+            .map(|s| s.to_ascii_lowercase())
+            .collect();
+        let mut desired = BTreeMap::new();
+        for (sni, target) in loaded {
+            is_valid_opaque_preview_sni(&sni, base_domain)?;
+            if target.port() == 0 || is_forbidden_route_ip(target.ip()) {
+                return Err(RelayError::ConfigInvalid {
+                    detail: "SNI route target address or port is forbidden".to_owned(),
+                });
+            }
+            let key = sni.to_ascii_lowercase();
+            if static_lower.contains(&key) {
+                continue;
+            }
+            desired.insert(key, target);
+        }
+
+        let mut guard = self.routes.write().await;
+        let retained_count = guard
+            .keys()
+            .filter(|k| static_lower.contains(*k) || desired.contains_key(*k))
+            .count();
+        let new_count = desired.keys().filter(|k| !guard.contains_key(*k)).count();
+        if retained_count.saturating_add(new_count) > MAX_SNI_ROUTES {
+            return Err(RelayError::BackpressureExceeded);
+        }
+
+        let before = guard.len();
+        guard.retain(|k, _| static_lower.contains(k) || desired.contains_key(k));
+        let removed = before.saturating_sub(guard.len());
+
+        let mut added = 0usize;
+        let mut updated = 0usize;
+        for (key, target) in &desired {
+            match guard.insert(key.clone(), *target) {
+                None => added = added.saturating_add(1),
+                Some(prev) if prev != *target => updated = updated.saturating_add(1),
+                Some(_) => {}
+            }
+        }
+        Ok(PreviewSyncStats {
+            active_dynamic: desired.len(),
+            added,
+            updated,
+            removed,
+        })
+    }
+
+    /// Spawns a bounded background task that atomically reconciles `ff003-forwards.json`
+    /// until `shutdown` is notified.
+    #[must_use]
+    pub fn spawn_preview_state_reloader(
+        &self,
+        state_dir: PathBuf,
+        base_domain: String,
+        backend_ip: IpAddr,
+        static_snis: BTreeSet<String>,
+        interval: Duration,
+        shutdown: Arc<Notify>,
+    ) -> tokio::task::JoinHandle<()> {
+        let clamped = interval.clamp(
+            Duration::from_millis(MIN_PREVIEW_RELOAD_INTERVAL_MS),
+            Duration::from_millis(MAX_PREVIEW_RELOAD_INTERVAL_MS),
+        );
+        let server = self.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(clamped);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            // Consume the immediate first tick so reloads happen on interval boundaries.
+            let _ = ticker.tick().await;
+            loop {
+                tokio::select! {
+                    () = shutdown.notified() => break,
+                    _ = ticker.tick() => {
+                        let now_ns = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .ok()
+                            .and_then(|d| i64::try_from(d.as_nanos()).ok())
+                            .unwrap_or(0);
+                        if let Err(err) = server
+                            .reconcile_wildcard_preview_routes_from_state_dir(
+                                &state_dir,
+                                &base_domain,
+                                backend_ip,
+                                now_ns,
+                                &static_snis,
+                            )
+                            .await
+                        {
+                            let clean: String = err
+                                .to_string()
+                                .chars()
+                                .filter(|c| !srx_proto::is_invisible_or_control(*c))
+                                .take(200)
+                                .collect();
+                            eprintln!("warn: preview state reload skipped: {clean}");
+                        }
+                    }
+                }
+            }
+        })
     }
 
     /// Removes a previously registered SNI route.

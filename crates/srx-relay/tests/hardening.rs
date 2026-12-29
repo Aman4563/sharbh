@@ -1292,4 +1292,259 @@ fn cli_serve_dry_run_loads_preview_state_dir_leases() {
         stdout.contains("preview_routes=1"),
         "expected preview_routes=1 in stdout, got: {stdout}"
     );
+
+    // Valid --preview-reload-ms with --preview-state-dir succeeds and prints reload_ms.
+    let dir2 = std::env::temp_dir().join(format!(
+        "srx-relay-cli-ff003-rl-{}-{}",
+        std::process::id(),
+        now_ns
+    ));
+    let _ = std::fs::remove_dir_all(&dir2);
+    std::fs::create_dir_all(&dir2).unwrap_or_else(|e| panic!("mkdir2: {e}"));
+    std::fs::write(
+        dir2.join(PREVIEW_LEASES_STATE_FILE),
+        serde_json::to_vec(&sample_ff003_state_json(8080, now_ns))
+            .unwrap_or_else(|e| panic!("encode2: {e}")),
+    )
+    .unwrap_or_else(|e| panic!("write2: {e}"));
+    let ok_rl = Command::new(bin)
+        .args([
+            "serve",
+            "--preview-zone",
+            "preview.example.com",
+            "--preview-state-dir",
+            &dir2.to_string_lossy(),
+            "--preview-reload-ms",
+            "250",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn ok_rl: {e}"));
+    assert!(
+        ok_rl.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&ok_rl.stderr)
+    );
+    let ok_rl_stdout = String::from_utf8_lossy(&ok_rl.stdout);
+    assert!(
+        ok_rl_stdout.contains("reload_ms=250"),
+        "expected reload_ms=250, got: {ok_rl_stdout}"
+    );
+
+    // Out-of-range --preview-reload-ms fails closed.
+    let low_rl = Command::new(bin)
+        .args([
+            "serve",
+            "--preview-zone",
+            "preview.example.com",
+            "--preview-state-dir",
+            &dir2.to_string_lossy(),
+            "--preview-reload-ms",
+            "10",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn low_rl: {e}"));
+    assert!(!low_rl.status.success(), "expected low reload-ms to fail");
+    let _ = std::fs::remove_dir_all(&dir2);
+
+    // --preview-reload-ms without --preview-state-dir fails closed.
+    let missing_dir = Command::new(bin)
+        .args([
+            "serve",
+            "--preview-zone",
+            "preview.example.com",
+            "--preview-reload-ms",
+            "500",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn missing_dir: {e}"));
+    assert!(
+        !missing_dir.status.success(),
+        "expected reload-ms without state-dir to fail"
+    );
+}
+
+#[tokio::test]
+async fn ff003_hot_reloader_adds_routes_evicts_revoked_and_preserves_static_routes()
+-> Result<(), Box<dyn std::error::Error>> {
+    use srx_relay::{PREVIEW_LEASES_STATE_FILE, build_test_client_hello};
+    use std::collections::BTreeSet;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::Notify;
+
+    let static_sni = "f-aaaaaaaaaaaaaaaaaaaaaaaa.preview.example.com";
+    let dynamic_sni = "f-0123456789abcdef01234567.preview.example.com";
+
+    // Echo backend 1 for static route.
+    let b1 = TcpListener::bind("127.0.0.1:0").await?;
+    let b1_port = b1.local_addr()?.port();
+    let b1_task = tokio::spawn(async move {
+        let (mut sock, _) = b1.accept().await?;
+        let mut buf = [0u8; 4096];
+        let n = sock.read(&mut buf).await?;
+        sock.write_all(&buf[..n]).await?;
+        Ok::<(), std::io::Error>(())
+    });
+
+    // Echo backend 2 for dynamically reloaded route.
+    let b2 = TcpListener::bind("127.0.0.1:0").await?;
+    let b2_port = b2.local_addr()?.port();
+    let b2_task = tokio::spawn(async move {
+        let (mut sock, _) = b2.accept().await?;
+        let mut buf = [0u8; 4096];
+        let n = sock.read(&mut buf).await?;
+        sock.write_all(&buf[..n]).await?;
+        Ok::<(), std::io::Error>(())
+    });
+
+    let now_ns = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos())
+        .unwrap_or(1_700_000_000_000_000_000);
+    let dir = std::env::temp_dir().join(format!(
+        "srx-relay-hot-{}-{}",
+        std::process::id(),
+        now_ns
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+
+    let server = BlindTlsRelayServer::new(RelayConfig::default())?;
+    server
+        .register_wildcard_preview_route(
+            static_sni,
+            "preview.example.com",
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), b1_port),
+        )
+        .await?;
+    let mut static_snis = BTreeSet::new();
+    static_snis.insert(static_sni.to_owned());
+
+    let shutdown = Arc::new(Notify::new());
+    let reloader = server.spawn_preview_state_reloader(
+        dir.clone(),
+        "preview.example.com".to_owned(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        static_snis,
+        Duration::from_millis(100),
+        Arc::clone(&shutdown),
+    );
+
+    // 1. Dynamic SNI is not routable before file exists.
+    let relay_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let relay_addr = relay_listener.local_addr()?;
+    let dyn_hello = build_test_client_hello(dynamic_sni);
+    {
+        let srv = server.clone();
+        let l_accept = tokio::spawn(async move {
+            let (inbound, _) = relay_listener
+                .accept()
+                .await
+                .map_err(|e| RelayError::Io(e.to_string()))?;
+            srv.handle_stream(inbound).await
+        });
+        let mut c = TcpStream::connect(relay_addr).await?;
+        c.write_all(&dyn_hello).await?;
+        c.shutdown().await?;
+        assert!(l_accept.await?.is_err(), "unknown dynamic SNI must fail");
+    }
+
+    // 2. Write active lease file and wait for hot-reloader to add it.
+    let state_path = dir.join(PREVIEW_LEASES_STATE_FILE);
+    std::fs::write(
+        &state_path,
+        serde_json::to_vec(&sample_ff003_state_json(b2_port, now_ns))?,
+    )?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline && server.route_count().await < 2 {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(server.route_count().await, 2, "reloader did not add lease");
+
+    // Verify dynamic route forwards live to backend 2.
+    let relay_listener2 = TcpListener::bind("127.0.0.1:0").await?;
+    let relay_addr2 = relay_listener2.local_addr()?;
+    {
+        let srv = server.clone();
+        let t = tokio::spawn(async move {
+            let (inbound, _) = relay_listener2
+                .accept()
+                .await
+                .map_err(|e| RelayError::Io(e.to_string()))?;
+            srv.handle_stream(inbound).await
+        });
+        let mut msg = dyn_hello.clone();
+        msg.extend_from_slice(b"hot-reload-ok");
+        let mut c = TcpStream::connect(relay_addr2).await?;
+        c.write_all(&msg).await?;
+        c.shutdown().await?;
+        let mut echoed = Vec::new();
+        c.read_to_end(&mut echoed).await?;
+        assert_eq!(echoed, msg);
+        t.await??;
+        b2_task.await??;
+    }
+
+    // 3. Write empty lease set (revoke) and confirm eviction while static route remains live.
+    std::fs::write(
+        &state_path,
+        serde_json::to_vec(&serde_json::json!({ "schema_version": 1, "leases": {} }))?,
+    )?;
+    let deadline2 = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline2 && server.route_count().await > 1 {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(
+        server.route_count().await,
+        1,
+        "reloader did not evict revoked lease"
+    );
+
+    let relay_listener3 = TcpListener::bind("127.0.0.1:0").await?;
+    let relay_addr3 = relay_listener3.local_addr()?;
+    {
+        let srv = server.clone();
+        let t = tokio::spawn(async move {
+            let (inbound, _) = relay_listener3
+                .accept()
+                .await
+                .map_err(|e| RelayError::Io(e.to_string()))?;
+            srv.handle_stream(inbound).await
+        });
+        let mut c = TcpStream::connect(relay_addr3).await?;
+        c.write_all(&dyn_hello).await?;
+        c.shutdown().await?;
+        assert!(t.await?.is_err(), "revoked dynamic SNI must fail");
+    }
+
+    let relay_listener4 = TcpListener::bind("127.0.0.1:0").await?;
+    let relay_addr4 = relay_listener4.local_addr()?;
+    {
+        let srv = server.clone();
+        let t = tokio::spawn(async move {
+            let (inbound, _) = relay_listener4
+                .accept()
+                .await
+                .map_err(|e| RelayError::Io(e.to_string()))?;
+            srv.handle_stream(inbound).await
+        });
+        let mut msg = build_test_client_hello(static_sni);
+        msg.extend_from_slice(b"static-still-live");
+        let mut c = TcpStream::connect(relay_addr4).await?;
+        c.write_all(&msg).await?;
+        c.shutdown().await?;
+        let mut echoed = Vec::new();
+        c.read_to_end(&mut echoed).await?;
+        assert_eq!(echoed, msg);
+        t.await??;
+        b1_task.await??;
+    }
+
+    // 4. Clean shutdown.
+    shutdown.notify_one();
+    reloader.await?;
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
 }
