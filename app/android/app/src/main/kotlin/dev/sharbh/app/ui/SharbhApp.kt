@@ -919,11 +919,83 @@ private fun BoardScreen(
             }
         }
         item { Text("Runs (${runs.size})", style = MaterialTheme.typography.titleLarge) }
+        if (!client.tvKiosk) {
+            item {
+                var newRunName by remember { mutableStateOf("") }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = newRunName,
+                            onValueChange = { newRunName = it },
+                            label = { Text("New Run Name") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Button(
+                            onClick = {
+                                val trimmed = newRunName.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        val res = runCatching { client.createRun(trimmed) }
+                                        mainHandler.post {
+                                            res
+                                                .onSuccess {
+                                                    newRunName = ""
+                                                    boardError = null
+                                                    onRefresh()
+                                                }
+                                                .onFailure { boardError = it.message ?: "Create run failed" }
+                                        }
+                                    }
+                                }
+                            },
+                        ) { Text("Start Run") }
+                    }
+                }
+            }
+        }
         items(runs) { run ->
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(run.name, style = MaterialTheme.typography.titleMedium)
                     Text("Status: ${run.status}", style = MaterialTheme.typography.bodySmall)
+                    if (!client.tvKiosk && (run.status != "stopped" || run.status != "completed")) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (run.status != "stopped") {
+                                OutlinedButton(
+                                    onClick = {
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            val res = runCatching { client.updateRun(run.id, "stopped") }
+                                            mainHandler.post {
+                                                res
+                                                    .onSuccess {
+                                                        boardError = null
+                                                        onRefresh()
+                                                    }
+                                                    .onFailure { boardError = it.message ?: "Stop run failed" }
+                                            }
+                                        }
+                                    },
+                                ) { Text("Stop") }
+                            }
+                            if (run.status != "completed") {
+                                Button(
+                                    onClick = {
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            val res = runCatching { client.updateRun(run.id, "completed") }
+                                            mainHandler.post {
+                                                res
+                                                    .onSuccess {
+                                                        boardError = null
+                                                        onRefresh()
+                                                    }
+                                                    .onFailure { boardError = it.message ?: "Complete run failed" }
+                                            }
+                                        }
+                                    },
+                                ) { Text("Complete") }
+                            }
+                        }
+                    }
                 }
             }
         }

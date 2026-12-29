@@ -364,6 +364,14 @@ pub const SLASH_COMMAND_CATALOG: &[SlashCommandSpec] = &[
         summary: "Create Orca orchestration run (--worktree, --max-depth)",
     },
     SlashCommandSpec {
+        command: "/runs",
+        summary: "List Orca orchestration runs",
+    },
+    SlashCommandSpec {
+        command: "/run-update",
+        summary: "Update Orca run status (active, stopped, completed)",
+    },
+    SlashCommandSpec {
         command: "/wt-create",
         summary: "Create Git worktree (--cow for CoW seed)",
     },
@@ -949,6 +957,8 @@ mod tests {
         for cmd in [
             "/orca",
             "/run-create",
+            "/runs",
+            "/run-update",
             "/wt-create",
             "/task-create",
             "/task-update",

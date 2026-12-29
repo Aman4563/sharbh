@@ -3940,8 +3940,9 @@ pub fn dispatch_submitted_line(
         }
         "/wt-create" | "/wt-card" | "/wt-remove" | "/pty-spawn" | "/pty-write" | "/pty-read"
         | "/pty-kill" | "/approve" | "/deny" | "/gates" | "/gate-create" | "/gate-resolve"
-        | "/orca" | "/run-create" | "/task-create" | "/task-update" | "/tasks" | "/inbox"
-        | "/inbox-send" | "/worker-start" | "/worker-done" | "/worker-list" => {
+        | "/orca" | "/run-create" | "/runs" | "/run-update" | "/task-create" | "/task-update"
+        | "/tasks" | "/inbox" | "/inbox-send" | "/worker-start" | "/worker-done"
+        | "/worker-list" => {
             if let Some(b) = bridge {
                 if let Err(e) = b.dispatch_control_slash(app, trimmed) {
                     app.push_chat_line(&format!("[srxd] {e}"));
@@ -8394,7 +8395,9 @@ fn parse_roam_inbox_respond_args(
 ) -> Result<(String, Option<srx_proto::RoamRole>, Option<String>), &'static str> {
     let mut parts = rest.split_whitespace();
     let Some(rid) = parts.next() else {
-        return Err("[roam] usage: /inbox approve|decline <id> [viewer|participant|editor|admin] [receipt_id]");
+        return Err(
+            "[roam] usage: /inbox approve|decline <id> [viewer|participant|editor|admin] [receipt_id]",
+        );
     };
     let granted_role = match parts.next() {
         Some(role_str) => match role_str.to_ascii_lowercase().as_str() {

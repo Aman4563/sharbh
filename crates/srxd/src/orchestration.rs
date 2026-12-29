@@ -1086,6 +1086,20 @@ impl OrchestrationStore {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(store_err)?;
+        let run_exists: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM runs WHERE id = ?1",
+                params![req.run_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(store_err)?;
+        if run_exists.is_none() {
+            return Err(DaemonError::BadRequest(format!(
+                "run not found: {}",
+                req.run_id
+            )));
+        }
         let mut all_completed = true;
         for dep in &req.depends_on {
             let status: Option<String> = tx
@@ -1436,6 +1450,20 @@ impl OrchestrationStore {
             created_ns: SystemClock.now_ns(),
         };
         let conn = self.conn.lock().map_err(|_| lock_err())?;
+        let run_exists: Option<i64> = conn
+            .query_row(
+                "SELECT 1 FROM runs WHERE id = ?1",
+                params![req.run_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(store_err)?;
+        if run_exists.is_none() {
+            return Err(DaemonError::BadRequest(format!(
+                "run not found: {}",
+                req.run_id
+            )));
+        }
         conn.execute(
             "INSERT INTO mailbox (id, run_id, sender, recipient, body, read, created_ns)
              VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
@@ -1520,6 +1548,36 @@ impl OrchestrationStore {
         let opts_json =
             serde_json::to_string(&rec.options).map_err(|e| DaemonError::Io(e.to_string()))?;
         let conn = self.conn.lock().map_err(|_| lock_err())?;
+        let run_exists: Option<i64> = conn
+            .query_row(
+                "SELECT 1 FROM runs WHERE id = ?1",
+                params![req.run_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(store_err)?;
+        if run_exists.is_none() {
+            return Err(DaemonError::BadRequest(format!(
+                "run not found: {}",
+                req.run_id
+            )));
+        }
+        if let Some(task_id) = req.task_id.as_deref() {
+            let task_exists: Option<i64> = conn
+                .query_row(
+                    "SELECT 1 FROM tasks WHERE id = ?1 AND run_id = ?2",
+                    params![task_id, req.run_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(store_err)?;
+            if task_exists.is_none() {
+                return Err(DaemonError::BadRequest(format!(
+                    "task {task_id} not found in run {}",
+                    req.run_id
+                )));
+            }
+        }
         conn.execute(
             "INSERT INTO gates (id, run_id, task_id, question, options_json, status, decision, resolved_by, note, created_ns, resolved_ns)
              VALUES (?1, ?2, ?3, ?4, ?5, 'open', NULL, NULL, NULL, ?6, NULL)",
@@ -4719,6 +4777,97 @@ mod tests {
                 .as_deref()
                 .unwrap_or_default()
                 .contains(secret)
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn orchestration_writes_reject_nonexistent_run_and_cross_run_gate_task() {
+        let dir = std::env::temp_dir().join(format!("srxd-orch-fk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+        let store = OrchestrationStore::open(&dir, dir.clone())
+            .unwrap_or_else(|e| panic!("open store: {e}"));
+
+        assert!(matches!(
+            store.task_create(&TaskCreateReq {
+                run_id: "missing-run-id".to_owned(),
+                title: "orphan-task".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        assert!(matches!(
+            store.mailbox_send(&MailboxSendReq {
+                run_id: "missing-run-id".to_owned(),
+                sender: "op".to_owned(),
+                recipient: "@all".to_owned(),
+                body: "hello".to_owned(),
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        assert!(matches!(
+            store.gate_create(&GateCreateReq {
+                run_id: "missing-run-id".to_owned(),
+                task_id: None,
+                question: "ship?".to_owned(),
+                options: vec!["approve".to_owned()],
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+
+        let r1 = store
+            .run_create(&RunCreateReq {
+                name: "r1".to_owned(),
+                worktree_id: None,
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("run r1: {e}"));
+        let r2 = store
+            .run_create(&RunCreateReq {
+                name: "r2".to_owned(),
+                worktree_id: None,
+                max_depth: Some(2),
+            })
+            .unwrap_or_else(|e| panic!("run r2: {e}"));
+        let t1 = store
+            .task_create(&TaskCreateReq {
+                run_id: r1.id.clone(),
+                title: "t1".to_owned(),
+                spec: String::new(),
+                depends_on: Vec::new(),
+            })
+            .unwrap_or_else(|e| panic!("task t1: {e}"));
+
+        assert!(matches!(
+            store.gate_create(&GateCreateReq {
+                run_id: r2.id.clone(),
+                task_id: Some(t1.id.clone()),
+                question: "cross-run?".to_owned(),
+                options: vec!["approve".to_owned()],
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        assert!(matches!(
+            store.gate_create(&GateCreateReq {
+                run_id: r2.id,
+                task_id: Some("missing-task".to_owned()),
+                question: "missing-task?".to_owned(),
+                options: vec!["approve".to_owned()],
+            }),
+            Err(DaemonError::BadRequest(_))
+        ));
+        assert!(
+            store
+                .gate_create(&GateCreateReq {
+                    run_id: r1.id,
+                    task_id: Some(t1.id),
+                    question: "valid?".to_owned(),
+                    options: vec!["approve".to_owned()],
+                })
+                .is_ok()
         );
 
         let _ = std::fs::remove_dir_all(&dir);

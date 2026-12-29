@@ -1707,6 +1707,14 @@ done\n",
         let run_id = extract_kv(&rc_line, "id")
             .unwrap_or_else(|| panic!("missing run id in: {rc_line}"))
             .to_owned();
+        dispatch_submitted_line(&mut app, "/runs", &ctx, Some(&work_dir), Some(&bridge));
+        let runs_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(
+            runs_line.contains(&run_id)
+                && runs_line.contains("[active]")
+                && runs_line.contains("tui-orca-run"),
+            "runs_line={runs_line}"
+        );
         dispatch_submitted_line(&mut app, "/orca", &ctx, Some(&work_dir), Some(&bridge));
         let orca_line = app.chat_lines.last().cloned().unwrap_or_default();
         assert!(orca_line.contains("runs=1"), "orca_line={orca_line}");
@@ -1854,6 +1862,23 @@ done\n",
         assert!(
             wl_line2.contains(&dispatch_id) && wl_line2.contains("[settled]"),
             "wl_line2={wl_line2}"
+        );
+
+        dispatch_submitted_line(
+            &mut app,
+            &format!("/run-update {run_id} completed"),
+            &ctx,
+            Some(&work_dir),
+            Some(&bridge),
+        );
+        let ru_line = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(ru_line.contains("status=completed"), "ru_line={ru_line}");
+
+        dispatch_submitted_line(&mut app, "/runs", &ctx, Some(&work_dir), Some(&bridge));
+        let runs_line2 = app.chat_lines.last().cloned().unwrap_or_default();
+        assert!(
+            runs_line2.contains(&run_id) && runs_line2.contains("[completed]"),
+            "runs_line2={runs_line2}"
         );
 
         // 8. Passive orca.yaml preview.

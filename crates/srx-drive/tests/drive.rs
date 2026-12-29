@@ -1862,8 +1862,15 @@ fn orca_parity_six_surface_and_fail_closed_gate() {
     assert_eq!(parsed_rc.worktree_id.as_deref(), Some("wt-1"));
     assert_eq!(parsed_rc.max_depth, Some(3));
     assert!(srx_tui::daemon::parse_run_create_slash_args("").is_err());
+    let parsed_ru = srx_tui::daemon::parse_run_update_slash_args("r-1 completed")
+        .unwrap_or_else(|e| panic!("parse_run_update_slash_args: {e}"));
+    assert_eq!(parsed_ru.run_id, "r-1");
+    assert_eq!(parsed_ru.status, "completed");
+    assert!(srx_tui::daemon::parse_run_update_slash_args("r-1 bogus").is_err());
     for cmd in [
         "/run-create",
+        "/runs",
+        "/run-update",
         "/task-update",
         "/worker-start",
         "/worker-list",

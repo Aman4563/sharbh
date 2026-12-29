@@ -1281,4 +1281,44 @@ class GatewayAndThemeTest {
         assertEquals("pending", inbox.status)
         assertNull(inbox.resolvedNs)
     }
+
+    @Test
+    fun orcaDispatchRecordDecodingAndKioskGuards() {
+        val active = DispatchRecord.fromJson(
+            JSONObject(
+                """{"dispatch_id":"disp-1","run_id":"run-1","task_id":"task-1","worktree_id":"wt-1","session_id":"sess-1","agent":"claude","depth":1,"status":"dispatched","summary":"running","created_ns":100,"settled_ns":null}""",
+            ),
+        )
+        assertEquals("disp-1", active.dispatchId)
+        assertEquals("run-1", active.runId)
+        assertEquals("task-1", active.taskId)
+        assertEquals("wt-1", active.worktreeId)
+        assertEquals("sess-1", active.sessionId)
+        assertEquals("claude", active.agent)
+        assertEquals(1, active.depth)
+        assertEquals("dispatched", active.status)
+        assertEquals("running", active.summary)
+        assertEquals(100L, active.createdNs)
+        assertNull(active.settledNs)
+
+        val settled = DispatchRecord.fromJson(
+            JSONObject(
+                """{"dispatch_id":"disp-2","run_id":"run-1","task_id":"task-2","agent":"codex","status":"settled","created_ns":200,"settled_ns":300}""",
+            ),
+        )
+        assertNull(settled.worktreeId)
+        assertNull(settled.sessionId)
+        assertNull(settled.summary)
+        assertEquals(300L, settled.settledNs)
+
+        val kiosk = GatewayClient(baseUrl = "http://127.0.0.1:7840", token = "tok", tvKiosk = true)
+        assertThrows(IllegalStateException::class.java) { kiosk.createRun("r1") }
+        assertThrows(IllegalStateException::class.java) { kiosk.updateRun("r1", "stopped") }
+        assertThrows(IllegalStateException::class.java) { kiosk.createTask("r1", "t1") }
+        assertThrows(IllegalStateException::class.java) { kiosk.updateTask("t1", "blocked") }
+        assertThrows(IllegalStateException::class.java) { kiosk.startWorker("r1", "t1", "claude") }
+        assertThrows(IllegalStateException::class.java) { kiosk.finishWorker("t1", "d1", "completed", "ok") }
+        assertThrows(IllegalStateException::class.java) { kiosk.sendInbox("r1", "android", "@all", "hi") }
+        assertThrows(IllegalStateException::class.java) { kiosk.createGate("r1", "ship?", listOf("approve")) }
+    }
 }

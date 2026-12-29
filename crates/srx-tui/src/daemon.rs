@@ -4426,6 +4426,33 @@ impl DaemonBridge {
                 app.push_chat_line(&summary);
                 Ok(summary)
             }
+            "/runs" => {
+                let runs = self.list_runs()?;
+                let preview = runs
+                    .iter()
+                    .take(10)
+                    .map(|r| format!("{} [{}] {}", r.id, r.status, r.name))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                let body = if preview.is_empty() {
+                    "empty".to_owned()
+                } else {
+                    preview
+                };
+                let summary = app.scrub_text(&format!("[srxd] runs count={}: {body}", runs.len()));
+                app.push_chat_line(&summary);
+                Ok(summary)
+            }
+            "/run-update" => {
+                let req = parse_run_update_slash_args(rest)?;
+                let rec = self.update_run(&req)?;
+                let summary = app.scrub_text(&format!(
+                    "[srxd] run updated id={} name={} status={}",
+                    rec.id, rec.name, rec.status
+                ));
+                app.push_chat_line(&summary);
+                Ok(summary)
+            }
             "/inbox" => {
                 let req = parse_inbox_check_slash_args(rest)?;
                 let msgs = self.check_mailbox(&req)?;
@@ -4630,7 +4657,7 @@ impl DaemonBridge {
                 Ok(summary)
             }
             _ => Err(
-                "usage: /wt-create, /wt-card, /wt-remove, /pty-spawn, /pty-write, /pty-read, /pty-kill, /approve, /deny, /gates, /gate-create, /gate-resolve, /orca, /run-create, /task-create, /task-update, /tasks, /inbox, /inbox-send, /worker-start, /worker-done, or /worker-list"
+                "usage: /wt-create, /wt-card, /wt-remove, /pty-spawn, /pty-write, /pty-read, /pty-kill, /approve, /deny, /gates, /gate-create, /gate-resolve, /orca, /run-create, /runs, /run-update, /task-create, /task-update, /tasks, /inbox, /inbox-send, /worker-start, /worker-done, or /worker-list"
                     .to_owned(),
             ),
         }
@@ -5505,6 +5532,29 @@ pub fn parse_run_create_slash_args(rest: &str) -> Result<RunCreateReq, String> {
     })
 }
 
+/// Parses `/run-update <run_id> <active|stopped|completed>`.
+pub fn parse_run_update_slash_args(rest: &str) -> Result<RunUpdateReq, String> {
+    let usage = "usage: /run-update <run_id> <active|stopped|completed>";
+    if rest.chars().any(srx_proto::is_invisible_or_control) {
+        return Err(format!("invalid run-update arguments — {usage}"));
+    }
+    let tokens: Vec<&str> = rest.split_whitespace().collect();
+    if tokens.len() != 2 {
+        return Err(usage.to_owned());
+    }
+    validate_orca_id_token(tokens[0], "run_id", false)?;
+    let status = match tokens[1].to_ascii_lowercase().as_str() {
+        "active" => "active",
+        "stopped" => "stopped",
+        "completed" => "completed",
+        _ => return Err(format!("unknown run status — {usage}")),
+    };
+    Ok(RunUpdateReq {
+        run_id: tokens[0].to_owned(),
+        status: status.to_owned(),
+    })
+}
+
 /// Parses `/inbox <run_id> <recipient> [--mark-read]`.
 pub fn parse_inbox_check_slash_args(rest: &str) -> Result<MailboxCheckReq, String> {
     let usage = "usage: /inbox <run_id> <recipient> [--mark-read]";
@@ -5915,6 +5965,27 @@ mod approval_binding_tests {
         assert!(parse_run_create_slash_args("demo --max-depth abc").is_err());
         assert!(parse_run_create_slash_args("demo --bogus").is_err());
         assert!(parse_run_create_slash_args("demo extra").is_err());
+    }
+
+    #[test]
+    fn parse_run_update_handles_all_statuses_and_rejects_invalid() {
+        for (raw, expected) in [
+            ("active", "active"),
+            ("stopped", "stopped"),
+            ("completed", "completed"),
+            ("COMPLETED", "completed"),
+        ] {
+            let req = parse_run_update_slash_args(&format!("r-1 {raw}"))
+                .unwrap_or_else(|e| panic!("status {raw}: {e}"));
+            assert_eq!(req.run_id, "r-1");
+            assert_eq!(req.status, expected);
+        }
+        assert!(parse_run_update_slash_args("").is_err());
+        assert!(parse_run_update_slash_args("r-1").is_err());
+        assert!(parse_run_update_slash_args("r-1 active extra").is_err());
+        assert!(parse_run_update_slash_args("r-1 bogus").is_err());
+        assert!(parse_run_update_slash_args("../r-1 active").is_err());
+        assert!(parse_run_update_slash_args("-r-1 active").is_err());
     }
 
     #[test]
