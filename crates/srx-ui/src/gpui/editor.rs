@@ -599,6 +599,10 @@ impl SharbhDesktopView {
             srx_editor::CaseTransform::Lower => "Converted to lowercase.".to_owned(),
             srx_editor::CaseTransform::Title => "Converted to Title Case.".to_owned(),
             srx_editor::CaseTransform::Swap => "Swapped case.".to_owned(),
+            srx_editor::CaseTransform::Snake => "Converted to snake_case.".to_owned(),
+            srx_editor::CaseTransform::Camel => "Converted to camelCase.".to_owned(),
+            srx_editor::CaseTransform::Pascal => "Converted to PascalCase.".to_owned(),
+            srx_editor::CaseTransform::Kebab => "Converted to kebab-case.".to_owned(),
         };
         Ok(())
     }
@@ -650,6 +654,7 @@ impl SharbhDesktopView {
             }
             srx_editor::LinePermuteOp::Reverse => "Reversed lines.".to_owned(),
             srx_editor::LinePermuteOp::Unique => "Removed duplicate lines.".to_owned(),
+            srx_editor::LinePermuteOp::RemoveEmpty => "Removed empty lines.".to_owned(),
         };
         Ok(())
     }
@@ -1229,6 +1234,62 @@ impl SharbhDesktopView {
                 let _ = self.select_tab_by_index(0)?;
                 Ok(true)
             }
+            "editor.set_mark" => {
+                let _ = self.set_mark();
+                Ok(true)
+            }
+            "editor.select_to_mark" => {
+                let _ = self.select_to_mark();
+                Ok(true)
+            }
+            "editor.delete_to_mark" => {
+                let _ = self.delete_to_mark()?;
+                Ok(true)
+            }
+            "editor.swap_with_mark" => {
+                let _ = self.swap_with_mark();
+                Ok(true)
+            }
+            "editor.clear_mark" => {
+                let _ = self.clear_mark();
+                Ok(true)
+            }
+            "editor.paste_and_indent" => {
+                self.paste_and_indent_editor_clipboard(None)?;
+                Ok(true)
+            }
+            "editor.close_tag" => {
+                let _ = self.close_tag()?;
+                Ok(true)
+            }
+            "editor.expand_selection_to_tag" => {
+                let _ = self.expand_selection_to_tag()?;
+                Ok(true)
+            }
+            "editor.snake_case" => {
+                self.transform_case(srx_editor::CaseTransform::Snake)?;
+                Ok(true)
+            }
+            "editor.camel_case" => {
+                self.transform_case(srx_editor::CaseTransform::Camel)?;
+                Ok(true)
+            }
+            "editor.pascal_case" => {
+                self.transform_case(srx_editor::CaseTransform::Pascal)?;
+                Ok(true)
+            }
+            "editor.kebab_case" => {
+                self.transform_case(srx_editor::CaseTransform::Kebab)?;
+                Ok(true)
+            }
+            "editor.remove_empty_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::RemoveEmpty)?;
+                Ok(true)
+            }
+            "editor.close_tabs_to_left" => {
+                let _ = self.close_tabs_to_left();
+                Ok(true)
+            }
             _ => Ok(false),
         }
     }
@@ -1252,8 +1313,9 @@ impl SharbhDesktopView {
                 Some(sb..eb)
             })
             .unwrap_or_else(|| srx_editor::ByteOffset(0)..doc.buffer.len_bytes());
+        let indent_unit = doc.indentation.indent_unit();
         let edits = match op {
-            "reindent" => srx_editor::reindent_edits(&doc.buffer, range, "    "),
+            "reindent" => srx_editor::reindent_edits(&doc.buffer, range, &indent_unit),
             "wrap_paragraph" => srx_editor::wrap_paragraph_edits(&doc.buffer, range, 80),
             "permute_lines" => srx_editor::permute_lines_edits(
                 &doc.buffer,
@@ -3599,6 +3661,162 @@ impl SharbhDesktopView {
         self.workspace.sync_active_doc_into_map();
         self.refresh_active_code_lenses();
         self.status_message = "Inserted sequential numbers.".to_owned();
+        Ok(changed)
+    }
+
+    /// Captures all active caret positions as Sublime marks (`Primary+K Space`).
+    pub fn set_mark(&mut self) -> usize {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return 0;
+        };
+        let count = doc.set_mark();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = format!("Set mark ({count} cursor(s)).");
+        count
+    }
+
+    /// Extends selections to stored Sublime marks (`Primary+K Primary+A`).
+    pub fn select_to_mark(&mut self) -> bool {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return false;
+        };
+        let changed = doc.select_to_mark();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if changed {
+            "Selected to mark.".to_owned()
+        } else {
+            "No mark set.".to_owned()
+        };
+        changed
+    }
+
+    /// Swaps active carets with stored Sublime marks (`Primary+K Primary+X`).
+    pub fn swap_with_mark(&mut self) -> bool {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return false;
+        };
+        let changed = doc.swap_with_mark();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if changed {
+            "Swapped cursor with mark.".to_owned()
+        } else {
+            "No mark set.".to_owned()
+        };
+        changed
+    }
+
+    /// Deletes from each caret to its paired Sublime mark.
+    pub fn delete_to_mark(&mut self) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let c = doc.delete_to_mark(kiosk)?;
+            if c {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            c
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if changed {
+            "Deleted to mark.".to_owned()
+        } else {
+            "No mark range to delete.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Clears all stored Sublime marks (`Primary+K Primary+G`).
+    pub fn clear_mark(&mut self) -> bool {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return false;
+        };
+        let cleared = doc.clear_mark();
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if cleared {
+            "Cleared mark.".to_owned()
+        } else {
+            "No mark to clear.".to_owned()
+        };
+        cleared
+    }
+
+    /// Pastes text across cursors while matching the target line indentation (`Primary+Shift+V`).
+    pub fn paste_and_indent_editor_clipboard(
+        &mut self,
+        external_text: Option<&str>,
+    ) -> Result<(), SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let raw = match external_text {
+            Some(text) => text.to_owned(),
+            None => match self.editor_clipboard.as_ref() {
+                Some(p) => p.text.clone(),
+                None => return Ok(()),
+            },
+        };
+        let matcher = srx_policy::LinearSecretMatcher::default();
+        if let srx_policy::ScrubStatus::SecretFound { .. } =
+            srx_policy::SecretMatcher::scan(&matcher, raw.as_bytes())
+        {
+            return Err(SurfaceError::Platform(
+                "Paste blocked: secret token detected.".to_owned(),
+            ));
+        }
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(());
+        };
+        doc.paste_and_indent_at_cursors(&raw, kiosk)?;
+        let _ = self.zed_collab.on_local_edit();
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = "Pasted and indented.".to_owned();
+        Ok(())
+    }
+
+    /// Inserts the closing HTML/XML/JSX tag matching the innermost unclosed tag (`Alt+.`).
+    pub fn close_tag(&mut self) -> Result<bool, SurfaceError> {
+        let kiosk = self.shell.is_kiosk_tv();
+        if kiosk {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        let changed = if let Some(doc) = self.workspace.active_doc.as_mut() {
+            let c = doc.close_tag(kiosk)?;
+            if c {
+                let _ = self.zed_collab.on_local_edit();
+            }
+            c
+        } else {
+            false
+        };
+        self.workspace.sync_active_doc_into_map();
+        self.refresh_active_code_lenses();
+        self.status_message = if changed {
+            "Closed tag.".to_owned()
+        } else {
+            "No unclosed tag found.".to_owned()
+        };
+        Ok(changed)
+    }
+
+    /// Expands selections progressively across enclosing HTML/XML/JSX tags (`Primary+Shift+A`).
+    pub fn expand_selection_to_tag(&mut self) -> Result<bool, SurfaceError> {
+        let Some(doc) = self.workspace.active_doc.as_mut() else {
+            return Ok(false);
+        };
+        let changed = doc.expand_selection_to_tag()?;
+        self.workspace.sync_active_doc_into_map();
+        self.status_message = if changed {
+            "Expanded selection to tag.".to_owned()
+        } else {
+            "No enclosing tag found.".to_owned()
+        };
         Ok(changed)
     }
 }

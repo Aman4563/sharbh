@@ -1165,6 +1165,85 @@ impl WebEditorIsland {
         Ok(true)
     }
 
+    /// Captures all active caret offsets as Sublime marks.
+    pub fn set_mark(&mut self) -> usize {
+        self.session.marks = self.session.cursors.capture_marks();
+        self.session.marks.len()
+    }
+
+    /// Extends each selection anchor to its paired Sublime mark.
+    pub fn select_to_mark(&mut self) -> bool {
+        self.session
+            .cursors
+            .select_to_marks(&self.session.buffer, &self.session.marks)
+    }
+
+    /// Swaps each caret with its paired Sublime mark.
+    pub fn swap_with_mark(&mut self) -> bool {
+        self.session
+            .cursors
+            .swap_with_marks(&self.session.buffer, &mut self.session.marks)
+    }
+
+    /// Deletes from each caret to its paired Sublime mark and clears marks.
+    pub fn delete_to_mark(&mut self) -> Result<bool, WebError> {
+        let Some((edits, after)) = self
+            .session
+            .cursors
+            .build_delete_to_marks_edits(&self.session.buffer, &self.session.marks)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        self.session.marks.clear();
+        self.apply_cursor_edits("editor.delete_to_mark", edits, after, false)?;
+        Ok(true)
+    }
+
+    /// Clears all stored Sublime marks.
+    pub fn clear_mark(&mut self) -> bool {
+        let had = !self.session.marks.is_empty();
+        self.session.marks.clear();
+        had
+    }
+
+    /// Pastes `text` across active cursors while matching target line indentation.
+    pub fn paste_and_indent_text(&mut self, text: &str) -> Result<(), WebError> {
+        if text.chars().any(srx_proto::is_bidi_override) {
+            return Err(WebError::BadRequest(
+                "BiDi override character rejected in paste input".to_owned(),
+            ));
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_paste_and_indent_edits(&self.session.buffer, text)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?;
+        self.apply_cursor_edits("editor.paste_and_indent", edits, after, false)
+    }
+
+    /// Inserts the closing HTML/XML/JSX tag matching the innermost unclosed open tag.
+    pub fn close_tag(&mut self) -> Result<bool, WebError> {
+        let Some((edits, after)) = self
+            .session
+            .cursors
+            .build_close_tag_edits(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        self.apply_cursor_edits("editor.close_tag", edits, after, false)?;
+        Ok(true)
+    }
+
+    /// Expands each selection progressively across enclosing HTML/XML/JSX tags.
+    pub fn expand_selection_to_tag(&mut self) -> Result<bool, WebError> {
+        self.session
+            .cursors
+            .expand_selection_to_tag(&self.session.buffer)
+            .map_err(|e| WebError::BadRequest(e.to_string()))
+    }
+
     /// Undoes the active transaction.
     pub fn undo(&mut self) -> Result<bool, WebError> {
         let changed = self
@@ -1986,6 +2065,48 @@ mod issue_1291_tests {
         set_cursors(&mut seq, vec![sel(0, 0), sel(2, 2), sel(4, 4)]);
         assert!(seq.insert_sequence(1, 1)?);
         assert_eq!(seq.text(), "1a\n2b\n3c\n");
+        Ok(())
+    }
+
+    #[test]
+    fn wave5r_web_editor_island_marks_paste_indent_tags_cases_and_remove_empty()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut marks = WebEditorIsland::open_text("m.rs", "hello world");
+        set_cursors(&mut marks, vec![sel(2, 2)]);
+        assert_eq!(marks.set_mark(), 1);
+        set_cursors(&mut marks, vec![sel(7, 7)]);
+        assert!(marks.select_to_mark());
+        assert_eq!(anchors_and_heads(&marks), vec![(2, 7)]);
+        assert!(marks.swap_with_mark());
+        assert_eq!(anchors_and_heads(&marks), vec![(2, 2)]);
+        assert!(marks.delete_to_mark()?);
+        assert_eq!(marks.text(), "heorld");
+        marks.set_mark();
+        assert!(marks.clear_mark());
+
+        let mut pi = WebEditorIsland::open_text("p.rs", "{\n    \n}");
+        set_cursors(&mut pi, vec![sel(6, 6)]);
+        pi.paste_and_indent_text("  a\n    b")?;
+        assert_eq!(pi.text(), "{\n    a\n      b\n}");
+
+        let mut tags = WebEditorIsland::open_text("t.html", "<div><p>hi</p></div>");
+        set_cursors(&mut tags, vec![sel(9, 9)]);
+        assert!(tags.expand_selection_to_tag()?);
+        assert_eq!(anchors_and_heads(&tags), vec![(8, 10)]);
+        assert!(tags.expand_selection_to_tag()?);
+        assert_eq!(anchors_and_heads(&tags), vec![(5, 14)]);
+
+        let mut close = WebEditorIsland::open_text("c.html", "<section><br>");
+        set_cursors(&mut close, vec![sel(13, 13)]);
+        assert!(close.close_tag()?);
+        assert_eq!(close.text(), "<section><br></section>");
+
+        let mut cases = WebEditorIsland::open_text("k.rs", "HTTPServer\n   \n\nend\n");
+        set_cursors(&mut cases, vec![sel(0, 10)]);
+        cases.transform_case(CaseTransform::Kebab)?;
+        assert!(cases.text().starts_with("http-server\n"));
+        cases.sort_lines(LinePermuteOp::RemoveEmpty)?;
+        assert_eq!(cases.text(), "http-server\nend\n");
         Ok(())
     }
 }

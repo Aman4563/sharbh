@@ -1986,6 +1986,118 @@ impl EditorDocument {
         Ok(true)
     }
 
+    /// Captures the head offset of every normalized cursor as Sublime marks.
+    pub fn set_mark(&mut self) -> usize {
+        self.sync_single_caret_if_line_col_moved();
+        self.session.marks = self.cursors.capture_marks();
+        self.session.marks.len()
+    }
+
+    /// Extends each selection anchor to its paired mark.
+    pub fn select_to_mark(&mut self) -> bool {
+        self.sync_single_caret_if_line_col_moved();
+        let changed = self
+            .cursors
+            .select_to_marks(&self.buffer, &self.session.marks);
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        changed
+    }
+
+    /// Swaps each caret with its paired mark position.
+    pub fn swap_with_mark(&mut self) -> bool {
+        self.sync_single_caret_if_line_col_moved();
+        let changed = self
+            .cursors
+            .swap_with_marks(&self.buffer, &mut self.session.marks);
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        changed
+    }
+
+    /// Deletes from each caret to its paired mark and clears marks.
+    pub fn delete_to_mark(&mut self, kiosk_tv: bool) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let Some((edits, after)) = self
+            .cursors
+            .build_delete_to_marks_edits(&self.buffer, &self.session.marks)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        self.session.marks.clear();
+        self.apply_cursor_edit_batch("editor.delete_to_mark", edits, after)?;
+        Ok(true)
+    }
+
+    /// Clears all stored Sublime marks and returns whether any existed.
+    pub fn clear_mark(&mut self) -> bool {
+        let had = !self.session.marks.is_empty();
+        self.session.marks.clear();
+        had
+    }
+
+    /// Pastes text at all cursors while re-indenting multi-line content to the target line.
+    pub fn paste_and_indent_at_cursors(
+        &mut self,
+        clipboard: &str,
+        kiosk_tv: bool,
+    ) -> Result<(), SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        if clipboard.chars().any(is_bidi_override) {
+            return Err(SurfaceError::Platform(
+                "BiDi override character rejected in paste input".to_owned(),
+            ));
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let (edits, after) = self
+            .cursors
+            .build_paste_and_indent_edits(&self.buffer, clipboard)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        self.apply_cursor_edit_batch("editor.paste_and_indent", edits, after)
+    }
+
+    /// Inserts the closing HTML/XML/JSX tag matching the innermost unclosed open tag.
+    pub fn close_tag(&mut self, kiosk_tv: bool) -> Result<bool, SurfaceError> {
+        if kiosk_tv {
+            return Err(SurfaceError::TvKioskReadOnly);
+        }
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let Some((edits, after)) = self
+            .cursors
+            .build_close_tag_edits(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        self.apply_cursor_edit_batch("editor.close_tag", edits, after)?;
+        Ok(true)
+    }
+
+    /// Expands each selection progressively from inner tag content to the enclosing tag pair.
+    pub fn expand_selection_to_tag(&mut self) -> Result<bool, SurfaceError> {
+        self.sync_single_caret_if_line_col_moved();
+        self.push_soft_undo();
+        let changed = self
+            .cursors
+            .expand_selection_to_tag(&self.buffer)
+            .map_err(|e| SurfaceError::Platform(e.to_string()))?;
+        if changed {
+            self.sync_cursor_line_col_from_state();
+        }
+        Ok(changed)
+    }
+
     /// Transforms case across all selections (or word under each empty caret).
     pub fn transform_case(
         &mut self,

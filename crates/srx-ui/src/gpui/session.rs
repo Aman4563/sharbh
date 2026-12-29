@@ -578,6 +578,28 @@ impl SharbhDesktopView {
         count
     }
 
+    /// Closes every open tab strictly to the left of the active tab.
+    pub fn close_tabs_to_left(&mut self) -> usize {
+        let Some(active) = self
+            .workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.rel_path.clone())
+        else {
+            return 0;
+        };
+        let Some(pos) = self.open_tabs.iter().position(|p| p == &active) else {
+            return 0;
+        };
+        let to_close: Vec<String> = self.open_tabs.iter().take(pos).cloned().collect();
+        let count = to_close.len();
+        for rel in to_close {
+            self.close_editor_tab(&rel);
+        }
+        self.status_message = format!("Closed {count} tab(s) to the left.");
+        count
+    }
+
     /// Closes every unmodified (clean) open tab while keeping dirty tabs open.
     pub fn close_unmodified_tabs(&mut self) -> usize {
         let active_dirty = self

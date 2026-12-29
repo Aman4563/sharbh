@@ -93,6 +93,14 @@ pub const CMD_SELECT_ALL_BOOKMARKS: u32 = 41;
 pub const CMD_INVERT_SELECTION: u32 = 42;
 pub const CMD_EXPAND_SELECTION_TO_PARAGRAPH: u32 = 43;
 pub const CMD_INSERT_SEQUENCE: u32 = 44;
+pub const CMD_SET_MARK: u32 = 45;
+pub const CMD_SELECT_TO_MARK: u32 = 46;
+pub const CMD_SWAP_WITH_MARK: u32 = 47;
+pub const CMD_DELETE_TO_MARK: u32 = 48;
+pub const CMD_CLEAR_MARK: u32 = 49;
+pub const CMD_PASTE_AND_INDENT: u32 = 50;
+pub const CMD_CLOSE_TAG: u32 = 51;
+pub const CMD_EXPAND_SELECTION_TO_TAG: u32 = 52;
 
 #[derive(Default)]
 struct WasmEditorHost {
@@ -1238,7 +1246,7 @@ pub extern "C" fn srx_web_editor_status_flags() -> u32 {
 pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
     use srx_editor::{CaseTransform, LineEnding, LinePermuteOp};
     with_host_rc(|host| {
-        let paste_text = if cmd_id == CMD_PASTE {
+        let paste_text = if cmd_id == CMD_PASTE || cmd_id == CMD_PASTE_AND_INDENT {
             let text = match slice_checked_utf8(&host.in_buf, 0, arg) {
                 Ok(s) => s.to_owned(),
                 Err(rc) => return rc,
@@ -1344,6 +1352,11 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     0 => CaseTransform::Upper,
                     1 => CaseTransform::Lower,
                     2 => CaseTransform::Title,
+                    3 => CaseTransform::Swap,
+                    4 => CaseTransform::Snake,
+                    5 => CaseTransform::Camel,
+                    6 => CaseTransform::Pascal,
+                    7 => CaseTransform::Kebab,
                     _ => CaseTransform::Swap,
                 };
                 island
@@ -1358,6 +1371,8 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                     1 => LinePermuteOp::SortDesc,
                     2 => LinePermuteOp::Reverse,
                     3 => LinePermuteOp::Unique,
+                    4 => LinePermuteOp::SortAscIgnoreCase,
+                    5 => LinePermuteOp::RemoveEmpty,
                     _ => LinePermuteOp::SortAscIgnoreCase,
                 };
                 island
@@ -1502,6 +1517,50 @@ pub extern "C" fn srx_web_editor_exec_command(cmd_id: u32, arg: u32) -> u32 {
                 .map_err(|e| e.to_string()),
             CMD_INSERT_SEQUENCE => island
                 .insert_sequence(i64::from(arg), 1)
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_SET_MARK => {
+                host.last_count = u32::try_from(island.set_mark()).unwrap_or(u32::MAX);
+                Ok(None)
+            }
+            CMD_SELECT_TO_MARK => {
+                host.last_count = u32::from(island.select_to_mark());
+                Ok(None)
+            }
+            CMD_SWAP_WITH_MARK => {
+                host.last_count = u32::from(island.swap_with_mark());
+                Ok(None)
+            }
+            CMD_DELETE_TO_MARK => island
+                .delete_to_mark()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_CLEAR_MARK => {
+                host.last_count = u32::from(island.clear_mark());
+                Ok(None)
+            }
+            CMD_PASTE_AND_INDENT => {
+                let txt = paste_text.unwrap_or_default();
+                island
+                    .paste_and_indent_text(&txt)
+                    .map(|()| None)
+                    .map_err(|e| e.to_string())
+            }
+            CMD_CLOSE_TAG => island
+                .close_tag()
+                .map(|b| {
+                    host.last_count = u32::from(b);
+                    None
+                })
+                .map_err(|e| e.to_string()),
+            CMD_EXPAND_SELECTION_TO_TAG => island
+                .expand_selection_to_tag()
                 .map(|b| {
                     host.last_count = u32::from(b);
                     None
@@ -2126,6 +2185,40 @@ mod tests {
         assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, 4), RC_OK);
         assert_eq!(srx_web_editor_exec_command(CMD_INVERT_SELECTION, 0), RC_OK);
         assert_eq!(srx_web_editor_exec_command(CMD_INSERT_SEQUENCE, 1), RC_OK);
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+    }
+
+    #[test]
+    fn wave5r_wasm_abi_marks_paste_indent_tags_cases_and_remove_empty() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(srx_web_editor_reset(), RC_OK);
+        let src = b"t.html<div><br>\n\nHTTPServer\n";
+        assert_eq!(wasm_abi_write_input(src), RC_OK);
+        assert_eq!(srx_web_editor_open(6, (src.len() - 6) as u32), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SET_MARK, 0), RC_OK);
+        assert_eq!(srx_web_editor_last_count(), 1);
+        assert_eq!(srx_web_editor_exec_command(CMD_SELECT_TO_MARK, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SWAP_WITH_MARK, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_CLEAR_MARK, 0), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_CLOSE_TAG, 0), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_EXPAND_SELECTION_TO_TAG, 0),
+            RC_OK
+        );
+        assert_eq!(srx_web_editor_exec_command(CMD_TRANSFORM_CASE, 4), RC_OK);
+        assert_eq!(srx_web_editor_exec_command(CMD_SORT_LINES, 5), RC_OK);
+        let snippet = b"  a\n    b";
+        assert_eq!(wasm_abi_write_input(snippet), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_PASTE_AND_INDENT, snippet.len() as u32),
+            RC_OK
+        );
+        let secret = format!("ghp_{}{}", "1234567890abcdef", "1234567890abcdef1234");
+        assert_eq!(wasm_abi_write_input(secret.as_bytes()), RC_OK);
+        assert_eq!(
+            srx_web_editor_exec_command(CMD_PASTE_AND_INDENT, secret.len() as u32),
+            RC_EDIT_FAILED
+        );
         assert_eq!(srx_web_editor_reset(), RC_OK);
     }
 }

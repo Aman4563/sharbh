@@ -337,6 +337,20 @@ impl SharbhDesktopView {
             ("Editor: Sort Lines Descending", "Sublime", "list"),
             ("Editor: Close Tabs to the Right", "Tab", "x"),
             ("Editor: Close Unmodified Tabs", "Tab", "x"),
+            ("Editor: Set Mark", "Cmd+K Space", "layers"),
+            ("Editor: Select to Mark", "Cmd+K Cmd+A", "code"),
+            ("Editor: Delete to Mark", "Sublime", "trash"),
+            ("Editor: Swap with Mark", "Cmd+K Cmd+X", "refresh"),
+            ("Editor: Clear Mark", "Cmd+K Cmd+G", "x"),
+            ("Editor: Paste and Indent", "Cmd+Shift+V", "code"),
+            ("Editor: Close Tag", "Alt+.", "code"),
+            ("Editor: Expand Selection to Tag", "Cmd+Shift+A", "code"),
+            ("Editor: Convert to snake_case", "Sublime", "code"),
+            ("Editor: Convert to camelCase", "Sublime", "code"),
+            ("Editor: Convert to PascalCase", "Sublime", "code"),
+            ("Editor: Convert to kebab-case", "Sublime", "code"),
+            ("Editor: Remove Empty Lines", "Sublime", "list"),
+            ("Editor: Close Tabs to the Left", "Tab", "x"),
             (
                 "Editor: Convert Indentation to Spaces",
                 "Sublime",
@@ -496,7 +510,11 @@ impl SharbhDesktopView {
             ("Editor: Inline Assistant Reject", "AI", "x"),
             ("Edit Prediction: Accept Next Word", "Tab", "check"),
             ("Edit Prediction: Accept Next Line", "Alt+Down", "check"),
-            ("Edit Prediction: Toggle Mode (Subtle / Eager)", "AI", "refresh"),
+            (
+                "Edit Prediction: Toggle Mode (Subtle / Eager)",
+                "AI",
+                "refresh",
+            ),
             ("Agent: Check Tool Policy", "Agent", "shield"),
             ("Agent: Append Transcript Note", "Agent", "chat"),
             ("Delta: Fork Virtual Worktree", "Delta", "fork"),
@@ -1280,6 +1298,62 @@ impl SharbhDesktopView {
             }
             "Editor: Close Unmodified Tabs" => {
                 let res = self.execute_palette_action("editor: close unmodified tabs");
+                self.apply_action_status(res);
+            }
+            "Editor: Set Mark" => {
+                let res = self.execute_palette_action("editor: set mark");
+                self.apply_action_status(res);
+            }
+            "Editor: Select to Mark" => {
+                let res = self.execute_palette_action("editor: select to mark");
+                self.apply_action_status(res);
+            }
+            "Editor: Delete to Mark" => {
+                let res = self.execute_palette_action("editor: delete to mark");
+                self.apply_action_status(res);
+            }
+            "Editor: Swap with Mark" => {
+                let res = self.execute_palette_action("editor: swap with mark");
+                self.apply_action_status(res);
+            }
+            "Editor: Clear Mark" => {
+                let res = self.execute_palette_action("editor: clear mark");
+                self.apply_action_status(res);
+            }
+            "Editor: Paste and Indent" => {
+                let res = self.execute_palette_action("editor: paste and indent");
+                self.apply_action_status(res);
+            }
+            "Editor: Close Tag" => {
+                let res = self.execute_palette_action("editor: close tag");
+                self.apply_action_status(res);
+            }
+            "Editor: Expand Selection to Tag" => {
+                let res = self.execute_palette_action("editor: expand selection to tag");
+                self.apply_action_status(res);
+            }
+            "Editor: Convert to snake_case" => {
+                let res = self.execute_palette_action("editor: snake case");
+                self.apply_action_status(res);
+            }
+            "Editor: Convert to camelCase" => {
+                let res = self.execute_palette_action("editor: camel case");
+                self.apply_action_status(res);
+            }
+            "Editor: Convert to PascalCase" => {
+                let res = self.execute_palette_action("editor: pascal case");
+                self.apply_action_status(res);
+            }
+            "Editor: Convert to kebab-case" => {
+                let res = self.execute_palette_action("editor: kebab case");
+                self.apply_action_status(res);
+            }
+            "Editor: Remove Empty Lines" => {
+                let res = self.execute_palette_action("editor: remove empty lines");
+                self.apply_action_status(res);
+            }
+            "Editor: Close Tabs to the Left" => {
+                let res = self.execute_palette_action("editor: close tabs to left");
                 self.apply_action_status(res);
             }
             "Editor: Add Cursor Above" => {
@@ -2577,6 +2651,48 @@ impl SharbhDesktopView {
             }
             "editor: close unmodified tabs" => {
                 let _ = self.close_unmodified_tabs();
+            }
+            "editor: set mark" => {
+                let _ = self.set_mark();
+            }
+            "editor: select to mark" => {
+                let _ = self.select_to_mark();
+            }
+            "editor: delete to mark" => {
+                let _ = self.delete_to_mark()?;
+            }
+            "editor: swap with mark" => {
+                let _ = self.swap_with_mark();
+            }
+            "editor: clear mark" => {
+                let _ = self.clear_mark();
+            }
+            "editor: paste and indent" => {
+                self.paste_and_indent_editor_clipboard(None)?;
+            }
+            "editor: close tag" => {
+                let _ = self.close_tag()?;
+            }
+            "editor: expand selection to tag" => {
+                let _ = self.expand_selection_to_tag()?;
+            }
+            "editor: snake case" => {
+                self.transform_case(srx_editor::CaseTransform::Snake)?;
+            }
+            "editor: camel case" => {
+                self.transform_case(srx_editor::CaseTransform::Camel)?;
+            }
+            "editor: pascal case" => {
+                self.transform_case(srx_editor::CaseTransform::Pascal)?;
+            }
+            "editor: kebab case" => {
+                self.transform_case(srx_editor::CaseTransform::Kebab)?;
+            }
+            "editor: remove empty lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::RemoveEmpty)?;
+            }
+            "editor: close tabs to left" => {
+                let _ = self.close_tabs_to_left();
             }
             "editor: use selection for replace" => {
                 let _ = self.use_selection_for_replace()?;
@@ -7127,7 +7243,14 @@ impl SharbhDesktopView {
             "Reverted Git hunk",
             false,
         );
-        self.sync_delta_record_op(&author, &rel_path, line_1based, line_1based, 0, "Reverted Git hunk");
+        self.sync_delta_record_op(
+            &author,
+            &rel_path,
+            line_1based,
+            line_1based,
+            0,
+            "Reverted Git hunk",
+        );
         self.workspace.sync_active_doc_into_map();
         self.refresh_active_code_lenses();
         self.status_message = format!("Reverted Git hunk at {rel_path}:{line_1based}.");

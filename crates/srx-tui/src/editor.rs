@@ -769,6 +769,136 @@ impl TuiEditorState {
         Ok(true)
     }
 
+    /// Captures all active caret offsets as Sublime marks.
+    pub fn set_mark(&mut self) -> usize {
+        self.session.marks = self.session.cursors.capture_marks();
+        let count = self.session.marks.len();
+        self.status_message = format!("Set mark ({count} cursor(s)).");
+        count
+    }
+
+    /// Extends each selection anchor to its paired Sublime mark.
+    pub fn select_to_mark(&mut self) -> bool {
+        let changed = self
+            .session
+            .cursors
+            .select_to_marks(&self.session.buffer, &self.session.marks);
+        self.status_message = if changed {
+            "Selected to mark.".to_owned()
+        } else {
+            "No mark set.".to_owned()
+        };
+        changed
+    }
+
+    /// Swaps each caret with its paired Sublime mark.
+    pub fn swap_with_mark(&mut self) -> bool {
+        let changed = self
+            .session
+            .cursors
+            .swap_with_marks(&self.session.buffer, &mut self.session.marks);
+        self.status_message = if changed {
+            "Swapped cursor with mark.".to_owned()
+        } else {
+            "No mark set.".to_owned()
+        };
+        changed
+    }
+
+    /// Deletes from each caret to its paired Sublime mark and clears marks.
+    pub fn delete_to_mark(&mut self) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Delete to mark blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let Some((edits, after)) = self
+            .session
+            .cursors
+            .build_delete_to_marks_edits(&self.session.buffer, &self.session.marks)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?
+        else {
+            return Ok(false);
+        };
+        self.session.marks.clear();
+        self.apply_line_op_edits("editor.delete_to_mark", edits, after)?;
+        Ok(true)
+    }
+
+    /// Clears all stored Sublime marks.
+    pub fn clear_mark(&mut self) -> bool {
+        let had = !self.session.marks.is_empty();
+        self.session.marks.clear();
+        self.status_message = if had {
+            "Cleared mark.".to_owned()
+        } else {
+            "No mark to clear.".to_owned()
+        };
+        had
+    }
+
+    /// Pastes the internal clipboard across cursors while matching target line indentation.
+    pub fn paste_and_indent_clipboard(&mut self) -> Result<(), TuiError> {
+        let Some(payload) = self.clipboard.clone() else {
+            return Ok(());
+        };
+        self.paste_and_indent_at_cursors(&payload.text)
+    }
+
+    /// Pastes `clipboard` across cursors while re-indenting multi-line content to the target line.
+    pub fn paste_and_indent_at_cursors(&mut self, clipboard: &str) -> Result<(), TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Paste blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let matcher = LinearSecretMatcher::default();
+        if let ScrubStatus::SecretFound { .. } = matcher.scan(clipboard.as_bytes()) {
+            return Err(TuiError::EditorError {
+                detail: "Paste blocked: secret token detected.".to_owned(),
+            });
+        }
+        let (edits, after) = self
+            .session
+            .cursors
+            .build_paste_and_indent_edits(&self.session.buffer, clipboard)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?;
+        self.apply_line_op_edits("editor.paste_and_indent", edits, after)
+    }
+
+    /// Inserts the closing HTML/XML/JSX tag matching the innermost unclosed open tag.
+    pub fn close_tag(&mut self) -> Result<bool, TuiError> {
+        if self.is_large_file_mode() {
+            return Err(TuiError::EditorError {
+                detail: "Close tag blocked in read-only LargeFileMode.".to_owned(),
+            });
+        }
+        let Some((edits, after)) = self
+            .session
+            .cursors
+            .build_close_tag_edits(&self.session.buffer)
+            .map_err(|e| TuiError::EditorError {
+                detail: e.to_string(),
+            })?
+        else {
+            return Ok(false);
+        };
+        self.apply_line_op_edits("editor.close_tag", edits, after)?;
+        Ok(true)
+    }
+
+    /// Expands each selection progressively across enclosing HTML/XML/JSX tags.
+    pub fn expand_selection_to_tag(&mut self) -> bool {
+        self.session
+            .cursors
+            .expand_selection_to_tag(&self.session.buffer)
+            .unwrap_or(false)
+    }
+
     /// Expands every selection to the innermost enclosing matching quote pair.
     pub fn expand_selection_to_quotes(&mut self) -> bool {
         self.session
@@ -2128,7 +2258,47 @@ impl TuiEditorState {
             "editor.sort_lines_case_insensitive" => {
                 self.sort_lines(srx_editor::LinePermuteOp::SortAscIgnoreCase)?;
             }
+            "editor.set_mark" => {
+                let _ = self.set_mark();
+            }
+            "editor.select_to_mark" => {
+                let _ = self.select_to_mark();
+            }
+            "editor.delete_to_mark" => {
+                let _ = self.delete_to_mark()?;
+            }
+            "editor.swap_with_mark" => {
+                let _ = self.swap_with_mark();
+            }
+            "editor.clear_mark" => {
+                let _ = self.clear_mark();
+            }
+            "editor.paste_and_indent" => {
+                self.paste_and_indent_clipboard()?;
+            }
+            "editor.close_tag" => {
+                let _ = self.close_tag()?;
+            }
+            "editor.expand_selection_to_tag" => {
+                let _ = self.expand_selection_to_tag();
+            }
+            "editor.snake_case" => {
+                self.transform_case(srx_editor::CaseTransform::Snake)?;
+            }
+            "editor.camel_case" => {
+                self.transform_case(srx_editor::CaseTransform::Camel)?;
+            }
+            "editor.pascal_case" => {
+                self.transform_case(srx_editor::CaseTransform::Pascal)?;
+            }
+            "editor.kebab_case" => {
+                self.transform_case(srx_editor::CaseTransform::Kebab)?;
+            }
+            "editor.remove_empty_lines" => {
+                self.sort_lines(srx_editor::LinePermuteOp::RemoveEmpty)?;
+            }
             "editor.close_tabs_to_right"
+            | "editor.close_tabs_to_left"
             | "editor.close_unmodified_tabs"
             | "editor.select_tab_1" => {
                 self.status_message = format!("Requested {cmd_id}.");
@@ -2883,6 +3053,55 @@ ensure_newline_at_eof_on_save = true
         seq.session.cursors = c;
         assert!(seq.insert_sequence(1, 1)?);
         assert_eq!(seq.text(), "1a\n2b\n3c\n");
+        Ok(())
+    }
+
+    #[test]
+    fn tui_editor_sublime_wave5r_marks_paste_indent_tags_cases_and_remove_empty()
+    -> Result<(), TuiError> {
+        let mut ed = TuiEditorState::open_text("index.html", "<div><p>hi</p></div>");
+        ed.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(9)));
+        assert!(ed.expand_selection_to_tag());
+        assert_eq!(
+            ed.session.cursors.selections[0].ordered(),
+            (CharOffset(8), CharOffset(10))
+        );
+        ed.session.buffer = srx_editor::RopeBuffer::from_str("<section><br>");
+        ed.session.cursors =
+            MultiCursorState::new(CursorSelection::caret(ed.session.buffer.len_chars()));
+        assert!(ed.close_tag()?);
+        assert_eq!(ed.text(), "<section><br></section>");
+
+        let mut marks = TuiEditorState::open_text("m.rs", "hello world");
+        marks.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(2)));
+        assert_eq!(marks.set_mark(), 1);
+        marks.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(7)));
+        assert!(marks.select_to_mark());
+        assert!(marks.swap_with_mark());
+        assert!(marks.delete_to_mark()?);
+        assert_eq!(marks.text(), "heorld");
+        marks.set_mark();
+        assert!(marks.clear_mark());
+
+        let mut pi = TuiEditorState::open_text("p.rs", "{\n    \n}");
+        pi.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(6)));
+        pi.paste_and_indent_at_cursors("  a\n    b")?;
+        assert_eq!(pi.text(), "{\n    a\n      b\n}");
+
+        let secret = format!("ghp_{}{}", "1234567890abcdef", "1234567890abcdef1234");
+        assert!(pi.paste_and_indent_at_cursors(&secret).is_err());
+
+        let mut cases = TuiEditorState::open_text("c.rs", "HTTPServer\n   \n\nend\n");
+        cases.session.cursors = MultiCursorState::new(CursorSelection {
+            anchor: CharOffset(0),
+            head: CharOffset(10),
+            preferred_col: None,
+        });
+        cases.transform_case(srx_editor::CaseTransform::Snake)?;
+        assert!(cases.text().starts_with("http_server\n"));
+        cases.session.cursors = MultiCursorState::new(CursorSelection::caret(CharOffset(0)));
+        cases.sort_lines(srx_editor::LinePermuteOp::RemoveEmpty)?;
+        assert_eq!(cases.text(), "http_server\nend\n");
         Ok(())
     }
 }

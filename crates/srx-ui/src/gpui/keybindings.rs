@@ -505,6 +505,18 @@ impl SharbhDesktopView {
                         let res = self.execute_palette_action("editor: close all tabs");
                         self.apply_action_status(res);
                     }
+                    " " | "space" => {
+                        let _ = self.set_mark();
+                    }
+                    "a" => {
+                        let _ = self.select_to_mark();
+                    }
+                    "x" => {
+                        let _ = self.swap_with_mark();
+                    }
+                    "g" => {
+                        let _ = self.clear_mark();
+                    }
                     _ => {
                         self.status_message = format!("Unknown Primary+K chord: {key}.");
                     }
@@ -1384,6 +1396,21 @@ impl SharbhDesktopView {
             }
             if mod_primary && !shift && !alt && lower_key == "v" {
                 let res = self.paste_editor_clipboard(None);
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && shift && !alt && lower_key == "v" {
+                let res = self.paste_and_indent_editor_clipboard(None);
+                self.apply_action_status(res);
+                return true;
+            }
+            if mod_primary && shift && !alt && lower_key == "a" {
+                let res = self.expand_selection_to_tag().map(|_| ());
+                self.apply_action_status(res);
+                return true;
+            }
+            if !mod_primary && alt && !shift && (lower_key == "." || lower_key == "period") {
+                let res = self.close_tag().map(|_| ());
                 self.apply_action_status(res);
                 return true;
             }

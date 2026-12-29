@@ -10106,7 +10106,10 @@ fn zed_phase31_git_quick_diff_hunk_navigation_and_revert() {
 
     // 2. Reverting hunk 1 restores only line2 and keeps line6_added intact.
     let ops_before = view.zed_delta.ops().len();
-    assert!(view.execute_palette_action("editor: revert git hunk").is_ok());
+    assert!(
+        view.execute_palette_action("editor: revert git hunk")
+            .is_ok()
+    );
     let text_after = view
         .workspace
         .active_doc
@@ -10197,12 +10200,18 @@ fn zed_phase31_prediction_default_id_mode_toggle_and_agent_panel_policy() {
         view.zed_prediction.mode,
         crate::zed_ai::EditPredictionMode::Subtle
     );
-    assert!(view.execute_palette_action("prediction: toggle mode").is_ok());
+    assert!(
+        view.execute_palette_action("prediction: toggle mode")
+            .is_ok()
+    );
     assert_eq!(
         view.zed_prediction.mode,
         crate::zed_ai::EditPredictionMode::Eager
     );
-    assert!(view.execute_palette_action("prediction: toggle mode").is_ok());
+    assert!(
+        view.execute_palette_action("prediction: toggle mode")
+            .is_ok()
+    );
     assert_eq!(
         view.zed_prediction.mode,
         crate::zed_ai::EditPredictionMode::Subtle
@@ -10276,7 +10285,10 @@ fn zed_phase31_prediction_default_id_mode_toggle_and_agent_panel_policy() {
             rule_id: "agent-unscrubbed-secret".to_owned(),
         })
     );
-    assert!(view.execute_palette_action("agent: check tool policy").is_ok());
+    assert!(
+        view.execute_palette_action("agent: check tool policy")
+            .is_ok()
+    );
     assert!(view.status_message.contains("agent-unscrubbed-secret"));
 
     // 5. TV kiosk blocks toggle mode, append note, and check tool policy.
@@ -10325,7 +10337,10 @@ fn zed_phase32_local_history_snapshot_restore_and_task_debug_launchers() {
     assert!(view.open_workspace_file("note.rs").is_ok());
 
     // 1. Initial snapshot via New buffer is deduplicated on unchanged content.
-    assert!(view.execute_palette_action("history: record snapshot").is_ok());
+    assert!(
+        view.execute_palette_action("history: record snapshot")
+            .is_ok()
+    );
     assert!(view.status_message.contains("unchanged"));
 
     // Edit buffer and record custom-labeled snapshot.
@@ -10334,7 +10349,10 @@ fn zed_phase32_local_history_snapshot_restore_and_task_debug_launchers() {
         doc.dirty = true;
     }
     view.editor_line_buf = "after-v2".to_owned();
-    assert!(view.execute_palette_action("history: record snapshot").is_ok());
+    assert!(
+        view.execute_palette_action("history: record snapshot")
+            .is_ok()
+    );
     assert!(view.editor_line_buf.is_empty());
     assert_eq!(
         view.shell
@@ -10348,7 +10366,10 @@ fn zed_phase32_local_history_snapshot_restore_and_task_debug_launchers() {
     // Restore latest different snapshot brings back v1, records Delta op, unfollows peer.
     view.zed_collab.following_peer = Some("peer-x".to_owned());
     let ops_before = view.zed_delta.ops().len();
-    assert!(view.execute_palette_action("history: restore latest").is_ok());
+    assert!(
+        view.execute_palette_action("history: restore latest")
+            .is_ok()
+    );
     let restored_text = view
         .workspace
         .active_doc
@@ -10365,12 +10386,14 @@ fn zed_phase32_local_history_snapshot_restore_and_task_debug_launchers() {
     assert!(view.restore_local_history_snapshot(9999).is_err());
 
     // 2. Per-task and per-debug config launchers enforce trust and exact label.
-    view.zed_delta.tasks.push(crate::zed_delta::UiZedTaskRecord {
-        label: "build-fast".to_owned(),
-        command: "cargo".to_owned(),
-        args: vec!["check".to_owned()],
-        requires_trust: true,
-    });
+    view.zed_delta
+        .tasks
+        .push(crate::zed_delta::UiZedTaskRecord {
+            label: "build-fast".to_owned(),
+            command: "cargo".to_owned(),
+            args: vec!["check".to_owned()],
+            requires_trust: true,
+        });
     view.zed_delta.debug_configs.push(srx_kit::ZedDebugConfig {
         label: "debug-bin".to_owned(),
         adapter: "lldb".to_owned(),
@@ -10388,9 +10411,15 @@ fn zed_phase32_local_history_snapshot_restore_and_task_debug_launchers() {
 
     assert!(view.zed_delta.grant_workspace_trust(false).is_ok());
     assert!(view.run_zed_task_by_label("build-fast").is_ok());
-    assert_eq!(view.zed_delta.last_task_label.as_deref(), Some("build-fast"));
+    assert_eq!(
+        view.zed_delta.last_task_label.as_deref(),
+        Some("build-fast")
+    );
     assert!(view.start_zed_debug_by_label("debug-bin").is_ok());
-    assert_eq!(view.zed_delta.last_debug_label.as_deref(), Some("debug-bin"));
+    assert_eq!(
+        view.zed_delta.last_debug_label.as_deref(),
+        Some("debug-bin")
+    );
     assert!(view.run_zed_task_by_label("missing-task").is_err());
     assert!(view.start_zed_debug_by_label("missing-debug").is_err());
 
@@ -10535,4 +10564,290 @@ fn zed_phase32_merge_conflict_navigation_and_kiosk_read_only() {
     ));
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gpui_sublime_wave5r_marks_paste_indent_tags_cases_remove_empty_and_close_left()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("srx-gpui-wave5r-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src"))?;
+    std::fs::write(dir.join("src/one.rs"), "hello world")?;
+    std::fs::write(dir.join("src/two.html"), "<div><p>hi</p></div>")?;
+    std::fs::write(
+        dir.join("src/three.rs"),
+        "HTTPServer\n   \n\nfn a() {\nlet x=1;\n}\n",
+    )?;
+
+    let mut view = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        false,
+        ThemeId::SharbhDark,
+        false,
+    );
+    view.open_workspace_file("src/one.rs")?;
+    view.open_workspace_file("src/two.html")?;
+    view.open_workspace_file("src/three.rs")?;
+    view.active_input = InputTarget::EditorCanvas;
+
+    // 1. Marks: Primary+K Space -> move -> Primary+K A -> Primary+K X -> delete_to_mark -> clear.
+    view.open_workspace_file("src/one.rs")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(2),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full("k", None, true, false, false, false));
+    assert!(view.handle_key_input_full(" ", None, false, false, false, false));
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(7),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full("k", None, true, false, false, false));
+    assert!(view.handle_key_input_full("a", None, false, false, false, false));
+    let doc_ref = view.workspace.active_doc.as_ref().ok_or("missing doc")?;
+    assert_eq!(
+        doc_ref.cursors.selections[0].anchor,
+        srx_proto::CharOffset(2)
+    );
+    assert_eq!(doc_ref.cursors.selections[0].head, srx_proto::CharOffset(7));
+    assert!(view.handle_key_input_full("k", None, true, false, false, false));
+    assert!(view.handle_key_input_full("x", None, false, false, false, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].head),
+        Some(srx_proto::CharOffset(2))
+    );
+    assert!(
+        view.execute_palette_action("editor: delete to mark")
+            .is_ok()
+    );
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("heorld")
+    );
+    assert!(view.handle_key_input_full("k", None, true, false, false, false));
+    assert!(view.handle_key_input_full("space", None, false, false, false, false));
+    assert!(view.handle_key_input_full("k", None, true, false, false, false));
+    assert!(view.handle_key_input_full("g", None, false, false, false, false));
+    assert!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .is_some_and(|d| d.session.marks.is_empty())
+    );
+
+    // 2. Paste and indent (Primary+Shift+V) + secret blocking.
+    view.editor_clipboard = Some(srx_editor::CopyCutPayload {
+        text: "  a\n    b".to_owned(),
+        whole_line: false,
+    });
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.buffer = srx_editor::RopeBuffer::from_str("{\n    \n}");
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(6),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full("v", None, true, false, true, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("{\n    a\n      b\n}")
+    );
+    let secret = format!("ghp_{}{}", "1234567890abcdef", "1234567890abcdef1234");
+    assert!(
+        view.paste_and_indent_editor_clipboard(Some(&secret))
+            .is_err()
+    );
+
+    // 3. Tag expand (Primary+Shift+A) & close tag (Alt+.).
+    view.open_workspace_file("src/two.html")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(9),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full("a", None, true, false, true, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].ordered()),
+        Some((srx_proto::CharOffset(8), srx_proto::CharOffset(10)))
+    );
+    assert!(view.handle_key_input_full("a", None, true, false, true, false));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .map(|d| d.cursors.selections[0].ordered()),
+        Some((srx_proto::CharOffset(5), srx_proto::CharOffset(14)))
+    );
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.buffer = srx_editor::RopeBuffer::from_str("<section><br>");
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            doc.buffer.len_chars(),
+        ));
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.handle_key_input_full(".", None, false, false, false, true));
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d
+                .buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok())
+            .as_deref(),
+        Some("<section><br></section>")
+    );
+
+    // 4. Extended case conversions, remove empty lines, and 2-space reindent.
+    view.open_workspace_file("src/three.rs")?;
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(0),
+            head: srx_proto::CharOffset(10),
+            preferred_col: None,
+        });
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.execute_palette_action("editor: snake case").is_ok());
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("http_server\n")
+    );
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(0),
+            head: srx_proto::CharOffset(11),
+            preferred_col: None,
+        });
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.execute_palette_action("editor: camel case").is_ok());
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("httpServer\n")
+    );
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(0),
+            head: srx_proto::CharOffset(10),
+            preferred_col: None,
+        });
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.execute_palette_action("editor: pascal case").is_ok());
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("HttpServer\n")
+    );
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection {
+            anchor: srx_proto::CharOffset(0),
+            head: srx_proto::CharOffset(10),
+            preferred_col: None,
+        });
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(view.execute_palette_action("editor: kebab case").is_ok());
+    assert_eq!(
+        view.workspace
+            .active_doc
+            .as_ref()
+            .and_then(|d| d.buffer.line_utf8(0))
+            .as_deref(),
+        Some("http-server\n")
+    );
+    if let Some(doc) = view.workspace.active_doc.as_mut() {
+        doc.cursors = srx_editor::MultiCursorState::new(srx_editor::CursorSelection::caret(
+            srx_proto::CharOffset(0),
+        ));
+        doc.set_indentation(true, 2);
+        doc.sync_cursor_line_col_from_state();
+    }
+    assert!(
+        view.execute_palette_action("editor: remove empty lines")
+            .is_ok()
+    );
+    assert!(view.execute_palette_action("editor: reindent").is_ok());
+    let cleaned = view
+        .workspace
+        .active_doc
+        .as_ref()
+        .and_then(|d| {
+            d.buffer
+                .slice_utf8(srx_editor::ByteOffset(0)..d.buffer.len_bytes())
+                .ok()
+        })
+        .unwrap_or_default();
+    assert_eq!(cleaned, "http-server\nfn a() {\n  let x=1;\n}\n");
+
+    // 5. Close tabs to the left.
+    assert_eq!(view.open_tabs.len(), 3);
+    assert!(
+        view.execute_palette_action("editor: close tabs to left")
+            .is_ok()
+    );
+    assert_eq!(view.open_tabs, vec!["src/three.rs"]);
+
+    // 6. TV kiosk blocks paste_and_indent, close_tag, and delete_to_mark.
+    let mut kiosk = SharbhDesktopView::with_workspace(
+        None,
+        Some(dir.clone()),
+        true,
+        ThemeId::SharbhDark,
+        false,
+    );
+    kiosk.open_workspace_file("src/one.rs")?;
+    assert!(matches!(
+        kiosk.paste_and_indent_editor_clipboard(Some("x")),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.close_tag(),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+    assert!(matches!(
+        kiosk.delete_to_mark(),
+        Err(SurfaceError::TvKioskReadOnly)
+    ));
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
 }
