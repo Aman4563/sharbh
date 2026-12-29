@@ -204,9 +204,13 @@ flowchart LR
 
 ### 2. How Sharbh Outperforms or Uses It
 
-* **Pure-Rust unified stack (`srx-kit`, `srx-ui`, `srx-pty`, `srxd`):** Eliminates Electron, Monaco, Bun/Node.js, and separate Swift/Kotlin/Chrome helper sprawl while keeping `Apache-2.0` licensing (`ADR-0006`).
-* **True E2EE remote access (`srx-collab`, `iroh`):** Removes the acknowledged-MITM relay trust gap (`T7`) completely.
-* **Policy-gated orchestration (`srx-kernel`, `srx-oracle`, `Cedar`, `TrustRank`):** Replaces unrestricted self-steering MCP controls and LLM-only experiment judges with capability gates and sealed holdout verification (`ADR-0008`).
+* **Pure-Rust unified stack (`srx-kit`, `srx-ui`, `srx-pty`, `srxd`):** Eliminates Electron, Monaco, Bun/Node.js, and helper sprawl under `Apache-2.0` (`ADR-0006`).
+* **True E2EE remote access (`srx-collab`, `iroh`):** Removes the relay TLS-termination trust gap (`T7`).
+* **Policy-gated app-control MCP (`srx-mcp::app_control`, `srx mcp app-control`):** Connects to live `srxd` Unix-socket RPC with fail-closed `plan` and `airgap` defaults.
+* **Fail-closed remote leases (`srx-remote::forward`, `srx-relay::sni`):** Validates `FF-003` wildcard HTTPS leases via `srx relay preview-check` and `srx machine forward-check`.
+* **Transactional SSH env sync (`srx-remote::env_sync`):** Snapshots, diffs, and validates SSH environment changes via `srx machine env-sync`.
+* **Parallel blind-oracle experiments (`srx-kernel::experiment`, `srx-oracle::experiment`):** Evaluates isolated candidate worktree arms in parallel via `srx verify experiment`.
+* **Visual action overlays (`srx-computer::overlay`):** Enforces `INV-GUI-10` redaction masks and verifies guard paths via `srx computer self-test` and `srx computer overlay-demo`.
 
 ### 3. Structural Weaknesses That Sharbh Refuses to Inherit
 
@@ -235,4 +239,5 @@ flowchart LR
 * [Superset / Paradev Dossier](../superset-paradev/README.md)
 * [ADE Landscape Matrix](../../design/landscape.md) (Section 2)
 * [Sharbh Modular Rust ADE Concept Brief](../../design/sharbh.md)
+* [Sharbh Hardening and Parity Design](../../design/hardening.md)
 * [Design Directory Index](../README.md)
