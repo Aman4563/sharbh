@@ -730,13 +730,17 @@ alt=\"Viewport frame for {esc_sid}\"><figcaption>Live {fmt_label} frame (seq {})
     ));
     body.push_str("</div></section>");
 
-    let browser_nav = if has_operator {
+    let supervision_nav = if has_operator {
         format!(
             "<form method=\"post\" action=\"/browser\">{token_input}\
-<button type=\"submit\" class=\"nav-btn\">Browser</button></form>"
+<button type=\"submit\" class=\"nav-btn\">Browser</button></form>\
+<form method=\"post\" action=\"/spaces\">{token_input}\
+<button type=\"submit\" class=\"nav-btn\">Spaces</button></form>\
+<form method=\"post\" action=\"/frontier\">{token_input}\
+<button type=\"submit\" class=\"nav-btn\">Frontier</button></form>"
         )
     } else {
-        "<a href=\"/browser\">Browser</a>".to_owned()
+        "<a href=\"/browser\">Browser</a><a href=\"/spaces\">Spaces</a><a href=\"/frontier\">Frontier</a>".to_owned()
     };
 
     format!(
@@ -752,8 +756,7 @@ alt=\"Viewport frame for {esc_sid}\"><figcaption>Live {fmt_label} frame (seq {})
 <nav class=\"nav-primary\" aria-label=\"Browser takeover navigation\">\
 <a href=\"/\">Workspace</a>\
 <a href=\"/roam\">Roam</a>\
-{browser_nav}\
-<a href=\"/spaces\">Spaces</a>\
+{supervision_nav}\
 </nav>\
 </div></header>\
 <main class=\"wrap\">{body}</main>\
@@ -850,8 +853,8 @@ mod tests {
         assert!(html.contains("Operator session active"));
         let needle =
             "<input type=\"hidden\" name=\"session_token\" value=\"tok-&quot;op&quot;&amp;1\">";
-        // 7 action forms (/browser/open, /browser/pull, 2x /browser/takeover, /browser/resume, /browser/close, /browser/input) + 1 nav form (/browser)
-        assert_eq!(html.matches(needle).count(), 8);
+        // 7 action forms (/browser/open, /browser/pull, 2x /browser/takeover, /browser/resume, /browser/close, /browser/input) + 3 nav forms (/browser, /spaces, /frontier)
+        assert_eq!(html.matches(needle).count(), 10);
     }
 
     fn test_qoi_with_all_ops() -> (Vec<u8>, Vec<[u8; 4]>) {

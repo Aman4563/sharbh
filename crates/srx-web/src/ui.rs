@@ -576,6 +576,13 @@ textarea { min-height: 112px; resize: vertical; }
 .vp-ctrl-form--wide { grid-column: 1 / -1; }
 .vp-input-row { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(120px, 140px) minmax(180px, 2fr) auto; gap: 0.5rem; align-items: end; }
 @media (max-width: 767px) { .vp-input-row { grid-template-columns: minmax(0, 1fr); } }
+.srx-table-wrap { overflow-x: auto; }
+.srx-table { width: 100%; border-collapse: collapse; margin-top: 0.65rem; font-size: 0.82rem; font-family: var(--font-mono); }
+.srx-table th, .srx-table td { text-align: left; padding: 0.48rem 0.65rem; border-bottom: 1px solid var(--border); }
+.srx-table th { color: var(--muted); font-weight: 650; }
+.srx-table tr:last-child th, .srx-table tr:last-child td { border-bottom: 0; }
+.code-pre { margin: 0.65rem 0; padding: 0.75rem 0.9rem; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: var(--term-bg); color: var(--ink); font-family: var(--font-mono); font-size: 0.78rem; overflow: auto; max-height: 320px; }
+.vp-inline-form { display: inline-flex; margin: 0; }
 .cvd-toggle { display: inline-flex; align-items: center; gap: 0.25rem; height: 30px; padding: 0 0.56rem; border-radius: var(--r-ctrl); border: 1px solid var(--border); background: var(--elev); color: var(--muted); font-size: 0.72rem; font-weight: 650; cursor: pointer; white-space: nowrap; }
 :root:has(#cvd-safe:checked) .cvd-toggle { border-color: var(--border-hi); color: var(--ink); }
 .site-footer { border-top: 1px solid var(--border); background: var(--panel); margin-top: 2rem; }
@@ -2487,19 +2494,25 @@ fn render_shell(
         String::new()
     };
     let primary_nav = if kind == ShellKind::Workspace {
-        let browser_nav = if let Some(tok) = appearance.session_token {
+        let supervision_nav = if let Some(tok) = appearance.session_token {
+            let esc_tok = html_escape(tok);
             format!(
                 "<form method=\"post\" action=\"/browser\">\
-<input type=\"hidden\" name=\"session_token\" value=\"{}\">\
-<button type=\"submit\" class=\"nav-btn\">Browser</button></form>",
-                html_escape(tok)
+<input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
+<button type=\"submit\" class=\"nav-btn\">Browser</button></form>\
+<form method=\"post\" action=\"/spaces\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
+<button type=\"submit\" class=\"nav-btn\">Spaces</button></form>\
+<form method=\"post\" action=\"/frontier\">\
+<input type=\"hidden\" name=\"session_token\" value=\"{esc_tok}\">\
+<button type=\"submit\" class=\"nav-btn\">Frontier</button></form>"
             )
         } else {
-            "<a href=\"/browser\">Browser</a>".to_owned()
+            "<a href=\"/browser\">Browser</a><a href=\"/spaces\">Spaces</a><a href=\"/frontier\">Frontier</a>".to_owned()
         };
         format!(
             "<nav class=\"nav-primary\" aria-label=\"Workspace navigation\">\
-{browser_nav}\
+{supervision_nav}\
 <a href=\"/marketplace\">{market_icon}Marketplace</a>\
 <a href=\"/delta\">Delta</a>\
 <a href=\"/?mode=tv\">{tv_icon}TV</a>\
@@ -2512,6 +2525,8 @@ fn render_shell(
 <a href=\"https://hub.sharbh.dev/\" rel=\"noopener noreferrer\">Hub</a>\
 <a href=\"https://market.sharbh.dev/\" rel=\"noopener noreferrer\">Market</a>\
 <a href=\"/browser\">Browser</a>\
+<a href=\"/spaces\">Spaces</a>\
+<a href=\"/frontier\">Frontier</a>\
 <a href=\"/marketplace\">{market_icon}Marketplace</a>\
 <a href=\"/delta\">Delta</a>\
 <a href=\"/?mode=tv\">{tv_icon}TV</a>\

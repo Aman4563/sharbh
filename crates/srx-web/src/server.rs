@@ -6657,53 +6657,40 @@ fn dispatch(
                 .query
                 .get("msg")
                 .and_then(|s| crate::spaces::map_spaces_status_code(s.trim()));
-            let mut spaces = Vec::new();
-            let mut sync_snapshot = None;
-            if let Some(sd) = cfg.state_dir.as_deref() {
-                match space_daemon_list(sd, &srx_proto::SpaceListReq { limit: Some(128) }) {
-                    Ok(resp) => spaces = resp.spaces,
-                    Err(e) => {
-                        if err_live.is_none() {
-                            err_live = Some(e.to_string());
-                        }
+            render_spaces_page_response(cfg, selected, None, msg, err_live.as_deref(), None)
+        }
+        ("POST", "/spaces") => {
+            let form = parse_form(&req.body);
+            let mut err_live: Option<String> = None;
+            let selected = match form
+                .get("space")
+                .or_else(|| form.get("space_id"))
+                .or_else(|| req.query.get("space"))
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+            {
+                Some(raw) => match crate::spaces::validate_space_id(raw) {
+                    Ok(()) => Some(raw),
+                    Err(_) => {
+                        err_live = Some("Invalid space_id.".to_owned());
+                        None
                     }
-                }
-                if let Some(space_id) = selected {
-                    match space_daemon_dag_sync(
-                        sd,
-                        &srx_proto::SpaceDagSyncReq {
-                            space_id: space_id.to_owned(),
-                            known_node_hashes_hex: Vec::new(),
-                            actor_role: Some("Operator".to_owned()),
-                            surface_kind: Some(SurfaceKind::Web),
-                        },
-                    ) {
-                        Ok(snap) => sync_snapshot = Some(snap),
-                        Err(e) => {
-                            if err_live.is_none() {
-                                err_live = Some(e.to_string());
-                            }
-                        }
-                    }
-                }
-            }
-            let html =
-                crate::spaces::render_spaces_page(&crate::spaces::SpacesSupervisionViewModel {
-                    spaces: &spaces,
-                    selected_space: selected,
-                    sync_snapshot: sync_snapshot.as_ref(),
-                    pending_edit: None,
-                    status_message: msg,
-                    error_message: err_live.as_deref(),
-                    daemon_connected: cfg.state_dir.is_some(),
-                });
-            HttpResponse {
-                status: 200,
-                reason: "OK",
-                content_type: "text/html; charset=utf-8",
-                headers: document_headers(),
-                body: html.into_bytes(),
-            }
+                },
+                None => None,
+            };
+            let cand_tok = bearer_token(&req.headers).or_else(|| {
+                form.get("session_token")
+                    .map(String::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            });
+            let op_tok = cand_tok.filter(|tok| {
+                auth.lock()
+                    .ok()
+                    .and_then(|mut a| a.get_session(tok, now_ns))
+                    .is_some_and(|s| s.role == "Operator")
+            });
+            render_spaces_page_response(cfg, selected, None, None, err_live.as_deref(), op_tok)
         }
         (
             "POST",
@@ -6714,7 +6701,19 @@ fn dispatch(
             | "/spaces/edit/preview"
             | "/spaces/edit/confirm",
         ) => {
-            let authed_op = bearer_token(&req.headers).and_then(|tok| {
+            let form = parse_form(&req.body);
+            let bearer = bearer_token(&req.headers);
+            let (via_bearer, tok_opt) = match bearer {
+                Some(tok) => (true, Some(tok)),
+                None => (
+                    false,
+                    form.get("session_token")
+                        .map(String::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty()),
+                ),
+            };
+            let authed_op = tok_opt.and_then(|tok| {
                 auth.lock()
                     .ok()
                     .and_then(|mut a| a.get_session(tok, now_ns))
@@ -6733,14 +6732,25 @@ fn dispatch(
                     &WebError::Forbidden("Team Spaces mutation requires Operator role.".to_owned()),
                 );
             };
-            let form = parse_form(&req.body);
+            let page_tok = if via_bearer { None } else { tok_opt };
             let space_id = form
                 .get("space_id")
                 .map(|s| s.trim())
                 .unwrap_or("")
                 .to_owned();
             if let Err(err) = crate::spaces::validate_space_id(&space_id) {
-                return HttpResponse::err_html(cfg.egress, &err);
+                return if via_bearer {
+                    HttpResponse::err_html(cfg.egress, &err)
+                } else {
+                    render_spaces_page_response(
+                        cfg,
+                        None,
+                        None,
+                        None,
+                        Some(&err.to_string()),
+                        page_tok,
+                    )
+                };
             }
             let encoded_space = crate::spaces::pct_encode_query(&space_id);
             if req.path == "/spaces/edit/preview" {
@@ -6788,33 +6798,14 @@ fn dispatch(
                             &req.path,
                             "ALLOW",
                         );
-                        let spaces = cfg
-                            .state_dir
-                            .as_deref()
-                            .and_then(|sd| {
-                                space_daemon_list(sd, &srx_proto::SpaceListReq { limit: Some(128) })
-                                    .ok()
-                            })
-                            .map(|r| r.spaces)
-                            .unwrap_or_default();
-                        let html = crate::spaces::render_spaces_page(
-                            &crate::spaces::SpacesSupervisionViewModel {
-                                spaces: &spaces,
-                                selected_space: Some(&space_id),
-                                sync_snapshot: None,
-                                pending_edit: Some(&staged),
-                                status_message: Some("Edit preview staged; confirm to commit."),
-                                error_message: None,
-                                daemon_connected: cfg.state_dir.is_some(),
-                            },
-                        );
-                        HttpResponse {
-                            status: 200,
-                            reason: "OK",
-                            content_type: "text/html; charset=utf-8",
-                            headers: document_headers(),
-                            body: html.into_bytes(),
-                        }
+                        render_spaces_page_response(
+                            cfg,
+                            Some(&space_id),
+                            Some(&staged),
+                            Some("Edit preview staged; confirm to commit."),
+                            None,
+                            page_tok,
+                        )
                     }
                     Err(err) => {
                         record_audit(
@@ -6825,20 +6816,40 @@ fn dispatch(
                             &req.path,
                             "DENY",
                         );
-                        HttpResponse::err_html(cfg.egress, &err)
+                        if via_bearer {
+                            HttpResponse::err_html(cfg.egress, &err)
+                        } else {
+                            render_spaces_page_response(
+                                cfg,
+                                Some(&space_id),
+                                None,
+                                None,
+                                Some(&err.to_string()),
+                                page_tok,
+                            )
+                        }
                     }
                 };
             }
             let Some(sd) = cfg.state_dir.as_deref() else {
-                return HttpResponse::err_html(
-                    cfg.egress,
-                    &WebError::Io(std::io::Error::new(
-                        std::io::ErrorKind::NotConnected,
-                        "Team Spaces mutation requires connected srxd daemon.",
-                    )),
-                );
+                let err = WebError::Io(std::io::Error::new(
+                    std::io::ErrorKind::NotConnected,
+                    "Team Spaces mutation requires connected srxd daemon.",
+                ));
+                return if via_bearer {
+                    HttpResponse::err_html(cfg.egress, &err)
+                } else {
+                    render_spaces_page_response(
+                        cfg,
+                        Some(&space_id),
+                        None,
+                        None,
+                        Some(&err.to_string()),
+                        page_tok,
+                    )
+                };
             };
-            let result: Result<String, WebError> = match req.path.as_str() {
+            let result: Result<&'static str, WebError> = match req.path.as_str() {
                 "/spaces/edit/confirm" => {
                     let request_id = form
                         .get("request_id_hex")
@@ -6884,7 +6895,7 @@ fn dispatch(
                         })
                         .and_then(|resp| {
                             if resp.accepted {
-                                Ok(format!("/spaces?space={encoded_space}&msg=edit_confirmed"))
+                                Ok("edit_confirmed")
                             } else {
                                 Err(WebError::Conflict(
                                     "Approval edit request was already consumed by srxd."
@@ -6922,7 +6933,7 @@ fn dispatch(
                                 },
                             )
                         })
-                        .map(|_| format!("/spaces?space={encoded_space}&msg=created"))
+                        .map(|_| "created")
                 }
                 "/spaces/role-grant" => validate_space_json_payload(
                     form.get("node_json").map(String::as_str).unwrap_or(""),
@@ -6940,7 +6951,7 @@ fn dispatch(
                         },
                     )
                 })
-                .map(|_| format!("/spaces?space={encoded_space}&msg=role_granted")),
+                .map(|_| "role_granted"),
                 "/spaces/member-remove" => {
                     let node_json = validate_space_json_payload(
                         form.get("node_json").map(String::as_str).unwrap_or(""),
@@ -6968,7 +6979,7 @@ fn dispatch(
                                 },
                             )
                         })
-                        .map(|_| format!("/spaces?space={encoded_space}&msg=member_removed"))
+                        .map(|_| "member_removed")
                 }
                 "/spaces/rotate-epoch" => {
                     let node_json = validate_space_json_payload(
@@ -6997,14 +7008,14 @@ fn dispatch(
                                 },
                             )
                         })
-                        .map(|_| format!("/spaces?space={encoded_space}&msg=epoch_rotated"))
+                        .map(|_| "epoch_rotated")
                 }
                 _ => Err(WebError::BadRequest(
                     "Unknown Team Spaces mutation route.".to_owned(),
                 )),
             };
             match result {
-                Ok(dest) => {
+                Ok(code) => {
                     record_audit(
                         auth,
                         now_ns,
@@ -7013,7 +7024,19 @@ fn dispatch(
                         &req.path,
                         "ALLOW",
                     );
-                    HttpResponse::see_other(&dest)
+                    if via_bearer {
+                        let dest = format!("/spaces?space={encoded_space}&msg={code}");
+                        HttpResponse::see_other(&dest)
+                    } else {
+                        render_spaces_page_response(
+                            cfg,
+                            Some(&space_id),
+                            None,
+                            crate::spaces::map_spaces_status_code(code),
+                            None,
+                            page_tok,
+                        )
+                    }
                 }
                 Err(err) => {
                     record_audit(
@@ -7024,7 +7047,18 @@ fn dispatch(
                         &req.path,
                         "DENY",
                     );
-                    HttpResponse::err_html(cfg.egress, &err)
+                    if via_bearer {
+                        HttpResponse::err_html(cfg.egress, &err)
+                    } else {
+                        render_spaces_page_response(
+                            cfg,
+                            Some(&space_id),
+                            None,
+                            None,
+                            Some(&err.to_string()),
+                            page_tok,
+                        )
+                    }
                 }
             }
         }
@@ -7316,111 +7350,60 @@ fn dispatch(
             }
         }
         ("GET", "/frontier") => {
-            let mut err_live: Option<String> = None;
             let raw_session = req.query.get("session").map(|s| s.trim()).unwrap_or("");
-            let (session_id, session_hex) = if raw_session.is_empty() {
-                (None, String::new())
-            } else {
-                match parse_frontier_hex_16(raw_session) {
-                    Ok(sid) => (Some(sid), encode_frontier_hex_16(&sid)),
-                    Err(_) => {
-                        err_live = Some("Invalid session_id or branch_id.".to_owned());
-                        (None, String::new())
-                    }
-                }
-            };
             let raw_branch = req.query.get("branch").map(|s| s.trim()).unwrap_or("");
-            let (branch_id, branch_hex) = if raw_branch.is_empty() {
-                (None, String::new())
-            } else {
-                match parse_frontier_hex_16(raw_branch) {
-                    Ok(bid) => (Some(bid), encode_frontier_hex_16(&bid)),
-                    Err(_) => {
-                        err_live = Some("Invalid session_id or branch_id.".to_owned());
-                        (None, String::new())
-                    }
-                }
-            };
             let msg = req
                 .query
                 .get("msg")
                 .map(|s| s.trim())
                 .and_then(map_frontier_status_code);
-            let mut replay_turns: Vec<serde_json::Value> = Vec::new();
-            let mut outbox_entries: Vec<serde_json::Value> = Vec::new();
-            let mut local_rules: Vec<serde_json::Value> = Vec::new();
-            if let Some(sd) = cfg.state_dir.as_deref() {
-                match frontier_daemon_call_json(
-                    sd,
-                    srx_proto::rpc_kind::CMD_RULE_LIST,
-                    &serde_json::json!({ "state": serde_json::Value::Null }),
-                ) {
-                    Ok(v) => {
-                        if let Some(arr) = v["rules"].as_array() {
-                            local_rules = arr.clone();
-                        }
-                    }
-                    Err(e) if err_live.is_none() => err_live = Some(e.to_string()),
-                    Err(_) => {}
-                }
-                if let Some(sid) = session_id {
-                    match frontier_daemon_call_json(
-                        sd,
-                        srx_proto::rpc_kind::CMD_REPLAY_TAPE_INSPECT,
-                        &serde_json::json!({ "session_id": sid, "limit": 50 }),
-                    ) {
-                        Ok(v) => {
-                            if let Some(arr) = v["turns"].as_array() {
-                                replay_turns = arr.clone();
-                            }
-                        }
-                        Err(e) if err_live.is_none() => err_live = Some(e.to_string()),
-                        Err(_) => {}
-                    }
-                }
-                if let Some(bid) = branch_id {
-                    match frontier_daemon_call_json(
-                        sd,
-                        srx_proto::rpc_kind::CMD_OUTBOX_LIST,
-                        &serde_json::json!({
-                            "branch_id": bid,
-                            "state": serde_json::Value::Null,
-                            "limit": 50
-                        }),
-                    ) {
-                        Ok(v) => {
-                            if let Some(arr) = v["entries"].as_array() {
-                                outbox_entries = arr.clone();
-                            }
-                        }
-                        Err(e) if err_live.is_none() => err_live = Some(e.to_string()),
-                        Err(_) => {}
-                    }
-                }
-            }
-            let html = crate::frontier::render_frontier_page(&crate::frontier::FrontierViewModel {
-                session_hex: &session_hex,
-                branch_hex: &branch_hex,
-                replay_turns: &replay_turns,
-                outbox_entries: &outbox_entries,
-                local_rules: &local_rules,
-                status_message: msg,
-                error_message: err_live.as_deref(),
-                daemon_connected: cfg.state_dir.is_some(),
+            render_frontier_page_response(cfg, raw_session, raw_branch, msg, None, None)
+        }
+        ("POST", "/frontier") => {
+            let form = parse_form(&req.body);
+            let raw_session = form
+                .get("session")
+                .or_else(|| form.get("session_id"))
+                .or_else(|| req.query.get("session"))
+                .map(|s| s.trim())
+                .unwrap_or("");
+            let raw_branch = form
+                .get("branch")
+                .or_else(|| form.get("keep_branch_id"))
+                .or_else(|| req.query.get("branch"))
+                .map(|s| s.trim())
+                .unwrap_or("");
+            let cand_tok = bearer_token(&req.headers).or_else(|| {
+                form.get("session_token")
+                    .map(String::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
             });
-            HttpResponse {
-                status: 200,
-                reason: "OK",
-                content_type: "text/html; charset=utf-8",
-                headers: document_headers(),
-                body: html.into_bytes(),
-            }
+            let op_tok = cand_tok.filter(|tok| {
+                auth.lock()
+                    .ok()
+                    .and_then(|mut a| a.get_session(tok, now_ns))
+                    .is_some_and(|s| s.role == "Operator")
+            });
+            render_frontier_page_response(cfg, raw_session, raw_branch, None, None, op_tok)
         }
         (
             "POST",
             "/frontier/outbox/discard" | "/frontier/rules/promote" | "/frontier/rules/quarantine",
         ) => {
-            let authed_op = bearer_token(&req.headers)
+            let form = parse_form(&req.body);
+            let bearer = bearer_token(&req.headers);
+            let (via_bearer, tok_opt) = match bearer {
+                Some(tok) => (true, Some(tok)),
+                None => (
+                    false,
+                    form.get("session_token")
+                        .map(String::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty()),
+                ),
+            };
+            let authed_op = tok_opt
                 .and_then(|tok| {
                     auth.lock()
                         .ok()
@@ -7441,41 +7424,48 @@ fn dispatch(
                     &WebError::Forbidden("Frontier mutation requires Operator role.".to_owned()),
                 );
             }
+            let page_tok = if via_bearer { None } else { tok_opt };
+            let raw_session = form.get("session_id").map(|s| s.trim()).unwrap_or("");
+            let raw_branch = form.get("keep_branch_id").map(|s| s.trim()).unwrap_or("");
             let Some(sd) = cfg.state_dir.as_deref() else {
-                return HttpResponse::err_html(
-                    cfg.egress,
-                    &WebError::Io(std::io::Error::new(
-                        std::io::ErrorKind::NotConnected,
-                        "Frontier mutation requires connected srxd daemon.",
-                    )),
-                );
+                let err = WebError::Io(std::io::Error::new(
+                    std::io::ErrorKind::NotConnected,
+                    "Frontier mutation requires connected srxd daemon.",
+                ));
+                return if via_bearer {
+                    HttpResponse::err_html(cfg.egress, &err)
+                } else {
+                    render_frontier_page_response(
+                        cfg,
+                        raw_session,
+                        raw_branch,
+                        None,
+                        Some(&err.to_string()),
+                        page_tok,
+                    )
+                };
             };
-            let form = parse_form(&req.body);
-            let result: Result<String, WebError> = match req.path.as_str() {
-                "/frontier/outbox/discard" => {
-                    let s_raw = form.get("session_id").map(|s| s.as_str()).unwrap_or("");
-                    let b_raw = form.get("keep_branch_id").map(|s| s.as_str()).unwrap_or("");
-                    parse_frontier_hex_16(s_raw).and_then(|sid| {
-                        parse_frontier_hex_16(b_raw).and_then(|bid| {
-                            frontier_daemon_call_json(
-                                sd,
-                                srx_proto::rpc_kind::CMD_OUTBOX_DISCARD,
-                                &serde_json::json!({
-                                    "session_id": sid,
-                                    "keep_branch_id": bid,
-                                    "now_ns": now_ns
-                                }),
+            let result: Result<(&'static str, String, String), WebError> = match req.path.as_str() {
+                "/frontier/outbox/discard" => parse_frontier_hex_16(raw_session).and_then(|sid| {
+                    parse_frontier_hex_16(raw_branch).and_then(|bid| {
+                        frontier_daemon_call_json(
+                            sd,
+                            srx_proto::rpc_kind::CMD_OUTBOX_DISCARD,
+                            &serde_json::json!({
+                                "session_id": sid,
+                                "keep_branch_id": bid,
+                                "now_ns": now_ns
+                            }),
+                        )
+                        .map(|_| {
+                            (
+                                "discarded",
+                                encode_frontier_hex_16(&sid),
+                                encode_frontier_hex_16(&bid),
                             )
-                            .map(|_| {
-                                format!(
-                                    "/frontier?session={}&branch={}&msg=discarded",
-                                    encode_frontier_hex_16(&sid),
-                                    encode_frontier_hex_16(&bid)
-                                )
-                            })
                         })
                     })
-                }
+                }),
                 "/frontier/rules/promote" => {
                     let rule_id = form.get("rule_id").map(|s| s.trim()).unwrap_or("");
                     if !is_valid_frontier_rule_id(rule_id) {
@@ -7536,7 +7526,7 @@ fn dispatch(
                                     "now_ns": now_ns
                                 }),
                             )
-                            .map(|_| "/frontier?msg=promoted".to_owned())
+                            .map(|_| ("promoted", String::new(), String::new()))
                         })
                     }
                 }
@@ -7553,13 +7543,13 @@ fn dispatch(
                                 "now_ns": now_ns
                             }),
                         )
-                        .map(|_| "/frontier?msg=quarantined".to_owned())
+                        .map(|_| ("quarantined", String::new(), String::new()))
                     }
                 }
                 _ => Err(WebError::BadRequest("Unknown frontier route.".to_owned())),
             };
             match result {
-                Ok(dest) => {
+                Ok((code, sid_hex, bid_hex)) => {
                     record_audit(
                         auth,
                         now_ns,
@@ -7568,7 +7558,23 @@ fn dispatch(
                         &req.path,
                         "ALLOW",
                     );
-                    HttpResponse::see_other(&dest)
+                    if via_bearer {
+                        let dest = if sid_hex.is_empty() && bid_hex.is_empty() {
+                            format!("/frontier?msg={code}")
+                        } else {
+                            format!("/frontier?session={sid_hex}&branch={bid_hex}&msg={code}")
+                        };
+                        HttpResponse::see_other(&dest)
+                    } else {
+                        render_frontier_page_response(
+                            cfg,
+                            &sid_hex,
+                            &bid_hex,
+                            map_frontier_status_code(code),
+                            None,
+                            page_tok,
+                        )
+                    }
                 }
                 Err(err) => {
                     record_audit(
@@ -7579,7 +7585,18 @@ fn dispatch(
                         &req.path,
                         "DENY",
                     );
-                    HttpResponse::err_html(cfg.egress, &err)
+                    if via_bearer {
+                        HttpResponse::err_html(cfg.egress, &err)
+                    } else {
+                        render_frontier_page_response(
+                            cfg,
+                            raw_session,
+                            raw_branch,
+                            None,
+                            Some(&err.to_string()),
+                            page_tok,
+                        )
+                    }
                 }
             }
         }
@@ -25432,6 +25449,173 @@ fn is_valid_plugin_id_param(plugin_id: &str) -> bool {
                 b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.')
             })
     })
+}
+
+fn render_spaces_page_response(
+    cfg: &WebSecurityConfig,
+    selected: Option<&str>,
+    pending_edit: Option<&crate::security::PendingApprovalEdit>,
+    msg: Option<&str>,
+    err_q: Option<&str>,
+    session_token: Option<&str>,
+) -> HttpResponse {
+    let mut err_live: Option<String> = err_q.map(str::to_owned);
+    let mut spaces = Vec::new();
+    let mut sync_snapshot = None;
+    if let Some(sd) = cfg.state_dir.as_deref() {
+        match space_daemon_list(sd, &srx_proto::SpaceListReq { limit: Some(128) }) {
+            Ok(resp) => spaces = resp.spaces,
+            Err(e) => {
+                if err_live.is_none() {
+                    err_live = Some(e.to_string());
+                }
+            }
+        }
+        if pending_edit.is_none()
+            && let Some(space_id) = selected
+        {
+            match space_daemon_dag_sync(
+                sd,
+                &srx_proto::SpaceDagSyncReq {
+                    space_id: space_id.to_owned(),
+                    known_node_hashes_hex: Vec::new(),
+                    actor_role: Some("Operator".to_owned()),
+                    surface_kind: Some(SurfaceKind::Web),
+                },
+            ) {
+                Ok(snap) => sync_snapshot = Some(snap),
+                Err(e) => {
+                    if err_live.is_none() {
+                        err_live = Some(e.to_string());
+                    }
+                }
+            }
+        }
+    }
+    let html = crate::spaces::render_spaces_page(&crate::spaces::SpacesSupervisionViewModel {
+        spaces: &spaces,
+        selected_space: selected,
+        sync_snapshot: sync_snapshot.as_ref(),
+        pending_edit,
+        status_message: msg,
+        error_message: err_live.as_deref(),
+        daemon_connected: cfg.state_dir.is_some(),
+        session_token,
+    });
+    HttpResponse {
+        status: 200,
+        reason: "OK",
+        content_type: "text/html; charset=utf-8",
+        headers: document_headers(),
+        body: html.into_bytes(),
+    }
+}
+
+fn render_frontier_page_response(
+    cfg: &WebSecurityConfig,
+    raw_session: &str,
+    raw_branch: &str,
+    msg: Option<&str>,
+    err_q: Option<&str>,
+    session_token: Option<&str>,
+) -> HttpResponse {
+    let mut err_live: Option<String> = err_q.map(str::to_owned);
+    let (session_id, session_hex) = if raw_session.is_empty() {
+        (None, String::new())
+    } else {
+        match parse_frontier_hex_16(raw_session) {
+            Ok(sid) => (Some(sid), encode_frontier_hex_16(&sid)),
+            Err(_) => {
+                if err_live.is_none() {
+                    err_live = Some("Invalid session_id or branch_id.".to_owned());
+                }
+                (None, String::new())
+            }
+        }
+    };
+    let (branch_id, branch_hex) = if raw_branch.is_empty() {
+        (None, String::new())
+    } else {
+        match parse_frontier_hex_16(raw_branch) {
+            Ok(bid) => (Some(bid), encode_frontier_hex_16(&bid)),
+            Err(_) => {
+                if err_live.is_none() {
+                    err_live = Some("Invalid session_id or branch_id.".to_owned());
+                }
+                (None, String::new())
+            }
+        }
+    };
+    let mut replay_turns: Vec<serde_json::Value> = Vec::new();
+    let mut outbox_entries: Vec<serde_json::Value> = Vec::new();
+    let mut local_rules: Vec<serde_json::Value> = Vec::new();
+    if let Some(sd) = cfg.state_dir.as_deref() {
+        match frontier_daemon_call_json(
+            sd,
+            srx_proto::rpc_kind::CMD_RULE_LIST,
+            &serde_json::json!({ "state": serde_json::Value::Null }),
+        ) {
+            Ok(v) => {
+                if let Some(arr) = v["rules"].as_array() {
+                    local_rules = arr.clone();
+                }
+            }
+            Err(e) if err_live.is_none() => err_live = Some(e.to_string()),
+            Err(_) => {}
+        }
+        if let Some(sid) = session_id {
+            match frontier_daemon_call_json(
+                sd,
+                srx_proto::rpc_kind::CMD_REPLAY_TAPE_INSPECT,
+                &serde_json::json!({ "session_id": sid, "limit": 50 }),
+            ) {
+                Ok(v) => {
+                    if let Some(arr) = v["turns"].as_array() {
+                        replay_turns = arr.clone();
+                    }
+                }
+                Err(e) if err_live.is_none() => err_live = Some(e.to_string()),
+                Err(_) => {}
+            }
+        }
+        if let Some(bid) = branch_id {
+            match frontier_daemon_call_json(
+                sd,
+                srx_proto::rpc_kind::CMD_OUTBOX_LIST,
+                &serde_json::json!({
+                    "branch_id": bid,
+                    "state": serde_json::Value::Null,
+                    "limit": 50
+                }),
+            ) {
+                Ok(v) => {
+                    if let Some(arr) = v["entries"].as_array() {
+                        outbox_entries = arr.clone();
+                    }
+                }
+                Err(e) if err_live.is_none() => err_live = Some(e.to_string()),
+                Err(_) => {}
+            }
+        }
+    }
+    let html = crate::frontier::render_frontier_page(&crate::frontier::FrontierViewModel {
+        session_hex: &session_hex,
+        branch_hex: &branch_hex,
+        replay_turns: &replay_turns,
+        outbox_entries: &outbox_entries,
+        local_rules: &local_rules,
+        status_message: msg,
+        error_message: err_live.as_deref(),
+        daemon_connected: cfg.state_dir.is_some(),
+        session_token,
+    });
+    HttpResponse {
+        status: 200,
+        reason: "OK",
+        content_type: "text/html; charset=utf-8",
+        headers: document_headers(),
+        body: html.into_bytes(),
+    }
 }
 
 fn render_browser_page_response(

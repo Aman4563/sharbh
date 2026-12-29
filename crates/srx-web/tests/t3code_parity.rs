@@ -610,6 +610,20 @@ fn browser_takeover_nav_and_form_session_token_enforce_operator_rbac() {
         op_html.contains(&expected_nav),
         "expected Browser POST nav form in /pair/local"
     );
+    let expected_spaces_nav = format!(
+        "<form method=\"post\" action=\"/spaces\"><input type=\"hidden\" name=\"session_token\" value=\"{op_tok}\"><button type=\"submit\" class=\"nav-btn\">Spaces</button></form>"
+    );
+    let expected_frontier_nav = format!(
+        "<form method=\"post\" action=\"/frontier\"><input type=\"hidden\" name=\"session_token\" value=\"{op_tok}\"><button type=\"submit\" class=\"nav-btn\">Frontier</button></form>"
+    );
+    assert!(
+        op_html.contains(&expected_spaces_nav),
+        "expected Spaces POST nav form in /pair/local"
+    );
+    assert!(
+        op_html.contains(&expected_frontier_nav),
+        "expected Frontier POST nav form in /pair/local"
+    );
 
     // POST /browser with Operator session_token renders styled page with session_token in all forms.
     let op_form = format!("session_token={}", url_encode_simple(&op_tok));
@@ -626,7 +640,7 @@ fn browser_takeover_nav_and_form_session_token_enforce_operator_rbac() {
     assert!(html.contains("href=\"/assets/app.css\""));
     assert!(html.contains("Operator session active"));
     let tok_input = format!("<input type=\"hidden\" name=\"session_token\" value=\"{op_tok}\">");
-    assert_eq!(html.matches(&tok_input).count(), 8);
+    assert_eq!(html.matches(&tok_input).count(), 10);
 
     // Observer session_token on POST /browser omits Operator session_token.
     let op_bearer = format!("Bearer {op_tok}");
@@ -717,5 +731,177 @@ fn browser_takeover_nav_and_form_session_token_enforce_operator_rbac() {
     assert!(ok_page.contains("href=\"/assets/app.css\""));
     assert!(ok_page.contains("Operator session active"));
     assert!(ok_page.contains("requires connected srxd daemon"));
-    assert_eq!(ok_page.matches(&tok_input).count(), 8);
+    assert_eq!(ok_page.matches(&tok_input).count(), 10);
+}
+
+#[test]
+fn spaces_and_frontier_nav_and_form_session_token_enforce_operator_rbac() {
+    let cfg = WebSecurityConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        root_dir: None,
+        workspace_dir: None,
+        state_dir: None,
+        relay_urls: Vec::new(),
+        egress: EgressTier::AirgapLocal,
+        allow_remote: false,
+        surface_config_path: None,
+    };
+    let server = Arc::new(WebServer::bind(cfg).unwrap_or_else(|e| panic!("bind failed: {e}")));
+    let addr = server.local_addr();
+
+    // Mint Operator session via /pair/local and Observer session via invite handoff.
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (pair_st, op_html) = send_http(addr, "POST", "/pair/local", &[], "");
+    let _ = h.join();
+    assert_eq!(pair_st, 200);
+    let op_tok = extract_hidden_token(&op_html);
+    let op_form = format!("session_token={}", url_encode_simple(&op_tok));
+    let tok_input = format!("<input type=\"hidden\" name=\"session_token\" value=\"{op_tok}\">");
+
+    let op_bearer = format!("Bearer {op_tok}");
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (inv_st, inv_body) = send_http(
+        addr,
+        "POST",
+        "/api/v1/workspace/invite",
+        &[
+            ("Content-Type", "application/json"),
+            ("Authorization", &op_bearer),
+        ],
+        r#"{"role":"Observer","ttl_secs":60}"#,
+    );
+    let _ = h.join();
+    assert_eq!(inv_st, 200);
+    let iv: Value = serde_json::from_str(&inv_body).unwrap_or_else(|e| panic!("{e}"));
+    let handoff = iv["handoff_path"].as_str().unwrap_or("").to_owned();
+
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (_, obs_html) = send_http(addr, "POST", &handoff, &[], "");
+    let _ = h.join();
+    let obs_tok = extract_hidden_token(&obs_html);
+    let obs_form = format!("session_token={}", url_encode_simple(&obs_tok));
+
+    // POST /spaces with Operator token -> styled page with 8 hidden session_token inputs (5 action + 3 nav).
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (sp_st, sp_page) = send_http(
+        addr,
+        "POST",
+        "/spaces",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        &op_form,
+    );
+    let _ = h.join();
+    assert_eq!(sp_st, 200);
+    assert!(sp_page.contains("href=\"/assets/app.css\""));
+    assert!(sp_page.contains("Operator session active"));
+    assert_eq!(sp_page.matches(&tok_input).count(), 8);
+
+    // Observer and invalid tokens omit session_token on POST /spaces.
+    for body in [obs_form.as_str(), "session_token=invalid-token"] {
+        let h = spawn_one_shot(Arc::clone(&server));
+        let (st, page) = send_http(
+            addr,
+            "POST",
+            "/spaces",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            body,
+        );
+        let _ = h.join();
+        assert_eq!(st, 200);
+        assert!(page.contains("Read-only session"));
+        assert!(!page.contains("name=\"session_token\""));
+    }
+
+    // POST /spaces/create missing or Observer token -> 403; Operator form token -> 200 styled error.
+    for body in [
+        "space_id=demo-space&genesis_node_json=%7B%7D".to_owned(),
+        format!("{obs_form}&space_id=demo-space&genesis_node_json=%7B%7D"),
+    ] {
+        let h = spawn_one_shot(Arc::clone(&server));
+        let (st, _) = send_http(
+            addr,
+            "POST",
+            "/spaces/create",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &body,
+        );
+        let _ = h.join();
+        assert_eq!(st, 403);
+    }
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (sp_ok_st, sp_ok_page) = send_http(
+        addr,
+        "POST",
+        "/spaces/create",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        &format!("{op_form}&space_id=demo-space&genesis_node_json=%7B%7D"),
+    );
+    let _ = h.join();
+    assert_eq!(sp_ok_st, 200);
+    assert!(sp_ok_page.contains("href=\"/assets/app.css\""));
+    assert!(sp_ok_page.contains("Operator session active"));
+    assert!(sp_ok_page.contains("requires connected srxd daemon"));
+    assert_eq!(sp_ok_page.matches(&tok_input).count(), 8);
+
+    // POST /frontier with Operator token -> styled page with 6 hidden session_token inputs (3 action + 3 nav).
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (fr_st, fr_page) = send_http(
+        addr,
+        "POST",
+        "/frontier",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        &op_form,
+    );
+    let _ = h.join();
+    assert_eq!(fr_st, 200);
+    assert!(fr_page.contains("href=\"/assets/app.css\""));
+    assert!(fr_page.contains("Operator session active"));
+    assert_eq!(fr_page.matches(&tok_input).count(), 6);
+
+    // Observer and invalid tokens omit session_token on POST /frontier.
+    for body in [obs_form.as_str(), "session_token=invalid-token"] {
+        let h = spawn_one_shot(Arc::clone(&server));
+        let (st, page) = send_http(
+            addr,
+            "POST",
+            "/frontier",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            body,
+        );
+        let _ = h.join();
+        assert_eq!(st, 200);
+        assert!(page.contains("Read-only session"));
+        assert!(!page.contains("name=\"session_token\""));
+    }
+
+    // POST /frontier/rules/quarantine missing or Observer token -> 403; Operator form token -> 200 styled error.
+    for body in [
+        "rule_id=demo-rule".to_owned(),
+        format!("{obs_form}&rule_id=demo-rule"),
+    ] {
+        let h = spawn_one_shot(Arc::clone(&server));
+        let (st, _) = send_http(
+            addr,
+            "POST",
+            "/frontier/rules/quarantine",
+            &[("Content-Type", "application/x-www-form-urlencoded")],
+            &body,
+        );
+        let _ = h.join();
+        assert_eq!(st, 403);
+    }
+    let h = spawn_one_shot(Arc::clone(&server));
+    let (fr_ok_st, fr_ok_page) = send_http(
+        addr,
+        "POST",
+        "/frontier/rules/quarantine",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        &format!("{op_form}&rule_id=demo-rule"),
+    );
+    let _ = h.join();
+    assert_eq!(fr_ok_st, 200);
+    assert!(fr_ok_page.contains("href=\"/assets/app.css\""));
+    assert!(fr_ok_page.contains("Operator session active"));
+    assert!(fr_ok_page.contains("requires connected srxd daemon"));
+    assert_eq!(fr_ok_page.matches(&tok_input).count(), 6);
 }
