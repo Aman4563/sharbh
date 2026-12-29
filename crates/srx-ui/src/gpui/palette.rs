@@ -1548,6 +1548,19 @@ pub fn render_settings(
                         &ctrl_style,
                     )
                 }))
+                .child(div().text_xs().min_w_0().w_full().child({
+                    let brief = srx_kit::MarkdownViewerModel::new(
+                        47,
+                        "Agent Policy Brief",
+                        "# Local Execution\n- Tools stay sandboxed.\n> Approvals stay explicit.",
+                    );
+                    crate::gpui::widgets::render_markdown_viewer_div(
+                        "agent-policy-brief",
+                        &brief,
+                        4,
+                        &ctrl_style,
+                    )
+                }))
                 .into_any_element(),
             SettingsSection::Appearance => {
                 let active_ref = view.shell.theme_ref();
@@ -2321,6 +2334,16 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let pin = srx_kit::PinCodeInputModel::new(44, "Pairing Verify Code", 6)
+                            .with_masked(true)
+                            .with_disabled(kiosk);
+                        crate::gpui::widgets::render_pin_code_input_div(
+                            "pairing-verify-code",
+                            &pin,
+                            &ctrl_style,
+                        )
+                    }))
                     .when(!kiosk, |el| {
                         el.child(
                             div()
@@ -2856,6 +2879,19 @@ pub fn render_settings(
                             &ctrl_style,
                         )
                     }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let badge = srx_kit::AvatarBadgeModel::new(
+                            43,
+                            "Local Operator",
+                            srx_kit::PresenceStatus::Online,
+                        )
+                        .with_subtitle("Verified SSH Identity");
+                        crate::gpui::widgets::render_avatar_badge_div(
+                            "trust-operator-badge",
+                            &badge,
+                            &ctrl_style,
+                        )
+                    }))
                     .child(locales)
                     .into_any_element()
             }
@@ -2966,6 +3002,18 @@ pub fn render_settings(
                     crate::gpui::widgets::render_stepper_wizard_div(
                         "import-vscode-steps",
                         &import_wizard,
+                        &ctrl_style,
+                    )
+                }));
+                col = col.child(div().text_xs().min_w_0().w_full().child({
+                    let mut zone = srx_kit::FileDropZoneModel::new(46, "VS Code Config Drop")
+                        .with_allowed_extensions(["json"])
+                        .with_disabled(kiosk);
+                    let _ = zone.try_add_file(1, "settings.json", 4_096);
+                    crate::gpui::widgets::render_file_drop_zone_div(
+                        "import-vscode-drop",
+                        &zone,
+                        4,
                         &ctrl_style,
                     )
                 }));
@@ -3243,6 +3291,19 @@ pub fn render_settings(
                             "diagnostics-latency-bars",
                             &chart,
                             4,
+                            &ctrl_style,
+                        )
+                    }))
+                    .child(div().text_xs().min_w_0().w_full().child({
+                        let skel = srx_kit::SkeletonPlaceholderModel::new(
+                            45,
+                            "Probing GPU telemetry",
+                            srx_kit::SkeletonVariant::Lines,
+                            3,
+                        );
+                        crate::gpui::widgets::render_skeleton_placeholder_div(
+                            "diagnostics-probe-loading",
+                            &skel,
                             &ctrl_style,
                         )
                     }))

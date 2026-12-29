@@ -1099,3 +1099,102 @@ fn m3b_batch8_hotkey_rating_time_chart_and_notifications() {
     inbox.mark_all_read();
     assert_eq!(inbox.unread_count(), 0);
 }
+
+#[test]
+fn m3b_batch9_avatar_pin_skeleton_drop_zone_and_markdown() {
+    use srx_kit::{
+        AvatarBadgeModel, DropRejectReason, FileDropZoneModel, MAX_DROP_FILES, MAX_PIN_CELLS,
+        MAX_SKELETON_ROWS, MIN_PIN_CELLS, MarkdownBlockKind, MarkdownViewerModel,
+        PinCodeInputModel, PresenceStatus, SkeletonPlaceholderModel, SkeletonVariant,
+        format_size_bytes, parse_markdown_lines,
+    };
+
+    // AvatarBadge: auto initials, override, presence tags, scrubbing.
+    let badge = AvatarBadgeModel::new(69, "  ada\x1b[31m lovelace ", PresenceStatus::Online)
+        .with_subtitle("Lead\x07");
+    assert_eq!(badge.initials(), "AL");
+    assert_eq!(badge.display_name().trim(), "ada lovelace");
+    assert_eq!(badge.subtitle(), "Lead");
+    assert_eq!(badge.status().tag(), "[ON]");
+    let override_badge = badge.with_initials("z");
+    assert_eq!(override_badge.initials(), "Z");
+    assert_eq!(
+        AvatarBadgeModel::new(70, "!!!", PresenceStatus::Away).initials(),
+        "??"
+    );
+
+    // PinCodeInput: length clamp, masked formatting, alphanumeric, disabled, backspace.
+    assert_eq!(
+        PinCodeInputModel::new(71, "Short", 2).length(),
+        MIN_PIN_CELLS
+    );
+    assert_eq!(
+        PinCodeInputModel::new(72, "Long", 12).length(),
+        MAX_PIN_CELLS
+    );
+    let mut pin = PinCodeInputModel::new(73, "OTP", 4).with_masked(true);
+    pin.set_focused(true);
+    assert!(!pin.push_char('a'));
+    assert!(pin.push_char('1'));
+    assert!(pin.push_char('2'));
+    assert_eq!(pin.format_cells(), "[*] [*] [>] [_]");
+    assert!(pin.backspace());
+    assert_eq!(pin.value_string(), "1");
+    let mut alpha = PinCodeInputModel::new(74, "Code", 4)
+        .with_masked(false)
+        .with_alphanumeric(true);
+    assert!(alpha.push_char('a'));
+    assert_eq!(alpha.format_cells(), "[A] [_] [_] [_]");
+    let mut dis = PinCodeInputModel::new(75, "Locked", 4).with_disabled(true);
+    assert!(!dis.push_char('9'));
+
+    // SkeletonPlaceholder: row clamp, staggered widths, active toggle.
+    let mut skel = SkeletonPlaceholderModel::new(76, "Load", SkeletonVariant::Card, 99);
+    assert_eq!(skel.rows(), MAX_SKELETON_ROWS);
+    assert!(SkeletonPlaceholderModel::row_width_bps(0) <= 10_000);
+    assert!(skel.is_active());
+    skel.set_active(false);
+    assert!(!skel.is_active());
+
+    // FileDropZone: traversal/unsafe rejection, allowlist, capacity cap, removal.
+    let mut zone = FileDropZoneModel::new(77, "Configs").with_allowed_extensions(["json"]);
+    assert_eq!(
+        zone.try_add_file(1, "../evil.json", 10),
+        Err(DropRejectReason::UnsafeName)
+    );
+    assert_eq!(
+        zone.try_add_file(2, "a\\b.json", 10),
+        Err(DropRejectReason::UnsafeName)
+    );
+    assert_eq!(
+        zone.try_add_file(3, "bad\x1b[31m.json", 10),
+        Err(DropRejectReason::UnsafeName)
+    );
+    assert_eq!(
+        zone.try_add_file(4, "notes.txt", 10),
+        Err(DropRejectReason::DisallowedExtension)
+    );
+    assert!(zone.try_add_file(5, "settings.json", 2_048).is_ok());
+    assert_eq!(format_size_bytes(2_048), "2 KB");
+    assert!(zone.remove_active());
+    assert!(zone.files().is_empty());
+    let mut full = FileDropZoneModel::new(78, "Bulk");
+    for i in 0..MAX_DROP_FILES {
+        assert!(full.try_add_file(i as u64, &format!("f{i}.log"), 1).is_ok());
+    }
+    assert_eq!(
+        full.try_add_file(999, "overflow.log", 1),
+        Err(DropRejectReason::CapacityFull)
+    );
+
+    // MarkdownViewer: scrub before fence/heading detection (ee68d178), bounded scroll.
+    let lines = parse_markdown_lines("\x1b[31m# Title\n```\n# not-heading\n```\n- item\n---");
+    assert_eq!(lines[0].kind, MarkdownBlockKind::Heading1);
+    assert_eq!(lines[0].text, "Title");
+    assert_eq!(lines[1].kind, MarkdownBlockKind::Code);
+    assert_eq!(lines[2].kind, MarkdownBlockKind::Bullet);
+    assert_eq!(lines[3].kind, MarkdownBlockKind::Rule);
+    let mut viewer = MarkdownViewerModel::new(79, "Doc", "a\nb\nc\nd\ne");
+    assert_eq!(viewer.scroll_by(10, 2), 3);
+    assert_eq!(viewer.visible_lines(2).len(), 2);
+}

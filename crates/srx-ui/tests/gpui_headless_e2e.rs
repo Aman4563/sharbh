@@ -4883,3 +4883,105 @@ fn wave18_session_bar_stage_export_inline_rename_and_kiosk_headless_e2e() {
         assert_eq!(v.oc.sessions[0].title, "Initial Title");
     });
 }
+
+#[test]
+fn prangri_m3b_batch9_presenters_render_in_settings() {
+    use srx_ui::gpui_app::SettingsSection;
+
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = open_test_view(&mut cx, None);
+    let eps = px(1.5);
+    let assert_horiz_contained = |inner: Bounds<Pixels>, outer: Bounds<Pixels>, label: &str| {
+        let inner_right = inner.origin.x + inner.size.width;
+        let outer_right = outer.origin.x + outer.size.width;
+        assert!(
+            inner.origin.x + eps >= outer.origin.x && inner_right <= outer_right + eps,
+            "{label} must fit horizontally within settings-card (eps={eps:?}): inner={inner:?} outer={outer:?}"
+        );
+    };
+    vcx.simulate_resize(size(px(1360.0), px(860.0)));
+
+    // Agent: MarkdownViewer
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Agent);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card agent");
+    let md = must_some(
+        vcx.debug_bounds("markdown-viewer:agent-policy-brief"),
+        "markdown-viewer:agent-policy-brief",
+    );
+    assert_non_zero_bounds(md, "markdown-viewer:agent-policy-brief");
+    assert_horiz_contained(md, card, "markdown-viewer:agent-policy-brief");
+
+    // Pairing: PinCodeInput
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Pairing);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(vcx.debug_bounds("settings-card"), "settings-card pairing");
+    let pin = must_some(
+        vcx.debug_bounds("pin-code-input:pairing-verify-code"),
+        "pin-code-input:pairing-verify-code",
+    );
+    assert_non_zero_bounds(pin, "pin-code-input:pairing-verify-code");
+    assert_horiz_contained(pin, card, "pin-code-input:pairing-verify-code");
+
+    // ProfilesTrust: AvatarBadge
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ProfilesTrust);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card profiles-trust",
+    );
+    let badge = must_some(
+        vcx.debug_bounds("avatar-badge:trust-operator-badge"),
+        "avatar-badge:trust-operator-badge",
+    );
+    assert_non_zero_bounds(badge, "avatar-badge:trust-operator-badge");
+    assert_horiz_contained(badge, card, "avatar-badge:trust-operator-badge");
+
+    // ImportVsCode: FileDropZone
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::ImportVsCode);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card import-vscode",
+    );
+    let drop = must_some(
+        vcx.debug_bounds("file-drop-zone:import-vscode-drop"),
+        "file-drop-zone:import-vscode-drop",
+    );
+    assert_non_zero_bounds(drop, "file-drop-zone:import-vscode-drop");
+    assert_horiz_contained(drop, card, "file-drop-zone:import-vscode-drop");
+
+    // Diagnostics: SkeletonPlaceholder
+    view.update(vcx, |v, cx| {
+        v.open_settings_section(SettingsSection::Diagnostics);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let _ = vcx.refresh();
+    let card = must_some(
+        vcx.debug_bounds("settings-card"),
+        "settings-card diagnostics",
+    );
+    let skel = must_some(
+        vcx.debug_bounds("skeleton-placeholder:diagnostics-probe-loading"),
+        "skeleton-placeholder:diagnostics-probe-loading",
+    );
+    assert_non_zero_bounds(skel, "skeleton-placeholder:diagnostics-probe-loading");
+    assert_horiz_contained(skel, card, "skeleton-placeholder:diagnostics-probe-loading");
+}

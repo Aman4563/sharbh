@@ -20,6 +20,8 @@ pub mod catalog_batch7;
 pub mod catalog_batch7_composites;
 pub mod catalog_batch8;
 pub mod catalog_batch8_composites;
+pub mod catalog_batch9;
+pub mod catalog_batch9_composites;
 pub mod components;
 pub mod composites;
 pub mod controls;
@@ -142,6 +144,16 @@ pub use catalog_batch8::{
 pub use catalog_batch8_composites::{
     ChartBar, MAX_CHART_BARS, MAX_CHART_LABEL_BYTES, MAX_NOTIFICATION_TEXT_BYTES,
     MAX_NOTIFICATIONS, MetricBarChartModel, NotificationCenterModel, NotificationEntry,
+};
+pub use catalog_batch9::{
+    AvatarBadgeModel, MAX_AVATAR_NAME_BYTES, MAX_AVATAR_ROLE_BYTES, MAX_PIN_CELLS,
+    MAX_PIN_LABEL_BYTES, MAX_SKELETON_LABEL_BYTES, MAX_SKELETON_ROWS, MIN_PIN_CELLS,
+    PinCodeInputModel, PresenceStatus, SkeletonPlaceholderModel, SkeletonVariant,
+};
+pub use catalog_batch9_composites::{
+    DropRejectReason, DroppedFile, FileDropZoneModel, MAX_DROP_EXTENSIONS, MAX_DROP_FILES,
+    MAX_DROP_NAME_BYTES, MAX_MARKDOWN_LINE_BYTES, MAX_MARKDOWN_LINES, MarkdownBlockKind,
+    MarkdownLine, MarkdownViewerModel, format_size_bytes, parse_markdown_lines,
 };
 pub use components::{
     APPROVAL_ESC_HINT, DRAG_DEADZONE_PX, EscOutcome, EscPrecedence, FocusModality, LocalEditGuard,

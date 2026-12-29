@@ -483,4 +483,33 @@ fn gpui_prangri_control_presenters_compile_and_build_elements() {
         0,
     ));
     let _ = render_notification_center("test-inbox", &inbox, 4, &style);
+
+    use srx_kit::{
+        AvatarBadgeModel, FileDropZoneModel, MarkdownViewerModel, PinCodeInputModel,
+        PresenceStatus, SkeletonPlaceholderModel, SkeletonVariant,
+    };
+    use srx_ui::gpui::widgets::{
+        render_avatar_badge, render_file_drop_zone, render_markdown_viewer, render_pin_code_input,
+        render_skeleton_placeholder,
+    };
+
+    let avatar = AvatarBadgeModel::new(45, "Local Operator", PresenceStatus::Online)
+        .with_subtitle("Verified");
+    let _ = render_avatar_badge("test-avatar", &avatar, &style);
+
+    let pin = PinCodeInputModel::new(46, "OTP", 6).with_masked(true);
+    let _ = render_pin_code_input("test-pin", &pin, &style);
+
+    let skel_on = SkeletonPlaceholderModel::new(47, "Loading", SkeletonVariant::Lines, 3);
+    let _ = render_skeleton_placeholder("test-skeleton-on", &skel_on, &style);
+    let skel_off =
+        SkeletonPlaceholderModel::new(48, "Done", SkeletonVariant::Card, 2).with_active(false);
+    let _ = render_skeleton_placeholder("test-skeleton-off", &skel_off, &style);
+
+    let mut drop = FileDropZoneModel::new(49, "Drop").with_allowed_extensions(["json"]);
+    assert!(drop.try_add_file(1, "settings.json", 4_096).is_ok());
+    let _ = render_file_drop_zone("test-drop", &drop, 4, &style);
+
+    let md = MarkdownViewerModel::new(50, "Brief", "# Heading\n- bullet");
+    let _ = render_markdown_viewer("test-md", &md, 4, &style);
 }
