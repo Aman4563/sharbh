@@ -2397,6 +2397,8 @@ pub const MOBILE_DTN_MAX_ITEM_BYTES: usize = 256 * 1024;
 pub const MOBILE_DTN_MAX_TOTAL_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum delivery tombstones retained inside [`MobileDtnSpoolQueue`].
 pub const MOBILE_DTN_MAX_TOMBSTONES: usize = 256;
+/// Maximum offline DTN envelope TTL permitted (`7 days`, matching `srx-collab` and `sn-sys`).
+pub const MOBILE_DTN_MAX_TTL_NS: i64 = 7 * 86_400 * 1_000_000_000;
 /// Fixed binary wire length for mobile DTN spool telemetry matching `shulni` and `prangri`.
 pub const MOBILE_DTN_TELEMETRY_WIRE_BYTES: usize = 17;
 /// Binary wire byte for disabled proximity transport.
@@ -2453,6 +2455,11 @@ impl MobileDtnSpoolQueue {
         }
         if item.expires_ns <= now_ns {
             return Err(MobileError::PairingExpired);
+        }
+        if item.expires_ns.saturating_sub(now_ns) > MOBILE_DTN_MAX_TTL_NS {
+            return Err(MobileError::Codec(
+                "mobile DTN TTL exceeds maximum 7 days".to_owned(),
+            ));
         }
         if self.seen_ids.contains(&item.envelope_id) {
             return Err(MobileError::NonceReplayed);
@@ -6665,6 +6672,35 @@ mod sse_and_escape_tests {
         assert_eq!(popped.envelope_id, [0x22u8; 16]);
         assert_eq!(q.evict_expired(now + 100), 1);
         assert_eq!(q.control_and_bulk_counts(), (0, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn mobile_dtn_spool_rejects_ttl_above_seven_days() -> Result<(), MobileError> {
+        let mut q = MobileDtnSpoolQueue::default();
+        let now = 1_000i64;
+        assert!(matches!(
+            q.enqueue(
+                MobileDtnSpoolItem {
+                    envelope_id: [0x31u8; 16],
+                    payload: vec![0xCCu8; 64],
+                    expires_ns: now + MOBILE_DTN_MAX_TTL_NS + 1,
+                },
+                EgressTier::LanVpnMesh,
+                now,
+            ),
+            Err(MobileError::Codec(_))
+        ));
+        q.enqueue(
+            MobileDtnSpoolItem {
+                envelope_id: [0x32u8; 16],
+                payload: vec![0xCCu8; 64],
+                expires_ns: now + MOBILE_DTN_MAX_TTL_NS,
+            },
+            EgressTier::LanVpnMesh,
+            now,
+        )?;
+        assert_eq!(q.control_and_bulk_counts(), (1, 0));
         Ok(())
     }
 
