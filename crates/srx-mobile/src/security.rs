@@ -34,6 +34,32 @@ const MAX_PAIRING_HINT_BYTES: usize = 512;
 
 pub(crate) use srx_proto::is_invisible_format as is_bidi_or_invisible_control;
 
+fn contains_sensitive_mobile_secret(matcher: &LinearSecretMatcher, text: &str) -> bool {
+    let has_marker = |s: &str| {
+        let lower = s.to_ascii_lowercase();
+        lower.contains("srx-rk1-")
+            || lower.contains("srx-pqc-sk1:")
+            || lower.contains("srx-pqc-wrap1:")
+    };
+    if has_marker(text)
+        || matches!(
+            matcher.scan(text.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        )
+    {
+        return true;
+    }
+    let stripped: String = text
+        .chars()
+        .filter(|c| !srx_proto::is_invisible_or_control(*c))
+        .collect();
+    has_marker(&stripped)
+        || matches!(
+            matcher.scan(stripped.as_bytes()),
+            ScrubStatus::SecretFound { .. }
+        )
+}
+
 fn hash_len_prefixed(hasher: &mut Sha256, value: &str) {
     let bytes = value.as_bytes();
     hasher.update((bytes.len() as u32).to_le_bytes());
@@ -309,6 +335,28 @@ impl ApprovalVerifier {
         {
             return Err(MobileError::BlastRadiusMissing);
         }
+        if card.scope_summary.len() > MAX_CARD_SCOPE_BYTES
+            || card.prompt_options.len() > MAX_CARD_PROMPT_OPTIONS
+            || card
+                .prompt_options
+                .iter()
+                .any(|opt| opt.len() > MAX_CARD_OPTION_BYTES)
+            || card.risk_badge.len() > MAX_CARD_RISK_BADGE_BYTES
+        {
+            return Err(MobileError::Codec(
+                "approval card exceeds field bounds".to_owned(),
+            ));
+        }
+        let matcher = LinearSecretMatcher::new();
+        if contains_sensitive_mobile_secret(&matcher, &card.scope_summary)
+            || contains_sensitive_mobile_secret(&matcher, &card.risk_badge)
+            || card
+                .prompt_options
+                .iter()
+                .any(|opt| contains_sensitive_mobile_secret(&matcher, opt))
+        {
+            return Err(MobileError::SecretBlocked);
+        }
         if card
             .scope_summary
             .chars()
@@ -324,18 +372,6 @@ impl ApprovalVerifier {
         {
             return Err(MobileError::Codec(
                 "approval card contains forbidden control or bidi characters".to_owned(),
-            ));
-        }
-        if card.scope_summary.len() > MAX_CARD_SCOPE_BYTES
-            || card.prompt_options.len() > MAX_CARD_PROMPT_OPTIONS
-            || card
-                .prompt_options
-                .iter()
-                .any(|opt| opt.len() > MAX_CARD_OPTION_BYTES)
-            || card.risk_badge.len() > MAX_CARD_RISK_BADGE_BYTES
-        {
-            return Err(MobileError::Codec(
-                "approval card exceeds field bounds".to_owned(),
             ));
         }
         Ok(())
@@ -515,10 +551,19 @@ impl ApprovalVerifier {
                 {
                     return Err(MobileError::BlastRadiusMissing);
                 }
-                if grant_scope.len() > MAX_CARD_SCOPE_BYTES
-                    || grant_scope
-                        .chars()
-                        .any(|c| c.is_control() || is_bidi_or_invisible_control(c))
+                if grant_scope.len() > MAX_CARD_SCOPE_BYTES {
+                    return Err(MobileError::Codec(
+                        "session grant_scope exceeds bounds or contains control/bidi chars"
+                            .to_owned(),
+                    ));
+                }
+                let matcher = LinearSecretMatcher::new();
+                if contains_sensitive_mobile_secret(&matcher, grant_scope) {
+                    return Err(MobileError::SecretBlocked);
+                }
+                if grant_scope
+                    .chars()
+                    .any(|c| c.is_control() || is_bidi_or_invisible_control(c))
                 {
                     return Err(MobileError::Codec(
                         "session grant_scope exceeds bounds or contains control/bidi chars"
@@ -535,10 +580,18 @@ impl ApprovalVerifier {
                 if reason.trim().is_empty() {
                     return Err(MobileError::BlastRadiusMissing);
                 }
-                if reason.len() > MAX_CARD_SCOPE_BYTES
-                    || reason
-                        .chars()
-                        .any(|c| c.is_control() || is_bidi_or_invisible_control(c))
+                if reason.len() > MAX_CARD_SCOPE_BYTES {
+                    return Err(MobileError::Codec(
+                        "waive reason exceeds bounds or contains control/bidi chars".to_owned(),
+                    ));
+                }
+                let matcher = LinearSecretMatcher::new();
+                if contains_sensitive_mobile_secret(&matcher, reason) {
+                    return Err(MobileError::SecretBlocked);
+                }
+                if reason
+                    .chars()
+                    .any(|c| c.is_control() || is_bidi_or_invisible_control(c))
                 {
                     return Err(MobileError::Codec(
                         "waive reason exceeds bounds or contains control/bidi chars".to_owned(),
@@ -753,17 +806,14 @@ pub fn canonical_edited_patch_sha256(edited_patch_utf8: &str) -> Result<[u8; 32]
     if edited_patch_utf8.is_empty() || edited_patch_utf8.len() > MAX_CARD_SCOPE_BYTES {
         return Err(MobileError::BlastRadiusMissing);
     }
+    let matcher = LinearSecretMatcher::new();
+    if contains_sensitive_mobile_secret(&matcher, edited_patch_utf8) {
+        return Err(MobileError::SecretBlocked);
+    }
     if edited_patch_utf8.chars().any(|c| {
         (c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || is_bidi_or_invisible_control(c)
     }) {
         return Err(MobileError::BlastRadiusMissing);
-    }
-    let matcher = LinearSecretMatcher::new();
-    if matches!(
-        matcher.scan(edited_patch_utf8.as_bytes()),
-        ScrubStatus::SecretFound { .. }
-    ) {
-        return Err(MobileError::SecretBlocked);
     }
     let digest = Sha256::digest(edited_patch_utf8.as_bytes());
     let mut out = [0u8; 32];

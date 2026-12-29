@@ -1542,3 +1542,93 @@ fn push_box_decryptor_accepts_v2_identity_sync_wakeup_and_rejects_replay_and_sec
     );
     Ok(())
 }
+
+#[test]
+fn approval_card_receipt_decisions_and_edited_patch_block_sensitive_markers() {
+    let base_card = MobileApprovalCard {
+        request_id: [1u8; 16],
+        scope_summary: "Apply config change".to_owned(),
+        impacted_files: 1,
+        impacted_symbols: 1,
+        prompt_options: vec!["Approve".to_owned(), "Deny".to_owned()],
+        risk_badge: "Reversible".to_owned(),
+        reversible: true,
+    };
+    assert!(ApprovalVerifier::validate_card(&base_card).is_ok());
+
+    for bad_text in [
+        "SRX-RK1-MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43UOV3HO6DZPI",
+        "srx-pqc-sk1:deadbeef",
+        "SRX-PQC-WRAP1:cafebabe",
+        "srx-\u{200B}pqc-sk1:abc",
+    ] {
+        let mut scope_card = base_card.clone();
+        scope_card.scope_summary = format!("scope {bad_text}");
+        assert_eq!(
+            ApprovalVerifier::validate_card(&scope_card),
+            Err(MobileError::SecretBlocked)
+        );
+
+        let mut badge_card = base_card.clone();
+        badge_card.risk_badge = bad_text.to_owned();
+        assert_eq!(
+            ApprovalVerifier::validate_card(&badge_card),
+            Err(MobileError::SecretBlocked)
+        );
+
+        let mut opt_card = base_card.clone();
+        opt_card.prompt_options = vec![bad_text.to_owned()];
+        assert_eq!(
+            ApprovalVerifier::validate_card(&opt_card),
+            Err(MobileError::SecretBlocked)
+        );
+    }
+
+    let dev = SigningKey::from_bytes(&[73u8; 32]);
+    let dev_pk = dev.verifying_key().to_bytes();
+    let host_id = [2u8; 32];
+    let sess = SessionId([4u8; 16]);
+    let card_dig = Sha256Digest([7u8; 32]);
+    let act_dig = ContentDigest([8u8; 32]);
+    let ch = [6u8; 32];
+    let now_ns = 1_700_000_000_000_000_000i64;
+    let mut guard = PairingGuard::new();
+
+    for decision in [
+        ApprovalDecision::AllowForSession {
+            grant_scope: "scope SRX-PQC-SK1:secret".to_owned(),
+            ttl_s: 300,
+        },
+        ApprovalDecision::WaiveAvailabilityHold {
+            reason: "waive SRX-RK1-leak".to_owned(),
+        },
+    ] {
+        let mut receipt = ApprovalReceipt {
+            receipt_id: [9u8; 16],
+            host_node_id: host_id,
+            device_id: [3u8; 16],
+            session_id: sess,
+            request_id: base_card.request_id,
+            challenge_nonce: ch,
+            card_display_digest: card_dig,
+            action_digest: act_dig,
+            decision,
+            expires_ns: now_ns + 30_000_000_000,
+            signature: HardwareSig::Ed25519([0u8; 64]),
+        };
+        receipt.signature =
+            HardwareSig::Ed25519(dev.sign(&approval_receipt_digest(&receipt)).to_bytes());
+        assert_eq!(
+            ApprovalVerifier::authorize_receipt_verified(
+                &mut guard, &base_card, &receipt, &dev_pk, &host_id, sess, card_dig, act_dig, &ch,
+                true, false, now_ns,
+            ),
+            Err(MobileError::SecretBlocked)
+        );
+    }
+
+    assert_eq!(
+        srx_mobile::canonical_edited_patch_sha256("patch srx-pqc-wrap1:deadbeef"),
+        Err(MobileError::SecretBlocked)
+    );
+}

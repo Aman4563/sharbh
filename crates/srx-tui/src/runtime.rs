@@ -8010,6 +8010,15 @@ fn sanitize_tui_identity_line(raw: &str) -> String {
     }
 }
 
+fn short_tui_identity_id(raw: &str) -> String {
+    let sanitized = sanitize_tui_identity_line(raw);
+    if sanitized.contains("[REDACTED") {
+        sanitized
+    } else {
+        sanitized.chars().take(12).collect()
+    }
+}
+
 fn validate_tui_hex_64(raw: &str) -> Result<String, &'static str> {
     let trimmed = raw.trim();
     if contains_tui_sensitive_marker(trimmed) {
@@ -8353,7 +8362,7 @@ pub(crate) fn handle_identity_slash_cmd(
                 Ok(resp) => app.push_chat_line(&format!(
                     "[id] Enrolled device {} ({}).",
                     sanitize_tui_identity_line(&resp.device.device_label),
-                    &resp.device.node_id_hex[..resp.device.node_id_hex.len().min(12)]
+                    short_tui_identity_id(&resp.device.node_id_hex)
                 )),
                 Err(e) => app.push_chat_line(&format!(
                     "[id] add failed: {}",
@@ -8379,7 +8388,7 @@ pub(crate) fn handle_identity_slash_cmd(
             }) {
                 Ok(resp) => app.push_chat_line(&format!(
                     "[id] Revoked device {}.",
-                    &resp.revoked_node_id_hex[..resp.revoked_node_id_hex.len().min(12)]
+                    short_tui_identity_id(&resp.revoked_node_id_hex)
                 )),
                 Err(e) => app.push_chat_line(&format!(
                     "[id] revoke failed: {}",
@@ -8415,7 +8424,7 @@ pub(crate) fn handle_identity_slash_cmd(
             }) {
                 Ok(resp) => app.push_chat_line(&format!(
                     "[id] Linked read-only TV {} (vault_mask={}).",
-                    &resp.tv_node_id_hex[..resp.tv_node_id_hex.len().min(12)],
+                    short_tui_identity_id(&resp.tv_node_id_hex),
                     resp.vault_mask
                 )),
                 Err(e) => app.push_chat_line(&format!(
@@ -8441,7 +8450,7 @@ pub(crate) fn handle_identity_slash_cmd(
             }) {
                 Ok(resp) => app.push_chat_line(&format!(
                     "[id] Revoked federation binding {} (revoked={}).",
-                    &resp.attestation_id_hex[..resp.attestation_id_hex.len().min(12)],
+                    short_tui_identity_id(&resp.attestation_id_hex),
                     resp.revoked
                 )),
                 Err(e) => app.push_chat_line(&format!(
@@ -9941,6 +9950,32 @@ mod sublime_runtime_tests {
                     .is_some_and(|l| l.contains("Daemon not connected")),
                 "expected valid command `{cmd}` to reach daemon guard"
             );
+        }
+    }
+
+    #[test]
+    fn short_tui_identity_id_is_utf8_safe_and_redacts_secrets() {
+        // Multi-byte UTF-8 crossing byte offset 12 truncates on char boundary without panic.
+        assert_eq!(short_tui_identity_id("αβγδεζηθικλμνξ"), "αβγδεζηθικλμ");
+        // ANSI escapes and BiDi controls are stripped before taking 12 chars.
+        assert_eq!(
+            short_tui_identity_id("\x1b[31mabcd\u{202E}ef0123456789\x1b[0m"),
+            "abcdef012345"
+        );
+        // Recovery kit and PQC key markers stay redacted intact rather than leaking or truncating.
+        for secret in [
+            "SRX-RK1-MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43UOV3HO6DZPI",
+            "srx-pqc-sk1:deadbeef",
+            "SRX-PQC-WRAP1:cafebabe",
+        ] {
+            let out = short_tui_identity_id(secret);
+            assert!(
+                out.contains("[REDACTED"),
+                "expected redaction sentinel for {secret}, got {out:?}"
+            );
+            assert!(!out.to_ascii_lowercase().contains("srx-rk1-"));
+            assert!(!out.to_ascii_lowercase().contains("srx-pqc-sk1:"));
+            assert!(!out.to_ascii_lowercase().contains("srx-pqc-wrap1:"));
         }
     }
 
