@@ -849,13 +849,20 @@ async fn reconciled_relay_unique_hardening_guards() -> Result<(), Box<dyn std::e
 #[tokio::test]
 async fn ff003_wildcard_preview_sni_validates_opaque_labels_and_forwards_ciphertext()
 -> Result<(), Box<dyn std::error::Error>> {
-    use srx_relay::{build_test_client_hello, is_valid_opaque_preview_sni};
+    use srx_relay::{
+        build_test_client_hello, is_valid_opaque_preview_sni, validate_preview_base_domain,
+    };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
     let base = "preview.example.dev";
     let valid_sni = "f-0123456789abcdef01234567.preview.example.dev";
+    assert!(validate_preview_base_domain(base).is_ok());
+    assert!(validate_preview_base_domain("localhost").is_err());
     assert!(is_valid_opaque_preview_sni(valid_sni, base).is_ok());
+    assert!(
+        is_valid_opaque_preview_sni("f-0123456789abcdef01234567.localhost", "localhost").is_err()
+    );
 
     for bad in [
         "feature-branch.preview.example.dev",
@@ -863,6 +870,7 @@ async fn ff003_wildcard_preview_sni_validates_opaque_labels_and_forwards_ciphert
         "f-0123456789abcdef0123456.preview.example.dev",
         "f-0123456789abcdef01234567.other.example.dev",
         "f-0123456789abcdef0123456g.preview.example.dev",
+        "f-000000000000000000000000.preview.example.dev",
     ] {
         assert!(
             is_valid_opaque_preview_sni(bad, base).is_err(),
@@ -979,4 +987,72 @@ fn cli_serve_dry_run_validates_ff003_wildcard_preview_routes() {
         .output()
         .unwrap_or_else(|e| panic!("spawn missing_zone: {e}"));
     assert!(!missing_zone.status.success());
+
+    // Single-label --preview-zone must fail closed even with zero routes.
+    let single_label = Command::new(bin)
+        .args(["serve", "--preview-zone", "localhost", "--dry-run"])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn single_label: {e}"));
+    assert!(!single_label.status.success());
+
+    // Duplicate --preview-route SNIs (case-insensitive) must fail closed.
+    let dup_route = Command::new(bin)
+        .args([
+            "serve",
+            "--preview-zone",
+            "preview.example.com",
+            "--preview-route",
+            "f-0123456789abcdef01234567.preview.example.com=127.0.0.1:4443",
+            "--preview-route",
+            "F-0123456789ABCDEF01234567.preview.example.com=127.0.0.1:4444",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn dup_route: {e}"));
+    assert!(!dup_route.status.success());
+
+    // Port 0 target must fail closed.
+    let port_zero = Command::new(bin)
+        .args([
+            "serve",
+            "--preview-zone",
+            "preview.example.com",
+            "--preview-route",
+            "f-0123456789abcdef01234567.preview.example.com=127.0.0.1:0",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn port_zero: {e}"));
+    assert!(!port_zero.status.success());
+
+    // All-zero opaque label must fail closed.
+    let zero_label = Command::new(bin)
+        .args([
+            "serve",
+            "--preview-zone",
+            "preview.example.com",
+            "--preview-route",
+            "f-000000000000000000000000.preview.example.com=127.0.0.1:4443",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn zero_label: {e}"));
+    assert!(!zero_label.status.success());
+
+    // Invisible/BiDi characters in --preview-zone must fail closed and be scrubbed from stderr.
+    let bidi_zone = Command::new(bin)
+        .args([
+            "serve",
+            "--preview-zone",
+            "preview\u{202e}.example.com",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap_or_else(|e| panic!("spawn bidi_zone: {e}"));
+    assert!(!bidi_zone.status.success());
+    let bidi_err = String::from_utf8_lossy(&bidi_zone.stderr);
+    assert!(
+        !bidi_err.contains('\u{202e}'),
+        "stderr leaked BiDi: {bidi_err}"
+    );
 }

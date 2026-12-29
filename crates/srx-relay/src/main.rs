@@ -11,7 +11,7 @@ use srx_relay::{
     bind_webtransport_udp, decode_h3_frame, decode_wt_capsule, decode_wt_datagram,
     default_webtransport_h3_settings, encode_h3_frame, encode_wt_capsule, encode_wt_datagram,
     parse_host_port, recv_webtransport_udp_datagram, serve_bridge, serve_gateway,
-    validate_webtransport_handshake,
+    validate_preview_base_domain, validate_webtransport_handshake,
 };
 use std::env;
 use std::net::SocketAddr;
@@ -22,6 +22,13 @@ use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
 const MAX_CLI_PREVIEW_ROUTES: usize = 64;
+
+fn sanitize_cli_err_token(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !srx_proto::is_invisible_or_control(*c))
+        .take(64)
+        .collect()
+}
 
 fn print_help() {
     println!("srx-relay - Blind-TLS SNI relay, push-box hub, and mobile/web client gateway");
@@ -294,13 +301,19 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
                     next_flag_value(rest, &mut i, "--preview-zone").map_err(CliParseError::new)?;
                 if raw.is_empty()
                     || raw != raw.trim()
-                    || raw.chars().any(|c| c.is_control() || c.is_whitespace())
+                    || raw.starts_with('-')
+                    || raw
+                        .chars()
+                        .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c))
                 {
                     return Err(CliParseError::new(format!(
-                        "invalid --preview-zone '{raw}'"
+                        "invalid --preview-zone '{}'",
+                        sanitize_cli_err_token(&raw)
                     )));
                 }
-                preview_zone = Some(raw);
+                validate_preview_base_domain(&raw)
+                    .map_err(|e| CliParseError::new(format!("invalid --preview-zone: {e}")))?;
+                preview_zone = Some(raw.to_ascii_lowercase());
             }
             "--preview-route" => {
                 if preview_routes.len() >= MAX_CLI_PREVIEW_ROUTES {
@@ -310,22 +323,52 @@ fn parse_cli_args(args: &[String]) -> Result<RelayCommand, CliParseError> {
                 }
                 let raw =
                     next_flag_value(rest, &mut i, "--preview-route").map_err(CliParseError::new)?;
+                if raw.is_empty()
+                    || raw != raw.trim()
+                    || raw.starts_with('-')
+                    || raw
+                        .chars()
+                        .any(|c| c.is_whitespace() || srx_proto::is_invisible_or_control(c))
+                {
+                    return Err(CliParseError::new(format!(
+                        "invalid --preview-route '{}': expected <sni>=<host:port>",
+                        sanitize_cli_err_token(&raw)
+                    )));
+                }
                 let Some((sni, target_str)) = raw.split_once('=') else {
                     return Err(CliParseError::new(format!(
-                        "invalid --preview-route '{raw}': expected <sni>=<host:port>"
+                        "invalid --preview-route '{}': expected <sni>=<host:port>",
+                        sanitize_cli_err_token(&raw)
                     )));
                 };
                 if sni.is_empty() || sni != sni.trim() {
                     return Err(CliParseError::new(format!(
-                        "invalid --preview-route SNI '{sni}'"
+                        "invalid --preview-route SNI '{}'",
+                        sanitize_cli_err_token(sni)
                     )));
                 }
                 let target = target_str.parse::<SocketAddr>().map_err(|_| {
                     CliParseError::new(format!(
-                        "invalid --preview-route target socket address '{target_str}'"
+                        "invalid --preview-route target socket address '{}'",
+                        sanitize_cli_err_token(target_str)
                     ))
                 })?;
-                preview_routes.push((sni.to_owned(), target));
+                if target.port() == 0 {
+                    return Err(CliParseError::new(
+                        "invalid --preview-route target port: must be non-zero",
+                    ));
+                }
+                let sni_lower = sni.to_ascii_lowercase();
+                if preview_routes
+                    .iter()
+                    .any(|(existing, _)| existing == &sni_lower)
+                {
+                    return Err(CliParseError::new(format!(
+                        "duplicate --preview-route SNI '{}'",
+                        sanitize_cli_err_token(&sni_lower)
+                    )));
+                }
+                preview_routes.push((sni_lower, target));
             }
             "--dry-run" => dry_run = true,
             other => {

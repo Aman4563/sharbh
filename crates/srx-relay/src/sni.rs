@@ -92,10 +92,21 @@ pub fn validate_sni_hostname(host: &str) -> Result<(), RelayError> {
     Ok(())
 }
 
+/// Validates a wildcard `FF-003` preview base domain (valid DNS ASCII, at least two labels).
+pub fn validate_preview_base_domain(base_domain: &str) -> Result<(), RelayError> {
+    validate_sni_hostname(base_domain)?;
+    if !base_domain.contains('.') {
+        return Err(RelayError::ConfigInvalid {
+            detail: "preview base domain must contain at least two DNS labels".to_owned(),
+        });
+    }
+    Ok(())
+}
+
 /// Validates an opaque single-label `FF-003` preview SNI (`f-<24hex>.<base_domain>`).
 pub fn is_valid_opaque_preview_sni(sni: &str, base_domain: &str) -> Result<(), RelayError> {
     validate_sni_hostname(sni)?;
-    validate_sni_hostname(base_domain)?;
+    validate_preview_base_domain(base_domain)?;
     let sni_lower = sni.to_ascii_lowercase();
     let base_lower = base_domain.to_ascii_lowercase();
     let suffix = format!(".{base_lower}");
@@ -121,6 +132,11 @@ pub fn is_valid_opaque_preview_sni(sni: &str, base_domain: &str) -> Result<(), R
     {
         return Err(RelayError::ConfigInvalid {
             detail: "preview SNI label must be 'f-' followed by 24 lowercase hex digits".to_owned(),
+        });
+    }
+    if hex_part.bytes().all(|b| b == b'0') {
+        return Err(RelayError::ConfigInvalid {
+            detail: "preview SNI opaque label must not be all zeros".to_owned(),
         });
     }
     Ok(())
